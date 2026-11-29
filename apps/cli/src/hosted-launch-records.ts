@@ -66,6 +66,11 @@ export interface HostedLaunchRecord {
    */
   room?: string;
   /**
+   * The conversation this one is a sub-conversation of (ADR-0666): the conversation whose agent
+   * started it. Its reports to that agent go there. Absent for a top-level conversation.
+   */
+  parent?: string;
+  /**
    * Whether the conversation's session host answers the agents' questions with choices (Lervo ADE
    * sessions, "Questions"), so its native sessions ask through the provider's stream.
    */
@@ -114,6 +119,7 @@ function isRecord(value: unknown): value is HostedLaunchRecord {
     (record.listedAt === undefined || typeof record.listedAt === "string") &&
     (record.access === undefined || record.access === "read") &&
     (record.room === undefined || typeof record.room === "string") &&
+    (record.parent === undefined || typeof record.parent === "string") &&
     (record.questions === undefined || record.questions === true)
   );
 }
@@ -269,4 +275,19 @@ export async function hostedSessionsOfWorkspace(
         .map((record) => record.sessionId),
     ),
   ];
+}
+
+/**
+ * The newest lead record of each sub-conversation of `workspaceId` (ADR-0666), newest first: the
+ * conversations its agents started from it.
+ */
+export async function subConversationsOf(
+  path: string,
+  workspaceId: string,
+): Promise<HostedLaunchRecord[]> {
+  const newest = new Map<string, HostedLaunchRecord>();
+  for (const record of await readRecords(path))
+    if (record.parent === workspaceId && leadsItsWorkspace(record))
+      newest.set(record.workspaceId, record);
+  return [...newest.values()].reverse();
 }

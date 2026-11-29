@@ -18,6 +18,7 @@ import { pendingSendsOf, pendingSendsPath } from "../src/room-sends.js";
 import { pendingStartsOf, pendingStartsPath } from "../src/room-starts.js";
 import { sendToConversation } from "../src/workspace-agent-send.js";
 import { startAgentConversation } from "../src/workspace-agent-start.js";
+import { markConversationDone } from "../src/workspace-agent-done.js";
 import { roomBlock } from "../src/room-context.js";
 import {
   hostedLaunchRecordsPath,
@@ -516,9 +517,9 @@ describe("agents joining a conversation", () => {
     expect(member).toContain(`- ${lead.displayName}: ${started.launch.workingDirectory}`);
     // Every agent learns how to hand work to a teammate, with the teammate's ID, and the channels.
     expect(member).toContain(`${lead.displayName} (Developer, ${lead.agentId})`);
-    expect(member).toContain(
-      "add `--lead <agent ID>` to hand it to the teammate whose topic it is",
-    );
+    // Every agent learns when to open a sub-conversation, and how to hand one to a teammate.
+    expect(member).toContain("Open a sub-conversation of this one for a long, separate stream");
+    expect(member).toContain("add `--lead <agent ID>` to hand it to the teammate whose work it is");
     expect(member).toContain("Never message another session through a provider's own tools");
     expect(await roomBlock("00000000-0000-4000-8000-000000000000")).toBeNull();
 
@@ -591,6 +592,55 @@ describe("members who joined before ADR-0661", () => {
 });
 
 describe("conversations an agent starts", () => {
+  it("nests a conversation an agent starts under the one it came from, until its lead marks it done (ADR-0666)", async () => {
+    const app = await fixture();
+    const ciel = await registerAgent({
+      repositoryRoot: app.repository,
+      roleId: "developer",
+      origin: "team",
+    });
+    const parent = await startWorkspaceFromInstruction({
+      instruction,
+      repository: app.projectId,
+      participants: [ciel.agentId],
+    });
+    // The parent's session carries its conversation, so what it starts nests there.
+    expect(parent.launch.environment.LERVO_CONVERSATION_ID).toBe(parent.workspaceId);
+    const as = {
+      ...process.env,
+      LERVO_AGENT_ID: ciel.agentId,
+      LERVO_CONVERSATION_ID: parent.workspaceId,
+    };
+    const sub = await startAgentConversation(
+      { instruction, repository: app.projectId, startedBy: ciel.agentId, title: "Retry budget" },
+      as,
+    );
+    const listed = (await listWorkspaces()).workspaces.find(
+      (workspace) => workspace.workspaceId === sub.workspaceId,
+    );
+    expect(listed).toMatchObject({ parentWorkspaceId: parent.workspaceId });
+    expect(listed?.doneAt).toBeUndefined();
+    // The parent's block names it among its open sub-conversations.
+    expect(await roomBlock(parent.sessionId)).toContain(
+      `"Retry budget" (${sub.workspaceId}), led by`,
+    );
+
+    // Only its lead, from its own session, marks it done, and a top-level conversation cannot be.
+    await expect(markConversationDone(as)).rejects.toMatchObject({
+      code: "conversation_not_sub",
+    });
+    await expect(
+      markConversationDone({ ...as, LERVO_AGENT_ID: `agt_${"0".repeat(24)}` }),
+    ).rejects.toMatchObject({ code: "agent_not_lead" });
+    expect(
+      await markConversationDone({ ...as, LERVO_CONVERSATION_ID: sub.workspaceId }),
+    ).toMatchObject({ status: "done", workspaceId: sub.workspaceId });
+    const done = (await listWorkspaces()).workspaces.find(
+      (workspace) => workspace.workspaceId === sub.workspaceId,
+    );
+    expect(done?.doneAt).toEqual(expect.any(String));
+  });
+
   it("prepares the agent's own conversation and opens its lead from the delivered first turn", async () => {
     const app = await fixture();
     const ciel = await registerAgent({

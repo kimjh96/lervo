@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_f0aed65622914b41c421166b"
+"package": "@lervo/ade"
+"impact": "minor"
+"summary": "Sub-conversations nest under their parent in the sidebar with a fold, show their parent in the header, name the reports and answers that cross, and close on their own once their work is done."

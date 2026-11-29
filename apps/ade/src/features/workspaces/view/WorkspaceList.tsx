@@ -3,7 +3,7 @@ import { type ReactNode, useMemo } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 
 import { commandModifier } from "../../../platform/keyboard";
-import { PlusIcon, PinIcon } from "../../../ui/icons";
+import { ChevronDownIcon, ChevronRightIcon, PlusIcon, PinIcon } from "../../../ui/icons";
 import { InlineAlert } from "../../../ui/InlineAlert";
 import { Kbd } from "../../../ui/Kbd";
 import { ListRow } from "../../../ui/ListRow";
@@ -17,6 +17,7 @@ import { SectionHeading } from "../../../ui/SectionHeading";
 import { useApplicationCommands, useListCache, useMenus } from "../../../ports";
 import { changesConversations, renameConversation } from "../model/changes";
 import { groupByRepository, workspaceStatus } from "../model/decisions";
+import { nestedRows, type NestedRow } from "../model/nesting";
 import { useWorkspaceStore } from "../model/store";
 import type { Workspace } from "../model/types";
 import { showConversationMenu } from "./conversation-menu";
@@ -39,11 +40,18 @@ type RowSigns = (workspace: Workspace) => ReactNode;
  * A workspace row: one that arrives while the person watches opens its space and enters; one that
  * leaves fades and closes its space where it was (ADE motion, "Coming and going" and "Space").
  */
-function Row(props: { arrived: boolean; leaving: boolean; children: ReactNode }) {
+function Row(props: {
+  arrived: boolean;
+  leaving: boolean;
+  /** 1 for a sub-conversation under its parent (ADR-0666). */
+  depth: 0 | 1;
+  children: ReactNode;
+}) {
   const space = useItemSpace<HTMLLIElement>(props.arrived, props.leaving);
   return (
     <li
       ref={space}
+      data-depth={props.depth === 1 ? "1" : undefined}
       data-arrived={props.arrived ? "true" : undefined}
       data-leaving={props.leaving ? "" : undefined}
       aria-hidden={props.leaving ? true : undefined}
@@ -70,13 +78,28 @@ function Heading(props: { arrived: boolean; leaving: boolean; children: ReactNod
 }
 
 /** A conversation's row, or its title's field while the person renames it in place. */
-function WorkspaceRow(props: { workspace: Workspace; signs?: RowSigns }) {
+function WorkspaceRow(props: {
+  workspace: Workspace;
+  /** Whether the row is a sub-conversation under its parent, which reads quieter (ADR-0666). */
+  sub: boolean;
+  /** The row's own sub-conversations, which a fold hides or shows. */
+  subs: readonly Workspace[];
+  signs?: RowSigns;
+}) {
   const intl = useIntl();
   const commands = useApplicationCommands();
   const lists = useListCache();
   const menus = useMenus();
   const { workspace } = props;
   const status = useWorkspaceStore((store) => workspaceStatus(workspace, store.statuses));
+  const folded = useWorkspaceStore((store) => store.folded.has(workspace.workspaceId));
+  const toggleFolded = useWorkspaceStore((store) => store.toggleFolded);
+  // A folded parent shows only what needs the person among its sub-conversations; who works
+  // shows in the agents list and once it unfolds (ADE craft rules, 21).
+  const subNeedsYou = useWorkspaceStore(
+    (store) =>
+      folded && props.subs.some((sub) => workspaceStatus(sub, store.statuses) === "needsYou"),
+  );
   const current = useWorkspaceStore((store) => store.selected === workspace.workspaceId);
   const renaming = useWorkspaceStore((store) => store.renaming === workspace.workspaceId);
   const advertised = useWorkspaceStore((store) => store.advertisedCommands);
@@ -108,11 +131,13 @@ function WorkspaceRow(props: { workspace: Workspace; signs?: RowSigns }) {
         event.preventDefault();
         showConversationMenu({ intl, menus, commands, lists, changes }, workspace);
       }}
+      quiet={props.sub && !current}
+      {...(props.subs.length > 0 ? { expanded: !folded } : {})}
       // The working agents' marks show the work; the title stays as readable as any other.
       label={<WorkingLabel title={title} working={null} />}
       trailing={
         <span className={styles.signs}>
-          {props.signs?.(workspace)}
+          <Presence as="span">{folded ? null : props.signs?.(workspace)}</Presence>
           <Presence as="span" className={styles.sign}>
             {workspace.pinnedAt === undefined ? null : (
               <span role="img" aria-label={intl.formatMessage({ id: "workspaces.pinned" })}>
@@ -121,9 +146,25 @@ function WorkspaceRow(props: { workspace: Workspace; signs?: RowSigns }) {
             )}
           </Presence>
           <Presence as="span">
-            {status === "needsYou" ? (
+            {status === "needsYou" || subNeedsYou ? (
               <StatusDot label={intl.formatMessage(statusMessages.needsYou)} />
             ) : null}
+          </Presence>
+          <Presence as="span">
+            {props.subs.length === 0 ? null : (
+              <span
+                className={styles.fold}
+                aria-hidden="true"
+                onClick={(event) => {
+                  // The fold is the row's own; the rest of the row opens the conversation.
+                  event.stopPropagation();
+                  toggleFolded(workspace.workspaceId);
+                }}
+              >
+                {/* motion: Disclosure: tool activity, details */}
+                {folded ? <ChevronRightIcon size="sm" /> : <ChevronDownIcon size="sm" />}
+              </span>
+            )}
           </Presence>
         </span>
       }
@@ -135,24 +176,31 @@ function WorkspaceRows(props: {
   rows: readonly ShownItem<Workspace>[];
   moved: ReadonlySet<string>;
   placeKey: (workspace: Workspace) => string;
+  places: ReadonlyMap<string, NestedRow>;
   signs?: RowSigns | undefined;
 }) {
   const { placeKey } = props;
   const arrived = useWorkspaceStore((store) => store.arrived);
   return (
     <ul className={styles.rows}>
-      {props.rows.map(({ item: workspace, leaving }) => (
-        <Row
-          key={placeKey(workspace)}
-          arrived={arrived.has(workspace.workspaceId) || props.moved.has(placeKey(workspace))}
-          leaving={leaving}
-        >
-          <WorkspaceRow
-            workspace={workspace}
-            {...(props.signs === undefined ? {} : { signs: props.signs })}
-          />
-        </Row>
-      ))}
+      {props.rows.map(({ item: workspace, leaving }) => {
+        const place = props.places.get(workspace.workspaceId);
+        return (
+          <Row
+            key={placeKey(workspace)}
+            arrived={arrived.has(workspace.workspaceId) || props.moved.has(placeKey(workspace))}
+            leaving={leaving}
+            depth={place?.depth ?? (workspace.parentWorkspaceId === undefined ? 0 : 1)}
+          >
+            <WorkspaceRow
+              workspace={workspace}
+              sub={place?.depth === 1}
+              subs={place?.children ?? []}
+              {...(props.signs === undefined ? {} : { signs: props.signs })}
+            />
+          </Row>
+        );
+      })}
     </ul>
   );
 }
@@ -237,7 +285,17 @@ export function WorkspaceList(props: {
   const intl = useIntl();
   const workspaces = useWorkspaceStore((store) => store.workspaces);
   const arrived = useWorkspaceStore((store) => store.arrived);
-  const ordered = useMemo(() => conversationOrder(workspaces), [workspaces]);
+  const folded = useWorkspaceStore((store) => store.folded);
+  // Sub-conversations show under their parent unless it is folded (ADR-0666).
+  const nested = useMemo(
+    () => nestedRows(conversationOrder(workspaces), folded),
+    [workspaces, folded],
+  );
+  const ordered = useMemo(() => nested.map((row) => row.workspace), [nested]);
+  const places = useMemo(
+    () => new Map(nested.map((row) => [row.workspace.workspaceId, row])),
+    [nested],
+  );
   // Departures and moves are tracked over every workspace, so switching projects never reads as
   // removal.
   const placeKey = usePlaceKeys(ordered, placeOf, workspaceKey);
@@ -258,7 +316,13 @@ export function WorkspaceList(props: {
       </Presence>
       {projectId !== null ? (
         <Presence contentKey={projectId} className={styles.project}>
-          <WorkspaceRows rows={shown} moved={moved} placeKey={placeKey} signs={props.rowSigns} />
+          <WorkspaceRows
+            rows={shown}
+            moved={moved}
+            placeKey={placeKey}
+            places={places}
+            signs={props.rowSigns}
+          />
         </Presence>
       ) : (
         groupByRepository(shown, (row) => row.item.repositoryName).map((group) => (
@@ -273,6 +337,7 @@ export function WorkspaceList(props: {
               rows={group.items}
               moved={moved}
               placeKey={placeKey}
+              places={places}
               signs={props.rowSigns}
             />
           </div>

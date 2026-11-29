@@ -17,10 +17,15 @@ export interface HostedConversationProfile {
   readonly title?: string;
   /** When the owner pinned it, so the list shows it first. */
   readonly pinnedAt?: string;
+  /**
+   * When its lead declared a sub-conversation's work done (ADR-0666), so the interface closes it
+   * once none of its sessions works.
+   */
+  readonly doneAt?: string;
 }
 
-/** What one change sets: a new title, or the conversation pinned or unpinned. */
-export type HostedConversationChange = { title: string } | { pinned: boolean };
+/** What one change sets: a new title, the conversation pinned or unpinned, or its work done. */
+export type HostedConversationChange = { title: string } | { pinned: boolean } | { done: true };
 
 /** Where the profiles live: beside the hosted launch records, in the user state directory. */
 export function hostedConversationProfilesPath(
@@ -34,7 +39,8 @@ function isProfile(value: unknown): value is HostedConversationProfile {
   return (
     typeof profile?.workspaceId === "string" &&
     (profile.title === undefined || typeof profile.title === "string") &&
-    (profile.pinnedAt === undefined || typeof profile.pinnedAt === "string")
+    (profile.pinnedAt === undefined || typeof profile.pinnedAt === "string") &&
+    (profile.doneAt === undefined || typeof profile.doneAt === "string")
   );
 }
 
@@ -75,11 +81,13 @@ function changed(
         ? (before?.pinnedAt ?? now.toISOString())
         : undefined
       : before?.pinnedAt;
-  if (title === undefined && pinnedAt === undefined) return null;
+  const doneAt = "done" in change ? (before?.doneAt ?? now.toISOString()) : before?.doneAt;
+  if (title === undefined && pinnedAt === undefined && doneAt === undefined) return null;
   return {
     workspaceId,
     ...(title === undefined ? {} : { title }),
     ...(pinnedAt === undefined ? {} : { pinnedAt }),
+    ...(doneAt === undefined ? {} : { doneAt }),
   };
 }
 

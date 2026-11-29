@@ -60,7 +60,7 @@ Every resource the ADE uses must be at its best: CPU, memory, GPU, disk, energy,
 
 ## Size
 
-- The UI bundle and the session host binary have size budgets that every pull request checks.
+- The UI bundle and the session host binary have size budgets that every pull request checks. The start screen carries only what it shows: a workspace's conversation and header are their own chunks, which the frame loads right after the first paint, so opening a workspace never waits for them. The header moved out when sub-conversations put the start screen 767 bytes over its budget (2026-11-29).
 - Each new dependency states why it is needed and what it costs in size. Fonts ship subset to the scripts the catalogs need.
 
 ## Conversations grow without bound

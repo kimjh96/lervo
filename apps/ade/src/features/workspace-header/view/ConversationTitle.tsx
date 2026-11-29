@@ -9,6 +9,7 @@ import {
   type Workspace,
   useWorkspaceStore,
 } from "../../workspaces";
+import { ChevronRightIcon } from "../../../ui/icons";
 import styles from "./ConversationTitle.module.css";
 
 /**
@@ -17,6 +18,36 @@ import styles from "./ConversationTitle.module.css";
  * title. A core that does not rename conversations shows the title as text.
  */
 export function ConversationTitle(props: { workspace: Workspace }) {
+  return (
+    <span className={styles.trail}>
+      <ParentTitle workspace={props.workspace} />
+      <OwnTitle workspace={props.workspace} />
+    </span>
+  );
+}
+
+/**
+ * A sub-conversation's parent, before its own title and quieter (ADR-0666): pressing it opens the
+ * parent. A top-level conversation, or one whose parent is closed, shows none.
+ */
+function ParentTitle(props: { workspace: Workspace }) {
+  const parentId = props.workspace.parentWorkspaceId;
+  const parent = useWorkspaceStore((store) =>
+    store.workspaces.find((workspace) => workspace.workspaceId === parentId),
+  );
+  const select = useWorkspaceStore((store) => store.select);
+  if (parent === undefined) return null;
+  return (
+    <>
+      <button type="button" className={styles.parent} onClick={() => select(parent.workspaceId)}>
+        {parent.title ?? parent.branch}
+      </button>
+      <ChevronRightIcon size="sm" />
+    </>
+  );
+}
+
+function OwnTitle(props: { workspace: Workspace }) {
   const intl = useIntl();
   const commands = useApplicationCommands();
   const lists = useListCache();

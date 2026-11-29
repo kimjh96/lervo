@@ -111,6 +111,8 @@ export interface WorkspaceStartOptions {
   readonly startedBy?: string;
   /** The conversation the workspace is a member workspace of (ADR-0661). */
   readonly room?: string;
+  /** The conversation this one is a sub-conversation of (ADR-0666). */
+  readonly parent?: string;
   /**
    * Whether the session host answers the agents' questions with choices. A provider that cannot
    * ask through its stream, or a conversation in the terminal, asks in prose.
@@ -180,6 +182,7 @@ export async function startWorkspaceFromInstruction(
       ...(options.title === undefined ? {} : { title: options.title }),
       ...(options.startedBy === undefined ? {} : { startedBy: options.startedBy }),
       ...(options.room === undefined ? {} : { room: options.room }),
+      ...(options.parent === undefined ? {} : { parent: options.parent }),
     },
     {
       adapter,
@@ -281,6 +284,7 @@ export async function openWorkspace(
       ...(previous.questions === true && mode === "native" ? { questions: true } : {}),
     }),
     previous.agentId,
+    workspaceId,
   );
   if (launch.settingsFile !== null) await writeHostedSessionSettings(launch.settingsFile);
   const written =

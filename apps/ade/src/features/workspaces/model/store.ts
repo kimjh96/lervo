@@ -17,6 +17,10 @@ interface WorkspaceStore {
   readonly changeFailure: string | null;
   /** The conversation whose title the person edits in its sidebar row, or null. */
   readonly renaming: string | null;
+  /** The conversations whose sub-conversations the person folded in the sidebar (ADR-0666). */
+  readonly folded: ReadonlySet<string>;
+  /** Folds or unfolds a conversation's sub-conversations. */
+  toggleFolded(workspaceId: string): void;
   /**
    * The application commands the core named in its last workspace list: empty for an older core
    * that names none, and null before the first list.
@@ -41,6 +45,13 @@ export const useWorkspaceStore = create<WorkspaceStore>((set) => ({
   listFailure: null,
   changeFailure: null,
   renaming: null,
+  folded: new Set(),
+  toggleFolded: (workspaceId) =>
+    set((store) => {
+      const folded = new Set(store.folded);
+      if (!folded.delete(workspaceId)) folded.add(workspaceId);
+      return { folded };
+    }),
   advertisedCommands: null,
   statuses: {},
   selected: null,

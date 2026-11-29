@@ -24,7 +24,7 @@ import { queuedReplies, type TurnEnd, turnEnds } from "../model/turns";
 import { useShowsTurnSummaries } from "./TurnSummariesProvider";
 import { TurnSummaryLine } from "./TurnSummaryLine";
 import { SpeakerLine } from "./SpeakerLine";
-import { useFollowLatest } from "./follow-latest";
+import { useFollowLatest, useJumpToLatest } from "./follow-latest";
 
 /**
  * The items a window shows. A row depends on the items before it: its spacing and speaker line on
@@ -83,6 +83,8 @@ export function Conversation(props: {
   turnOpen?: boolean | undefined;
   /** When a reply was sent while the agent worked; such replies say they wait until it answers. */
   queuedSince?: number | null | undefined;
+  /** Counts the messages the person sent; each returns the view to the end, where it lands. */
+  sends?: number | undefined;
 }) {
   // A conversation with joined agents is one timeline of their sessions (Lervo ADE rooms).
   const lead = useConversationStore((store) => store.window);
@@ -140,10 +142,7 @@ export function Conversation(props: {
     onLoadLater: () => props.onLoadLater(),
   });
   const totalSize = virtualizer.getTotalSize();
-  const jump = () => {
-    props.onJumpToLatest();
-    follow();
-  };
+  const jump = useJumpToLatest(props.sends ?? 0, props.onJumpToLatest, follow);
 
   return (
     <OpenQuestions open={openNow}>

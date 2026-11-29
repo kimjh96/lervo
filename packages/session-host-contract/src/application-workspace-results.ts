@@ -72,6 +72,16 @@ export const workspaceSummarySchema = {
     activeAt: timestampSchema,
     /** When the owner pinned the conversation; absent when it is not pinned or the core is older. */
     pinnedAt: timestampSchema,
+    /**
+     * The conversation this one is a sub-conversation of (ADR-0666): an agent started it from
+     * there, and the list nests it there. Absent for a top-level conversation.
+     */
+    parentWorkspaceId: identifierSchema,
+    /**
+     * When the lead declared a sub-conversation's work done (ADR-0666); the interface closes it once
+     * none of its sessions works. Absent until then.
+     */
+    doneAt: timestampSchema,
   },
 } as const;
 

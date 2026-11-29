@@ -30,3 +30,37 @@
 .field {
   field-sizing: content;
 }
+
+/* A sub-conversation's title follows its parent's, quieter, with a small chevron between
+   (ADR-0666). */
+.trail {
+  display: inline-flex;
+  gap: var(--space-6);
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--color-text-tertiary);
+}
+
+.parent {
+  flex: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-weight: var(--font-weight-regular);
+  white-space: nowrap;
+  background: transparent;
+  cursor: pointer;
+}
+
+.parent:hover {
+  color: var(--color-text-primary);
+}
+
+.parent:focus-visible {
+  border-radius: var(--radius-sm);
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-offset);
+}

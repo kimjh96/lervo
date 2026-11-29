@@ -129,7 +129,7 @@ describe("tool lines", () => {
     );
   });
 
-  it("names a line's other commands after what Lervo did, as the agent's own", () => {
+  it("reads a line that also ran other commands as what Lervo did, and opens to all of it", () => {
     const text =
       "lervo workstream current --context 2>&1 | head -80; echo ---; ls -la; ls docs; git log -5";
     const mixed = (status: "succeeded" | "failed") =>
@@ -143,9 +143,9 @@ describe("tool lines", () => {
         },
       });
     const closed = render(mixed("succeeded"));
-    expect(closed).toMatch(/Read the workstream.*Bash.*ls -la; ls docs; git log -5/su);
-    expect(closed).not.toContain("head -80");
-    expect(closed).toContain("data-shared");
+    expect(closed).toContain("Read the workstream");
+    for (const noise of ["Bash", "git log -5", "ls -la", "head -80"])
+      expect(closed).not.toContain(noise);
     // Opened, the line shows the exact command it ran.
     expect(render(mixed("succeeded"), ["i1"])).toContain("| head -80; echo ---; ls -la");
     // A failure is the line's, since either part may have failed.

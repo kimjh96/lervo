@@ -1814,5 +1814,29 @@
   "agents.working": {
     "defaultMessage": "{name} is working",
     "description": "Accessible name of a working agent's mark at the end of a conversation's row."
+  },
+  "lervo.command.workspace.done": {
+    "defaultMessage": "Finished this sub-conversation",
+    "description": "What Lervo did when the lead ran `lervo workspace done`, as a quiet line in the sub-conversation; Lervo then closes it."
+  },
+  "room.reportedTo": {
+    "defaultMessage": "Reported to {agent} in <link>{title}</link>",
+    "description": "A quiet line in a sub-conversation when its agent's report went up to the agent that started it, in the parent conversation; the title opens it."
+  },
+  "room.reportedFrom": {
+    "defaultMessage": "{agent} reported from <link>{title}</link>",
+    "description": "A quiet line in a conversation before a report that came up from one of its sub-conversations; the title opens it."
+  },
+  "room.answeredTo": {
+    "defaultMessage": "Answered {agent} in <link>{title}</link>",
+    "description": "A quiet line in a conversation when an answer to a report went back down to the sub-conversation it came from; the title opens it."
+  },
+  "room.answeredFrom": {
+    "defaultMessage": "{agent} answered from <link>{title}</link>",
+    "description": "A quiet line in a sub-conversation before an answer that came down from its parent conversation; the title opens it."
+  },
+  "room.closedConversation": {
+    "defaultMessage": "a closed conversation",
+    "description": "Stands in for the title of a conversation that is no longer listed, in a quiet line that names it."
   }
 }

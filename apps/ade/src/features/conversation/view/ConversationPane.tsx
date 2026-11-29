@@ -1,5 +1,5 @@
 import type { TurnSummary } from "@lervo/session-host-contract";
-import { type ReactNode, useCallback, useLayoutEffect } from "react";
+import { type ReactNode, useCallback, useLayoutEffect, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 
 import type { PreparedImage } from "../../../ports";
@@ -63,6 +63,9 @@ export function ConversationPane(props: {
     return () => source.close();
   }, [source]);
   const readImage = useCallback((imageId: string) => source.readImage(imageId), [source]);
+  // Each message the person sends returns the view to the conversation's end, where it lands.
+  const [sends, setSends] = useState(0);
+  const send = props.onSend ?? ((text, images) => source.send(text, sentImages(images)));
   return (
     <div className={styles.pane}>
       {/* The wait's place covers the pane and centers it; Presence keeps its layers at the start
@@ -93,6 +96,7 @@ export function ConversationPane(props: {
                 lead={props.notice}
                 turnOpen={props.working !== null}
                 queuedSince={props.queuedSince ?? null}
+                sends={sends}
                 dock={
                   <>
                     {/* The working line keeps its row, so the conversation never moves as work starts
@@ -104,9 +108,11 @@ export function ConversationPane(props: {
                     </div>
                     <Composer
                       draftKey={props.draftKey}
-                      onSend={
-                        props.onSend ?? ((text, images) => source.send(text, sentImages(images)))
-                      }
+                      onSend={(text, images) => {
+                        const sent = send(text, images);
+                        setSends((count) => count + 1);
+                        return sent;
+                      }}
                       acceptsImages={props.acceptsImages}
                       mentionables={props.mentionables}
                       onStop={props.onStop}

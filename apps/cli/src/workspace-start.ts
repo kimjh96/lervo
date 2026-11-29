@@ -130,6 +130,8 @@ export interface WorkspaceStartRequest {
   readonly startedBy?: string;
   /** The conversation this workspace is a member workspace of (ADR-0661). */
   readonly room?: string;
+  /** The conversation this one is a sub-conversation of (ADR-0666). */
+  readonly parent?: string;
 }
 
 export interface WorkspaceStartResult {
@@ -201,6 +203,16 @@ export function workspacePathFor(
 ): string {
   const leaf = branch.slice(branch.lastIndexOf("/") + 1);
   return resolve(home, basename(repositoryRoot), leaf);
+}
+
+/** The conversation a workspace is a member of, or a sub-conversation of (ADR-0661, ADR-0666). */
+function conversationLinks(
+  request: WorkspaceStartRequest,
+): Pick<HostedLaunchRecord, "room" | "parent"> {
+  return {
+    ...(request.room === undefined ? {} : { room: request.room }),
+    ...(request.parent === undefined ? {} : { parent: request.parent }),
+  };
 }
 
 /**
@@ -280,6 +292,7 @@ export async function startWorkspace(
           : { ...intent, hooks: { ...intent.hooks, terminal } },
       ),
       request.participants?.agentId,
+      request.room ?? placement.workspaceId,
     );
     if (launch.settingsFile !== null) await ports.writeSettings(launch.settingsFile);
     const written =
@@ -305,7 +318,7 @@ export async function startWorkspace(
             participants: [...request.participants.participants],
           }),
       ...(request.startedBy === undefined ? {} : { startedBy: request.startedBy }),
-      ...(request.room === undefined ? {} : { room: request.room }),
+      ...conversationLinks(request),
       ...(base === undefined
         ? {}
         : {

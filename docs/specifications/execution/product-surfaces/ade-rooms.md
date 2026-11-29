@@ -48,7 +48,7 @@ Agents mention each other directly, choosing by role and by what each has learne
   - how a mention works: write `@Name` when the work needs that agent's role or knowledge, and its answer comes back as a turn.
   - that an agent it mentions joins and works in its own worktree, so each teammate's work inside the conversation's topic goes to that teammate by mention, and that no role, the product owner's included, routes work;
   - that it answers whoever asked, keeps working until the request is done or it is blocked, and then says what it did, what comes next, and what it needs from whom; that the conversation's lead keeps the owner informed and raises what only the owner can decide; and that anyone speaks to the owner directly when only the owner can answer (ADR-0661);
-  - that it commits in its own worktree, seals a finished, committed change with `lervo workspace seal --write`, and reads but never writes the other agents' worktrees, with each agent's worktree path; a reader from before ADR-0661 hears instead that it reads only;
+  - that it commits in its own worktree, lands finished, committed work as the project's instructions say, names the commits in its report, and reads but never writes the other agents' worktrees, with each agent's worktree path; `lervo workspace seal` does not exist yet (coordination slice 2), so the block never names it; a reader from before ADR-0661 hears instead that it reads only;
   - how to start a conversation, only for a topic of its own, for itself or handed to the teammate whose topic it is with `--lead` (ADR-0657);
   - that work in this conversation's topic goes to the teammate here, by mention, even when that teammate leads conversations of its own, and that only work belonging to one of those conversations' own topics goes there with `lervo workspace send`, with the open conversations its teammates lead (ADR-0664);
   - for an agent whose role carries `agent.hire`, how to hire: with `lervo agent hire --role <role ID> --name <nickname>`, naming each hire like a person, such as Bora, never by its specialty, which belongs in its role. An agent whose role also carries `organization.coordinate` learns to add a project role with `lervo role add` when no role fits, and to move a teammate with `lervo agent role`; any other hiring agent asks the product owner to add one ([ADR-0662](../../../decisions/coordination/conversations/agent-organization/0662-let-a-lead-shape-the-projects-roles-and-name-hires-like-people.md));
@@ -99,6 +99,19 @@ The resident core decodes every hosted session's output, so it sees each turn en
   - The ADE reads again whenever the lead's session changes status. It places each line at its delivery's time in the timeline, and its title opens the other conversation. An answer outside the loaded pages waits until a page reaches it.
   - A repository below schema 15 has no records and shows no line. The ADE asks only a core that advertises `room.answers`.
 - **Agent-started conversations.** Work that is an agent's own and belongs apart from the conversation it is in, such as a fix it found while reviewing, gets a conversation the agent starts and leads ([ADR-0644](../../../decisions/coordination/conversations/agent-organization/0644-keep-agent-coordination-in-conversations.md)). Nothing waits on the owner.
+
+### Sub-conversations
+
+A conversation an agent starts from another is that conversation's sub-conversation ([ADR-0666](../../../decisions/coordination/conversations/agent-organization/0666-let-a-conversation-hold-sub-conversations.md)):
+
+- **Parent.** Every hosted session carries its conversation's ID as `LERVO_CONVERSATION_ID`, and `lervo workspace start --started-by` records it as the new conversation's `parent`. `workspace.list` reports it as `parentWorkspaceId`.
+- **Reports up, answers down.**
+  - In a sub-conversation, a mention of the agent that started it goes to that agent in the parent conversation as a report (envelope reason `report`), not to a copy here. The lines are `reported_to` here and `reported_from` there.
+  - That agent's next mention of the reporter in the parent goes back down to the sub-conversation as an answer. The lines are `answered_to` there and `answered_from` here.
+  - The router remembers at most 64 reporters per conversation.
+- **When to open one.** The room block names it: a long, separate stream of work, a deep exchange between specialists, or parallel work. Short work, answers, decisions, and coordination stay in the conversation. Work on an open sub-conversation's topic goes there with `lervo workspace send`. The block lists the conversation's open sub-conversations, at most 12.
+- **Closing.** The lead runs `lervo workspace done` after its final report, which records `doneAt` in the conversation's host-side profile. `workspace.list` reports it. Once no session of it works or waits on the owner, and the owner is not reading it, the ADE closes it as the header's close does. A refused close leaves it open, and is not tried again while the ADE runs.
+- **The sidebar and the header.** See [Lervo ADE motion](ade-motion.md), "Moving a row" and "Working status", and ADR-0666.
 
 ### How an agent starts a conversation
 

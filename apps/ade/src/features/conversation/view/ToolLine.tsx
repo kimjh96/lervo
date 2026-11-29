@@ -160,8 +160,8 @@ function PreviewLines(props: {
 
 /**
  * What a closed line says. A Lervo command reads as what Lervo did, and opens to the exact command
- * it ran. A line that also ran other commands names them after it as the agent's own, in the mono
- * face, and a failure is the line's, since either part may have failed.
+ * it ran. A line that also ran other commands reads the same, and opening it shows them with the
+ * rest of the command; a failure is the line's, at its end, since either part may have failed.
  */
 function Summary({ tool, detail }: { tool: ToolItem["tool"]; detail: ToolDetail }) {
   const lervo = detail.lervo;
@@ -177,9 +177,7 @@ function Summary({ tool, detail }: { tool: ToolItem["tool"]; detail: ToolDetail 
   if (others !== undefined)
     return (
       <>
-        <LervoSentence lervo={lervo} failed={false} shared />
-        <span className={styles.name}>{tool.name}</span>
-        <Subject subject={{ kind: "command", text: others }} />
+        <LervoSentence lervo={lervo} failed={false} />
         <Result tool={tool} />
       </>
     );

@@ -146,6 +146,11 @@ const startedMessages: Readonly<Record<string, MessageDescriptor>> = {
   conversation_started_by: { id: "room.conversationStartedBy" },
   work_sent: { id: "room.workSent" },
   work_sent_from: { id: "room.workSentFrom" },
+  // A report up from a sub-conversation, and the answer back down (ADR-0666).
+  reported_to: { id: "room.reportedTo" },
+  reported_from: { id: "room.reportedFrom" },
+  answered_to: { id: "room.answeredTo" },
+  answered_from: { id: "room.answeredFrom" },
 };
 
 /** The lines that carry the other conversation's title; the rest name it from the list. */
@@ -161,6 +166,19 @@ function StartedLine({ item }: { item: Extract<ConversationItem, { kind: "lervo_
     ? String(item.parameters.title ?? "")
     : (known?.title ?? known?.branch ?? null);
   const agent = String(item.parameters.agent ?? "");
+  if (title === null && item.code !== "conversation_started_by")
+    return (
+      <p className={styles.roomLine}>
+        <FormattedMessage
+          {...startedMessages[item.code]}
+          values={{
+            agent,
+            title: <FormattedMessage id="room.closedConversation" />,
+            link: (chunks: ReactNode) => chunks,
+          }}
+        />
+      </p>
+    );
   if (title === null)
     return (
       <p className={styles.roomLine}>
