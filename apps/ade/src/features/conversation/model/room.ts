@@ -19,8 +19,12 @@ export interface RoomView {
   readonly changes: ReadonlySet<string>;
 }
 
-/** How close in time two copies of the owner's turn are, when it went to several agents. */
-const SAME_TURN_MS = 10_000;
+/**
+ * How far apart two copies of the owner's turn may arrive in different agents' sessions. The
+ * agents a turn mentions join one after another, each within the core link's command deadline of
+ * 120 s, so the copies of one turn spread over tens of seconds (46 s for five agents).
+ */
+const SAME_TURN_MS = 120_000;
 
 function spokenByAgent(item: ConversationItem): boolean {
   return item.kind === "agent_message" || item.kind === "tool_activity" || item.kind === "question";
@@ -29,7 +33,7 @@ function spokenByAgent(item: ConversationItem): boolean {
 /**
  * Interleaves the lead's window with the sessions of the agents that joined, by time. A delivered
  * turn repeats a message the timeline already shows, so peer messages leave a room's timeline,
- * and the owner's turn sent to several agents shows once. A member's items older than the lead's
+ * and the owner's turn sent to several agents shows once, however late the last one joined. A member's items older than the lead's
  * window wait until that window reaches them, so earlier pages stay in order. A conversation
  * without members is the lead's window unchanged.
  */
@@ -51,19 +55,26 @@ export function roomView(
         order: lead.items.length + order,
       });
     });
-  const owner: { text: string; at: number }[] = [];
+  // Each owner's turn shown so far: its text, the sessions that hold a copy, and the latest copy.
+  const owner: { text: string; lanes: Set<string | null>; at: number }[] = [];
   const kept = tagged
     .toSorted((a, b) => a.item.createdAtMs - b.item.createdAtMs || a.order - b.order)
-    .filter(({ item }) => {
+    .filter(({ item, agentId }) => {
       if (item.kind === "peer_message") return false;
       if (item.kind !== "user_message") return true;
-      if (
-        owner.some(
-          (seen) => seen.text === item.text && Math.abs(seen.at - item.createdAtMs) < SAME_TURN_MS,
-        )
-      )
+      // Another session's copy of a turn already shown; a session's own repeat is a new turn.
+      const turn = owner.find(
+        (seen) =>
+          seen.text === item.text &&
+          !seen.lanes.has(agentId) &&
+          item.createdAtMs - seen.at < SAME_TURN_MS,
+      );
+      if (turn !== undefined) {
+        turn.lanes.add(agentId);
+        turn.at = item.createdAtMs;
         return false;
-      owner.push({ text: item.text, at: item.createdAtMs });
+      }
+      owner.push({ text: item.text, lanes: new Set([agentId]), at: item.createdAtMs });
       return true;
     });
   const speakers = new Map<string, string>();

@@ -68,6 +68,33 @@ describe("a conversation of several agents' sessions", () => {
     expect(alone.changes.size).toBe(0);
   });
 
+  it("shows a first turn once when the mentioned agents joined tens of seconds apart", () => {
+    // The five sessions of one conversation received its first turn 0, 14.7, 15.5, 41.3, and
+    // 46 s after the lead's.
+    const text = "@Noel @Eren @Sena @Orin split the plans";
+    const lead = { items: [owner("i1", 0, text)], hasEarlier: false, hasLater: false };
+    const members = [14_700, 15_500, 41_300, 46_000].map((at, index) => ({
+      agentId: `agt_${index}`,
+      sessionId: `ses_${index}`,
+      window: { items: [owner("i1", at, text)], hasEarlier: false, hasLater: false },
+    }));
+    expect(roomView(lead, "agt_lead", members).window.items).toHaveLength(1);
+  });
+
+  it("keeps the owner's repeat to the same agent, and the same words much later", () => {
+    const lead = {
+      items: [owner("i1", 0, "again"), owner("i2", 2000, "again")],
+      hasEarlier: false,
+      hasLater: false,
+    };
+    const later = {
+      agentId: "agt_arin",
+      sessionId: "ses_arin",
+      window: { items: [owner("i1", 300_000, "again")], hasEarlier: false, hasLater: false },
+    };
+    expect(roomView(lead, "agt_ciel", [later]).window.items).toHaveLength(3);
+  });
+
   it("keeps a member's older items out until the lead's window reaches them", () => {
     const lead = { items: [said("i9", 5000, "later")], hasEarlier: true, hasLater: false };
     const arin = {

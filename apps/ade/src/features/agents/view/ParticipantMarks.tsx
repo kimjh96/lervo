@@ -1,8 +1,7 @@
 import { useIntl } from "react-intl";
 
-import { AgentMark } from "./AgentMark";
+import { MarkStack } from "./MarkStack";
 import { useAgentStore } from "../model/store";
-import styles from "./ParticipantsChip.module.css";
 import { Presence } from "../../../ui/Presence";
 
 /**
@@ -25,14 +24,11 @@ export function ParticipantMarks(props: { participants: readonly string[] | unde
     <Presence as="span" justify="end" contentKey={shown.map((agent) => agent.agentId).join(" ")}>
       {shown.length === 0 ? null : (
         <span
-          className={styles.marks}
           role="img"
           aria-label={intl.formatMessage({ id: "agents.participants.label" }, { names })}
           title={names}
         >
-          {shown.map((agent) => (
-            <AgentMark key={agent.agentId} agent={agent} size="sm" />
-          ))}
+          <MarkStack agents={shown} />
         </span>
       )}
     </Presence>

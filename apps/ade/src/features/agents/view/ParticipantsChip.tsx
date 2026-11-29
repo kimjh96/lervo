@@ -4,6 +4,7 @@ import { useIntl } from "react-intl";
 
 import { ChevronDownIcon } from "../../../ui/icons";
 import { AgentMark } from "./AgentMark";
+import { MarkStack } from "./MarkStack";
 import { PopoverMenu } from "../../../ui/PopoverMenu";
 import { Presence } from "../../../ui/Presence";
 import { HIRE_PRODUCT_OWNER, toggleParticipant } from "../model/decisions";
@@ -72,16 +73,14 @@ export function ParticipantsChip(props: {
           })
         }
       >
-        {/* Choosing another participant crossfades the marks and names to their new width. */}
+        {/* Choosing another participant, or another project's, crossfades the marks and names
+            to their new width as one: two places that resized apart could leave the names over
+            the marks (owner, 2026-11-29). */}
         <Presence as="span" contentKey={chosenKey}>
-          <span className={styles.marks}>
-            {chosen.slice(0, SHOWN_MARKS).map((agent) => (
-              <AgentMark key={agent.agentId} agent={agent} size="sm" />
-            ))}
+          <span className={styles.content}>
+            <MarkStack agents={chosen.slice(0, SHOWN_MARKS)} />
+            <span className={styles.names}>{names}</span>
           </span>
-        </Presence>
-        <Presence as="span" contentKey={chosenKey}>
-          <span className={styles.names}>{names}</span>
         </Presence>
         <ChevronDownIcon size="sm" />
       </button>

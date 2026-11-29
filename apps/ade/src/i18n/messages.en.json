@@ -1812,8 +1812,8 @@
     "description": "Accessible name of the pin sign at the end of a pinned conversation's row."
   },
   "agents.working": {
-    "defaultMessage": "{name} is working",
-    "description": "Accessible name of a working agent's mark at the end of a conversation's row."
+    "defaultMessage": "{count, plural, one {{names} is working} other {{names} are working}}",
+    "description": "Accessible name of the working agents' marks at the end of a conversation's row; names lists them, count is how many."
   },
   "lervo.command.workspace.done": {
     "defaultMessage": "Finished this sub-conversation",

@@ -1,7 +1,9 @@
-/* The files a user message named, inside its bubble above the text, under any images. */
+/* The files a user message named, inside its bubble above the text, under any images. They keep
+   the bubble's end edge, the side the person's own messages take. */
 .files {
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
   gap: var(--space-6);
   white-space: normal;
 }
