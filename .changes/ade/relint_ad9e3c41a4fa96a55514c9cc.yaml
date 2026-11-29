@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_ad9e3c41a4fa96a55514c9cc"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Lervo no longer starts a conversation's provider session a second time while another session host or a terminal still runs it, which ended that session's running turn early"

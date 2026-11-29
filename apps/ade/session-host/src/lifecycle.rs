@@ -13,6 +13,7 @@ use lervo_session_protocol::{HostMessage, Identifier, RequestFailedMessageCode};
 use lervo_session_pty::PtyError;
 use lervo_session_stream::StreamError;
 
+use crate::holders;
 use crate::host::Host;
 use crate::messages;
 use crate::native::{self, ExitReport, IndexPlace, StartError};
@@ -132,6 +133,18 @@ impl<C: Core> Host<C> {
                 .map(|session| session.as_str().to_owned())
                 .collect::<Vec<_>>()
         };
+        // Another session host or a terminal may already run this provider session; a second
+        // process would settle the turn the first still runs (ADE sessions, "One process per
+        // session").
+        let (program, provider_session) = (launch.program.clone(), launch.session_id.clone());
+        let held =
+            tokio::task::spawn_blocking(move || holders::holder(&program, &provider_session))
+                .await
+                .ok()
+                .flatten();
+        if held.is_some() {
+            return start_failed(request, "running_elsewhere");
+        }
         let channel = self.next_channel.fetch_add(1, Ordering::Relaxed);
         let started = match launch.mode {
             ConversationMode::Cli => {
