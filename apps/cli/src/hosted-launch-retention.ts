@@ -51,18 +51,41 @@ function dropOldest<T>(records: readonly T[], limit: number, keep: (index: numbe
   });
 }
 
+/** Whether a record is its conversation's lead: its own workspace's writer, neither member nor reader. */
+function leads(record: RetainedRecord): boolean {
+  return record.room === undefined && record.access === undefined;
+}
+
 /**
- * Drops whole conversations until at most `limit` records remain, the one whose newest record is
- * oldest first, so a conversation still at work keeps its agents over one long idle.
+ * Splits off what must leave of open conversations' records so at most `limit` remain: members'
+ * records before any lead's, so a conversation stays listed to the last, and within each, the
+ * conversation whose newest record is oldest first, so one still at work keeps its agents over one
+ * long idle.
  */
 function dropIdlestConversations<T extends RetainedRecord>(records: readonly T[], limit: number) {
   const active = new Map<string, number>();
   records.forEach((record, index) => active.set(conversationOf(record), index));
-  const activity = (index: number) => active.get(conversationOf(records[index]!)) ?? index;
+  const rank = (index: number) => {
+    const record = records[index]!;
+    return [Number(leads(record)), active.get(conversationOf(record)) ?? index, index];
+  };
   const order = records.map((_record, index) => index);
-  order.sort((left, right) => activity(left) - activity(right) || left - right);
+  order.sort((left, right) => {
+    const [a, b] = [rank(left), rank(right)];
+    return a[0]! - b[0]! || a[1]! - b[1]! || a[2]! - b[2]!;
+  });
   const dropped = new Set(order.slice(0, Math.max(0, records.length - limit)));
-  return records.filter((_record, index) => !dropped.has(index));
+  return {
+    kept: records.filter((_record, index) => !dropped.has(index)),
+    evicted: records.filter((_record, index) => dropped.has(index)),
+  };
+}
+
+/** What a rewrite keeps, and the open conversations' records it still had to drop. */
+export interface Retention<T> {
+  readonly kept: T[];
+  /** Records of conversations not retired that left only because the bound was full. */
+  readonly evicted: T[];
 }
 
 /**
@@ -72,16 +95,17 @@ function dropIdlestConversations<T extends RetainedRecord>(records: readonly T[]
  * 2. Past the bound, the oldest records leave first, except the last record of each agent's place
  *    in a conversation not retired. A member's older session in the same workspace leaves; its
  *    session in another workspace of the conversation stays, so retiring the conversation still
- *    finds that worktree.
- * 3. Past the bound still, the idlest conversations leave whole, so the file never grows past it.
+ *    finds that worktree. Readers pick each agent's newest record, never that older one.
+ * 3. Past the bound still, open conversations' records leave too (`dropIdlestConversations`), and
+ *    the caller notes them, so the file never grows past the bound and the loss is never silent.
  */
-export function retainedRecords<T extends RetainedRecord>(
+export function retainRecords<T extends RetainedRecord>(
   records: readonly T[],
   limit: number,
-): T[] {
+): Retention<T> {
   const sessions = lastOf(records, sessionKey);
   const latest = records.filter((_record, index) => sessions.has(index));
-  if (latest.length <= limit) return latest;
+  if (latest.length <= limit) return { kept: latest, evicted: [] };
   const places = lastOf(latest, placeKey);
   const open = dropOldest(
     latest,

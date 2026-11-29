@@ -22,8 +22,14 @@ The bound protected the file's size, not the conversations. Nothing told an open
 - **Retirement marks the records.** `lervo workspace retire` sets `retiredAt` on every record of the workspace it removes. It does the same for each member workspace it retires with the conversation.
 - **Past the bound, the oldest records still leave first, with one exception.** The last record of each agent's place in a conversation that is not retired never leaves. A place is the conversation and the workspace the agent works in there.
   - A member's older session in the same workspace leaves.
-  - A member's session in another workspace of the same conversation stays, such as Haru's earlier workspace. Retiring the conversation reads those records to find and remove that worktree.
-- **The bound stays 256.** If more than 256 places are protected, which takes conversations that were never retired, whole conversations leave, least recently active first. A conversation still at work keeps its oldest member over one that has been idle.
+  - A member's session in another workspace of the same conversation stays, such as Haru's earlier workspace. Retiring the conversation reads those records to find and remove that worktree. Nothing else reads it: `workspace.list` and `room.join` take each agent's newest record in the conversation.
+- **The bound stays 256.** More than 256 protected places takes conversations that were never retired. Past that, open conversations' records leave too:
+  - members' records first, the least recently active conversation's first;
+  - leads' records only after every member's, so a conversation stays listed to the last.
+- **A lost record leaves a note.** Each open conversation's record that leaves this way is noted in `hosted-launch-evictions.json` beside the records, owner-only (mode 0600). The file is `{schemaVersion: 1, evictions}` and keeps the newest 32 notes.
+  - Each note is `{at, conversationId, workspaceId, agentId, lead}`: identifiers only, as in the records.
+  - When a member goes missing from a conversation again, the note names the cause.
+  - A note that cannot be written never fails the launch that caused it. The records are already written, and only the trace is lost.
 - **One writer at a time.** Writes take the same kernel-held lock beside the file that the pending sends use (ADR-0670). Before this change, two processes launching at once could each read the file and write it back, and one launch's record was lost.
 
 ## Mixed versions and rollback

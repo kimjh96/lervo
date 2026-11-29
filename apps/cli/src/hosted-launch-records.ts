@@ -5,12 +5,13 @@ import type { HostedConversationMode, HostedLaunch } from "@lervo/adapter-contra
 import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-knowledge-runtime";
 import { defaultRepositoryRegistryPath } from "@lervo/repository-registry";
 
-import { retainedRecords } from "./hosted-launch-retention.js";
+import { noteHostedLaunchEvictions } from "./hosted-launch-evictions.js";
+import { retainRecords } from "./hosted-launch-retention.js";
 import { withPrivateFileLock } from "./private-file-lock.js";
 import type { WorkspaceBaseNotice } from "./workspace-base.js";
 
 /**
- * Records kept per host; `retainedRecords` chooses which. Lervo 0.73.0 and earlier keep the newest
+ * Records kept per host; `retainRecords` chooses which. Lervo 0.73.0 and earlier keep the newest
  * this many by appending, so the bound stays the same for a host that rolls back.
  */
 export const HOSTED_LAUNCH_RECORD_LIMIT = 256;
@@ -175,14 +176,31 @@ export function listedTime(record: HostedLaunchRecord): string {
   return record.listedAt ?? record.preparedAt;
 }
 
-/** Rewrites the records under the file's lock, keeping at most the bound (`retainedRecords`). */
+/**
+ * Rewrites the records under the file's lock, keeping at most the bound (`retainRecords`), and
+ * notes each record an open conversation lost to it.
+ */
 async function rewriteRecords(
   path: string,
   change: (records: HostedLaunchRecord[]) => HostedLaunchRecord[],
 ): Promise<void> {
   await withPrivateFileLock(path, async () => {
-    const records = retainedRecords(change(await readRecords(path)), HOSTED_LAUNCH_RECORD_LIMIT);
-    await writePrivateJsonFile(path, { schemaVersion: 1, records });
+    const { kept, evicted } = retainRecords(
+      change(await readRecords(path)),
+      HOSTED_LAUNCH_RECORD_LIMIT,
+    );
+    await writePrivateJsonFile(path, { schemaVersion: 1, records: kept });
+    const at = new Date().toISOString();
+    await noteHostedLaunchEvictions(
+      path,
+      evicted.map((record) => ({
+        at,
+        conversationId: conversationOf(record),
+        workspaceId: record.workspaceId,
+        agentId: record.agentId ?? null,
+        lead: isConversationLead(record, conversationOf(record)),
+      })),
+    );
   });
 }
 

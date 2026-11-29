@@ -11,7 +11,8 @@ import {
   recordHostedLaunch,
   roomSessionRecords,
 } from "../src/hosted-launch-records.js";
-import { retainedRecords } from "../src/hosted-launch-retention.js";
+import { hostedLaunchEvictions } from "../src/hosted-launch-evictions.js";
+import { retainRecords } from "../src/hosted-launch-retention.js";
 
 const roots: string[] = [];
 
@@ -69,6 +70,9 @@ function retired(count: number, prefix = "retired"): HostedLaunchRecord[] {
 
 const sessionsOf = (records: readonly HostedLaunchRecord[]) =>
   records.map((record) => record.sessionId);
+
+const retainedRecords = (records: readonly HostedLaunchRecord[], limit: number) =>
+  retainRecords(records, limit).kept;
 
 describe("which hosted launch records stay", () => {
   it("keeps only the last launch of each session, in order", () => {
@@ -128,12 +132,20 @@ describe("which hosted launch records stay", () => {
     expect(sessionsOf(kept)).toEqual(sessionsOf(records.slice(-4)));
   });
 
-  it("drops the idlest open conversations first, keeping an old member of one still at work", () => {
+  it("drops the idlest open conversations' members first, and every lead only after them", () => {
+    // A main conversation left open overnight, its member's record the oldest of all.
+    const idleMember = launch("wsp_im", "idle-member", "agt_idle_member", "wsp_idle");
+    const idleLead = launch("wsp_idle", "idle-lead", "agt_idle_lead");
     const member = launch("wsp_m", "member", "agt_member", "wsp_a");
-    const idle = others(4, "idle");
     const lead = launch("wsp_a", "lead", "agt_lead");
-    const kept = retainedRecords([member, ...idle, lead], 4);
-    expect(sessionsOf(kept)).toEqual(["member", "idle-2", "idle-3", "lead"]);
+    const busy = launch("wsp_bm", "busy-member", "agt_busy_member", "wsp_busy");
+    const busyLead = launch("wsp_busy", "busy-lead", "agt_busy_lead");
+    const records = [idleMember, idleLead, member, lead, busy, busyLead];
+    const { kept, evicted } = retainRecords(records, 4);
+    expect(sessionsOf(evicted)).toEqual(["idle-member", "member"]);
+    expect(sessionsOf(kept)).toEqual(["idle-lead", "lead", "busy-member", "busy-lead"]);
+    // Only once no member is left does a lead leave, the idlest conversation's first.
+    expect(sessionsOf(retainRecords(records, 2).kept)).toEqual(["lead", "busy-lead"]);
   });
 });
 
@@ -154,6 +166,28 @@ describe("the hosted launch records file", () => {
     await recordHostedLaunch(path, launch("wsp_b", "next", "agt_next"));
     await recordHostedLaunch(path, launch("wsp_c", "after", "agt_after"));
     expect(await roomSessionRecords(path, "wsp_a")).toEqual([]);
+  });
+
+  it("notes each record an open conversation lost to a full bound, and none for a retired one", async () => {
+    const path = await recordsPath();
+    await recordHostedLaunch(path, launch("wsp_a", "lead", "agt_lead"));
+    await recordHostedLaunch(path, launch("wsp_m", "member", "agt_member", "wsp_a"));
+    for (const record of retired(HOSTED_LAUNCH_RECORD_LIMIT))
+      await recordHostedLaunch(path, record);
+    expect(await hostedLaunchEvictions(path)).toEqual([]);
+    for (const record of others(HOSTED_LAUNCH_RECORD_LIMIT - 2))
+      await recordHostedLaunch(path, record);
+    expect(await hostedLaunchEvictions(path)).toEqual([]);
+    await recordHostedLaunch(path, launch("wsp_full", "full", "agt_full"));
+    expect(await hostedLaunchEvictions(path)).toEqual([
+      {
+        at: expect.any(String),
+        conversationId: "wsp_a",
+        workspaceId: "wsp_m",
+        agentId: "agt_member",
+        lead: false,
+      },
+    ]);
   });
 
   it("loses no launch when several processes record at once", async () => {
