@@ -1,4 +1,4 @@
 export * from "./model";
 export { useAddProject } from "./view/add-project";
-export { AddProjectSheet } from "./view/AddProjectSheet";
+export { AddProjectSheet, preloadProjectSheet } from "./view/LazyAddProjectSheet";
 export { ProjectSwitcher } from "./view/ProjectSwitcher";
