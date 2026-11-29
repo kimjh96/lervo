@@ -41,6 +41,10 @@ impl HostProgram {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
+        // Its own process group, so nothing that signals the shell's group, such as a terminal
+        // that started the shell, ends the session host with it.
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(&mut command, 0);
         if let Some(path) = path {
             command.env("PATH", path);
         }
