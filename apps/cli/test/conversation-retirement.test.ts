@@ -76,8 +76,6 @@ describe("retiring a conversation's workspace", () => {
     const { first, second, repository } = app;
     // The first conversation claims, changes, and commits src/a.ts; its Stop records the change.
     expect(await write(first.sessionId, first.worktree, "src/a.ts")).toBe("{}\n");
-    // While the first conversation's turn runs, its live lease holds the path against the second.
-    expect(await write(second.sessionId, second.worktree, "src/a.ts")).toContain('"deny"');
     await writeFile(resolve(first.worktree, "src/a.ts"), "export const a = 2;\n");
     await git(first.worktree, "add", "-A");
     await git(first.worktree, "commit", "-m", "a");
@@ -86,6 +84,12 @@ describe("retiring a conversation's workspace", () => {
     const [generation] = await listConversationWorkspaceGenerations(repository, first.workspaceId);
     expect(changes.get(generation!.workspaceId)?.paths).toEqual(["src/a.ts"]);
     expect((await assignmentOf(first.leadAgentId)).lease).not.toBeNull();
+    // Its next turn claims src/b.ts and leaves it unwritten.
+    expect(await write(first.sessionId, first.worktree, "src/b.ts")).toBe("{}\n");
+    // The second conversation claims the committed src/a.ts, which Stop released, but not the
+    // src/b.ts the first conversation's live lease holds.
+    expect(await write(second.sessionId, second.worktree, "src/a.ts")).toBe("{}\n");
+    expect(await write(second.sessionId, second.worktree, "src/b.ts")).toContain('"deny"');
     await selectWorkstreamIn(first.worktree);
     await selectWorkstreamIn(second.worktree);
     expect((await boundConversations(repository)).sort()).toEqual(
@@ -111,7 +115,7 @@ describe("retiring a conversation's workspace", () => {
     );
     await expect(lstat(first.worktree)).rejects.toMatchObject({ code: "ENOENT" });
     // The second conversation now claims the path the retired one held.
-    expect(await write(second.sessionId, second.worktree, "src/a.ts")).toBe("{}\n");
+    expect(await write(second.sessionId, second.worktree, "src/b.ts")).toBe("{}\n");
     // Its workstream binding goes; a retired conversation never resumes.
     expect(await boundConversations(repository)).toEqual([second.workspaceId]);
     // The second conversation's records stay.
