@@ -24,6 +24,15 @@ function planText(plan: NodeHistoryMovePlan): string {
     `quarantined here: ${plan.target.quarantined.join(", ") || "none"} (${plan.target.head?.seq ?? 0} events, kept, never merged)`,
     `space: ${plan.space.requiredBytes} bytes needed, ${plan.space.availableBytes} free`,
     `readiness limit: ${plan.readinessLimitSeconds} seconds`,
+    `writers ignoring the marker: ${
+      plan.writers.status === "unreadable"
+        ? "process table unreadable"
+        : plan.writers.stale
+            .map(
+              (writer) => `${writer.kind} ${writer.pid ?? "(pointer)"} ${writer.cliVersion ?? "?"}`,
+            )
+            .join(", ") || "none"
+    }`,
     ...plan.blockers.map((blocker) => `blocked: ${blocker.code}: ${blocker.message}`),
     "This plan is read-only. Apply it with the exact plan ID.",
   ];

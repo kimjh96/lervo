@@ -34,6 +34,11 @@ import {
   writeMovingMarker,
   type TargetQuarantine,
 } from "./node-history-move-layout.js";
+import {
+  scanStaleEventWriters,
+  staleWriterRefusal,
+  type ScanStaleEventWriters,
+} from "./node-history-move-writer-scan.js";
 
 /** Fixed, path-free failure meanings of the carry; each one rolls the whole move back. */
 const CARRY_FAILURES = {
@@ -45,6 +50,10 @@ const CARRY_FAILURES = {
     "The new checkout lacks stored artifacts that the copied event history names.",
   node_history_move_source_drifted:
     "The old checkout's event history changed while the move held it, so the move was undone.",
+  node_history_move_stale_writer_running:
+    "A Lervo process that ignores the history-move marker was running, so the move was undone.",
+  node_history_move_writers_unreadable:
+    "The host's process table could not be read inside the move, so the move was undone.",
 } as const;
 type CarryFailure = keyof typeof CARRY_FAILURES;
 
@@ -52,8 +61,9 @@ class CarryError extends Error {
   constructor(
     readonly code: CarryFailure,
     cause?: unknown,
+    message: string = CARRY_FAILURES[code],
   ) {
-    super(CARRY_FAILURES[code], { cause });
+    super(message, { cause });
   }
 }
 
@@ -61,6 +71,7 @@ class CarryError extends Error {
 export interface NodeHistoryMoveCarryPorts {
   copyCarriedFiles: typeof copyCarriedFiles;
   missingCarriedReferences: typeof missingCarriedReferences;
+  scanWriters: ScanStaleEventWriters;
 }
 
 export interface NodeHistoryMoveTimings {
@@ -129,6 +140,11 @@ export class NodeHistoryMove {
     try {
       drainEventWriters(sourceDatabase);
       drainEventWriters(targetDatabase);
+    } catch (error) {
+      throw new CarryError("node_history_move_copy_failed", error);
+    }
+    await this.refuseStaleWriters();
+    try {
       this.sourceHead = readEventHead(sourceDatabase);
       this.quarantine = await quarantineTargetStore(targetRoot, moveId, this.now());
       await stageCasObjects(
@@ -146,6 +162,19 @@ export class NodeHistoryMove {
     this.targetMarked = false;
     this.targetReleasedAt = this.clock();
     return this.carriedHead;
+  }
+
+  /**
+   * ADR-0680: plan checked the host before the freeze. Inside it the old Node is stopped, so
+   * nothing is excluded, and a writer that started since, or outlived its Node, is caught.
+   */
+  private async refuseStaleWriters(): Promise<void> {
+    const scan = this.input.carry?.scanWriters ?? scanStaleEventWriters;
+    const refusal = staleWriterRefusal(
+      await scan({ roots: [this.input.sourceRoot, this.input.targetRoot] }),
+    );
+    if (refusal !== null)
+      throw new CarryError(refusal.code as CarryFailure, undefined, refusal.message);
   }
 
   private async verify(): Promise<void> {
@@ -306,7 +335,11 @@ export class NodeHistoryMove {
       ) as Error;
     }
     return Object.assign(
-      new NodeCliConfigurationTransitionError(error, code, CARRY_FAILURES[code]) as Error,
+      new NodeCliConfigurationTransitionError(
+        error,
+        code,
+        error instanceof CarryError ? error.message : CARRY_FAILURES[code],
+      ) as Error,
       { predecessorUnchanged: true },
     );
   }

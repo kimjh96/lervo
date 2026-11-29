@@ -45,18 +45,24 @@ async function quarantines(root: string): Promise<string[]> {
   );
 }
 
+/** A host whose every Lervo process honors the marker; the real host's table is never read. */
+const noStaleWriter = async () => ({ status: "read" as const, stale: [] });
+const plan = async (f: HistoryMoveFixture, nodeReady = true) =>
+  planNodeHistoryMove(await f.subject(nodeReady), noStaleWriter);
+
 async function apply(
   f: HistoryMoveFixture,
   extra: Partial<Parameters<typeof applyNodeHistoryMove>[0]> = {},
 ) {
-  const plan = await planNodeHistoryMove(await f.subject());
-  expect(plan.blockers).toEqual([]);
+  const approved = await plan(f);
+  expect(approved.blockers).toEqual([]);
   return applyNodeHistoryMove({
     subject: () => f.subject(),
-    planId: plan.planId,
+    planId: approved.planId,
     homeDirectory: f.home,
     ports: f.ports(),
     ...extra,
+    carry: { scanWriters: noStaleWriter, ...extra.carry },
   });
 }
 
@@ -85,8 +91,8 @@ describe("carrying a Node's event history into another checkout (ADR-0679)", () 
       const targetHead = head(f.next);
       expect(sourceHead?.seq).toBe(41);
       expect(targetHead?.seq).toBe(3);
-      const plan = await planNodeHistoryMove(await f.subject());
-      expect(plan).toMatchObject({
+      const planned = await plan(f);
+      expect(planned).toMatchObject({
         outcome: "ready",
         source: {
           head: sourceHead,
@@ -95,8 +101,9 @@ describe("carrying a Node's event history into another checkout (ADR-0679)", () 
         target: { head: targetHead },
       });
       // The plan names no path: it is read by reviewers and may be posted.
-      expect(JSON.stringify(plan)).not.toContain(f.previous);
-      expect(JSON.stringify(plan)).not.toContain(f.next);
+      expect(planned.writers).toEqual({ status: "read", stale: [] });
+      expect(JSON.stringify(planned)).not.toContain(f.previous);
+      expect(JSON.stringify(planned)).not.toContain(f.next);
       const duringCopy: string[] = [];
       const atStart: string[] = [];
       f.hooks.onStart = async (root) => {
@@ -274,7 +281,7 @@ describe("planning a history move (ADR-0679)", () => {
     const f = await historyMoveNode(roots);
     try {
       await mkdir(resolve(f.previous, ".lervo/data/replay"), { recursive: true });
-      const blocked = await planNodeHistoryMove(await f.subject(false));
+      const blocked = await plan(f, false);
       expect(blocked.outcome).toBe("blocked");
       expect(blocked.blockers.map((blocker) => blocker.code)).toEqual([
         "node_history_move_node_unhealthy",
@@ -285,9 +292,9 @@ describe("planning a history move (ADR-0679)", () => {
       await cp(resolve(f.previous, ".lervo/data"), resolve(f.next, ".lervo/data"), {
         recursive: true,
       });
-      expect(
-        (await planNodeHistoryMove(await f.subject())).blockers.map((blocker) => blocker.code),
-      ).toEqual(["node_history_move_not_needed"]);
+      expect((await plan(f)).blockers.map((blocker) => blocker.code)).toEqual([
+        "node_history_move_not_needed",
+      ]);
     } finally {
       await f.close();
     }
@@ -297,19 +304,94 @@ describe("planning a history move (ADR-0679)", () => {
     const f = await historyMoveNode(roots);
     try {
       const before = await f.snapshot();
-      const plan = await planNodeHistoryMove(await f.subject());
+      const planned = await plan(f);
       await writeFile(resolve(f.previous, ".lervo/data/report-storage.json"), "{}\n");
       await expect(
         applyNodeHistoryMove({
           subject: () => f.subject(),
-          planId: plan.planId,
+          planId: planned.planId,
           homeDirectory: f.home,
           ports: f.ports(),
+          carry: { scanWriters: noStaleWriter },
         }),
       ).rejects.toMatchObject({ code: "node_history_move_plan_stale" });
       expect(await f.snapshot()).toEqual(before);
       expect(storeMoveMarker(f.previous)).toBeNull();
       expect(await readdir(resolve(f.next, ".lervo/data"))).not.toContain(".history-move-staging");
+    } finally {
+      await f.close();
+    }
+  });
+});
+
+describe("refusing writers that ignore the marker (ADR-0680)", () => {
+  const stale = {
+    pid: 4242,
+    kind: "application_serve" as const,
+    cliVersion: "0.73.0",
+    markerSupport: "missing" as const,
+  };
+
+  it("blocks the plan while a writer on older code runs, naming only its pid, kind, and version", async () => {
+    const f = await historyMoveNode(roots);
+    try {
+      const scans: unknown[] = [];
+      const blocked = await planNodeHistoryMove(await f.subject(), async (input) => {
+        scans.push(input);
+        return { status: "read", stale: [stale] };
+      });
+      // The Node being moved is the one exception, because the move stops it first.
+      expect(scans).toEqual([
+        { roots: [f.previous, f.next], exclude: { nodeConfigPath: f.config } },
+      ]);
+      expect(blocked.outcome).toBe("blocked");
+      expect(blocked.writers).toEqual({ status: "read", stale: [stale] });
+      const [blocker] = blocked.blockers;
+      expect(blocker?.code).toBe("node_history_move_stale_writer_running");
+      expect(blocker?.message).toContain("application_serve pid 4242 0.73.0 (missing)");
+      expect(JSON.stringify(blocked)).not.toContain(f.previous);
+    } finally {
+      await f.close();
+    }
+  });
+
+  it("blocks the plan when the process table cannot be read", async () => {
+    const f = await historyMoveNode(roots);
+    try {
+      const blocked = await planNodeHistoryMove(await f.subject(), async () => ({
+        status: "unreadable",
+      }));
+      expect(blocked.blockers.map((blocker) => blocker.code)).toEqual([
+        "node_history_move_writers_unreadable",
+      ]);
+    } finally {
+      await f.close();
+    }
+  });
+
+  it.each([
+    [{ status: "read" as const, stale: [stale] }, "node_history_move_stale_writer_running"],
+    [{ status: "unreadable" as const }, "node_history_move_writers_unreadable"],
+  ])("checks again inside the freeze and undoes the move (%j)", async (inside, code) => {
+    const f = await historyMoveNode(roots);
+    try {
+      const before = await f.snapshot();
+      const targetHead = head(f.next);
+      const scans: unknown[] = [];
+      let calls = 0;
+      await expect(
+        apply(f, {
+          carry: {
+            scanWriters: async (input) => {
+              scans.push(input);
+              return ++calls === 1 ? { status: "read", stale: [] } : inside;
+            },
+          },
+        }),
+      ).rejects.toMatchObject({ code });
+      // Plan again at apply, then inside the freeze with nothing excluded.
+      expect(scans.at(-1)).toEqual({ roots: [f.previous, f.next] });
+      await expectRolledBack(f, before, targetHead);
     } finally {
       await f.close();
     }
@@ -340,6 +422,7 @@ describe("restoring after a history move (ADR-0679)", () => {
         sourceRoot: f.previous,
         targetRoot: f.next,
         carry: {
+          scanWriters: noStaleWriter,
           copyCarriedFiles: async (from, to) => {
             await copyCarriedFiles(from, to);
             throw new Error("the mover was killed");

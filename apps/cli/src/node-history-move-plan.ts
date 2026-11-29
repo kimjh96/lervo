@@ -15,6 +15,12 @@ import {
   storeMoveMarker,
 } from "./node-history-move-layout.js";
 import { compareNodeRootMoveStores } from "./node-repository-root-move-stores.js";
+import {
+  scanStaleEventWriters,
+  staleWriterRefusal,
+  type ScanStaleEventWriters,
+  type StaleEventWriterScan,
+} from "./node-history-move-writer-scan.js";
 import type { NodeUpgradeStage } from "./upgrade-node-stage.js";
 
 /** What a history move acts on: the ADR-0672 move plan and the Node stage inspected for it. */
@@ -51,6 +57,8 @@ export interface NodeHistoryMovePlan {
   target: { head: EventHead | null; quarantined: string[] };
   space: { requiredBytes: number; availableBytes: number };
   readinessLimitSeconds: number;
+  /** ADR-0680: live writers whose code ignores the marker, by pid, kind, and CLI version. */
+  writers: StaleEventWriterScan;
   blockers: NodeHistoryMoveBlocker[];
 }
 
@@ -165,6 +173,7 @@ async function storeBlockers(
 /** Read-only on both checkouts. The plan ID covers what apply must find unchanged. */
 export async function planNodeHistoryMove(
   subject: NodeHistoryMoveSubject,
+  scanWriters: ScanStaleEventWriters = scanStaleEventWriters,
 ): Promise<NodeHistoryMovePlan> {
   const sourceRoot = nodeFleetPredecessorRepositoryRoot(subject.plan);
   const targetRoot = subject.plan.desired.repositoryRoot;
@@ -187,6 +196,13 @@ export async function planNodeHistoryMove(
     ...nodeBlockers(subject),
     ...(await storeBlockers(sourceRoot, targetRoot, projectId, layout.unrecognized)),
   ];
+  // The Node being moved runs old code too; the move stops it before it writes a marker.
+  const writers = await scanWriters({
+    roots: [sourceRoot, targetRoot],
+    exclude: { nodeConfigPath: subject.configPath },
+  });
+  const writerRefusal = staleWriterRefusal(writers);
+  if (writerRefusal !== null) blockers.push(writerRefusal);
   if (availableBytes < requiredBytes)
     blockers.push({
       code: "node_history_move_space_insufficient",
@@ -237,6 +253,7 @@ export async function planNodeHistoryMove(
     },
     space: { requiredBytes, availableBytes },
     readinessLimitSeconds: NODE_HISTORY_MOVE_READINESS_LIMIT_MS / 1_000,
+    writers,
     blockers,
   };
 }

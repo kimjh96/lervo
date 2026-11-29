@@ -53,7 +53,7 @@ export async function applyNodeHistoryMove(input: {
   const clock = input.clock ?? (() => performance.now());
   const startedAt = clock();
   const subject = await input.subject();
-  const plan = await planNodeHistoryMove(subject);
+  const plan = await planNodeHistoryMove(subject, input.carry?.scanWriters);
   if (plan.planId !== input.planId)
     failNodeFleetApply(
       "node_history_move_plan_stale",
