@@ -283,7 +283,17 @@ it.each([false, true])(
     const f = await fixture("systemd", "node");
     const before = JSON.stringify({
       repositoryRoot: f.root,
-      outcomeSupervision: { managedExecution: { cliBundle: f.executable } },
+      // ADR-0673 left the managed CLI bundle as the only CLI field, and it lives under a standing
+      // supervision, so the upgrade passes the supervision fence before it replaces the config.
+      outcomeSupervision: {
+        standing: {
+          supervisionId: "supervision.test",
+          ownerAgentId: `agt_${"a".repeat(24)}`,
+          workstreamId: `wks_${"b".repeat(24)}`,
+          mandateHash: `sha256:${"c".repeat(64)}`,
+        },
+        managedExecution: { cliBundle: f.executable },
+      },
     });
     await writeFile(f.config, before);
     const cli = resolve(f.root, "new-cli");
@@ -322,6 +332,17 @@ it.each([false, true])(
       platform: "linux",
       homeDirectory: f.root,
       wait: async () => {},
+      supervisionBusyWaitMs: 0,
+      openSupervisionLeases: async () => ({
+        acquire: () => ({}),
+        release: () => undefined,
+        close: () => undefined,
+      }),
+      resolveStandingSupervision: async (_root, binding) => ({
+        binding: { ...binding, supervisionId: "supervision.test.s1" },
+        index: 1,
+        nextSupervisionId: "supervision.test.s2",
+      }),
       runCommand: async (command, args) => {
         if (args[1] === "stop") {
           expect(admission.tryAcquireWork(session)).toBeNull();
