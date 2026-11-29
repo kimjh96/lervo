@@ -34,22 +34,29 @@ function superseded(activationId: string, path: string): CommandFailure {
 
 /**
  * ADR-0665: retention keeps only the installs of the newest activations, so an older rollback can
- * name an install that is gone. It refuses before any record is written or any link moves.
+ * name an install that is gone. It refuses before its own record is written or any link moves.
+ * Reconciling crashed records runs first and may already have restored their links, so the
+ * refusal names those records instead of claiming nothing changed.
  */
 async function assertTargetsInstalled(
   layout: HostUpgradeLayout,
   activationId: string,
   links: readonly HostLinkChange[],
+  reconciledActivations: readonly string[],
 ): Promise<void> {
   for (const link of links) {
     if (link.current === null) continue;
     const directory = await prunedReleaseDirectory(layout, link.current);
-    if (directory !== null)
-      throw new CommandFailure(
-        "host_upgrade_activation_pruned",
-        `Rolling back ${activationId} would point ${link.path} at ${directory}, which retention removed; nothing was changed. Install that release again with lervo host upgrade --from-release <tag> --apply.`,
-        { activationId, path: link.path, installDirectory: directory },
-      );
+    if (directory === null) continue;
+    const reconciled =
+      reconciledActivations.length === 0
+        ? ""
+        : ` Before that, settling crashed activations ${reconciledActivations.join(", ")} may have restored their links.`;
+    throw new CommandFailure(
+      "host_upgrade_activation_pruned",
+      `Rolling back ${activationId} would point ${link.path} at ${directory}, which retention removed; the rollback was refused and switched no link.${reconciled} Install that release again with lervo host upgrade --from-release <tag> --apply.`,
+      { activationId, path: link.path, installDirectory: directory, reconciledActivations },
+    );
   }
 }
 
@@ -110,7 +117,7 @@ export async function rollbackActivation(
         { activationId },
       );
     const links = undoChanges(journal, target, await readHostLinks(layout));
-    await assertTargetsInstalled(layout, activationId, links);
+    await assertTargetsInstalled(layout, activationId, links, reconciledActivations);
     const base = { rolledBackActivationId: activationId, links, reconciledActivations };
     if (!apply) return { status: "ready", ...base };
     if (links.length === 0) return { status: "rolled_back", ...base };

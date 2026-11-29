@@ -3,8 +3,9 @@ import { readdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { parseServiceConfigPath } from "./node-service-coordinate-parser.js";
 import { readRuntimeReferenceText } from "./node-runtime-reference-file.js";
-import { runtimeReferences } from "./node-runtime-reference-text.js";
+import { childReferences } from "./node-runtime-reference-text.js";
 const MAXIMUM_REFERENCES = 1024;
+const runtimeNamePattern = /^[a-f0-9]{16}$/u;
 
 /** A drop-in directory systemd merges into a Lervo unit: its own, a prefix one, or `service.d`. */
 function systemdDropInDirectory(name: string): boolean {
@@ -21,6 +22,7 @@ async function collectDropInReferences(
   entry: Dirent,
   root: string,
   protectedNames: Set<string>,
+  pattern: RegExp,
 ): Promise<void> {
   if (!entry.isDirectory())
     throw new Error("Runtime retention cannot inspect a service drop-in directory.");
@@ -33,15 +35,20 @@ async function collectDropInReferences(
     if (text === null) continue;
     if (/^\s*ExecStart\s*=/mu.test(text) || text.includes("--config"))
       throw new Error("A service drop-in replaces the command retention reads.");
-    for (const name of runtimeReferences(text, root, "linux")) protectedNames.add(name);
+    for (const name of childReferences(text, root, "linux", pattern)) protectedNames.add(name);
   }
 }
 
+/**
+ * The children of `root` that every Lervo service definition, drop-in, and service configuration
+ * names. ADR-0665 passes the host CLI installs directory and the install name pattern.
+ */
 export async function collectRuntimeServiceReferences(
   home: string,
   platform: NodeJS.Platform,
   root: string,
   protectedNames: Set<string>,
+  pattern: RegExp = runtimeNamePattern,
 ): Promise<void> {
   const directories =
     platform === "darwin"
@@ -58,7 +65,13 @@ export async function collectRuntimeServiceReferences(
       throw new Error("Service reference inventory exceeds its bound.");
     for (const entry of entries) {
       if (platform !== "darwin" && systemdDropInDirectory(entry.name)) {
-        await collectDropInReferences(resolve(directory, entry.name), entry, root, protectedNames);
+        await collectDropInReferences(
+          resolve(directory, entry.name),
+          entry,
+          root,
+          protectedNames,
+          pattern,
+        );
         continue;
       }
       if (
@@ -68,7 +81,7 @@ export async function collectRuntimeServiceReferences(
         continue;
       const text = await readRuntimeReferenceText(resolve(directory, entry.name));
       if (text === null) continue;
-      for (const name of runtimeReferences(text, root, platform)) protectedNames.add(name);
+      for (const name of childReferences(text, root, platform, pattern)) protectedNames.add(name);
       // ADR-0579: every rendered Lervo service, not only a Node, names its configuration last.
       // A definition that mentions --config but cannot be read this way stops the plan.
       const config = parseServiceConfigPath(platform === "darwin" ? "launchd" : "systemd", text);
@@ -77,7 +90,8 @@ export async function collectRuntimeServiceReferences(
       if (config) {
         const content = await readRuntimeReferenceText(config);
         if (content === null) throw new Error("A service configuration is unavailable.");
-        for (const name of runtimeReferences(content, root, platform)) protectedNames.add(name);
+        for (const name of childReferences(content, root, platform, pattern))
+          protectedNames.add(name);
       }
     }
   }

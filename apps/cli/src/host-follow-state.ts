@@ -9,6 +9,7 @@ import {
   type HostFollowFailureDetail,
   type RepositoryUpgradeFailureDetail,
 } from "./host-follow-failure-detail.js";
+import { validFollowRetention, type HostFollowRetention } from "./host-retention-report.js";
 
 /**
  * ADR-0575: what one host's follower remembers, beside the ADR-0571 activation journal. Two files
@@ -75,6 +76,8 @@ export interface HostFollowPass {
   finishedAt: string;
   outcome: RepositoryUpgradeOutcome;
   repositories: HostFollowRepositoryResult[];
+  /** ADR-0665: what retention did after the pass; absent in passes recorded before it. */
+  retention?: HostFollowRetention;
 }
 
 export interface HostFollowState {
@@ -219,7 +222,8 @@ function validState(value: unknown): value is HostFollowState {
         typeof lastPass.finishedAt === "string" &&
         ["current", "blocked", "failed", "host_failure"].includes(lastPass.outcome as string) &&
         Array.isArray(lastPass.repositories) &&
-        lastPass.repositories.every(validRepositoryResult)))
+        lastPass.repositories.every(validRepositoryResult) &&
+        (lastPass.retention === undefined || validFollowRetention(lastPass.retention))))
   );
 }
 

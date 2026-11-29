@@ -15,6 +15,7 @@ import {
   type HostFollowState,
 } from "./host-follow-state.js";
 import type { HostReleaseSource } from "./host-release-source.js";
+import { retentionAttention } from "./host-retention-report.js";
 import type { HostUpgradeLayout } from "./host-upgrade-layout.js";
 import type { ManagedServiceStatus } from "./managed-user-service-write.js";
 
@@ -99,6 +100,8 @@ export interface HostFollowStatus {
   serviceDefinition: FollowServiceDefinition;
   /** ADR-0561: repositories the owner holds on this host; the follower upgrades none of them. */
   holds: RepositoryHold[];
+  /** ADR-0665: conditions the owner should look at, such as retention above its bound. */
+  attention: string[];
 }
 
 /** Read-only: the follower files, the active CLI, and the service manager's view. */
@@ -121,5 +124,8 @@ export async function readFollowStatus(
     service,
     serviceDefinition,
     holds,
+    attention: [retentionAttention(state.lastPass?.retention)].filter(
+      (item): item is string => item !== null,
+    ),
   };
 }

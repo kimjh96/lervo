@@ -14,7 +14,8 @@ import {
   type RetainedRuntimeDirectory,
 } from "./node-runtime-retention-inventory.js";
 import { protectedRuntimeReferences } from "./node-runtime-retention-references.js";
-import { withNodeRuntimeRetentionLock } from "./node-runtime-retention-lock.js";
+import type { HostRuntimeRetention } from "./host-retention-report.js";
+import { isRuntimeLockBusy, withNodeRuntimeRetentionLock } from "./node-runtime-retention-lock.js";
 import { nodeRuntimesDirectory, readCurrentNodeRuntime } from "./node-runtime-pointer.js";
 
 export interface RuntimeRetentionPlan {
@@ -31,6 +32,8 @@ export interface RuntimeRetentionOptions {
   platform?: NodeJS.Platform;
   processCommands?: () => Promise<string>;
   observeProcess?: (pid: number) => ProcessObservation;
+  /** Epoch milliseconds now; the materialization grace counts back from it. */
+  now?: () => number;
 }
 
 /**
@@ -39,13 +42,21 @@ export interface RuntimeRetentionOptions {
  */
 export const RECENT_RUNTIMES_KEPT = 1;
 
+/**
+ * ADR-0665: a runtime materialized this recently always stays. ADR-0579 materializes a launcher
+ * before the service definition that names it is written, and a follower pass can run beside an
+ * interactive `lervo upgrade`, so the newest two may both be unreferenced for that window.
+ */
+export const RUNTIME_MATERIALIZATION_GRACE_MILLISECONDS = 60 * 60 * 1000;
+
 /** Pure retention policy: recency is additional to every independently protected consumer. */
 export function runtimeRetirementCandidates(
   inventory: RetainedRuntimeDirectory[],
   protectedNames: ReadonlySet<string>,
+  materializedSince: number = Number.POSITIVE_INFINITY,
 ): RetainedRuntimeDirectory[] {
   const others = inventory
-    .filter((item) => !protectedNames.has(item.name))
+    .filter((item) => !protectedNames.has(item.name) && item.modifiedAt < materializedSince)
     .sort(
       (left, right) => right.modifiedAt - left.modifiedAt || right.name.localeCompare(left.name),
     );
@@ -70,7 +81,12 @@ export async function planNodeRuntimeRetention(
       throw new Error("Runtime pointer is unavailable.");
     const protectedNames = await protectedRuntimeReferences(input);
     protectedNames.add(current);
-    const candidates = runtimeRetirementCandidates(inventory, protectedNames);
+    const now = input.now?.() ?? Date.now();
+    const candidates = runtimeRetirementCandidates(
+      inventory,
+      protectedNames,
+      now - RUNTIME_MATERIALIZATION_GRACE_MILLISECONDS,
+    );
     return {
       disposition: candidates.length ? "safe_apply" : "current",
       reason: candidates.length ? "runtime_retention_ready" : "runtime_retention_current",
@@ -138,10 +154,18 @@ export async function applyNodeRuntimeRetention(
  * ADR-0665: plans and applies runtime retention as housekeeping after a host upgrade or a follower
  * pass. It never fails its caller: an observation it cannot complete keeps every runtime.
  */
-export async function retainNodeRuntimes(input: RuntimeRetentionOptions = {}): Promise<number> {
+export async function retainNodeRuntimes(
+  input: RuntimeRetentionOptions = {},
+): Promise<HostRuntimeRetention> {
   try {
-    return await applyNodeRuntimeRetention(await planNodeRuntimeRetention(input), input);
-  } catch {
-    return 0;
+    const plan = await planNodeRuntimeRetention(input);
+    if (plan.disposition === "deferred")
+      return { status: "skipped", reason: "references_unavailable" };
+    return { status: "ran", removed: await applyNodeRuntimeRetention(plan, input) };
+  } catch (error) {
+    return {
+      status: "skipped",
+      reason: isRuntimeLockBusy(error) ? "lock_busy" : "retention_failed",
+    };
   }
 }

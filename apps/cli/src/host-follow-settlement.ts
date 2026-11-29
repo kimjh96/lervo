@@ -25,7 +25,7 @@ import {
 } from "./host-follow-state.js";
 import { reconcilePendingActivations } from "./host-link-activation.js";
 import { runRepositoryPass } from "./host-repository-pass.js";
-import { retainHostReleases } from "./host-upgrade.js";
+import { followPassRetention } from "./host-follow-retention.js";
 import { rollbackActivation } from "./host-upgrade-rollback.js";
 import type { RepositoryUpgradeFailureDetail } from "./host-follow-failure-detail.js";
 import { mergeRepositoryResults } from "./host-follow-due.js";
@@ -91,10 +91,7 @@ async function runPassWithActiveCli(
       (async (repositoryRoot) => (await readRepositoryHold(repositoryRoot)) !== null),
   });
   if (raw.outcome === "interrupted") return null;
-  // ADR-0665: a pass can write new Node runtimes, so retention runs after every finished one.
-  await retainHostReleases(dependencies.upgrade, async () => [
-    await dependencies.runningInstallRoot(),
-  ]);
+  const retention = await followPassRetention(dependencies);
   const finishedAt = dependencies.upgrade.now();
   const pass: HostFollowPass = {
     cliTarget: active.target ?? "",
@@ -108,6 +105,7 @@ async function runPassWithActiveCli(
         finishedAt,
       ),
     ),
+    retention,
   };
   return { pass, yieldedRoots: raw.yieldedRoots ?? [] };
 }
@@ -162,7 +160,13 @@ export async function retryRepositories(
       outcomeRank[repository.outcome] > outcomeRank[worst] ? repository.outcome : worst,
     "current",
   );
-  const lastPass = { ...previous, finishedAt: retried.finishedAt, outcome, repositories };
+  const lastPass = {
+    ...previous,
+    finishedAt: retried.finishedAt,
+    outcome,
+    repositories,
+    ...(retried.retention === undefined ? {} : { retention: retried.retention }),
+  };
   return {
     state: { ...state, lastPass },
     step: { outcome: "repositories_retried", pass: lastPass },

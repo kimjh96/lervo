@@ -31,6 +31,7 @@ import {
 import { hostUpgradeLayout, type HostUpgradeLayout } from "./host-upgrade-layout.js";
 import { installedCliProbes } from "./host-link-activation.js";
 import { retainNodeRuntimes } from "./node-runtime-retention.js";
+import { hostInstallConsumers } from "./host-install-consumers.js";
 import { rollbackActivation } from "./host-upgrade-rollback.js";
 import type { CliIo } from "./types.js";
 
@@ -49,6 +50,7 @@ export interface HostCommandOverrides {
   pathEnvironment?: string;
   now?: () => Date;
   newActivationId?: () => string;
+  inspectInstallConsumers?: HostUpgradeDependencies["inspectInstallConsumers"];
   follow?: HostFollowOverrides;
 }
 
@@ -145,6 +147,9 @@ function upgradeDependencies(
           ? {}
           : { homeDirectory: overrides.homeDirectory }),
       }),
+    inspectInstallConsumers:
+      overrides.inspectInstallConsumers ??
+      hostInstallConsumers(overrides.homeDirectory ?? homedir(), platform),
   };
 }
 

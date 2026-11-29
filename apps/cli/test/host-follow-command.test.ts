@@ -73,6 +73,7 @@ function overrides(
     createSource: () => harness.source,
     installer: extractingInstaller,
     now: harness.upgrade.now,
+    inspectInstallConsumers: harness.upgrade.inspectInstallConsumers,
     follow: {
       listRepositories: harness.dependencies.listRepositories,
       runRepositoryUpgrade: harness.dependencies.runRepositoryUpgrade,

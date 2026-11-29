@@ -24,7 +24,14 @@ import {
   reconcilePendingActivations,
   type HostCliProbes,
 } from "./host-link-activation.js";
-import { pruneHostReleases, retainedReleaseDirectories } from "./host-release-retention.js";
+import type { InspectInstallConsumers } from "./host-install-consumers.js";
+import { retainHostInstalls } from "./host-release-retention.js";
+import {
+  retentionSkipReason,
+  type HostInstallRetention,
+  type HostRetentionReport,
+  type HostRuntimeRetention,
+} from "./host-retention-report.js";
 import type { HostReleaseSource } from "./host-release-source.js";
 import { HOST_CLI_LINKS, type HostUpgradeLayout } from "./host-upgrade-layout.js";
 
@@ -37,7 +44,9 @@ export interface HostUpgradeDependencies {
   /** The install root ADR-0488's `current` pointer names, which pruning must keep. */
   readCliPointer: () => Promise<string | null>;
   /** ADR-0665: Node runtime retention after a host upgrade or a follower pass; never throws. */
-  retainNodeRuntimes: () => Promise<number>;
+  retainNodeRuntimes: () => Promise<HostRuntimeRetention>;
+  /** ADR-0665: the live processes and services that may still run an install. */
+  inspectInstallConsumers: InspectInstallConsumers;
 }
 
 export interface HostReleasePlan {
@@ -53,15 +62,19 @@ export interface HostReleasePlan {
   pathShadow: string | null;
 }
 
-export type HostUpgradeResult = { reconciledActivations: string[] } & (
+type HostUpgradeOutcome = { reconciledActivations: string[] } & (
   | (Omit<HostReleasePlan, "pathShadow"> & { status: "current"; reusedInstall: boolean })
   | {
       status: "activated";
       activation: HostActivationRecord;
       reusedInstall: boolean;
+      /** The release directories install retention removed; `retention.installs` says more. */
       pruned: string[];
     }
 );
+
+/** ADR-0665: every result reports what retention did, apart from what the upgrade did. */
+export type HostUpgradeResult = HostUpgradeOutcome & { retention: HostRetentionReport };
 
 export function newHostActivationId(): string {
   return `hact_${randomBytes(12).toString("hex")}`;
@@ -131,35 +144,46 @@ export async function planReleaseUpgrade(
 
 /**
  * Removes release directories outside ADR-0665's retention; call only under the host upgrade lock.
- * Pruning is housekeeping, and its failure must not report a settled activation as failed
- * (ADR-0575); the next activation or follower pass prunes again.
+ * Retention is housekeeping, and its failure must not report a settled activation as failed
+ * (ADR-0575), so it is reported, never thrown; the next activation or follower pass runs it again.
  */
-async function pruneReleases(
+async function installRetention(
   dependencies: HostUpgradeDependencies,
-  pinned: readonly (string | null)[],
-): Promise<string[]> {
+  readPinned: () => Promise<(string | null)[]>,
+): Promise<HostInstallRetention> {
   const { layout } = dependencies;
-  return (async () =>
-    pruneHostReleases(
-      layout,
-      await retainedReleaseDirectories(layout, [await dependencies.readCliPointer(), ...pinned]),
-    ))().catch((): string[] => []);
+  try {
+    const pinned = [await dependencies.readCliPointer(), ...(await readPinned())];
+    return await retainHostInstalls(layout, pinned, () =>
+      dependencies.inspectInstallConsumers(layout),
+    );
+  } catch (error) {
+    return { status: "skipped", reason: retentionSkipReason(error), removed: [] };
+  }
 }
+
+const runtimeRetention = (dependencies: HostUpgradeDependencies) =>
+  dependencies
+    .retainNodeRuntimes()
+    .catch((): HostRuntimeRetention => ({ status: "skipped", reason: "retention_failed" }));
 
 /**
  * ADR-0665 housekeeping after a follower pass: under the host upgrade lock, removes release
- * directories outside the rollback window and the caller's pins, then retires Node runtimes nothing
- * uses. A busy lock or any failure skips it; it never fails its caller.
+ * directories outside the rollback window, the caller's pins, and what live processes or services
+ * use, then retires Node runtimes nothing uses. It reports a busy lock or any failure.
  */
 export async function retainHostReleases(
   dependencies: HostUpgradeDependencies,
   readPinned: () => Promise<(string | null)[]>,
-): Promise<string[]> {
-  const pruned = await withHostUpgradeLock(dependencies.layout, async () =>
-    pruneReleases(dependencies, await readPinned()),
-  ).catch((): string[] => []);
-  await dependencies.retainNodeRuntimes().catch(() => 0);
-  return pruned;
+): Promise<HostRetentionReport> {
+  const installs = await withHostUpgradeLock(dependencies.layout, () =>
+    installRetention(dependencies, readPinned),
+  ).catch((error: unknown): HostInstallRetention => ({
+    status: "skipped",
+    reason: retentionSkipReason(error),
+    removed: [],
+  }));
+  return { installs, runtimes: await runtimeRetention(dependencies) };
 }
 
 /** Downloads, verifies, installs, switches, health-checks, and records one published release. */
@@ -168,19 +192,18 @@ export async function applyReleaseUpgrade(
   tag: string,
   dependencies: HostUpgradeDependencies,
 ): Promise<HostUpgradeResult> {
-  const result = await withHostUpgradeLock(dependencies.layout, () =>
+  const [outcome, installs] = await withHostUpgradeLock(dependencies.layout, () =>
     activateRelease(source, tag, dependencies),
   );
   // ADR-0665: every host upgrade retires unused Node runtimes, outside the host upgrade lock.
-  await dependencies.retainNodeRuntimes().catch(() => 0);
-  return result;
+  return { ...outcome, retention: { installs, runtimes: await runtimeRetention(dependencies) } };
 }
 
 async function activateRelease(
   source: HostReleaseSource,
   tag: string,
   dependencies: HostUpgradeDependencies,
-): Promise<HostUpgradeResult> {
+): Promise<[HostUpgradeOutcome, HostInstallRetention]> {
   const { layout } = dependencies;
   const reconciledActivations = await reconcilePendingActivations(layout);
   const { commit } = await readPublishedRelease(source, tag);
@@ -196,19 +219,23 @@ async function activateRelease(
     await readHostLinks(layout),
     packageLinkTargets(install.packageRoot),
   );
+  const noPins = async () => [];
   if (unchanged(links))
-    return {
-      status: "current",
-      repository: source.repository,
-      tag,
-      version: release.version,
-      commit: release.commit,
-      tree: release.tree,
-      installDirectory: install.installDirectory,
-      links,
-      reusedInstall: install.reused,
-      reconciledActivations,
-    };
+    return [
+      {
+        status: "current",
+        repository: source.repository,
+        tag,
+        version: release.version,
+        commit: release.commit,
+        tree: release.tree,
+        installDirectory: install.installDirectory,
+        links,
+        reusedInstall: install.reused,
+        reconciledActivations,
+      },
+      await installRetention(dependencies, noPins),
+    ];
   const record: HostActivationRecord = {
     activationId: dependencies.newActivationId(),
     kind: "release",
@@ -228,13 +255,17 @@ async function activateRelease(
   };
   const expected = new RegExp(`^lervo ${release.version.replaceAll(".", "\\.")}$`, "u");
   const journal = await activateLinks(layout, dependencies.probes, record, expected);
-  return {
-    status: "activated",
-    activation: journal.find((entry) => entry.activationId === record.activationId) ?? record,
-    reusedInstall: install.reused,
-    pruned: await pruneReleases(dependencies, []),
-    reconciledActivations,
-  };
+  const installs = await installRetention(dependencies, noPins);
+  return [
+    {
+      status: "activated",
+      activation: journal.find((entry) => entry.activationId === record.activationId) ?? record,
+      reusedInstall: install.reused,
+      pruned: installs.removed,
+      reconciledActivations,
+    },
+    installs,
+  ];
 }
 
 export async function hostUpgradeStatus(layout: HostUpgradeLayout): Promise<{

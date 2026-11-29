@@ -133,6 +133,7 @@ describe("repository upgrade failure detail", () => {
         service: null,
         serviceDefinition: { status: "missing" } as never,
         holds: [],
+        attention: [],
       }),
     ).toContain(
       "failed on this host: v0.30.0 (node_fleet_readiness_timeout) at 2026-11-21T18:38:19.718Z; /repositories/axli: readiness starting after 288 observations, baseline observed; blockers: supervision pending (was ready); recovery restored",
