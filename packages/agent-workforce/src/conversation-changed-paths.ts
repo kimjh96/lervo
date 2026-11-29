@@ -1,10 +1,9 @@
-import { lstat, mkdir, readdir, rm } from "node:fs/promises";
+import { mkdir, readdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { inspectRepositoryCoordinationHome } from "@lervo/project-storage";
 
 import { MAXIMUM_CONVERSATION_EXPECTED_PATHS } from "./assignment-path-bounds.js";
-import type { ChangedPathHolder } from "./assignment-path-conflict.js";
 import { normalizeClaimPath } from "./conversation-claim-input.js";
 import { heldChangedPaths } from "./conversation-changed-path-bounds.js";
 import {
@@ -12,7 +11,6 @@ import {
   isConversationWorkspace,
   newestConversationWorkspace,
 } from "./conversation-workspace.js";
-import type { WorkforceAssignment } from "./types.js";
 import { atomicWrite, readBounded, state, workforceStateFits } from "./workforce-state-io.js";
 import { fail, validTime } from "./workforce-state-validation.js";
 import { isAgentWorkspace } from "./workspace-lifecycle.js";
@@ -57,7 +55,7 @@ const DIRECTORY = "conversation-changes";
 const WORKSPACE_ID = /^wsp_[a-f0-9]{24}$/u;
 const COMMIT = /^[a-f0-9]{40,64}$/u;
 /** States whose changed paths hold until the generation seals. */
-const UNSEALED: ReadonlySet<WorkspaceState> = new Set(["ready", "active", "paused"]);
+export const UNSEALED: ReadonlySet<WorkspaceState> = new Set(["ready", "active", "paused"]);
 /**
  * How long after its lease expired a generation's changes still hold. An abandoned or retired
  * conversation renews nothing, so its changes stop holding a day after its last claim, turn end,
@@ -70,7 +68,7 @@ function serialized(record: ConversationChangedPaths): string {
 }
 
 /** The changes directory of a workforce directory. */
-function changesFolder(workforceDirectory: string): string {
+export function changesFolder(workforceDirectory: string): string {
   return resolve(workforceDirectory, DIRECTORY);
 }
 
@@ -182,7 +180,7 @@ export async function pruneConversationChangedPaths(
 }
 
 /** The record IDs that have a file, or none when the directory does not exist. */
-async function recordIds(folder: string): Promise<string[]> {
+export async function recordIds(folder: string): Promise<string[]> {
   let names: string[];
   try {
     names = await readdir(folder);
@@ -200,7 +198,7 @@ async function recordIds(folder: string): Promise<string[]> {
  * One generation's record, or null when it has none or it cannot be used: unsafe, unreadable,
  * or of a shape this release does not read. A record never fails a claim; it just holds nothing.
  */
-async function readRecord(
+export async function readRecord(
   folder: string,
   workspaceId: string,
 ): Promise<ConversationChangedPaths | null> {
@@ -212,76 +210,6 @@ async function readRecord(
   } catch {
     return null;
   }
-}
-
-async function directoryExists(path: string | undefined): Promise<boolean> {
-  if (path === undefined) return false;
-  const info = await lstat(path).catch(() => null);
-  return info !== null && info.isDirectory();
-}
-
-/**
- * Whether a generation's recorded changes hold now: the record still speaks for the same open
- * generation and base, its worktree still exists, and its lease expired less than a day ago.
- */
-async function holds(
-  workspace: AgentWorkspace,
-  record: ConversationChangedPaths,
-  assignment: WorkforceAssignment | undefined,
-  now: Date,
-): Promise<boolean> {
-  const lease = assignment?.lease ?? null;
-  return (
-    UNSEALED.has(workspace.state) &&
-    record.generation === workspace.generation &&
-    record.baseCommit === workspace.baseCommit &&
-    lease !== null &&
-    Date.parse(lease.expiresAt) > now.getTime() - CHANGED_PATHS_HOLD_AFTER_LEASE_MS &&
-    (await directoryExists(workspace.ownerWorkspacePath))
-  );
-}
-
-/**
- * Other conversations' unsealed changed paths as holders of a claim, read at its moment. It reads
- * only the generations that have a changes file, so a repository where no conversation ever
- * reconciled pays one directory read. A record or file it cannot use holds nothing.
- */
-export async function readUnsealedChangedPathHolders(input: {
-  repositoryRoot: string;
-  /** The workforce directory the claim already resolved; reading it prepares nothing. */
-  workforceDirectory: string;
-  /** The claimant's conversation, whose own generations never hold against it. */
-  claimantConversationId: string | null;
-  /** Every assignment, as the claim read them under the scheduler lock. */
-  assignments: readonly WorkforceAssignment[];
-  now: Date;
-}): Promise<ChangedPathHolder[]> {
-  const folder = changesFolder(input.workforceDirectory);
-  const holders: ChangedPathHolder[] = [];
-  for (const workspaceId of await recordIds(folder)) {
-    const workspace = (await readWorkspace(input.repositoryRoot, workspaceId).catch(() => null))
-      ?.workspace;
-    if (
-      workspace === undefined ||
-      !isConversationWorkspace(workspace) ||
-      workspace.conversationId === input.claimantConversationId
-    )
-      continue;
-    const record = await readRecord(folder, workspaceId);
-    const assignment = input.assignments.find(
-      (item) => item.assignmentId === workspace.assignmentId,
-    );
-    if (record === null || !(await holds(workspace, record, assignment, input.now))) continue;
-    for (const path of record.paths)
-      holders.push({
-        path,
-        holderAgentId: workspace.agentId,
-        holderWorkspaceId: workspace.conversationId!,
-        holderAssignmentId: workspace.assignmentId,
-        code: "path_changed_unsealed",
-      });
-  }
-  return holders;
 }
 
 /** Every generation's usable recorded changed paths, by workspace record ID. */

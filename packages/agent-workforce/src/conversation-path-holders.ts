@@ -1,6 +1,6 @@
 import type { ChangedPathHolder } from "./assignment-path-conflict.js";
 import { validChangedPathHolder } from "./conversation-claim-input.js";
-import { readUnsealedChangedPathHolders } from "./conversation-changed-paths.js";
+import { readUnsealedChangedPathHolders } from "./conversation-changed-path-holds.js";
 import { isConversationWorkspace } from "./conversation-workspace.js";
 import type { WorkforceAssignment } from "./types.js";
 import { listWorkspaces } from "./workspace-store.js";
@@ -63,12 +63,14 @@ export function conversationLeaseHolderWorkspaceIds(
 
 /**
  * Other conversations' sealed and unsealed changes as holders of a conversation's claim, read at
- * the moment of the claim under the scheduler lock.
+ * the moment of the claim under the scheduler lock. An idle unsealed generation of the claimant's
+ * own agent holds nothing.
  */
 export async function readConversationPathHolders(input: {
   repositoryRoot: string;
   workforceDirectory: string;
   claimantConversationId: string | null;
+  claimantAgentId: string | null;
   assignments: readonly WorkforceAssignment[];
   now: Date;
 }): Promise<ChangedPathHolder[]> {
@@ -94,5 +96,9 @@ export async function readAssignmentClaimPathHolders(input: {
   now: Date;
 }): Promise<ChangedPathHolder[]> {
   if (input.paths.length === 0) return [];
-  return readUnsealedChangedPathHolders({ ...input, claimantConversationId: null }).catch(() => []);
+  return readUnsealedChangedPathHolders({
+    ...input,
+    claimantConversationId: null,
+    claimantAgentId: null,
+  }).catch(() => []);
 }
