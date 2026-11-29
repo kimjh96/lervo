@@ -244,15 +244,22 @@ describe("lervo workspace start and open", () => {
     const second = await start("Tidy the footer");
     const order = async () => (await listWorkspaces()).workspaces.map((item) => item.workspaceId);
     expect(await order()).toEqual([second, first]);
+    const firstRecords = async () =>
+      (
+        JSON.parse(await readFile(resolve(app.state, "hosted-launches.json"), "utf8")) as {
+          records: { workspaceId: string; preparedAt: string; listedAt?: string }[];
+        }
+      ).records.filter((record) => record.workspaceId === first);
+    const [started] = await firstRecords();
     // Opening the older conversation resumes its session, which is no activity.
     await openWorkspace(first);
     expect(await order()).toEqual([second, first]);
-    const { records } = JSON.parse(
-      await readFile(resolve(app.state, "hosted-launches.json"), "utf8"),
-    ) as { records: { workspaceId: string; preparedAt: string; listedAt?: string }[] };
-    const [started, reopened] = records.filter((record) => record.workspaceId === first);
-    expect(reopened?.listedAt).toBe(started?.preparedAt);
-    expect(reopened!.preparedAt > started!.preparedAt).toBe(true);
+    // One record per session (ADR-0678): the resumed launch replaces the first one and keeps
+    // its place in the list.
+    const reopened = await firstRecords();
+    expect(reopened).toHaveLength(1);
+    expect(reopened[0]?.listedAt).toBe(started?.preparedAt);
+    expect(reopened[0]!.preparedAt > started!.preparedAt).toBe(true);
   });
 
   it("lists the owner's title over the agent's, and a pinned conversation first", async () => {
