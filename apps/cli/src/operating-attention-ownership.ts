@@ -3,6 +3,8 @@ import type {
   RepositoryHealthAttentionV1,
 } from "@lervo/application-contract";
 
+import { CLI_RESIDENT_LABEL } from "./cli-resident-attention.js";
+
 const ATTENTION = "lervo application attention --json";
 
 /** The owner's notice-only recovery for each Hub credential Lervo cannot create itself. */
@@ -196,7 +198,7 @@ function ownerStep(
         actor: "owner",
         consequence: "owner_process",
         waitingSince: item.since,
-        recommendation: `Restart ${item.resident} (pid ${item.processId}) when you choose`,
+        recommendation: `Restart ${CLI_RESIDENT_LABEL[item.resident]} (pid ${item.processId}) when you choose`,
         inspectCommand: ATTENTION,
       };
 }

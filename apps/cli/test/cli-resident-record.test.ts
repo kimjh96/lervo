@@ -83,7 +83,9 @@ describe("CLI resident records", () => {
     expect(item?.instruction).toContain(
       "lervo application serve (pid 82551) runs lervo 0.72.0; lervo 0.74.0 is installed",
     );
-    expect(item?.instruction).toContain("Lervo never stops it.");
+    expect(item?.instruction).toContain(
+      "It runs under the Lervo app's session host, which keeps running after the app quits. Pick a moment when no agent is working, then press Restart in the Lervo window's session host notice, or end the lervo-session-host process and reopen the Lervo app; working agents' turns stop, and each conversation continues when you open it. Lervo never stops it.",
+    );
     const report = createOperatingAttentionReport({
       projectId: "prj_test",
       workstream: null,
@@ -96,7 +98,11 @@ describe("CLI resident records", () => {
     expect(report.items).toEqual([
       expect.objectContaining({
         kind: "cli_resident_stale",
-        attribution: expect.objectContaining({ actor: "owner", consequence: "owner_process" }),
+        attribution: expect.objectContaining({
+          actor: "owner",
+          consequence: "owner_process",
+          recommendation: "Restart lervo application serve (pid 82551) when you choose",
+        }),
       }),
     ]);
     expect(cliResidentLines(inspection)).toEqual([

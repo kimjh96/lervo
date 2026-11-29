@@ -46,7 +46,7 @@ A record counts only while its process is alive and its birth identity matches. 
 
 ### Lervo reports and never restarts
 
-These residents host the owner's work. `application serve` hosts the room and the agents' turns, and the knowledge services run background maintenance. A restart at the wrong moment ends the owner's agent sessions. Only the owner chooses when. No agent stops a Lervo-run process. The ADE's drain-and-swap of its own resident is separate work (issue #767).
+These residents host the owner's work. `application serve` hosts the room and the agents' turns, and the knowledge services run background maintenance. `application serve` runs under the ADE's session host, which keeps running after the app quits, so restarting the app alone leaves it on the old build. A restart at the wrong moment stops the working agents' turns. Only the owner chooses when. No agent stops a Lervo-run process. The ADE's drain-and-swap of its own resident is separate work (issue #767).
 
 ## Events, state, privacy, and failure meaning
 
