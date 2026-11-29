@@ -97,8 +97,8 @@ impl Output {
             .is_ok()
     }
 
-    /// Records a failed request by its code and, when the core failed it, the core's own code
-    /// and stage, so an `application_failed` says why (session-host protocol, "Privacy and
+    /// Records a failed request by its code, its reason, and, when the core failed it, the
+    /// core's own code and stage, so an `application_failed` says why (session-host protocol, "Privacy and
     /// failure"). Both are codes, never text.
     fn record_failure(&self, failed: &RequestFailedMessage) {
         let code = serde_json::to_value(failed.code).unwrap_or_default();
@@ -107,7 +107,7 @@ impl Output {
             ("connection", Field::Number(self.connection)),
             ("code", Field::Code(code.as_str().unwrap_or("unknown"))),
         ];
-        for name in ["coreCode", "stage"] {
+        for name in ["coreCode", "stage", "reason"] {
             if let Some(value) = parameters.get(name).and_then(serde_json::Value::as_str) {
                 fields.push((name, Field::Code(value)));
             }

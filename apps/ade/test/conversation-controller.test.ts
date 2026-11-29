@@ -23,9 +23,10 @@ const item = (
 
 /**
  * A session host that runs only `ses_new`, which `session.open` starts. With `stored`, the index
- * `ses_old` left answers its ranges, as a current session host's does.
+ * `ses_old` left answers its ranges, as a current session host's does. With `heldElsewhere`,
+ * another session host runs the session, so `session.open` refuses it.
  */
-async function scriptedHost(options: { stored?: boolean } = {}) {
+async function scriptedHost(options: { stored?: boolean; heldElsewhere?: boolean } = {}) {
   let emit: (message: ShellMessage) => void = () => undefined;
   const sent: ClientMessage[] = [];
   const answer = (message: HostMessage) => queueMicrotask(() => emit(message));
@@ -70,7 +71,14 @@ async function scriptedHost(options: { stored?: boolean } = {}) {
           hasEarlier: false,
           hasLater: false,
         });
-      if (message.kind === "session.open")
+      if (message.kind === "session.open" && options.heldElsewhere === true)
+        answer({
+          kind: "request.failed",
+          requestId: message.requestId,
+          code: "session_start_failed",
+          parameters: { reason: "session_held_elsewhere" },
+        });
+      else if (message.kind === "session.open")
         answer({
           kind: "session.opened",
           requestId: message.requestId,
@@ -117,6 +125,21 @@ describe("the conversation controller", () => {
       expect(host.sent.filter((message) => message.kind === "session.open")).toHaveLength(1);
       controller.close();
     }
+  });
+
+  it("names a session another session host runs, and opens nothing beside it", async () => {
+    const host = await scriptedHost({ heldElsewhere: true });
+    const controller = new ConversationController(
+      host.client,
+      { workspaceId: "wsp_1", sessionId: "ses_old", running: false },
+      () => undefined,
+    );
+    await controller.open();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(useConversationStore.getState().error).toBe("session_held_elsewhere");
+    expect(host.sent.filter((message) => message.kind === "session.open")).toHaveLength(1);
+    expect(host.sent.some((message) => message.kind === "session.attach")).toBe(false);
+    controller.close();
   });
 
   it("opens a session the host reported not running at once, asking its index for a page meanwhile", async () => {

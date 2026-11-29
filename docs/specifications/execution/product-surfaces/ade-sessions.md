@@ -1,7 +1,7 @@
 # Lervo ADE sessions
 
 Status: `proposed`
-As of: 2026-11-28
+As of: 2026-11-29
 
 This specification defines the sessions of the Lervo ADE that [ADR-0613](../../../decisions/execution/applications/0613-host-provider-clis-in-a-first-party-development-environment.md) proposes: session kinds, launch options, conversation modes, hosted observations, and the commands, events, and failure meanings they use.
 
@@ -233,6 +233,7 @@ A conversation whose session does not run shows the newest page its index holds 
 - **Stored pages.** The session host answers `conversation.range` for a session it does not hold from the index that session left. It reads the index without creating or repairing anything and marks the page `stored`. A session that left no index, or whose index is damaged or being rebuilt, answers `session_not_found`, as before.
 - **Opening.** The interface opens the session at once when the session host reported no running session as the conversation opened, and asks the index for its newest page meanwhile. Otherwise it attaches first, and a `stored` page tells it that the session does not run. The live page replaces the stored one once the session attaches, so a stored page never streams.
 - **Joined agents.** A joined agent's lane takes a `stored` page as a session that does not run and joins it again ([Lervo ADE rooms](ade-rooms.md)).
+- **Running elsewhere.** A conversation opens only when someone selects it, either in the sidebar or from a link in another conversation. The interface opens nothing because a workspace appeared in the store. A session that another session host runs does not start a second provider beside it. The session host refuses it with `session_start_failed` and the reason `session_held_elsewhere` ([session-host protocol](ade-session-host-protocol.md), "Session claims"). The conversation then says that it is already running in another Lervo app or session host, and tells the user to stop it there and open it here again. A conversation that fails to open without saying why reads as broken. Selecting the conversation again once it has stopped there opens it.
 - **First paint.** On the 100,000-item conversation, first paint measured 84–100 ms in four of five runs at a load average near 8.5 (2026-11-27). It was 113–136 ms when the page waited for the session to open.
 
 ## Conversation index
@@ -317,3 +318,4 @@ A conversation whose session does not run shows the newest page its index holds 
   - `conversation_mode_unsupported`: the provider does not declare `nativeConversation`, so only the CLI conversation can start. Nothing changed.
   - `resume_unsupported` and `launch_intent_invalid`: the adapter refused the launch intent before any change.
   - `workspace_not_found`: `lervo workspace open` found no launch record for the workspace, or its worktree no longer exists.
+  - `session_held_elsewhere`: the `reason` of the session host's `session_start_failed` when another session host runs the provider session. Nothing started, and the session that runs keeps running.

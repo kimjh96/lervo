@@ -11,6 +11,7 @@ use lervo_session_transport::handshake::HostIdentity;
 use lervo_session_transport::socket::bind;
 use lervo_session_transport::token::{self, Token, create_private_directory};
 
+use crate::claims::Claims;
 use crate::connection;
 use crate::diagnostics::{Diagnostics, Field, LOG_FILE_BYTES};
 use crate::host::Host;
@@ -56,6 +57,14 @@ pub async fn run<C: Core>(
     let listener = bind(&layout.socket).await?;
     let codec = MessageCodec::new().map_err(TransportError::from)?;
     std::fs::create_dir_all(&layout.indexes)?;
+    create_private_directory(&layout.claims)?;
+    let claims = Claims::new(layout.claims.clone());
+    let claims = tokio::task::spawn_blocking(move || {
+        claims.sweep();
+        claims
+    })
+    .await
+    .map_err(std::io::Error::other)?;
     let diagnostics = Diagnostics::open(layout.diagnostics.clone(), LOG_FILE_BYTES);
     diagnostics.record(
         "host.started",
@@ -68,6 +77,7 @@ pub async fn run<C: Core>(
         identity,
         layout.indexes.clone(),
         diagnostics.clone(),
+        claims,
     ));
     if let Some(delivered) = host.take_deliveries() {
         tokio::spawn(Arc::clone(&host).deliver_all(delivered));

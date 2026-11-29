@@ -13,6 +13,8 @@ use lervo_session_protocol::{HostMessage, Identifier, RequestFailedMessageCode};
 use lervo_session_pty::PtyError;
 use lervo_session_stream::StreamError;
 
+use crate::claims::ClaimError;
+use crate::holders;
 use crate::host::Host;
 use crate::messages;
 use crate::native::{self, ExitReport, IndexPlace, StartError};
@@ -30,6 +32,9 @@ const MAX_TRANSCRIPT_TEXT_BYTES: usize = 64 * 1024 * 1024;
 /// How long a mode switch waits for the running provider process to end. A native session kills
 /// its provider 8 seconds after asking it to end, so this leaves room for that.
 const STOP_DEADLINE: Duration = Duration::from_secs(10);
+
+/// The `reason` of a `session_start_failed` for a session another session host runs.
+const HELD_ELSEWHERE: &str = "session_held_elsewhere";
 
 /// Whose session a launch starts: the workspace's own, or an agent's that joined its conversation
 /// (Lervo ADE rooms). Either's first instruction may perform a delivery: a joining agent's, or the
@@ -133,6 +138,12 @@ impl<C: Core> Host<C> {
                 .collect::<Vec<_>>()
         };
         let channel = self.next_channel.fetch_add(1, Ordering::Relaxed);
+        if let Err(refused) = self
+            .claim(request, &session, channel, &launch.program)
+            .await
+        {
+            return refused;
+        }
         let started = match launch.mode {
             ConversationMode::Cli => {
                 let (launch, session) = (launch.clone(), session.clone());
@@ -178,6 +189,7 @@ impl<C: Core> Host<C> {
         };
         match started {
             Ok(handle) => {
+                self.release_at_end(&session, channel, &handle);
                 self.diagnostics.record(
                     "session.started",
                     &[
@@ -193,8 +205,106 @@ impl<C: Core> Host<C> {
                 }
                 message
             }
-            Err(failure) => failure,
+            Err(failure) => {
+                self.claims.release(session.as_str(), u64::from(channel));
+                failure
+            }
         }
+    }
+
+    /// Claims the provider session for the process `channel` starts. A session another session
+    /// host runs refuses with `session_start_failed` and the reason `session_held_elsewhere`, and
+    /// nothing starts. A claim the system cannot record lets the start go on, as before claims.
+    async fn claim(
+        &self,
+        request: &Identifier,
+        session: &Identifier,
+        channel: u32,
+        program: &str,
+    ) -> Result<(), HostMessage> {
+        let claims = Arc::clone(&self.claims);
+        let claimed = session.as_str().to_owned();
+        let outcome =
+            tokio::task::spawn_blocking(move || claims.claim(&claimed, u64::from(channel))).await;
+        match outcome {
+            Ok(Ok(())) => {
+                self.check_process_table(request, session, channel, program)
+                    .await
+            }
+            Ok(Err(ClaimError::Held)) => {
+                self.diagnostics.record(
+                    "session.refused",
+                    &[
+                        ("session", Field::Code(session.as_str())),
+                        ("reason", Field::Code(HELD_ELSEWHERE)),
+                    ],
+                );
+                Err(start_failed(request, HELD_ELSEWHERE))
+            }
+            Ok(Err(ClaimError::Io(_))) | Err(_) => {
+                self.diagnostics.record(
+                    "claim.unavailable",
+                    &[("session", Field::Code(session.as_str()))],
+                );
+                Ok(())
+            }
+        }
+    }
+
+    /// The second layer behind the claim: a process that holds the session without a claim, such
+    /// as a terminal's `claude --resume` or a session host from before claims, still refuses the
+    /// start with `session_held_elsewhere`, naming that process. This host's own children are
+    /// left out, and a holder gets the stop grace to end (ADE sessions, "One process per
+    /// session"). A process table that cannot be read refuses nothing.
+    async fn check_process_table(
+        &self,
+        request: &Identifier,
+        session: &Identifier,
+        channel: u32,
+        program: &str,
+    ) -> Result<(), HostMessage> {
+        let (program, held) = (program.to_owned(), session.as_str().to_owned());
+        let holder = tokio::task::spawn_blocking(move || holders::lasting_holder(&program, &held))
+            .await
+            .ok()
+            .flatten();
+        let Some(process) = holder else {
+            return Ok(());
+        };
+        self.claims.release(session.as_str(), u64::from(channel));
+        self.diagnostics.record(
+            "session.refused",
+            &[
+                ("session", Field::Code(session.as_str())),
+                ("reason", Field::Code(HELD_ELSEWHERE)),
+            ],
+        );
+        let process = process.to_string();
+        Err(messages::failed_with(
+            request,
+            RequestFailedMessageCode::SessionStartFailed,
+            &[
+                ("reason", Some(HELD_ELSEWHERE)),
+                ("process", Some(process.as_str())),
+            ],
+        ))
+    }
+
+    /// Releases the session's claim once the process `channel` started ends, unless a later
+    /// process of the same session took the claim over.
+    fn release_at_end(&self, session: &Identifier, channel: u32, handle: &SessionHandle) {
+        let (claims, session, handle) = (
+            Arc::clone(&self.claims),
+            session.as_str().to_owned(),
+            handle.clone(),
+        );
+        tokio::spawn(async move {
+            handle.ended().await;
+            let _ = tokio::task::spawn_blocking(move || {
+                claims.release(&session, u64::from(channel));
+            })
+            .await;
+        });
     }
 }
 

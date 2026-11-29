@@ -25,6 +25,7 @@ export class StandInConversation implements ConversationSource {
       loadingLater: false,
       arrived: new Set(),
       error: null,
+      errorProcess: null,
     });
   }
 

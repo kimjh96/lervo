@@ -154,10 +154,14 @@ impl SessionHandle {
 
     /// Waits until the provider process ended, at most `deadline`. Returns whether it ended.
     pub(crate) async fn ended_within(&self, deadline: Duration) -> bool {
+        tokio::time::timeout(deadline, self.ended()).await.is_ok()
+    }
+
+    /// Waits until the provider process ended.
+    pub(crate) async fn ended(&self) {
         let mut ended = self.ended.clone();
-        let wait = ended.wait_for(|ended| *ended);
         // A dropped sender means the actor exited, so the process ended too.
-        tokio::time::timeout(deadline, wait).await.is_ok()
+        let _ = ended.wait_for(|ended| *ended).await;
     }
 }
 
