@@ -40,6 +40,8 @@ Planning and apply run before the ADR-0489 fence freezes the old root, and the o
 
 Carrying `.lervo/data` into the new root while the old root is frozen and drained is a separate decision. That transition compares the two stores once more after the freeze and drain and starts the new Node only when they still match. Until it lands, an operator does not copy a store while the old Node runs. A copy taken then goes stale as soon as the old Node writes one more record.
 
+The comparison covers only the event store. It does not look at the CAS or the other stores under `.lervo/data`, so an admitted move does not prove that the whole `.lervo/data` was carried. Stores are therefore never reconciled by copying `events.sqlite` alone. Copying only that file would admit a move that leaves the old root's CAS artifacts and other stores behind. The only reconciliation is a copy of the whole `.lervo/data`, made while the old root is frozen and drained.
+
 ## Events, state, and failure meaning
 
 No event is added.
