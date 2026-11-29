@@ -15,6 +15,8 @@ import { relative, resolve } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { defaultRepositoryHoldPath } from "@lervo/repository-registry";
+
 import { nodeRuntimesDirectory, pointCurrentNodeRuntime } from "../src/node-runtime-pointer.js";
 import { withIsolatedUpgradeHost } from "./upgrade-host-isolation.js";
 
@@ -68,7 +70,7 @@ const digest = async (path: string) =>
     .update(await readFile(path))
     .digest("hex");
 
-/** The SHA-256 of every file below `root`, by relative path, except under `skipped` directories. */
+/** The SHA-256 of every file below `root`, by relative path, except the `skipped` paths. */
 async function digests(
   root: string,
   skipped: readonly string[] = [],
@@ -77,8 +79,9 @@ async function digests(
   const walk = async (directory: string): Promise<void> => {
     for (const entry of await readdir(directory, { withFileTypes: true })) {
       const path = resolve(directory, entry.name);
-      if (!entry.isDirectory()) files[relative(root, path)] = await digest(path);
-      else if (!skipped.includes(relative(root, path))) await walk(path);
+      if (skipped.includes(relative(root, path))) continue;
+      if (entry.isDirectory()) await walk(path);
+      else files[relative(root, path)] = await digest(path);
     }
   };
   await walk(root);
@@ -86,11 +89,12 @@ async function digests(
 }
 
 /**
- * `.git` is Git's, not the repository's bytes. The ignored `.lervo/state/` holds host-private
- * observations that every plan of this repository rewrites, such as the knowledge scan's deferral
- * count, and ADR-0561 keeps planning a held repository.
+ * `.git` is Git's, not the repository's bytes. The one other skipped file is the knowledge scan's
+ * deferral observation, which every plan of this repository rewrites with its scan time; ADR-0561
+ * keeps planning a held repository, and the apply plans it again after its last stage.
  */
-const repositoryDigests = (root: string) => digests(root, [".git", ".lervo/state"]);
+const repositoryDigests = (root: string) =>
+  digests(root, [".git", ".lervo/state/knowledge/document-deferrals.json"]);
 
 const runtimeName = (index: number) => index.toString(16).padStart(16, "0");
 const launcherText = (payload: string) => `#!/bin/sh\nexec '/node' '${payload}' "$@"\n`;
@@ -229,14 +233,23 @@ describe("host stages under a repository hold (ADR-0561)", () => {
       expect(planText).toContain(`    remove runtime ${runtimeName(3)}`);
       expect(planText).not.toContain(`remove runtime ${runtimeName(2)}`);
 
-      const nodeRuntime = resolve(node.runtimes, runtimeName(2));
-      const before = {
+      // Retention must keep `current` (1), the held Node's runtime (2), and the newest unused (4).
+      const observe = async () => ({
         repository: await repositoryDigests(root),
+        hold: await digest(defaultRepositoryHoldPath(process.env)),
         service: await digest(node.service),
         config: await digest(node.config),
-        runtime: await digests(nodeRuntime),
-      };
-      expect(Object.keys(before.runtime).sort()).toEqual([
+        runtimes: Object.fromEntries(
+          await Promise.all(
+            [1, 2, 4].map(async (index) => [
+              runtimeName(index),
+              await digests(resolve(node.runtimes, runtimeName(index))),
+            ]),
+          ),
+        ),
+      });
+      const before = await observe();
+      expect(Object.keys(before.runtimes[runtimeName(2)]!).sort()).toEqual([
         `lervo-node-launcher-${runtimeName(2).slice(0, 12)}`,
         "node-runtime.js",
       ]);
@@ -262,14 +275,19 @@ describe("host stages under a repository hold (ADR-0561)", () => {
 
       // None of them reached the held repository, its Node service, or the runtime that Node runs.
       // Retention removed an unused runtime but kept the one the held repository's Node runs.
-      expect({
-        repository: await repositoryDigests(root),
-        service: await digest(node.service),
-        config: await digest(node.config),
-        runtime: await digests(nodeRuntime),
-      }).toEqual(before);
+      // The hold record is compared too, so a host stage that cleared or rewrote it would fail.
+      expect(await observe()).toEqual(before);
       for (const call of [...ports.applyHost.mock.calls, ...ports.applyReplica.mock.calls])
         expect(JSON.stringify(call)).not.toContain(root);
+
+      // A new plan after the apply still reads the repository as held, with nothing left to apply.
+      const replanned: string[] = [];
+      await runCli(["upgrade"], io(root, replanned, errors), overrides);
+      const replanText = replanned.join("");
+      expect(replanText).toMatch(/^Repository upgrade: lervo_debt\n/u);
+      expect(replanText).toMatch(/\nrepository hold: held by the owner since [^\n]* \(later\);/u);
+      expect(replanText).toContain("\nknowledge: lervo_debt (owner_hold)\n");
+      expect(replanText).toContain("\n  runtime retention: current (runtime_retention_current)");
     },
     120_000,
   );
