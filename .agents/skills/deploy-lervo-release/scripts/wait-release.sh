@@ -247,6 +247,14 @@ while [ -z "$judged" ] || [ "$(date +%s)" -lt "$deadline" ]; do
         || { pause; continue; }
       if [ -n "$number" ]; then
         sha=$(gh_query pr view "$number" --json headRefOid --jq .headRefOid) || { pause; continue; }
+        # A candidate that lacks current main is stale: wait for preparation to refresh it rather
+        # than judging (and merging) an older tree. 2026-11-28: #674 passed without #676.
+        fresh=0; pr_fresh "$number" "$sha" || fresh=$?
+        if [ "$fresh" -eq 3 ]; then last="PR #$number $sha: freshness unknown"; pause; continue; fi
+        if [ "$fresh" -ne 0 ]; then
+          last="PR #$number $sha: lacks current main; waiting for refresh"
+          pause; continue
+        fi
         # Only the newest dispatch of each workflow counts; a retried candidate supersedes a failure.
         summary=$(gh_query run list --commit "$sha" --event workflow_dispatch --json name,status,conclusion,createdAt \
           --jq '[group_by(.name)[] | max_by(.createdAt)]
