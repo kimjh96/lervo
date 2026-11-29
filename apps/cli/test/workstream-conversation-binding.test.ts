@@ -164,6 +164,8 @@ describe("a conversation worktree's workstream", () => {
     const branches = await branchBindings(repository);
     delete branches.bindings[startedOn];
     await writeFile(resolve(repository, WORKSTREAM_BRANCH_BINDINGS_PATH), JSON.stringify(branches));
+    // As #758 left a worktree: the projection was cleared, so nothing here names a workstream.
+    await rm(resolve(first.worktree, ".lervo/state/workstreams/current.json"), { force: true });
     await git(first.worktree, "switch", "-q", "-c", "lervo/unbound");
 
     const refused = await update(first.worktree, "Advance.");

@@ -4,7 +4,11 @@ import { resolve } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { branchBindingRefusal, withBranchBinding } from "../src/workstream-branch-binding-bound.js";
+import {
+  branchBindingRefusal,
+  localBranches,
+  withBranchBinding,
+} from "../src/workstream-branch-binding-bound.js";
 
 const roots: string[] = [];
 
@@ -27,7 +31,7 @@ function fullBindings() {
 describe("keeping the branch bindings within their bound", () => {
   it("adds a binding while the file has room, without asking Git", async () => {
     const outcome = await withBranchBinding(
-      "/nonexistent",
+      () => Promise.reject(new Error("Git must not run while the file has room.")),
       { schemaVersion: 1, defaultBranch: "main", bindings: {} },
       "feature",
       workstream,
@@ -42,7 +46,12 @@ describe("keeping the branch bindings within their bound", () => {
     const root = await mkdtemp(resolve(tmpdir(), "lervo-branch-bound-"));
     roots.push(root);
     // Outside a repository Git cannot list branches.
-    const unlisted = await withBranchBinding(root, fullBindings(), "one-more", workstream);
+    const unlisted = await withBranchBinding(
+      () => localBranches(root),
+      fullBindings(),
+      "one-more",
+      workstream,
+    );
     expect(unlisted).toEqual({ kind: "unlisted" });
 
     const listingFailed = branchBindingRefusal({ kind: "unlisted" });

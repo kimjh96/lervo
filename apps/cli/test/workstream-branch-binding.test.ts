@@ -6,6 +6,8 @@ import { promisify } from "node:util";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { withWorkstreamBindingsLock } from "@lervo/repository-knowledge";
+
 import { runCli } from "../src/main.js";
 import {
   bindCheckedOutBranch,
@@ -333,4 +335,59 @@ describe("branch-bound workstream selection", () => {
       [...Array.from({ length: 14 }, (_, index) => id("wsp", index + 2)), id("wsp", 99)].sort(),
     );
   }, 60_000);
+
+  it("answers while the bindings lock stays busy, and a blocked start names its recovery", async () => {
+    const root = await gitRepository();
+    const repositoryWide = await start(root, "Repository program");
+    await git(root, "switch", "-q", "-c", "feature");
+    const feature = `wks_${"9".repeat(24)}`;
+    await bindCheckedOutBranch(root, feature, root);
+    let release!: () => void;
+    let acquired!: () => void;
+    const held = new Promise<void>((resolve_) => (release = resolve_));
+    const locked = new Promise<void>((resolve_) => (acquired = resolve_));
+    const holder = withWorkstreamBindingsLock(root, async () => {
+      acquired();
+      await held;
+    });
+    await locked;
+    let startedId: string;
+    try {
+      // The conversation's first selection needs a write; it answers without one.
+      expect(await selectBranchWorkstream({ root, conversationId, projected: null })).toMatchObject(
+        {
+          kind: "bound",
+          workstreamId: feature,
+        },
+      );
+      await expect(access(resolve(root, conversationBindingsPath))).rejects.toThrow();
+
+      await git(root, "switch", "-q", "-c", "second");
+      const blocked = await run(
+        root,
+        ["workstream", "start", ...agent, "--stdin", "--apply-now"],
+        draft("Second"),
+      );
+      expect(blocked.code).toBe(1);
+      expect(blocked.stderr).toContain("Do not run `lervo workstream start` again");
+      expect(blocked.stderr).toContain("`lervo workstream current`");
+      startedId = /Workstream (wks_[a-f0-9]{24}) started, but/u.exec(blocked.stderr)![1]!;
+    } finally {
+      release();
+      await holder;
+    }
+    expect((await bindings(root)).bindings).toEqual({ main: repositoryWide, feature });
+
+    // The recovery binds the branch to the started workstream; nothing starts a second one.
+    expect(await current(root)).toMatchObject({ workstreamId: startedId, revision: 1 });
+    expect((await bindings(root)).bindings).toEqual({
+      main: repositoryWide,
+      feature,
+      second: startedId,
+    });
+    await git(root, "switch", "-q", "main");
+    expect(await current(root)).toMatchObject({ workstreamId: repositoryWide });
+    await git(root, "switch", "-q", "second");
+    expect(await current(root)).toMatchObject({ workstreamId: startedId });
+  }, 90_000);
 });

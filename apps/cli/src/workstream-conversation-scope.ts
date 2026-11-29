@@ -4,28 +4,15 @@ import { isConversationWorkspace, readNewestCheckoutWorkspace } from "@lervo/age
 import {
   conversationWorkstream,
   readWorkstreamConversationBindings,
-  WORKSTREAM_BRANCH_BINDINGS_PATH,
   withConversationBinding,
   withConversationSelected,
   withoutConversationBindings,
+  withWorkstreamBindingsLock,
   writeWorkstreamConversationBindings,
   type WorkstreamConversationBindings,
 } from "@lervo/repository-knowledge";
 
 import { checkoutPathDigests } from "./checkout-path-digests.js";
-import { withPrivateFileLock } from "./private-file-lock.js";
-
-/**
- * Runs a read, change, and write of the workstream selection files while holding their one lock,
- * so two checkouts that select at once never lose each other's binding. The branch and the
- * conversation bindings share it, because one selection may write both.
- */
-export function withWorkstreamBindingsLock<T>(
-  bindingsRoot: string,
-  update: () => Promise<T>,
-): Promise<T> {
-  return withPrivateFileLock(resolve(bindingsRoot, WORKSTREAM_BRANCH_BINDINGS_PATH), update);
-}
 
 /**
  * The conversation whose worktree `checkoutRoot` is, found by the same workspace-record lookup each
@@ -99,6 +86,22 @@ export class ConversationScope {
     } catch {
       // The branch binding still selects.
     }
+  }
+}
+
+/**
+ * Whether any conversation is bound to the workstream. An unreadable file answers yes, so a caller
+ * never takes a workstream for unbound because it could not read its binding.
+ */
+export async function conversationBindsWorkstream(
+  bindingsRoot: string,
+  workstreamId: string,
+): Promise<boolean> {
+  try {
+    const bindings = await readWorkstreamConversationBindings(bindingsRoot);
+    return (bindings?.bindings ?? []).some((binding) => binding.workstreamId === workstreamId);
+  } catch {
+    return true;
   }
 }
 

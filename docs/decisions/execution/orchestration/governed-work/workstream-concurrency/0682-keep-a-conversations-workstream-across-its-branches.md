@@ -41,7 +41,13 @@ Mirroring adds a `bindings.json` entry for each branch a conversation uses, and 
 
 ### One writer at a time
 
-Each prompt in each checkout may select, and several checkouts share both files, so two writes could overlap and one could lose the other's binding. Every read, change, and write of `bindings.json` and `conversation-bindings.json` holds one lock, `withPrivateFileLock` on `.lervo/state/workstreams/bindings.json.lock`. The lock lives in the CLI, because `@lervo/repository-knowledge` cannot depend on `apps/cli`. A selection that needs no write takes no lock. A selection that writes decides again under the lock from the files as they are then. If the lock stays busy for its two-second wait, the selection answers without writing, and a later selection writes. Start, the bind after a workspace start, and the removal at retirement also take the lock. An older CLI does not take it, so in the rollback window its writes to `bindings.json` can still overlap a newer CLI's.
+Each prompt in each checkout may select, and several checkouts share both files, so two writes could overlap and one could lose the other's binding. Every read, change, and write of `bindings.json` and `conversation-bindings.json` holds one lock: `withWorkstreamBindingsLock` in `@lervo/repository-knowledge`, a SQLite lock on `.lervo/state/workstreams/bindings.json.lock`. The mechanism is `withSqliteFileLock` in `@lervo/sqlite-connection`, which the CLI's other private files also use. Hub replication advances the default branch's binding under the same lock, so a replicated revision and a checkout's selection never lose each other's write.
+
+A selection that needs no write takes no lock. A selection that writes asks Git first, outside the lock, for the default branch, whether the checkout is a linked worktree, and the branch list when the file is full. Then it decides again under the lock from the files as they are at that moment, reusing those answers, so the lock covers only reading and writing small files. If the lock stays busy for its two-second wait, the selection answers without writing, and a later selection writes. The bind after a workspace start and the removal at retirement also take the lock, and a busy lock never fails either of them.
+
+`lervo workstream start` records its workstream before it binds the branch, so a busy lock there cannot be undone by starting again: that would start a second workstream. Start therefore waits up to ten seconds, five ordinary waits. If the lock is still busy, start fails with `workstream_binding_busy`, names the started workstream, and says to run `lervo workstream current` instead. `lervo workspace start` continues without the binding. Both recover through one selection rule: a projection in this checkout whose workstream no branch and no conversation is bound to is one this checkout started without its binding, and the checked-out branch continues it. A projection that another branch or conversation is bound to still clears, as before.
+
+Hub replication waits up to thirty seconds. If the lock is still busy, the import fails after its event is recorded, and the default branch's binding stays on the predecessor until a later import. Follow-up `pli_161a69e2` makes a later import advance it. An older CLI takes no lock, so in the rollback window its writes to `bindings.json` can still overlap a newer CLI's.
 
 The conversation bindings use their own file. `bindings.json` validates every key as a Git branch name, which rejects `:` and other characters a conversation key could hold. An older CLI in the rollback window would then refuse the whole file with `knowledge_reconciliation_conflict`. No older CLI reads the new file.
 
@@ -49,7 +55,7 @@ The conversation bindings use their own file. `bindings.json` validates every ke
 
 1. **Conversation bound.** Select its workstream, and bind the checked-out branch to it in `bindings.json`. An older CLI or any branch-only reader then selects the same workstream.
 2. **Conversation unbound, branch bound.** Select the branch's workstream and bind the conversation to it. This is how an existing conversation moves over on its first call after the upgrade.
-3. **Both unbound.** Nothing is selected, as before.
+3. **Both unbound.** Nothing is selected, as before, unless the checkout's own projection is bound to nothing at all (see "One writer at a time").
 
 ADR-0526's successor rule applies to both bindings. A projected successor whose origin names the selected workstream rebinds the conversation and the branch. `lervo workstream start` binds the conversation along with the branch. `lervo workspace start` binds the new conversation as soon as its coordination stage writes the workspace record, which happens after the workstream starts. A conversation that switches branches before its first prompt therefore keeps its workstream. A start whose coordination is not active writes no workspace record, so the checkout is not a conversation worktree and has nothing to bind.
 
@@ -85,4 +91,6 @@ An agent can move its conversation worktree to a new branch per pull request and
 - Retirement and sweep tests bind two conversations, retire or sweep one, and keep only the other's binding.
 - A conversation started by `lervo workspace start` is bound before anything selects, switches branch, and keeps its workstream and its update.
 - Sixteen conversations bind at once while two retire and one more binds, and every surviving binding is in the file. The same test loses bindings when the lock is removed.
+- While a test holds the lock, a selection that needs a write still answers without writing. A start fails with the recovery message and its workstream ID. After the lock is released, `lervo workstream current` binds the branch to that workstream, and the other branches keep theirs.
+- Lock unit tests run three holders one at a time in an owner-only lock file, and a waiter that outlasts its wait gets `workstream_bindings_busy`.
 - A full file whose branches Git cannot list gets the retry message, without telling the owner to delete branches.

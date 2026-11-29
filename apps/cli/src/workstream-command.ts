@@ -10,10 +10,12 @@ import {
   defaultWorkstreamFreshnessPolicy,
   formatWorkstreamContext,
   loadRepositoryKnowledgePolicy,
+  WorkstreamBindingsBusyError,
   workstreamFreshnessPolicy,
   type WorkstreamBookkeeping,
 } from "@lervo/repository-knowledge";
 
+import { CommandFailure } from "./command-error-output.js";
 import type { CliIo } from "./types.js";
 import {
   parseWorkstreamActor,
@@ -78,6 +80,18 @@ function blockedText(
   blockers: Array<{ code: string; message: string }>,
 ): string {
   return `Workstream ${operation} is blocked.\n${blockers.map((item) => `  [${item.code}] ${item.message}`).join("\n")}\n`;
+}
+
+/**
+ * The started workstream is recorded, so the remedy never starts another: the next selection here
+ * binds the projection the start left, which no other binding names.
+ */
+function startBindingBlocked(workstreamId: string): CommandFailure {
+  return new CommandFailure(
+    "workstream_binding_busy",
+    `Workstream ${workstreamId} started, but another Lervo process held the workstream bindings lock, so this branch is not bound to it yet. Run \`lervo workstream current\` in this checkout once that process finishes; it binds the branch to this workstream. Do not run \`lervo workstream start\` again: it would start a second workstream.`,
+    { workstreamId },
+  );
 }
 
 function requireMatchingPlan(mode: WorkstreamApplyMode, planId: string, operation: string): void {
@@ -176,7 +190,11 @@ async function runStart(args: string[], io: CliIo): Promise<number> {
       receipt.workstreamId,
       roots.evidenceRoot,
       await checkoutConversationId(roots.evidenceRoot, root),
-    );
+    ).catch((error: unknown) => {
+      if (error instanceof WorkstreamBindingsBusyError)
+        throw startBindingBlocked(receipt.workstreamId);
+      throw error;
+    });
     io.stdout(
       parsed.values.json
         ? `${JSON.stringify(receipt, null, 2)}\n`

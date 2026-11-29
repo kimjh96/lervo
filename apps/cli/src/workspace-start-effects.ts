@@ -11,7 +11,11 @@ import {
   repositoryCoordinateDigest,
   resolveRepositoryCoordinationHome,
 } from "@lervo/project-storage";
-import { applyWorkstreamStartPlan, createWorkstreamStartPlan } from "@lervo/repository-knowledge";
+import {
+  applyWorkstreamStartPlan,
+  createWorkstreamStartPlan,
+  WorkstreamBindingsBusyError,
+} from "@lervo/repository-knowledge";
 import { KNOWLEDGE_OUTPUT_COMMIT_AUTHOR } from "@lervo/repository-knowledge-runtime";
 import type { WorkspaceOwnershipMarker } from "@lervo/workspace-host";
 import { GitWorkspaceHostAdapter } from "@lervo/workspace-host-git";
@@ -252,7 +256,13 @@ export async function startWorkstreamIn(input: {
       actor: actor.kind,
       recordApplied: workstreamSnapshotRecorder({ storage, actor, operation: "start" }),
     });
-    await bindCheckedOutBranch(input.root, receipt.workstreamId, roots.evidenceRoot);
+    // A busy lock must not fail a start whose workstream is recorded: the worktree's first
+    // selection binds the projection this start left, which no other binding names.
+    await bindCheckedOutBranch(input.root, receipt.workstreamId, roots.evidenceRoot).catch(
+      (error: unknown) => {
+        if (!(error instanceof WorkstreamBindingsBusyError)) throw error;
+      },
+    );
     return receipt.workstreamId;
   } finally {
     await storage.close();

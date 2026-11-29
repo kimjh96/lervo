@@ -18,7 +18,7 @@ export type BranchBindingOutcome =
   | { kind: "unlisted" };
 
 /** The repository's local branch names, or null when Git cannot list them. */
-async function localBranches(root: string): Promise<Set<string> | null> {
+export async function localBranches(root: string): Promise<Set<string> | null> {
   try {
     const { stdout } = await execute(
       "git",
@@ -38,10 +38,11 @@ async function localBranches(root: string): Promise<Set<string> | null> {
 
 /**
  * The bindings with `branch` bound to the workstream, kept within their bound: past it, the
- * bindings of branches Git no longer has go first, never the default branch's.
+ * bindings of branches Git no longer has go first, never the default branch's. `listBranches`
+ * runs only then.
  */
 export async function withBranchBinding(
-  root: string,
+  listBranches: () => Promise<Set<string> | null>,
   bindings: WorkstreamBranchBindings,
   branch: string,
   workstreamId: string,
@@ -49,7 +50,7 @@ export async function withBranchBinding(
   const next = { ...bindings, bindings: { ...bindings.bindings, [branch]: workstreamId } };
   if (Object.keys(next.bindings).length <= MAXIMUM_WORKSTREAM_BRANCH_BINDINGS)
     return { kind: "bound", bindings: next };
-  const existing = await localBranches(root);
+  const existing = await listBranches();
   if (existing === null) return { kind: "unlisted" };
   const kept = Object.entries(next.bindings).filter(
     ([name]) => name === branch || name === bindings.defaultBranch || existing.has(name),
