@@ -6,6 +6,7 @@ import { useWorkspaceStore, type Workspace } from "../../workspaces";
 import { workingAgents } from "../model/decisions";
 import { useAgentStore } from "../model/store";
 import { MarkStack } from "./MarkStack";
+import styles from "./WorkingMarks.module.css";
 
 /** The most marks a row shows; more working agents still show as the first three. */
 const SHOWN = 3;
@@ -31,11 +32,13 @@ export function WorkingMarks(props: { workspace: Workspace }) {
     shown.map((agent) => agent.displayName),
   );
   return (
-    <StatusRing
-      tone="working"
-      label={intl.formatMessage({ id: "agents.working" }, { names, count: shown.length })}
-    >
-      <MarkStack agents={shown} />
-    </StatusRing>
+    <span className={styles.marks}>
+      <StatusRing
+        tone="working"
+        label={intl.formatMessage({ id: "agents.working" }, { names, count: shown.length })}
+      >
+        <MarkStack agents={shown} />
+      </StatusRing>
+    </span>
   );
 }

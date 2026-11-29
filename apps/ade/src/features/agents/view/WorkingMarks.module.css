@@ -1,0 +1,9 @@
+/* The working marks at a sidebar row's end lay out as a block, centered in the row, so they never
+   sit on the text baseline and grow the row's line box. They keep the ring's extent on each side:
+   the ring paints outside the marks, so the reserved extent keeps it inside the row's signs while
+   their space closes, and parts it from the pin and fold by the signs' gap, as the icons are. */
+.marks {
+  display: flex;
+  align-items: center;
+  padding-inline: calc(var(--size-ring-gap) + var(--size-ring-width));
+}
