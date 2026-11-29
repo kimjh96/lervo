@@ -1,5 +1,5 @@
 import { conversationOrder } from "@lervo/session-host-contract";
-import { type ReactNode, useMemo } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 
 import { commandModifier } from "../../../platform/keyboard";
@@ -17,7 +17,8 @@ import { SectionHeading } from "../../../ui/SectionHeading";
 import { useApplicationCommands, useListCache, useMenus } from "../../../ports";
 import { changesConversations, renameConversation } from "../model/changes";
 import { groupByRepository, workspaceStatus } from "../model/decisions";
-import { nestedRows, type NestedRow } from "../model/nesting";
+import { nestedRows, type NestedRow, revealedRows } from "../model/nesting";
+import { motion } from "../../../design/generated/motion";
 import { useWorkspaceStore } from "../model/store";
 import type { Workspace } from "../model/types";
 import { showConversationMenu } from "./conversation-menu";
@@ -42,17 +43,22 @@ type RowSigns = (workspace: Workspace) => ReactNode;
  */
 function Row(props: {
   arrived: boolean;
+  /** Shown by an unfold of its parent: it opens its space and fades in, as folding in reverse. */
+  revealed: boolean;
   leaving: boolean;
   /** 1 for a sub-conversation under its parent (ADR-0666). */
   depth: 0 | 1;
   children: ReactNode;
 }) {
-  const space = useItemSpace<HTMLLIElement>(props.arrived, props.leaving);
+  const space = useItemSpace<HTMLLIElement>(props.arrived || props.revealed, props.leaving);
+  // Only the row's first render says whether an unfold showed it, so its fade runs to the end.
+  const [revealed] = useState(props.revealed && !props.arrived);
   return (
     <li
       ref={space}
       data-depth={props.depth === 1 ? "1" : undefined}
       data-arrived={props.arrived ? "true" : undefined}
+      data-revealed={revealed ? "" : undefined}
       data-leaving={props.leaving ? "" : undefined}
       aria-hidden={props.leaving ? true : undefined}
       inert={props.leaving}
@@ -179,6 +185,7 @@ function WorkspaceRows(props: {
   moved: ReadonlySet<string>;
   placeKey: (workspace: Workspace) => string;
   places: ReadonlyMap<string, NestedRow>;
+  revealed: ReadonlySet<string>;
   signs?: RowSigns | undefined;
 }) {
   const { placeKey } = props;
@@ -191,6 +198,7 @@ function WorkspaceRows(props: {
           <Row
             key={placeKey(workspace)}
             arrived={arrived.has(workspace.workspaceId) || props.moved.has(placeKey(workspace))}
+            revealed={props.revealed.has(workspace.workspaceId)}
             leaving={leaving}
             depth={place?.depth ?? (workspace.parentWorkspaceId === undefined ? 0 : 1)}
           >
@@ -205,6 +213,28 @@ function WorkspaceRows(props: {
       })}
     </ul>
   );
+}
+
+/**
+ * The rows the latest unfold showed, found in the render that unfolds, so they mount as arrivals,
+ * and forgotten once they have entered, so a row that mounts later for another reason, such as a
+ * project switch, does not open its space again.
+ */
+function useRevealed(folded: ReadonlySet<string>, rows: readonly NestedRow[]): ReadonlySet<string> {
+  const [seen, setSeen] = useState(folded);
+  const [revealed, setRevealed] = useState<ReadonlySet<string>>(new Set());
+  let current = revealed;
+  if (seen !== folded) {
+    current = revealedRows(seen, folded, rows);
+    setSeen(folded);
+    setRevealed(current);
+  }
+  useEffect(() => {
+    if (revealed.size === 0) return;
+    const timer = setTimeout(() => setRevealed(new Set()), motion.enterMs);
+    return () => clearTimeout(timer);
+  }, [revealed]);
+  return current;
 }
 
 /** "New work", the one row that starts a conversation, once the lists hold a project. */
@@ -298,6 +328,7 @@ export function WorkspaceList(props: {
     () => new Map(nested.map((row) => [row.workspace.workspaceId, row])),
     [nested],
   );
+  const revealed = useRevealed(folded, nested);
   // Departures and moves are tracked over every workspace, so switching projects never reads as
   // removal.
   const placeKey = usePlaceKeys(ordered, placeOf, workspaceKey);
@@ -323,6 +354,7 @@ export function WorkspaceList(props: {
             moved={moved}
             placeKey={placeKey}
             places={places}
+            revealed={revealed}
             signs={props.rowSigns}
           />
         </Presence>
@@ -340,6 +372,7 @@ export function WorkspaceList(props: {
               moved={moved}
               placeKey={placeKey}
               places={places}
+              revealed={revealed}
               signs={props.rowSigns}
             />
           </div>

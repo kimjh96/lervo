@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import { finishedSubConversations } from "../src/features/workspaces/model/finished";
-import { nearestListedAncestor, nestedRows } from "../src/features/workspaces/model/nesting";
+import {
+  nearestListedAncestor,
+  nestedRows,
+  revealedRows,
+} from "../src/features/workspaces/model/nesting";
 import type { Workspace } from "../src/features/workspaces/model/types";
 
 const conversation = (workspaceId: string, extra: Partial<Workspace> = {}) =>
@@ -67,6 +71,16 @@ describe("sub-conversations in the sidebar (ADR-0666)", () => {
       ["wsp_left", 0],
       ["wsp_right", 0],
     ]);
+  });
+
+  it("names the sub-conversations an unfold shows, and none for a fold", () => {
+    const open = nestedRows([parent, shape, screens, other], new Set());
+    expect([...revealedRows(new Set(["wsp_parent"]), new Set(), open)]).toEqual([
+      "wsp_shape",
+      "wsp_screens",
+    ]);
+    expect(revealedRows(new Set(), new Set(["wsp_parent"]), open).size).toBe(0);
+    expect(revealedRows(new Set(["wsp_other"]), new Set(), open).size).toBe(0);
   });
 
   it("hides a folded parent's sub-conversations but keeps them as its children", () => {

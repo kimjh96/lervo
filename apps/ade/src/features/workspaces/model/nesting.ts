@@ -78,3 +78,21 @@ export function nestedRows(
   }
   return rows;
 }
+
+/**
+ * The sub-conversations an unfold shows: those of every parent folded in `before` and open in
+ * `after`, so their rows open their space as they fade in, as folding closes it (ADE motion,
+ * "Moving a row").
+ */
+export function revealedRows(
+  before: ReadonlySet<string>,
+  after: ReadonlySet<string>,
+  rows: readonly NestedRow[],
+): ReadonlySet<string> {
+  const unfolded = new Set([...before].filter((workspaceId) => !after.has(workspaceId)));
+  return new Set(
+    rows
+      .filter((row) => row.depth === 0 && unfolded.has(row.workspace.workspaceId))
+      .flatMap((row) => row.children.map((child) => child.workspaceId)),
+  );
+}
