@@ -735,6 +735,121 @@
         }
       }
     },
+    "WorkspaceRestoreResult": {
+      "title": "WorkspaceRestoreResult",
+      "type": "object",
+      "required": [
+        "workspaceId",
+        "sessionId",
+        "provider",
+        "restoredFrom"
+      ],
+      "properties": {
+        "workspaceId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "workstreamId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "projectId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "branch": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "sessionId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "provider": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$"
+        },
+        "base": {
+          "title": "WorkspaceStartBase",
+          "type": "object",
+          "required": [
+            "source",
+            "upstream",
+            "notice",
+            "replayed",
+            "skipped",
+            "carried"
+          ],
+          "properties": {
+            "source": {
+              "enum": [
+                "upstream",
+                "local"
+              ]
+            },
+            "upstream": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "notice": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[a-z_]{1,64}$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "replayed": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            },
+            "skipped": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            },
+            "carried": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            }
+          }
+        },
+        "coordination": {
+          "title": "WorkspaceStartCoordination",
+          "type": "object",
+          "required": [
+            "status"
+          ],
+          "properties": {
+            "status": {
+              "type": "string",
+              "pattern": "^[a-z_]{1,64}$"
+            },
+            "code": {
+              "type": "string",
+              "pattern": "^[a-z_]{1,64}$"
+            },
+            "cause": {
+              "type": "string",
+              "pattern": "^[a-z0-9_]{1,64}$"
+            }
+          }
+        },
+        "restoredFrom": {
+          "$ref": "#/$defs/Identifier"
+        }
+      }
+    },
     "WorkspaceRenameResult": {
       "title": "WorkspaceRenameResult",
       "type": "object",
@@ -1757,6 +1872,7 @@
             "repository.list",
             "provider.list",
             "workspace.retire",
+            "workspace.restore",
             "workspace.rename",
             "workspace.pin",
             "turn.summary",
@@ -2146,7 +2262,8 @@
           "enum": [
             "workspace",
             "workstream",
-            "launch"
+            "launch",
+            "changes"
           ]
         }
       }

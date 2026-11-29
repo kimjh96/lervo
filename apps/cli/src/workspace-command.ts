@@ -28,10 +28,12 @@ import { retireRepositoryUnstartedWorkspaces } from "./workspace-retirement.js";
 import { runWorkspaceLaunchCommand, workspaceStartUsage } from "./workspace-start-command.js";
 import { runWorkspaceHookCommand, workspaceHookUsage } from "./workspace-hook-command.js";
 import { runWorkspaceRetireCommand, workspaceRetireUsage } from "./workspace-retire-command.js";
+import { runWorkspaceRestoreCommand, workspaceRestoreUsage } from "./workspace-restore-command.js";
 
 export const workspaceUsage = `${workspaceStartUsage}
 ${workspaceHookUsage}
 ${workspaceRetireUsage}
+${workspaceRestoreUsage}
   lervo workspace inspect [--root <path>] [--json]
   lervo workspace cleanup --workspace <workspace-id> --workspace-path <path> --target-ref <ref> [--root <path>] [--stdin --apply <plan-id>] [--json]
   lervo workspace recover --journal <journal-id> --workspace-path <path> --target-ref <ref> [--root <path>] [--json]
@@ -304,6 +306,7 @@ export async function runWorkspaceCommand(args: string[], io: CliIo): Promise<nu
       return await runWorkspaceLaunchCommand(action, rest, io);
     if (action === "hook") return await runWorkspaceHookCommand(rest, io);
     if (action === "retire") return await runWorkspaceRetireCommand(rest, io);
+    if (action === "restore") return await runWorkspaceRestoreCommand(rest, io);
     if (action === "inspect") return await runInspect(rest, io);
     if (action === "cleanup") return await runCleanup(rest, io);
     if (action === "recover") return await runRecover(rest, io);

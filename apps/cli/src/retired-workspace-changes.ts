@@ -1,7 +1,8 @@
 // The copy of a workspace's uncommitted changes that retiring keeps when its owner removes the
 // workspace with them (Lervo ADE sessions, "Retiring a workspace"). Each copy is one commit under
 // `refs/lervo/retired-changes/<workspace ID>`, parented on the workspace's HEAD, so
-// `git worktree add --detach <path> <ref>` brings the changes back. The copies are bounded:
+// `git worktree add --detach <path> <ref>` brings the changes back, and `workspace.restore` puts them
+// back as uncommitted changes in a new workspace. The copies are bounded:
 // retiring prunes any older than 14 days and all but the newest 10, never the one it just wrote,
 // and Git's own garbage collection then drops their objects. Lervo pushes only branches, so the
 // copies stay in the repository's local refs.
@@ -209,4 +210,56 @@ export async function pruneRetiredChanges(
     });
   for (const ref of expiredRetiredChanges(copies, now, keep))
     await git(root, ["update-ref", "-d", ref]);
+}
+
+/** What a retired workspace's ref holds: its kept commit and that commit's parent, or why not. */
+export type RetiredChanges =
+  | { readonly status: "kept"; readonly commit: string; readonly parent: string }
+  | { readonly status: "missing" }
+  | { readonly status: "unreadable" };
+
+/**
+ * Reads the copy kept for `workspaceId`: `missing` when no ref names it, as after pruning, and
+ * `unreadable` when the ref is not a commit or its parent, the workspace's last commit, is gone.
+ */
+export async function readRetiredChanges(
+  root: string,
+  workspaceId: string,
+): Promise<RetiredChanges> {
+  const ref = `${RETIRED_CHANGES_PREFIX}${workspaceId}`;
+  const commit = await git(root, ["rev-parse", "--verify", "--quiet", ref]).catch(() => "");
+  if (commit === "") return { status: "missing" };
+  if ((await git(root, ["cat-file", "-t", commit]).catch(() => "")) !== "commit")
+    return { status: "unreadable" };
+  const parent = await git(root, [
+    "rev-parse",
+    "--verify",
+    "--quiet",
+    `${commit}^1^{commit}`,
+  ]).catch(() => "");
+  return parent === "" ? { status: "unreadable" } : { status: "kept", commit, parent };
+}
+
+/**
+ * Puts a kept commit's tree back in a worktree checked out at its parent, as uncommitted changes:
+ * the index stays at `HEAD`, so changed files show as changed, new files as untracked, and removed
+ * files as deleted. Lervo's own state, which the copy left out, stays as the worktree has it.
+ */
+export async function restoreRetiredChanges(worktree: string, commit: string): Promise<void> {
+  await git(worktree, [
+    "restore",
+    `--source=${commit}`,
+    "--worktree",
+    "--",
+    ":/",
+    ...LERVO_STATE.map((path) => `:(top,exclude)${path}`),
+  ]).catch((error: unknown) => {
+    throw new RetiredChangesNotRestored(error instanceof Error ? error.message : String(error));
+  });
+}
+
+/** Git could not put a kept tree back; its `code` is the cause a failed start reports. */
+export class RetiredChangesNotRestored extends Error {
+  static readonly code = "retired_changes_not_restored";
+  readonly code = RetiredChangesNotRestored.code;
 }

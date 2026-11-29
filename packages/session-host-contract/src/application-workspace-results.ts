@@ -193,6 +193,21 @@ export const workspaceStartResultSchema = {
   },
 } as const;
 
+/**
+ * `workspace.restore`: the new workspace that holds a retired workspace's kept changes again, as
+ * `workspace.start` answers, and `restoredFrom`, the retired workspace's ID. The session host
+ * starts its new session separately; the retired session never resumes.
+ */
+export const workspaceRestoreResultSchema = {
+  title: "WorkspaceRestoreResult",
+  type: "object",
+  required: ["workspaceId", "sessionId", "provider", "restoredFrom"],
+  properties: {
+    ...workspaceStartResultSchema.properties,
+    restoredFrom: identifierSchema,
+  },
+} as const;
+
 /** The most characters of a title the owner gives a conversation. */
 export const MAXIMUM_OWNER_TITLE_CHARACTERS = 256;
 
@@ -313,6 +328,7 @@ export type WorkspaceListResult = FromSchema<typeof workspaceListResultSchema>;
 export type RepositorySummary = FromSchema<typeof repositorySummarySchema>;
 export type RepositoryListResult = FromSchema<typeof repositoryListResultSchema>;
 export type WorkspaceStartResult = FromSchema<typeof workspaceStartResultSchema>;
+export type WorkspaceRestoreResult = FromSchema<typeof workspaceRestoreResultSchema>;
 export type ProviderCapabilities = FromSchema<typeof providerCapabilitiesSchema>;
 export type ProviderSummary = FromSchema<typeof providerSummarySchema>;
 export type ProviderListResult = FromSchema<typeof providerListResultSchema>;
