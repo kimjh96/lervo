@@ -14,7 +14,7 @@ import {
 } from "../features/agents";
 import { AddProjectSheet, ProjectSwitcher, useCurrentProject } from "../features/projects";
 import { StartScreen, type Surface, useFirstRun, useSurface } from "../features/start";
-import { WorkspaceHeader } from "../features/workspace-header";
+import { preloadWorkspaceHeader, WorkspaceHeader } from "../features/workspace-header";
 import {
   useClosesFinishedSubConversations,
   useWorkspaceStore,
@@ -131,9 +131,12 @@ export function Frame() {
   const folded = useFirstRun().folded;
   const sidebar = useSidebarFold(folded);
   useClosesFinished();
-  // The conversation's chunk loads once the start screen has painted.
+  // The workspace's chunks, its conversation and header, load once the start screen has painted.
   useEffect(() => {
-    const timer = setTimeout(preloadConversation, 0);
+    const timer = setTimeout(() => {
+      preloadConversation();
+      preloadWorkspaceHeader();
+    }, 0);
     return () => clearTimeout(timer);
   }, []);
   return (
