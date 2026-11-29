@@ -10,10 +10,12 @@ import {
   defaultWorkstreamFreshnessPolicy,
   formatWorkstreamContext,
   loadRepositoryKnowledgePolicy,
+  WorkstreamBindingsBusyError,
   workstreamFreshnessPolicy,
   type WorkstreamBookkeeping,
 } from "@lervo/repository-knowledge";
 
+import { CommandFailure } from "./command-error-output.js";
 import type { CliIo } from "./types.js";
 import {
   parseWorkstreamActor,
@@ -26,6 +28,8 @@ import {
 import { workstreamSnapshotRecorder } from "./workstream-recording.js";
 import { observeRepositoryHead, observeWorkstreamFreshness } from "./workstream-repository-head.js";
 import { bindCheckedOutBranch } from "./workstream-branch-selection.js";
+import { checkoutConversationId } from "./workstream-conversation-scope.js";
+import { explainMissingWorkstream } from "./workstream-missing-explanation.js";
 import { verifiedCurrentWorkstream } from "./workstream-services.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import { runWorkstreamHubCommand, workstreamHubUsage } from "./workstream-hub-command.js";
@@ -76,6 +80,18 @@ function blockedText(
   blockers: Array<{ code: string; message: string }>,
 ): string {
   return `Workstream ${operation} is blocked.\n${blockers.map((item) => `  [${item.code}] ${item.message}`).join("\n")}\n`;
+}
+
+/**
+ * The started workstream is recorded, so the remedy never starts another: the next selection here
+ * binds the projection the start left, which no other binding names.
+ */
+function startBindingBlocked(workstreamId: string): CommandFailure {
+  return new CommandFailure(
+    "workstream_binding_busy",
+    `Workstream ${workstreamId} started, but another Lervo process held the workstream bindings lock, so this branch is not bound to it yet. Run \`lervo workstream current\` in this checkout once that process finishes; it binds the branch to this workstream. Do not run \`lervo workstream start\` again: it would start a second workstream.`,
+    { workstreamId },
+  );
 }
 
 function requireMatchingPlan(mode: WorkstreamApplyMode, planId: string, operation: string): void {
@@ -167,8 +183,18 @@ async function runStart(args: string[], io: CliIo): Promise<number> {
       actor: actor.kind,
       recordApplied: workstreamSnapshotRecorder({ storage, actor, operation: "start" }),
     });
-    // The new workstream continues on this branch; other branches keep their own selection.
-    await bindCheckedOutBranch(root, receipt.workstreamId, roots.evidenceRoot);
+    // The new workstream continues on this branch, or across a conversation worktree's branches;
+    // other checkouts keep their own selection.
+    await bindCheckedOutBranch(
+      root,
+      receipt.workstreamId,
+      roots.evidenceRoot,
+      await checkoutConversationId(roots.evidenceRoot, root),
+    ).catch((error: unknown) => {
+      if (error instanceof WorkstreamBindingsBusyError)
+        throw startBindingBlocked(receipt.workstreamId);
+      throw error;
+    });
     io.stdout(
       parsed.values.json
         ? `${JSON.stringify(receipt, null, 2)}\n`
@@ -199,12 +225,15 @@ async function runUpdate(args: string[], io: CliIo): Promise<number> {
   const storage = await openProjectStorage(roots.evidenceRoot);
   try {
     await verifiedCurrentWorkstream(storage, root);
-    const plan = await createWorkstreamRevisionPlan({
-      repositoryRoot: root,
-      projectId: storage.manifest.projectId,
-      change,
-      bookkeeping: await bookkeepingNow(root),
-    });
+    const plan = await explainMissingWorkstream(
+      await createWorkstreamRevisionPlan({
+        repositoryRoot: root,
+        projectId: storage.manifest.projectId,
+        change,
+        bookkeeping: await bookkeepingNow(root),
+      }),
+      { checkoutRoot: root, repositoryRoot: roots.evidenceRoot },
+    );
     if (mode.kind === "plan_only" || plan.status === "blocked") {
       io.stdout(
         parsed.values.json

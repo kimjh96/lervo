@@ -1,10 +1,11 @@
 // Retiring a conversation's coordination with its hosted workspace (Lervo ADE coordination,
 // "Lease lifetime"): the refusal while a sealed change waits for integration, finding the
 // worktree by the path its generation record names, and, once the worktree is gone, the
-// holder-bound cancellation of its lease and the removal of its generation records and changed
-// paths. It runs whenever the conversation has generation records, whatever the coordination gate
-// says: the gate decides what starts, never the cleanup of what exists. A conversation without
-// records reads nothing past one read-only look for its first record.
+// holder-bound cancellation of its lease and the removal of its generation records, changed
+// paths, and workstream binding. It runs whenever the conversation has generation records,
+// whatever the coordination gate says: the gate decides what starts, never the cleanup of what
+// exists. A conversation without records reads nothing past one read-only look for its first
+// record.
 import { realpath } from "node:fs/promises";
 import { resolve } from "node:path";
 
@@ -22,6 +23,7 @@ import { CommandFailure } from "./command-error-output.js";
 import { conversationCheckoutRemoval } from "./conversation-checkout-removal.js";
 import { runGit } from "./workspace-base-git.js";
 import { recordWorkforceEvent } from "./workforce-events.js";
+import { unbindRetiredConversations } from "./workstream-conversation-scope.js";
 
 /** What retiring a hosted workspace does for the conversation it hosted. */
 export interface ConversationRetirementEffects {
@@ -109,6 +111,7 @@ export function conversationRetirementEffects(): ConversationRetirementEffects {
       } finally {
         await storage.close();
       }
+      await unbindRetiredConversations(root, [conversationId]);
     },
   };
 }

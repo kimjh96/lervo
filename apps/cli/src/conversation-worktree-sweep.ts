@@ -7,6 +7,7 @@ import { inspectRepositoryCoordinationHome } from "@lervo/project-storage";
 
 import { conversationCheckoutRemoval } from "./conversation-checkout-removal.js";
 import { mutateWorkforceState } from "./workforce-mutation.js";
+import { unbindRetiredConversations } from "./workstream-conversation-scope.js";
 
 /** What the sweep did: how many conversations it retired, or why it stopped. */
 export interface ConversationWorktreeSweepOutcome {
@@ -28,6 +29,7 @@ export async function sweepGoneConversationWorktrees(
         recordEvent,
       }),
     );
+    await unbindRetiredConversations(root, sweep.retiredConversationIds);
     return { retiredConversationCount: sweep.retiredConversationIds.length };
   } catch (error) {
     return {

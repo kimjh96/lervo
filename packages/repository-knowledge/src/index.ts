@@ -245,6 +245,8 @@ export * from "./verification-source.js";
 export * from "./workstream.js";
 export type { WorkstreamBookkeeping, WorkstreamRepositoryHead } from "./workstream-bookkeeping.js";
 export { formatWorkstreamContext } from "./workstream-context.js";
+export * from "./workstream-bindings-lock.js";
+export * from "./workstream-conversation-bindings.js";
 export * from "./workstream-freshness.js";
 export type { WorkstreamChange } from "./workstream-revision.js";
 export * from "./workstream-revision-plan.js";

@@ -22,6 +22,10 @@ import { createTerminalStageObservation } from "../src/terminal-stage-observatio
 import { applyWorkforceUpkeep } from "../src/upgrade-workforce-upkeep.js";
 import { answerClaimHook } from "../src/write-claims.js";
 import { claimFixture, git, type ClaimFixture } from "./conversation-claim-fixture.js";
+import {
+  boundConversations,
+  selectWorkstreamIn,
+} from "./conversation-workstream-binding-fixture.js";
 
 const execute = promisify(execFile);
 let app: ClaimFixture | null = null;
@@ -81,6 +85,8 @@ describe("sweeping conversations whose worktree is gone", () => {
     const { first, second, repository } = app;
     await recordChange(first.sessionId, first.worktree, "src/a.ts");
     const [generation] = await listConversationWorkspaceGenerations(repository, first.workspaceId);
+    await selectWorkstreamIn(first.worktree);
+    await selectWorkstreamIn(second.worktree);
     vi.stubEnv("LERVO_COORDINATION", "0");
 
     // The directory is gone but Git still registers the worktree: nothing is proven yet.
@@ -105,7 +111,8 @@ describe("sweeping conversations whose worktree is gone", () => {
     expect((await listConversationChangedPaths(repository)).has(generation!.workspaceId)).toBe(
       false,
     );
-    // The conversation whose worktree exists keeps its lease and records.
+    expect(await boundConversations(repository)).toEqual([second.workspaceId]);
+    // The conversation whose worktree exists keeps its lease, records, and workstream binding.
     expect(await lstat(second.worktree)).toBeTruthy();
     expect(await assignmentOf(app, second.leadAgentId)).toMatchObject({ status: "leased" });
     expect(await generations(app, second.workspaceId)).toEqual([["ready", null]]);

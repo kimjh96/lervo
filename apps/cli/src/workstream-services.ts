@@ -11,6 +11,7 @@ import {
 import type { WorkstreamSnapshot } from "@lervo/schemas";
 
 import { selectBranchWorkstream } from "./workstream-branch-selection.js";
+import { checkoutConversationId } from "./workstream-conversation-scope.js";
 
 function artifactUri(contentHash: string): string {
   return `lervo-cas://sha256/${contentHash.slice("sha256:".length)}`;
@@ -99,7 +100,8 @@ async function restoreRecordedWorkstream(
 
 /**
  * Verifies the workstream the checked-out branch continues. Switching branches re-projects that
- * branch's workstream from its recorded history; a branch that continues none selects nothing.
+ * branch's workstream from its recorded history; a branch that continues none selects nothing. A
+ * conversation worktree continues its conversation's workstream on every branch it checks out.
  *
  * `checkoutRoot` is the checkout whose branch counts and which keeps the current projection; it
  * defaults to the store's own repository. A linked worktree passes its own root while its events
@@ -115,6 +117,7 @@ export async function verifiedCurrentWorkstream(
   const selection = await selectBranchWorkstream({
     root,
     bindingsRoot: storage.paths.repositoryRoot,
+    conversationId: await checkoutConversationId(storage.paths.repositoryRoot, root),
     projected: state?.snapshot ?? null,
   });
   if (selection.kind === "unbound") {

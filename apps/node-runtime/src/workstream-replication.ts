@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { SQLiteEventStore } from "@lervo/event-store-sqlite";
 import type { ProjectStorage } from "@lervo/project-storage";
+import { withWorkstreamBindingsLock } from "@lervo/repository-knowledge";
 import {
   applyReplicatedWorkstreamImportPlan,
   createReplicatedWorkstreamImportPlan,
@@ -14,6 +15,9 @@ import type { ArtifactStore } from "@lervo/storage-contract";
 import type { LocalWorkstreamRevision, WorkstreamReplicationLocalPort } from "@lervo/sync";
 
 import { WorkstreamRevisionReader } from "./workstream-revision-reader.js";
+
+/** A replicated revision waits this long for a checkout's selection to finish writing. */
+const REPLICATION_BINDINGS_WAIT_MS = 30_000;
 
 export function createNodeWorkstreamLocalPort(storage: ProjectStorage) {
   if (!(storage.events instanceof SQLiteEventStore))
@@ -107,15 +111,27 @@ export class NodeWorkstreamReplicationLocalPort implements WorkstreamReplication
         });
       },
     });
-    const bindings = await readWorkstreamBranchBindings(this.repositoryRoot);
-    if (
-      bindings !== null &&
-      bindings.bindings[bindings.defaultBranch] !== input.snapshot.workstreamId
-    )
-      // The plan admits a different workstream only as the bound lineage's successor.
-      await writeWorkstreamBranchBindings(this.repositoryRoot, {
-        ...bindings,
-        bindings: { ...bindings.bindings, [bindings.defaultBranch]: input.snapshot.workstreamId },
-      });
+    // The same lock as every checkout's selection, so neither loses the other's binding. Each
+    // holder only rewrites a small file, so the import waits long; a lock still busy after that
+    // fails the import with its event recorded and the default branch's binding behind (ADR-0682).
+    await withWorkstreamBindingsLock(
+      this.repositoryRoot,
+      async () => {
+        const bindings = await readWorkstreamBranchBindings(this.repositoryRoot);
+        if (
+          bindings !== null &&
+          bindings.bindings[bindings.defaultBranch] !== input.snapshot.workstreamId
+        )
+          // The plan admits a different workstream only as the bound lineage's successor.
+          await writeWorkstreamBranchBindings(this.repositoryRoot, {
+            ...bindings,
+            bindings: {
+              ...bindings.bindings,
+              [bindings.defaultBranch]: input.snapshot.workstreamId,
+            },
+          });
+      },
+      { waitMs: REPLICATION_BINDINGS_WAIT_MS },
+    );
   }
 }
