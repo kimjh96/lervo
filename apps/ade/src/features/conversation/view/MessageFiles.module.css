@@ -1,9 +1,7 @@
-/* The files a user message named, inside its bubble above the text, under any images. They start
-   on the text's start line, as the images do. */
+/* The files a user message named, inside its bubble above the text, under any images. */
 .files {
   display: flex;
   flex-wrap: wrap;
-  justify-content: flex-start;
   gap: var(--space-6);
   white-space: normal;
 }
