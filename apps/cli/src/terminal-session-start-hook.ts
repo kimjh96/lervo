@@ -1,6 +1,10 @@
 // A provider `SessionStart` (ADR-0562 section 4): the epoch's base block, the conversation a
 // hosted agent works in, and the settlement of a resumed session's turn that no `Stop` closed.
-import { turnEndingEventSchemaVersion } from "@lervo/event-contract";
+import {
+  turnEndingEventSchemaVersion,
+  unobservedTurnEventSchemaVersion,
+} from "@lervo/event-contract";
+import { openProjectStorage } from "@lervo/project-storage";
 import { inspectEventWriterCoordinate } from "@lervo/project";
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
@@ -11,8 +15,39 @@ import type { ParsedSessionStartInput } from "./terminal-hook-contract.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import { prepareTerminalSessionStart } from "./terminal-session-start.js";
 import { requestOpenTerminalTurnSettlement } from "./terminal-turn-settlement.js";
+import { settleOpenTurnAtCachedPrompt } from "./terminal-cached-base-turn-record.js";
 import { launchTerminalTurnSettlements } from "./terminal-turn-settlement-lease.js";
 import type { CliIo } from "./types.js";
+
+/**
+ * ADR-0669: a cached-base prompt of this session after its open turn ended that turn, which is
+ * recorded now instead of requested with the snapshot of this start. Opens the store only then.
+ */
+async function settledAtCachedPrompt(
+  evidenceRoot: string,
+  executionRoot: string,
+  provider: TerminalIntegrationProvider,
+  input: { providerSessionId: string },
+  writer: number,
+): Promise<boolean> {
+  if (writer < unobservedTurnEventSchemaVersion) return false;
+  const storage = await openProjectStorage(evidenceRoot);
+  try {
+    return await settleOpenTurnAtCachedPrompt({
+      root: evidenceRoot,
+      executionRoot,
+      provider,
+      providerSessionId: input.providerSessionId,
+      providerSessionDigest: terminalProviderSessionDigest(provider, input.providerSessionId),
+      storage,
+      now: new Date(),
+    });
+  } catch {
+    return false;
+  } finally {
+    await storage.close();
+  }
+}
 
 /**
  * At a session start, requests the settlement of the session's turn that no Stop closed, with
@@ -27,12 +62,16 @@ async function settleOnSessionStart(
   const { evidenceRoot, executionRoot } = await resolveTerminalRoots(cwd);
   const writer = (await inspectEventWriterCoordinate(evidenceRoot)).coordinate
     .selectedEventSchemaVersion;
-  if (writer >= turnEndingEventSchemaVersion)
+  const providerSessionDigest = terminalProviderSessionDigest(provider, input.providerSessionId);
+  if (
+    writer >= turnEndingEventSchemaVersion &&
+    !(await settledAtCachedPrompt(evidenceRoot, executionRoot, provider, input, writer))
+  )
     await requestOpenTerminalTurnSettlement({
       root: evidenceRoot,
       executionRoot,
       provider,
-      providerSessionDigest: terminalProviderSessionDigest(provider, input.providerSessionId),
+      providerSessionDigest,
       ending: "session_start",
       afterObservationId: null,
       transcriptEnd: null,

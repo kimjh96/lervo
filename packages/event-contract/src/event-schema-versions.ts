@@ -1,5 +1,5 @@
 export const readableEventSchemaVersions = [
-  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
+  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17,
 ] as const;
 /** An event schema version that every reader of this release accepts. */
 export type EventSchemaVersion = (typeof readableEventSchemaVersions)[number];
@@ -22,3 +22,8 @@ export const roomEventSchemaVersion = 15 as const;
 export const appliedInstructionsEventSchemaVersion = 15 as const;
 /** The writer version that records a conversation's claims, and an agent's conversation notes. */
 export const coordinationEventSchemaVersion = 16 as const;
+/**
+ * The writer version that records a turn answered from the cached base, and a settled turn whose
+ * repository change was not observed or that expired (ADR-0669).
+ */
+export const unobservedTurnEventSchemaVersion = 17 as const;

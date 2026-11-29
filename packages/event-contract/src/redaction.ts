@@ -6,6 +6,10 @@ import {
   terminalBaseDeliveryPayloadAllowlists,
   terminalBaseDeliveryPayloadSchemas,
 } from "./terminal-base-delivery-payload.js";
+import {
+  terminalUnobservedTurnPayloadAllowlists,
+  terminalUnobservedTurnPayloadSchemas,
+} from "./terminal-unobserved-turn-payload.js";
 import { roomPayloadAllowlists, roomPayloadSchemas } from "./room-payload.js";
 import {
   coordinationPayloadAllowlists,
@@ -56,6 +60,7 @@ export const eventPayloadAllowlists = {
   ...planLedgerPayloadAllowlists,
   ...hostedSessionPayloadAllowlists,
   ...terminalBaseDeliveryPayloadAllowlists,
+  ...terminalUnobservedTurnPayloadAllowlists,
   ...roomPayloadAllowlists,
   ...coordinationPayloadAllowlists,
   "managed.execution.reserved": ["executionKey", "requestHash"],
@@ -1123,6 +1128,8 @@ export const eventPayloadAllowlists = {
     "writerSessionId",
     "workspaceCheckpointEventId",
     "ending",
+    "repositoryObservation",
+    "repositoryUnobservedReason",
   ],
   "workstream.snapshot.recorded": [
     "workstreamId",
@@ -1482,6 +1489,7 @@ const eventPayloadSchemas: Partial<Record<EventType, SchemaName>> = {
   ...planLedgerPayloadSchemas,
   ...hostedSessionPayloadSchemas,
   ...terminalBaseDeliveryPayloadSchemas,
+  ...terminalUnobservedTurnPayloadSchemas,
   ...roomPayloadSchemas,
   ...coordinationPayloadSchemas,
   "workstream.snapshot.recorded": "workstreamSnapshotRecordedEventPayload",

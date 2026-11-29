@@ -56,6 +56,11 @@ export const turnSummarySchema = {
         completion: { type: "string", maxLength: 32 },
         /** How a turn without a Stop hook ended, such as `next_prompt`. */
         ending: { type: "string", maxLength: 32 },
+        /**
+         * Event schema 17 (ADR-0669): the turn's change was not observed, so `repositoryChanged`
+         * is false without meaning unchanged; show the change as unobserved.
+         */
+        repositoryObservation: { const: "unobserved" },
       },
     },
     /** The provider-reported usage of the turn's results, with a list-price cost when known. */

@@ -7,6 +7,10 @@ import {
   repositoryRelativePathSchema,
   sha256Schema,
 } from "./common.js";
+import {
+  terminalTurnObservedUnobservedRules,
+  terminalTurnUnobservedReasons,
+} from "./terminal-unobserved-turn-event.js";
 
 const observationIdSchema = {
   type: "string",
@@ -416,13 +420,14 @@ export const terminalReferenceObservedEventPayloadSchema = {
 /**
  * How a turn ended (schema 12). Claude runs no Stop hook for an interrupted turn, so Lervo settles
  * it at the next prompt, at session end or the next session start, or from the provider's own
- * interrupt signal.
+ * interrupt signal. Schema 17 adds `expired`: the session never returned within six hours.
  */
 export const terminalTurnEndingsWithoutStop = [
   "next_prompt",
   "session_end",
   "session_start",
   "provider_interrupt",
+  "expired",
 ] as const;
 export const terminalTurnEndings = ["stop_hook", ...terminalTurnEndingsWithoutStop] as const;
 export type TerminalTurnEnding = (typeof terminalTurnEndings)[number];
@@ -439,7 +444,8 @@ export const terminalTurnObservedEventPayloadSchema = {
     selectedCount: { type: "integer", minimum: 0 },
     pathMentionCount: { type: "integer", minimum: 0 },
     referenceTelemetry: { type: "string", enum: ["observed", "unavailable"] },
-    lifecycleStatus: { type: "string", enum: ["current", "action_required"] },
+    /** Schema 17 adds `not_inspected`, only for a turn whose repository change is unobserved. */
+    lifecycleStatus: { type: "string", enum: ["current", "action_required", "not_inspected"] },
     /**
      * The Stop gate's verdict, or `not_checked` for a turn that ended without a Stop hook
      * (schema 12), which the gate never saw.
@@ -465,6 +471,12 @@ export const terminalTurnObservedEventPayloadSchema = {
     workspaceCheckpointEventId: { anyOf: [eventIdSchema, { type: "null" }] },
     /** Schema 12. How the turn ended; absent means the Stop hook ran. */
     ending: { type: "string", enum: terminalTurnEndings },
+    /**
+     * Schema 17. The turn's repository change was not observed: a reader shows it as unobserved,
+     * never as unchanged, and the record has no revisions or final workstream.
+     */
+    repositoryObservation: { const: "unobserved" },
+    repositoryUnobservedReason: { type: "string", enum: terminalTurnUnobservedReasons },
   },
   required: [
     "observationId",
@@ -531,6 +543,7 @@ export const terminalTurnObservedEventPayloadSchema = {
   },
   then: { properties: { completionResult: { const: "not_checked" } } },
   else: { properties: { completionResult: { type: "string", enum: ["allowed", "blocked"] } } },
+  allOf: terminalTurnObservedUnobservedRules,
   additionalProperties: false,
 } as const;
 

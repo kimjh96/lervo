@@ -12,7 +12,7 @@ Direct unmanaged prompt preparation uses grounding reason `unmanaged_terminal_re
 
 Under [ADR-0541](../../../../decisions/execution/grounding/0541-bind-agent-queries-to-the-turn-and-observe-path-references.md), preparation also records optional `selectedPointers`, at most three `{ path, contentHash, kind }` entries. Kinds are `skill`, `decision`, and `instruction`. Only whole pointer lines delivered by compact assembly enter this set. The hook never loads their bodies.
 
-Preparation writes a host-private open-turn marker under `.lervo/state/terminal-integration/open-turns/`. It contains the provider, session digest, nullable turn digest, prepared context event ID, and opening time. Stop removes its own marker. Hooks remove markers older than six hours. Reads inspect at most 128 entries and 8 KiB per marker; an unreadable, malformed, unsafe, or over-budget directory yields no query binding. Markers never enter events or publication.
+Preparation writes a host-private open-turn marker under `.lervo/state/terminal-integration/open-turns/`. It contains the provider, session digest, nullable turn digest, prepared context event ID, and opening time. Stop removes its own marker. A marker older than six hours is hidden from every binding. At writer schema 17 the next prepared prompt in the repository records it as expired and removes it. Any hook removes a marker older than 24 hours. Reads inspect at most 128 entries and 8 KiB per marker; an unreadable, malformed, unsafe, or over-budget directory yields no query binding. Markers never enter events or publication.
 
 An agent-run knowledge query records one `context.selected` per returned source only when the same open turn resolves before retrieval and before recording. With `CLAUDE_CODE_SESSION_ID` or `CODEX_THREAD_ID` set, that turn is the open marker of the named provider session, whatever other sessions have open; when both name sessions with open turns, nothing binds ([ADR-0553](../../../../decisions/execution/grounding/0553-bind-terminal-observations-to-the-provider-session-and-the-first-turn.md), [ADR-0555](../../../../decisions/execution/applications/0555-keep-operating-signals-visible-and-honest.md)). Without either, the turn is the single open turn. It carries `origin: agent_query`, path-derived `documentId`, source `conceptId`, path, hash, provider digests, and `contextEventId`. Without a provider session, zero or multiple open turns produce no turn selection; with one, a session without an open turn produces none. Recording failure leaves query output and exit status unchanged. The query records at most its 20 returned hits and stores no query text.
 
@@ -50,6 +50,23 @@ The writer settles a turn that no Stop hook closed while the writer selects sche
 - **Lifecycle.** `lifecycleStatus` is the lifecycle observed when the turn was settled: the worker inspects it against the turn's prepared expectation. It is the only part that reads live state, so it may reflect the next turn's early edits.
 - **Assessment.** The turn is queued for its skill assessment, as a Stop-observed turn is, so the practice-usage projection counts it.
 - Below writer schema 12, no request is written, and the next prompt replaces the marker as before.
+
+### Turns whose end was not observed (schema 17)
+
+[ADR-0669](../../../../decisions/execution/providers/hooks/0669-keep-turn-evidence-for-cached-base-and-stop-less-turns.md) records two kinds of turn end that schema 12 could only guess at, or never record:
+
+- **A turn that ended at a cached-base prompt.** The same session's next prompt was answered from the cached base ([ADR-0645](../../../../decisions/execution/providers/hooks/0645-answer-an-unserved-prompt-from-the-cached-base.md)), which takes no snapshot. The first same-session hook that sees it records the turn: the cached-base turn's Stop, or else the next prepared prompt or session start. The marker must have opened before the session's turn file was written, and it must name the same checkout. The record has `ending: next_prompt` and `repositoryUnobservedReason: cached_base_boundary`, and the hook writes no settlement request for the turn.
+- **A turn whose session never returned.** A marker older than six hours is recorded by the next prepared prompt of any session in the repository, with `ending: expired` and `repositoryUnobservedReason: no_end_snapshot`, dated when the marker opened plus six hours. It never fires earlier, so another session never settles a turn that could still end on its own.
+
+Both records carry the following:
+
+- `repositoryObservation: unobserved`, and no revisions, `repositoryChanged`, or final workstream.
+- `lifecycleStatus: not_inspected`, `completionResult: not_checked`, and `referenceTelemetry: unavailable`.
+- No `repository.change.completed`, and no skill assessment, because the turn's end in the transcript is not known.
+
+A reader shows the change as unobserved, never as unchanged. The ADE turn summary passes `repositoryObservation: unobserved` alongside `repositoryChanged: false`.
+
+Each record uses the settled event ID that the schema-12 worker uses, so the first writer wins and any later path adds nothing. A Stop whose prepared turn already has that record records nothing. Below writer schema 17, none of this is recorded: expired markers are only removed, and the next prepared prompt requests the settlement as before. The cached-base turn itself is recorded as [`terminal.turn.cached_base_observed`](../event-envelope-compatibility/payload-contracts/terminal-turn-cached-base-observed.md).
 
 ### Owner rules prepared for a turn (schema 15)
 

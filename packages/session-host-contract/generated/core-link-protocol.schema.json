@@ -871,6 +871,9 @@
             "ending": {
               "type": "string",
               "maxLength": 32
+            },
+            "repositoryObservation": {
+              "const": "unobserved"
             }
           }
         },

@@ -29,6 +29,7 @@ import { prepareTerminalBaseContext } from "./terminal-degraded-context.js";
 import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
 import { recordTerminalStageObservation } from "./terminal-stage-persistence.js";
 import { preparedTerminalTurnExpectation } from "./terminal-turn-observation.js";
+import { recordCachedBaseTurnAtStop } from "./terminal-cached-base-turn-record.js";
 import {
   attachTerminalWorkspace,
   TerminalWorkspaceIsolationError,
@@ -76,6 +77,59 @@ function failedHookAnswer(args: readonly string[], failureReason: string): strin
     : "{}\n";
 }
 
+/** The hook's provider, contract, and parsed input, or an ingress failure. */
+async function parseTerminalHookArguments(args: string[], io: CliIo) {
+  const parsed = parseArgs({
+    args,
+    strict: true,
+    allowPositionals: false,
+    options: {
+      provider: { type: "string" },
+      contract: { type: "string" },
+      claim: { type: "boolean" },
+    },
+  });
+  if (parsed.values.provider !== "codex" && parsed.values.provider !== "claude")
+    throw new Error("--provider must be codex or claude.");
+  const provider: TerminalIntegrationProvider = parsed.values.provider;
+  if (parsed.values.contract !== "1" && parsed.values.contract !== "2")
+    throw new Error("Unsupported terminal integration contract.");
+  if (io.stdin === undefined) throw new Error("Provider hook input is unavailable.");
+  const input = parseTerminalHookIngress(await io.stdin());
+  // The claim handler alone answers PreToolUse, so the launcher can defer it unread.
+  if ((parsed.values.claim === true) !== (input.event === "PreToolUse"))
+    throw new Error("Only the claim handler answers PreToolUse.");
+  return {
+    provider,
+    contractId:
+      parsed.values.contract === "2"
+        ? ("lervo_terminal_hooks_v2" as const)
+        : ("lervo_terminal_hooks_v1" as const),
+    input,
+  };
+}
+
+const promptAnswer = (additionalContext: string) =>
+  `${JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext } })}\n`;
+
+/**
+ * A Stop whose turn prepared no context (ADR-0669). A turn answered from the cached base gets its
+ * record, and the interrupted turn it ended is settled, in one transaction; a failure loses only
+ * those records, never the Stop's answer.
+ */
+async function answerStopWithoutContext(
+  timing: TerminalStageObservationPort,
+  io: CliIo,
+  conversationBlockReason: string | null,
+  turn: Parameters<typeof recordCachedBaseTurnAtStop>[0],
+): Promise<number> {
+  await timing
+    .measure("event_commit", () => recordCachedBaseTurnAtStop(turn))
+    .catch(() => undefined);
+  io.stdout(stopAnswer(conversationBlockReason));
+  return 0;
+}
+
 /** A conversation's reconciliation at `Stop`: the block reason, or null to let the turn end. */
 function reconcileStop(
   input: { readonly providerSessionId: string },
@@ -117,36 +171,9 @@ async function executeTerminalHookCommand(
   const observation = services.createTerminalStageObservation(TERMINAL_HOOK_BUILD_DIGEST);
   const timing = budgetTerminalStages(observation, startedAt);
   try {
-    const { provider, contractId, input } = await timing.measure("ingress_integrity", async () => {
-      const parsed = parseArgs({
-        args,
-        strict: true,
-        allowPositionals: false,
-        options: {
-          provider: { type: "string" },
-          contract: { type: "string" },
-          claim: { type: "boolean" },
-        },
-      });
-      if (parsed.values.provider !== "codex" && parsed.values.provider !== "claude")
-        throw new Error("--provider must be codex or claude.");
-      const provider: TerminalIntegrationProvider = parsed.values.provider;
-      if (parsed.values.contract !== "1" && parsed.values.contract !== "2")
-        throw new Error("Unsupported terminal integration contract.");
-      if (io.stdin === undefined) throw new Error("Provider hook input is unavailable.");
-      const input = parseTerminalHookIngress(await io.stdin());
-      // The claim handler alone answers PreToolUse, so the launcher can defer it unread.
-      if ((parsed.values.claim === true) !== (input.event === "PreToolUse"))
-        throw new Error("Only the claim handler answers PreToolUse.");
-      return {
-        provider,
-        contractId:
-          parsed.values.contract === "2"
-            ? ("lervo_terminal_hooks_v2" as const)
-            : ("lervo_terminal_hooks_v1" as const),
-        input,
-      };
-    });
+    const { provider, contractId, input } = await timing.measure("ingress_integrity", () =>
+      parseTerminalHookArguments(args, io),
+    );
     if (input.event === "PreToolUse") {
       await answerClaimAndSettle(input, provider, io, observation, startedAt);
       return 0;
@@ -216,8 +243,6 @@ async function executeTerminalHookCommand(
           );
           return 0;
         }
-        const promptAnswer = (additionalContext: string) =>
-          `${JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext } })}\n`;
         // ADR-0636: a served prompt is answered once its context is prepared and recorded after.
         const answer = io.answer;
         const additionalContext = await prepareAndRecordTerminalPrompt({
@@ -254,10 +279,15 @@ async function executeTerminalHookCommand(
       const expectation = await timing.measure("lifecycle_inspection", () =>
         preparedTerminalTurnExpectation(root, coordinates, provider, input.providerSessionId),
       );
-      if (expectation === null) {
-        io.stdout(stopAnswer(conversationBlockReason));
-        return 0;
-      }
+      if (expectation === null)
+        return answerStopWithoutContext(timing, io, conversationBlockReason, {
+          root,
+          executionRoot,
+          provider,
+          coordinates,
+          providerSessionId: input.providerSessionId,
+          occurredAt,
+        });
       stageContext.observationId = expectation.observationId;
       // ADR-0636: only a worker's Stop decides its block after inspection; any other Stop knows
       // its answer, so a served one answers as soon as the turn's repository is captured, and

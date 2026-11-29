@@ -17,6 +17,10 @@ import { terminalBaseDeliveryEventTypes } from "./terminal-base-delivery-event.j
 import { roomEventTypes } from "./room-event.js";
 import { coordinationEventTypes } from "./coordination-event.js";
 import { agentContextPromotedBeforeV16 } from "./agent-context-event.js";
+import {
+  terminalTurnObservedBeforeV17,
+  terminalUnobservedTurnEventTypes,
+} from "./terminal-unobserved-turn-event.js";
 import { planLedgerEventTypes } from "./plan-ledger-event.js";
 import { resourceUsageBeforeV11 } from "./resource-usage-event.js";
 import {
@@ -225,7 +229,13 @@ export const eventTypesV15 = [...eventTypesV14, ...roomEventTypes] as const;
  * `agentContextPromotedBeforeV16` keeps out of older envelope versions.
  */
 export const eventTypesV16 = [...eventTypesV15, ...coordinationEventTypes] as const;
-export const eventTypes = eventTypesV16;
+/**
+ * ADR-0669: a turn answered from the cached base. `terminal.turn.observed` may also say that a
+ * settled turn's repository change was not observed, or that the turn expired, which
+ * `terminalTurnObservedBeforeV17` keeps out of older envelope versions.
+ */
+export const eventTypesV17 = [...eventTypesV16, ...terminalUnobservedTurnEventTypes] as const;
+export const eventTypes = eventTypesV17;
 
 const eventEnvelopeProperties = {
   eventId: eventIdSchema,
@@ -296,6 +306,7 @@ const eventEnvelopeInvariants = [
   executionStagesObservedBeforeV13,
   terminalContextPreparedBeforeV15,
   agentContextPromotedBeforeV16,
+  terminalTurnObservedBeforeV17,
 ] as const;
 
 export const eventEnvelopeV1Schema = {
@@ -382,6 +393,7 @@ export const eventEnvelopeSchema = {
     { properties: { type: { enum: eventTypesV14 }, schemaVersion: { const: 14 } } },
     { properties: { type: { enum: eventTypesV15 }, schemaVersion: { const: 15 } } },
     { properties: { type: { enum: eventTypesV16 }, schemaVersion: { const: 16 } } },
+    { properties: { type: { enum: eventTypesV17 }, schemaVersion: { const: 17 } } },
   ],
 } as const;
 
@@ -443,7 +455,11 @@ export type EventEnvelopeV16 = Omit<EventEnvelopeV2, "schemaVersion" | "type"> &
   schemaVersion: 16;
   type: (typeof eventTypesV16)[number];
 };
-export type EventEnvelope = Omit<EventEnvelopeV16, "schemaVersion"> & {
+export type EventEnvelopeV17 = Omit<EventEnvelopeV2, "schemaVersion" | "type"> & {
+  schemaVersion: 17;
+  type: (typeof eventTypesV17)[number];
+};
+export type EventEnvelope = Omit<EventEnvelopeV17, "schemaVersion"> & {
   schemaVersion:
     | EventEnvelopeV1["schemaVersion"]
     | EventEnvelopeV2["schemaVersion"]
@@ -460,7 +476,8 @@ export type EventEnvelope = Omit<EventEnvelopeV16, "schemaVersion"> & {
     | 13
     | 14
     | 15
-    | 16;
+    | 16
+    | 17;
 };
 /**
  * `T` with its `events` typed as non-empty `EventEnvelope`s, keeping every other property and any
@@ -472,4 +489,4 @@ export type WithEnvelopeEvents<T> = {
 };
 export type EventTypeV1 = (typeof eventTypesV1)[number];
 export type EventTypeV2 = (typeof eventTypesV2)[number];
-export type EventType = (typeof eventTypesV16)[number];
+export type EventType = (typeof eventTypesV17)[number];

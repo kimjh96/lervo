@@ -27,7 +27,7 @@ Event schema 17 adds the records below. This release ships the readers, and ever
    - The record claims only that the launcher delivered the cached base: `contextStatus: cached_base_delivered`. It also carries the base's content digest, its preparation time, the time it was delivered, and why the server did not take the prompt (`no_server`, `unreachable`, or `declined_busy`).
    - It records no selection, loading, or use. `providerInjectionStatus` is `unobserved` and `providerUseStatus` is `unknown`, as on `terminal.context.prepared` (invariant 3).
    - Its run and session are the session's unmanaged coordinates (`ses_unmanaged_<digest>`), with `providerSessionDigest`. So it joins the session's other turn records, which `base_delivered` cannot.
-   - To provide those facts, launcher version 9 writes the session's turn file as `{"reason","age","digest"}`: the fallback reason, the base's age, and the SHA-256 of the bytes it printed. The file's modification time is the delivery time. Older launchers leave the file empty, and a Stop that finds it empty records nothing, as before.
+   - To provide those facts, launcher version 9 writes the session's turn file as `{"reason","age","digest"}`: the fallback reason, the base's age, and the SHA-256 of the bytes it printed. The file's modification time is the delivery time. Older launchers leave the file empty. A Stop that finds it empty records no cached-base turn, as before, but the file's time still dates the prompt for point 3.
 2. **The Stop records it.** The Stop still answers `{}` and keeps its conversation block reason. It records the cached-base turn when the session's turn file is newer than the session's latest prepared context, or when the session has no prepared context at all.
    - The work is to read a file of at most 256 bytes, open the store, and commit one transaction. It runs no Git and takes no snapshot. It counts against the Stop's hook budget at the `event_commit` stage.
    - A Stop the server cannot take never uses the cached base (`cached()` answers prompts only), so it runs in process. The runtime load is the slow part of that path, and it is the same load every in-process Stop already pays.
@@ -37,6 +37,7 @@ Event schema 17 adds the records below. This release ships the readers, and ever
    - nothing records the turn yet.
 
    The turn is recorded as `terminal.turn.observed` with `ending: next_prompt`, in the same transaction as point 1, and its marker is removed. A prepared prompt or session start that finds a cached-base prompt after the marker opened records the same record inline instead of writing a settlement request. In both paths only the same session's marker counts, so another session's prompt, session start, or Stop never settles the turn.
+
 4. **A record says unobserved when it did not observe.** Schema 17 lets `terminal.turn.observed` carry `repositoryObservation: unobserved` with a reason:
    - `cached_base_boundary`: the turn ended at a cached-base prompt, which took no snapshot.
    - `no_end_snapshot`: the turn expired.
@@ -44,6 +45,7 @@ Event schema 17 adds the records below. This release ships the readers, and ever
    Such a record omits the revisions, `repositoryChanged`, and the final workstream. It has `lifecycleStatus: not_inspected` and `completionResult: not_checked`. It has no `repository.change.completed` and no skill assessment, because the transcript range of the turn is not bounded. A reader must show the change as unobserved, never as unchanged. The cached-base turn's own record uses `repositoryObservation: unobserved` with `no_prepared_snapshot`.
 
    This also answers why b4da43e03 reverted 96d2a2739: the reverted path guessed the turn's end by taking a snapshot when the worker ran, and this decision takes no such snapshot.
+
 5. **A turn whose session never returns expires.** An open-turn marker older than six hours, the existing marker bound, is recorded at the next prepared prompt in the same repository as `ending: expired` with `no_end_snapshot`, and then removed. The record is dated when the marker opened plus six hours.
    - This is a deadline, not a settlement by another session: it never fires before six hours, and it says the turn's end was not observed.
    - Marker reads now hide a marker older than six hours and delete it only after 24 hours, so a read in between does not remove it before the sweep records it.

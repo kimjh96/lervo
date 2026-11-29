@@ -15,7 +15,7 @@ import {
   type TranscriptPosition,
 } from "@lervo/repository-knowledge-runtime";
 
-import { sessionOpenTerminalTurn } from "./terminal-open-turns.js";
+import { sessionOpenTerminalTurn, type OpenTerminalTurn } from "./terminal-open-turns.js";
 
 const MAXIMUM_REQUESTS = 128;
 const MAXIMUM_AGE_MS = 6 * 60 * 60 * 1000;
@@ -211,6 +211,23 @@ export async function removeTerminalTurnSettlement(
 }
 
 /**
+ * Whether a hook of `provider` in `executionRoot` may settle the open turn `marker` names: the
+ * same provider, and the same checkout, or any checkout for a marker from before checkouts were
+ * recorded. The caller already matched the session.
+ */
+export function openTurnSettlesHere(
+  marker: OpenTerminalTurn,
+  provider: TerminalIntegrationProvider,
+  executionRoot: string,
+): boolean {
+  return (
+    marker.provider === provider &&
+    (marker.executionRootDigest === undefined ||
+      marker.executionRootDigest === terminalExecutionRootDigest(executionRoot))
+  );
+}
+
+/**
  * Requests the settlement of the same session's turn that is still open, when a new prompt or a
  * session start replaces it. Only a marker of this session in this checkout counts; a marker from
  * before checkouts were recorded counts for any checkout. Cheap by design: whether the turn was
@@ -227,11 +244,7 @@ export async function requestOpenTerminalTurnSettlement(input: {
   now: Date;
 }): Promise<boolean> {
   const marker = await sessionOpenTerminalTurn(input.root, input.providerSessionDigest, input.now);
-  if (marker === null || marker.provider !== input.provider) return false;
-  if (
-    marker.executionRootDigest !== undefined &&
-    marker.executionRootDigest !== terminalExecutionRootDigest(input.executionRoot)
-  )
+  if (marker === null || !openTurnSettlesHere(marker, input.provider, input.executionRoot))
     return false;
   return writeTerminalTurnSettlement(input.root, {
     schemaVersion: 1,

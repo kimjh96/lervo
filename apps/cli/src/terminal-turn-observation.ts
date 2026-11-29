@@ -29,8 +29,11 @@ import { writePreparedRepositorySnapshot } from "./terminal-prepared-snapshot.js
 import { openTerminalTurn } from "./terminal-open-turns.js";
 import {
   requestOpenTerminalTurnSettlement,
+  settledTerminalTurnEventId,
   terminalExecutionRootDigest,
 } from "./terminal-turn-settlement.js";
+import { settleOpenTurnAtCachedPrompt } from "./terminal-cached-base-turn-record.js";
+import { expireAbandonedTerminalTurns } from "./terminal-turn-expiry.js";
 import type { TerminalWorkspaceBinding } from "./terminal-workspace-lifecycle.js";
 import { answeredFromCachedBaseSince } from "./terminal-cached-base-turn.js";
 
@@ -114,6 +117,8 @@ export async function recordPreparedTerminalContext(input: {
   storage?: ProjectStorage;
   transcript?: TranscriptPosition | null;
   transcriptAbsent?: string | null;
+  /** The raw session ID, which names the session's cached-base turn file; it is never recorded. */
+  providerSessionId?: string;
 }): Promise<string> {
   input.context.documents.forEach((document) =>
     assertTerminalRepositoryRelativePath(document.path),
@@ -199,9 +204,17 @@ export async function recordPreparedTerminalContext(input: {
     const result = storage.events.append(
       counted ? { ...draft, schemaVersion: appliedInstructionsEventSchemaVersion } : draft,
     );
+    // ADR-0669: a turn open past six hours, in any session, expired; its record comes first.
+    await expireAbandonedTerminalTurns(input.root, storage, new Date(input.occurredAt)).catch(
+      () => 0,
+    );
     // Schema 12: the session's previous turn is still open when no Stop hook ran for it, as
-    // when the owner interrupted it. This prompt's snapshot settles it, before its marker goes.
-    if ((storage.writableEventSchemaVersion ?? 1) >= turnEndingEventSchemaVersion)
+    // when the owner interrupted it. This prompt's snapshot settles it, before its marker goes,
+    // unless a cached-base prompt ended it first, which took no snapshot (ADR-0669).
+    if (
+      (storage.writableEventSchemaVersion ?? 1) >= turnEndingEventSchemaVersion &&
+      !(await settledAtCachedPrompt(input, storage))
+    )
       await requestOpenTerminalTurnSettlement({
         root: input.root,
         executionRoot: input.executionRoot ?? input.root,
@@ -228,6 +241,23 @@ export async function recordPreparedTerminalContext(input: {
   }
 }
 
+/** Whether a cached-base prompt of this session ended its open turn, now recorded (ADR-0669). */
+function settledAtCachedPrompt(
+  input: Parameters<typeof recordPreparedTerminalContext>[0],
+  storage: ProjectStorage,
+): Promise<boolean> {
+  if (input.providerSessionId === undefined) return Promise.resolve(false);
+  return settleOpenTurnAtCachedPrompt({
+    root: input.root,
+    executionRoot: input.executionRoot ?? input.root,
+    provider: input.provider,
+    providerSessionId: input.providerSessionId,
+    providerSessionDigest: input.coordinates.providerSessionDigest,
+    storage,
+    now: new Date(input.occurredAt),
+  }).catch(() => false);
+}
+
 export async function preparedTerminalTurnExpectation(
   root: string,
   coordinates: UnmanagedTerminalCoordinates,
@@ -239,6 +269,9 @@ export async function preparedTerminalTurnExpectation(
   try {
     const context = findLatestPreparedContext(storage.events, coordinates, provider, hint);
     if (context === null) return null;
+    // ADR-0669: a turn already recorded as ended without a Stop, or as expired, keeps that one
+    // record; a Stop that arrives after it adds none.
+    if (storage.events.get(settledTerminalTurnEventId(context.eventId)) !== null) return null;
     // ADR-0645: a turn the launcher answered from the cached base prepared nothing, so the
     // session's latest context is an earlier turn's. Its own Stop observed it; or, when the owner
     // interrupted it, the session's open-turn marker still names it, and the next prepared prompt
