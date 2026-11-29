@@ -5,7 +5,14 @@ import { resolve } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { classifyRepositoryFailure } from "../src/host-follow-policy.js";
 import { inspectRegisteredNodeUpgrade, applyRegisteredNodeUpgrade } from "../src/upgrade-node.js";
+import {
+  appendRecords,
+  copyLervoDirectory,
+  initializeCheckout,
+  snapshotTree,
+} from "./node-root-move-store-fixture.js";
 
 const fixture = vi.hoisted(() => ({
   registration: {} as Record<string, unknown>,
@@ -70,6 +77,7 @@ beforeEach(async () => {
   fixture.plan = {
     planId: "nfp_move",
     desired: {
+      projectId: "prj_argo12345678",
       repositoryRoot: next,
       healthPath: resolve(next, ".lervo/state/node-runtime-health.json"),
       runtimeVersion: "0.31.0",
@@ -147,5 +155,46 @@ describe("repository upgrade of a Node registered at another checkout (ADR-0672)
       disposition: "blocked",
       reason: "node_repository_root_move_blocked",
     });
+  });
+
+  it("refuses a move into a checkout whose store lacks the registered checkout's records", async () => {
+    await initializeCheckout(previous, "prj_argo12345678");
+    await appendRecords(previous, "registered", 3);
+    await initializeCheckout(next, "prj_argo12345678");
+    await appendRecords(next, "checkout", 1);
+    const before = await snapshotTree(previous);
+    const result = await inspectRegisteredNodeUpgrade(next, "prj_argo12345678", "0.31.0");
+    expect(result.stage).toMatchObject({
+      disposition: "blocked",
+      reason: "node_root_move_store_diverged",
+      blockers: [{ code: "node_root_move_store_diverged" }],
+    });
+    expect(result.stage.repositoryRootMove).toBeUndefined();
+    expect(result.replaceDeployment).toBe(false);
+    expect(JSON.stringify(result.stage)).not.toContain(parent);
+    expect(await snapshotTree(previous)).toEqual(before);
+  });
+
+  it("plans a move into a carried store and refuses it at apply once records were left behind", async () => {
+    await initializeCheckout(previous, "prj_argo12345678");
+    await appendRecords(previous, "registered", 3);
+    await copyLervoDirectory(previous, next);
+    const result = await inspectRegisteredNodeUpgrade(next, "prj_argo12345678", "0.31.0");
+    expect(result.stage).toMatchObject({
+      disposition: "safe_apply",
+      reason: "node_repository_root_moved",
+    });
+    await appendRecords(previous, "left_behind", 1);
+    await expect(applyRegisteredNodeUpgrade(result)).rejects.toMatchObject({
+      code: "node_root_move_store_diverged",
+    });
+    expect(fixture.apply).not.toHaveBeenCalled();
+    expect(await readFile(fixture.config, "utf8")).toBe(original(previous));
+    expect(await readdir(resolve(parent, "nodes"))).toEqual(["config.json"]);
+  });
+
+  it("keeps a refused move a failure of this repository, not of the host", () => {
+    expect(classifyRepositoryFailure("node_root_move_store_diverged")).toBe("failed");
+    expect(classifyRepositoryFailure("node_root_move_store_unreadable")).toBe("failed");
   });
 });
