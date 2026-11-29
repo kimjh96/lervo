@@ -44,17 +44,27 @@ export const workstreamUsage = [currentUsage, startUsage, updateUsage, workstrea
   "\n",
 );
 
-const writeDetails = `
-The service sets revision (current + 1), updatedAt, and the observed repository HEAD, and carries
-schemaVersion, workstreamId, and origin. Caller values for updatedAt and repositoryHead are ignored;
-a supplied revision must equal current + 1. Notes keep the newest 32; droppedNoteCount records the rest.
+const applyDetails = `Notes keep the newest 32; droppedNoteCount records the rest.
 Without --apply or --apply-now the command only plans and changes nothing. --apply <plan-id> applies
 the exact plan the same input reproduces; --apply-now plans and applies that plan in one call.`;
 
+const startDetails = `
+A start draft is a JSON object with schemaVersion 1, status, title, objective, nextActions, blockers,
+notes, and references (each { path, label }); pendingDecisions and pendingApprovals are optional.
+The service sets workstreamId, revision 1, origin, updatedAt, and the observed repository HEAD; a
+draft that supplies workstreamId, revision, or origin is refused, and caller values for updatedAt and
+repositoryHead are ignored. A refused draft names the first field that failed.
+${applyDetails}`;
+
+const updateDetails = `
+The service sets revision (current + 1), updatedAt, and the observed repository HEAD, and carries
+schemaVersion, workstreamId, and origin. Caller values for updatedAt and repositoryHead are ignored;
+a supplied revision must equal current + 1. ${applyDetails}`;
+
 const subcommandHelp = {
   current: `Usage:\n${currentUsage}\n`,
-  start: `Usage:\n${startUsage}\n${writeDetails}\n`,
-  update: `Usage:\n${updateUsage}\n${writeDetails}
+  start: `Usage:\n${startUsage}\n${startDetails}\n`,
+  update: `Usage:\n${updateUsage}\n${updateDetails}
 --patch and --stdin-patch take an RFC 7386 JSON merge patch over the current snapshot: objects
 merge, arrays replace, and null deletes. A top-level "appendNotes" string array appends notes.\n`,
 } as const;

@@ -1,4 +1,4 @@
-import { validateSchema, type WorkstreamSnapshot } from "@lervo/schemas";
+import { validateSchema, type ValidationResult, type WorkstreamSnapshot } from "@lervo/schemas";
 
 import { stableId } from "./integrity.js";
 import {
@@ -50,57 +50,88 @@ function snapshotIdentity(
   };
 }
 
+const START_DRAFT_FIELDS = new Set([
+  "schemaVersion",
+  "status",
+  "title",
+  "objective",
+  "nextActions",
+  "blockers",
+  "notes",
+  "references",
+  "pendingDecisions",
+  "pendingApprovals",
+  "updatedAt",
+]);
+
+/** The schema errors a caller needs to locate, bounded so one bad draft cannot flood a blocker. */
+const MAXIMUM_REPORTED_SCHEMA_ERRORS = 3;
+
+/** A built start snapshot, or the first reason the draft was refused, phrased for the caller. */
+export type StartDraftResult = { snapshot: WorkstreamSnapshot } | { problem: string };
+
+function schemaProblem(errors: Extract<ValidationResult, { valid: false }>["errors"]): string {
+  const described = errors.slice(0, MAXIMUM_REPORTED_SCHEMA_ERRORS).map((error) => {
+    const allowed = error.params.allowedValues;
+    const choices = Array.isArray(allowed) ? ` (${allowed.join(", ")})` : "";
+    return `${error.instancePath || "/"} ${error.message ?? "is invalid"}${choices}`;
+  });
+  const more = errors.length - described.length;
+  return `${described.join("; ")}${more > 0 ? `; ${more} more` : ""}`;
+}
+
+function validatedSnapshot(snapshot: Record<string, unknown>): StartDraftResult {
+  const validation = validateSchema("workstreamSnapshot", snapshot);
+  if (!validation.valid) return { problem: schemaProblem(validation.errors) };
+  return pendingCoordinatesValid(snapshot as WorkstreamSnapshot)
+    ? { snapshot: snapshot as WorkstreamSnapshot }
+    : {
+        problem:
+          "pending decision or approval ids repeat, or a recommended choice is not one of its choices",
+      };
+}
+
 /**
  * Without bookkeeping the draft is exact, including its caller-supplied `updatedAt`, which then
  * participates in identity. With bookkeeping the service stamps update time and HEAD, retains the
  * newest notes, and derives identity from the semantic draft alone so plan and apply agree.
  */
-export function snapshotFromStartDraft(
+export function startDraftResult(
   projectId: string,
   value: unknown,
   predecessor: { workstreamId: string; contentHash: string } | null,
   bookkeeping: WorkstreamBookkeeping | null = null,
-): WorkstreamSnapshot | null {
-  if (!isRecord(value)) return null;
+): StartDraftResult {
+  if (!isRecord(value)) return { problem: "the draft is not a JSON object" };
   if (bookkeeping !== null) {
     const { droppedNoteCount: _callerDroppedCount, ...supplied } = withoutStampedFields(value);
     const retained = retainRecentNotes(supplied.notes, 0);
     const semantic = { ...supplied, notes: retained.notes };
-    const exact = snapshotFromStartDraft(
+    const exact = startDraftResult(
       projectId,
       { ...semantic, updatedAt: bookkeeping.recordedAt },
       predecessor,
     );
-    if (exact === null) return null;
+    if (!("snapshot" in exact)) return exact;
     const { workstreamId } = snapshotIdentity(projectId, semantic, predecessor);
-    const stamped = stampWorkstreamBookkeeping(
-      {
-        ...exact,
-        workstreamId,
-        ...(retained.droppedNoteCount > 0 ? { droppedNoteCount: retained.droppedNoteCount } : {}),
-      },
-      bookkeeping,
+    return validatedSnapshot(
+      stampWorkstreamBookkeeping(
+        {
+          ...exact.snapshot,
+          workstreamId,
+          ...(retained.droppedNoteCount > 0 ? { droppedNoteCount: retained.droppedNoteCount } : {}),
+        },
+        bookkeeping,
+      ),
     );
-    return validateSchema("workstreamSnapshot", stamped).valid
-      ? (stamped as WorkstreamSnapshot)
-      : null;
   }
-  const allowed = new Set([
-    "schemaVersion",
-    "status",
-    "title",
-    "objective",
-    "nextActions",
-    "blockers",
-    "notes",
-    "references",
-    "pendingDecisions",
-    "pendingApprovals",
-    "updatedAt",
-  ]);
-  if (Object.keys(value).some((key) => !allowed.has(key))) return null;
+  const unsupported = Object.keys(value).filter((key) => !START_DRAFT_FIELDS.has(key));
+  if (unsupported.length > 0)
+    return {
+      problem: `unsupported field ${unsupported.join(", ")}; the service sets workstreamId, revision, and origin`,
+    };
   const normalizedDraft = normalizedStartDraft(value);
-  const snapshot = {
+  return validatedSnapshot({
     ...normalizedDraft,
     ...snapshotIdentity(projectId, value, predecessor),
     revision: 1,
@@ -116,11 +147,7 @@ export function snapshotFromStartDraft(
             predecessorSnapshotContentHash: predecessor.contentHash,
           }),
     },
-  };
-  return validateSchema("workstreamSnapshot", snapshot).valid &&
-    pendingCoordinatesValid(snapshot as WorkstreamSnapshot)
-    ? (snapshot as WorkstreamSnapshot)
-    : null;
+  });
 }
 
 /** Creates the same exact-hash successor snapshot without changing the default selection. */
@@ -129,5 +156,6 @@ export function createWorkstreamSuccessorSnapshot(input: {
   draft: unknown;
   predecessor: { workstreamId: string; contentHash: string };
 }): WorkstreamSnapshot | null {
-  return snapshotFromStartDraft(input.projectId, input.draft, input.predecessor);
+  const result = startDraftResult(input.projectId, input.draft, input.predecessor);
+  return "snapshot" in result ? result.snapshot : null;
 }
