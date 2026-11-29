@@ -239,6 +239,26 @@ export interface GitIndexLockStaleAttentionItemV1 extends OperatingAttentionItem
 }
 
 /**
+ * ADR-0685: a live resident `lervo` process, such as `application serve`, that loaded another CLI
+ * version than the one installed on this host. Node never reloads a running program, so it keeps
+ * the older code until it restarts. It hosts the owner's work, so only the owner chooses when;
+ * Lervo never stops it. One item per resident process; a resident without a readable record is
+ * unknown and gets no item.
+ */
+export interface CliResidentStaleAttentionItemV1 extends OperatingAttentionItemBaseV1 {
+  kind: "cli_resident_stale";
+  state: "action_required";
+  resident: "application_serve" | "knowledge_worker" | "knowledge_host_worker" | "host_follow";
+  /** A local process id on this host. */
+  processId: number;
+  runningVersion: string;
+  installedVersion: string;
+  /** When the resident started, as it recorded itself. */
+  since: string;
+  ageSeconds: number;
+}
+
+/**
  * ADR-0466: this host cannot prove it owns knowledge convergence, or a standalone host saw
  * another host's fresh knowledge commit. Convergence stays read-only until it is resolved. Under
  * ADR-0561 the resident retries the coordination itself, so the item is `lervo_debt`; only a
@@ -306,6 +326,7 @@ export type OperatingAttentionItemV1 =
   | InstructionCaptureBlockedAttentionItemV1
   | HeldEffectAttentionItemV1
   | GitIndexLockStaleAttentionItemV1
+  | CliResidentStaleAttentionItemV1
   | KnowledgeConvergenceOwnerAttentionItemV1
   | KnowledgePublicationAttentionItemV1
   | KnowledgeConvergenceContinuityAttentionItemV1;

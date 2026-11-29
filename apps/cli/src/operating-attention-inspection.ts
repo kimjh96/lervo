@@ -23,6 +23,7 @@ import { readTerminalKnowledgeLifecycleCacheEntry } from "./terminal-knowledge-l
 import { readRepositoryHealth } from "./repository-health-reader.js";
 import { readCasRetentionAttention } from "./cas-retention-attention.js";
 import { readWakeChannelAttention } from "./wake-channel-attention.js";
+import { observeCliResidents } from "./cli-resident-inspection.js";
 
 export interface InspectOperatingAttentionInput {
   repositoryRoot: string;
@@ -60,6 +61,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       wakeChannel,
       casRetention,
       gitIndexLock,
+      cliResidents,
     ] = await Promise.all([
       input.cachedSourcesOnly
         ? readHealthWorkstream(storage)
@@ -102,6 +104,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       readWakeChannelAttention(input.repositoryRoot, storage.events),
       readCasRetentionAttention(input.repositoryRoot, observedAt),
       readStaleGitIndexLock(input.repositoryRoot),
+      observeCliResidents(),
     ]);
     const workstream = workstreamObservation.snapshot;
     const workstreamFreshness =
@@ -149,6 +152,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       knowledgeConvergence: convergence,
       heldEffects,
       staleGitIndexLock: gitIndexLock,
+      cliResidents,
       observedAt,
       ...(health === undefined ? {} : { health }),
     });

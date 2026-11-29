@@ -24,6 +24,8 @@ import {
 } from "./document-freshness-attention.js";
 import { heldEffectAttentionItems, type HeldEffect } from "./held-effect-debt.js";
 import { gitIndexLockAttentionItems } from "./git-index-lock-attention.js";
+import { cliResidentAttentionItems } from "./cli-resident-attention.js";
+import type { CliResidentObservation } from "./cli-resident-inspection.js";
 import {
   instructionCaptureAttentionItems,
   type InstructionCaptureAttentionInput,
@@ -180,6 +182,26 @@ function ordered(items: OperatingAttentionItemV1[]): OperatingAttentionItemV1[] 
   });
 }
 
+/** ADR-0561: every lifecycle issue is agent work; Lervo cross-checks and applies plans. */
+function lifecycleAttentionItems(lifecycle: {
+  coverage: OperatingAttentionReportV1["coverage"]["knowledgeLifecycle"];
+  issues: TerminalLifecycleInspection["issues"];
+}): KnowledgeLifecycleAttentionItemV1[] {
+  if (lifecycle.coverage === "unavailable") return [];
+  return lifecycle.issues.map((issue) => ({
+    schemaVersion: 1,
+    kind: "knowledge_lifecycle",
+    itemId: `knowledge_lifecycle_${sha256(canonicalJson(issue)).slice("sha256:".length, "sha256:".length + 24)}`,
+    state: "action_required",
+    issueCode: issue.code,
+    detail: issue.detail ?? null,
+    actionOwner: "agent",
+    requiresUserAction: false,
+    blocking: false,
+    instruction: issue.command,
+  }));
+}
+
 export function createOperatingAttentionReport(input: {
   projectId: string;
   workstream: WorkstreamSnapshot | null;
@@ -205,6 +227,8 @@ export function createOperatingAttentionReport(input: {
   heldEffects?: readonly HeldEffect[];
   /** A Git index lock no Git command holds; every Lervo commit fails until the owner removes it. */
   staleGitIndexLock?: StaleGitIndexLock | null;
+  /** ADR-0685: live residents that run another CLI version than the installed one. */
+  cliResidents?: CliResidentObservation | null;
   workstreamCoverage?: OperatingAttentionReportV1["coverage"]["workstream"];
   health?: OperatingAttentionReportV1["health"];
   observedAt: Date;
@@ -217,22 +241,7 @@ export function createOperatingAttentionReport(input: {
     const item = canonicalizationItem(candidate);
     return item === null ? [] : [item];
   });
-  const lifecycleItems: KnowledgeLifecycleAttentionItemV1[] =
-    input.knowledgeLifecycle.coverage === "unavailable"
-      ? []
-      : input.knowledgeLifecycle.issues.map((issue) => ({
-          schemaVersion: 1,
-          kind: "knowledge_lifecycle",
-          itemId: `knowledge_lifecycle_${sha256(canonicalJson(issue)).slice("sha256:".length, "sha256:".length + 24)}`,
-          state: "action_required",
-          issueCode: issue.code,
-          detail: issue.detail ?? null,
-          // ADR-0561: every lifecycle issue is agent work; Lervo cross-checks and applies plans.
-          actionOwner: "agent",
-          requiresUserAction: false,
-          blocking: false,
-          instruction: issue.command,
-        }));
+  const lifecycleItems = lifecycleAttentionItems(input.knowledgeLifecycle);
   const replicaItems =
     input.repositoryReplicaDivergence === undefined || input.repositoryReplicaDivergence === null
       ? []
@@ -255,6 +264,7 @@ export function createOperatingAttentionReport(input: {
           : knowledgeConvergenceAttentionItems(input.knowledgeConvergence)),
         ...heldEffectAttentionItems(input.heldEffects ?? []),
         ...gitIndexLockAttentionItems(input.staleGitIndexLock),
+        ...cliResidentAttentionItems(input.cliResidents),
       ].map((item) => [item.itemId, attributeOperatingAttention(item, input.observedAt)]),
     ).values(),
   ]);

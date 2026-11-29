@@ -17,6 +17,7 @@ import {
 import { upgradeHost } from "./upgrade-host.js";
 import { UpgradeStageClock } from "./upgrade-stage-timing.js";
 import { withKnowledgeResidentExclusion } from "./upgrade-resident-exclusion.js";
+import { withCliResidents, withCliResidentText } from "./upgrade-cli-residents.js";
 
 export type { RepositoryUpgradePlan } from "./upgrade-plan.js";
 
@@ -31,7 +32,7 @@ function assertApplicableUpgrade(current: RepositoryUpgradePlan): void {
 
 type UpgradeCommandServices = Pick<
   CliServices,
-  "knowledgeMaterializationWait" | "knowledgeCycleAdmission" | "upgradeHost"
+  "knowledgeMaterializationWait" | "knowledgeCycleAdmission" | "upgradeHost" | "observeCliResidents"
 > &
   Partial<Pick<CliServices, "crossCheckPlan">>;
 
@@ -136,8 +137,12 @@ async function runRepositoryUpgradeCommand(
         knowledgeStageRefusedByMarker,
       );
     if (!values.apply) {
-      const initial = await plan();
-      io.stdout(values.json ? `${JSON.stringify(initial, null, 2)}\n` : formatUpgradePlan(initial));
+      const initial = await withCliResidents(await plan(), services.observeCliResidents);
+      io.stdout(
+        values.json
+          ? `${JSON.stringify(initial, null, 2)}\n`
+          : withCliResidentText(formatUpgradePlan(initial), initial.cliResidents),
+      );
       return initial.status === "blocked" ? 1 : 0;
     }
     // The plan is created under the exclusion, so no resident change can land between planning
@@ -159,12 +164,17 @@ async function runRepositoryUpgradeCommand(
         });
       },
     );
-    const receipt = {
-      ...applied,
-      timing: { admissionWaitMs: admittedAt - requestedAt, applyMs: Date.now() - admittedAt },
-    };
+    const receipt = await withCliResidents(
+      {
+        ...applied,
+        timing: { admissionWaitMs: admittedAt - requestedAt, applyMs: Date.now() - admittedAt },
+      },
+      services.observeCliResidents,
+    );
     io.stdout(
-      values.json ? `${JSON.stringify(receipt, null, 2)}\n` : formatUpgradeReceipt(receipt),
+      values.json
+        ? `${JSON.stringify(receipt, null, 2)}\n`
+        : withCliResidentText(formatUpgradeReceipt(receipt), receipt.cliResidents),
     );
     return receipt.status === "blocked" ? 1 : 0;
   } catch (error) {

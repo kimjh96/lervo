@@ -164,6 +164,18 @@ describe("attention authority at consequential effects", () => {
       ageSeconds: 3600,
       since: healthNow.toISOString(),
     },
+    cli_resident_stale: {
+      ...base,
+      kind: "cli_resident_stale",
+      state: "action_required",
+      itemId: "cli_resident_stale_82551",
+      resident: "application_serve",
+      processId: 82551,
+      runningVersion: "0.72.0",
+      installedVersion: "0.74.0",
+      since: healthNow.toISOString(),
+      ageSeconds: 3600,
+    },
     knowledge_convergence_owner: {
       ...base,
       kind: "knowledge_convergence_owner",
@@ -215,6 +227,8 @@ describe("attention authority at consequential effects", () => {
     ["held_effect", "capability installer", false],
     // Lervo never deletes a lock in the owner's repository, so removing it is the owner's step.
     ["git_index_lock_stale", "owner", true],
+    // The resident hosts the owner's work, so only the owner chooses when it restarts.
+    ["cli_resident_stale", "owner", true],
     ["knowledge_convergence_owner", "knowledge resident", false],
     ["knowledge_publication", "knowledge publisher", false],
     ["knowledge_convergence_continuity", "knowledge resident", false],

@@ -97,13 +97,10 @@ export function attributeOperatingAttention(
       inspectCommand =
         item.effect === "capability_install" ? "lervo capability list" : "lervo upgrade";
       break;
-    // The lock is in the owner's repository and Lervo never deletes it, so removing it is theirs.
+    // Steps only the owner takes: Lervo never deletes the owner's file or stops the owner's process.
     case "git_index_lock_stale":
-      actor = "owner";
-      consequence = "owner_repository_file";
-      waitingSince = item.since;
-      recommendation = `Remove the stale Git index lock ${item.path}`;
-      inspectCommand = "lervo upgrade";
+    case "cli_resident_stale":
+      ({ actor, consequence, waitingSince, recommendation, inspectCommand } = ownerStep(item));
       break;
     // ADR-0561: continuity renews within the installed policy limits; held continuity is Lervo debt.
     case "knowledge_convergence_continuity":
@@ -180,6 +177,28 @@ export function attributeOperatingAttention(
         ? item.instruction
         : `${actor}: ${recommendation}. Inspect with ${inspectCommand}.`,
   };
+}
+
+/** The owner's own step for an item Lervo must not resolve itself. */
+function ownerStep(
+  item: Extract<OperatingAttentionItemV1, { kind: "git_index_lock_stale" | "cli_resident_stale" }>,
+) {
+  return item.kind === "git_index_lock_stale"
+    ? {
+        actor: "owner",
+        consequence: "owner_repository_file",
+        waitingSince: item.since,
+        recommendation: `Remove the stale Git index lock ${item.path}`,
+        inspectCommand: "lervo upgrade",
+      }
+    : {
+        // ADR-0685: the resident hosts the owner's work, so only the owner chooses when it restarts.
+        actor: "owner",
+        consequence: "owner_process",
+        waitingSince: item.since,
+        recommendation: `Restart ${item.resident} (pid ${item.processId}) when you choose`,
+        inspectCommand: ATTENTION,
+      };
 }
 
 /** ADR-0656: Hub coordinates this host cannot use without a credential are a credential notice. */
