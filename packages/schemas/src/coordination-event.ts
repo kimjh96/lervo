@@ -12,6 +12,13 @@ export const coordinationEventTypes = [
   "assignment.claim.refused",
 ] as const;
 
+/**
+ * Schema 18: a conversation's lease narrows at its turn's end to the entries the turn's changes
+ * still overlap (Lervo ADE coordination, "How the lease narrows"). The payload carries counts and
+ * the digest of the sorted path set only, as `assignment.lease.widened` does.
+ */
+export const leaseNarrowingEventTypes = ["assignment.lease.narrowed"] as const;
+
 /** Why a claim was refused; each stopped the write it was made for. */
 export const claimRefusalCodes = [
   "path_leased",
@@ -58,6 +65,37 @@ export const assignmentLeaseWidenedEventPayloadSchema = {
   additionalProperties: false,
 } as const;
 
+export const assignmentLeaseNarrowedEventPayloadSchema = {
+  $schema: "https://json-schema.org/draft/2020-12/schema",
+  $id: "https://schemas.lervo.dev/v0/assignment-lease-narrowed-event-payload.schema.json",
+  type: "object",
+  properties: {
+    assignmentId,
+    agentId: workforceAgentIdSchema,
+    leaseGeneration,
+    revision: { type: "integer", minimum: 2 },
+    /** The digest `assignment.claimed` uses, over the lease's sorted path set after narrowing. */
+    expectedPathDigest: sha256Schema,
+    /** A lease whose turn changed nothing narrows to no entry. */
+    expectedPathCount: { type: "integer", minimum: 0, maximum: 9_999 },
+    removedPathCount: pathCount,
+    cause: { type: "string", enum: ["reconcile"] },
+    occurredAt: timestampSchema,
+  },
+  required: [
+    "assignmentId",
+    "agentId",
+    "leaseGeneration",
+    "revision",
+    "expectedPathDigest",
+    "expectedPathCount",
+    "removedPathCount",
+    "cause",
+    "occurredAt",
+  ],
+  additionalProperties: false,
+} as const;
+
 export const assignmentClaimRefusedEventPayloadSchema = {
   $schema: "https://json-schema.org/draft/2020-12/schema",
   $id: "https://schemas.lervo.dev/v0/assignment-claim-refused-event-payload.schema.json",
@@ -96,6 +134,9 @@ export const assignmentClaimRefusedEventPayloadSchema = {
 
 export type AssignmentLeaseWidenedEventPayload = FromSchema<
   typeof assignmentLeaseWidenedEventPayloadSchema
+>;
+export type AssignmentLeaseNarrowedEventPayload = FromSchema<
+  typeof assignmentLeaseNarrowedEventPayloadSchema
 >;
 export type AssignmentClaimRefusedEventPayload = FromSchema<
   typeof assignmentClaimRefusedEventPayloadSchema

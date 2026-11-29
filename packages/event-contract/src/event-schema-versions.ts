@@ -1,5 +1,5 @@
 export const readableEventSchemaVersions = [
-  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17,
+  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18,
 ] as const;
 /** An event schema version that every reader of this release accepts. */
 export type EventSchemaVersion = (typeof readableEventSchemaVersions)[number];
@@ -27,3 +27,5 @@ export const coordinationEventSchemaVersion = 16 as const;
  * repository change was not observed or that expired (ADR-0669).
  */
 export const unobservedTurnEventSchemaVersion = 17 as const;
+/** The writer version that records a conversation's lease narrowing at its turn's end. */
+export const leaseNarrowingEventSchemaVersion = 18 as const;

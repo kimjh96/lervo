@@ -65,6 +65,7 @@ export type {
   ConversationLeaseEventRecorder,
 } from "./conversation-lease-events.js";
 export { CONVERSATION_LEASE_MS } from "./conversation-lease-claim-transition.js";
+export type { ConversationLeaseNarrowing } from "./conversation-lease-narrowing.js";
 export {
   widenConversationLease,
   type WidenConversationLeaseInput,
@@ -85,6 +86,7 @@ export {
 } from "./conversation-path-holders.js";
 export {
   CHANGED_PATHS_HOLD_AFTER_LEASE_MS,
+  heldUncommittedPaths,
   listConversationChangedPaths,
   readConversationChangedPaths,
   READ_CHANGED_PATHS_LIMIT,

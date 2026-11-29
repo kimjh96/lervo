@@ -13,7 +13,6 @@ import {
 import { openProjectStorage } from "@lervo/project-storage";
 
 import { ClaimLog, claimLogPath } from "../src/claim-log.js";
-import { localClockTime } from "../src/claim-message.js";
 import { terminalProviderSessionDigest } from "../src/terminal-event-coordinates.js";
 import { runTerminalHookCommand } from "../src/terminal-hook-command.js";
 import { parseTerminalHookIngress } from "../src/terminal-hook-input.js";
@@ -129,14 +128,14 @@ describe("claims at first write in a conversation's worktree", () => {
     expect(await eventsOf(app.repository, "assignment.lease.widened")).toHaveLength(1);
   });
 
-  it("denies another conversation's write and names the holder, its conversation, and its time", async () => {
+  it("denies another conversation's write and names the holder and its conversation, not a time", async () => {
     const { first, second } = app;
     await write(first.sessionId, first.worktree, `${first.worktree}/src/a.ts`);
     const held = await conversationAssignment(first.leadAgentId);
 
     const answer = await write(second.sessionId, second.worktree, `${second.worktree}/src/a.ts`);
     expect(denial(answer)).toBe(
-      `Lervo stopped this write. \`src/a.ts\` is claimed by Arin (Developer) until ${localClockTime(held.lease!.expiresAt)}. Two agents changing one path in parallel conflict when their work integrates. Do not write this path another way. Mention @Arin with the change you need, continue with other paths, or try again after Arin's change is sealed. Arin works in the conversation "Log format".`,
+      `Lervo stopped this write. \`src/a.ts\` is claimed by Arin (Developer). Two agents changing one path in parallel conflict when their work integrates. Do not write this path another way. Mention @Arin with the change you need, continue with other paths, or try again after Arin's current turn ends. Arin works in the conversation "Log format".`,
     );
     expect((await conversationAssignment(second.leadAgentId)).expectedPaths).toEqual([]);
     expect(await eventsOf(app.repository, "assignment.claim.refused")).toMatchObject([
@@ -174,7 +173,7 @@ describe("claims at first write in a conversation's worktree", () => {
       second.worktree,
     );
     expect(denial(answer)).toContain(
-      "Lervo stopped this write. `docs/scratch/canary-a.md` (inside `docs/scratch`) is claimed by Arin (Developer) until ",
+      "Lervo stopped this write. `docs/scratch/canary-a.md` (inside `docs/scratch`) is claimed by Arin (Developer). ",
     );
     const log = ClaimLog.openExisting(claimLogPath())!;
     try {
@@ -205,7 +204,7 @@ describe("claims at first write in a conversation's worktree", () => {
       `${second.worktree}/docs/scratch/new.md`,
     );
     expect(denial(answer)).toContain(
-      "Lervo stopped this write. `docs/scratch` (which contains `docs/scratch/new.md`) is claimed by Arin (Developer) until ",
+      "Lervo stopped this write. `docs/scratch` (which contains `docs/scratch/new.md`) is claimed by Arin (Developer). ",
     );
     expect(claimLogEntries(second.sessionId)).toMatchObject([
       { paths: ["docs/scratch/new.md"], heldPaths: ["docs/scratch"] },

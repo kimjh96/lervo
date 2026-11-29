@@ -19,8 +19,8 @@ import type { AgentWorkspace, WorkspaceState } from "./workspace-types.js";
 
 /**
  * The paths one conversation generation changed, as its latest reconciliation found them (Lervo
- * ADE coordination, "Reconciliation"). They hold their paths for every other claim while the
- * generation is open and active (`path_changed_unsealed`).
+ * ADE coordination, "Reconciliation"). Those still uncommitted hold their paths for every other
+ * claim while the generation is open and active (`path_changed_unsealed`, ADR-0679).
  *
  * They live beside the workspace record, one file per generation in the workforce's
  * `conversation-changes` directory, rather than in the record: a record write advances the
@@ -48,6 +48,14 @@ export interface ConversationChangedPaths {
    * as fit, claims nothing, and cannot seal until it shrinks.
    */
   overflow: boolean;
+  /**
+   * The cover of the paths whose worktree bytes differ from `HEAD`, and untracked files, bounded
+   * as `paths` is: only these hold. Absent in a record of an earlier release, or when both sets
+   * together pass the state bound; `paths` then holds whole.
+   */
+  uncommittedPaths?: string[];
+  /** The uncommitted set fit no bound: it holds its top-level entries, and nothing narrows. */
+  uncommittedOverflow?: boolean;
   recordedAt: string;
 }
 
@@ -104,8 +112,32 @@ function validRecord(value: unknown, workspaceId: string): value is Conversation
     record.changedPathCount >= 0 &&
     typeof record.coalesced === "boolean" &&
     typeof record.overflow === "boolean" &&
+    validUncommitted(record) &&
     validTime(record.recordedAt)
   );
+}
+
+function validUncommitted(record: ConversationChangedPaths): boolean {
+  if (record.uncommittedPaths === undefined) return record.uncommittedOverflow === undefined;
+  return (
+    Array.isArray(record.uncommittedPaths) &&
+    record.uncommittedPaths.length <= MAXIMUM_CONVERSATION_EXPECTED_PATHS &&
+    record.uncommittedPaths.every((path) => normalizeClaimPath(path) === path) &&
+    typeof record.uncommittedOverflow === "boolean"
+  );
+}
+
+/**
+ * What a record holds against other claims: its uncommitted cover, or its whole changed cover when
+ * it has none, as a record of an earlier release does (ADR-0679).
+ */
+export function heldUncommittedPaths(record: ConversationChangedPaths): {
+  paths: string[];
+  overflow: boolean;
+} {
+  return record.uncommittedPaths === undefined
+    ? { paths: record.paths, overflow: record.overflow }
+    : { paths: record.uncommittedPaths, overflow: record.uncommittedOverflow === true };
 }
 
 /**
@@ -118,6 +150,8 @@ export async function recordConversationChangedPaths(input: {
   workspace: AgentWorkspace;
   /** Repository-relative paths changed since `measuredFrom`, as Git names them. */
   changedPaths: readonly string[];
+  /** Those whose worktree bytes differ from `HEAD`, and untracked files; the only ones that hold. */
+  uncommittedPaths: readonly string[];
   measuredFrom: string;
   /** Every workspace record as the caller read it, so pruning rereads only the others. */
   workspaces: readonly AgentWorkspace[];
@@ -127,10 +161,12 @@ export async function recordConversationChangedPaths(input: {
   if (
     !isConversationWorkspace(workspace) ||
     !COMMIT.test(input.measuredFrom) ||
-    !input.changedPaths.every((path) => typeof path === "string")
+    !input.changedPaths.every((path) => typeof path === "string") ||
+    !Array.isArray(input.uncommittedPaths) ||
+    !input.uncommittedPaths.every((path) => typeof path === "string")
   )
     fail("workspace_invalid", "Only a conversation generation records its changed paths.");
-  const record: ConversationChangedPaths = {
+  const changed: ConversationChangedPaths = {
     schemaVersion: 1,
     workspaceId: workspace.workspaceId,
     conversationId: workspace.conversationId!,
@@ -140,6 +176,14 @@ export async function recordConversationChangedPaths(input: {
     ...heldChangedPaths(input.changedPaths),
     recordedAt: input.now.toISOString(),
   };
+  const uncommitted = heldChangedPaths(input.uncommittedPaths);
+  const both: ConversationChangedPaths = {
+    ...changed,
+    uncommittedPaths: uncommitted.paths,
+    uncommittedOverflow: uncommitted.overflow,
+  };
+  // Both sets past the state bound keep the changed one, which then holds whole, as before.
+  const record = workforceStateFits(serialized(both)) ? both : changed;
   if (!workforceStateFits(serialized(record)))
     fail("workforce_write_failed", "The conversation's changed paths exceed the state bound.");
   const folder = await writableFolder(input.repositoryRoot);

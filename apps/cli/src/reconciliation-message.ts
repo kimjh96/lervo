@@ -4,7 +4,7 @@
 import { MAX_CLAIM_REASON_CHARACTERS } from "@lervo/adapter-contract";
 
 import type { ClaimHolder } from "./claim-contract.js";
-import { CONFLICT_REASON, holderLabel, listedPaths, localClockTime } from "./claim-message.js";
+import { CONFLICT_REASON, holderLabel, listedPaths } from "./claim-message.js";
 import type { ReconciliationConflict } from "./conversation-reconciliation.js";
 
 /** The most holders the message names; the rest are counted. */
@@ -14,28 +14,21 @@ function inConversation(holder: ClaimHolder): string {
   return holder.conversationTitle === null ? "" : ` in "${holder.conversationTitle}"`;
 }
 
-function heldSentence(
-  conflict: ReconciliationConflict,
-  holder: ClaimHolder,
-  clockTime: (instant: string) => string,
-): string {
+/** A lease names no time: it renews while its holder works, so its expiry is not when it frees. */
+function heldSentence(conflict: ReconciliationConflict, holder: ClaimHolder): string {
   const subject = listedPaths(conflict.paths);
   const plural = conflict.paths.length > 1;
-  const until = holder.until === null ? "" : ` until ${clockTime(holder.until)}`;
   if (holder.origin === "lervo")
-    return `${subject} ${plural ? "are" : "is"} claimed by Lervo's knowledge maintenance${until}.`;
+    return `${subject} ${plural ? "are" : "is"} claimed by Lervo's knowledge maintenance.`;
   if (conflict.code === "path_changed_unsealed")
-    return `${subject} ${plural ? "were" : "was"} changed by ${holderLabel(holder)}${inConversation(holder)}, and that change is not sealed yet.`;
+    return `${subject} ${plural ? "were" : "was"} changed by ${holderLabel(holder)}${inConversation(holder)}, and that change was not committed as of ${holder.origin === "team" ? `${holder.displayName}'s` : "that conversation's"} last turn end.`;
   if (conflict.code === "path_awaiting_integration")
     return `${subject} ${plural ? "are" : "is"} part of a sealed change by ${holderLabel(holder)}${inConversation(holder)} that has not integrated yet.`;
-  return `${subject} ${plural ? "are" : "is"} claimed by ${holderLabel(holder)}${until}${inConversation(holder)}.`;
+  return `${subject} ${plural ? "are" : "is"} claimed by ${holderLabel(holder)}${inConversation(holder)}.`;
 }
 
-function sentence(
-  conflict: ReconciliationConflict,
-  clockTime: (instant: string) => string,
-): string {
-  if (conflict.holder !== null) return heldSentence(conflict, conflict.holder, clockTime);
+function sentence(conflict: ReconciliationConflict): string {
+  if (conflict.holder !== null) return heldSentence(conflict, conflict.holder);
   const subject = listedPaths(conflict.paths);
   const be = conflict.paths.length > 1 ? "are" : "is";
   if (conflict.code === "outside_responsibility")
@@ -59,17 +52,9 @@ function guidance(conflicts: readonly ReconciliationConflict[]): string {
     : `Mention ${mentioned.join(" and ")} with the change you need, or end your turn saying what waits on ${mentioned.length === 1 ? "it" : "them"}.`;
 }
 
-/**
- * The `Stop` block's reason for a reconciliation's conflicts, at most 2,048 characters. Times are
- * the host's local `HH:MM`.
- */
-export function reconciliationMessage(
-  conflicts: readonly ReconciliationConflict[],
-  clockTime: (instant: string) => string = localClockTime,
-): string {
-  const named = conflicts
-    .slice(0, NAMED_CONFLICTS)
-    .map((conflict) => sentence(conflict, clockTime));
+/** The `Stop` block's reason for a reconciliation's conflicts, at most 2,048 characters. */
+export function reconciliationMessage(conflicts: readonly ReconciliationConflict[]): string {
+  const named = conflicts.slice(0, NAMED_CONFLICTS).map(sentence);
   const more = conflicts.length - named.length;
   const message = [
     "Lervo found changes in this turn that conflict with other work.",

@@ -1,5 +1,6 @@
 import type {
   AssignmentClaimRefusedEventPayload,
+  AssignmentLeaseNarrowedEventPayload,
   AssignmentLeaseWidenedEventPayload,
 } from "@lervo/schemas";
 import type { AssignmentPathRefusal } from "./assignment-path-conflict.js";
@@ -8,10 +9,11 @@ import type { WorkforceAssignment } from "./types.js";
 import { digest, stableJson } from "./workforce-state-validation.js";
 
 /**
- * Event schema 16's coordination events (Lervo ADE coordination), and the existing events a claim
- * reuses: the renewal it makes when its lease runs low, and the claim of a regenerated lease. They are kept apart from `WorkforceEvent`, whose recorders write
- * schema 1 envelopes: a recorder of these writes a schema 16 envelope, and a writer below 16 never
- * widens a lease.
+ * Event schema 16's coordination events (Lervo ADE coordination), schema 18's narrowing, and the
+ * existing events a claim reuses: the renewal it makes when its lease runs low, and the claim of a
+ * regenerated lease. They are kept apart from `WorkforceEvent`, whose recorders write schema 1
+ * envelopes: a recorder of these writes a schema 16 envelope, and a writer below 16 never widens a
+ * lease. A writer below 18 narrows without recording `assignment.lease.narrowed`.
  */
 export type ConversationLeaseEvent =
   | {
@@ -45,6 +47,12 @@ export type ConversationLeaseEvent =
       occurredAt: string;
       actorAgentId: string;
       payload: AssignmentLeaseWidenedEventPayload;
+    }
+  | {
+      type: "assignment.lease.narrowed";
+      occurredAt: string;
+      actorAgentId: string;
+      payload: AssignmentLeaseNarrowedEventPayload;
     }
   | {
       type: "assignment.claim.refused";
@@ -114,6 +122,30 @@ export function leaseWidenedEvent(
       expectedPathCount: next.expectedPaths.length,
       addedPathCount: next.expectedPaths.filter((path) => !held.has(path)).length,
       cause,
+      occurredAt: next.updatedAt,
+    },
+  };
+}
+
+/** One narrowing of the lease at a turn's end: counts and the digest of the sorted path set. */
+export function leaseNarrowedEvent(
+  previous: WorkforceAssignment,
+  next: WorkforceAssignment,
+): ConversationLeaseEvent {
+  const agentId = next.lease!.agentId;
+  return {
+    type: "assignment.lease.narrowed",
+    occurredAt: next.updatedAt,
+    actorAgentId: agentId,
+    payload: {
+      assignmentId: next.assignmentId,
+      agentId,
+      leaseGeneration: next.lease!.generation,
+      revision: next.revision,
+      expectedPathDigest: digest(stableJson(next.expectedPaths)),
+      expectedPathCount: next.expectedPaths.length,
+      removedPathCount: previous.expectedPaths.length - next.expectedPaths.length,
+      cause: "reconcile",
       occurredAt: next.updatedAt,
     },
   };
