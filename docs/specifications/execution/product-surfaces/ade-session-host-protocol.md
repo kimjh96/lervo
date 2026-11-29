@@ -149,25 +149,25 @@ A tool call's `detail` says what the call acted on and what it showed, bounded s
 
 The `counts` fields carry only what the provider's structured result reported. An adapter leaves out a count it does not know; it never sends 0 for one.
 
-| Count              | Meaning                                                                                                    | When it is absent or unknown                                                            |
-| ------------------ | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| `lines`            | The lines a call read or showed. With `startLine`, the lines a file read returned from that line on        | The line shows no count. A reported 0 reads "Empty", or "Past the end" with `startLine` |
-| `startLine`        | The 1-based line a file read started at, sent only with `totalLines` when the read returned part of a file | The read covered the whole file, or the provider gave no range                          |
-| `totalLines`       | The file's length for a partial file read, or all the output lines when a limit or an offset cut a search  | The call showed everything it found, or the provider reported no total                  |
-| `matches`          | The matches a count search counted, or 0 when a content search matched nothing                             | The call was not a count search, or the provider gave no count                          |
-| `files`            | The files a search or a file pattern found                                                                 | The provider gave no count. A reported 0 reads "No files"                               |
-| `complete`         | `false` when `files` counts only the files the provider listed, because it cut the list and gave no total  | `files` is complete                                                                     |
-| `kind`             | A file read that returned no text lines: `image`, `pdf`, `notebook`, or `unchanged` (not read again)       | The read returned text lines, or the provider did not say what it returned              |
-| `width`, `height`  | An image's size in pixels, sent together                                                                   | The provider did not report the size, and the line reads "Image"                        |
-| `cells`            | A notebook's cells                                                                                         | The provider did not report them, and the line reads "Notebook"                         |
-| `added`, `removed` | Lines a change added and removed                                                                           | The call changed no lines, or it was not a change                                       |
+| Count              | Meaning                                                                                                    | When it is absent or unknown                                                                                |
+| ------------------ | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `lines`            | The lines a call read or showed. With `startLine`, the lines a file read returned from that line on        | The line shows no count. A reported 0 reads "Empty", or "Nothing past line" and the length with `startLine` |
+| `startLine`        | The 1-based line a file read started at, sent only with `totalLines` when the read returned part of a file | The read covered the whole file, or the provider gave no range                                              |
+| `totalLines`       | The file's length for a partial file read, or all the output lines when a limit or an offset cut a search  | The call showed everything it found, or the provider reported no total                                      |
+| `matches`          | The matches a count search counted, or 0 when a content search matched nothing                             | The call was not a count search, or the provider gave no count                                              |
+| `files`            | The files a search or a file pattern found                                                                 | The provider gave no count. A reported 0 reads "No files"                                                   |
+| `complete`         | `false` when `files` counts only the files the provider listed, because it cut the list and gave no total  | `files` is complete                                                                                         |
+| `kind`             | A file read that returned no text lines: `image`, `pdf`, `notebook`, or `unchanged` (not read again)       | The read returned text lines, or the provider did not say what it returned                                  |
+| `width`, `height`  | An image's size in pixels, sent together                                                                   | The provider did not report the size, and the line reads "Image"                                            |
+| `cells`            | A notebook's cells                                                                                         | The provider did not report them, and the line reads "Notebook"                                             |
+| `added`, `removed` | Lines a change added and removed                                                                           | The call changed no lines, or it was not a change                                                           |
 
 A count that is not a non-negative integer, a `startLine` below 1, or a `kind` outside the list makes the detail invalid, so the session host drops the detail and the line still shows the call.
 
 - An output keeps its first six lines and as many of its last as fit, where errors and summaries appear. A diff keeps its start.
 - A failed call previews its error. A call whose input names nothing to show, such as a task list, has no detail.
 - **Counts state what the provider reported, in the unit of what the call read.** The adapter takes a count from the provider's structured result. When the result has none, the line shows no count; it never shows 0 for a count it does not know. A zero shows only when the provider reported it, and it reads in words, such as "No files" or "No matches". The owner saw an image read as "0 lines" (2026-11-30).
-  - **A text file:** the lines read. A read of part of the file, through an offset, a limit, or the provider's size cap, names the range and the file's length, such as "Lines 37–41 of 68". A file with no lines reads "Empty". A read that starts past the end reads "Past the end", with the file's length.
+  - **A text file:** the lines read. A read of part of the file, through an offset, a limit, or the provider's size cap, names the range and the file's length, such as "Lines 37–41 of 68". A file with no lines reads "Empty". A read of one line names it, such as "Line 37 of 68". A read that starts past the end reads nothing and names the file's length, such as "Nothing past line 167".
   - **An image:** "Image", with its size in pixels when the provider reports it, such as "Image, 2000 × 2000".
   - **A PDF:** "PDF", with its page count only when the provider reports one. Claude Code reports none today.
   - **A notebook:** its cell count when the provider reports one, or "Notebook".

@@ -1409,37 +1409,12 @@
   "conversation.tool.lines.past": [
     {
       "type": 0,
-      "value": "Past the end of "
+      "value": "Nothing past line "
     },
     {
-      "type": 6,
+      "type": 2,
       "value": "total",
-      "options": {
-        "one": {
-          "value": [
-            {
-              "type": 7
-            },
-            {
-              "type": 0,
-              "value": " line"
-            }
-          ]
-        },
-        "other": {
-          "value": [
-            {
-              "type": 7
-            },
-            {
-              "type": 0,
-              "value": " lines"
-            }
-          ]
-        }
-      },
-      "offset": 0,
-      "pluralType": "cardinal"
+      "style": null
     }
   ],
   "conversation.tool.lines.range": [
@@ -1459,6 +1434,26 @@
     {
       "type": 2,
       "value": "last",
+      "style": null
+    },
+    {
+      "type": 0,
+      "value": " of "
+    },
+    {
+      "type": 2,
+      "value": "total",
+      "style": null
+    }
+  ],
+  "conversation.tool.lines.single": [
+    {
+      "type": 0,
+      "value": "Line "
+    },
+    {
+      "type": 2,
+      "value": "first",
       "style": null
     },
     {

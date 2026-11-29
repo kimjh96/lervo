@@ -448,12 +448,16 @@
     "description": "A content search whose output a limit or an offset cut, at the end of its line: the lines shown and all of them."
   },
   "conversation.tool.lines.past": {
-    "defaultMessage": "Past the end of {total, plural, one {# line} other {# lines}}",
-    "description": "A file read that started past the file's end, at the end of its line; {total} is the file's length."
+    "defaultMessage": "Nothing past line {total, number}",
+    "description": "A file read that started past the file's end, so it read nothing, at the end of its line; {total} is the file's length in lines."
   },
   "conversation.tool.lines.range": {
     "defaultMessage": "Lines {first, number}–{last, number} of {total, number}",
     "description": "A read of part of a file, at the end of its line: the first and last line it read and the file's length."
+  },
+  "conversation.tool.lines.single": {
+    "defaultMessage": "Line {first, number} of {total, number}",
+    "description": "A read of one line of a file, at the end of its line: the line it read and the file's length."
   },
   "conversation.tool.matches": {
     "defaultMessage": "{count, plural, =0 {No matches} one {# match} other {# matches}}",

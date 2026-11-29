@@ -108,9 +108,11 @@ describe("tool lines", () => {
     expect(end("Read", { kind: "notebook" })).toBe("Notebook");
     expect(end("Read", { kind: "unchanged" })).toBe("Unchanged");
     expect(end("Read", { lines: 5, startLine: 37, totalLines: 68 })).toBe("Lines 37–41 of 68");
+    expect(end("Read", { lines: 1, startLine: 37, totalLines: 68 })).toBe("Line 37 of 68");
     expect(end("Read", { lines: 0, startLine: 170, totalLines: 167 })).toBe(
-      "Past the end of 167 lines",
+      "Nothing past line 167",
     );
+    expect(end("Read", { lines: 0, startLine: 5, totalLines: 1 })).toBe("Nothing past line 1");
     expect(end("Read", { lines: 0 })).toBe("Empty");
     expect(end("Grep", { files: 427 })).toBe("427 files");
     expect(end("Grep", { files: 0 })).toBe("No files");

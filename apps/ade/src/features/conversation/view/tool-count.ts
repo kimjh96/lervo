@@ -35,13 +35,19 @@ export function toolCount(counts: Counts): ToolCount | undefined {
       break;
   }
   const { lines, startLine, totalLines, matches, files } = counts;
-  if (lines !== undefined && startLine !== undefined && totalLines !== undefined)
-    return lines === 0
-      ? { message: { id: "conversation.tool.lines.past" }, values: { total: totalLines } }
-      : {
-          message: { id: "conversation.tool.lines.range" },
-          values: { first: startLine, last: startLine + lines - 1, total: totalLines },
-        };
+  if (lines !== undefined && startLine !== undefined && totalLines !== undefined) {
+    if (lines === 0)
+      return { message: { id: "conversation.tool.lines.past" }, values: { total: totalLines } };
+    if (lines === 1)
+      return {
+        message: { id: "conversation.tool.lines.single" },
+        values: { first: startLine, total: totalLines },
+      };
+    return {
+      message: { id: "conversation.tool.lines.range" },
+      values: { first: startLine, last: startLine + lines - 1, total: totalLines },
+    };
+  }
   if (matches !== undefined)
     return files === undefined || matches === 0
       ? { message: { id: "conversation.tool.matches" }, values: { count: matches } }
