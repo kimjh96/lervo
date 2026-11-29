@@ -102,28 +102,44 @@ impl LinkDecoder {
     ///
     /// A process that also advertised `decoder.deliveries` routes the session's mentions: the
     /// session host performs the deliveries its answers carry (Lervo ADE rooms).
+    ///
+    /// When the process that advertised them has ended, the one running now is asked what it
+    /// advertises first, so a decoder that opens again after a restart stays named and routed.
+    /// Opened unrouted, its deliveries would show as the owner's messages.
     async fn open_decoder(&self) -> Result<(CoreLinkResponse, bool, bool), Failure> {
         let opened = json!({
             "kind": "decoder.open",
             "decoderId": self.decoder_id,
             "provider": self.provider,
         });
-        if let Some(generation) = self.core.advertiser_of(DECODER_SESSION) {
-            let mut named = opened.clone();
-            named["sessionId"] = Value::from(self.session_id.as_str());
-            let routed = self.core.advertiser_of(DECODER_DELIVERIES) == Some(generation);
-            if routed {
-                named["deliveries"] = Value::from(true);
-            }
-            if let Ok((response, _)) = self
-                .core
-                .ask_on(named, DECODE_DEADLINE, Some(generation), false)
-                .await
-            {
-                return Ok((response, true, routed));
+        if let Some(answer) = self.open_named(&opened).await {
+            return Ok(answer);
+        }
+        if self.core.advertiser_of(DECODER_SESSION).is_some() {
+            self.core.refresh_advertised(None, DECODE_DEADLINE).await;
+            if let Some(answer) = self.open_named(&opened).await {
+                return Ok(answer);
             }
         }
         Ok((self.core.ask(opened, DECODE_DEADLINE).await?, false, false))
+    }
+
+    /// Opens the decoder with the session's ID on the process that advertised `decoder.session`,
+    /// or `None` when none did or that process no longer runs.
+    async fn open_named(&self, opened: &Value) -> Option<(CoreLinkResponse, bool, bool)> {
+        let generation = self.core.advertiser_of(DECODER_SESSION)?;
+        let mut named = opened.clone();
+        named["sessionId"] = Value::from(self.session_id.as_str());
+        let routed = self.core.advertiser_of(DECODER_DELIVERIES) == Some(generation);
+        if routed {
+            named["deliveries"] = Value::from(true);
+        }
+        let (response, _) = self
+            .core
+            .ask_on(named, DECODE_DEADLINE, Some(generation), false)
+            .await
+            .ok()?;
+        Some((response, true, routed))
     }
 
     /// Sends `request` for this decoder, opening it first if needed and once more if the resident

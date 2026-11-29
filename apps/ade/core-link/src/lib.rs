@@ -162,17 +162,17 @@ impl CoreLink {
             .map(|advertised| advertised.generation)
     }
 
-    /// Asks the resident process of `generation` for its workspace list, only to record what it
-    /// advertises. A failure leaves the record as it was; the interface's next list retries.
-    async fn refresh_advertised(&self, generation: u64) {
+    /// Asks the resident process of `generation`, or the one running now when `None`, for its
+    /// workspace list, only to record what it advertises. A failure leaves the record as it was;
+    /// the interface's next list retries.
+    async fn refresh_advertised(&self, generation: Option<u64>, deadline: Duration) {
         let request = json!({
             "kind": "core.command",
             "command": "workspace.list",
             "arguments": {},
         });
-        let Ok((CoreLinkResponse::CoreResultResponse(response), answered_by)) = self
-            .ask_on(request, COMMAND_DEADLINE, Some(generation), false)
-            .await
+        let Ok((CoreLinkResponse::CoreResultResponse(response), answered_by)) =
+            self.ask_on(request, deadline, generation, false).await
         else {
             return;
         };
@@ -275,7 +275,8 @@ impl Core for CoreLink {
             // A base command started a new resident process, which has advertised nothing yet.
             // Ask it now, so a session this command launches names itself to that process at
             // once instead of after the interface's next workspace list.
-            self.refresh_advertised(answered_by).await;
+            self.refresh_advertised(Some(answered_by), COMMAND_DEADLINE)
+                .await;
         }
         Ok(outcome)
     }

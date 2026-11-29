@@ -1,5 +1,7 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 
+import { shownItem } from "./delivered";
+
 /** Items the interface keeps at once; the rest stay in the session host's index. */
 export const MAX_WINDOW_ITEMS = 600;
 /** Items in one page request. */
@@ -21,7 +23,7 @@ function replaceKnown(
   const index = new Map(items.map((item, position) => [item.itemId, position]));
   const next = [...items];
   const fresh: ConversationItem[] = [];
-  for (const item of incoming) {
+  for (const item of incoming.map(shownItem)) {
     const position = index.get(item.itemId);
     if (position === undefined) fresh.push(item);
     else next[position] = item;
@@ -37,7 +39,7 @@ export function applyPage(
 ): ConversationWindow {
   if (side === "latest")
     return trim(
-      { items: [...page.items], hasEarlier: page.hasEarlier, hasLater: page.hasLater },
+      { items: page.items.map(shownItem), hasEarlier: page.hasEarlier, hasLater: page.hasLater },
       "end",
     );
   const { items, fresh } = replaceKnown(window.items, page.items);
