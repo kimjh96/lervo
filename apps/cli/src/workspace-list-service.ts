@@ -105,14 +105,19 @@ async function latestRecords(): Promise<ListedWorkspace[]> {
   const file = await readPrivateJsonFile(hostedLaunchRecordsPath(), MAX_RECORD_FILE_BYTES);
   if (file.status !== "read") return [];
   const records = (file.value as { records?: HostedLaunchRecord[] }).records ?? [];
+  // Only the lead's record leads, and the newest one does. A member's record may come before it:
+  // the bound of kept records dropped the lead's older ones, so its next launch is the first kept.
+  // Before 2026-11-29 the list skipped such members, and a conversation showed only its lead.
+  const leads = new Map<string, HostedLaunchRecord>();
+  for (const record of records)
+    if (isConversationLead(record, record.workspaceId)) leads.set(record.workspaceId, record);
   const listed = new Map<string, ListedWorkspace>();
   for (const record of records) {
     // A member's record belongs to its conversation, never lists on its own (ADR-0661).
     const conversation = conversationOf(record);
-    const known = listed.get(conversation);
-    // Only the lead's record leads; the conversation lists once its lead's record is read.
-    const lead = isConversationLead(record, conversation) ? record : known?.lead;
+    const lead = leads.get(conversation);
     if (lead === undefined) continue;
+    const known = listed.get(conversation);
     const agents = known?.agents ?? new Map<string, HostedLaunchRecord>();
     if (record.agentId !== undefined) agents.set(record.agentId, record);
     const listedAt = listedTime(record);
