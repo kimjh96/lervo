@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_5b14372a9a6604a44246b978"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Darken three agent mark colors so white initials meet 4.5:1 contrast, and drop the unused scrim color."

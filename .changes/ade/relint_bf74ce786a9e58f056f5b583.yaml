@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_bf74ce786a9e58f056f5b583"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "The start card's participants chip keeps its pill shape after you switch projects, with its first mark centered in the chip's round end"
