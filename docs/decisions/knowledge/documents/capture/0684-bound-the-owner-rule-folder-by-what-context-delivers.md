@@ -17,10 +17,10 @@ ADR-0620 sets 32 for directories that people write and browse. A generated proje
 
 ## Decision
 
-The layout bounds `docs/instructions/generated/` by its generator contract. Its direct-document limit is `MAXIMUM_GENERATED_INSTRUCTIONS` (64), or the repository default if that is larger. Its child-directory limit stays at the repository default.
+The layout bounds `docs/instructions/generated/` by its generator contract. Its direct-document limit is `MAXIMUM_GENERATED_INSTRUCTIONS` (64), whatever the repository default is. Its child-directory limit stays at the repository default.
 
 - **Where it applies.** `withGeneratedInstructionCapacity` in `@lervo/repository-knowledge` adds a `generated_reference` override for the folder. Every layout evaluation uses it: `evaluateCurrentRepositoryDocumentLayout`, the layout-move capacity hold, and the capacity hash that parks convergence batches and owner rules.
-- **Repository policy wins.** When `.lervo/knowledge/document-layout.yaml` declares its own override for the folder, that override applies unchanged. An owner can narrow the folder, and no repository policy file needs rewriting.
+- **Repository policy can only narrow it.** An override for the folder in `.lervo/knowledge/document-layout.yaml` sets its limit up to 64. A larger value, or a repository default above 64, is held at 64. No repository policy file needs rewriting.
 - **Why 64.** It is the most rules context can deliver. A higher layout limit would admit a rule file that breaks discovery for every rule. A lower one would refuse rules that context could still deliver.
 
 Upgrading changes the capacity hash, so the rules ADR-0683 parked are retried on the first cycle without waiting for the hour.
@@ -36,5 +36,6 @@ A rule past 64 is still refused with `document_directory_file_capacity_exceeded`
 
 ## Verification
 
+- `packages/repository-knowledge/test/generated-instruction-capacity.test.ts` refuses rule 65 when the repository default is 100 and when the folder's own override is 100, and keeps a narrower override.
 - `packages/repository-knowledge/test/document-layout-enforcement.test.ts` fills the folder with 32 rules. It checks that eleven more are bounded, that rule 65 is refused with limit 64, and that an authored sibling folder keeps the limit of 32.
 - `apps/cli/test/instruction-candidate-owner-apply.test.ts` now fills the folder to 64 before it expects the ADR-0683 refusal and parking.

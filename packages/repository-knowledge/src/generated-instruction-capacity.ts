@@ -3,7 +3,8 @@
 // - its output count is bounded by what context delivers (`MAXIMUM_GENERATED_INSTRUCTIONS`),
 // - it holds rule files only, at depth zero,
 // - a rule that replaces an older one in its scope deletes the older file.
-// A repository's own override for the folder still wins, so an owner can narrow it.
+// No policy can widen it past what context delivers: a 65th rule file would stop delivery of every
+// rule. A repository override for the folder can only narrow it.
 import { GENERATED_INSTRUCTION_DIRECTORY, MAXIMUM_GENERATED_INSTRUCTIONS } from "@lervo/context";
 import type { RepositoryDocumentCapacityPolicy } from "@lervo/project";
 
@@ -11,17 +12,22 @@ import type { RepositoryDocumentCapacityPolicy } from "@lervo/project";
 export function withGeneratedInstructionCapacity(
   policy: RepositoryDocumentCapacityPolicy,
 ): RepositoryDocumentCapacityPolicy {
-  if (policy.overrides.some((item) => item.scopePath === GENERATED_INSTRUCTION_DIRECTORY))
-    return policy;
+  const declared = policy.overrides.find(
+    (item) => item.scopePath === GENERATED_INSTRUCTION_DIRECTORY,
+  );
   return {
     ...policy,
     overrides: [
-      ...policy.overrides,
+      ...policy.overrides.filter((item) => item !== declared),
       {
         scopePath: GENERATED_INSTRUCTION_DIRECTORY,
         role: "generated_reference",
-        maxDirectDocuments: Math.max(policy.maxDirectDocuments, MAXIMUM_GENERATED_INSTRUCTIONS),
-        maxDocumentBearingChildDirectories: policy.maxDocumentBearingChildDirectories,
+        maxDirectDocuments: Math.min(
+          declared?.maxDirectDocuments ?? MAXIMUM_GENERATED_INSTRUCTIONS,
+          MAXIMUM_GENERATED_INSTRUCTIONS,
+        ),
+        maxDocumentBearingChildDirectories:
+          declared?.maxDocumentBearingChildDirectories ?? policy.maxDocumentBearingChildDirectories,
       },
     ],
   };
