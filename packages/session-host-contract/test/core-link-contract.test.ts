@@ -137,6 +137,7 @@ describe("core-link protocol contract", () => {
       ["workspace-list", "workspace.list"],
       ["workspace-list-older-core", "workspace.list"],
       ["workspace-start", "workspace.start"],
+      ["workspace-restore", "workspace.restore"],
       ["workspace-rename", "workspace.rename"],
       ["workspace-pin", "workspace.pin"],
       ["workspace-unpin", "workspace.pin"],

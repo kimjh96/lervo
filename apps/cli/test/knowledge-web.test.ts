@@ -52,6 +52,7 @@ describe("CLI command catalog", () => {
     const catalog = cliCommandCatalog(cliUsage);
     expect(catalog).toContain("lervo knowledge web stats");
     expect(catalog).toContain("lervo knowledge web suspects");
+    expect(catalog).toContain("lervo workspace restore");
     expect(catalog).not.toContain("lervo loop run");
   });
 });

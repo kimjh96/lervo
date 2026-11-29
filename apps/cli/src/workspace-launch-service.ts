@@ -45,7 +45,12 @@ import { prefetchTerminalPromptContext } from "./terminal-knowledge-snapshot.js"
 import { chooseWorkspaceBase, gitWorkspaceBase } from "./workspace-base.js";
 import { runGit } from "./workspace-base-git.js";
 import { insideRepository, invalidWorkspacesHome, workspacesHome } from "./workspaces-home.js";
-import { startWorkspace, type WorkspaceStartResult } from "./workspace-start.js";
+import {
+  startWorkspace,
+  type WorkspacePlacement,
+  type WorkspaceStartResult,
+} from "./workspace-start.js";
+import { restoreRetiredChanges } from "./retired-workspace-changes.js";
 import { coordinateConversationWorkspace } from "./workspace-coordination.js";
 import { conversationCoordinationPorts } from "./workspace-coordination-effects.js";
 import { agentLaunchModel } from "./agent-launch-model.js";
@@ -118,6 +123,24 @@ export interface WorkspaceStartOptions {
    * ask through its stream, or a conversation in the terminal, asks in prose.
    */
   readonly questions?: boolean;
+  /**
+   * A retired workspace's kept changes (`workspace.restore`): the workspace starts at the kept
+   * commit's parent instead of the default branch, and its worktree gets the kept tree back as
+   * uncommitted changes before its workstream starts.
+   */
+  readonly restore?: { readonly commit: string; readonly parent: string };
+}
+
+/** Provisions the worktree, then puts the kept changes back in it when the start restores. */
+function provisionWith(
+  git: ReturnType<typeof gitWorkspaceEffects>,
+  restore: WorkspaceStartOptions["restore"],
+) {
+  if (restore === undefined) return git.provisionWorkspace;
+  return async (placement: WorkspacePlacement) => {
+    await git.provisionWorkspace(placement);
+    await restoreRetiredChanges(placement.workspacePath, restore.commit);
+  };
 }
 
 /**
@@ -172,7 +195,7 @@ export async function startWorkspaceFromInstruction(
       ...(questions ? { questions } : {}),
       repositoryRoot: repository.repositoryRoot,
       projectId: repository.projectId,
-      baseCommit: await baseCommitOf(repository.repositoryRoot),
+      baseCommit: options.restore?.parent ?? (await baseCommitOf(repository.repositoryRoot)),
       workspaceId: `wsp_${hex(12)}`,
       sessionId,
       suffix: hex(3),
@@ -186,9 +209,14 @@ export async function startWorkspaceFromInstruction(
     },
     {
       adapter,
-      // New work starts from the fetched upstream tip, never the owner's possibly stale checkout.
-      chooseBase: (fallback) =>
-        chooseWorkspaceBase(gitWorkspaceBase(repository.repositoryRoot), fallback),
+      // New work starts from the fetched upstream tip, never the owner's possibly stale checkout;
+      // restored work starts where its kept changes were made.
+      ...(options.restore === undefined
+        ? {
+            chooseBase: (fallback: string) =>
+              chooseWorkspaceBase(gitWorkspaceBase(repository.repositoryRoot), fallback),
+          }
+        : {}),
       // Every hosted session is a Lervo session, even in a worktree without project hooks.
       terminalHooks: (workspacePath) => hostedTerminalHooks(adapter, workspacePath),
       // Its first prompt must record turn evidence, which needs a repository snapshot in time.
@@ -196,6 +224,7 @@ export async function startWorkspaceFromInstruction(
       // The worktree's file hashes, and the repository's knowledge snapshot if none is cached.
       warmRepositorySnapshot: prefetchTerminalPromptContext,
       ...git,
+      provisionWorkspace: provisionWith(git, options.restore),
       startWorkstream: startWorkstreamIn,
       recordLaunch,
       writeSettings: writeHostedSessionSettings,

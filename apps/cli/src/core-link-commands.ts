@@ -5,10 +5,12 @@ import { CommandFailure } from "./command-error-output.js";
 import type { CoreLinkHandlers } from "./core-link-handlers.js";
 import type { WorkspaceOpenResult } from "./workspace-launch-service.js";
 import type { RoomJoinResult } from "./workspace-room.js";
+import type { WorkspaceRestoreResult } from "./workspace-restore.js";
 import type { WorkspaceStartResult } from "./workspace-start.js";
 
 /** What a command that prepares a session answers: its result and the launch. */
-export type Started = WorkspaceStartResult | WorkspaceOpenResult | RoomJoinResult;
+export type Started =
+  WorkspaceStartResult | WorkspaceRestoreResult | WorkspaceOpenResult | RoomJoinResult;
 
 /** How a command is answered: with a result, or with a result and the launch it prepared. */
 export type CommandAnswer =
@@ -133,6 +135,18 @@ export function commandAnswer(
             discardChanges: arguments_.discardChanges === true,
           }),
       };
+    case "workspace.restore": {
+      // A new workspace and session; the retired session never resumes.
+      const restore = handlers.restoreWorkspace;
+      return {
+        kind: "launch",
+        run: async () => {
+          if (restore === undefined)
+            throw new CommandFailure("command_unsupported", "This core restores no workspaces.");
+          return restore(workspaceIdArgument(arguments_));
+        },
+      };
+    }
     default:
       return { kind: "launch", run: () => handlers.startWorkspace(arguments_) };
   }

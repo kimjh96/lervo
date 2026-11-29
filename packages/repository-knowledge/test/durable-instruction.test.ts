@@ -1,8 +1,10 @@
 import { access, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
+import { check, resolveConfig } from "prettier";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -69,6 +71,9 @@ describe("semantic durable instruction intake", () => {
     const content = await readFile(resolve(root, plan.targetPath!), "utf8");
     expect(content).toContain("Use Conventional Commits for every repository commit.");
     expect(content).not.toContain("sha256:");
+    // It is stored as Prettier writes it, so the repository's code style check passes as is.
+    const options = await resolveConfig(fileURLToPath(new URL(import.meta.url)));
+    expect(await check(content, { ...options, filepath: plan.targetPath! })).toBe(true);
     expect(await createDurableInstructionPlan(input)).toMatchObject({
       status: "current",
       ruleId: plan.ruleId,

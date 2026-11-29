@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_aafa07eb585a3a3220e21f85"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A stored owner rule leaves a blank line after its frontmatter, so it passes the repository's Prettier check as written."

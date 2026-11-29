@@ -125,8 +125,11 @@ function renderedInstruction(input: {
           "",
           ...input.instruction.exceptions.map((exception) => `- ${exception}`),
         ];
+  // The blank line after the frontmatter is the one Prettier keeps, so a stored rule passes the
+  // repository's code style check as written.
   return [
     ...frontmatter,
+    "",
     `# ${input.instruction.title}`,
     "",
     input.instruction.statement,

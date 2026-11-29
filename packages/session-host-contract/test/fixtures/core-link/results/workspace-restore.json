@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "status": "started",
+  "workspaceId": "wsp_89abcdef0123456789abcdef",
+  "workstreamId": "wks_89abcdef0123456789abcdef",
+  "projectId": "prj_0123456789abcdef",
+  "branch": "lervo/fix-the-build-4d5e6f",
+  "sessionId": "5a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+  "provider": "claude",
+  "restoredFrom": "wsp_0123456789abcdef01234567"
+}
