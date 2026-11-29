@@ -43,7 +43,7 @@
     "apps/node-runtime/src/config.ts:parseNodeRuntimeConfig": 158,
     "apps/node-runtime/src/control-runtime.ts:openNodeRemoteControlRuntime": 228,
     "apps/node-runtime/src/deployment.ts:openNodeRuntime": 298,
-    "apps/node-runtime/src/outcome-supervision-runtime.ts:openNodeOutcomeSupervisionRuntime": 370,
+    "apps/node-runtime/src/outcome-supervision-runtime.ts:openNodeOutcomeSupervisionRuntime": 366,
     "apps/node-runtime/src/repository-replica-coordinator-run.ts:runRepositoryReplicaCoordinator": 198,
     "apps/node-runtime/src/repository-replica-coordinator.ts:RepositoryReplicaCoordinator.cycle": 160,
     "apps/node-runtime/src/repository-replica-watch.ts:watchReplicaReconciliation": 277,

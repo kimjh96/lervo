@@ -79,6 +79,7 @@ describe("runtime readiness preflight", () => {
     for (const supervision of [
       { status: "ready" },
       { status: "dormant", reasonCode: "workstream_inactive" },
+      { status: "dormant", reasonCode: "request_surface_removed" },
       {
         status: "attention",
         reasonCode: "goal_budget_insufficient",
