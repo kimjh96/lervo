@@ -12,7 +12,11 @@ import type { NodeConfigExecutablesStage } from "./node-config-executable-upgrad
 import type { RepositoryUpgradePlan } from "./upgrade-plan.js";
 import type { UpgradeStageTiming } from "./upgrade-stage-timing.js";
 import type { UpgradeStageBlocker } from "./upgrade-stage-inspection.js";
-import type { StageDisposition, UpgradeStageName } from "./upgrade-stage-policy.js";
+import {
+  isHostScopedUpgradeStage,
+  type StageDisposition,
+  type UpgradeStageName,
+} from "./upgrade-stage-policy.js";
 
 export interface UpgradeReceipt {
   schemaVersion: 1;
@@ -21,6 +25,11 @@ export interface UpgradeReceipt {
   planId: string;
   status: RepositoryUpgradePlan["status"];
   appliedStages: string[];
+  /**
+   * ADR-0672: the applied stages that changed this host, not the repository. A repository hold
+   * leaves them running; absent from receipts of earlier CLIs.
+   */
+  hostStages?: string[];
   skippedStages: Array<{ stage: string; reason: string }>;
   /** ADR-0561 after-the-fact notices: what changed and the one way to undo it. */
   notices: Array<{ stage: UpgradeStageName; summary: string; undo: string }>;
@@ -86,8 +95,9 @@ export function formatUpgradePlan(plan: RepositoryUpgradePlan): string {
       ? []
       : [
           `repository hold: held by the owner since ${plan.hold.heldAt}${plan.hold.reason === null ? "" : ` (${plan.hold.reason})`}; no stage that changes this repository applies until ${repositoryReleaseCommand(plan.repositoryRoot)}`,
+          "  Host stages change this host's shared services and runtimes, not this repository, so the hold does not stop them.",
         ]),
-    `runtime retention: ${plan.stages.runtimeRetention.disposition} (${plan.stages.runtimeRetention.reason}) · ${plan.stages.runtimeRetention.candidates.length} directories, ${plan.stages.runtimeRetention.reclaimableBytes} bytes`,
+    `host stage · runtime retention: ${plan.stages.runtimeRetention.disposition} (${plan.stages.runtimeRetention.reason}) · ${plan.stages.runtimeRetention.candidates.length} directories, ${plan.stages.runtimeRetention.reclaimableBytes} bytes`,
     ...plan.stages.runtimeRetention.candidates.map(
       (item) => `  remove runtime ${item.name} (${item.bytes} bytes)`,
     ),
@@ -113,13 +123,13 @@ export function formatUpgradePlan(plan: RepositoryUpgradePlan): string {
     `event writer: ${plan.stages.eventWriter.disposition} (${plan.stages.eventWriter.reason}) · schema ${plan.stages.eventWriter.currentSchemaVersion} → ${plan.stages.eventWriter.targetSchemaVersion}`,
     ...blockerLines(plan.stages.eventWriter.blockers, "  "),
     ...eventWriterBackupRetentionLines(plan.stages.eventWriterBackupRetention),
-    `host resident service: ${plan.stages.hostService.disposition} (${plan.stages.hostService.reason})${
+    `host stage · host resident service: ${plan.stages.hostService.disposition} (${plan.stages.hostService.reason})${
       plan.stages.hostService.serviceIdentity === null
         ? ""
         : ` · ${plan.stages.hostService.serviceIdentity} · ${plan.stages.hostService.action}`
     } · ${plan.stages.hostService.servedRepositoryCount} served, ${plan.stages.hostService.nodeServedRepositoryCount} Node-served`,
     ...blockerLines(plan.stages.hostService.blockers, "  "),
-    `repository replica service: ${plan.stages.replicaService.disposition} (${plan.stages.replicaService.reason})${
+    `host stage · repository replica service: ${plan.stages.replicaService.disposition} (${plan.stages.replicaService.reason})${
       plan.stages.replicaService.runtime === null
         ? ""
         : ` · current runtime ${plan.stages.replicaService.runtime} (${plan.stages.replicaService.pointerAction})`
@@ -171,7 +181,13 @@ export function formatUpgradePlan(plan: RepositoryUpgradePlan): string {
 export function formatUpgradeReceipt(receipt: UpgradeReceipt): string {
   const lines = [
     `Repository upgrade: ${receipt.status}`,
-    `applied: ${receipt.appliedStages.length === 0 ? "none" : receipt.appliedStages.join(", ")}`,
+    `applied: ${
+      receipt.appliedStages.length === 0
+        ? "none"
+        : receipt.appliedStages
+            .map((stage) => (isHostScopedUpgradeStage(stage) ? `${stage} (host stage)` : stage))
+            .join(", ")
+    }`,
     ...receipt.skippedStages.map((item) => `skipped: ${item.stage} (${item.reason})`),
     ...receipt.notices.map((item) => `notice: ${item.stage}: ${item.summary} Undo: ${item.undo}`),
     ...eventWriterBackupRetentionReceiptLines(receipt.eventWriterBackupRetention),

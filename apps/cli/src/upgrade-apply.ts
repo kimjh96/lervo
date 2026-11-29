@@ -40,6 +40,7 @@ import {
   type UpgradeStageBlocker,
 } from "./upgrade-stage-inspection.js";
 import {
+  isHostScopedUpgradeStage,
   knowledgeLintSkipReason,
   type StageDisposition,
   type UpgradeStageName,
@@ -380,6 +381,7 @@ export async function applyRepositoryUpgrade(
     planId: approved.planId,
     status: final.status,
     appliedStages,
+    hostStages: appliedStages.filter(isHostScopedUpgradeStage),
     skippedStages,
     notices,
     knowledgeLint: lint,

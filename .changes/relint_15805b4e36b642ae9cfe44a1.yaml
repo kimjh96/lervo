@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_15805b4e36b642ae9cfe44a1"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "lervo upgrade marks host_service, replica_service, and runtime_retention as host stages in its plan and receipt, so on a held repository they no longer read as changes the hold should have stopped."
