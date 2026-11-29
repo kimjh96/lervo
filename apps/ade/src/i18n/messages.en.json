@@ -483,6 +483,10 @@
     "defaultMessage": "{known, select, yes {{count, plural, one {# file changed} other {# files changed}}} other {Changed}}",
     "description": "How many files the turn changed, in the turn summary card; {known} is yes when the count is recorded."
   },
+  "conversation.turn.card.filesUnobserved": {
+    "defaultMessage": "Not observed",
+    "description": "Lervo did not observe whether the turn changed files, in the turn summary card's Files row. Never read as no change."
+  },
   "conversation.turn.card.found": {
     "defaultMessage": "Found by search",
     "description": "The turn summary card's row of documents the agent's Lervo searches found."
@@ -570,6 +574,10 @@
   "conversation.turn.unchecked": {
     "defaultMessage": "Not checked",
     "description": "The turn ended without Lervo's completion check, such as one the user stopped, on the turn summary line."
+  },
+  "conversation.turn.unobserved": {
+    "defaultMessage": "Changes not observed",
+    "description": "Lervo did not observe whether the turn changed the repository, such as a turn it settled after the fact, on the turn summary line. Never read as no change."
   },
   "conversation.turn.workstream": {
     "defaultMessage": "Workstream updated",

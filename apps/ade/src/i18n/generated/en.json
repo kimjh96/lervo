@@ -1485,6 +1485,12 @@
       }
     }
   ],
+  "conversation.turn.card.filesUnobserved": [
+    {
+      "type": 0,
+      "value": "Not observed"
+    }
+  ],
   "conversation.turn.card.found": [
     {
       "type": 0,
@@ -1802,6 +1808,12 @@
     {
       "type": 0,
       "value": "Not checked"
+    }
+  ],
+  "conversation.turn.unobserved": [
+    {
+      "type": 0,
+      "value": "Changes not observed"
     }
   ],
   "conversation.turn.workstream": [

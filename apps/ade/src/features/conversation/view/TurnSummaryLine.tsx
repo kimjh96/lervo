@@ -44,7 +44,10 @@ function facts(summary: TurnSummary, elapsedMs: number | undefined): ReactNode[]
     shown.push(
       <FormattedMessage key="cited" id="conversation.turn.cited" values={{ count: cited }} />,
     );
-  if ((outcome.changedPaths ?? 0) > 0)
+  // A change Lervo did not observe is not "no change", so it says so instead of staying quiet.
+  if (outcome.repositoryObservation === "unobserved")
+    shown.push(<FormattedMessage key="unobserved" id="conversation.turn.unobserved" />);
+  else if ((outcome.changedPaths ?? 0) > 0)
     shown.push(
       <FormattedMessage
         key="files"
@@ -118,6 +121,30 @@ function ownerRulesRow(rules: TurnSummary["given"]["ownerRules"]): CardRow | fal
   ];
 }
 
+/**
+ * The turn's file changes, when it made any: a change the core did not observe says so, because
+ * the core's `repositoryChanged: false` then does not mean unchanged.
+ */
+function filesRow(outcome: TurnSummary["outcome"]): CardRow | false {
+  if (outcome.repositoryObservation === "unobserved")
+    return [
+      { id: "conversation.turn.card.files" },
+      <FormattedMessage key="files" id="conversation.turn.card.filesUnobserved" />,
+    ];
+  if (!outcome.repositoryChanged) return false;
+  return [
+    { id: "conversation.turn.card.files" },
+    <FormattedMessage
+      key="files"
+      id="conversation.turn.card.filesChanged"
+      values={{
+        count: outcome.changedPaths ?? 0,
+        known: outcome.changedPaths === undefined ? "no" : "yes",
+      }}
+    />,
+  ];
+}
+
 function Section(props: { heading: MessageDescriptor; rows: readonly CardRow[] }) {
   if (props.rows.length === 0) return null;
   return (
@@ -138,7 +165,8 @@ function Section(props: { heading: MessageDescriptor; rows: readonly CardRow[] }
 
 /**
  * What the core recorded about the turn, in up to four parts. Only rows with something to say
- * show: no document, no change, and a passed completion check are the usual and stay out.
+ * show: no document, no change, and a passed completion check are the usual and stay out. A
+ * change the core did not observe is not the usual and shows as such.
  */
 function Card({ summary }: { summary: TurnSummary }) {
   const { given, searched, cited, outcome, usage } = summary;
@@ -198,17 +226,7 @@ function Card({ summary }: { summary: TurnSummary }) {
       <Section
         heading={{ id: "conversation.turn.card.outcome" }}
         rows={rows(
-          outcome.repositoryChanged && [
-            { id: "conversation.turn.card.files" },
-            <FormattedMessage
-              key="files"
-              id="conversation.turn.card.filesChanged"
-              values={{
-                count: outcome.changedPaths ?? 0,
-                known: outcome.changedPaths === undefined ? "no" : "yes",
-              }}
-            />,
-          ],
+          filesRow(outcome),
           updated(summary) && [
             { id: "conversation.turn.card.workstream" },
             <FormattedMessage
