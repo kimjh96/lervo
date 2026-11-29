@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_51cb5040ba367cd15d631469"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A conversation's row shows the marks of the agents working in it and a pin sign when pinned, and pinning a row already at the top only adds the sign."
