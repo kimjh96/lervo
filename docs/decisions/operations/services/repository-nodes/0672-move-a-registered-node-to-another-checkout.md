@@ -1,4 +1,4 @@
-# ADR-0669: Move a registered Node to another checkout
+# ADR-0672: Move a registered Node to another checkout
 
 Status: `accepted`
 Decision date: 2026-11-29

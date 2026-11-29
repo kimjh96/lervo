@@ -96,7 +96,7 @@ afterEach(async () => {
   await rm(parent, { recursive: true, force: true });
 });
 
-describe("repository upgrade of a Node registered at another checkout (ADR-0669)", () => {
+describe("repository upgrade of a Node registered at another checkout (ADR-0672)", () => {
   it("plans a safe move and applies a candidate that rewrites only the repository root", async () => {
     const result = await inspectRegisteredNodeUpgrade(next, "prj_argo12345678", "0.31.0");
     const sha256 = (value: string) => `sha256:${createHash("sha256").update(value).digest("hex")}`;

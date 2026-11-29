@@ -6,7 +6,7 @@ import type {
 } from "./types.js";
 
 /**
- * ADR-0669: a registered Node moves to another checkout of the same project only when every
+ * ADR-0672: a registered Node moves to another checkout of the same project only when every
  * identity coordinate is unchanged and this host already knows the new root as that project's
  * checkout. Any other difference in root or Node identity stays a conflict.
  */

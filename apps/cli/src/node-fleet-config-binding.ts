@@ -41,7 +41,7 @@ async function assertConfigNames(
 }
 
 /**
- * The verified configuration path for one plan. ADR-0669: on a checkout move the installed
+ * The verified configuration path for one plan. ADR-0672: on a checkout move the installed
  * configuration still names the registered root the running Node works in, and the replacement
  * the guarded transition applies must name the new root; a move without one is refused.
  */
@@ -70,7 +70,7 @@ export async function verifyNodeFleetConfigBinding(input: {
 }
 
 /**
- * ADR-0669: keeps the configuration bytes a move replaces as a private file in the apply's own
+ * ADR-0672: keeps the configuration bytes a move replaces as a private file in the apply's own
  * directory, so compensation can carry them back through the guarded rollback transition.
  */
 export async function retainMovedNodeConfig(

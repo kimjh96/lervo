@@ -305,7 +305,7 @@ export async function inspectRegisteredNodeUpgrade(
       };
     }
   }
-  // ADR-0669: a move restarts the Node at the new checkout with only its root rewritten.
+  // ADR-0672: a move restarts the Node at the new checkout with only its root rewritten.
   if (plan.registry.reconciliation === "move") {
     const move = transitionLegacy
       ? null

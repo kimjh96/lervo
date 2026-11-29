@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Date: 2026-08-25
-Amended by: [ADR-0669](repository-nodes/0669-move-a-registered-node-to-another-checkout.md) (the `move` reconciliation)
+Amended by: [ADR-0672](repository-nodes/0672-move-a-registered-node-to-another-checkout.md) (the `move` reconciliation)
 
 ## Context
 

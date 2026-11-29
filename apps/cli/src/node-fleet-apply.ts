@@ -178,7 +178,7 @@ export async function applyNodeFleetOnboarding(input: {
   const definition = resolve(temporaryDirectory, "service-definition");
   const previousDefinition = resolve(temporaryDirectory, "previous-service-definition");
   // An existing service's health is the regression baseline; a first install has none. A moved
-  // Node's predecessor still writes it at the checkout it is leaving (ADR-0669).
+  // Node's predecessor still writes it at the checkout it is leaving (ADR-0672).
   const baseline =
     current.service.targetState === "present_unverified"
       ? await captureNodeFleetReadinessBaseline(
@@ -215,7 +215,7 @@ export async function applyNodeFleetOnboarding(input: {
         options,
       );
     } else if (service.change === "upgraded" && (rollbackDefinition || restoreConfiguration)) {
-      // ADR-0669: undoing a move also carries the configuration back to the checkout it left.
+      // ADR-0672: undoing a move also carries the configuration back to the checkout it left.
       await manageRuntimeService(
         serviceArgs({
           action: "rollback",

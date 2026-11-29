@@ -37,7 +37,7 @@ export async function applyRegisteredNodeUpgrade(
     throw new Error("The registered Node upgrade inputs could not be revalidated.");
   // ADR-0489: the migrated configuration replaces the file only inside the guarded service
   // transition, while the Node is stopped, so the work admission binding moves with it.
-  // ADR-0669: a checkout move is the one configuration change of its transition; a pending
+  // ADR-0672: a checkout move is the one configuration change of its transition; a pending
   // ADR-0488 migration applies on the next upgrade, from the moved configuration.
   const executables = inspection.configExecutables?.stage;
   const rootMove = inspection.stage.repositoryRootMove;

@@ -3,7 +3,7 @@ import { isAbsolute, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 /**
- * ADR-0669: a Node configuration moves to another checkout when its top-level `repositoryRoot`
+ * ADR-0672: a Node configuration moves to another checkout when its top-level `repositoryRoot`
  * is the only difference. The CLI proves the project identity before it prepares the candidate;
  * this check keeps the guarded transition from accepting any other change with it.
  */

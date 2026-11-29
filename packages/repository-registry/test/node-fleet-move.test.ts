@@ -81,7 +81,7 @@ async function movedFixture(options: { registerNewCheckout?: boolean; createdAt?
   return { parent, previous, next, registryPath, registered, coordinates };
 }
 
-describe("moving a registered Node to another checkout (ADR-0669)", () => {
+describe("moving a registered Node to another checkout (ADR-0672)", () => {
   it("plans a move that keeps the service identity and reads health at the old checkout", async () => {
     const f = await movedFixture();
     const plan = await createNodeFleetOnboardingPlan({

@@ -20,7 +20,7 @@ export interface NodeUpgradeStage {
   desiredServiceHash?: string | null;
   /** ADR-0488: the host CLI pointer and the configuration's version-specific paths. */
   configExecutables?: NodeConfigExecutablesStage;
-  /** ADR-0669: the configuration hashes of a move to another checkout of the same project. */
+  /** ADR-0672: the configuration hashes of a move to another checkout of the same project. */
   repositoryRootMove?: NodeRepositoryRootMoveStage;
   reason: string;
   blockers?: Array<{ code: string; message: string }>;

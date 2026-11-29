@@ -223,7 +223,7 @@
       "path": "packages/repository-registry/src/node-fleet.ts",
       "contentHash": "sha256:e22f3f5c6d7bb84facefbe9ae1d50e19e561fde6d88d6e08cacf3d2cdf1dcb8e",
       "responsibility": "Repository Node fleet registry",
-      "rationale": "Identity calculation, registry validation, service-file inspection, onboarding planning, listing, and registration share one owner-only fleet registry contract; the exported service definition path is the same identity-to-path rule onboarding planning uses, so status readers cannot diverge from it. The ADR-0669 checkout-move rule and the predecessor coordinates of a move live in the node-fleet-move module; planning and registration only apply that one rule.",
+      "rationale": "Identity calculation, registry validation, service-file inspection, onboarding planning, listing, and registration share one owner-only fleet registry contract; the exported service definition path is the same identity-to-path rule onboarding planning uses, so status readers cannot diverge from it. The ADR-0672 checkout-move rule and the predecessor coordinates of a move live in the node-fleet-move module; planning and registration only apply that one rule.",
       "disposition": "cohesive"
     },
     {
@@ -272,7 +272,7 @@
       "path": "scripts/distribution/lib/runtime-service-management.mjs",
       "contentHash": "sha256:db2bdbf44d7779d9604f47bc000efad4170108c371c6b839807a05f7c7e702e9",
       "responsibility": "Runtime service lifecycle manager",
-      "rationale": "One coordinator owns exact predecessor validation, stable manager observations within the graceful stop bound, and transactional replacement for Hub, Node, host resident, replica coordinator, and host follower services, including Node config transitions on upgrade or an ADR-0669 move rollback. The renderer owns rendering and paths; transition selection, recovery, and rewrite policy stay in adapters. Argument validation extraction remains the bounded roadmap follow-up.",
+      "rationale": "One coordinator owns exact predecessor validation, stable manager observations within the graceful stop bound, and transactional replacement for Hub, Node, host resident, replica coordinator, and host follower services, including Node config transitions on upgrade or an ADR-0672 move rollback. The renderer owns rendering and paths; transition selection, recovery, and rewrite policy stay in adapters. Argument validation extraction remains the bounded roadmap follow-up.",
       "disposition": "cohesive"
     },
     {

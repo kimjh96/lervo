@@ -169,7 +169,7 @@ async function prepare(input, admission) {
   async function applyBytes(current, desired) {
     if (digest(await ownedBytes(input.config)) !== digest(current)) fail();
     await replace(input.config, desired);
-    // ADR-0669: work admission lives in each root's store. The frozen scope belongs to the root
+    // ADR-0672: work admission lives in each root's store. The frozen scope belongs to the root
     // being left and keeps its binding; the replacement registers its own at the other root.
     if (rootMove === null && !admission.replaceConfiguration(digest(current), digest(desired)))
       fail();
@@ -252,7 +252,7 @@ export async function selectNodeConfigurationTransition(input, admission, prepar
       );
     return createMigratedConfigurationRecovery(input, admission, predecessor);
   }
-  // ADR-0669: a rollback carries a configuration only to undo a checkout move.
+  // ADR-0672: a rollback carries a configuration only to undo a checkout move.
   if (input.action !== "upgrade" && input.configurationSource === undefined) return undefined;
   const prepare =
     prepareOverride ??

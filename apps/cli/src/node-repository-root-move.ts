@@ -12,7 +12,7 @@ import { backUpNodeConfig, writeExclusiveFile } from "./node-config-backup.js";
 import { failNodeFleetApply } from "./node-fleet-apply-contract.js";
 
 /**
- * ADR-0669 part of the repository Node upgrade stage: the configuration bytes the running Node
+ * ADR-0672 part of the repository Node upgrade stage: the configuration bytes the running Node
  * read and the bytes that name the new checkout. Hashes only; the plan never carries paths.
  */
 export interface NodeRepositoryRootMoveStage {

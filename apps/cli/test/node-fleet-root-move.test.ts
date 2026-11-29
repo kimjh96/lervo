@@ -222,7 +222,7 @@ async function prepared(f: Fixture) {
   return prepareNodeRepositoryRootMove(f.config, f.plan, stage!);
 }
 
-describe("moving a running repository Node to another checkout (ADR-0669)", () => {
+describe("moving a running repository Node to another checkout (ADR-0672)", () => {
   it("moves the registry, configuration, and running Node while the old checkout stays untouched", async () => {
     const f = await movedNode();
     try {
