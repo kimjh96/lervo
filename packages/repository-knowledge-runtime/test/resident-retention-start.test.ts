@@ -97,11 +97,13 @@ it(
       await vi.advanceTimersByTimeAsync(0);
       await settle();
       await vi.advanceTimersByTimeAsync(RETENTION_START_DELAY_MILLISECONDS.maximum);
-      // The slice runs Git, SQLite and file I/O for real; wait in real time for its pass.
+      // The slice runs Git, SQLite and file I/O for real; wait in real time for its pass. Fake
+      // time also moves a second per round: a slice that waits on a timer (a deferred host turn,
+      // a settle backoff) must reach its pass instead of hanging until the real-time bound.
       const giveUpAt = performance.now() + 90_000;
       while (!("remaining" in (await recorded())) && performance.now() < giveUpAt) {
         await settle(20);
-        await vi.advanceTimersByTimeAsync(0);
+        await vi.advanceTimersByTimeAsync(1_000);
       }
     } finally {
       await stop();
