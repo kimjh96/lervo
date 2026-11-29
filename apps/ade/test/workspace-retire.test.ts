@@ -1,7 +1,11 @@
 import type { HostMessage } from "@lervo/session-host-contract";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { restoreKeptChanges, useKeptChanges } from "../src/features/workspaces/model/kept-changes";
+import {
+  restoreKeptChanges,
+  restoreRetryable,
+  useKeptChanges,
+} from "../src/features/workspaces/model/kept-changes";
 import { retireWorkspace } from "../src/features/workspaces/model/retire";
 import { useWorkspaceStore } from "../src/features/workspaces/model/store";
 import type { Workspace } from "../src/features/workspaces/model/types";
@@ -207,10 +211,15 @@ describe("retiring a workspace from the interface", () => {
   it("restores kept changes as a new workspace and opens it, or keeps the core's code", async () => {
     const kept = { restore: "git …", workspaceId: "wsp_a", restoring: false, failure: null };
     const ran: { command: string; arguments: unknown }[] = [];
+    // What the notice holds while the workspaces reload: it must not clear before the new
+    // workspace is selected, or the start screen shows empty in between.
+    const duringReload: { restore: string | null; restoring: boolean }[] = [];
     const restoring = (answer: () => Promise<object>): ApplicationCommands => ({
       async run(command, arguments_) {
         ran.push({ command, arguments: arguments_ });
         if (command === "workspace.restore") return (await answer()) as never;
+        const { restore, restoring } = useKeptChanges.getState();
+        duringReload.push({ restore, restoring });
         return { workspaces: [], commands: [] } as never;
       },
     });
@@ -225,6 +234,8 @@ describe("retiring a workspace from the interface", () => {
       lists,
     );
     expect(ran[0]).toEqual({ command: "workspace.restore", arguments: { workspaceId: "wsp_a" } });
+    expect(duringReload.length).toBeGreaterThan(0);
+    expect(duringReload.every((state) => state.restore === "git …" && state.restoring)).toBe(true);
     expect(useWorkspaceStore.getState().selected).toBe("wsp_b");
     expect(useKeptChanges.getState()).toMatchObject({ restore: null, restoring: false });
 
@@ -242,6 +253,14 @@ describe("retiring a workspace from the interface", () => {
       restoring: false,
       failure: "retired_changes_missing",
     });
+  });
+
+  it("offers Restore again only after a refusal that trying again can fix", () => {
+    expect(restoreRetryable("retired_changes_missing")).toBe(false);
+    expect(restoreRetryable("workspace_not_retired")).toBe(false);
+    expect(restoreRetryable("retired_changes_unreadable")).toBe(true);
+    expect(restoreRetryable("git_failed")).toBe(true);
+    expect(restoreRetryable("workspace_restore_failed")).toBe(true);
   });
 
   it("gives up with session_stop_timeout when the session never ends", async () => {

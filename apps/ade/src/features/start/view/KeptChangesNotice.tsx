@@ -1,12 +1,24 @@
 import { useState } from "react";
-import { FormattedMessage, useIntl } from "react-intl";
+import { FormattedMessage, type MessageDescriptor, useIntl } from "react-intl";
 
 import { useApplicationCommands, useClipboard, useListCache } from "../../../ports";
 import { Button } from "../../../ui/Button";
 import { Presence } from "../../../ui/Presence";
 import { Waiting } from "../../../ui/Waiting";
-import { restoreKeptChanges, useKeptChanges, useWorkspaceStore } from "../../workspaces";
+import {
+  restoreKeptChanges,
+  restoreRetryable,
+  useKeptChanges,
+  useWorkspaceStore,
+} from "../../workspaces";
 import styles from "./KeptChangesNotice.module.css";
+
+/** The failure sentence for each refusal the core can name; any other code says to try again. */
+const failureMessages: Readonly<Record<string, MessageDescriptor>> = {
+  retired_changes_missing: { id: "start.keptChanges.missing" },
+  workspace_not_retired: { id: "start.keptChanges.notRetired" },
+};
+const retryMessage: MessageDescriptor = { id: "start.keptChanges.failed" };
 
 /**
  * After a workspace was removed with its changes (Lervo ADE sessions, "Retiring a workspace"): one
@@ -14,6 +26,11 @@ import styles from "./KeptChangesNotice.module.css";
  * opens it (ADR-0671). A core without `workspace.restore` offers to copy the command that brings
  * them back instead, so the notice never shows a raw Git command. It stays until the person
  * dismisses it, restores, or removes another workspace.
+ *
+ * While the core restores, the whole actions slot gives way to the wait (ADE design patterns,
+ * "Waiting"), so no disabled Dismiss stays beside it. A refusal replaces the kept sentence on the
+ * same line and brings the actions back: Restore and Dismiss when trying again can work, only
+ * Dismiss when it cannot ("Failures").
  */
 export function KeptChangesNotice() {
   const restore = useKeptChanges((state) => state.restore);
@@ -33,43 +50,52 @@ export function KeptChangesNotice() {
       () => setCopied(true),
       () => undefined,
     );
+  const retryable = failure === null || restoreRetryable(failure);
+  const actions = restoring ? "wait" : retryable ? "offer" : "dismiss";
   return (
     <Presence>
       {/* motion: Coming and going */}
       {restore === null ? null : (
         <div className={styles.notice} role="status">
-          <Presence className={styles.text} contentKey={failure === null ? "kept" : "failed"}>
+          <Presence className={styles.text} contentKey={failure ?? "kept"}>
             {failure === null ? (
               <FormattedMessage id="start.keptChanges" />
             ) : (
-              <FormattedMessage id="start.keptChanges.failed" values={{ code: failure }} />
+              <FormattedMessage
+                {...(failureMessages[failure] ?? retryMessage)}
+                values={{ code: failure }}
+              />
             )}
           </Presence>
-          <span className={styles.actions}>
-            {/* motion: Changing in place */}
-            {restores ? (
-              <Presence as="span" contentKey={restoring ? "wait" : "restore"}>
-                {restoring ? (
-                  <Waiting label={intl.formatMessage({ id: "start.keptChanges.restoring" })} />
-                ) : (
+          {/* motion: Changing in place */}
+          <Presence as="span" className={styles.slot} justify="end" contentKey={actions}>
+            {actions === "wait" ? (
+              <Waiting
+                justify="end"
+                label={intl.formatMessage({ id: "start.keptChanges.restoring" })}
+              />
+            ) : (
+              <span className={styles.actions}>
+                {/* motion: Changing in place */}
+                {actions === "dismiss" ? null : restores ? (
                   <Button variant="quiet" onClick={() => void restoreKeptChanges(commands, lists)}>
                     <FormattedMessage id="start.keptChanges.restore" />
                   </Button>
+                ) : (
+                  <Button variant="quiet" onClick={() => copy(restore)}>
+                    <Presence as="span" contentKey={copied ? "copied" : "copy"}>
+                      {copied
+                        ? intl.formatMessage({ id: "start.keptChanges.copied" })
+                        : intl.formatMessage({ id: "start.keptChanges.copy" })}
+                    </Presence>
+                  </Button>
                 )}
-              </Presence>
-            ) : (
-              <Button variant="quiet" onClick={() => copy(restore)}>
-                <Presence as="span" contentKey={copied ? "copied" : "copy"}>
-                  {copied
-                    ? intl.formatMessage({ id: "start.keptChanges.copied" })
-                    : intl.formatMessage({ id: "start.keptChanges.copy" })}
-                </Presence>
-              </Button>
+                <Button variant="quiet" onClick={dismiss}>
+                  <FormattedMessage id="start.keptChanges.dismiss" />
+                </Button>
+              </span>
             )}
-            <Button variant="quiet" onClick={dismiss} disabled={restoring}>
-              <FormattedMessage id="start.keptChanges.dismiss" />
-            </Button>
-          </span>
+          </Presence>
         </div>
       )}
     </Presence>

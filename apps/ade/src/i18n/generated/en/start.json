@@ -980,6 +980,34 @@
     },
     {
       "type": 0,
+      "value": "). Try again."
+    }
+  ],
+  "start.keptChanges.missing": [
+    {
+      "type": 0,
+      "value": "Lervo no longer has these changes ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "start.keptChanges.notRetired": [
+    {
+      "type": 0,
+      "value": "This workspace still exists, so there is nothing to restore ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
       "value": ")."
     }
   ],
