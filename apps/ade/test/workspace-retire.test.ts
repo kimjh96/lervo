@@ -1,7 +1,8 @@
 import type { HostMessage } from "@lervo/session-host-contract";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { retireWorkspace, useKeptChanges } from "../src/features/workspaces/model/retire";
+import { restoreKeptChanges, useKeptChanges } from "../src/features/workspaces/model/kept-changes";
+import { retireWorkspace } from "../src/features/workspaces/model/retire";
 import { useWorkspaceStore } from "../src/features/workspaces/model/store";
 import type { Workspace } from "../src/features/workspaces/model/types";
 import {
@@ -196,9 +197,51 @@ describe("retiring a workspace from the interface", () => {
       commands: answer({ ref: "refs/lervo/retired-changes/wsp_a", restore }),
     });
     expect(useKeptChanges.getState().restore).toBe(restore);
+    expect(useKeptChanges.getState().workspaceId).toBe("wsp_a");
     useWorkspaceStore.setState({ workspaces: [workspace], selected: "wsp_a" });
     await retireWorkspace({ ...input, commands: answer() });
     expect(useKeptChanges.getState().restore).toBeNull();
+    expect(useKeptChanges.getState().workspaceId).toBeNull();
+  });
+
+  it("restores kept changes as a new workspace and opens it, or keeps the core's code", async () => {
+    const kept = { restore: "git …", workspaceId: "wsp_a", restoring: false, failure: null };
+    const ran: { command: string; arguments: unknown }[] = [];
+    const restoring = (answer: () => Promise<object>): ApplicationCommands => ({
+      async run(command, arguments_) {
+        ran.push({ command, arguments: arguments_ });
+        if (command === "workspace.restore") return (await answer()) as never;
+        return { workspaces: [], commands: [] } as never;
+      },
+    });
+    useKeptChanges.setState(kept);
+    await restoreKeptChanges(
+      restoring(async () => ({
+        workspaceId: "wsp_b",
+        sessionId: "session-b",
+        provider: "claude",
+        restoredFrom: "wsp_a",
+      })),
+      lists,
+    );
+    expect(ran[0]).toEqual({ command: "workspace.restore", arguments: { workspaceId: "wsp_a" } });
+    expect(useWorkspaceStore.getState().selected).toBe("wsp_b");
+    expect(useKeptChanges.getState()).toMatchObject({ restore: null, restoring: false });
+
+    useKeptChanges.setState(kept);
+    await restoreKeptChanges(
+      restoring(() =>
+        Promise.reject(
+          new RequestFailure("application_failed", { coreCode: "retired_changes_missing" }),
+        ),
+      ),
+      lists,
+    );
+    expect(useKeptChanges.getState()).toMatchObject({
+      restore: "git …",
+      restoring: false,
+      failure: "retired_changes_missing",
+    });
   });
 
   it("gives up with session_stop_timeout when the session never ends", async () => {

@@ -1625,7 +1625,7 @@
   },
   "start.keptChanges": {
     "defaultMessage": "Removed. Lervo keeps its changes for up to 14 days.",
-    "description": "Under the start card after a workspace was removed with its uncommitted changes; the button beside it copies the command that restores them."
+    "description": "Under the start card after a workspace was removed with its uncommitted changes; the button beside it restores them, or copies the command that does."
   },
   "start.keptChanges.copied": {
     "defaultMessage": "Copied",
@@ -1634,6 +1634,18 @@
   "start.keptChanges.copy": {
     "defaultMessage": "Copy restore command",
     "description": "Copies the Git command that brings removed changes back."
+  },
+  "start.keptChanges.failed": {
+    "defaultMessage": "Lervo could not restore the changes ({code}).",
+    "description": "The kept changes' notice after Restore failed; code is the core's, such as retired_changes_missing."
+  },
+  "start.keptChanges.restore": {
+    "defaultMessage": "Restore",
+    "description": "Brings the removed workspace's kept changes back as a new workspace and opens it."
+  },
+  "start.keptChanges.restoring": {
+    "defaultMessage": "Restoring the changes",
+    "description": "While the core creates the new workspace with the kept changes."
   },
   "start.keptChanges.dismiss": {
     "defaultMessage": "Dismiss",
