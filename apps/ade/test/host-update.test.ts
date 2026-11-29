@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
+import type { HostMessage } from "@lervo/session-host-contract";
+
 import {
   bindHostUpdate,
   hostIsCurrent,
@@ -10,7 +12,12 @@ import {
   updateFor,
   useConnectionStore,
 } from "../src/features/connection";
-import { type HostIdentity, type HostReplacement, RequestFailure } from "../src/ports";
+import {
+  type ConnectionState,
+  type HostIdentity,
+  type HostReplacement,
+  RequestFailure,
+} from "../src/ports";
 
 function fakeReplacement(replace: () => Promise<void> = async () => undefined) {
   const listeners = new Set<(identity: HostIdentity) => void>();
@@ -29,7 +36,37 @@ function fakeReplacement(replace: () => Promise<void> = async () => undefined) {
   return { replacement, identify, listeners };
 }
 
+function fakeHost() {
+  const messages = new Set<(message: HostMessage) => void>();
+  const states = new Set<(state: ConnectionState) => void>();
+  return {
+    host: {
+      onMessage(listener: (message: HostMessage) => void) {
+        messages.add(listener);
+        return () => messages.delete(listener);
+      },
+      onState(listener: (state: ConnectionState) => void) {
+        states.add(listener);
+        return () => states.delete(listener);
+      },
+    },
+    core(outdated: boolean) {
+      const notice: HostMessage = {
+        kind: "notice",
+        code: "core_outdated",
+        parameters: { outdated },
+      };
+      for (const listener of messages) listener(notice);
+    },
+    state(state: ConnectionState) {
+      for (const listener of states) listener(state);
+    },
+    bound: () => messages.size + states.size,
+  };
+}
+
 const older = { hostVersion: "0.3.0", appVersion: "0.3.1", replaceable: true };
+const current = { ...older, hostVersion: "0.3.1" };
 
 describe("the session host update", () => {
   beforeEach(() => useConnectionStore.setState({ update: { kind: "none" } }));
@@ -50,20 +87,63 @@ describe("the session host update", () => {
   });
 
   it("offers a restart only for an older session host the shell can end", () => {
-    expect(updateFor(older)).toEqual({ kind: "available" });
+    expect(updateFor(older)).toEqual({ kind: "available", reason: "host" });
     expect(updateFor({ ...older, replaceable: false })).toEqual({ kind: "none" });
     expect(updateFor({ ...older, hostVersion: "0.4.0" })).toEqual({ kind: "none" });
   });
 
+  it("offers a restart for a current session host whose resident core runs an outdated CLI", () => {
+    expect(updateFor(current, true)).toEqual({ kind: "available", reason: "core" });
+    expect(updateFor(current, false)).toEqual({ kind: "none" });
+    expect(updateFor({ ...current, replaceable: false }, true)).toEqual({ kind: "none" });
+    // Restarting an older session host starts a current core too, so it is named once.
+    expect(updateFor(older, true)).toEqual({ kind: "available", reason: "host" });
+  });
+
   it("follows each connection's identity until unbound", () => {
     const fake = fakeReplacement();
+    const host = fakeHost();
     fake.replacement.identity = older;
-    const unbind = bindHostUpdate(fake.replacement);
-    expect(useConnectionStore.getState().update).toEqual({ kind: "available" });
-    fake.identify({ ...older, hostVersion: "0.3.1" });
+    const unbind = bindHostUpdate(fake.replacement, host.host);
+    expect(useConnectionStore.getState().update).toEqual({ kind: "available", reason: "host" });
+    fake.identify(current);
     expect(useConnectionStore.getState().update).toEqual({ kind: "none" });
     unbind();
     expect(fake.listeners.size).toBe(0);
+    expect(host.bound()).toBe(0);
+  });
+
+  it("follows the session host's word on its core, and forgets it when the connection ends", () => {
+    const fake = fakeReplacement();
+    const host = fakeHost();
+    fake.replacement.identity = current;
+    const unbind = bindHostUpdate(fake.replacement, host.host);
+    host.core(true);
+    expect(useConnectionStore.getState().update).toEqual({ kind: "available", reason: "core" });
+    host.core(false);
+    expect(useConnectionStore.getState().update).toEqual({ kind: "none" });
+    host.core(true);
+    host.state("reconnecting");
+    fake.identify(current);
+    expect(useConnectionStore.getState().update).toEqual({ kind: "none" });
+    unbind();
+  });
+
+  it("ends a restart for an outdated core once the new session host has nothing newer", async () => {
+    const fake = fakeReplacement();
+    const host = fakeHost();
+    fake.replacement.identity = current;
+    const unbind = bindHostUpdate(fake.replacement, host.host);
+    host.core(true);
+    await restartHost(fake.replacement);
+    // The old session host, still shutting down, repeats that its core is outdated.
+    host.core(false);
+    host.core(true);
+    expect(useConnectionStore.getState().update).toEqual({ kind: "restarting" });
+    host.state("reconnecting");
+    fake.identify(current);
+    expect(useConnectionStore.getState().update).toEqual({ kind: "restarted" });
+    unbind();
   });
 
   it("shows the restart in progress, or the shell's code when it fails", async () => {
@@ -82,12 +162,9 @@ describe("the session host update", () => {
   it("ends a restart only when a session host that is not older answers, and says so", () => {
     const restarting = { kind: "restarting" } as const;
     expect(nextUpdate(restarting, older)).toEqual(restarting);
-    expect(nextUpdate(restarting, { ...older, hostVersion: "0.3.1" })).toEqual({
-      kind: "restarted",
-    });
-    expect(nextUpdate({ kind: "none" }, { ...older, hostVersion: "0.3.1" })).toEqual({
-      kind: "none",
-    });
+    expect(nextUpdate(restarting, current, true)).toEqual(restarting);
+    expect(nextUpdate(restarting, current)).toEqual({ kind: "restarted" });
+    expect(nextUpdate({ kind: "none" }, current)).toEqual({ kind: "none" });
     useConnectionStore.setState({ update: { kind: "restarted" } });
     settleHostUpdate();
     expect(useConnectionStore.getState().update).toEqual({ kind: "none" });

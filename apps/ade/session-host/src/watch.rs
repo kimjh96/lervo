@@ -1,12 +1,13 @@
 //! The connections that watch every session's status (`sessions.watch`). One task owns the latest
-//! status of each session and the watching connections, so they have a single writer (ADE
-//! convention, "Encapsulation"); everything else sends it events.
+//! status of each session, whether the resident core is outdated, and the watching connections,
+//! so they have a single writer (ADE convention, "Encapsulation"); everything else sends it events.
 
 use std::collections::{HashMap, HashSet};
 
 use lervo_session_protocol::{HostMessage, Identifier};
 use tokio::sync::mpsc;
 
+use crate::messages;
 use crate::subscriber::Output;
 
 enum Event {
@@ -18,6 +19,8 @@ enum Event {
     Unwatch(u64),
     /// Only these sessions still exist; the others' statuses are forgotten.
     Retain(HashSet<Identifier>),
+    /// Whether the resident core runs an executable other than the installed one.
+    Core(bool),
 }
 
 /// Sends events to the watch task. Each status change is one event, so the queue stays as small
@@ -42,6 +45,11 @@ impl WatchSender {
     pub(crate) fn retain(&self, sessions: HashSet<Identifier>) {
         let _ = self.0.send(Event::Retain(sessions));
     }
+
+    /// Reports whether the resident core is outdated; watchers hear only a change.
+    pub(crate) fn core(&self, outdated: bool) {
+        let _ = self.0.send(Event::Core(outdated));
+    }
 }
 
 /// Starts the watch task. It ends when every sender is gone.
@@ -59,6 +67,9 @@ pub(crate) fn spawn() -> WatchSender {
 #[derive(Default)]
 struct Watch {
     statuses: HashMap<Identifier, HostMessage>,
+    /// Whether the resident core runs an executable other than the installed one; a new watcher
+    /// hears it only when it does.
+    core_outdated: bool,
     connections: Vec<Output>,
 }
 
@@ -76,7 +87,16 @@ impl Watch {
             Event::Watch(output) => {
                 self.connections
                     .retain(|watching| watching.connection != output.connection);
-                if self.statuses.values().all(|message| output.send(message)) {
+                let core = self
+                    .core_outdated
+                    .then(|| messages::core_outdated(true))
+                    .flatten();
+                if self
+                    .statuses
+                    .values()
+                    .chain(&core)
+                    .all(|message| output.send(message))
+                {
                     self.connections.push(output);
                 }
             }
@@ -86,6 +106,13 @@ impl Watch {
             Event::Retain(sessions) => self
                 .statuses
                 .retain(|session, _| sessions.contains(session)),
+            Event::Core(outdated) if outdated != self.core_outdated => {
+                self.core_outdated = outdated;
+                if let Some(message) = messages::core_outdated(outdated) {
+                    self.connections.retain(|output| output.send(&message));
+                }
+            }
+            Event::Core(_) => {}
         }
     }
 }
@@ -96,8 +123,8 @@ mod tests {
     use std::num::NonZeroU64;
 
     use lervo_session_core::status::SessionStatus;
-    use lervo_session_protocol::Identifier;
     use lervo_session_protocol::codec::MessageCodec;
+    use lervo_session_protocol::{HostMessage, Identifier};
     use tokio::sync::mpsc;
 
     use super::{Event, Watch};
@@ -130,5 +157,50 @@ mod tests {
         assert!(seen.iter().all(|message| message.contains("ses_1")));
         watch.apply(Event::Unwatch(7));
         assert!(watch.connections.is_empty());
+    }
+
+    fn notices(queue: &mut mpsc::UnboundedReceiver<Outgoing>, codec: &MessageCodec) -> Vec<bool> {
+        let mut seen = Vec::new();
+        while let Ok(Outgoing::Control { payload, .. }) = queue.try_recv() {
+            if let HostMessage::NoticeMessage(notice) = codec.decode_host(&payload).unwrap() {
+                assert_eq!(notice.code.as_str(), "core_outdated");
+                let outdated =
+                    serde_json::to_value(&notice.parameters).unwrap()["outdated"].clone();
+                seen.push(outdated.as_bool().unwrap());
+            }
+        }
+        seen
+    }
+
+    #[test]
+    fn tells_watchers_when_the_resident_core_becomes_outdated_and_current_again() {
+        let codec = MessageCodec::new().unwrap();
+        let mut watch = Watch::default();
+        let (early, mut early_queue) = mpsc::unbounded_channel();
+        watch.apply(Event::Watch(Output::new(1, early)));
+        watch.apply(Event::Core(false));
+        assert!(
+            notices(&mut early_queue, &codec).is_empty(),
+            "a current core says nothing"
+        );
+        watch.apply(Event::Core(true));
+        watch.apply(Event::Core(true));
+        assert_eq!(
+            notices(&mut early_queue, &codec),
+            [true],
+            "only a change is told"
+        );
+
+        let (late, mut late_queue) = mpsc::unbounded_channel();
+        watch.apply(Event::Watch(Output::new(2, late)));
+        assert_eq!(
+            notices(&mut late_queue, &codec),
+            [true],
+            "a new watcher hears it at once"
+        );
+
+        watch.apply(Event::Core(false));
+        assert_eq!(notices(&mut early_queue, &codec), [false]);
+        assert_eq!(notices(&mut late_queue, &codec), [false]);
     }
 }

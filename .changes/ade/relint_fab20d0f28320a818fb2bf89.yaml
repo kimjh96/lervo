@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_fab20d0f28320a818fb2bf89"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Offer to restart the session host when its resident core still runs the Lervo CLI from before an upgrade"

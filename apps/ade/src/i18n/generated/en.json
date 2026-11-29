@@ -594,6 +594,12 @@
       "value": "Lervo was updated. Restart its session host to finish: working agents stop, and each conversation continues when you open it."
     }
   ],
+  "connection.update.coreOutdated": [
+    {
+      "type": 0,
+      "value": "The Lervo CLI was updated. Restart the session host to use it: working agents' turns stop, and each conversation continues when you open it."
+    }
+  ],
   "connection.update.failed": [
     {
       "type": 0,

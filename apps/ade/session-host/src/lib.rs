@@ -16,6 +16,7 @@ mod messages;
 mod native;
 mod rebuild;
 mod registry;
+mod resident;
 mod rooms;
 pub mod serve;
 mod session;

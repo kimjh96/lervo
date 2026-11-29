@@ -15,6 +15,7 @@ use crate::claims::Claims;
 use crate::connection;
 use crate::diagnostics::{Diagnostics, Field, LOG_FILE_BYTES};
 use crate::host::Host;
+use crate::resident;
 use lervo_session_core::ports::Core;
 use lervo_session_transport::paths::Layout;
 
@@ -82,6 +83,7 @@ pub async fn run<C: Core>(
     if let Some(delivered) = host.take_deliveries() {
         tokio::spawn(Arc::clone(&host).deliver_all(delivered));
     }
+    tokio::spawn(resident::follow(Arc::downgrade(&host)));
 
     tokio::pin!(shutdown);
     let mut next_connection = 0_u64;

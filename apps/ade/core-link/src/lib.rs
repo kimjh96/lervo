@@ -281,6 +281,10 @@ impl Core for CoreLink {
         Ok(outcome)
     }
 
+    async fn outdated(&self) -> bool {
+        self.link.stale().await
+    }
+
     /// Sends the report only to the resident process that advertised `session.exited`; an older
     /// one ends the link on a request it cannot validate. The answer only says what was recorded.
     async fn session_exited(&self, session_id: &str, exit_code: Option<u8>) {
