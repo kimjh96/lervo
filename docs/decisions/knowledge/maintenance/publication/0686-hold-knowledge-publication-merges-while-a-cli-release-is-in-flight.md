@@ -42,6 +42,7 @@ An unreadable signal waits and never merges, because a merge cannot be undone an
 Every other error fails the merge step as `knowledge_publication_merge_failed`, and nothing merges:
 
 - **A classified forge failure**, such as `rate_limited`, `auth`, `network`, or `not_installed`, keeps its class in the failure detail, such as `gh find exit 4 auth`. The existing paths then apply: a transient class backs off at 2 minutes, doubling to an hour, and `auth` raises the credential notice.
+  A network failure therefore takes one of two paths by where it happens: a `network` failure from `gh` fails the merge step, while a failed `git ls-remote` reads as `release_unreadable`. Either way, nothing merges.
 - **Any other error**, such as a `TypeError`, is a defect. It is not transient, so a defect never hides behind a wait. A tag commit that is missing locally does not count as containing the preparation. Every tag that matters is on the base the publisher has just fetched.
 
 Both reasons follow the ADR-0602 gate schedule: 2 minutes, doubling to an hour. Once the schedule is spent, the wait becomes `knowledge_publication_waiting` attention, with an instruction for each reason. The publisher then reads it again only when a cycle runs for another reason, such as new knowledge commits. The wait record stores only the reason name, so no new state or event is added.
