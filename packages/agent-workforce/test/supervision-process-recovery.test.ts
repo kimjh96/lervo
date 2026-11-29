@@ -55,6 +55,9 @@ async function startOwner(root: string, path: string) {
     "supervision-owner-lease": "../src/supervision-owner-lease.ts",
     "supervision-process-lock": "../src/supervision-process-lock.ts",
     "sqlite-connection": "../../sqlite-connection/src/index.ts",
+    // The index re-exports these by their own relative names.
+    connection: "../../sqlite-connection/src/connection.ts",
+    "file-lock": "../../sqlite-connection/src/file-lock.ts",
   };
   for (const [name, path] of Object.entries(sources)) {
     const source = await readFile(fileURLToPath(new URL(path, import.meta.url)), "utf8");

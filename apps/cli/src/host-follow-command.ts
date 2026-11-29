@@ -22,6 +22,7 @@ import {
 } from "./host-follow-format.js";
 import { inspectFollowCycle, readFollowStatus } from "./host-follow-inspection.js";
 import { abortableSleep, runFollowLoop, withFollowLock } from "./host-follow-loop.js";
+import { asCliResident } from "./cli-resident-record.js";
 import {
   applyFollowService,
   defaultHostFollowServicePorts,
@@ -198,33 +199,35 @@ export async function runHostFollowCommand(
         );
   const ensureContextServer = () => void contextServer?.ensure().catch(() => undefined);
   try {
-    return await runFollowLoop({
-      layout,
-      // Only the lock holder serves: a second follower that loses the lock must never start a
-      // server, which would take the socket from the one already serving.
-      whileLocked: () => {
-        ensureContextServer();
-        // A runtime installed outside a follower cycle is picked up within a minute.
-        const watchRuntime = setInterval(ensureContextServer, 60_000);
-        watchRuntime.unref();
-        return async () => {
-          clearInterval(watchRuntime);
-          await contextServer?.stop();
-        };
-      },
-      runCycle: async () => {
-        try {
-          return await runFollowCycle(cycle);
-        } finally {
+    return await asCliResident("host_follow", () =>
+      runFollowLoop({
+        layout,
+        // Only the lock holder serves: a second follower that loses the lock must never start a
+        // server, which would take the socket from the one already serving.
+        whileLocked: () => {
           ensureContextServer();
-        }
-      },
-      random: follow.random ?? Math.random,
-      sleep: follow.sleep ?? abortableSleep,
-      log: follow.log ?? ((line) => io.stdout(`${line}\n`)),
-      now: () => context.upgradeDependencies(layout).now(),
-      signal: signal as AbortSignal,
-    });
+          // A runtime installed outside a follower cycle is picked up within a minute.
+          const watchRuntime = setInterval(ensureContextServer, 60_000);
+          watchRuntime.unref();
+          return async () => {
+            clearInterval(watchRuntime);
+            await contextServer?.stop();
+          };
+        },
+        runCycle: async () => {
+          try {
+            return await runFollowCycle(cycle);
+          } finally {
+            ensureContextServer();
+          }
+        },
+        random: follow.random ?? Math.random,
+        sleep: follow.sleep ?? abortableSleep,
+        log: follow.log ?? ((line) => io.stdout(`${line}\n`)),
+        now: () => context.upgradeDependencies(layout).now(),
+        signal: signal as AbortSignal,
+      }),
+    );
   } finally {
     stopBounding();
   }

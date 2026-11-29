@@ -11,7 +11,8 @@ import type { CliServiceOverrides } from "../src/types.js";
 /**
  * Keeps `lervo upgrade` tests off the developer host. Runtime retention, the host resident
  * service, and the replica service read a private home and see no running process, and the
- * upgrade takes a private full-cycle admission instead of preempting the host's residents.
+ * upgrade takes a private full-cycle admission instead of preempting the host's residents. It
+ * reports no resident of the developer host (ADR-0685).
  */
 export function isolatedUpgradeHost(): CliServiceOverrides {
   return {
@@ -22,6 +23,12 @@ export function isolatedUpgradeHost(): CliServiceOverrides {
     knowledgeCycleAdmission: {
       directory: mkdtempSync(resolve(tmpdir(), "lervo-upgrade-admission-")),
     },
+    observeCliResidents: async () => ({
+      status: "observed",
+      installedVersion: "0.74.0",
+      stale: [],
+      unknownCount: 0,
+    }),
   };
 }
 
