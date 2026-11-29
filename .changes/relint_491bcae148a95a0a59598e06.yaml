@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_491bcae148a95a0a59598e06"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Committed changes no longer block other conversations: only uncommitted work holds a path, and each turn's end releases what it no longer edits. Read event schema 18 for that narrowing; writers wait for 18."

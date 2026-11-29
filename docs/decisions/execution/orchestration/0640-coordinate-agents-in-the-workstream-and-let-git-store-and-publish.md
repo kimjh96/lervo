@@ -3,7 +3,6 @@
 Status: `accepted`
 Decision date: 2026-11-26
 Part of: [ADR-0637](../applications/0637-build-projects-agents-and-conversations-in-the-ade-on-the-core.md)
-Amended by: [ADR-0679](0679-hold-only-uncommitted-changes-and-narrow-the-lease-at-a-turns-end.md) (a claim surfaces conflicts only with uncommitted work; committed overlaps surface at merge)
 Related: [ADR-0205](0205-conflict-safe-repository-agent-workforce.md), [ADR-0222](0222-isolated-agent-workspace-lifecycle.md), [ADR-0633](../providers/hooks/0633-record-a-linked-worktree-in-its-registered-repository.md)
 
 ## Context

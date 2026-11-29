@@ -6,11 +6,6 @@ export interface HostedWriteTarget {
   /** Absolute, resolved against the session's working directory. */
   readonly path: string;
   readonly kind: "file" | "directory";
-  /**
-   * The shell word a parsed shell target was read from, so a refusal can show what Lervo took
-   * for a path. File tools name their path exactly and carry none.
-   */
-  readonly operand?: string;
 }
 
 /**

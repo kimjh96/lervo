@@ -73,27 +73,6 @@ describe("a checkout's changed paths", () => {
     await writeFile(resolve(root, "README.md"), "changed\n");
     expect(await changed(root, base)).toEqual({
       paths: ["README.md", "notes/canary.md", "notes/deep/more.md"],
-      uncommittedPaths: ["README.md", "notes/canary.md", "notes/deep/more.md"],
-      measuredFrom: base,
-    });
-  });
-
-  it("tells committed paths from uncommitted ones, which alone hold (ADR-0679)", async () => {
-    const { root, base } = await repository();
-    // The conversation commits on its own branch, so main stays where its branch last met it.
-    await git(root, "checkout", "-q", "-b", "conversation");
-    await writeFile(resolve(root, "README.md"), "committed\n");
-    await writeFile(resolve(root, "reverted.md"), "committed\n");
-    await git(root, "add", "-A");
-    await git(root, "commit", "-q", "-m", "work");
-    // Staged, unstaged, and untracked bytes are uncommitted; so is a committed file edited back.
-    await writeFile(resolve(root, "staged.md"), "staged\n");
-    await git(root, "add", "staged.md");
-    await writeFile(resolve(root, "reverted.md"), "edited\n");
-    await writeFile(resolve(root, "new.md"), "new\n");
-    expect(await changed(root, base)).toEqual({
-      paths: ["README.md", "new.md", "reverted.md", "staged.md"],
-      uncommittedPaths: ["new.md", "reverted.md", "staged.md"],
       measuredFrom: base,
     });
   });
@@ -117,7 +96,6 @@ describe("a checkout's changed paths", () => {
     await writeFile(resolve(root, "new.md"), "new\n");
     expect(await withGitWrapper("sleep 2.2", () => changed(root, base))).toEqual({
       paths: ["README.md", "new.md"],
-      uncommittedPaths: ["README.md", "new.md"],
       measuredFrom: base,
     });
   }, 30_000);

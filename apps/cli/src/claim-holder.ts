@@ -3,6 +3,7 @@
 import {
   listAgents,
   newestConversationWorkspace,
+  readAssignment,
   type AgentWorkspace,
   type AssignmentPathRefusal,
 } from "@lervo/agent-workforce";
@@ -43,6 +44,13 @@ async function conversationTitle(
   return title === null || label(title) === "" ? null : label(title);
 }
 
+/** When a live lease frees the path, or null when no timer does or the lease is unreadable. */
+async function leaseExpiry(repositoryRoot: string, assignmentId: string | null) {
+  if (assignmentId === null) return null;
+  const assignment = await readAssignment(repositoryRoot, assignmentId).catch(() => null);
+  return assignment?.lease?.expiresAt ?? null;
+}
+
 /**
  * The holder a refusal names, or null for a refusal without one, such as a path outside the
  * lead's responsibility. A holder whose agent record is gone keeps its agent ID as its name.
@@ -55,10 +63,11 @@ export async function resolveClaimHolder(input: {
   const { refusal } = input;
   const kind = HOLDER_KINDS[refusal.code];
   if (kind === undefined || refusal.holderAgentId === null) return null;
-  const [agents, roles, title] = await Promise.all([
+  const [agents, roles, title, until] = await Promise.all([
     listAgents(input.repositoryRoot, { readOnly: true }).catch(() => null),
     roleCatalog(input.repositoryRoot).catch(() => ({ names: new Map<string, string>() })),
     conversationTitle(input.workspaces, refusal.holderWorkspaceId),
+    kind === "lease" ? leaseExpiry(input.repositoryRoot, refusal.holderAssignmentId) : null,
   ]);
   const agent = agents?.find((item) => item.agentId === refusal.holderAgentId);
   return {
@@ -69,5 +78,6 @@ export async function resolveClaimHolder(input: {
     workspaceId: refusal.holderWorkspaceId,
     conversationTitle: title,
     kind,
+    until,
   };
 }

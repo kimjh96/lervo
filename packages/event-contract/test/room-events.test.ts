@@ -68,7 +68,7 @@ describe("agents mentioning each other in a conversation (schema 15, ADR-0641)",
   it("are event types only from schema 15", () => {
     expect(roomEventSchemaVersion).toBe(15);
     for (const type of types)
-      for (let schemaVersion = 1; schemaVersion <= 18; schemaVersion++)
+      for (let schemaVersion = 1; schemaVersion <= 17; schemaVersion++)
         expect(validateSchema("event", envelope(type, schemaVersion, payloads[type])).valid).toBe(
           schemaVersion >= 15,
         );

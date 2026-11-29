@@ -47,6 +47,8 @@ export interface ClaimHolder {
   readonly workspaceId: string | null;
   readonly conversationTitle: string | null;
   readonly kind: "lease" | "changed" | "sealed_change";
+  /** The lease's expiry, or null when no timer frees the path. */
+  readonly until: string | null;
 }
 
 /**

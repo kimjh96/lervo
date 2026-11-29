@@ -196,40 +196,22 @@ export interface ChangedPathsInput {
   readonly deadline: number;
 }
 
-/** What a generation's checkout changed, as one reconciliation lists it. */
-export interface CheckoutChangedPaths {
-  /** Every path changed since `measuredFrom`, committed or not, sorted. */
-  readonly paths: string[];
-  /**
-   * The paths whose worktree bytes differ from `HEAD`, staged or not, and untracked files, sorted.
-   * Only these hold another conversation's claim (ADR-0679).
-   */
-  readonly uncommittedPaths: string[];
-  readonly measuredFrom: string;
-}
-
 /**
- * The repository-relative paths `worktree` changed, sorted, those of them still uncommitted, and
- * the commit they are measured from, or null when Git could not list them in time. The commit is
- * the merge base of `HEAD` with the generation's base and the integration target with its
- * upstream, so a merge or rebase onto upstream adds nothing. With no local branch as the target,
- * it is the merge base with the base, which is the base itself unless a rebase left it behind.
- * Renames count as their source and their target. Untracked files count one by one, up to the file
- * bound, and are uncommitted. The untracked and uncommitted listings need no commit, so they run
- * while the commit is found.
+ * The repository-relative paths `worktree` changed, sorted, and the commit they are measured
+ * from, or null when Git could not list them in time. The commit is the merge base of `HEAD` with
+ * the generation's base and the integration target with its upstream, so a merge or rebase onto
+ * upstream adds nothing. With no local branch as the target, it is the merge base with the base,
+ * which is the base itself unless a rebase left it behind. Renames count
+ * as their source and their target. Untracked files count one by one, up to the file bound. The
+ * untracked listing needs no commit, so it runs while the commit is found.
  */
 export async function listCheckoutChangedPaths(
   worktree: string,
   input: ChangedPathsInput,
-): Promise<CheckoutChangedPaths | null> {
+): Promise<{ paths: string[]; measuredFrom: string } | null> {
   const remaining = () => Math.floor(input.deadline - performance.now());
   if (!COMMIT.test(input.baseCommit) || remaining() <= 0) return null;
   const listingUntracked = untrackedPaths(worktree, remaining);
-  const listingUncommitted = git(
-    worktree,
-    ["diff", "--name-only", "--no-renames", "-z", "HEAD", "--"],
-    remaining,
-  );
   const tracked = measuredFrom(worktree, input, remaining).then(async (from) => ({
     from,
     names: await git(
@@ -238,16 +220,8 @@ export async function listCheckoutChangedPaths(
       remaining,
     ),
   }));
-  const [{ from, names }, untracked, uncommitted] = await Promise.all([
-    tracked,
-    listingUntracked,
-    listingUncommitted,
-  ]);
-  if (names === null || untracked === null || uncommitted === null) return null;
-  const sorted = (paths: string[]) => [...new Set(paths)].sort();
-  return {
-    paths: sorted([...fields(names), ...untracked]),
-    uncommittedPaths: sorted([...fields(uncommitted), ...untracked]),
-    measuredFrom: from,
-  };
+  const [{ from, names }, untracked] = await Promise.all([tracked, listingUntracked]);
+  if (names === null || untracked === null) return null;
+  const paths = [...fields(names), ...untracked];
+  return { paths: [...new Set(paths)].sort(), measuredFrom: from };
 }

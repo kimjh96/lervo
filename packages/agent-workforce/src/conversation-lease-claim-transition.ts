@@ -11,16 +11,11 @@ import { readConversationPathHolders } from "./conversation-path-holders.js";
 import { assignmentPath, listAssignments, readAssignmentState } from "./assignment-state.js";
 import {
   leaseClaimedEvent,
-  leaseNarrowedEvent,
   leaseRenewedEvent,
   leaseWidenedEvent,
   type ConversationLeaseEvent,
   type ConversationLeaseEventRecorder,
 } from "./conversation-lease-events.js";
-import {
-  narrowConversationLease,
-  type ConversationLeaseNarrowing,
-} from "./conversation-lease-narrowing.js";
 import {
   pathLimitRefusals,
   planConversationLeaseWidening,
@@ -63,11 +58,6 @@ export interface ConversationClaimChunk {
    * ADE coordination, "Lease lifetime").
    */
   regenerate?: boolean;
-  /**
-   * A reconciliation's first chunk narrows the lease to the entries its changed paths overlap,
-   * before it widens (Lervo ADE coordination, "How the lease narrows").
-   */
-  narrowing?: ConversationLeaseNarrowing;
 }
 
 export interface ConversationClaimOutcome {
@@ -81,15 +71,13 @@ export interface ConversationClaimOutcome {
   leaseRegenerated: boolean;
   /** The stale lease's paths a regeneration gave up because another holder took them meanwhile. */
   droppedPaths: string[];
-  /** The entries a narrowing released because the generation no longer changes them. */
-  releasedPaths: string[];
 }
 
 /**
  * One scheduler lock hold: reread, judge, and widen or renew the lease for one chunk of paths.
  * Other conversations' changed and sealed paths are read under the lock unless the caller passed
- * them. A lead whose lease expired reacquires it first when `regenerate` allows, in the same hold;
- * a reconciliation then narrows the lease, and the widening judges against the result.
+ * them. A lead whose lease expired reacquires it first when `regenerate` allows, in the same hold,
+ * and the widening then judges against the new lease.
  */
 export async function claimConversationChunk(
   input: ConversationClaimChunk,
@@ -101,7 +89,6 @@ export async function claimConversationChunk(
   try {
     const stored = await readAssignmentState(input.repositoryRoot, input.assignmentId);
     let { value: assignment, source: before } = stored;
-    const storedRevision = assignment.revision;
     assertConversationLeaseHolder(assignment, input);
     const agent = (await listAgents(input.repositoryRoot)).find(
       (item) => item.agentId === input.agentId,
@@ -142,31 +129,7 @@ export async function claimConversationChunk(
       before = serialized(assignment);
       droppedPaths = regenerated.droppedPaths;
     }
-    let releasedPaths: string[] = [];
-    const narrowed =
-      input.narrowing === undefined
-        ? null
-        : narrowConversationLease({
-            assignment,
-            narrowing: input.narrowing,
-            storedRevision,
-            now: input.now,
-          });
-    if (narrowed !== null) {
-      if (!validAssignment(narrowed.assignment, assignment.projectId))
-        fail("assignment_invalid", "The narrowed conversation assignment is invalid.");
-      // A failed narrowing event restores the bytes; the lease keeps its entries until next time.
-      const event = leaseNarrowedEvent(assignment, narrowed.assignment);
-      if (await commit(target.path, before, narrowed.assignment, event, input)) {
-        assignment = narrowed.assignment;
-        before = serialized(assignment);
-        releasedPaths = narrowed.releasedPaths;
-      }
-    }
-    const outcome = {
-      ...(await widenOrRenew(target.path, before, assignment, judged, input)),
-      releasedPaths,
-    };
+    const outcome = await widenOrRenew(target.path, before, assignment, judged, input);
     return droppedPaths === null ? outcome : { ...outcome, leaseRegenerated: true, droppedPaths };
   } finally {
     await release();
@@ -184,7 +147,6 @@ function unchangedOutcome(
     leaseRenewed: false,
     leaseRegenerated: false,
     droppedPaths: [],
-    releasedPaths: [],
   };
 }
 
@@ -198,7 +160,7 @@ async function widenOrRenew(
     "assignment" | "paths" | "mode"
   >,
   input: ConversationClaimChunk,
-): Promise<Omit<ConversationClaimOutcome, "releasedPaths">> {
+): Promise<ConversationClaimOutcome> {
   const plan = planConversationLeaseWidening({
     ...judged,
     assignment,
