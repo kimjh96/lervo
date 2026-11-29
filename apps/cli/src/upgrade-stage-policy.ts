@@ -18,6 +18,20 @@ export type UpgradeStageName =
   | "runtime_retention";
 
 /**
+ * ADR-0672: stages that change this host's shared services and runtimes, not the repository the
+ * upgrade runs in. A repository hold does not hold them, so output names them as host stages.
+ */
+export const hostScopedUpgradeStages: readonly UpgradeStageName[] = [
+  "host_service",
+  "replica_service",
+  "runtime_retention",
+];
+
+export function isHostScopedUpgradeStage(stage: string): boolean {
+  return (hostScopedUpgradeStages as readonly string[]).includes(stage);
+}
+
+/**
  * - `applied_first`: the dependent is inspected only after the prerequisite
  *   has applied, because the prerequisite changes the dependent's inputs.
  * - `not_blocked`: the dependent may apply only when the prerequisite is not

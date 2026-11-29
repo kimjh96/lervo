@@ -9,6 +9,7 @@ import { hasRemovedOption, REMOVED_UPGRADE_APPROVAL } from "./removed-approval-o
 import type { CliIo, CliServices } from "./types.js";
 import { applyRepositoryUpgrade } from "./upgrade-apply.js";
 import { formatUpgradePlan, formatUpgradeReceipt } from "./upgrade-format.js";
+import { isHostScopedUpgradeStage } from "./upgrade-stage-policy.js";
 import {
   createRepositoryUpgradePlan,
   knowledgeStageRefusedByMarker,
@@ -161,6 +162,8 @@ async function runRepositoryUpgradeCommand(
     );
     const receipt = {
       ...applied,
+      // ADR-0672: which applied stages changed the host rather than this repository.
+      hostStages: applied.appliedStages.filter(isHostScopedUpgradeStage),
       timing: { admissionWaitMs: admittedAt - requestedAt, applyMs: Date.now() - admittedAt },
     };
     io.stdout(

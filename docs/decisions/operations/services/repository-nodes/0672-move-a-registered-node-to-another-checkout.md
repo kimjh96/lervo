@@ -62,6 +62,14 @@ ADR-0489 keeps a migrated configuration after a failed readiness check, because 
 
 The service manager now accepts `--configuration-source` on a Node rollback as well as an upgrade. The rollback passes through the same fences. It freezes the scope in the new root's store, stops the replacement, restores the bytes, and starts the predecessor at the old root.
 
+### Upgrade output names host stages
+
+`host_service`, `replica_service`, and `runtime_retention` change the host's shared services and runtimes, not the repository the upgrade runs in. A repository hold does not hold them. That is intended, but on the held `~/Lervo/argo` during the v0.73.0 rollout they looked like a hold violation. Now:
+
+- The plan text prefixes these stages with `host stage ·`.
+- A held plan says the hold does not stop host stages.
+- A receipt marks each applied host stage `(host stage)` and lists them in `hostStages`.
+
 ### The old checkout is not modified
 
 A move writes no file in the checkout it leaves. Its tracked and untracked files stay byte for byte as they were. The only writes there come from the work admission store: the fence's freeze and unfreeze, and the old Node's own session ending at stop. Failure records from `lervo upgrade` are written in the new checkout. The backup sits beside the configuration.
@@ -75,6 +83,7 @@ New state and values:
 - `NodeFleetRegistryReconciliation` adds `move`, and onboarding actions add `move_fleet_instance`.
 - Fleet registration change adds `moved`.
 - The upgrade stage adds `repositoryRootMove` with `sourceHash` and `movedHash`.
+- The upgrade receipt adds `hostStages`, the applied stages that changed the host rather than the repository.
 - `<config>.pre-root-move-<12 hex>` is an owner-only backup of the configuration a move replaced, written once per source content. It holds the same bytes as the configuration, so it has the same privacy class.
 
 New stage reasons:
@@ -111,6 +120,7 @@ Focused tests show:
 - **Registry:** a move plan keeps the service identity, reads the predecessor's health at the old checkout, and records `moved` with the first registration time. The old checkout's files stay byte-identical. The project conflict remains for an unregistered checkout, another repository identity, another Node ID, or a host registry naming a third checkout. Each refusal leaves the registry bytes unchanged.
 - **Transition with real SQLite admission at both roots:** a root-only change is recognized, and a root change with any other field is not. A move to a symbolic link or a missing directory is refused. An upgrade with a fake systemd moves the session from the old store to the new one, and the old store ends with its own binding, no freeze, and no session. A rollback with a configuration source carries it back. A replacement that does not start restores the original bytes, the definition, and the old store's session.
 - **CLI apply with a fake launchd and real admission:** a move updates the registry, configuration, and running Node. The baseline is read at the old health path and readiness at the new one. The backup holds the original bytes outside the checkout, and the old checkout is unchanged. A move without a source and a configuration edited after planning both change nothing. A replacement that does not start, readiness that never arrives, and a registry that cannot record the move each leave the registry, configuration, and service definition at their original bytes, with the Node running at the old checkout.
+- **Host stages:** a held repository's plan prefixes the three host stages with `host stage ·`. Its receipt lists exactly the applied host stages in `hostStages`, and none of the repository's own stages.
 - **Upgrade stage:** a move plans `node_repository_root_moved` with hashes and no paths. Its candidate rewrites only the root and the apply leaves the configuration untouched. A configuration naming a third root, or a legacy singleton, plans `node_repository_root_move_blocked`.
 
 No installed host has been moved by this change. The argo Node still runs at `/Users/jonghyeok/orca/argo` until a release containing it is installed and `lervo upgrade` runs.
