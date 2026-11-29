@@ -3,10 +3,11 @@ import type { DatabaseSync } from "node:sqlite";
 import { sqliteRow } from "./sqlite-row.js";
 
 /**
- * ADR-0675: while a foreground turn runs, the host admits one background provider call per this
- * interval, so at most four an hour, and only when no other background call is in flight.
+ * ADR-0675: while a foreground turn runs, consecutive share grants are at least this far apart,
+ * so at most four an hour, and only when no other background call is in flight. Admission checks
+ * it when asked; nothing waits on it as a timer.
  */
-export const FOREGROUND_SHARE_INTERVAL_MS = 15 * 60_000;
+export const FOREGROUND_SHARE_SPACING_MS = 15 * 60_000;
 
 /**
  * ADR-0675: a background provider call was not started because a foreground turn runs and the
@@ -44,8 +45,8 @@ export function latestForegroundShareGrant(db: DatabaseSync): number | null {
  * interval ahead only follows a clock step back, so it is ignored instead of starving the share.
  */
 export function foregroundShareNextAt(latestGrant: number | null, now: number): number | null {
-  if (latestGrant === null || latestGrant > now + FOREGROUND_SHARE_INTERVAL_MS) return null;
-  const next = latestGrant + FOREGROUND_SHARE_INTERVAL_MS;
+  if (latestGrant === null || latestGrant > now + FOREGROUND_SHARE_SPACING_MS) return null;
+  const next = latestGrant + FOREGROUND_SHARE_SPACING_MS;
   return next <= now ? null : next;
 }
 
