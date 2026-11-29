@@ -1,7 +1,8 @@
-<!-- lervo-release package="@lervo/cli" version="0.71.0" schema="1" -->
+<!-- lervo-release package="@lervo/cli" version="0.72.0" schema="1" -->
 
 ## What's changed
 
-- Keep only the two newest host CLI installs and the current download, refuse a rollback to a pruned install, and retire unused Node runtimes after every host upgrade and follower pass
-- Members who joined a conversation before members wrote join again as members with their next turn, in-topic work goes to teammates in the conversation, and the room's loop backstops rise to 48 deliveries in 10 minutes and a depth of 24.
-- Start CAS retention when a resident starts or finds an old retention observation, even when its full cycle is skipped on an unchanged fence
+- A conversation an agent starts from another is its sub-conversation: reports to the agent that started it go up to the parent, answers come back down, and its lead closes it with lervo workspace done.
+- Let CAS retention resolve SQL report lookups in bulk, bounded by time per slice, and keep them across passes
+- Store each repository knowledge capture that matches its baseline only once, and read stage inputs that name their baseline and large stage data by digest, so a later release can stop copying them into every stage record
+- The session host command list orders workspace done with the CLI usage catalog, as its contract test requires.
