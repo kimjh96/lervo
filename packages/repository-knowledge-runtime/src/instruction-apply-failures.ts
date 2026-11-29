@@ -15,6 +15,8 @@ export interface InstructionApplyFailure {
   firstFailedAt: string;
   lastFailedAt: string;
   attempts: number;
+  /** For a layout-capacity refusal, the capacity hash it met; an unchanged hash parks the retry. */
+  layoutCapacityHash?: string;
 }
 
 interface InstructionApplyFailureFile {
@@ -25,6 +27,7 @@ interface InstructionApplyFailureFile {
 const MAXIMUM_FAILURES = 64;
 const CANDIDATE = /^kinstruction_[a-f0-9]{24}$/u;
 const CODE = /^[a-z][a-z0-9_]{0,63}$/u;
+const HASH = /^sha256:[a-f0-9]{64}$/u;
 
 /** A stable, path-free failure code for an apply error. */
 export function instructionApplyFailureCode(error: unknown): string {
@@ -52,7 +55,8 @@ export async function readInstructionApplyFailures(
           CODE.test(failure.code) &&
           Number.isSafeInteger(failure.attempts) &&
           Number.isFinite(Date.parse(failure.firstFailedAt)) &&
-          Number.isFinite(Date.parse(failure.lastFailedAt)),
+          Number.isFinite(Date.parse(failure.lastFailedAt)) &&
+          (failure.layoutCapacityHash === undefined || HASH.test(failure.layoutCapacityHash)),
       ),
     );
   } catch {
@@ -106,11 +110,13 @@ export function nextInstructionApplyFailure(
   previous: InstructionApplyFailure | undefined,
   code: string,
   at: string,
+  layoutCapacityHash?: string,
 ): InstructionApplyFailure {
   return {
     code,
     firstFailedAt: previous?.firstFailedAt ?? at,
     lastFailedAt: at,
     attempts: Math.min((previous?.attempts ?? 0) + 1, 1_000_000),
+    ...(layoutCapacityHash === undefined ? {} : { layoutCapacityHash }),
   };
 }
