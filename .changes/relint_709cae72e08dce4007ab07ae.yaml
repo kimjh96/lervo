@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_709cae72e08dce4007ab07ae"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Label the host stages of lervo upgrade apart from the repository stages, so one applied in a held repository no longer reads as a broken hold."
