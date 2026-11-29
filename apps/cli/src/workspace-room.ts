@@ -61,10 +61,24 @@ function stringArgument(arguments_: Record<string, unknown>, name: string): stri
 }
 
 /**
+ * The turn a new session of the agent starts from. A join without one only resumes, as the ADE's
+ * reopening of a conversation's members does, so an agent with nothing to resume here refuses
+ * with `room_resume_unavailable`: a turn that mentions it starts it again.
+ */
+function instructionArgument(arguments_: Record<string, unknown>): string {
+  if (arguments_.instruction === undefined)
+    throw new CommandFailure(
+      "room_resume_unavailable",
+      "The agent has no session here to resume; a turn that mentions it starts it again.",
+    );
+  return stringArgument(arguments_, "instruction");
+}
+
+/**
  * Prepares an agent's session in a conversation (Lervo ADE rooms, "The core link and the session
  * host"). An agent with a session there continues it. Any other active team agent joins as a
  * member: Lervo prepares its own member workspace, where its new session writes, starting from
- * `instruction` (ADR-0661).
+ * `instruction` (ADR-0661). Without `instruction`, the join only resumes.
  */
 export async function joinWorkspaceRoom(
   arguments_: Record<string, unknown>,
@@ -92,18 +106,18 @@ export async function joinWorkspaceRoom(
         "room_full",
         `A conversation holds at most ${MAXIMUM_ROOM_AGENTS} agents.`,
       );
-    return joinAsMember(workspaceId, agentId, located, stringArgument(arguments_, "instruction"));
+    return joinAsMember(workspaceId, agentId, located, instructionArgument(arguments_));
   }
   // A member that joined before members worked in their own workspaces read only. It joins again
   // as a member with the turn it receives, so it can do the work asked of it here (ADR-0664).
   const instruction = arguments_.instruction;
   if (own.access === "read" && typeof instruction === "string" && instruction.length > 0)
-    return joinAsMember(workspaceId, agentId, located, stringArgument(arguments_, "instruction"));
+    return joinAsMember(workspaceId, agentId, located, instructionArgument(arguments_));
   if (own.room === undefined) return continueSession(arguments_, own, located);
   // A member continues in its own workspace; one whose worktree is gone is prepared again.
   const worktree = await worktreeOfBranch(located.repositoryRoot, own.branch);
   return worktree === null
-    ? joinAsMember(workspaceId, agentId, located, stringArgument(arguments_, "instruction"))
+    ? joinAsMember(workspaceId, agentId, located, instructionArgument(arguments_))
     : continueSession(arguments_, own, { ...located, workingDirectory: worktree });
 }
 
@@ -166,7 +180,7 @@ async function continueSession(
   const sessionId = resume || starting !== null ? own.sessionId : randomUUID();
   const start = resume
     ? ({ kind: "resume" } as const)
-    : ({ kind: "new", instruction: stringArgument(arguments_, "instruction") } as const);
+    : ({ kind: "new", instruction: instructionArgument(arguments_) } as const);
   const sessionHooks = hostedSessionHooks(adapter, sessionId);
   const terminal =
     sessionHooks === undefined ? undefined : await hostedTerminalHooks(adapter, workingDirectory);

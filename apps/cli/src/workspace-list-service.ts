@@ -20,6 +20,7 @@ import {
   isConversationLead,
   listedTime,
 } from "./hosted-launch-records.js";
+import { conversationAncestors } from "./conversation-ancestry.js";
 import { hostedProviderModes } from "./hosted-session-adapters.js";
 import { worktreesByBranch } from "./workspace-start-effects.js";
 import { workstreamTitle } from "./workstream-title.js";
@@ -54,8 +55,12 @@ export interface WorkspaceSummary {
   activeAt: string;
   /** When the owner pinned the conversation (Lervo ADE sessions, "Renaming and pinning"). */
   pinnedAt?: string;
-  /** The conversation this one is a sub-conversation of, and when its work was done (ADR-0666). */
+  /**
+   * The conversation this one is a sub-conversation of, the conversations above it nearest first,
+   * and when its work was done (ADR-0666).
+   */
   parentWorkspaceId?: string;
+  ancestorWorkspaceIds?: string[];
   doneAt?: string;
 }
 
@@ -65,6 +70,8 @@ export interface WorkspaceSummary {
  */
 interface ListedWorkspace {
   lead: HostedLaunchRecord;
+  /** The conversations above it, nearest first, closed ones included. */
+  ancestors: string[];
   agents: Map<string, HostedLaunchRecord>;
   activeAt: string;
   /** What the owner set for the conversation: its title and pin. */
@@ -122,7 +129,10 @@ async function latestRecords(): Promise<ListedWorkspace[]> {
     if (record.agentId !== undefined) agents.set(record.agentId, record);
     const listedAt = listedTime(record);
     const activeAt = known === undefined || listedAt > known.activeAt ? listedAt : known.activeAt;
-    listed.set(conversation, { lead, agents, activeAt });
+    const ancestors =
+      known?.ancestors ??
+      conversationAncestors(lead.workspaceId, lead.parent, (id) => leads.get(id)?.parent);
+    listed.set(conversation, { lead, agents, activeAt, ancestors });
   }
   return [...listed.values()].sort((left, right) => right.activeAt.localeCompare(left.activeAt));
 }
@@ -214,6 +224,7 @@ export async function listWorkspaces(): Promise<{ workspaces: WorkspaceSummary[]
       activeAt: listed.activeAt,
       ...(listed.pinnedAt === undefined ? {} : { pinnedAt: listed.pinnedAt }),
       ...(record.parent === undefined ? {} : { parentWorkspaceId: record.parent }),
+      ...(listed.ancestors.length === 0 ? {} : { ancestorWorkspaceIds: listed.ancestors }),
       ...(listed.profile?.doneAt === undefined ? {} : { doneAt: listed.profile.doneAt }),
     });
   }
