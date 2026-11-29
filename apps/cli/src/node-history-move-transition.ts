@@ -1,3 +1,4 @@
+import { lstatSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
@@ -70,7 +71,7 @@ export interface NodeHistoryMoveTimings {
 }
 
 /**
- * ADR-0678: one carry of a Node's event history from `sourceRoot` to `targetRoot`. Its steps run
+ * ADR-0679: one carry of a Node's event history from `sourceRoot` to `targetRoot`. Its steps run
  * inside the ADR-0489 service transition, while the old Node is frozen, drained, and stopped.
  * Every step records what it changed, so `rollback` undoes exactly that, once.
  */
@@ -162,7 +163,7 @@ export class NodeHistoryMove {
       throw new CarryError("node_history_move_cas_incomplete");
   }
 
-  /** Step 9: a writer that ignores the marker, such as an older CLI, makes the copy stale. */
+  /** Step 10: a writer that ignores the marker, such as an older CLI, makes the copy stale. */
   async confirmSourceUnchanged(): Promise<void> {
     const head = readEventHead(resolveProjectPaths(this.input.sourceRoot).eventDatabase);
     if (head?.seq !== this.sourceHead?.seq || head?.eventHash !== this.sourceHead?.eventHash)
@@ -172,7 +173,7 @@ export class NodeHistoryMove {
       );
   }
 
-  /** Step 10: the source keeps its records and refuses new ones; the move is final. */
+  /** Step 11: the source keeps its records and refuses new ones; the move is final. */
   async finish(toRoot: string): Promise<void> {
     await writeMovedMarker(this.input.sourceRoot, {
       schemaVersion: 1,
@@ -203,14 +204,19 @@ export class NodeHistoryMove {
     if (this.targetRestored) return;
     const { targetRoot } = this.input;
     if (this.quarantine !== null) {
+      // The copy is compared with the head it was taken at; a copy that never landed holds nothing.
       const database = resolveProjectPaths(targetRoot).eventDatabase;
-      const head = await Promise.resolve()
-        .then(() => readEventHead(database))
-        .catch(() => undefined);
+      const landed = lstatSync(database, { throwIfNoEntry: false }) !== undefined;
+      const head = landed
+        ? await Promise.resolve()
+            .then(() => readEventHead(database))
+            .catch(() => undefined)
+        : null;
       const unchanged =
-        head === undefined
-          ? false
-          : head?.seq === this.carriedHead?.seq && head?.eventHash === this.carriedHead?.eventHash;
+        !landed ||
+        (head !== undefined &&
+          head?.seq === this.sourceHead?.seq &&
+          head?.eventHash === this.sourceHead?.eventHash);
       await setCarriedEntriesAside(targetRoot, this.quarantine, unchanged ? "delete" : "keep");
       await restoreQuarantinedEntries(targetRoot, this.quarantine);
       // Its store is back in place; only a kept copy gives the directory a reason to stay.

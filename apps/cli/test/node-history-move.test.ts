@@ -77,7 +77,7 @@ async function expectRolledBack(
   expect(await appendOutcome(f.previous)).toBe("appended");
 }
 
-describe("carrying a Node's event history into another checkout (ADR-0678)", () => {
+describe("carrying a Node's event history into another checkout (ADR-0679)", () => {
   it("carries the history, quarantines the new checkout's own store, and moves the Node", async () => {
     const f = await historyMoveNode(roots);
     try {
@@ -224,6 +224,8 @@ describe("carrying a Node's event history into another checkout (ADR-0678)", () 
         const targetHead = head(f.next);
         await expect(apply(f, { carry })).rejects.toMatchObject({ code });
         await expectRolledBack(f, before, targetHead);
+        // An unchanged or absent copy is deleted, so no quarantine is left behind.
+        expect(await quarantines(f.next)).toEqual([]);
       } finally {
         await f.close();
       }
@@ -267,7 +269,7 @@ describe("carrying a Node's event history into another checkout (ADR-0678)", () 
   });
 });
 
-describe("planning a history move (ADR-0678)", () => {
+describe("planning a history move (ADR-0679)", () => {
   it("blocks a move whose stores already match, an unknown data entry, and an unready Node", async () => {
     const f = await historyMoveNode(roots);
     try {
@@ -314,7 +316,7 @@ describe("planning a history move (ADR-0678)", () => {
   });
 });
 
-describe("restoring after a history move (ADR-0678)", () => {
+describe("restoring after a history move (ADR-0679)", () => {
   it("lets the old checkout write again once its moved marker is removed", async () => {
     const f = await historyMoveNode(roots);
     try {
@@ -366,7 +368,7 @@ describe("restoring after a history move (ADR-0678)", () => {
   });
 });
 
-describe("lervo repository node move-history (ADR-0678)", () => {
+describe("lervo repository node move-history (ADR-0679)", () => {
   it("requires --write to apply or restore and the exact plan ID to apply", async () => {
     const f = await historyMoveNode(roots);
     try {

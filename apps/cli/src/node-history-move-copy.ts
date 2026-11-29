@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { constants, createReadStream } from "node:fs";
+import { constants, createReadStream, lstatSync } from "node:fs";
 import { chmod, copyFile, lstat, mkdir, readdir, rename, rm, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 
@@ -112,6 +112,8 @@ export function readEventHead(databasePath: string): EventHead | null {
  * that lock, so once this returns, every commit that did not see the marker has finished.
  */
 export function drainEventWriters(databasePath: string): void {
+  // Opening a missing database would create one; a checkout without a store has no writer to drain.
+  if (lstatSync(databasePath, { throwIfNoEntry: false }) === undefined) return;
   const database = openSqliteDatabase(databasePath, { busyTimeoutMs: SQLITE_BUSY_TIMEOUT_MS });
   try {
     database.exec("BEGIN IMMEDIATE; ROLLBACK;");
