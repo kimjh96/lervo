@@ -10,6 +10,7 @@ use lervo_session_protocol::codec::MessageCodec;
 use lervo_session_transport::handshake::HostIdentity;
 use lervo_session_transport::token::Token;
 
+use crate::claims::Claims;
 use crate::diagnostics::Diagnostics;
 use crate::registry::Registry;
 use crate::watch::{self, WatchSender};
@@ -24,6 +25,8 @@ pub(crate) struct Host<C> {
     pub(crate) identity: HostIdentity,
     pub(crate) indexes: PathBuf,
     pub(crate) diagnostics: Diagnostics,
+    /// The provider sessions this host runs, claimed where every session host of the user sees.
+    pub(crate) claims: Arc<Claims>,
     registry: Mutex<Registry>,
     pub(crate) watch: WatchSender,
     /// Serializes session starts and mode switches, which wait on I/O; the registry's lock is
@@ -44,6 +47,7 @@ impl<C: Core> Host<C> {
         identity: HostIdentity,
         indexes: PathBuf,
         diagnostics: Diagnostics,
+        claims: Claims,
     ) -> Self {
         let (deliveries, delivered) = mpsc::unbounded_channel();
         Self {
@@ -53,6 +57,7 @@ impl<C: Core> Host<C> {
             identity,
             indexes,
             diagnostics,
+            claims: Arc::new(claims),
             registry: Mutex::new(Registry::default()),
             watch: watch::spawn(),
             lifecycle: tokio::sync::Mutex::new(()),

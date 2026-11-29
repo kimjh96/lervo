@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 /// serve beside the user's own: tests, the interface harness, and a second profile.
 pub const DIRECTORY_VARIABLE: &str = "LERVO_SESSION_HOST_DIR";
 
+const CLAIMS: &str = "session-claims";
+
 /// The session host's files inside one owner-only state directory.
 #[derive(Clone, Debug)]
 pub struct Layout {
@@ -17,6 +19,10 @@ pub struct Layout {
     pub indexes: PathBuf,
     /// The diagnostics log, with one rotated file beside it.
     pub diagnostics: PathBuf,
+    /// Where the session host claims each provider session it runs, so a second session host
+    /// refuses it. Inside `root` for an isolated layout; the executable uses `shared_claims`, so
+    /// every session host of the OS user sees the same claims whatever its state directory.
+    pub claims: PathBuf,
 }
 
 impl Layout {
@@ -29,6 +35,7 @@ impl Layout {
             lock: root.join("session-host.lock"),
             indexes: root.join("conversations"),
             diagnostics: root.join("diagnostics.log"),
+            claims: root.join(CLAIMS),
             root,
         }
     }
@@ -54,5 +61,11 @@ impl Layout {
                 .join("lervo-ade")
         };
         Some(Self::at(root))
+    }
+
+    /// The claims directory every session host of the OS user shares: the one inside the platform
+    /// default, even for a session host that serves from another state directory.
+    pub fn shared_claims() -> Option<PathBuf> {
+        Self::default_for_user().map(|layout| layout.claims)
     }
 }

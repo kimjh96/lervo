@@ -783,6 +783,20 @@
       "value": " files."
     }
   ],
+  "conversation.heldElsewhere": [
+    {
+      "type": 0,
+      "value": "This conversation runs in another Lervo session host. It opens here once it stops there ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
   "conversation.images.alt": [
     {
       "type": 0,

@@ -10,6 +10,7 @@ import { RequestFailure, type SessionHost } from "../../../ports";
 import { forgetArrivals, withoutArrivals } from "./arrivals";
 import { DeltaBuffer } from "./deltas";
 import { dataUrl } from "./images";
+import { openFailureCode } from "./open-failure";
 import { RecentWindows } from "./recent";
 import type { ConversationSource } from "./source";
 import { FIRST_MESSAGE_ID, standInWindow } from "./stand-in";
@@ -181,9 +182,7 @@ export class ConversationController implements ConversationSource {
       await this.attachAndLoad();
     } catch (failure) {
       if (!(failure instanceof RequestFailure) || failure.code !== "session_not_found") {
-        useConversationStore.setState({
-          error: failure instanceof RequestFailure ? failure.code : "session_open_failed",
-        });
+        useConversationStore.setState({ error: openFailureCode(failure) });
         return;
       }
       try {
@@ -191,9 +190,7 @@ export class ConversationController implements ConversationSource {
         await this.openSession();
         await this.attachAndLoad();
       } catch (reopening) {
-        useConversationStore.setState({
-          error: reopening instanceof RequestFailure ? reopening.code : "session_open_failed",
-        });
+        useConversationStore.setState({ error: openFailureCode(reopening) });
       }
     }
   }

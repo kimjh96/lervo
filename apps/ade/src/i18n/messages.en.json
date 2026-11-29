@@ -575,6 +575,10 @@
     "defaultMessage": "Workstream updated",
     "description": "The turn advanced the workstream, on the turn summary line."
   },
+  "conversation.heldElsewhere": {
+    "defaultMessage": "This conversation runs in another Lervo session host. It opens here once it stops there ({code}).",
+    "description": "A second session host refused to resume a session another session host runs; {code} is session_held_elsewhere."
+  },
   "conversation.unavailable": {
     "defaultMessage": "The conversation could not open ({code}).",
     "description": "The session could not attach or start; the code names why."

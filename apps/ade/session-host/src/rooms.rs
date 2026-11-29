@@ -76,7 +76,7 @@ impl<C: Core> Host<C> {
                     .is_some()
                     .then(|| delivery.delivery_id.clone());
                 let resumed = initial.is_none();
-                let started = match messages::identifier(&delivery.delivery_id) {
+                let (started, refusal) = match messages::identifier(&delivery.delivery_id) {
                     Some(request) => {
                         let _serial = self.lifecycle.lock().await;
                         // The lead of a conversation it started opens the conversation's own
@@ -90,10 +90,13 @@ impl<C: Core> Host<C> {
                                 initial_delivery: initial,
                             }
                         };
-                        self.start_as(&request, &launch, role).await;
-                        self.running_session(&launch.session_id)
+                        let answer = self.start_as(&request, &launch, role).await;
+                        (
+                            self.running_session(&launch.session_id),
+                            messages::failure_reason(&answer),
+                        )
                     }
-                    None => None,
+                    None => (None, None),
                 };
                 match started {
                     Some(handle) => {
@@ -106,7 +109,8 @@ impl<C: Core> Host<C> {
                         }
                         return;
                     }
-                    None => "room_session_unavailable".to_owned(),
+                    // A reason, such as `session_held_elsewhere`, names the cause best.
+                    None => refusal.unwrap_or_else(|| "room_session_unavailable".to_owned()),
                 }
             }
             Ok(_) => "room_session_unavailable".to_owned(),
