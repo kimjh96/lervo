@@ -3,6 +3,7 @@ import { ensureTemplateRole, HIRING_REQUEST_TYPE, resolveRoleContract } from "@l
 
 import { noticeEffect } from "./effect-notice.js";
 import { assertOrganizationAuthority } from "./organization-authority.js";
+import { roleSourceCheckouts } from "./role-source-checkouts.js";
 import { mutateWorkforceState } from "./workforce-mutation.js";
 
 export interface AgentHireRequest {
@@ -25,7 +26,9 @@ export interface AgentHireRequest {
 export async function hireAgent(root: string, request: AgentHireRequest): Promise<WorkforceAgent> {
   await assertOrganizationAuthority(root, request.actorAgentId, HIRING_REQUEST_TYPE);
   const parentAgentId = request.parentAgentId ?? request.actorAgentId;
-  const template = await ensureTemplateRole(root, request.roleId);
+  // A template a linked worktree writes goes to its main checkout, which every checkout reads.
+  const roleRoot = (await roleSourceCheckouts(root)).shared;
+  const template = await ensureTemplateRole(roleRoot, request.roleId);
   await resolveRoleContract(root, request.roleId);
   const agent = await mutateWorkforceState(root, (recordEvent) =>
     registerAgent({
@@ -45,7 +48,7 @@ export async function hireAgent(root: string, request: AgentHireRequest): Promis
   );
   if (template === "written")
     await noticeEffect({
-      repositoryRoot: root,
+      repositoryRoot: roleRoot,
       effect: "role_template_written",
       subject: `${agent.roleId}:${agent.agentId}`,
       targets: [`.lervo/roles/${agent.roleId}.json`],

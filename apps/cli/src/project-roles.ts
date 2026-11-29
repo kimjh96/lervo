@@ -1,6 +1,7 @@
 // Adding, editing, and removing a project's own roles (ADR-0662), as `lervo role add|edit|remove`
 // and the core link's `role.*` commands do. The roles package decides what a source says; this
-// module sequences authority, validation, the write, the agents' bindings, and the notice.
+// module sequences authority, validation, the write, the agents' bindings, and the notice. A change
+// in a linked worktree writes the main checkout's source, which every checkout reads (ADR-0674).
 import {
   applyWorkforceRoleBindingMigration,
   createWorkforceRoleBindingMigrationPlan,
@@ -39,6 +40,7 @@ import {
   noticeRoleRemoved,
   noticeTemplateWritten,
 } from "./project-role-notices.js";
+import { followSharedRoleSource, roleSourceCheckouts } from "./role-source-checkouts.js";
 import { mutateWorkforceState } from "./workforce-mutation.js";
 
 /** A new project role: from a template with its words, or a complete source (ADR-0209). */
@@ -84,7 +86,9 @@ async function additionSource(root: string, addition: ProjectRoleAddition) {
 /**
  * Adds a project role and returns its resolved contract. A role whose ID is taken fails with
  * `role_exists`, a name another role has with `role_name_conflict`, and an agent whose role lacks
- * `organization.coordinate` with `agent_not_authorized`.
+ * `organization.coordinate` with `agent_not_authorized`. In a linked worktree the role is written
+ * only to the main checkout, and the worktree reads it from there; a role either checkout already
+ * names is taken.
  */
 export async function addProjectRole(
   root: string,
@@ -92,14 +96,18 @@ export async function addProjectRole(
   actorAgentId: string | undefined,
 ): Promise<ResolvedRoleContract> {
   await assertOrganizationAuthority(root, actorAgentId, ORGANIZATION_REQUEST_TYPE);
-  const source = await additionSource(root, addition);
-  const { names } = await catalog(root);
+  const { shared, own } = await roleSourceCheckouts(root);
+  const source = await additionSource(shared, addition);
+  const names = [
+    ...(await catalog(shared)).names,
+    ...(own === shared ? [] : (await catalog(own)).names),
+  ];
   if (names.some((role) => role.roleId === source.roleId))
     throw new RoleContractError("role_exists", `Role ${source.roleId} already exists.`);
   assertRoleNameAvailable(names, source.profile.name ?? "", source.roleId);
-  const contract = contractOf(await previewRoleContracts(root, [source]), source.roleId);
-  await writeRoleSource(root, source, "create");
-  await noticeRoleAdded(root, source.roleId, source.version);
+  const contract = contractOf(await previewRoleContracts(shared, [source]), source.roleId);
+  await writeRoleSource(shared, source, "create");
+  await noticeRoleAdded(shared, source.roleId, source.version);
   return contract;
 }
 
@@ -153,7 +161,8 @@ async function refreshBindings(root: string, roleId: string, previousBytes: stri
 
 /**
  * Edits a project role's name, description, or added request types at its next version, and moves
- * the agents bound to it there. An edit that changes nothing writes nothing.
+ * the agents bound to it there. An edit that changes nothing writes nothing. In a linked worktree
+ * the main checkout's source changes, and the worktree's own copy follows it when it was the same.
  */
 export async function editProjectRole(
   root: string,
@@ -162,21 +171,24 @@ export async function editProjectRole(
   actorAgentId: string | undefined,
 ): Promise<{ contract: ResolvedRoleContract; changed: boolean }> {
   await assertOrganizationAuthority(root, actorAgentId, ORGANIZATION_REQUEST_TYPE);
+  const checkouts = await roleSourceCheckouts(root);
+  const shared = checkouts.shared;
   // The hire menu offers a template role before the project writes it; editing writes it first.
-  if ((await ensureTemplateRole(root, roleId)) === "written")
-    await noticeTemplateWritten(root, roleId);
-  const { contracts, names } = await catalog(root);
+  if ((await ensureTemplateRole(shared, roleId)) === "written")
+    await noticeTemplateWritten(shared, roleId);
+  const { contracts, names } = await catalog(shared);
   const before = contractOf(contracts, roleId);
-  const own = await ownSource(root, roleId, contracts);
+  const own = await ownSource(shared, roleId, contracts);
   const next = editedRoleSource(own.source, edit);
   if (next === null) return { contract: before, changed: false };
   if (edit.name !== undefined) assertRoleNameAvailable(names, edit.name, roleId);
-  const after = contractOf(await previewRoleContracts(root, [next]), roleId);
-  const holders = await readRoleHolders(root, roleId);
-  await writeRoleSource(root, next, "replace");
-  await refreshBindings(root, roleId, own.bytes);
+  const after = contractOf(await previewRoleContracts(shared, [next]), roleId);
+  const holders = await readRoleHolders(shared, roleId);
+  await writeRoleSource(shared, next, "replace");
+  await refreshBindings(shared, roleId, own.bytes);
+  await followSharedRoleSource(checkouts, roleId, own.bytes, next);
   const previousTypes = new Set(before.definition.profile.requestTypes);
-  await noticeRoleEdited(root, {
+  await noticeRoleEdited(shared, {
     roleId,
     version: next.version,
     previous: previousWords(own.source, edit),
@@ -198,7 +210,8 @@ function previousWords(source: RepositoryRoleSource, edit: ProjectRoleEdit) {
 /**
  * Removes a project role that nothing holds. An agent that is not retired or an assignment that
  * has not ended fails it with `role_in_use`: move them to another role, or retire or finish them,
- * first. Retired agents and ended assignments keep their exact binding as history (ADR-0209).
+ * first. Retired agents and ended assignments keep their exact binding as history (ADR-0209). In a
+ * linked worktree the main checkout's source goes, with the worktree's own copy when it was the same.
  */
 export async function removeProjectRole(
   root: string,
@@ -206,17 +219,20 @@ export async function removeProjectRole(
   actorAgentId: string | undefined,
 ): Promise<{ roleId: string; version: string }> {
   await assertOrganizationAuthority(root, actorAgentId, ORGANIZATION_REQUEST_TYPE);
-  const contracts = await listRoleContracts(root);
-  const own = await ownSource(root, roleId, contracts);
-  const holders = await readRoleHolders(root, roleId);
+  const checkouts = await roleSourceCheckouts(root);
+  const shared = checkouts.shared;
+  const contracts = await listRoleContracts(shared);
+  const own = await ownSource(shared, roleId, contracts);
+  const holders = await readRoleHolders(shared, roleId);
   if (holders.agentIds.length + holders.assignmentIds.length > 0)
     throw new CommandFailure(
       "role_in_use",
       `Role ${roleId} is held by ${holders.agentIds.length} agent(s) and ${holders.assignmentIds.length} open assignment(s); move or retire them first.`,
       { agentIds: holders.agentIds, assignmentIds: holders.assignmentIds },
     );
-  const keptPath = await keepRemovedRoleSource(root, roleId, own.bytes);
-  await removeRoleSource(root, roleId);
-  await noticeRoleRemoved(root, { roleId, version: own.source.version, keptPath });
+  const keptPath = await keepRemovedRoleSource(shared, roleId, own.bytes);
+  await removeRoleSource(shared, roleId);
+  await followSharedRoleSource(checkouts, roleId, own.bytes, null);
+  await noticeRoleRemoved(shared, { roleId, version: own.source.version, keptPath });
   return { roleId, version: own.source.version };
 }
