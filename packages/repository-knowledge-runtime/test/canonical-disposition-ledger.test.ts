@@ -1,7 +1,13 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { canonicalJson, sha256, type KnowledgeConvergenceInput } from "@lervo/repository-knowledge";
+import {
+  canonicalJson,
+  putConvergenceInput,
+  resolveConvergenceInput,
+  sha256,
+  type KnowledgeConvergenceInput,
+} from "@lervo/repository-knowledge";
 import { runAutonomousKnowledgeWorker } from "../src/worker.js";
 import { discoverConvergenceBaseline } from "../src/baseline.js";
 import { inspectAutonomousKnowledgeStatus } from "../src/status.js";
@@ -139,9 +145,12 @@ it(
     const [integrated] = integrations(f);
     expect(integrated).toBeDefined();
     const hash = integrated!.payload.inputArtifactHash as string;
-    const prior = JSON.parse(
-      Buffer.from(await f.artifacts.get(`lervo-cas://sha256/${hash.slice(7)}`)).toString("utf8"),
-    ) as KnowledgeConvergenceInput;
+    const prior = (await resolveConvergenceInput(
+      f.artifacts,
+      JSON.parse(
+        Buffer.from(await f.artifacts.get(`lervo-cas://sha256/${hash.slice(7)}`)).toString("utf8"),
+      ),
+    )) as KnowledgeConvergenceInput;
     const batch = prior.stageData.canonicalBatch as {
       sources: { path: string; contentHash: string }[];
       assessment: { decisions: Record<string, unknown>[]; drafts: unknown[] };
@@ -155,19 +164,17 @@ it(
         canonicalReferences: [{ path: "docs/specs/runtime.md", contentHash: "sha256:any", quote }],
       })),
     };
-    const covered = await f.artifacts.put(
-      canonicalJson({
-        ...prior,
-        stageData: {
-          ...prior.stageData,
-          canonicalBatch: { ...batch, assessment },
-          canonicalApproval: {
-            ...(prior.stageData.canonicalApproval as object),
-            assessmentHash: sha256(canonicalJson(assessment)),
-          },
+    const covered = await putConvergenceInput(f.artifacts, {
+      ...prior,
+      stageData: {
+        ...prior.stageData,
+        canonicalBatch: { ...batch, assessment },
+        canonicalApproval: {
+          ...(prior.stageData.canonicalApproval as object),
+          assessmentHash: sha256(canonicalJson(assessment)),
         },
-      }),
-    );
+      },
+    });
     f.events.append({
       eventId: "evt_ledger_covered_fixture",
       projectId: integrated!.projectId,

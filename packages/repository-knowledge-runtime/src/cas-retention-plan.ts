@@ -178,7 +178,13 @@ async function plan(storage: ProjectStorage, observedAt: string): Promise<CasRet
     shapes: records,
     budget: referenceReadBudget(UNBOUNDED, async () => false),
   });
-  const released = releasedConvergenceRecords(files, roots.superseded, records, before);
+  const released = releasedConvergenceRecords(
+    files,
+    roots.superseded,
+    records,
+    before,
+    roots.candidates,
+  );
   const eligible = new Set([
     ...eligibleConvergenceArtifacts(files, roots, before),
     ...released.keys(),

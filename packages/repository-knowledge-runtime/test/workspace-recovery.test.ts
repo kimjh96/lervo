@@ -128,13 +128,17 @@ it(
           event.payload.stage === "normalization_apply" &&
           event.payload.state === "current",
       )!;
-    const state = JSON.parse(
-      new TextDecoder().decode(
-        await f.artifacts.get(
-          `lervo-cas://sha256/${(stage.payload.resultArtifactHash as string).slice(7)}`,
+    // ADR-0667: read the stored result in either form.
+    const state = (await knowledge.resolveConvergenceInput(
+      f.artifacts,
+      JSON.parse(
+        new TextDecoder().decode(
+          await f.artifacts.get(
+            `lervo-cas://sha256/${(stage.payload.resultArtifactHash as string).slice(7)}`,
+          ),
         ),
       ),
-    ) as knowledge.KnowledgeConvergenceInput;
+    )) as knowledge.KnowledgeConvergenceInput;
     const target = knowledge.sha256(
       execFileSync("git", ["-C", f.root, "show", "knowledge-integration:docs/specs/runtime.md"]),
     );

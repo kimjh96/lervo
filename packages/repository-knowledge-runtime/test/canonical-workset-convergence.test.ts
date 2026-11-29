@@ -1,7 +1,9 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { afterEach, expect, it } from "vitest";
+import type { KnowledgeConvergenceInput } from "@lervo/repository-knowledge";
 import { fixture } from "./fixture.js";
+import { casJson } from "./convergence-parking-fixture.js";
 import { convergenceDelegationPlanHash } from "../src/delegation.js";
 import { runAutonomousKnowledgeWorker } from "../src/worker.js";
 import { inspectAutonomousKnowledgeStatus } from "../src/status.js";
@@ -59,12 +61,9 @@ it(
     const baselineEvent = f.events
       .list({ limit: 1000 })
       .find((event) => event.type === "repository.knowledge.baseline.requested")!;
-    const initial = JSON.parse(
-      Buffer.from(
-        await f.artifacts.get(
-          `lervo-cas://sha256/${String(baselineEvent.payload.inputArtifactHash).slice(7)}`,
-        ),
-      ).toString("utf8"),
+    const initial = await casJson<{ baseline: Required<KnowledgeConvergenceInput["baseline"]> }>(
+      f.artifacts,
+      baselineEvent.payload.inputArtifactHash,
     );
     const expected = initial.baseline.sources
       .filter(

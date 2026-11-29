@@ -13,6 +13,8 @@ export interface ConvergenceRecordShape {
   assignmentId: string;
   /** A stage result's input obligation; an observation's or failure's `inputArtifactHash`. */
   binding: string;
+  /** ADR-0667: the input a referenced stage result or failure names instead of embedding it. */
+  inputReference?: string;
 }
 
 /**
@@ -41,7 +43,9 @@ function validConvergenceRecordShape(value: unknown): value is ConvergenceRecord
     typeof shape === "object" &&
     ["stage_result", "observation", "failure"].includes(shape.kind) &&
     typeof shape.assignmentId === "string" &&
-    typeof shape.binding === "string"
+    typeof shape.binding === "string" &&
+    (shape.inputReference === undefined ||
+      (typeof shape.inputReference === "string" && HASH.test(shape.inputReference)))
   );
 }
 
@@ -49,8 +53,16 @@ function shaped(
   kind: ConvergenceRecordShape["kind"],
   assignmentId: string,
   binding: unknown,
+  record: Record<string, unknown> = {},
 ): ConvergenceRecordShape | null {
-  return typeof binding === "string" && HASH.test(binding) ? { kind, assignmentId, binding } : null;
+  if (typeof binding !== "string" || !HASH.test(binding)) return null;
+  return { kind, assignmentId, binding, ...referenced(record) };
+}
+
+/** ADR-0667: the input a record names by digest, kept so its release can release that input. */
+function referenced(record: Record<string, unknown>): { inputReference?: string } {
+  const reference = record.inputReference;
+  return typeof reference === "string" && HASH.test(reference) ? { inputReference: reference } : {};
 }
 
 /**
@@ -93,7 +105,7 @@ export function convergenceRecordShape(
     record.schemaVersion === 1 &&
     typeof record.code === "string"
   )
-    return shaped("failure", assignmentId, record.inputArtifactHash);
+    return shaped("failure", assignmentId, record.inputArtifactHash, record);
   if (
     !("kind" in record) &&
     typeof record.state === "string" &&
@@ -104,7 +116,8 @@ export function convergenceRecordShape(
     "dependencyHash" in record
   ) {
     const obligationId = stageResultObligation(record, input);
-    if (obligationId !== null) return { kind: "stage_result", assignmentId, binding: obligationId };
+    if (obligationId !== null)
+      return { kind: "stage_result", assignmentId, binding: obligationId, ...referenced(record) };
   }
   return null;
 }
@@ -118,6 +131,7 @@ export function releasedConvergenceRecords(
   lifecycle: SupersededLifecycle,
   shapes: Readonly<ConvergenceRecordShapes>,
   before: number,
+  candidates: ReadonlyMap<string, number>,
 ): Map<string, ReleasedRecord> {
   const released = new Map<string, ReleasedRecord>();
   for (const file of files) {
@@ -145,5 +159,39 @@ export function releasedConvergenceRecords(
             : "observation_superseded";
     if (reason !== null) released.set(file.hash!, { reason, assignmentId: owner! });
   }
+  releaseReferencedInputs(files, lifecycle, shapes, before, candidates, released);
   return released;
+}
+
+/**
+ * ADR-0667: an input that only a released record names by `inputReference`, and no convergence
+ * event names, is released with that record. It stays an edge, so any retained record that names
+ * it still keeps it.
+ */
+function releaseReferencedInputs(
+  files: readonly CasReferenceFile[],
+  lifecycle: SupersededLifecycle,
+  shapes: Readonly<ConvergenceRecordShapes>,
+  before: number,
+  candidates: ReadonlyMap<string, number>,
+  released: Map<string, ReleasedRecord>,
+): void {
+  const owners = new Map<string, ReleasedRecord>();
+  for (const [hash, record] of released) {
+    const shape = shapes[hash];
+    const reference = typeof shape === "object" ? shape?.inputReference?.slice(7) : undefined;
+    if (reference !== undefined) owners.set(reference, record);
+  }
+  for (const file of files) {
+    const record = file.hash === null ? undefined : owners.get(file.hash);
+    if (
+      record === undefined ||
+      released.has(file.hash!) ||
+      candidates.has(file.hash!) ||
+      file.modifiedAt >= before ||
+      (lifecycle.namedAt.get(file.hash!) ?? 0) >= before
+    )
+      continue;
+    released.set(file.hash!, record);
+  }
 }

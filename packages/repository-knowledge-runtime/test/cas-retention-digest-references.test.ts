@@ -1,4 +1,4 @@
-import { utimes } from "node:fs/promises";
+import { utimes, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import {
@@ -249,4 +249,61 @@ it("reads an absent part as an absent body and a corrupt part as invalid", async
         : f.artifacts.get(uri),
   } as typeof f.artifacts;
   expect(await readConvergenceStageArtifact(corrupt, input.hash)).toEqual({ state: "invalid" });
+});
+
+it("releases an input that only a released record names, and keeps one a retained record names", async () => {
+  const f = await fixture();
+  const obligationId = "kconv_orphan";
+  f.event("repository.knowledge.baseline.requested", { obligationId });
+  const assignments = ["asn_orphan_old", "asn_orphan_kept", "asn_orphan_latest"] as const;
+  for (const [round, assignmentId] of assignments.entries()) {
+    const input = await writeInput(f, referencedState(obligationId, round));
+    f.event("assignment.created", {
+      assignmentId,
+      convergenceObligationId: obligationId,
+      convergenceInputArtifactHash: input.hash,
+    });
+  }
+  const result = (assignmentId: string, round: number) =>
+    storedRecord(f, {
+      state: "current",
+      input: referencedState(obligationId, round + 10),
+      assignmentId,
+      leaseGeneration: sha256("lease"),
+      failureCode: null,
+      dependencyHash: null,
+      nextStage: null,
+    });
+  // The owner settled neither record's input, so no convergence event names either one.
+  const orphan = await result("asn_orphan_old", 1);
+  const named = await result("asn_orphan_kept", 2);
+  const orphanInput = await writeInput(f, referencedState(obligationId, 11));
+  const keptInput = await writeInput(f, referencedState(obligationId, 12));
+  // A live workforce record outside the store still names the second input.
+  await writeFile(
+    resolve(f.root, ".lervo", "kept-reference.json"),
+    JSON.stringify({ input: keptInput.hash }),
+  );
+  for (const [assignmentId, record] of [
+    ["asn_orphan_old", orphan],
+    ["asn_orphan_kept", named],
+  ] as const)
+    f.event("assignment.completed", {
+      assignmentId,
+      status: "completed",
+      artifactHashes: [record.contentHash],
+    });
+  f.event("repository.knowledge.stage.recorded", {
+    obligationId,
+    stage: "lifecycle_verification",
+    state: "current",
+    assignmentId: "asn_orphan_latest",
+  });
+  f.event("repository.knowledge.convergence.recorded", { obligationId, terminalState: "current" });
+
+  await finishRetention(f.storage);
+  for (const uri of [orphan.uri, named.uri, `lervo-cas://sha256/${orphanInput.hash.slice(7)}`])
+    expect(await f.artifacts.has(uri)).toBe(false);
+  for (const hash of [keptInput.hash, ...keptInput.parts])
+    expect(await f.artifacts.has(`lervo-cas://sha256/${hash.slice(7)}`)).toBe(true);
 });

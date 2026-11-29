@@ -102,11 +102,21 @@ function artifactKind(bytes: Buffer): string {
   try {
     const value = JSON.parse(bytes.toString("utf8")) as Record<string, unknown>;
     if (typeof value.kind === "string") return value.kind;
-    if ("baseline" in value && "receipts" in value && "snapshotHash" in value)
+    // ADR-0667: the referenced form names its baseline instead of embedding it.
+    if (
+      ("baseline" in value || "baselineArtifactHash" in value) &&
+      "receipts" in value &&
+      "snapshotHash" in value
+    )
       return "convergence_input";
     if ("stage" in value && "sourceSnapshotHash" in value && "resultSnapshotHash" in value)
       return "stage_receipt";
-    if ("input" in value && "nextStage" in value && "failureCode" in value) return "stage_result";
+    if (
+      ("input" in value || "inputReference" in value) &&
+      "nextStage" in value &&
+      "failureCode" in value
+    )
+      return "stage_result";
     return `unclassified(${Object.keys(value).sort().slice(0, 6).join(",")})`;
   } catch {
     return "opaque";
@@ -117,20 +127,37 @@ function artifactKind(bytes: Buffer): string {
 function artifacts(root: string): string[] {
   const cas = resolve(root, ".lervo/data/cas");
   if (!existsSync(cas)) return [];
-  const found: string[] = [];
+  const bodies: Buffer[] = [];
   const visit = (directory: string) => {
     for (const entry of readdirSync(directory, { withFileTypes: true })) {
       const path = resolve(directory, entry.name);
       if (entry.isDirectory()) visit(path);
-      else if (entry.isFile()) {
-        const bytes = readFileSync(path);
-        const kind = artifactKind(bytes);
-        if (!CENSUS_EXEMPT_ARTIFACT_KINDS.has(kind)) found.push(`${kind}:${digest(bytes)}`);
-      }
+      else if (entry.isFile()) bodies.push(readFileSync(path));
     }
   };
   visit(cas);
-  return found.sort();
+  // A part of a referenced input belongs to that input and carries no authority of its own.
+  const parts = new Set<string>();
+  for (const bytes of bodies) {
+    if (artifactKind(bytes) !== "convergence_input") continue;
+    const value = JSON.parse(bytes.toString("utf8")) as {
+      baselineArtifactHash?: string;
+      stageDataArtifactHashes?: Record<string, string>;
+    };
+    for (const hash of [
+      value.baselineArtifactHash,
+      ...Object.values(value.stageDataArtifactHashes ?? {}),
+    ])
+      if (typeof hash === "string") parts.add(hash.slice(7));
+  }
+  return bodies
+    .flatMap((bytes) => {
+      const kind = artifactKind(bytes);
+      return CENSUS_EXEMPT_ARTIFACT_KINDS.has(kind) || parts.has(digest(bytes))
+        ? []
+        : [`${kind}:${digest(bytes)}`];
+    })
+    .sort();
 }
 
 function checkpoints(root: string): string[] {

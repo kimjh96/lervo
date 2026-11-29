@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
+import { resolveConvergenceInput } from "@lervo/repository-knowledge";
 import type { ArtifactStore, OutboxStore } from "@lervo/storage-contract";
 
 import { runAutonomousKnowledgeWorker } from "../src/worker.js";
@@ -96,13 +97,16 @@ export function allEvents(events: OutboxStore) {
   return all;
 }
 
-/** A JSON artifact the convergence runtime stored, read by its content hash. */
+/** A JSON artifact the convergence runtime stored, read by its content hash in either form. */
 export async function casJson<T>(artifacts: ArtifactStore, hash: unknown): Promise<T> {
-  return JSON.parse(
-    Buffer.from(await artifacts.get(`lervo-cas://sha256/${(hash as string).slice(7)}`)).toString(
-      "utf8",
+  return (await resolveConvergenceInput(
+    artifacts,
+    JSON.parse(
+      Buffer.from(await artifacts.get(`lervo-cas://sha256/${(hash as string).slice(7)}`)).toString(
+        "utf8",
+      ),
     ),
-  ) as T;
+  )) as T;
 }
 
 export function integrationRef(f: ConvergenceFixture) {

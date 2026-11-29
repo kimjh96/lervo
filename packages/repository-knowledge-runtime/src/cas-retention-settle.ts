@@ -153,6 +153,7 @@ export async function settleReferenceInventory(input: {
         roots.superseded,
         input.records,
         input.before,
+        roots.candidates,
       );
       const { reachable, edges } = retentionReferenceGraph(
         files,
