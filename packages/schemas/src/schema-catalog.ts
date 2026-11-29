@@ -35,6 +35,7 @@ import {
 import {
   assignmentClaimRefusedEventPayloadSchema,
   assignmentLeaseWidenedEventPayloadSchema,
+  assignmentLeaseNarrowedEventPayloadSchema,
 } from "./coordination-event.js";
 import {
   contextQualityPreparedEventPayloadSchema,
@@ -504,6 +505,7 @@ export const schemaCatalog = {
   roomMentionFailedEventPayload: roomMentionFailedEventPayloadSchema,
   roomExchangePausedEventPayload: roomExchangePausedEventPayloadSchema,
   assignmentLeaseWidenedEventPayload: assignmentLeaseWidenedEventPayloadSchema,
+  assignmentLeaseNarrowedEventPayload: assignmentLeaseNarrowedEventPayloadSchema,
   assignmentClaimRefusedEventPayload: assignmentClaimRefusedEventPayloadSchema,
   terminalSkillObservedEventPayload: terminalSkillObservedEventPayloadSchema,
   terminalSkillTurnAssessedEventPayload: terminalSkillTurnAssessedEventPayloadSchema,

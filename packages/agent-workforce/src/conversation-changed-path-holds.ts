@@ -7,6 +7,7 @@ import type { ChangedPathHolder } from "./assignment-path-conflict.js";
 import {
   CHANGED_PATHS_HOLD_AFTER_LEASE_MS,
   changesFolder,
+  heldUncommittedPaths,
   readRecord,
   recordIds,
   UNSEALED,
@@ -65,7 +66,8 @@ function idleOwnGeneration(
 }
 
 /**
- * Other conversations' unsealed changed paths as holders of a claim, read at its moment. It reads
+ * Other conversations' uncommitted changed paths as holders of a claim, read at its moment: a
+ * committed change holds nothing, even before it merges (ADR-0679). It reads
  * only the generations that have a changes file, so a repository where no conversation ever
  * reconciled pays one directory read. A record or file it cannot use holds nothing, and neither
  * does an idle generation of the claimant's own agent.
@@ -103,7 +105,7 @@ export async function readUnsealedChangedPathHolders(input: {
       !(await holds(workspace, record, assignment, input.now))
     )
       continue;
-    for (const path of record.paths)
+    for (const path of heldUncommittedPaths(record).paths)
       holders.push({
         path,
         holderAgentId: workspace.agentId,
