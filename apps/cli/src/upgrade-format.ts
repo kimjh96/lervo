@@ -25,6 +25,11 @@ export interface UpgradeReceipt {
   planId: string;
   status: RepositoryUpgradePlan["status"];
   appliedStages: string[];
+  /**
+   * ADR-0561: the owner's hold the final plan read, or null. Under a hold only host stages apply,
+   * so the receipt says the repository stays held. Absent from receipts of earlier CLIs.
+   */
+  hold?: RepositoryUpgradePlan["hold"];
   skippedStages: Array<{ stage: string; reason: string }>;
   /** ADR-0561 after-the-fact notices: what changed and the one way to undo it. */
   notices: Array<{ stage: UpgradeStageName; summary: string; undo: string }>;
@@ -196,6 +201,11 @@ export function formatUpgradeReceipt(receipt: UpgradeReceipt): string {
     `Repository upgrade: ${receipt.status}`,
     `applied: ${repositoryStages.length === 0 ? "none" : repositoryStages.join(", ")}`,
     ...(hostStages.length === 0 ? [] : [`applied host stages: ${hostStages.join(", ")}`]),
+    ...(receipt.hold === undefined || receipt.hold === null
+      ? []
+      : [
+          `repository hold: held by the owner since ${receipt.hold.heldAt}${receipt.hold.reason === null ? "" : ` (${receipt.hold.reason})`}; no repository stage applied`,
+        ]),
     ...receipt.skippedStages.map((item) => `skipped: ${stageLabel(item.stage)} (${item.reason})`),
     ...receipt.notices.map((item) => `notice: ${item.stage}: ${item.summary} Undo: ${item.undo}`),
     ...eventWriterBackupRetentionReceiptLines(receipt.eventWriterBackupRetention),

@@ -80,6 +80,13 @@ export function pendingStages(plan: RepositoryUpgradePlan): UpgradeReceipt["pend
     }));
 }
 
+// The receipt's view of the plan recreated last; ADR-0561: under a hold only host stages applied.
+const finalPlanFields = (final: RepositoryUpgradePlan) => ({
+  nextPlanId: final.status === "current" ? null : final.planId,
+  pending: pendingStages(final),
+  hold: final.hold,
+});
+
 /**
  * ADR-0651 and ADR-0534: the retention stages run last, after every stage that could write a new
  * backup or runtime, and each removes only what a fresh plan still names. A failed backup removal
@@ -384,8 +391,7 @@ export async function applyRepositoryUpgrade(
     notices,
     knowledgeLint: lint,
     ...(backups === null ? {} : { eventWriterBackupRetention: backups }),
-    nextPlanId: final.status === "current" ? null : final.planId,
-    pending: pendingStages(final),
+    ...finalPlanFields(final),
     cliAcquisition: "outside_repository_upgrade",
     stageTimings: clock.timings,
   };

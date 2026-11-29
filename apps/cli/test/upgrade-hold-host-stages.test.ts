@@ -63,27 +63,34 @@ function io(root: string, stdout: string[], stderr: string[]) {
   };
 }
 
-/**
- * Every repository file below `root` with its content digest. `.git` is Git's, and the ignored
- * `.lervo/state/` holds host-private observations that each plan of this repository rewrites, such
- * as the knowledge scan's deferral count; ADR-0561 keeps planning a held repository.
- */
-async function snapshot(root: string): Promise<Record<string, string>> {
+const digest = async (path: string) =>
+  createHash("sha256")
+    .update(await readFile(path))
+    .digest("hex");
+
+/** The SHA-256 of every file below `root`, by relative path, except under `skipped` directories. */
+async function digests(
+  root: string,
+  skipped: readonly string[] = [],
+): Promise<Record<string, string>> {
   const files: Record<string, string> = {};
   const walk = async (directory: string): Promise<void> => {
     for (const entry of await readdir(directory, { withFileTypes: true })) {
       const path = resolve(directory, entry.name);
-      if (entry.isDirectory()) {
-        if (entry.name !== ".git" && relative(root, path) !== ".lervo/state") await walk(path);
-      } else
-        files[relative(root, path)] = createHash("sha256")
-          .update(await readFile(path))
-          .digest("hex");
+      if (!entry.isDirectory()) files[relative(root, path)] = await digest(path);
+      else if (!skipped.includes(relative(root, path))) await walk(path);
     }
   };
   await walk(root);
   return files;
 }
+
+/**
+ * `.git` is Git's, not the repository's bytes. The ignored `.lervo/state/` holds host-private
+ * observations that every plan of this repository rewrites, such as the knowledge scan's deferral
+ * count, and ADR-0561 keeps planning a held repository.
+ */
+const repositoryDigests = (root: string) => digests(root, [".git", ".lervo/state"]);
 
 const runtimeName = (index: number) => index.toString(16).padStart(16, "0");
 const launcherText = (payload: string) => `#!/bin/sh\nexec '/node' '${payload}' "$@"\n`;
@@ -165,6 +172,13 @@ const replicaService = {
   blockers: [],
 };
 
+const current = <T extends object>(stage: T, reason: string) => ({
+  ...stage,
+  disposition: "current",
+  reason,
+  action: "none",
+});
+
 describe("host stages under a repository hold (ADR-0561)", () => {
   it.skipIf(process.platform !== "darwin" && process.platform !== "linux")(
     "apply as labeled host stages without touching the held repository, its Node service, or the runtime it runs",
@@ -187,12 +201,15 @@ describe("host stages under a repository hold (ADR-0561)", () => {
       ).toBe(0);
       const node = await hostWithHeldNode(home, root);
       ports.inspectHost.mockResolvedValue(hostService);
-      ports.applyHost.mockResolvedValue({ change: "upgraded", configCreated: false });
       ports.inspectReplica.mockResolvedValue(replicaService);
-      ports.applyReplica.mockResolvedValue({
-        pointerAction: "none",
-        configMigration: "none",
-        serviceChange: "upgraded",
+      // As on a host, a service the apply replaced plans as current afterwards.
+      ports.applyHost.mockImplementation(async () => {
+        ports.inspectHost.mockResolvedValue(current(hostService, "host_service_current"));
+        return { change: "upgraded", configCreated: false };
+      });
+      ports.applyReplica.mockImplementation(async () => {
+        ports.inspectReplica.mockResolvedValue(current(replicaService, "replica_service_current"));
+        return { pointerAction: "none", configMigration: "none", serviceChange: "upgraded" };
       });
       const overrides = {
         upgradeHost: { homeDirectory: home, processCommands: async () => "" },
@@ -212,9 +229,17 @@ describe("host stages under a repository hold (ADR-0561)", () => {
       expect(planText).toContain(`    remove runtime ${runtimeName(3)}`);
       expect(planText).not.toContain(`remove runtime ${runtimeName(2)}`);
 
-      const repositoryBefore = await snapshot(root);
-      const serviceBefore = await readFile(node.service);
-      const configBefore = await readFile(node.config);
+      const nodeRuntime = resolve(node.runtimes, runtimeName(2));
+      const before = {
+        repository: await repositoryDigests(root),
+        service: await digest(node.service),
+        config: await digest(node.config),
+        runtime: await digests(nodeRuntime),
+      };
+      expect(Object.keys(before.runtime).sort()).toEqual([
+        `lervo-node-launcher-${runtimeName(2).slice(0, 12)}`,
+        "node-runtime.js",
+      ]);
       const applied: string[] = [];
       await runCli(["upgrade", "--apply"], io(root, applied, errors), overrides);
       const receipt = applied.join("");
@@ -224,17 +249,25 @@ describe("host stages under a repository hold (ADR-0561)", () => {
       expect(receipt).toContain(
         "\napplied host stages: host_service, replica_service, runtime_retention\n",
       );
+      // The repository itself still reads as held, not as upgraded.
+      expect(receipt).toMatch(/^Repository upgrade: lervo_debt\n/u);
+      expect(receipt).toMatch(
+        /\nrepository hold: held by the owner since [^\n]* \(later\); no repository stage applied\n/u,
+      );
+      expect(receipt).toContain("\npending: knowledge lervo_debt (owner_hold)\n");
+      expect(receipt).not.toMatch(/\npending: host stage /u);
       await expect(readdir(resolve(node.runtimes, runtimeName(3)))).rejects.toMatchObject({
         code: "ENOENT",
       });
 
       // None of them reached the held repository, its Node service, or the runtime that Node runs.
-      expect(await snapshot(root)).toEqual(repositoryBefore);
-      expect(await readFile(node.service)).toEqual(serviceBefore);
-      expect(await readFile(node.config)).toEqual(configBefore);
-      expect(await readFile(launcher(node.runtimes, 2), "utf8")).toBe(
-        launcherText(resolve(node.runtimes, runtimeName(2), "node-runtime.js")),
-      );
+      // Retention removed an unused runtime but kept the one the held repository's Node runs.
+      expect({
+        repository: await repositoryDigests(root),
+        service: await digest(node.service),
+        config: await digest(node.config),
+        runtime: await digests(nodeRuntime),
+      }).toEqual(before);
       for (const call of [...ports.applyHost.mock.calls, ...ports.applyReplica.mock.calls])
         expect(JSON.stringify(call)).not.toContain(root);
     },
