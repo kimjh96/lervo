@@ -15,7 +15,6 @@ import {
 import { resolveRepositoryCoordinationHome } from "@lervo/project-storage";
 
 import { claimLogPath } from "../src/claim-log.js";
-import { localClockTime } from "../src/claim-message.js";
 import { claimWriterSessionId } from "../src/claim-conversation.js";
 import {
   reconcileConversationTurn,
@@ -143,7 +142,6 @@ describe("reconciliation at the turn's end", () => {
   it("records the changed paths, claims the conflict-free part, and blocks the Stop once", async () => {
     const { first, second } = app;
     expect(await write(first.sessionId, first.worktree, "src/a.ts")).toBe("{}\n");
-    const held = await conversationAssignment(first.leadAgentId);
     // The second conversation writes without a claim, as a formatter or `node -e` would.
     await writeFile(resolve(second.worktree, "src/a.ts"), "export const a = 2;\n");
     await writeFile(resolve(second.worktree, "src/b.ts"), "export const b = 1;\n");
@@ -154,7 +152,7 @@ describe("reconciliation at the turn's end", () => {
     const answer = await stop(second.sessionId, second.worktree);
     expect(answer.decision).toBe("block");
     expect(answer.reason).toBe(
-      `Lervo found changes in this turn that conflict with other work. \`src/a.ts\` is claimed by Arin (Developer) until ${localClockTime(held.lease!.expiresAt)} in "Log format". Two agents changing one path in parallel conflict when their work integrates. Do not write these paths another way. Mention @Arin with the change you need, or end your turn saying what waits on it. Lervo checks again when this turn ends: what still conflicts then stays unresolved, and sealing waits until it resolves.`,
+      `Lervo found changes in this turn that conflict with other work. \`src/a.ts\` is claimed by Arin (Developer) in "Log format". Two agents changing one path in parallel conflict when their work integrates. Do not write these paths another way. Mention @Arin with the change you need, or end your turn saying what waits on it. Lervo checks again when this turn ends: what still conflicts then stays unresolved, and sealing waits until it resolves.`,
     );
     expect(await changedPathsOf(second.workspaceId)).toEqual(["src/a.ts", "src/b.ts"]);
     expect((await conversationAssignment(second.leadAgentId)).expectedPaths).toEqual(["src/b.ts"]);

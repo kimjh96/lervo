@@ -1,6 +1,8 @@
 // The refusal's message (Lervo ADE coordination, "The message"): one paragraph that says what
-// stopped, the path, the holder, until when, why, what to do next, and where the holder works. The
-// guidance comes before the holder's conversation title, so a long message never loses it.
+// stopped, the path, the holder, why, what to do next and when to try again, and where the holder
+// works. It names no time: a live lease renews while its holder works, so its expiry is not when
+// the path frees. The guidance comes before the holder's conversation title, so a long message
+// never loses it.
 import { MAX_CLAIM_REASON_CHARACTERS } from "@lervo/adapter-contract";
 
 import type { ClaimHolder } from "./claim-contract.js";
@@ -10,12 +12,6 @@ const LISTED_PATHS = 3;
 const MAXIMUM_SHOWN_PATH_CHARACTERS = 200;
 export const CONFLICT_REASON =
   "Two agents changing one path in parallel conflict when their work integrates.";
-
-/** The host's local `HH:MM` of an instant. */
-export function localClockTime(instant: string): string {
-  const time = new Date(instant);
-  return `${String(time.getHours()).padStart(2, "0")}:${String(time.getMinutes()).padStart(2, "0")}`;
-}
 
 function shownPath(path: string): string {
   if (path.length <= MAXIMUM_SHOWN_PATH_CHARACTERS) return path;
@@ -83,26 +79,33 @@ function choices(holder: ClaimHolder, waitFor: string): string {
     : `Continue with other paths, or ${waitFor}.`;
 }
 
+/**
+ * When a lease's path frees: a conversation's lease gives up what its turn did not change when
+ * that turn ends, and another lease once its holder's change is sealed.
+ */
+function leaseWait(holder: ClaimHolder): string {
+  const team = holder.origin === "team";
+  if (holder.workspaceId === null)
+    return `try again after ${team ? `${holder.displayName}'s` : "that"} change is sealed`;
+  return `try again after ${team ? `${holder.displayName}'s` : "that conversation's"} current turn ends`;
+}
+
 function heldMessage(
   code: string,
   subject: string,
   plural: boolean,
   holder: ClaimHolder,
-  until: string | null,
 ): string | null {
   const these = plural ? "these paths" : "this path";
   const guidance = `${CONFLICT_REASON} Do not write ${these} another way.`;
-  const untilTime = until === null ? "" : ` until ${until}`;
-  if (holder.origin === "lervo") {
-    const later = until === null ? "later" : `after ${until}`;
-    return `${subject} ${plural ? "are" : "is"} claimed by Lervo's knowledge maintenance${untilTime}. ${guidance} Continue with other paths, or try again ${later}.`;
-  }
+  if (holder.origin === "lervo")
+    return `${subject} ${plural ? "are" : "is"} claimed by Lervo's knowledge maintenance. ${guidance} Continue with other paths, or try again once that maintenance finishes.`;
   const sealed =
     holder.origin === "team"
       ? `try again after ${holder.displayName}'s change is sealed`
       : "try again after that change is sealed";
   if (code === "path_leased")
-    return `${subject} ${plural ? "are" : "is"} claimed by ${holderLabel(holder)}${untilTime}. ${guidance} ${choices(holder, sealed)}${where(holder)}`;
+    return `${subject} ${plural ? "are" : "is"} claimed by ${holderLabel(holder)}. ${guidance} ${choices(holder, leaseWait(holder))}${where(holder)}`;
   if (code === "path_changed_unsealed")
     return `${subject} ${plural ? "were" : "was"} changed by ${holderLabel(holder)}, and that change is not sealed yet. ${guidance} ${choices(holder, sealed)}${where(holder)}`;
   if (code === "path_awaiting_integration")
@@ -123,9 +126,8 @@ function unheldMessage(code: string, subject: string, plural: boolean): string {
 }
 
 /**
- * The message the agent receives for a refusal, at most the adapter's 2,048 characters. Times are
- * the host's local `HH:MM`. Lervo's own agents are never mentioned, so their refusals offer only
- * other paths or the time.
+ * The message the agent receives for a refusal, at most the adapter's 2,048 characters. Lervo's
+ * own agents are never mentioned, so their refusals offer only other paths or waiting.
  */
 export function claimRefusalMessage(input: {
   readonly code: string;
@@ -133,16 +135,11 @@ export function claimRefusalMessage(input: {
   /** The holder's paths that overlap `paths`, when they differ from them. */
   readonly heldPaths?: readonly string[];
   readonly holder: ClaimHolder | null;
-  readonly clockTime?: (instant: string) => string;
 }): string {
   const { subject, plural } = refusedSubject(input.paths, input.heldPaths);
   const holder = input.holder;
-  const until =
-    holder?.until === null || holder?.until === undefined
-      ? null
-      : (input.clockTime ?? localClockTime)(holder.until);
   const body =
-    (holder === null ? null : heldMessage(input.code, subject, plural, holder, until)) ??
+    (holder === null ? null : heldMessage(input.code, subject, plural, holder)) ??
     unheldMessage(input.code, subject, plural);
   const message = `Lervo stopped this write. ${body}`;
   return message.length <= MAX_CLAIM_REASON_CHARACTERS

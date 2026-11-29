@@ -18,6 +18,7 @@ import {
   type ConversationClaimOutcome,
 } from "./conversation-lease-claim-transition.js";
 import type { ConversationLeaseEventRecorder } from "./conversation-lease-events.js";
+import type { ConversationLeaseNarrowing } from "./conversation-lease-narrowing.js";
 import type { ConversationClaimMode } from "./conversation-lease-widening-plan.js";
 import type { WorkforceAssignment } from "./types.js";
 import { retryConcurrent } from "./workforce-state-io.js";
@@ -62,6 +63,12 @@ export interface WidenConversationLeaseInput {
    * paths no other holder took meanwhile.
    */
   regenerate?: boolean;
+  /**
+   * A reconciliation's changed paths and the assignment revision read before they were listed:
+   * the lease first gives up every entry that overlaps none of them. Only a reconciliation that
+   * judged every changed path, so not one that overflowed, narrows.
+   */
+  narrowing?: ConversationLeaseNarrowing;
   /** The repository instance's local secret for `assignment.claim.refused`'s `pathDigest`. */
   claimPathKey: Uint8Array;
   now?: Date;
@@ -85,6 +92,8 @@ export interface WidenConversationLeaseResult {
   leaseRegenerated: boolean;
   /** The stale lease's paths that the reacquisition gave up to other holders. */
   droppedPaths: string[];
+  /** The lease entries a narrowing released, because the generation no longer changes them. */
+  releasedPaths: string[];
   /** False when an `assignment.claim.refused` event failed; the refusals stand regardless. */
   refusalsRecorded: boolean;
   /** New refusals past the first 32, which recorded no event. */
@@ -94,8 +103,9 @@ export interface WidenConversationLeaseResult {
 /**
  * Widens a conversation assignment's live lease by claims (Lervo ADE coordination, "How a claim
  * widens the lease"). A `request` claims its paths all or none in one scheduler lock hold;
- * `reconcile` claims the conflict-free part, 2,000 paths per lock hold. The lease generation stays;
- * the expiry moves to 10 minutes from now and the revision advances.
+ * `reconcile` claims the conflict-free part, 2,000 paths per lock hold, after its first hold
+ * narrows the lease to what the generation still changes. The lease generation stays; a widening
+ * moves the expiry to 10 minutes from now, and each change of the path set advances the revision.
  */
 export async function widenConversationLease(
   input: WidenConversationLeaseInput,
@@ -123,6 +133,8 @@ export async function widenConversationLease(
       ...(input.signal === undefined ? {} : { signal: input.signal }),
       ...(input.beforeLock === undefined ? {} : { beforeLock: input.beforeLock }),
       ...(input.regenerate === undefined ? {} : { regenerate: input.regenerate }),
+      // The whole change set narrows once; later chunks only widen.
+      ...(input.narrowing === undefined || start !== 0 ? {} : { narrowing: input.narrowing }),
     };
     // Every input is reread under the lock, so only a busy lock is worth another attempt.
     const outcome = await retryConcurrent(() => claimConversationChunk(chunk), ["workforce_busy"]);
@@ -166,6 +178,7 @@ function validatedPaths(input: WidenConversationLeaseInput): string[] {
     !(input.signal === undefined || input.signal instanceof AbortSignal) ||
     !(input.beforeLock === undefined || typeof input.beforeLock === "function") ||
     !(input.regenerate === undefined || typeof input.regenerate === "boolean") ||
+    !validNarrowing(input) ||
     !(input.claimPathKey instanceof Uint8Array) ||
     input.claimPathKey.byteLength < MINIMUM_CLAIM_PATH_KEY_BYTES ||
     typeof input.recordEvent !== "function"
@@ -180,6 +193,18 @@ function validatedPaths(input: WidenConversationLeaseInput): string[] {
   if (input.mode === "request" && paths.length > MAXIMUM_CLAIM_PATHS_PER_CALL)
     fail("assignment_invalid", "A claim request names more than 2,000 paths.");
   return paths;
+}
+
+function validNarrowing(input: WidenConversationLeaseInput): boolean {
+  const narrowing = input.narrowing;
+  if (narrowing === undefined) return true;
+  return (
+    input.mode === "reconcile" &&
+    Number.isSafeInteger(narrowing.revision) &&
+    narrowing.revision >= 1 &&
+    Array.isArray(narrowing.changedPaths) &&
+    (narrowing.changedPaths.length === 0 || normalizeClaimPaths(narrowing.changedPaths) !== null)
+  );
 }
 
 function combinedOutcome(
@@ -202,5 +227,6 @@ function combinedOutcome(
     leaseRenewed: outcomes.some((outcome) => outcome.leaseRenewed),
     leaseRegenerated: outcomes.some((outcome) => outcome.leaseRegenerated),
     droppedPaths: outcomes.flatMap((outcome) => outcome.droppedPaths),
+    releasedPaths: outcomes.flatMap((outcome) => outcome.releasedPaths),
   };
 }

@@ -65,6 +65,7 @@ export type {
   ConversationLeaseEventRecorder,
 } from "./conversation-lease-events.js";
 export { CONVERSATION_LEASE_MS } from "./conversation-lease-claim-transition.js";
+export type { ConversationLeaseNarrowing } from "./conversation-lease-narrowing.js";
 export {
   widenConversationLease,
   type WidenConversationLeaseInput,

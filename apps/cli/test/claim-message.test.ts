@@ -11,9 +11,7 @@ const arin: ClaimHolder = {
   workspaceId: `wsp_${"b".repeat(24)}`,
   conversationTitle: "Log format",
   kind: "changed",
-  until: null,
 };
-const clockTime = () => "14:32";
 
 describe("the refusal's message", () => {
   it("names a changed or sealed holder and its conversation after the guidance", () => {
@@ -43,7 +41,7 @@ describe("the refusal's message", () => {
         holder: lease,
       }),
     ).toBe(
-      'Lervo stopped this write. `docs/scratch/canary-a.md` (inside `docs/scratch`) is claimed by Arin (Developer). Two agents changing one path in parallel conflict when their work integrates. Do not write this path another way. Mention @Arin with the change you need, continue with other paths, or try again after Arin\'s change is sealed. Arin works in the conversation "Log format".',
+      'Lervo stopped this write. `docs/scratch/canary-a.md` (inside `docs/scratch`) is claimed by Arin (Developer). Two agents changing one path in parallel conflict when their work integrates. Do not write this path another way. Mention @Arin with the change you need, continue with other paths, or try again after Arin\'s current turn ends. Arin works in the conversation "Log format".',
     );
     expect(
       claimRefusalMessage({
@@ -88,9 +86,21 @@ describe("the refusal's message", () => {
       },
     });
     expect(message).toContain(
-      "Continue with other paths, or try again after that change is sealed.",
+      "Continue with other paths, or try again after that conversation's current turn ends.",
     );
     expect(message).not.toContain("@");
+  });
+
+  it("waits for the holder's sealed change when its lease belongs to no conversation", () => {
+    expect(
+      claimRefusalMessage({
+        code: "path_leased",
+        paths: ["src/a.ts"],
+        holder: { ...arin, workspaceId: null, conversationTitle: null, kind: "lease" },
+      }),
+    ).toBe(
+      "Lervo stopped this write. `src/a.ts` is claimed by Arin (Developer). Two agents changing one path in parallel conflict when their work integrates. Do not write this path another way. Mention @Arin with the change you need, continue with other paths, or try again after Arin's change is sealed.",
+    );
   });
 
   it("keeps the guidance when long paths fill the message", () => {
@@ -107,11 +117,11 @@ describe("the refusal's message", () => {
     const message = claimRefusalMessage({
       code: "path_leased",
       paths: ["docs/a.md"],
-      holder: { ...arin, origin: "lervo", conversationTitle: null, kind: "lease", until: "x" },
-      clockTime,
+      holder: { ...arin, origin: "lervo", conversationTitle: null, kind: "lease" },
     });
+    // A live lease renews while its holder works, so the message names no time.
     expect(message).toBe(
-      "Lervo stopped this write. `docs/a.md` is claimed by Lervo's knowledge maintenance until 14:32. Two agents changing one path in parallel conflict when their work integrates. Do not write this path another way. Continue with other paths, or try again after 14:32.",
+      "Lervo stopped this write. `docs/a.md` is claimed by Lervo's knowledge maintenance. Two agents changing one path in parallel conflict when their work integrates. Do not write this path another way. Continue with other paths, or try again once that maintenance finishes.",
     );
     expect(message).not.toContain("@");
   });

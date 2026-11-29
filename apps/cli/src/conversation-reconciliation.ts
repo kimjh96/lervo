@@ -47,6 +47,8 @@ export type ConversationReconciliation =
       readonly overflow: boolean;
       /** The lead reacquired the lease under the next generation first. */
       readonly leaseRegenerated: boolean;
+      /** The lease entries the turn's end released, because the generation no longer changes them. */
+      readonly releasedPaths: readonly string[];
     }
   /** Nothing to reconcile: coordination is inactive, or the generation is no longer open. */
   | { readonly status: "skipped"; readonly code: string }
@@ -93,11 +95,12 @@ async function conflictsOf(
 
 /**
  * Reconciles the conversation's newest generation: lists what its checkout changed since the
- * generation's base, records it on the generation, and claims the conflict-free part under the
- * scheduler lock (`assignment.lease.widened` with `cause: reconcile`). A lead whose lease expired,
- * or which another of its sessions holds, reacquires it first; a lease with less than 5 minutes
- * left renews even when nothing new is claimed. Each conflict records `assignment.claim.refused`
- * once. It never throws: a failure defers to the next reconciliation.
+ * generation's base, records it on the generation, narrows the lease to the entries those changes
+ * overlap (`assignment.lease.narrowed`), and claims the conflict-free part under the scheduler
+ * lock (`assignment.lease.widened` with `cause: reconcile`). A lead whose lease expired, or which
+ * another of its sessions holds, reacquires it first; a lease with less than 5 minutes left
+ * renews even when nothing new is claimed. Each conflict records `assignment.claim.refused` once.
+ * It never throws: a failure defers to the next reconciliation.
  */
 export async function reconcileConversationCheckout(
   input: ReconcileConversationInput,
@@ -120,6 +123,9 @@ async function reconcile(
   if (generation === null || generation.assignmentId !== conversation.assignmentId)
     return { status: "skipped", code: "workspace_not_found" };
   if (!OPEN_STATES.has(generation.state)) return { status: "skipped", code: "workspace_not_open" };
+  // Read before Git lists the changes: a claim that widens the lease after this may write a path
+  // the listing misses, so its revision keeps the lease from narrowing this time.
+  const assignment = await readAssignment(repositoryRoot, conversation.assignmentId);
   const changed = await (input.ports ?? defaultPorts).changedPaths(conversation.worktree, {
     baseCommit: generation.baseCommit,
     integrationTargetDigest: generation.integrationTargetDigest,
@@ -138,7 +144,6 @@ async function reconcile(
       workspaces,
       now,
     });
-    const assignment = await readAssignment(repositoryRoot, conversation.assignmentId);
     const result = await widenConversationLease({
       repositoryRoot,
       assignmentId: conversation.assignmentId,
@@ -149,6 +154,10 @@ async function reconcile(
       mode: "reconcile",
       claimantWorkspaceId: conversation.workspaceId,
       regenerate: true,
+      // An overflowing set holds only its top-level entries, so it cannot tell what still changes.
+      ...(recorded.overflow
+        ? {}
+        : { narrowing: { changedPaths: recorded.paths, revision: assignment.revision } }),
       leaseHolderWorkspaceIds: conversationLeaseHolderWorkspaceIds(workspaces),
       recordedRefusals: input.recordedRefusals,
       claimPathKey: await readOrCreateClaimPathKey(repositoryRoot),
@@ -165,6 +174,7 @@ async function reconcile(
       conflicts: await conflictsOf(repositoryRoot, result.refusals, workspaces),
       overflow: recorded.overflow,
       leaseRegenerated: result.leaseRegenerated,
+      releasedPaths: result.releasedPaths,
     };
   } finally {
     await storage.close();
