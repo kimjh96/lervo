@@ -4,7 +4,7 @@ import { createIntl, RawIntlProvider } from "react-intl";
 import { bindAppUpdate, bindConnection, bindHostUpdate } from "../features/connection";
 import { bindProjects, useProjectStore } from "../features/projects";
 import { bindProviders } from "../features/providers";
-import { bindAgentMarks, bindProfile } from "../features/agents";
+import { bindAgentMarks, bindProfile, bindTeamChanges } from "../features/agents";
 import { bindStart, bindStartDraft } from "../features/start";
 import { bindWorkspaces, notificationMessages, useWorkspaceStore } from "../features/workspaces";
 import { chooseLocale, defaultLocale, messagesFor } from "../i18n/catalog";
@@ -61,6 +61,7 @@ export function App(props: { adapters: Adapters; notifier: Notifier }) {
       ),
       bindStart(),
       bindProfile(),
+      bindTeamChanges(commands),
       bindStartDraft(drafts),
     ];
     // ⌘N (Ctrl+N elsewhere) opens the start screen, as the "New work" row shows.

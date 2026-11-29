@@ -4,6 +4,7 @@
  */
 export { showProjectAgents } from "./listing";
 export { bindProfile, closeProfile, listSettled, openProfile } from "./store";
+export { bindTeamChanges } from "./team-changes";
 export {
   HIRE_PRODUCT_OWNER,
   PRODUCT_OWNER_ROLE,
