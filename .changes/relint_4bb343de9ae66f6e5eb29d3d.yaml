@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_4bb343de9ae66f6e5eb29d3d"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Let an agent continue its own idle conversation's work in another conversation instead of being refused by it."

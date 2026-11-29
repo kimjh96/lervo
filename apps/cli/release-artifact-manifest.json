@@ -2,7 +2,7 @@
   "schemaVersion": 11,
   "artifact": {
     "name": "@lervo/cli",
-    "version": "0.73.0",
+    "version": "0.74.0",
     "description": "Lervo CLI for managing AI agent execution and evidence in local repositories",
     "keywords": [
       "ai-agents",
@@ -174,22 +174,22 @@
       {
         "path": "dist/native/cas-io-darwin.node",
         "size": 86256,
-        "sha256": "sha256:9a06065acd41df50b9e7f3a5eab421b91ab97d0d19d8f2af8d1e755902f525b9"
+        "sha256": "sha256:ea014fc6a87e2ebad6077d590396b8bd061ace6d732c243202645cd755f51c7a"
       },
       {
         "path": "dist/native/cas-io.json",
         "size": 320,
-        "sha256": "sha256:11eef65c82348b667ae4885c925ea1c3c34b826fd3db89e0e1b4b21ae2a7a382"
+        "sha256": "sha256:98888dcfe0d4961ef98c2cf3ae72313479b8f3cd1a056f7f95df6599b47c4ac0"
       },
       {
         "path": "dist/native/file-sync-darwin.node",
         "size": 85192,
-        "sha256": "sha256:72f477a8f4c4f88c859519e78a8a75b6a409d35a52ef7667cd18a0abeb810f75"
+        "sha256": "sha256:9017e1a758e7b22b87a9014ccdf27768cc8deacd32907ac8c93b89c44c291941"
       },
       {
         "path": "dist/native/file-sync.json",
         "size": 320,
-        "sha256": "sha256:523d37d413403b0262e3a3fe1f4a400f3b8e9ffafc49f2e73298334e70e8aa74"
+        "sha256": "sha256:f104abad933a0fecfede498a0908138e20d0430ac24aa9f94ffdea265aaa6333"
       },
       {
         "path": "dist/node-runtime.js",
@@ -203,13 +203,13 @@
       },
       {
         "path": "dist/repository-runtime.js",
-        "size": 12600395,
-        "sha256": "sha256:1967008b4f148a8ca87cace4ea495b4290c4a139e69c8369aacb4e64075075b6"
+        "size": 12649205,
+        "sha256": "sha256:902ff2002c925f8c50acfe3ebbb8fc315398080d6cca65187a76e8a20addfd3c"
       },
       {
         "path": "dist/repository-runtime.json",
         "size": 421,
-        "sha256": "sha256:016a4e2718d65a2e786f6a6d0618a3367be717b2668f3579ec4bc436c1685ff2"
+        "sha256": "sha256:8b5af7ab5c84737fab8c8a1c89829cc8e053f3c3594a0b89fbdef9bce0e50a7a"
       },
       {
         "path": "dist/terminal-hook-launcher.mjs",
@@ -218,12 +218,12 @@
       },
       {
         "path": "dist/terminal-hook.js",
-        "size": 7346250,
-        "sha256": "sha256:2e4d9981b2deaf00fb85b57dac2991061f5916aba64ec39e0863fbf48c1c5beb"
+        "size": 7346830,
+        "sha256": "sha256:340d79dcb4e90e6f562ca970b40782869a669bcf06e658b89f23bae607debce6"
       }
     ],
     "fileCount": 14,
-    "contentDigest": "sha256:b2d7682b5411ff0399df3952f595032224030b994b10ef58d4a0e4e927f323c4"
+    "contentDigest": "sha256:33bf0412115ee01a7622b9abea6fb066b0d85e4be521881195bb3e5294ce8f9e"
   },
   "dependencies": {
     "portable": [
@@ -336,5 +336,5 @@
       }
     ]
   },
-  "artifactDigest": "sha256:715a1837a15912416785b45015f80cd955cf1738488a51a3c36be37ddb8e0dc0"
+  "artifactDigest": "sha256:5adca4abb0e9ba2ddf376ffa9f4b958fe51b64ef908cf34e7e7d0b7ef8fc099c"
 }

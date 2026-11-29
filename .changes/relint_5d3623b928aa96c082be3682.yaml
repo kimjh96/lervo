@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_5d3623b928aa96c082be3682"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Add workspace.restore and lervo workspace restore, which open a new workspace with a removed workspace's kept changes back as uncommitted changes."

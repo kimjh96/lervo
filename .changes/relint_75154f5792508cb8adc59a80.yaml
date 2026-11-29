@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_75154f5792508cb8adc59a80"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "lervo upgrade refuses to move a Node to another checkout whose event store lacks the old checkout's records, with node_root_move_store_diverged. Only that repository is blocked; the host follower continues with the others, and neither store is changed."

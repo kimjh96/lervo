@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_cd08e92417751a227460803f"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "List every agent of a conversation in workspace.list, even one whose launch record comes before the lead's first kept record."
