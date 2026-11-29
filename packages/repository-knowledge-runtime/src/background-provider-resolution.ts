@@ -1,6 +1,5 @@
 import { readConvergenceOwnerHost } from "./convergence-owner-host.js";
-import { listAssignments } from "@lervo/agent-workforce";
-import { hasCurrentForegroundLease } from "./foreground-admission.js";
+import { foregroundWorkPending } from "./foreground-admission.js";
 import { probeBackgroundProviderCli } from "./provider-cli-probe-budget.js";
 import { type ProviderCliIdentity } from "./provider-cli-identity.js";
 import { resolve } from "node:path";
@@ -72,12 +71,7 @@ export async function admittedBackgroundContext<T extends BackgroundProviderCont
   )
     throw new KnowledgeConvergenceRuntimeError("knowledge_authority_unavailable");
   const liveWorkPending =
-    context.liveWorkPending ??
-    (async () =>
-      hasCurrentForegroundLease(
-        await listAssignments(context.storage.paths.repositoryRoot),
-        Date.now(),
-      ));
+    context.liveWorkPending ?? foregroundWorkPending(context.storage.paths.repositoryRoot);
   // ADR-0612: the selection orders the providers the delegation allows; admission still decides
   // which of them can run here, so an unavailable one falls through to the next.
   const selection = context.modelSelection ?? (await readHostModelSelection()).selection;

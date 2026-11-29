@@ -137,6 +137,7 @@ export async function classifyDeferredDocumentRoutes(
       code !== undefined &&
       [
         "knowledge_capacity_unavailable",
+        "knowledge_foreground_yield",
         "knowledge_provider_paused",
         "knowledge_usage_unavailable",
         "knowledge_compile_failed",

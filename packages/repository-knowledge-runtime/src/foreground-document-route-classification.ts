@@ -61,6 +61,7 @@ export async function classifyForegroundDocumentRoutes(input: {
       [
         "knowledge_provider_paused",
         "knowledge_capacity_unavailable",
+        "knowledge_foreground_yield",
         "knowledge_provider_rejected",
         "knowledge_provider_admission_rejected",
       ].includes(error.code)

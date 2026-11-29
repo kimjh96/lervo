@@ -5,6 +5,7 @@ import {
   readAutonomousKnowledgeStatus,
 } from "@lervo/repository-knowledge-runtime";
 import type { CliIo } from "./types.js";
+import { resolveCommandRoots } from "./terminal-roots.js";
 import { runKnowledgeConvergenceDelegationCommand } from "./knowledge-convergence-delegation-command.js";
 import { runKnowledgeConvergenceOwnerCommand } from "./knowledge-convergence-owner-command.js";
 import { runKnowledgeConvergenceDoctorCommand } from "./knowledge-convergence-doctor-command.js";
@@ -29,14 +30,16 @@ export async function runKnowledgeConvergenceCommand(
     return 1;
   }
   try {
+    // ADR-0675: a linked worktree, such as an ADE workspace, reads its repository's resident.
+    const { evidenceRoot } = await resolveCommandRoots(io.cwd);
     if (args[0] === "status") {
-      const paths = resolveProjectPaths(io.cwd);
+      const paths = resolveProjectPaths(evidenceRoot);
       const manifest = await loadProjectManifest(paths.repositoryRoot);
       const status = await readAutonomousKnowledgeStatus({ paths, manifest });
       io.stdout(`${JSON.stringify(status, null, args.includes("--json") ? 2 : undefined)}\n`);
       return 0;
     }
-    const storage = await openReadOnlyProjectStorage(io.cwd);
+    const storage = await openReadOnlyProjectStorage(evidenceRoot);
     try {
       const status = await inspectAutonomousKnowledgeStatus(storage);
       io.stdout(`${JSON.stringify(status, null, args.includes("--json") ? 2 : undefined)}\n`);

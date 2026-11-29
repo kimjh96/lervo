@@ -14,6 +14,14 @@ import {
   admissionOwnerAlive as alive,
   queryKnowledgeProviderAdmissionState,
 } from "./provider-admission-query.js";
+import {
+  createForegroundShareTable,
+  foregroundShareNextAt,
+  latestForegroundShareGrant,
+  KNOWLEDGE_FOREGROUND_YIELD,
+  recordForegroundShareGrant,
+  type KnowledgeProviderAdmissionMode,
+} from "./foreground-share.js";
 
 async function database(directory: string): Promise<DatabaseSync> {
   await mkdir(directory, { recursive: true, mode: 0o700 });
@@ -57,6 +65,7 @@ async function database(directory: string): Promise<DatabaseSync> {
     db.exec("ALTER TABLE provider_pauses ADD COLUMN reprobe_attempts INTEGER NOT NULL DEFAULT 0");
   if (!pauseColumns.some((row) => row.name === "last_reprobe_at"))
     db.exec("ALTER TABLE provider_pauses ADD COLUMN last_reprobe_at INTEGER");
+  createForegroundShareTable(db);
   return db;
 }
 
@@ -78,7 +87,24 @@ function rows(db: DatabaseSync): AdmissionRow[] {
     .all() as unknown as AdmissionRow[];
 }
 
-/** One shared host authority admits at most two background calls, with oldest-waiter fairness. */
+/** An explicit probe, or a due automatic reprobe of an unknown-reset pause, passes the pause. */
+function pauseBypassed(
+  pause: Record<string, unknown>,
+  purpose: string | null | undefined,
+  now: number,
+): boolean {
+  return (
+    purpose === "availability_probe" ||
+    (purpose === "pause_reprobe" && pause.reset_at === null && providerPauseReprobeAt(pause) <= now)
+  );
+}
+
+/**
+ * One shared host authority admits at most two background calls, with oldest-waiter fairness.
+ * While a foreground turn runs, it admits only the foreground share: one call at a time, at most
+ * one per share interval. A call the share refuses throws `knowledge_foreground_yield`; null
+ * stays host capacity (ADR-0675).
+ */
 export async function acquireKnowledgeProviderAdmission(input: {
   repositoryRoot: string;
   provider: "codex" | "claude";
@@ -98,26 +124,26 @@ export async function acquireKnowledgeProviderAdmission(input: {
   try {
     db.exec("BEGIN IMMEDIATE");
     transactionOpen = true;
-    if (liveWorkPending) {
+    const mode: KnowledgeProviderAdmissionMode = liveWorkPending ? "foreground_share" : "idle";
+    if (
+      mode === "foreground_share" &&
+      foregroundShareNextAt(latestForegroundShareGrant(db), now) !== null
+    ) {
       db.prepare("DELETE FROM requests WHERE repository_hash = ? AND nonce IS NULL").run(
         repositoryHash,
       );
       db.exec("COMMIT");
       transactionOpen = false;
-      return null;
+      throw new KnowledgeConvergenceRuntimeError(KNOWLEDGE_FOREGROUND_YIELD);
     }
+    const maximum = mode === "idle" ? 2 : 1;
     const pause = sqliteRow(
       db.prepare("SELECT * FROM provider_pauses WHERE provider = ?").get(input.provider),
     );
     if (
       pause !== undefined &&
       (pause.reset_at === null || typeof pause.reset_at !== "number" || pause.reset_at > now) &&
-      input.purpose !== "availability_probe" &&
-      !(
-        input.purpose === "pause_reprobe" &&
-        pause.reset_at === null &&
-        providerPauseReprobeAt(pause) <= now
-      )
+      !pauseBypassed(pause, input.purpose, now)
     ) {
       db.prepare("DELETE FROM requests WHERE repository_hash = ? AND nonce IS NULL").run(
         repositoryHash,
@@ -149,12 +175,11 @@ export async function acquireKnowledgeProviderAdmission(input: {
       return null;
     }
     const own = rows(db).find((row) => row.repository_hash === repositoryHash);
-    if (own?.nonce != null) {
-      db.exec("COMMIT");
-      transactionOpen = false;
-      return null;
-    }
-    if (own !== undefined && own.owner_pid !== process.pid && alive(own.owner_pid)) {
+    // This repository already holds a call, or another live process waits for it.
+    if (
+      own?.nonce != null ||
+      (own !== undefined && own.owner_pid !== process.pid && alive(own.owner_pid))
+    ) {
       db.exec("COMMIT");
       transactionOpen = false;
       return null;
@@ -174,21 +199,21 @@ export async function acquireKnowledgeProviderAdmission(input: {
       const providerPause = paused.get(row.provider ?? "");
       return (
         row.nonce === null &&
-        (providerPause === undefined ||
-          row.purpose === "availability_probe" ||
-          (row.purpose === "pause_reprobe" &&
-            providerPause.reset_at === null &&
-            providerPauseReprobeAt(providerPause) <= now))
+        (providerPause === undefined || pauseBypassed(providerPause, row.purpose, now))
       );
     });
-    if (active.length >= 2 || first?.repository_hash !== repositoryHash) {
+    if (active.length >= maximum || first?.repository_hash !== repositoryHash) {
       db.exec("COMMIT");
       transactionOpen = false;
+      // The share runs one call at a time; a full host without a running turn is capacity.
+      if (mode === "foreground_share" && active.length >= 1)
+        throw new KnowledgeConvergenceRuntimeError(KNOWLEDGE_FOREGROUND_YIELD);
       return null;
     }
     db.prepare(
       "UPDATE requests SET nonce=?, acquired_at=?, expires_at=? WHERE repository_hash=? AND nonce IS NULL",
     ).run(nonce, now, now + 10 * 60_000, repositoryHash);
+    if (mode === "foreground_share") recordForegroundShareGrant(db, repositoryHash, now);
     if (input.purpose === "pause_reprobe" && pause?.reset_at === null)
       db.prepare(
         "UPDATE provider_pauses SET reprobe_attempts=MIN(32,reprobe_attempts+1),last_reprobe_at=? WHERE provider=?",
@@ -198,7 +223,8 @@ export async function acquireKnowledgeProviderAdmission(input: {
         repositoryHash,
         nonce,
         active: active.length + 1,
-        maximum: 2,
+        maximum,
+        mode,
         acquiredAt: now,
       }),
     );
@@ -278,6 +304,7 @@ export async function knowledgeProviderAdmissionState(input: {
   observedAt: string | null;
   reason: "quota" | "authentication" | null;
   nextReprobeAt: string | null;
+  foregroundShareNextAt: string | null;
 }> {
   const db = await database(
     input.directory ?? resolve(homedir(), ".lervo", "state", "knowledge-provider-admission"),

@@ -76,15 +76,22 @@ it("reclaims an interrupted owner's active slot before its timeout", async () =>
   expect(recovered).not.toBeNull();
   await recovered!.release();
 });
-it("yields to live work and never guesses an unknown provider reset", async () => {
+it("yields to live work beyond its share and never guesses an unknown provider reset", async () => {
   const input = await host();
-  expect(
-    await acquireKnowledgeProviderAdmission({
+  const shared = await acquireKnowledgeProviderAdmission({
+    ...input,
+    repositoryRoot: "/repo/a",
+    liveWorkPending: async () => true,
+  });
+  expect(shared).not.toBeNull();
+  await shared!.release();
+  await expect(
+    acquireKnowledgeProviderAdmission({
       ...input,
       repositoryRoot: "/repo/a",
       liveWorkPending: async () => true,
     }),
-  ).toBeNull();
+  ).rejects.toMatchObject({ code: "knowledge_foreground_yield" });
   await pauseKnowledgeProvider({
     ...input,
     reason: "quota",
@@ -186,4 +193,80 @@ it("atomically advances a due pause re-probe before another repository can claim
     nextReprobeAt: new Date(observed.getTime() + 3 * 60 * 60_000).toISOString(),
   });
   await admitted!.release();
+});
+
+it("admits one foreground-share call at a time, at most one per share interval", async () => {
+  const input = await host();
+  const start = new Date("2026-11-29T09:00:00.000Z").getTime();
+  const at = (minutes: number) => () => new Date(start + minutes * 60_000);
+  const live = { ...input, liveWorkPending: async () => true };
+  const yielded = { code: "knowledge_foreground_yield" };
+  const first = await acquireKnowledgeProviderAdmission({
+    ...live,
+    repositoryRoot: "/repo/a",
+    now: at(0),
+  });
+  expect(first).not.toBeNull();
+  expect(await knowledgeProviderAdmissionState({ ...input, now: new Date(start) })).toMatchObject({
+    activeCalls: 1,
+    foregroundShareNextAt: new Date(start + 15 * 60_000).toISOString(),
+  });
+  // Another repository's turn runs too: the share is spent, whoever asks.
+  await expect(
+    acquireKnowledgeProviderAdmission({ ...live, repositoryRoot: "/repo/b", now: at(1) }),
+  ).rejects.toMatchObject(yielded);
+  // Without a running turn, the host's ordinary limit still admits a second call beside it.
+  const idle = await acquireKnowledgeProviderAdmission({
+    ...input,
+    repositoryRoot: "/repo/b",
+    now: at(1),
+  });
+  expect(idle).not.toBeNull();
+  // The interval passed, but another call is in flight: the share runs one call at a time.
+  await first!.release();
+  await expect(
+    acquireKnowledgeProviderAdmission({ ...live, repositoryRoot: "/repo/a", now: at(16) }),
+  ).rejects.toMatchObject(yielded);
+  await idle!.release();
+  const second = await acquireKnowledgeProviderAdmission({
+    ...live,
+    repositoryRoot: "/repo/a",
+    now: at(16),
+  });
+  expect(second).not.toBeNull();
+  await second!.release();
+  await expect(
+    acquireKnowledgeProviderAdmission({ ...live, repositoryRoot: "/repo/a", now: at(30) }),
+  ).rejects.toMatchObject(yielded);
+});
+
+it("keeps a running turn from taking a share while the provider is paused", async () => {
+  const input = await host();
+  await pauseKnowledgeProvider({
+    ...input,
+    reason: "quota",
+    observationHash: `sha256:${"e".repeat(64)}`,
+    resetAt: null,
+  });
+  await expect(
+    acquireKnowledgeProviderAdmission({
+      ...input,
+      repositoryRoot: "/repo/a",
+      liveWorkPending: async () => true,
+    }),
+  ).rejects.toMatchObject({ code: "knowledge_provider_paused" });
+  expect(await knowledgeProviderAdmissionState(input)).toMatchObject({
+    foregroundShareNextAt: null,
+  });
+});
+
+it("reports a full host as capacity, never as a foreground yield", async () => {
+  const input = await host();
+  const first = await acquireKnowledgeProviderAdmission({ ...input, repositoryRoot: "/repo/a" });
+  const second = await acquireKnowledgeProviderAdmission({ ...input, repositoryRoot: "/repo/b" });
+  expect(
+    await acquireKnowledgeProviderAdmission({ ...input, repositoryRoot: "/repo/c" }),
+  ).toBeNull();
+  await first!.release();
+  await second!.release();
 });

@@ -1,8 +1,7 @@
 import { pauseKnowledgeProviderFailure } from "./provider-failure-pause.js";
 import { assertConvergenceDelegation, loadConvergenceDelegation } from "./delegation.js";
 import { reserveConvergenceProviderCall } from "./provider-budget.js";
-import { listAssignments } from "@lervo/agent-workforce";
-import { hasCurrentForegroundLease } from "./foreground-admission.js";
+import { foregroundWorkPending } from "./foreground-admission.js";
 import type { RepositoryDocumentNormalizationCompiler } from "@lervo/repository-knowledge";
 import {
   createProcessDocumentNormalizationCompiler,
@@ -36,12 +35,7 @@ export async function createBackgroundNormalizationCompiler(
       repositoryRoot: context.storage.paths.repositoryRoot,
       provider: context.provider,
       liveWorkPending:
-        context.liveWorkPending ??
-        (async () =>
-          hasCurrentForegroundLease(
-            await listAssignments(context.storage.paths.repositoryRoot),
-            Date.now(),
-          )),
+        context.liveWorkPending ?? foregroundWorkPending(context.storage.paths.repositoryRoot),
       ...directory,
     });
     if (admission === null)

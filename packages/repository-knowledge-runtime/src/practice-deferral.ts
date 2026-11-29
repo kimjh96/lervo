@@ -14,6 +14,7 @@ export function practiceResumeAt(error: unknown, now: Date): string | null {
       "provider_not_admitted",
       "knowledge_provider_paused",
       "knowledge_capacity_unavailable",
+      "knowledge_foreground_yield",
       "knowledge_authority_unavailable",
     ].includes(code)
   )

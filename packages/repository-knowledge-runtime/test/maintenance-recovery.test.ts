@@ -19,6 +19,7 @@ import {
 import { applyVerifiedFreshness } from "../src/freshness-auto-apply.js";
 import { recoverFreshnessCandidates } from "../src/freshness-candidate-recovery.js";
 import { runDocumentFreshnessCycle } from "../src/freshness-stage.js";
+import { acquireKnowledgeProviderAdmission } from "../src/provider-admission.js";
 import { freshnessFixture, type FreshnessFixture } from "./freshness-fixture.js";
 
 /** AGENTS.md invariant 5: documents a test treats as Lervo-managed; every other one is user-owned. */
@@ -205,7 +206,15 @@ it("records no cycle event for a review deferred without progress", async () => 
   expect((await listFreshnessCandidates(f.root))[0]!.state).toBe("generated");
   const events = f.eventsOf("document.freshness.cycle.completed").length;
   const calls = (await f.providerCalls()).length;
-  // Live work defers the review before any provider call; the stage stays open and retries.
+  // ADR-0675: another repository's call spent the host's foreground share, so while a turn
+  // runs the review defers before any provider call; the stage stays open and retries.
+  const share = await acquireKnowledgeProviderAdmission({
+    repositoryRoot: `${f.root}-other`,
+    provider: "claude",
+    directory: f.admissionDirectory,
+    liveWorkPending: async () => true,
+  });
+  await share!.release();
   const busy = () =>
     runDocumentFreshnessCycle({
       context: {
@@ -219,7 +228,10 @@ it("records no cycle event for a review deferred without progress", async () => 
       },
     });
   for (let attempt = 0; attempt < 2; attempt++)
-    expect(await busy()).toMatchObject({ status: "completed", deferred: expect.any(String) });
+    expect(await busy()).toMatchObject({
+      status: "completed",
+      deferred: "knowledge_foreground_yield",
+    });
   // ADR-0580: a deferral that spent and settled nothing moves no event head.
   expect(f.eventsOf("document.freshness.cycle.completed")).toHaveLength(events);
   expect(await f.providerCalls()).toHaveLength(calls);

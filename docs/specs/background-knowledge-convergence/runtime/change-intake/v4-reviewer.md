@@ -14,7 +14,7 @@ Each sub-job review call follows these steps:
 4. Measurement emits one `resource.usage.recorded` per call, including failed calls.
 5. A quota or authentication failure pauses the provider in admission and settles the job `knowledge_provider_paused`. Missing or invalid usage settles `knowledge_usage_unavailable`.
 
-Before claiming change jobs, each v4 worker run checks for live foreground work and a paused provider. Either condition leaves jobs queued, so a quota window or active session does not spend their attempts.
+Before claiming change jobs, each v4 worker run checks whether host admission would hold its call: a paused provider, a full host, or a running foreground turn whose share is spent ([ADR-0675](../../../../decisions/knowledge/maintenance/0675-give-background-knowledge-a-bounded-share-while-turns-run.md)). Any of these leaves jobs queued, so a quota window or a working session does not spend their attempts.
 
 ## Usage attribution
 

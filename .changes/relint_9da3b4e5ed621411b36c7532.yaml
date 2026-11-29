@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_9da3b4e5ed621411b36c7532"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Background knowledge yields only to a running foreground turn, not a held lease, and takes one call per 15 minutes beside it; a refusal reports knowledge_foreground_yield. Convergence status and Stop read a linked worktree's repository resident."
