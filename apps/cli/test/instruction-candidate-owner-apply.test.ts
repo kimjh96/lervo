@@ -384,7 +384,7 @@ describe("owner-stated rules the document layout refuses (#762)", () => {
     });
     const generated = resolve(wsl.root, "docs/instructions/generated");
     await mkdir(generated, { recursive: true });
-    for (let index = 0; index < 32; index += 1)
+    for (let index = 0; index < MAXIMUM_GENERATED_INSTRUCTIONS; index += 1)
       await writeFile(
         resolve(generated, `note-${String(index).padStart(2, "0")}.md`),
         `# Note ${index}\n\nKeep this note.\n`,
@@ -401,12 +401,12 @@ describe("owner-stated rules the document layout refuses (#762)", () => {
         now: () => new Date(start + minutes * 60_000),
       });
 
-    // Both are refused at 32 documents.
+    // Both are refused while the folder is full.
     expect(await apply(0)).toEqual({ applied: 0, deferred: 2 });
     const refused = await readInstructionApplyFailures(wsl.root);
     expect([...refused.values()].map((failure) => failure.attempts)).toEqual([1, 1]);
 
-    // One slot frees: the first candidate applies and fills it, so the second meets 32 documents
+    // One slot frees: the first candidate applies and fills it, so the second meets a full folder
     // again, the layout it already recorded, and stays parked.
     await rm(resolve(generated, "note-00.md"));
     await commit("free one slot");
