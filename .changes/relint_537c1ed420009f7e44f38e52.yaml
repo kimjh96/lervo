@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_537c1ed420009f7e44f38e52"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Reinstalling an unchanged Node runtime no longer touches its files, so a history move stops refusing the services that run from that runtime as unknown code."
