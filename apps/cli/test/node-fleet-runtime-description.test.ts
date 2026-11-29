@@ -1,4 +1,4 @@
-import { lstat, mkdtemp, rm, utimes } from "node:fs/promises";
+import { chmod, lstat, mkdtemp, rm, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 
@@ -24,7 +24,10 @@ vi.mock("node:fs/promises", async (original) => {
         : lstat(path, ...rest)) as typeof actual.lstat,
   };
 });
-vi.mock("../src/runtime-dependency-materialization.js", () => ({
+vi.mock("../src/runtime-dependency-materialization.js", async (original) => ({
+  ensureRuntimeFileMode: (
+    await original<typeof import("../src/runtime-dependency-materialization.js")>()
+  ).ensureRuntimeFileMode,
   inspectRuntimeDependencies: async () => "current",
   materializeRuntimeDependencies: async () => undefined,
 }));
@@ -94,6 +97,27 @@ describe("the installed Node runtime description", () => {
       const before = Date.now();
       expect(await materializeInstalledNodeLauncher(home)).toBe(launcher);
       expect((await lstat(directory)).mtimeMs).toBeGreaterThanOrEqual(before - 1_000);
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  });
+
+  it("leaves a reused runtime's payload and launcher change times alone and restores a mode", async () => {
+    // A process started from this runtime reads a later change time as code rewritten under it
+    // in the history-move writer scan (ADR-0680); the argo move's own reinstall once did that.
+    const home = await mkdtemp(resolve(tmpdir(), "lervo-runtime-material-"));
+    try {
+      await materializeInstalledNodeLauncher(home);
+      const { payload, launcher } = await describeInstalledNodeLauncher(home);
+      const before = await Promise.all([lstat(payload), lstat(launcher)]);
+      await new Promise((settle) => setTimeout(settle, 20));
+      await materializeInstalledNodeLauncher(home);
+      const after = await Promise.all([lstat(payload), lstat(launcher)]);
+      expect(after.map((entry) => entry.ctimeMs)).toEqual(before.map((entry) => entry.ctimeMs));
+      await chmod(launcher, 0o755);
+      await materializeInstalledNodeLauncher(home);
+      expect((await lstat(launcher)).mode & 0o777).toBe(0o700);
+      expect((await lstat(payload)).mode & 0o777).toBe(0o600);
     } finally {
       await rm(home, { recursive: true, force: true });
     }

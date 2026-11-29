@@ -15,6 +15,16 @@ import { dirname, relative, resolve } from "node:path";
 import { failNodeFleetApply } from "./node-fleet-apply-contract.js";
 import { dependencyHash, type RuntimeDependencyClosure } from "./runtime-dependency-closure.js";
 
+/**
+ * Sets an installed runtime file's mode only when it differs. A chmod of an unchanged file still
+ * updates its inode change time, and the history-move writer scan (ADR-0680) reads a change time
+ * later than a process's start as code rewritten under it, so a runtime that a running process
+ * loaded must not be touched when its bytes and mode already match.
+ */
+export async function ensureRuntimeFileMode(path: string, mode: number): Promise<void> {
+  if (((await lstat(path)).mode & 0o777) !== mode) await chmod(path, mode);
+}
+
 function packageDirectory(root: string, index: number): string {
   return resolve(root, ".lervo-packages", String(index));
 }
@@ -147,7 +157,7 @@ export async function materializeRuntimeDependencies(
       if (!(await readFile(path)).equals(typeof bytes === "string" ? Buffer.from(bytes) : bytes))
         conflict();
     }
-    await chmod(path, executable ? 0o700 : 0o600);
+    await ensureRuntimeFileMode(path, executable ? 0o700 : 0o600);
   };
   for (const [index, entry] of closure.packages.entries()) {
     await mkdir(resolve(packageDirectory(root, index), "node_modules"), {
