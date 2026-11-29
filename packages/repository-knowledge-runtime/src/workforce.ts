@@ -13,6 +13,8 @@ import {
 } from "@lervo/agent-workforce";
 import {
   canonicalJson,
+  convergenceInputArtifactHash,
+  putConvergenceStageResult,
   sha256,
   stableId,
   type KnowledgeConvergenceInput,
@@ -140,7 +142,7 @@ export async function withConvergenceAssignment(input: {
     throw new KnowledgeConvergenceRuntimeError("knowledge_authority_unavailable");
   const taskIdentity = `knowledge.convergence.${input.stage}.${sha256(canonicalJson([input.state.obligationId, input.state.stageData, input.role, input.paths])).slice(7, 31)}`;
   const taskType = input.role === "integrator" ? "repository.integration" : taskIdentity;
-  const inputArtifactHash = sha256(canonicalJson(input.state));
+  const inputArtifactHash = convergenceInputArtifactHash(input.state);
   let assignment = (await listAssignments(root)).find(
     (candidate) =>
       candidate.taskType === taskType &&
@@ -300,7 +302,7 @@ export async function withConvergenceAssignment(input: {
       },
     },
   };
-  const stored = await input.storage.artifacts.put(canonicalJson(result));
+  const stored = await putConvergenceStageResult(input.storage.artifacts, result);
   await assertCurrent();
   await completeAssignment({
     repositoryRoot: root,

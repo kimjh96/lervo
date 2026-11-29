@@ -1,4 +1,8 @@
-import { sha256, type KnowledgeConvergenceInput } from "@lervo/repository-knowledge";
+import {
+  resolveConvergenceInput,
+  sha256,
+  type KnowledgeConvergenceInput,
+} from "@lervo/repository-knowledge";
 import type { EventEnvelope } from "@lervo/schemas";
 import { visitEventsOfTypes } from "@lervo/storage-contract";
 import type { ConvergenceRuntimeContext } from "./stage-context.js";
@@ -45,12 +49,23 @@ export async function hasCanonicalNormalizationLineage(
       throw new KnowledgeConvergenceRuntimeError("knowledge_effect_uncertain");
     return JSON.parse(new TextDecoder("utf8", { fatal: true }).decode(bytes)) as T;
   };
+  // ADR-0667: a referenced result reads back with its baseline; a bad part is uncertain proof.
+  const loadInput = async (hash: string): Promise<KnowledgeConvergenceInput> => {
+    try {
+      return (await resolveConvergenceInput(
+        context.storage.artifacts,
+        await load<unknown>(hash),
+      )) as KnowledgeConvergenceInput;
+    } catch (error) {
+      if ((error as { code?: unknown } | null)?.code === "knowledge_job_source_invalid")
+        throw new KnowledgeConvergenceRuntimeError("knowledge_effect_uncertain", { cause: error });
+      throw error;
+    }
+  };
   let current = sourceHash;
   let steps = 0;
   for (const event of settled.reverse()) {
-    const result = await load<KnowledgeConvergenceInput>(
-      event.payload.resultArtifactHash as string,
-    );
+    const result = await loadInput(event.payload.resultArtifactHash as string);
     if (
       result.obligationId !== event.payload.obligationId ||
       result.snapshotHash !== event.payload.snapshotHash ||

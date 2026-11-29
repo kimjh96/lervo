@@ -3,7 +3,7 @@ import {
   reopenAssignment,
   type WorkforceAssignment,
 } from "@lervo/agent-workforce";
-import { canonicalJson } from "@lervo/repository-knowledge";
+import { canonicalJson, putConvergenceInput } from "@lervo/repository-knowledge";
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
   convergenceEvaluationContract,
@@ -46,7 +46,12 @@ export async function failConvergenceAssignment(input: {
       evaluationContract: convergenceEvaluationContract(),
       assignmentId: assignment.assignmentId,
       assignmentHash: operatingContractHash(assignment),
-      input: input.state,
+      // ADR-0667: a referenced obligation names the failed state by digest instead of a copy.
+      ...(input.state.baselineArtifactHash === undefined
+        ? { input: input.state }
+        : {
+            inputReference: (await putConvergenceInput(storage.artifacts, input.state)).contentHash,
+          }),
       inputArtifactHash: assignment.convergence!.inputArtifactHash,
       leaseId: assignment.lease!.leaseId,
       leaseGeneration: assignment.lease!.generation,

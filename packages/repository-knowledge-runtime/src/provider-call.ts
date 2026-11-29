@@ -7,6 +7,7 @@ import {
 } from "@lervo/repository-knowledge-compiler";
 import {
   canonicalJson,
+  convergenceInputArtifactHash,
   sha256,
   withProcessCostScope,
   type KnowledgeConvergenceInput,
@@ -201,7 +202,7 @@ export async function reviewKnowledgeJson(input: {
           schemaVersion: 1,
           kind: "provider_stage_observation",
           assignmentId: input.authority.assignment.assignmentId,
-          inputArtifactHash: sha256(canonicalJson(input.state)),
+          inputArtifactHash: convergenceInputArtifactHash(input.state),
           task: input.task,
           value: result.value,
           usage: result.usage,

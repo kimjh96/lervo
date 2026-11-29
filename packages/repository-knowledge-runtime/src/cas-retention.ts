@@ -112,7 +112,13 @@ async function collect(
       scan.eligible = [
         ...new Set([
           ...eligibleConvergenceArtifacts(files, roots, before),
-          ...releasedConvergenceRecords(files, roots.superseded, records, before).keys(),
+          ...releasedConvergenceRecords(
+            files,
+            roots.superseded,
+            records,
+            before,
+            roots.candidates,
+          ).keys(),
         ]),
       ];
     if (!classified.complete) {
