@@ -52,7 +52,10 @@ export interface PendingSend {
 export type SendRelation = "sub" | "parent" | "own";
 const RELATIONS: readonly unknown[] = ["sub", "parent", "own"] satisfies SendRelation[];
 
-/** One send of the past hour, for the backstops. */
+/** The `agentId` of an entry that records an owner's turn, not a send. */
+const OWNER_TURN = "owner";
+
+/** One send of the past hour, or the owner's latest turn in a conversation, for the backstops. */
 interface SentEntry {
   readonly agentId: string;
   readonly at: string;
@@ -154,9 +157,9 @@ export async function recordPendingSend(
 
 /**
  * How many sends in a row, within the past hour, `agentId` made between conversations it leads,
- * across all of them, so a cycle through three or more counts as one run. The run grows from the
- * conversations of the send at hand and ends at the newest send another agent made into any
- * conversation in it. Other sends are passed over.
+ * across all of them, so a cycle through three or more counts as one run. The run ends at the
+ * newest send another agent made, or the owner's newest turn, in any conversation the agent's
+ * sends of the hour or the send at hand touch. Other entries are passed over.
  */
 export async function selfSendChain(
   path: string,
@@ -164,15 +167,37 @@ export async function selfSendChain(
   conversations: { readonly from: string; readonly to: string },
   now = new Date(),
 ): Promise<number> {
-  const run = new Set([conversations.from, conversations.to]);
+  const { sent } = await readSends(path, now);
+  const own = (entry: SentEntry) =>
+    entry.agentId === agentId && entry.selfFrom !== undefined && entry.to !== undefined;
+  const touched = new Set([conversations.from, conversations.to]);
+  for (const entry of sent.filter(own))
+    touched.add(entry.to as string).add(entry.selfFrom as string);
   let chain = 0;
-  for (const entry of (await readSends(path, now)).sent.toReversed()) {
-    if (entry.agentId === agentId && entry.selfFrom !== undefined && entry.to !== undefined) {
-      chain += 1;
-      run.add(entry.to).add(entry.selfFrom);
-    } else if (entry.to !== undefined && run.has(entry.to)) break;
+  for (const entry of sent.toReversed()) {
+    if (own(entry)) chain += 1;
+    else if (entry.to !== undefined && touched.has(entry.to)) break;
   }
   return chain;
+}
+
+/**
+ * Records that the owner spoke in `workspaceId`, which ends any lead's run of sends that reaches
+ * it. Only the newest such entry per conversation is kept, so the file stays bounded.
+ */
+export async function recordOwnerTurn(
+  path: string,
+  workspaceId: string,
+  now = new Date(),
+): Promise<void> {
+  const file = await readSends(path, now);
+  const sent = file.sent.filter(
+    (entry) => !(entry.agentId === OWNER_TURN && entry.to === workspaceId),
+  );
+  await writeSends(path, {
+    ...file,
+    sent: [...sent, { agentId: OWNER_TURN, at: now.toISOString(), to: workspaceId }],
+  });
 }
 
 /** The sends `agentId` made that still wait, oldest first, for its turn's end to deliver. */

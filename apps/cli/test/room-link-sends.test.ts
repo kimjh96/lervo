@@ -11,6 +11,7 @@ import {
   AGENT_SENDS_PER_HOUR,
   dropPendingSend,
   pendingSendsOf,
+  recordOwnerTurn,
   recordPendingSend,
   selfSendChain,
   type PendingSend,
@@ -98,6 +99,12 @@ describe("work an agent sends to a teammate's conversation", () => {
     await recordPendingSend(path, own("wsp_c", "wsp_b"), at);
     await recordPendingSend(path, own("wsp_a", "wsp_c"), at);
     expect(await selfSendChain(path, "agt_mach", pair, at)).toBe(3);
+    // The owner's turn in one of them ends the run, and only its newest is kept.
+    await recordOwnerTurn(path, "wsp_c", at);
+    await recordOwnerTurn(path, "wsp_c", at);
+    expect(await selfSendChain(path, "agt_mach", pair, at)).toBe(0);
+    await recordPendingSend(path, own("wsp_b", "wsp_a"), at);
+    expect(await selfSendChain(path, "agt_mach", pair, at)).toBe(1);
     // An hour later the run is forgotten.
     const later = new Date(at.getTime() + 60 * 60_000 + 1);
     expect(await selfSendChain(path, "agt_mach", pair, later)).toBe(0);
@@ -154,6 +161,46 @@ describe("work an agent sends to a teammate's conversation", () => {
     expect(settled).toEqual(["snd_1"]);
     // A later turn never sends it again.
     expect(link.output("d1", "s-bora", [ended]).deliveries ?? []).toEqual([]);
+  });
+
+  it("notes a turn the owner typed, not one a delivery carried, for the send backstop", async () => {
+    const tasks: Promise<void>[] = [];
+    const spoke: string[] = [];
+    const link = new RoomLink(
+      () =>
+        Promise.resolve({
+          workspaceId: "wsp_main",
+          projectId: "prj_1",
+          agentId: "agt_bora",
+          team,
+          sessions: new Map([["agt_bora", "s-bora"]]),
+        }),
+      (task) => void tasks.push(task),
+      () => Promise.resolve([]),
+      undefined,
+      undefined,
+      undefined,
+      {
+        load: () => Promise.resolve([]),
+        settle: () => Promise.resolve(),
+        ownerSpoke: (workspaceId) => {
+          spoke.push(workspaceId);
+          return Promise.resolve();
+        },
+      },
+    );
+    link.opened("d1", "s-bora", true);
+    await Promise.all(tasks.splice(0));
+    const typed: HostedDecodedEvent = {
+      kind: "item",
+      content: { kind: "user_message", text: "Keep going." },
+      createdAtMs: 1,
+    };
+    link.sent("d1", "s-bora", "dlv_1", [typed]);
+    expect(spoke).toEqual([]);
+    link.sent("d1", "s-bora", undefined, [typed]);
+    await Promise.all(tasks.splice(0));
+    expect(spoke).toEqual(["wsp_main"]);
   });
 
   it("frames work a lead sent from its other conversation as its own", async () => {

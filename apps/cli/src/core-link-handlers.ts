@@ -55,6 +55,8 @@ export interface CoreLinkHandlers {
   pendingSends?(agentId: string): Promise<readonly PendingSend[]>;
   /** Drops a send once its delivery went out. */
   settleSend?(sendId: string): Promise<void>;
+  /** Notes the owner's turn in a conversation for the send backstop (ADR-0670). */
+  noteOwnerTurn?(workspaceId: string): Promise<void>;
   /** Keeps a room's records in its repository (schema 15); it never throws. */
   recordRoomEvents?(repositoryRoot: string, events: readonly RoomEvent[]): Promise<unknown>;
   /** Writes an agent's note after a turn a mention delivered (schema 16); it never throws. */

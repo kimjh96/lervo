@@ -150,7 +150,7 @@ async function ownOtherConversation(
   )
     throw new CommandFailure(
       "conversation_send_loop_limited",
-      `Your conversations already sent each other work ${SELF_SEND_CHAIN_LIMIT} times in a row; do the next step here. The run ends when another agent sends into one of them, or an hour after it began.`,
+      `Your conversations already sent each other work ${SELF_SEND_CHAIN_LIMIT} times in a row; do the next step here. The run ends when the owner speaks or another agent sends in one of them, or an hour after it began.`,
     );
   // Read from the sub-conversation links ADR-0666 already records, never stored anew.
   const relation: SendRelation =
