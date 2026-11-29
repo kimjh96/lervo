@@ -1,8 +1,10 @@
 # ADR-0408: Conversation task delegation to hired agents
 
-- Status: accepted
+- Status: `superseded`
 - Decision date: 2026-09-16
 - Amended by: [ADR-0454](agent-organization/0454-open-multi-responder-rooms-and-natural-staffing.md)
+
+Superseded by [ADR-0672](../../execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md). Lervo no longer ships this capability.
 
 ## Context
 

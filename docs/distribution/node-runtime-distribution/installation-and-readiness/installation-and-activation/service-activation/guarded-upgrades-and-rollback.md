@@ -2,7 +2,8 @@
 
 For configured supervised Nodes, follow the [transition guards and recovery requirements](guarded-upgrades-and-rollback/transition-guards.md).
 
-Guarded transitions also support these configuration changes:
+Guarded transitions also support this configuration change:
 
 - [Pinned deliberation CLI changes](guarded-upgrades-and-rollback/pinned-deliberation-cli.md).
-- [Shared Discord channel changes](guarded-upgrades-and-rollback/shared-discord-channels.md).
+
+[ADR-0672](../../../../../decisions/execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md) removed the shared Discord channel change.

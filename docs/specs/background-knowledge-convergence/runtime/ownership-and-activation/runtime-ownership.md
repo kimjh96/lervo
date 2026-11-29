@@ -19,6 +19,6 @@ Under [ADR-0441](../../../../decisions/knowledge/repository/canonicalization/044
 - An expired wait fails with `knowledge_materialization_wait_expired`, names the owner process, plan, and phase, and leaves the marker unchanged.
 - An interrupted marker still fails immediately with `knowledge_recovery_required` and names `lervo knowledge materialize --recover`.
 
-The resident knowledge child awaits ordinary cleanup on parent shutdown. A snapshot child stops read-only capture if its parent disappears. This grants no new provider or write authority. Library hosts without a runtime entry retain existing behavior. Installed child ancestry and real busy Discord acceptance require observation independent of source tests.
+The resident knowledge child awaits ordinary cleanup on parent shutdown. A snapshot child stops read-only capture if its parent disappears. This grants no new provider or write authority. Library hosts without a runtime entry retain existing behavior. Installed child ancestry and real busy-host acceptance require observation independent of source tests.
 
 When an active knowledge materialization transaction causes the knowledge index to return `knowledge_recovery_required`, a managed conversation read records and uses only its operational repository search attempt. That turn emits no knowledge attempt, knowledge recommendation, or currency claim. Other knowledge-source failures still fail closed. This fallback neither settles nor recovers the background transaction; the owner retains that obligation.

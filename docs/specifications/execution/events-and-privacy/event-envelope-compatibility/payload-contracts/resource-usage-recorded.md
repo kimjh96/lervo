@@ -20,7 +20,7 @@ Governed resource accounting and work reports also read the exact historical ver
 
 `source` gains `estimated`, which reports never present as provider-billed. Readers tolerate historical events without attribution.
 
-Discord repository-work turns record `channel: conversation` and `stage: repository_work_turn` under the turn's conversation run, with provider counters normalized by the repository-work adapter. Knowledge workers record `channel: knowledge_worker`, the stage task as `stage`, and usage already retained in the stage observation artifact.
+Discord repository-work turns, removed by ADR-0672, recorded `channel: conversation` and `stage: repository_work_turn` under the turn's conversation run, with provider counters normalized by the repository-work adapter. Knowledge workers record `channel: knowledge_worker`, the stage task as `stage`, and usage already retained in the stage observation artifact.
 
 Both channels record a context receipt in the same run: one `context.selected` event with `origin: managed_turn` and one `document.loaded` event per document Lervo selected and read. They claim no `context.injected` or `context.referenced` state because no adapter receipt proves injection or use.
 

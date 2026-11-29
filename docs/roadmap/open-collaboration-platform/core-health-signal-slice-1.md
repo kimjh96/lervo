@@ -9,9 +9,10 @@ Task base: `b4979c90cd127aa0f4c0633119bf3c4453b6efc7`
 This is step 1 of the core-outcomes order of work on `define-core-outcomes`:
 Know and Find for the installed `lervo` repository. Terminal turns on Mac and
 WSL are required; Codex and Claude use the same provider-neutral projection.
-Discord joins acceptance only if an existing conversation attention or status
-path can consume the same application command. A real guild journey is then
-required, independently of terminal evidence.
+The Lervo ADE joins acceptance only if an existing attention or status path can
+consume the same application command. A real installed ADE journey is then
+required, independently of terminal evidence. [ADR-0672](../../decisions/execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md)
+removed Discord.
 
 The observation window is seven consecutive days, with at least 20 terminal
 turns per host. The denominator is every turn and every convergence stop longer

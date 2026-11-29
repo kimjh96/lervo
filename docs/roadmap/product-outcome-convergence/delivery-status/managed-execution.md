@@ -12,4 +12,4 @@ Managed provider execution reports exact total, input, cached-input, output, and
 
 Provider-native session memory and direct unmanaged whole-task token accounting remain `external dependency`; neither blocks implemented portable checkpoint-resume and managed-resource outcomes.
 
-The Discord-visible reference product and future first-party interactive surface are `delivery required` under [ADR-0417](../../../decisions/execution/applications/0417-own-discord-visible-reference-product.md). A future host boundary requires a new decision, packed external-consumer proof, and shared host conformance.
+The Lervo ADE reference surface is `delivery required` under [ADR-0672](../../../decisions/execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md), which superseded ADR-0417. A future host boundary requires a new decision, packed external-consumer proof, and shared host conformance.

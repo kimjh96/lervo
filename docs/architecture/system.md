@@ -1,7 +1,7 @@
 # Lervo System Architecture
 
 Status: `active`
-As of: 2026-11-27
+As of: 2026-11-29
 
 ## System shape
 
@@ -22,11 +22,10 @@ The local project is the execution authority. The Hub coordinates but cannot wea
 
 - [Project, storage, workspaces, and capabilities](system/project-and-storage.md)
 - [Managed execution and terminal evidence](system/managed-execution.md)
-- [Natural-language conversation routing](system/conversation-routing.md)
 - [Agent organization and project teams](system/agent-organization.md)
 - [Repository knowledge, document ownership, and search](system/knowledge-and-context.md)
 - [Hub and node runtimes](system/hub-and-nodes.md)
-- [Product surfaces](../specifications/execution/product-surfaces.md): Discord reference acceptance and future first-party host parity over the same application boundary.
+- [Product surfaces](../specifications/execution/product-surfaces.md): the Lervo ADE as the reference surface and its acceptance over the same application boundary.
 
 ## Data ownership and failure
 
@@ -40,7 +39,7 @@ The schemas package compiles its validators during the build and exposes the sam
 
 The application contract is a contract package, not an application implementation. The work controller may depend on provider-neutral contracts and workforce snapshots, but cannot import CLI, storage adapters, or provider adapters. Product applications depend inward on that boundary.
 
-Discord and future first-party presentation remain adapters outside domain authority. [ADR-0455](../decisions/execution/applications/0455-ratchet-the-platform-adapter-boundary-on-neutral-seams.md) adds a ratchet guard and neutral seams for platform actions, provenance, speaker provisioning, and limits. Activity, operating, observability, and search views are rebuildable projections. Surface actions enter typed application commands; no surface owns a parallel task, chat, workflow, memory, or truth store.
+The Lervo ADE and any later surface stay outside domain authority. [ADR-0455](../decisions/execution/applications/0455-ratchet-the-platform-adapter-boundary-on-neutral-seams.md) keeps a ratchet guard that fails a new platform import outside its adapter. [ADR-0672](../decisions/execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md) removed Discord. Activity, operating, observability, and search views are rebuildable projections. Surface actions enter typed application commands; no surface owns a parallel task, chat, workflow, memory, or truth store.
 
 ## References
 

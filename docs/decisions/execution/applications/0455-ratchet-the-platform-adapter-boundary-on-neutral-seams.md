@@ -5,6 +5,8 @@ Decision date: 2026-10-04
 Amends: [ADR-0417](0417-own-discord-visible-reference-product.md)
 Part of: [ADR-0452 open collaboration platform](../../foundation/0452-open-collaboration-by-default-with-authority-at-consequential-effects.md)
 
+Partially superseded by [ADR-0672](0672-make-the-ade-the-reference-surface-and-remove-discord.md) (the Discord runtime and its ratchet entries).
+
 ## Context
 
 ADR-0417 made Discord the installed reference surface while requiring it to remain a transport and presentation adapter. Domain and contract packages honour this: no file under `packages/agent-workforce`, `packages/agent-organization`, or `packages/conversation-*` mentions Discord; organization deployment events use an open `platform` string (`packages/schemas/src/organization-agent-event.ts:167-215`); and a neutral `ConversationAdapter.deliver` port exists (`packages/conversation-contract/src/outbound.ts:144-147`). The architecture check (`scripts/quality/check-package-boundaries.mjs`) reads only `package.json` dependencies, so it cannot detect concept leaks within an application.

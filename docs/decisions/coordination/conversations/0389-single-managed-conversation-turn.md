@@ -1,7 +1,9 @@
 # ADR-0389: Single managed conversation turn with repository retrieval
 
-- Status: accepted (amended 2026-09-18)
+- Status: `superseded` (amended 2026-09-18)
 - Decision date: 2026-09-09
+
+Superseded by [ADR-0672](../../execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md). Lervo no longer ships this capability.
 
 ## Context
 

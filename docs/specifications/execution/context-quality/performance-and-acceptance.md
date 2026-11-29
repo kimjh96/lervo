@@ -13,14 +13,14 @@ Deterministic comparison holds projected queries constant. Compare obligation se
 
 ## Common conformance matrix
 
-| Consumer                                 | Shared acceptance                                                                                   | Evidence limitation                                                                     |
-| ---------------------------------------- | --------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| Direct Codex terminal                    | Current policy, task-aware retrieval, exact section reads, budgets, cancellation and error meanings | Hook preparation does not establish controlled injection or arbitrary write enforcement |
-| Direct Claude Code terminal              | Same cases and semantic assertions as Codex                                                         | Same unmanaged evidence boundary, regardless of native hook format                      |
-| Managed Codex and Claude runs            | Same preparation plus exact E1-E3 and artifact checks                                               | References remain separate from internal use                                            |
-| Discord conversation and repository work | Same core contract through production application composition                                       | Transport receipts do not prove provider context delivery; execution mode is explicit   |
-| Native-chat fixture                      | All new shared behavior before Discord acceptance                                                   | Fixture success does not establish a shipped first-party product                        |
-| Future first-party host                  | Negotiated product-host contract, same common cases, installed host journey                         | Richer presentation cannot claim stronger execution capabilities than observed          |
+| Consumer                               | Shared acceptance                                                                                   | Evidence limitation                                                                     |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Direct Codex terminal                  | Current policy, task-aware retrieval, exact section reads, budgets, cancellation and error meanings | Hook preparation does not establish controlled injection or arbitrary write enforcement |
+| Direct Claude Code terminal            | Same cases and semantic assertions as Codex                                                         | Same unmanaged evidence boundary, regardless of native hook format                      |
+| Managed Codex and Claude runs          | Same preparation plus exact E1-E3 and artifact checks                                               | References remain separate from internal use                                            |
+| Lervo ADE conversation and hosted work | Same core contract through production application composition                                       | Transport receipts do not prove provider context delivery; execution mode is explicit   |
+| Native-chat fixture                    | All new shared behavior before ADE acceptance                                                       | Fixture success does not establish a shipped first-party product                        |
+| Future first-party host                | Negotiated product-host contract, same common cases, installed host journey                         | Richer presentation cannot claim stronger execution capabilities than observed          |
 
 Normalize equivalent native requests and compare the resulting semantic input before comparing retrieval. Missing history, target paths, or scope during adapter normalization is an adapter failure, not a ranker failure. A transport with a smaller presentation limit may offer drill-down; it must not quietly lower the provider's evidence budget.
 
@@ -55,7 +55,7 @@ For deterministic correctness, execute all cases on every relevant change. For p
 
 Keep source-unit and field-analysis reuse from ADR-0499/0500. Every reused projection must bind current authorized source bytes and producer/runtime/profile coordinates. Stable exact preparation may serve many queries, but task-derived policy and authorization are revalidated per request. Caches never replace current evidence at a consequential boundary.
 
-Measure source observation, applicability, projection, candidate retrieval, section loading, packing, delivery, verification, transport, and provider generation separately. Include process bootstrap and queue time in end-to-end timing. Compare the common core on the same resource class across surfaces; compare warm and cold lifecycles separately. Discord network or provider generation time cannot justify weaker relevance, and cold terminal startup cannot be hidden inside a warm service benchmark.
+Measure source observation, applicability, projection, candidate retrieval, section loading, packing, delivery, verification, transport, and provider generation separately. Include process bootstrap and queue time in end-to-end timing. Compare the common core on the same resource class across surfaces; compare warm and cold lifecycles separately. Network or provider generation time cannot justify weaker relevance, and cold terminal startup cannot be hidden inside a warm service benchmark.
 
 Prompt-time compact work stays local and bounded within its existing envelope and lifecycle budget. Do not add a mandatory hidden model turn, whole-corpus scan, or waiting for a background build on every prompt. Use background preparation only with exact freshness and explicit unavailability. A requested on-demand preparation can run outside the hook under its own observed budget. Existing user-facing query behavior remains available during migration.
 
@@ -67,7 +67,7 @@ Benchmark the smallest supported profile as well as larger profiles. A host unab
 
 Evaluate the current lexical plan, task/language projection, semantic retrieval, fusion, reranking, and section assembly as attributable changes. An ablation removes one candidate stage at a time while retaining mandatory obligations. A reviewed oracle-evidence control can distinguish retrieval failure from provider failure, but its results are not production performance. Keep the independent lexical baseline available; failed required stages never silently substitute it.
 
-After source and adapter gates, qualify exact packaged builds through real Codex terminal, Claude Code terminal, and Discord journeys. Retain release/build, source, profile, model, language, state, artifact, timing, and resource coordinates without raw private text in event telemetry. Run restart, policy/source change, concurrent turn, and failure-recovery cases. Observe at least seven days of supported operation plus the preregistered task count; elapsed days without enough tasks cannot pass.
+After source and adapter gates, qualify exact packaged builds through real Codex terminal, Claude Code terminal, and Lervo ADE journeys. Retain release/build, source, profile, model, language, state, artifact, timing, and resource coordinates without raw private text in event telemetry. Run restart, policy/source change, concurrent turn, and failure-recovery cases. Observe at least seven days of supported operation plus the preregistered task count; elapsed days without enough tasks cannot pass.
 
 Native-chat conformance is required now for new shared behavior. Installed first-party acceptance remains pending until that product exists, and may not block truthful completion of supported existing surfaces. Never label future installed parity complete from a stub. Adoption may claim core conformance, existing-surface installed acceptance, and future-host readiness separately.
 

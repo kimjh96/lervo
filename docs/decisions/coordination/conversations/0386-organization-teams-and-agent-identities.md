@@ -4,6 +4,8 @@
 - Decision date: 2026-09-08
 - Amended by: [ADR-0452](../../foundation/0452-open-collaboration-by-default-with-authority-at-consequential-effects.md), [ADR-0453](agent-organization/0453-act-for-the-owner-through-a-principal-mandate.md)
 
+Partially superseded by [ADR-0672](../../execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md) (Discord identities of hired agents).
+
 ## Context
 
 Lervo had repository roles, hired agents, assignments, workstreams, provider-neutral deliberation, and distinct Discord bot deployments, but lacked organization and project-team definitions and continuity of agent identity and context across provider, role, channel, and assignment changes. Equating an agent with a role, provider session, participant, or shared bot loses responsibility and misrepresents multi-agent conversation.

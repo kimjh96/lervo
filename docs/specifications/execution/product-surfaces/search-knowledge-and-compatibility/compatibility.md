@@ -1,6 +1,6 @@
 # Version evolution and compatibility
 
-Future Lervo versions may replace UI frameworks, Discord adapters, providers, models, search engines, rerankers, media stores, and execution harnesses while preserving core meanings.
+Future Lervo versions may replace UI frameworks, surface adapters, providers, models, search engines, rerankers, media stores, and execution harnesses while preserving core meanings.
 
 ## Evolution contract
 

@@ -1,7 +1,7 @@
 # Source capture and baseline currency
 
 - [x] At startup, discover a repository with old debt and no new conversation, then progress through independent review, integration, normalization, and verified currency.
-- [ ] The last document edit before idle triggers processing. Terminal, managed run, Discord, and canonical integration preserve one source obligation per observed change.
+- [ ] The last document edit before idle triggers processing. Terminal, managed run, and canonical integration preserve one source obligation per observed change.
 - [ ] After source drift, a successor baseline omits exact source bytes with a settled independently approved integration. Changed source bytes, a removed covered quote, or a changed policy return a source to fresh review. Focused [ADR-0446](../../../../decisions/knowledge/repository/canonicalization/0446-retain-integrated-dispositions-across-baseline-supersession.md) tests show supersession followed by `current` without assessing any source path and hash twice. Installed shrinking scope and `current` settlement remain unobserved.
 - [ ] Installed baseline scope captures every repository source but submits only observed changed or unresolved semantic obligations to independent review. It recovers overflow change paths from exact CAS manifests and reaches `current` with historical, asset, normalization, and lifecycle gates intact. Focused scope tests pass; installed currency remains unobserved.
 - [x] Source or instruction drift during review never records `current`. Stale leases, CAS mismatch, unsafe paths, and unsupported readers cannot settle success.

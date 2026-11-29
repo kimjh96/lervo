@@ -18,14 +18,14 @@ The ADE renders state and collects intent. It invokes core commands and reads co
 
 ## Surface projections
 
-| Capability            | ADE experience                                                                                       | Core contract                                             |
-| --------------------- | ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| Starting work         | An instruction, a repository, a provider, and a mode on the start screen                             | `lervo workspace start` and the workstream checkpoint      |
-| Conversation          | The native conversation or the CLI conversation of a hosted provider session                         | [ADE sessions](ade-sessions.md)                           |
-| Agents and rooms      | The project's hired agents, mentions, participants, and sub-conversations                            | [ADE agents](ade-agents.md), [ADE rooms](ade-rooms.md)    |
-| Coordination          | Leases that grow with the paths a conversation writes, conflicts at claim time, and one pull request | [ADE coordination](ade-coordination.md)                   |
-| Projects              | The registered projects and their workspaces                                                         | [ADE projects](ade-projects.md)                           |
-| Evidence and activity | Turn evidence, observed and unobserved changes, and terminal status                                  | [Surface observability](observability.md)                 |
+| Capability            | ADE experience                                                                                       | Core contract                                          |
+| --------------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| Starting work         | An instruction, a repository, a provider, and a mode on the start screen                             | `lervo workspace start` and the workstream checkpoint  |
+| Conversation          | The native conversation or the CLI conversation of a hosted provider session                         | [ADE sessions](ade-sessions.md)                        |
+| Agents and rooms      | The project's hired agents, mentions, participants, and sub-conversations                            | [ADE agents](ade-agents.md), [ADE rooms](ade-rooms.md) |
+| Coordination          | Leases that grow with the paths a conversation writes, conflicts at claim time, and one pull request | [ADE coordination](ade-coordination.md)                |
+| Projects              | The registered projects and their workspaces                                                         | [ADE projects](ade-projects.md)                        |
+| Evidence and activity | Turn evidence, observed and unobserved changes, and terminal status                                  | [Surface observability](observability.md)              |
 
 ## Acceptance evidence
 

@@ -4,4 +4,4 @@ Common coordinator tests cover both provider adapters, private input exclusion, 
 
 Node integration tests use a real CLI checker, separate controlled provider runs, and a runtime restart: supported results complete; unsupported claims with valid provenance return for rework.
 
-These controlled tests do not establish signed-in provider quality, installed Discord journeys, or production activation. Those remain separate delivery evidence under the outcome-supervision acceptance plan.
+These controlled tests do not establish signed-in provider quality, installed journeys, or production activation. Those remain separate delivery evidence under the outcome-supervision acceptance plan.

@@ -1,6 +1,6 @@
 # Validation boundaries
 
-Configuration, startup, local failure handling, health aggregation, and existing runtime regression tests cover this composition. Positive installed operation, reviewed activation, natural Discord intake, and complete acceptance journeys remain separate evidence requirements.
+Configuration, startup, local failure handling, health aggregation, and existing runtime regression tests cover this composition. Positive installed operation, reviewed activation and complete acceptance journeys remain separate evidence requirements.
 
 The supplied health-test definitions assert goal-budget versus legacy-budget health, typed inactive-workstream handling, bounded reason codes, newline normalization, bundle-coordinate extraction, recovery-evidence diagnostic formatting, and wrapped effect causes.
 

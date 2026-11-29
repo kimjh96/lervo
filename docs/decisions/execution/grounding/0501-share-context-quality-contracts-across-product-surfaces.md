@@ -3,6 +3,8 @@
 Status: `accepted`
 Decision date: 2026-10-09
 
+Partially superseded by [ADR-0672](../applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md) (Discord as a surface of context quality).
+
 ## Context
 
 The owner requested dependable Hit quality across Claude Code terminals, Codex terminals, Discord, and a future first-party platform, and asked for design before further implementation. Hit means a retrieval recommendation; it does not establish that an applicable rule or necessary passage reached the provider or that the resulting artifact complied with it.

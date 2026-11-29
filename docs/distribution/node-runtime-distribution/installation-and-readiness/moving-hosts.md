@@ -7,7 +7,7 @@ A repository clone with tracked files is insufficient. Transfer both state autho
 - `.lervo/` contains repository-local event, CAS, knowledge, and workstream state.
 - Hired agents and assignments use the repository-instance coordination home: `<git-common-dir>/lervo-coordination-v1` for a Git worktree, or `.lervo/data/repository-coordination-v1` for a standalone checkout.
 
-Copy provider and Discord credentials separately into the destination's configured owner-only paths. Never place credentials in either state authority.
+Copy provider credentials separately into the destination's configured owner-only paths. Never place credentials in either state authority.
 
 Before activation, inspect the destination organization and agent projections and run `--check-config`. Do not accept a newly initialized empty coordination home as equivalent to the source.
 

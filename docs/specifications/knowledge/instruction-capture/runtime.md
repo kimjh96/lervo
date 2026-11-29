@@ -5,7 +5,6 @@
 | Surface              | Module                                                     | Owner turn                  | Preceding agent turn                       |
 | -------------------- | ---------------------------------------------------------- | --------------------------- | ------------------------------------------ |
 | Claude Code, Codex   | `apps/cli/src/terminal-instruction-capture.ts`             | `UserPromptSubmit` prompt   | Session's last `Stop` reply, at most 2 KiB |
-| Managed conversation | `apps/node-runtime/src/conversation-owner-turn-capture.ts` | Human participant's message | Last agent reply in the thread             |
 
 Sessions bound to an assignment workspace and agent messages are not captured. The hook measures enqueue under `event_commit`, calls no provider, and classifies nothing. `Stop` starts a detached `knowledge-worker` cycle when turns are queued. The queue listing also wakes the resident through the ADR-0461 fingerprint.
 

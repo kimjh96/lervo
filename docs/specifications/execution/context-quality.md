@@ -3,7 +3,7 @@
 Status: `proposed`
 As of: 2026-10-09
 
-This design makes applicable obligations, relevant evidence, exact delivery and verified outcomes consistent across direct provider terminals, managed execution, Discord and future product hosts. [ADR-0501](../../decisions/execution/grounding/0501-share-context-quality-contracts-across-product-surfaces.md) records the accepted architecture decision. The [preparation-observation slice](context-quality/preparation-observations.md), [request/plan validation](context-quality/request-plan-validation.md) and [shared runtime preparation](context-quality/runtime-preparation.md) are implemented in source. [Host outcome integration](context-quality/host-outcome-integration.md) also connects task and writing observations, bounded correction and optional quality recording. Complete corpus/token observation, reviewed quality, recording-resource qualification and installed acceptance remain pending.
+This design makes applicable obligations, relevant evidence, exact delivery and verified outcomes consistent across direct provider terminals, managed execution, and the Lervo ADE. [ADR-0501](../../decisions/execution/grounding/0501-share-context-quality-contracts-across-product-surfaces.md) records the accepted architecture decision. The [preparation-observation slice](context-quality/preparation-observations.md), [request/plan validation](context-quality/request-plan-validation.md) and [shared runtime preparation](context-quality/runtime-preparation.md) are implemented in source. [Host outcome integration](context-quality/host-outcome-integration.md) also connects task and writing observations, bounded correction and optional quality recording. Complete corpus/token observation, reviewed quality, recording-resource qualification and installed acceptance remain pending.
 
 ## Contract topics
 
@@ -30,7 +30,7 @@ Surface identity is provenance, not a ranking feature. Provider identity is an a
 | Artifact language and task verification                                    | Existing writing and verification packages                            | Bind verdicts to artifact and policy hashes; no context selection or transport     |
 | Evidence projection                                                        | `@lervo/context-coverage`                                             | Rebuild reports from observed records; never infer use or relevance                |
 | Command and host transport                                                 | CLI, Node composition, application-contract and product-host adapters | Normalize, authorize, invoke, and render the shared application result             |
-| Native surface input and output                                            | Terminal, Discord, native-chat, future host adapters                  | Native coordinates and limits only; no policy, search, or completion authority     |
+| Native surface input and output                                            | Terminal and Lervo ADE adapters                                       | Native coordinates and limits only; no policy, search, or completion authority     |
 
 These are responsibility allocations, not instructions to add exports to every package or to create one new package per row. Persisted or public wire shapes use the existing schemas and event-contract owners. Private types remain with their implementations. External products consume a future negotiated product-host capability, never workspace-private imports or a second knowledge store.
 
@@ -64,17 +64,17 @@ Validate exact sources at loading and again at a consequential boundary when the
 
 ## Execution capability and surface capability
 
-Execution mode and surface are separate axes. Discord can initiate a managed run or native repository work; a terminal can submit a managed command or remain an unmanaged provider session. First-party presentation does not imply controlled provider input. Each request declares observed capabilities rather than deriving them from a channel name.
+Execution mode and surface are separate axes. The ADE can host a provider session or start managed work; a terminal can submit a managed command or remain an unmanaged provider session. First-party presentation does not imply controlled provider input. Each request declares observed capabilities rather than deriving them from a channel name.
 
 Managed delivery uses existing exact-envelope acknowledgement. Unmanaged hooks report prepared context and any verifiable references, with injection unobserved and use unknown when that is all they can establish. Neither adapter acknowledgements nor output citations prove internal attention. Outcome verification observes artifact compliance separately.
 
-The same semantic plan may have different rendering, pointer transport, and receipt types. Message-size limits apply to presentation, not to the provider evidence budget. Discord attachments or a future detail panel may expose the same report without changing its meaning. Unsupported capabilities return explicit states rather than fabricated parity.
+The same semantic plan may have different rendering, pointer transport, and receipt types. Message-size limits apply to presentation, not to the provider evidence budget. An ADE detail panel may expose the same report without changing its meaning. Unsupported capabilities return explicit states rather than fabricated parity.
 
 ## Composition and growth controls
 
 Extend existing modules only while they keep one primary reason to change. Separate applicability, corpus observation, stage execution, section packing, evidence recording, report projection, and artifact verification. The application composes these operations; it does not own their policy. Inject clocks, cancellation, storage, and external ports at the composition boundary.
 
-Keep terminal hook, Discord responder, and future product-host entrypoints thin. Adding a surface must require adapter wiring, rendering, and conformance tests, not edits to core ranking or applicability. Adding an engine must require its adapter, descriptor, contract tests, evaluation, and explicit activation, not surface branches. Do not build a general plugin framework or arbitrary workflow graph for this feature.
+Keep terminal hook and ADE entrypoints thin. Adding a surface must require adapter wiring, rendering, and conformance tests, not edits to core ranking or applicability. Adding an engine must require its adapter, descriptor, contract tests, evaluation, and explicit activation, not surface branches. Do not build a general plugin framework or arbitrary workflow graph for this feature.
 
 Apply the existing structural checklist to every touched source file. At two semantic split signals, split in that slice or record the exact bounded follow-up and verification when separation materially raises delivery risk. A file below 400 lines can still violate responsibility boundaries; a refreshed long-module hash cannot waive them.
 

@@ -6,7 +6,7 @@
 - `lervo application attention` lists `durable_instruction_candidate` (`pending_apply`) and `captured_decision` (`lervo_debt`) items. Neither requires owner action.
 - `lervo knowledge instruction status` shows each stored candidate and its source. `lervo knowledge instruction retire <rule-id>` undoes an applied rule.
 - `lervo knowledge instruction capture [--json]` shows queue depth (digests only), retained records, budget, and held items. `--dismiss <capture-id>` removes a held item.
-- Apply writes `docs/instructions/generated/<rule-id>.md` and deletes only generated rules that the new rule replaces. Managed runs and Discord turns receive these files under `repository.instructions`; terminal instruction context includes the full applied rules.
+- Apply writes `docs/instructions/generated/<rule-id>.md` and deletes only generated rules that the new rule replaces. Managed runs receive these files under `repository.instructions`; terminal instruction context includes the full applied rules.
 
 Captured rules are applied after an independent cross-check agrees, without owner review ([ADR-0561](../../../decisions/foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md)).
 

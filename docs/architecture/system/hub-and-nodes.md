@@ -20,5 +20,5 @@ Coordination contract: [Hub and Node coordination](../../specifications/coordina
 - [Distributed reader inventory](../../decisions/operations/trace/0332-authoritative-distributed-event-reader-inventory.md)
 - [Apply](../../decisions/operations/services/0207-transactional-repository-node-apply-and-readiness.md)
 - [Upgrade](../../decisions/operations/services/0214-bounded-repository-upgrade-orchestration.md)
-- [Node-hosted Discord conversation service](../../decisions/coordination/conversations/0382-node-hosted-discord-conversation-service.md)
-- [Durable conversation execution result return](../../decisions/coordination/conversations/0383-durable-conversation-execution-result-return.md)
+- [Node-hosted Discord conversation service](../../decisions/coordination/conversations/0382-node-hosted-discord-conversation-service.md) (superseded)
+- [Durable conversation execution result return](../../decisions/coordination/conversations/0383-durable-conversation-execution-result-return.md) (superseded)

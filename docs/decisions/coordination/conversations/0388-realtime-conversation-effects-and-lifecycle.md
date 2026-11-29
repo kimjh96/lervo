@@ -1,9 +1,11 @@
 # ADR-0388: Realtime conversation effects and lifecycle
 
-- Status: accepted (amended 2026-09-16)
+- Status: `superseded` (amended 2026-09-16)
 - Decision date: 2026-09-08
 
 [ADR-0389](0389-single-managed-conversation-turn.md) replaced separate intent-then-response sequencing with a single managed turn. Effect authority, retry ownership, terminal failure, writing profiles, and privacy boundaries remain in force.
+
+Superseded by [ADR-0672](../../execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md). Lervo no longer ships this capability.
 
 ## Context
 

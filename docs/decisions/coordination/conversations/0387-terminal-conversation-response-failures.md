@@ -1,7 +1,9 @@
 # ADR-0387: Terminal outcomes for conversation response failures
 
-- Status: accepted
+- Status: `superseded`
 - Decision date: 2026-09-08
+
+Superseded by [ADR-0672](../../execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md). Lervo no longer ships this capability.
 
 ## Context
 
@@ -93,4 +95,4 @@ Every accepted responding interaction queues its intended reply, remains within 
 ## References
 
 - [Natural-language Discord conversation routing](0384-explicit-discord-read-and-continuation-modes.md)
-- [Conversation deployment composition](../../../architecture/system/conversation-routing/deployment-composition.md)
+- Conversation deployment composition architecture, removed by [ADR-0672](../../execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md)

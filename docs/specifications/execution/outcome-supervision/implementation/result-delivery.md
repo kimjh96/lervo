@@ -2,6 +2,8 @@
 
 The explicit Node supervision factory accepts a scoped result-delivery adapter and an exact origin containing source event, policy, target and actor. The accepted-result queue is independent of managed worker execution: it makes no model call and never restarts accepted work.
 
+[ADR-0672](../../../../decisions/execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md) removed `outcomeSupervision.resultOrigin` and the Discord speaker, so an installed Node configures no origin or delivery adapter. The contract below applies to a trusted integration that supplies both.
+
 ## Admission and queueing
 
 `work.result_delivery.v1` uses a version 1 CAS effect containing `schemaVersion`, `kind: work.result_delivery`, workstream and owner IDs, completion plan hash and event ID, accepted result hash, candidate and outbound artifact hashes, and rationale artifact hash.
@@ -22,7 +24,7 @@ Failed transport retains the same outbound and publication evidence. At most fou
 
 Operational events exclude provider output, external message IDs, credentials, raw transport errors and target addresses.
 
-Before transport, the Node copies frozen, hash-checked result content from repository CAS into the configured conversation adapter's CAS. A missing projection must not be mistaken for a Discord API failure. Both stores retain the same content hash; the repository artifact remains canonical.
+Before transport, the Node copies frozen, hash-checked result content from repository CAS into the configured conversation adapter's CAS. A missing projection must not be mistaken for a transport failure. Both stores retain the same content hash; the repository artifact remains canonical.
 
 Pending delivery supplies a durable next-check time and causes no new owner proposal. Exhausted retries or deadline produce `result_delivery_recovery_exhausted`, leaving canonical work completed. An updated goal does not publish a prior completion's result. Authority revocation stops new sends but cannot undo an initiated transport call. The transport adapter owns its native cancellation and idempotency limits.
 
@@ -30,7 +32,7 @@ Queue uniqueness and exhausted-delivery recovery apply to the exact completed wo
 
 One bounded replacement publication is permitted after four recorded failures only when the old outbound has no platform replay row, proving transport reservation never began. The owner reads that exact absence as `deliveryRecoverySafe` in the current supervision snapshot, then prepares a new publication under a fresh reviewed plan and deadline. The adapter rechecks the original replay absence before queueing and before replacement transport. A second queued publication disables further replacement. Unknown, sending, rejected or delivered replay states cannot justify a new outbound ID; ordinary exhausted delivery remains `result_delivery_recovery_exhausted`.
 
-Replacement reuses the accepted research result and independent review without rerunning the worker. A native Discord goal publishes as a reply to the source event's mapped message. The recovery fact contains no body, external message ID, target address or credential.
+Replacement reuses the accepted research result and independent review without rerunning the worker. The recovery fact contains no body, external message ID, target address or credential.
 
 ## Native contextual publication
 
@@ -40,10 +42,10 @@ For a completed goal with a configured origin, the native owner recovers the exa
 
 The native publication mapper freezes the accepted result, semantic evaluation, permit and outbound in CAS. It preserves the configured origin and limits the current conversation result to 2,000 characters. Canonical admission and transport recovery verify the actual managed reasoning decision, exact terminal result, model evaluator identity and check verdicts, accepted completion coordinates, writing contract, candidate bytes and outbound permit. A substituted result or unverified semantic claim cannot enter the queue.
 
-The owner writes the completed result to remain accurate when delivery eventually occurs. Publication, receipt and final-response review are separate later observations and must not appear in the accepted result as pending next steps. Discord's slash-command source may render as a bot-authored acknowledgement: the ingress event proves the authenticated human requester, while native reply correlation targets the exact visible source message.
+The owner writes the completed result to remain accurate when delivery eventually occurs. Publication, receipt and final-response review are separate later observations and must not appear in the accepted result as pending next steps.
 
 ## Validation boundaries
 
-The built-worker integration verifies canonical acceptance and completion, exact publication queueing, failed transport, restart, identical outbound retry, one semantic evaluation, unchanged worker prompt log and separate delivered observation. It uses an explicit fixture verdict, evaluator and transport. Startup configuration and installed Discord journeys remain separate acceptance work.
+The built-worker integration verifies canonical acceptance and completion, exact publication queueing, failed transport, restart, identical outbound retry, one semantic evaluation, unchanged worker prompt log and separate delivered observation. It uses an explicit fixture verdict, evaluator and transport. Startup configuration and installed journeys remain separate acceptance work.
 
-The native adapter fixture observes five calls and 250 reported tokens from worker execution through contextual publication. A simulated first transport failure and runtime restart reuse the same outbound without another worker or model call. The fixture also rejects a substituted semantic result. Controlled provider replies and transport outcomes establish neither external-model quality nor installed Discord acceptance.
+The native adapter fixture observes five calls and 250 reported tokens from worker execution through contextual publication. A simulated first transport failure and runtime restart reuse the same outbound without another worker or model call. The fixture also rejects a substituted semantic result. Controlled provider replies and transport outcomes establish neither external-model quality nor installed acceptance.

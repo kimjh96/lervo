@@ -51,7 +51,7 @@ The goal is that every turn carries these principles in compact form, so agents 
 
 ## Layers
 
-**Know → Find → Do → Connect → Collaborate → Surface** is the order of investment, not a start gate. A later layer's prerequisite is built when an earlier outcome needs it. For example, Find needs the rule-to-path links of Connect. Every capability is accepted through both terminal and Discord journeys. The first-party product follows observed demand.
+**Know → Find → Do → Connect → Collaborate → Surface** is the order of investment, not a start gate. A later layer's prerequisite is built when an earlier outcome needs it. For example, Find needs the rule-to-path links of Connect. Every capability is accepted through both terminal and Lervo ADE journeys ([ADR-0672](../../decisions/execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md)).
 
 Strengths from the four reference products land where they serve an outcome. The [strengths matrix](../../roadmap/open-collaboration-platform/strengths-matrix.md) keeps each accepted capability's status and evidence. Every accepted capability is retained unless a decision explicitly supersedes it.
 
@@ -116,8 +116,8 @@ Strengths from the four reference products land where they serve an outcome. The
 
 ### 6. Surface: one core, many surfaces
 
-- **Felt outcome.** Each capability works from the terminal and from Discord. Discord offers the same capabilities, such as "make that a rule", status, and the board. A first-party product later uses the same core and goes further.
-- **Approach.** The core is a headless service. Terminal and Discord are thin adapters over the same application commands ([ADR-0455](../../decisions/execution/applications/0455-ratchet-the-platform-adapter-boundary-on-neutral-seams.md)).
+- **Felt outcome.** Each capability works from the terminal and from the Lervo ADE. The ADE offers the same capabilities, such as "make that a rule", status, and the board, on the same core.
+- **Approach.** The core is a headless service. The terminal and the ADE are thin surfaces over the same application commands ([ADR-0455](../../decisions/execution/applications/0455-ratchet-the-platform-adapter-boundary-on-neutral-seams.md)).
 - **Measure.** A per-capability parity matrix, verified in installed journeys.
 
 ## Completion
@@ -126,7 +126,7 @@ These outcomes add to the ADR-0452 labels: `unwired`, `wired`, `installed-proven
 
 1. **Predeclared.** Its installed journey, target, denominator, minimum sample, observation window, and required provider, host, and surface are recorded before the work starts.
 2. **Evidenced.** Its evidence binds the repository revision, installed build, environment, fixture flag, event and receipt IDs with hashes, and the verification result. An author's statement alone never counts.
-3. **Labeled from evidence.** Fixture or temporary-consumer evidence earns at most `wired`. Missing, stale, or other-build evidence leaves the outcome incomplete or `unknown`. Discord capabilities need a real guild journey.
+3. **Labeled from evidence.** Fixture or temporary-consumer evidence earns at most `wired`. Missing, stale, or other-build evidence leaves the outcome incomplete or `unknown`. ADE capabilities need a real installed ADE journey on the owner's Mac and in the ADE workflow on Linux CI.
 4. **Sustained.** The target is met or maintained over its window, and the health signal shows any regression.
 
 This rule governs completion claims. It never blocks the owner's ordinary work.
@@ -156,7 +156,7 @@ This rule governs completion claims. It never blocks the owner's ordinary work.
 3. **Do and Connect slices.**
 4. **Collaborate.**
 
-Each slice ships through terminal and Discord acceptance.
+Each slice ships through terminal and ADE acceptance.
 
 ## Related
 

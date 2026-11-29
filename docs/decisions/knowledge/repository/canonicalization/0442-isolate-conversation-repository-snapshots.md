@@ -1,7 +1,9 @@
 # ADR-0442: Isolate conversation repository snapshots
 
-Status: accepted
+Status: `superseded`
 Decision date: 2026-09-28
+
+Superseded by [ADR-0672](../../../execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md). Lervo no longer ships this capability.
 
 ## Context
 

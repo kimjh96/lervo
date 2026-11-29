@@ -1,8 +1,10 @@
 # ADR-0395: Resumable native repository work turns
 
-- Status: accepted (amended 2026-09-23)
+- Status: `superseded` (amended 2026-09-23)
 - Decision date: 2026-09-10
 - Amended by: [ADR-0452](../../foundation/0452-open-collaboration-by-default-with-authority-at-consequential-effects.md), [ADR-0454](agent-organization/0454-open-multi-responder-rooms-and-natural-staffing.md)
+
+Superseded by [ADR-0672](../../execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md). Lervo no longer ships this capability.
 
 ## Context
 
@@ -29,7 +31,7 @@ The Node supplies the repository root, model, reasoning effort, bounded timeout,
 
 The default inactivity timeout is thirty minutes. Only provider-native structured progress renews that window; arbitrary stderr, unparseable output, and process liveness do not. An independent absolute bound is three times the inactivity timeout, capped at ninety minutes. Codex JSON events and Claude stream-JSON messages supply progress without granting providers deadline authority. Instructions bind an earlier exact finalization-start time, require the first bounded checkpoint immediately after the first material edit, and reserve remaining time for exact-state checkpoint refresh, required checks, and a truthful bounded result. The absolute bound provides recovery headroom for an active turn; it does not justify deferring planned finalization.
 
-After a successful changed-path result, the Node may advance the exact unchanged baseline workstream once before completion gates. It never recovers a missing, switched, settled, or failed turn. Providers still checkpoint early for crash safety. The [provider-execution contract](../../../distribution/node-runtime-distribution/discord-configuration/execution/native-work/provider-execution.md) owns the exact boundary.
+After a successful changed-path result, the Node may advance the exact unchanged baseline workstream once before completion gates. It never recovers a missing, switched, settled, or failed turn. Providers still checkpoint early for crash safety. The provider-execution contract, removed by ADR-0672, owned the exact boundary.
 
 ### Task-aware quality and provider allocation
 
@@ -71,9 +73,9 @@ Completed source events deduplicate by exact source-event identity without rerun
 
 Source-event identity validation, running or completed replay inspection, session lookup, and turn admission share one immediate SQLite transaction. Replay of the same running source event retains one attempt across database handles and reopening, without refreshing its start time. Elapsed time does not prove interrupted work safe to repeat. Identity or content conflicts roll back admission. This adds no table, persisted field, or event and preserves conversation-scoped result privacy.
 
-Canonical completion precedes the local turn projection. Restart recovery follows [the exact reconciliation contract](../../../specifications/coordination/native-repository-work-recovery.md); it neither replays provider work nor publishes at startup.
+Canonical completion precedes the local turn projection. Restart recovery follows the exact reconciliation contract, removed by ADR-0672; it neither replays provider work nor publishes at startup.
 
-Later events in the same worker scope resume the exact provider session across process invocations and Node restarts. Legacy hiring without a separately deployable speaker activates the child as conversation worker, giving its next task an independent session rather than the parent's. When hiring prepares a distinct child deployment, the parent retains its configured worker identity. Existing delegate rows cannot override that identity, provider, session, or result scope. The child receives work through its own deployment. [Native admission](../../../specifications/coordination/native-repository-work-admission.md) defines configuration-derived selection and the historical replay boundary.
+Later events in the same worker scope resume the exact provider session across process invocations and Node restarts. Legacy hiring without a separately deployable speaker activates the child as conversation worker, giving its next task an independent session rather than the parent's. When hiring prepares a distinct child deployment, the parent retains its configured worker identity. Existing delegate rows cannot override that identity, provider, session, or result scope. The child receives work through its own deployment. Native admission, removed by ADR-0672, defined configuration-derived selection and the historical replay boundary.
 
 Each integration retains at most 4,096 completed or failed turn rows and 1,024 sessions or delegates. Project artifact policy governs CAS retention.
 
@@ -105,8 +107,7 @@ Native sessions provide a functional replacement path without replacing managed-
 
 ## References
 
-- [Native repository work admission](../../../specifications/coordination/native-repository-work-admission.md)
-- [Native repository work recovery](../../../specifications/coordination/native-repository-work-recovery.md)
+- Native repository work admission and recovery specifications, removed by [ADR-0672](../../execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md)
 - [Node-hosted Discord conversation service](0382-node-hosted-discord-conversation-service.md)
 - [Durable conversation execution result return](0383-durable-conversation-execution-result-return.md)
 - [Deterministic multi-agent turn ownership](0391-deterministic-multi-agent-turn-ownership.md)

@@ -1,6 +1,6 @@
 # Installed supervision request intake
 
-An active installed owner can bind one request to its current workstream through local stdin or its configured Discord speaker. Both use the same Node intake under the exclusive owner lease. Admission identifies the current installed goal; it does not imply creation of an unrelated goal.
+An active installed owner can bind one request to its current workstream through local stdin, which uses the Node intake under the exclusive owner lease. Admission identifies the current installed goal; it does not imply creation of an unrelated goal.
 
 ## Startup and request triggers
 
@@ -17,10 +17,9 @@ The origin check precedes the owner lease, peer refresh, pending result delivery
 ## Intake contracts and decisions
 
 - [Binding, evidence and refusal contract](request-intake/binding.md)
-- [Discord routing, provenance and authority-bound exposure](request-intake/discord.md)
 - [Standing lineage and successor intake](request-intake/standing-lineage.md)
 
-Intent-routed, authority-bound Discord intake follows [ADR-0410](../../../../../../decisions/execution/orchestration/governed-work/0410-intent-routed-supervision-goal-intake.md).
+[ADR-0672](../../../../../../decisions/execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md) removed the Discord intake that followed [ADR-0410](../../../../../../decisions/execution/orchestration/governed-work/0410-intent-routed-supervision-goal-intake.md). A stored request whose source is `discord` stays readable, but it carries no verified requester provenance, and supervision never treats it as a human request.
 
 Standing lineage selected by `outcomeSupervision.standing` follows [ADR-0405](../../../../../../decisions/execution/orchestration/governed-work/0405-standing-supervision-lineage.md).
 

@@ -3,6 +3,8 @@
 - Status: accepted
 - Decision date: 2026-09-13
 
+Partially superseded by [ADR-0672](../../applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md) (the Discord surface of supervision intake).
+
 ## Context
 
 An installed owner previously selected its mandate and workstream at startup, while Discord `repository_work` started a separate native provider turn. Neither wrote `work.supervision.bound`. A conversation-local duplicate record could not establish common goal admission or assignment ownership. A static result origin tied publication to one preselected Discord event.
@@ -24,4 +26,4 @@ Local and Discord can address one installed owner and assignment set without con
 ## References
 
 - [Installed request intake](../../../../specifications/execution/outcome-supervision/implementation/node-composition/installed-startup/request-intake.md)
-- [Native repository work admission](../../../../specifications/coordination/native-repository-work-admission.md)
+- Native repository work admission specification, removed by [ADR-0672](../../applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md)

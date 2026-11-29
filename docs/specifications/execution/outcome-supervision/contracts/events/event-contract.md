@@ -52,7 +52,7 @@ The reviewer approves the exact review artifact hash. Elapsed time, mandate rene
 
 Fields: request artifact hash, acceptance artifact hash, expected graph hash.
 
-One installed owner binds a bounded local or authenticated Discord request to the current reviewed workstream and assignment graph. Raw text, external IDs, and exact reply origin stay in local CAS. Conflicting ownership or a second origin rejects. Binding is not execution or delivery.
+One installed owner binds a bounded local request (or, before ADR-0672 removed Discord, an authenticated Discord request) to the current reviewed workstream and assignment graph. Raw text, external IDs, and exact reply origin stay in local CAS. Conflicting ownership or a second origin rejects. Binding is not execution or delivery.
 
 ## `work.responsibility.bound`
 
