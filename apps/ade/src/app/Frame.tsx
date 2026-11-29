@@ -8,11 +8,17 @@ import {
   AgentProfile,
   listSettled,
   AgentSheets,
+  preloadAgentSheets,
   WorkingMarks,
   managesAgents,
   useAgentStore,
 } from "../features/agents";
-import { AddProjectSheet, ProjectSwitcher, useCurrentProject } from "../features/projects";
+import {
+  AddProjectSheet,
+  preloadProjectSheet,
+  ProjectSwitcher,
+  useCurrentProject,
+} from "../features/projects";
 import { StartScreen, type Surface, useFirstRun, useSurface } from "../features/start";
 import { preloadWorkspaceHeader, WorkspaceHeader } from "../features/workspace-header";
 import {
@@ -131,11 +137,14 @@ export function Frame() {
   const folded = useFirstRun().folded;
   const sidebar = useSidebarFold(folded);
   useClosesFinished();
-  // The workspace's chunks, its conversation and header, load once the start screen has painted.
+  // The workspace's chunks, its conversation and header, and the sheets load once the start screen
+  // has painted.
   useEffect(() => {
     const timer = setTimeout(() => {
       preloadConversation();
       preloadWorkspaceHeader();
+      preloadAgentSheets();
+      preloadProjectSheet();
     }, 0);
     return () => clearTimeout(timer);
   }, []);
