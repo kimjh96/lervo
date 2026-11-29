@@ -32,10 +32,10 @@ Signal 1 is read in every repository, with or without the release workflows: a p
 
 `mergeKnowledgePublication` returns `{ status: "waiting", kind: "gate", reason }` before it calls the merge, and the publication keeps its pull request open:
 
-| Reason               | Meaning                                                                                                                                                                               |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `release_in_flight`  | A signal above holds.                                                                                                                                                                 |
-| `release_unreadable` | A signal could not be read: `git log`, `git cat-file`, or `git ls-remote` failed, a `gh pr list` call failed without a failure class, or more than 50 labeled pull requests are open. |
+| Reason               | Meaning                                                                                                                                                                                                                                                                                                                                     |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `release_in_flight`  | A signal above holds.                                                                                                                                                                                                                                                                                                                       |
+| `release_unreadable` | A signal could not be read: `git log`, `git cat-file`, or `git ls-remote` failed, a `gh pr list` call failed with forge class `unknown` or `invalid_response`, or more than 50 labeled pull requests are open. A classified forge failure, such as `auth` or `rate_limited`, is not a wait: it fails the merge with its own `failureClass`. |
 
 An unreadable signal waits and never merges, because a merge cannot be undone and a later cycle reads the signals again. Three kinds of error read as unreadable: a Git failure (`KnowledgePublicationGitError`), an invalid forge response (`InvalidResponse`, or a `KnowledgePublicationForgeError` of class `invalid_response`), and a forge failure without a class (`unknown`).
 
