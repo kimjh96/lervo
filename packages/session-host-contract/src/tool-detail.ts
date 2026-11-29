@@ -21,14 +21,27 @@ export const toolDetailSchema = {
         text: { type: "string", minLength: 1, maxLength: 512 },
       },
     },
-    /** Counts the line shows after the subject, such as lines read or lines added and removed. */
+    /**
+     * Counts the line shows after the subject, such as lines read or lines added and removed, only
+     * as the provider reported them: an unknown count is absent, never 0.
+     */
     counts: {
       type: "object",
       additionalProperties: false,
       properties: {
         lines: { type: "integer", minimum: 0 },
+        /** A partial file read: the line it started at and the file's length. */
+        startLine: { type: "integer", minimum: 1 },
+        totalLines: { type: "integer", minimum: 0 },
         matches: { type: "integer", minimum: 0 },
         files: { type: "integer", minimum: 0 },
+        /** False when `files` counts only the files the provider listed. */
+        complete: { type: "boolean" },
+        /** A file read that returned no text lines. */
+        kind: { enum: ["image", "pdf", "notebook", "unchanged"] },
+        width: { type: "integer", minimum: 1 },
+        height: { type: "integer", minimum: 1 },
+        cells: { type: "integer", minimum: 0 },
         added: { type: "integer", minimum: 0 },
         removed: { type: "integer", minimum: 0 },
       },

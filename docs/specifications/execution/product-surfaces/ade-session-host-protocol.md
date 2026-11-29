@@ -143,12 +143,40 @@ A tool call's `detail` says what the call acted on and what it showed, bounded s
 | Field     | Content                                                                                                                                                                                                                                                                                               |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `subject` | What the call acted on: a `path` relative to the workspace or `~/…`, a `command`, a `pattern`, a `query`, a `url`, or `text`; at most 512 characters                                                                                                                                                  |
-| `counts`  | Optional `lines`, `matches`, `files`, `added`, and `removed`                                                                                                                                                                                                                                          |
+| `counts`  | Optional `lines`, `startLine`, `totalLines`, `matches`, `files`, `complete`, `kind`, `width`, `height`, `cells`, `added`, and `removed`, as the next table defines them                                                                                                                               |
 | `lervo`   | The Lervo command a shell call ran: its `command` path, empty for `lervo --version` or `lervo --help`, an optional `help` or `version` `flag`, its first quoted positional argument as `subject`, and for a knowledge search the count it `found` and up to 10 `hits` with title, path, and freshness |
 | `preview` | The `output` or `diff` lines the line opens to: at most 24 lines of 240 characters and 1,536 characters in all. `omittedLines` lines were left out before the line at index `omittedAt`                                                                                                               |
 
+The `counts` fields carry only what the provider's structured result reported. An adapter leaves out a count it does not know; it never sends 0 for one.
+
+| Count              | Meaning                                                                                                    | When it is absent or unknown                                                            |
+| ------------------ | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `lines`            | The lines a call read or showed. With `startLine`, the lines a file read returned from that line on        | The line shows no count. A reported 0 reads "Empty", or "Past the end" with `startLine` |
+| `startLine`        | The 1-based line a file read started at, sent only with `totalLines` when the read returned part of a file | The read covered the whole file, or the provider gave no range                          |
+| `totalLines`       | The file's length for a partial file read, or all the output lines when a limit or an offset cut a search  | The call showed everything it found, or the provider reported no total                  |
+| `matches`          | The matches a count search counted, or 0 when a content search matched nothing                             | The call was not a count search, or the provider gave no count                          |
+| `files`            | The files a search or a file pattern found                                                                 | The provider gave no count. A reported 0 reads "No files"                               |
+| `complete`         | `false` when `files` counts only the files the provider listed, because it cut the list and gave no total  | `files` is complete                                                                     |
+| `kind`             | A file read that returned no text lines: `image`, `pdf`, `notebook`, or `unchanged` (not read again)       | The read returned text lines, or the provider did not say what it returned              |
+| `width`, `height`  | An image's size in pixels, sent together                                                                   | The provider did not report the size, and the line reads "Image"                        |
+| `cells`            | A notebook's cells                                                                                         | The provider did not report them, and the line reads "Notebook"                         |
+| `added`, `removed` | Lines a change added and removed                                                                           | The call changed no lines, or it was not a change                                       |
+
+A count that is not a non-negative integer, a `startLine` below 1, or a `kind` outside the list makes the detail invalid, so the session host drops the detail and the line still shows the call.
+
 - An output keeps its first six lines and as many of its last as fit, where errors and summaries appear. A diff keeps its start.
 - A failed call previews its error. A call whose input names nothing to show, such as a task list, has no detail.
+- **Counts state what the provider reported, in the unit of what the call read.** The adapter takes a count from the provider's structured result. When the result has none, the line shows no count; it never shows 0 for a count it does not know. A zero shows only when the provider reported it, and it reads in words, such as "No files" or "No matches". The owner saw an image read as "0 lines" (2026-11-30).
+  - **A text file:** the lines read. A read of part of the file, through an offset, a limit, or the provider's size cap, names the range and the file's length, such as "Lines 37–41 of 68". A file with no lines reads "Empty". A read that starts past the end reads "Past the end", with the file's length.
+  - **An image:** "Image", with its size in pixels when the provider reports it, such as "Image, 2000 × 2000".
+  - **A PDF:** "PDF", with its page count only when the provider reports one. Claude Code reports none today.
+  - **A notebook:** its cell count when the provider reports one, or "Notebook".
+  - **A file the provider did not read again because it had not changed:** "Unchanged". Its stub message is not a line count.
+  - **A file search (`files_with_matches`):** every file that matched, even when a limit cut the list. The preview shows the files the result listed.
+  - **A content search:** "lines", never "matches", since its output counts context lines too. When a limit or an offset cut the output, it reads "12 of 601 lines".
+  - **A count search:** the matches and the files they are in.
+  - **A file pattern (`Glob`):** every file it found when the provider's count is complete, or the files it listed with "+", such as "100+ files", when the provider cut the list and gave no complete count.
+  - When no structured result exists, a count from the output's lines leaves out the provider's notices, such as "No files found", "No matches found", or a skipped read's message.
 - Claude Code's own machinery adds no line.
   - The Claude adapter leaves out `Yield`, which only pauses the agent until its background work reports. The agent's own words say what it waits for, and the working status shows the turn goes on.
   - It also leaves out `ToolSearch`, which only loads the definitions of tools the agent then calls; those calls show.

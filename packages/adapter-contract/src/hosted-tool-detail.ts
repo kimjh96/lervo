@@ -22,10 +22,31 @@ const OUTPUT_HEAD_LINES = 6;
 
 export type HostedToolSubjectKind = "path" | "command" | "pattern" | "query" | "url" | "text";
 
+/** What a file read returned when it was not text lines. */
+export type HostedToolReadKind = "image" | "pdf" | "notebook" | "unchanged";
+
+/**
+ * What a call counted, only as the provider reported it: an unknown count is absent, never 0.
+ * Each count is in the unit of what the call read.
+ */
 export interface HostedToolCounts {
+  /** Lines read or shown; for a file read with `startLine`, the lines from that line on. */
   readonly lines?: number;
+  /** The line a partial file read started at, 1-based; with `totalLines`, the file's length. */
+  readonly startLine?: number;
+  /** The lines the file or the whole output had, when the call showed only part of them. */
+  readonly totalLines?: number;
   readonly matches?: number;
   readonly files?: number;
+  /** False when `files` counts only what the provider listed, not everything it found. */
+  readonly complete?: boolean;
+  /** A read that returned no text lines, and what it returned instead. */
+  readonly kind?: HostedToolReadKind;
+  /** An image's size in pixels. */
+  readonly width?: number;
+  readonly height?: number;
+  /** A notebook's cells. */
+  readonly cells?: number;
   readonly added?: number;
   readonly removed?: number;
 }
