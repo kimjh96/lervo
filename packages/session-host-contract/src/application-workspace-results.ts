@@ -15,6 +15,12 @@ const nameSchema = { type: "string", minLength: 1, maxLength: 256 } as const;
 const rootSchema = { type: "string", minLength: 1, maxLength: 4096 } as const;
 const timestampSchema = { type: "string", minLength: 1, maxLength: 64 } as const;
 
+/**
+ * How many conversations above a sub-conversation `workspace.list` names: its parent, the
+ * parent's parent, and so on (ADR-0666).
+ */
+export const MAXIMUM_CONVERSATION_ANCESTORS = 16;
+
 /** The conversation modes a provider offers, the native conversation first when it has one. */
 export const conversationModesSchema = {
   type: "array",
@@ -77,6 +83,18 @@ export const workspaceSummarySchema = {
      * there, and the list nests it there. Absent for a top-level conversation.
      */
     parentWorkspaceId: identifierSchema,
+    /**
+     * The conversations above a sub-conversation, nearest first: its parent, then the one the
+     * parent came from, as far as the host's launch records still name them, closed ones included,
+     * so the list can nest a sub-conversation whose parent was closed under the nearest one still
+     * listed (ADR-0666). Absent for a top-level conversation, or from an older core.
+     */
+    ancestorWorkspaceIds: {
+      type: "array",
+      minItems: 1,
+      maxItems: MAXIMUM_CONVERSATION_ANCESTORS,
+      items: identifierSchema,
+    },
     /**
      * When the lead declared a sub-conversation's work done (ADR-0666); the interface closes it once
      * none of its sessions works. Absent until then.
