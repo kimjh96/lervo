@@ -12,7 +12,8 @@ import {
   omitRemovedConfigFields,
   REMOVED_CONFIG_FIELDS,
   removedConfigFields,
-  removedConfigFieldsWarning,
+  discordConfigWarning,
+  runNodeRuntimeCli,
 } from "../src/index.js";
 import {
   availablePort,
@@ -126,45 +127,89 @@ describe("Node runtime configuration", () => {
     );
   });
 
-  it("ignores every shape of the removed Discord fields and reports their paths", async () => {
+  it("starts every Discord shape with one warning that holds no secret", async () => {
     const root = await temporaryRoot();
     const fixture = await nodeRuntimeFixture(root, await availablePort());
-    const webhooks = [{ channelId: "1", webhookId: "2", tokenFile: "secret-webhook" }];
-    const shapes: Array<[Record<string, unknown>, string[]]> = [
-      [{ discordConversation: { botTokenFile: "secret-token-path" } }, ["discordConversation"]],
+    const secrets = {
+      token: "SECRET-BOT-TOKEN-0123456789",
+      webhookUrl: "https://discord.com/api/webhooks/445566778899/SECRET-WEBHOOK-TOKEN",
+      guild: "998877665544332211",
+      channel: "112233445566778899",
+      webhook: "445566778899001122",
+    };
+    const tokenFile = `${root}/discord-bot.token`;
+    await writeFile(tokenFile, `${secrets.token}\n`, { mode: 0o600 });
+    const deployment = (extra: Record<string, unknown> = {}) => ({
+      botTokenFile: tokenFile,
+      allowedGuildIds: [secrets.guild],
+      conversations: [{ tenantKey: secrets.guild, conversationKey: secrets.channel }],
+      ...extra,
+    });
+    const webhookSpeaker = {
+      speaker: {
+        kind: "webhook",
+        webhooks: [
+          { channelId: secrets.channel, webhookId: secrets.webhook, url: secrets.webhookUrl },
+        ],
+      },
+      administration: { webhookCredentialDirectory: `${root}/discord-webhooks` },
+    };
+    const shapes: Array<[Record<string, unknown>, string[], number]> = [
+      [{ discordConversation: deployment() }, ["discordConversation"], 0],
+      [{ discordConversations: [deployment(), deployment()] }, ["discordConversations"], 2],
       [
-        { discordConversations: [{ botTokenFile: "secret-token-path", allowedGuildIds: ["1"] }] },
-        ["discordConversations"],
+        { discordConversation: deployment(webhookSpeaker) },
+        ["discordConversation", "speaker.webhooks", "administration.webhookCredentialDirectory"],
+        0,
       ],
       [
-        {
-          discordConversation: { speaker: { kind: "webhook", webhooks } },
-          discordConversations: [{ administration: { webhookCredentialDirectory: "secret-dir" } }],
-        },
-        ["discordConversation", "discordConversations"],
+        { discordConversations: [deployment(webhookSpeaker)] },
+        ["discordConversations", "speaker.webhooks", "administration.webhookCredentialDirectory"],
+        1,
       ],
     ];
     const expected = parseNodeRuntimeConfig(fixture.value, root);
-    for (const [fields, paths] of shapes) {
+    for (const [fields, keys, entryCount] of shapes) {
       const legacy = { ...fixture.value, ...fields };
       expect(parseNodeRuntimeConfig(legacy, root)).toEqual(expected);
-      expect(legacy).toHaveProperty(paths[0]!);
       await writeFile(fixture.configPath, JSON.stringify(legacy), { mode: 0o600 });
-      const snapshot = await loadNodeRuntimeConfigSnapshot(fixture.configPath);
-      expect(snapshot.config).toEqual(expected);
-      expect(snapshot.ignoredFields).toEqual(paths);
-      expect(snapshot.warnings).toEqual([removedConfigFieldsWarning(paths)]);
+      expect((await loadNodeRuntimeConfigSnapshot(fixture.configPath)).config).toEqual(expected);
+      const stdout: string[] = [];
+      const stderr: string[] = [];
+      await expect(
+        runNodeRuntimeCli(["--check-config", fixture.configPath], {
+          cwd: root,
+          stdout: (message) => stdout.push(message),
+          stderr: (message) => stderr.push(message),
+        }),
+      ).resolves.toBe(0);
+      expect(stdout).toEqual(["Lervo Node configuration preflight passed.\n"]);
+      expect(stderr).toHaveLength(1);
+      const line = stderr[0]!;
+      expect(line).toMatch(/^Lervo Node warning: \{.*\}\n$/u);
+      expect(JSON.parse(line.slice("Lervo Node warning: ".length))).toEqual({
+        code: "node_config_discord_ignored",
+        configPath: fixture.configPath,
+        keys,
+        entryCount,
+      });
+      const output = [...stdout, ...stderr].join("");
+      for (const secret of Object.values(secrets)) expect(output).not.toContain(secret);
+      expect(output).not.toContain(tokenFile);
     }
+  });
+
+  it("ignores a Discord result origin and names it in the warning", () => {
     const origin = { outcomeSupervision: { resultOrigin: { target: "secret-channel" }, kept: 1 } };
     expect(removedConfigFields(origin)).toEqual(["outcomeSupervision.resultOrigin"]);
     expect(omitRemovedConfigFields(origin)).toEqual({ outcomeSupervision: { kept: 1 } });
-    const warning = removedConfigFieldsWarning([
-      "discordConversations",
-      ...removedConfigFields(origin),
-    ]);
-    expect(warning).toMatch(/^Lervo Node warning \(config_field_ignored\): /u);
-    expect(warning).toContain("outcomeSupervision.resultOrigin");
-    expect(warning).not.toContain("secret");
+    expect(discordConfigWarning(origin, "/config.json")).toEqual({
+      code: "node_config_discord_ignored",
+      configPath: "/config.json",
+      keys: ["outcomeSupervision.resultOrigin"],
+      entryCount: 0,
+    });
+    expect(discordConfigWarning({ schemaVersion: 1 }, "/config.json")).toBeNull();
   });
 
   it("keeps the service transition's removed-field list equal to the Node's", async () => {

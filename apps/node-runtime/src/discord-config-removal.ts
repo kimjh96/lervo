@@ -1,7 +1,7 @@
 /**
  * ADR-0672: Node configuration fields that Lervo removed with the Discord surface. `lervo upgrade`
- * deletes them. A Node that still reads one ignores it, starts, and warns with
- * `config_field_ignored`, so a configuration the upgrade did not migrate never stops a Node.
+ * deletes them. A Node that still reads one ignores it, starts, and warns once per start with
+ * `node_config_discord_ignored`, so a configuration the upgrade did not migrate never stops a Node.
  */
 export const REMOVED_CONFIG_FIELDS = [
   "discordConversation",
@@ -45,10 +45,68 @@ export function omitRemovedConfigFields(value: Record<string, unknown>): Record<
   return copy;
 }
 
-/** The removed-field warning code: stable, so an operator can search the service log for it. */
-export const REMOVED_CONFIG_FIELD_WARNING_CODE = "config_field_ignored";
+/** The warning code: stable, so an operator can search the service log for it. */
+export const DISCORD_CONFIG_WARNING_CODE = "node_config_discord_ignored";
 
-/** One bounded warning line that names key paths only, never their values. */
-export function removedConfigFieldsWarning(fields: readonly string[]): string {
-  return `Lervo Node warning (${REMOVED_CONFIG_FIELD_WARNING_CODE}): the configuration still sets ${fields.join(", ")}, which Lervo removed with Discord; the Node ignores them. Run \`lervo upgrade\` or delete them.\n`;
+export interface DiscordConfigWarning {
+  code: typeof DISCORD_CONFIG_WARNING_CODE;
+  /** The configuration file itself, so an operator can clean it up. It is not a secret. */
+  configPath: string;
+  /** The Discord structures present, in a fixed order; never their values. */
+  keys: string[];
+  /** The number of `discordConversations[]` entries, 0 without that array. */
+  entryCount: number;
+}
+
+const WARNING_KEYS = [
+  "discordConversation",
+  "discordConversations",
+  "speaker.webhooks",
+  "administration.webhookCredentialDirectory",
+  "outcomeSupervision.resultOrigin",
+] as const;
+
+/** What a raw configuration still holds of Discord, or null when it holds nothing. */
+export function discordConfigWarning(
+  value: unknown,
+  configPath: string,
+): DiscordConfigWarning | null {
+  if (!record(value) || removedConfigFields(value).length === 0) return null;
+  const deployments = [
+    ...(value.discordConversation === undefined ? [] : [value.discordConversation]),
+    ...(Array.isArray(value.discordConversations) ? value.discordConversations : []),
+  ].filter(record);
+  const present = new Set<string>(removedConfigFields(value));
+  for (const deployment of deployments) {
+    if (record(deployment.speaker) && Array.isArray(deployment.speaker.webhooks))
+      present.add("speaker.webhooks");
+    if (
+      record(deployment.administration) &&
+      deployment.administration.webhookCredentialDirectory !== undefined
+    )
+      present.add("administration.webhookCredentialDirectory");
+  }
+  return {
+    code: DISCORD_CONFIG_WARNING_CODE,
+    configPath,
+    keys: WARNING_KEYS.filter((key) => present.has(key)),
+    entryCount: Array.isArray(value.discordConversations) ? value.discordConversations.length : 0,
+  };
+}
+
+/** One startup-diagnostic line on standard error. It carries only the warning's fields. */
+export function discordConfigWarningLine(warning: DiscordConfigWarning): string {
+  return `Lervo Node warning: ${JSON.stringify(warning)}\n`;
+}
+
+/** ADR-0672: the removed fields a raw configuration sets and the one warning line they produce. */
+export function ignoredConfigFields(
+  value: unknown,
+  configPath: string,
+): { ignoredFields: string[]; warnings: string[] } {
+  const warning = discordConfigWarning(value, configPath);
+  return {
+    ignoredFields: removedConfigFields(value),
+    warnings: warning === null ? [] : [discordConfigWarningLine(warning)],
+  };
 }

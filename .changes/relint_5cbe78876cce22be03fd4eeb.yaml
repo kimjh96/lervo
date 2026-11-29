@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_5cbe78876cce22be03fd4eeb"
-"package": "@lervo/cli"
-"impact": "major"
-"summary": "Remove Discord and the Node conversation service; the ADE is the reference surface. lervo upgrade drops the Discord fields from a Node configuration with a backup, a Node that still has one ignores them and warns with config_field_ignored, and organization bind-runtime is gone."

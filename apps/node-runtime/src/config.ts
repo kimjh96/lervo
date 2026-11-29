@@ -205,20 +205,12 @@ export function parseNodeRuntimeConfig(value: unknown, baseDirectory: string): N
   };
 }
 
-function ignoredConfigFields(value: unknown): { ignoredFields: string[]; warnings: string[] } {
-  const ignoredFields = removed.removedConfigFields(value);
-  return {
-    ignoredFields,
-    warnings: ignoredFields.length === 0 ? [] : [removed.removedConfigFieldsWarning(ignoredFields)],
-  };
-}
-
 export async function loadNodeRuntimeConfigSnapshot(path: string): Promise<{
   config: NodeRuntimeConfig;
   sourceDigest: string;
   /** ADR-0672: removed fields the file still sets; the parsed configuration ignores them. */
   ignoredFields: string[];
-  /** One `config_field_ignored` line when `ignoredFields` is not empty, for the service log. */
+  /** One startup-diagnostic line when `ignoredFields` is not empty, for the service log. */
   warnings: string[];
 }> {
   const absolutePath = resolve(path);
@@ -244,7 +236,7 @@ export async function loadNodeRuntimeConfigSnapshot(path: string): Promise<{
   }
   return {
     config: parseNodeRuntimeConfig(value, dirname(absolutePath)),
-    ...ignoredConfigFields(value),
+    ...removed.ignoredConfigFields(value, absolutePath),
     sourceDigest: `sha256:${createHash("sha256").update(serialized).digest("hex")}`,
   };
 }

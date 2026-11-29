@@ -98,7 +98,7 @@ try {
   assert.equal(ignored.stdout, "Lervo Node configuration preflight passed.\n");
   assert.match(
     ignored.stderr,
-    /Lervo Node warning \(config_field_ignored\): .*discordConversation/u,
+    /Lervo Node warning: \{"code":"node_config_discord_ignored".*"keys":\["discordConversation"\]/u,
   );
 
   await assert.rejects(
