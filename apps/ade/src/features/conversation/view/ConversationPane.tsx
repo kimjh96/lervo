@@ -55,6 +55,7 @@ export function ConversationPane(props: {
   const intl = useIntl();
   const { source } = props;
   const error = useConversationStore((store) => store.error);
+  const errorProcess = useConversationStore((store) => store.errorProcess);
   const opening = useConversationStore(
     (store) => store.sessionId === null && store.window.items.length === 0 && store.error === null,
   );
@@ -81,7 +82,7 @@ export function ConversationPane(props: {
       <Presence className={styles.error}>
         {error === null ? null : (
           <InlineAlert size="meta">
-            <OpenFailure code={error} />
+            <OpenFailure code={error} process={errorProcess} />
           </InlineAlert>
         )}
       </Presence>

@@ -785,16 +785,50 @@
   ],
   "conversation.heldElsewhere": [
     {
-      "type": 0,
-      "value": "This conversation is already running in another Lervo app or session host. Stop it there, then open it here again ("
-    },
-    {
-      "type": 1,
-      "value": "code"
-    },
-    {
-      "type": 0,
-      "value": ")."
+      "type": 5,
+      "value": "process",
+      "options": {
+        "none": {
+          "value": [
+            {
+              "type": 0,
+              "value": "This conversation is already running in another Lervo app or session host. Stop it there, then open it here again ("
+            },
+            {
+              "type": 1,
+              "value": "code"
+            },
+            {
+              "type": 0,
+              "value": ")."
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Process "
+            },
+            {
+              "type": 1,
+              "value": "process"
+            },
+            {
+              "type": 0,
+              "value": " is running this conversation, in another Lervo app, session host, or terminal. Stop it there, then open it here again ("
+            },
+            {
+              "type": 1,
+              "value": "code"
+            },
+            {
+              "type": 0,
+              "value": ")."
+            }
+          ]
+        }
+      }
     }
   ],
   "conversation.images.alt": [

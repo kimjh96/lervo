@@ -10,7 +10,7 @@ import { RequestFailure, type SessionHost } from "../../../ports";
 import { forgetArrivals, withoutArrivals } from "./arrivals";
 import { DeltaBuffer } from "./deltas";
 import { dataUrl } from "./images";
-import { openFailureCode } from "./open-failure";
+import { openFailureCode, openFailureProcess } from "./open-failure";
 import { RecentWindows } from "./recent";
 import type { ConversationSource } from "./source";
 import { FIRST_MESSAGE_ID, standInWindow } from "./stand-in";
@@ -84,6 +84,7 @@ export class ConversationController implements ConversationSource {
       arrived: new Set(),
       grownAt: {},
       error: null,
+      errorProcess: null,
     });
     this.unsubscribe.push(this.client.onMessage((message) => this.receive(message)));
     this.unsubscribe.push(
@@ -182,7 +183,10 @@ export class ConversationController implements ConversationSource {
       await this.attachAndLoad();
     } catch (failure) {
       if (!(failure instanceof RequestFailure) || failure.code !== "session_not_found") {
-        useConversationStore.setState({ error: openFailureCode(failure) });
+        useConversationStore.setState({
+          error: openFailureCode(failure),
+          errorProcess: openFailureProcess(failure),
+        });
         return;
       }
       try {
@@ -190,7 +194,10 @@ export class ConversationController implements ConversationSource {
         await this.openSession();
         await this.attachAndLoad();
       } catch (reopening) {
-        useConversationStore.setState({ error: openFailureCode(reopening) });
+        useConversationStore.setState({
+          error: openFailureCode(reopening),
+          errorProcess: openFailureProcess(reopening),
+        });
       }
     }
   }
@@ -228,6 +235,7 @@ export class ConversationController implements ConversationSource {
       sessionId: this.sessionId,
       window: waiting ? current : applyPage(emptyWindow, page, "latest"),
       error: null,
+      errorProcess: null,
     });
   }
 

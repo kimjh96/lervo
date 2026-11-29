@@ -7,11 +7,11 @@ const failureMessages: Readonly<Record<string, MessageDescriptor>> = {
 };
 
 /** Says why the conversation could not open, and what to do when the code says. */
-export function OpenFailure(props: { code: string }) {
+export function OpenFailure(props: { code: string; process?: string | null }) {
   return (
     <FormattedMessage
       {...(failureMessages[props.code] ?? unavailable)}
-      values={{ code: props.code }}
+      values={{ code: props.code, process: props.process ?? "none" }}
     />
   );
 }

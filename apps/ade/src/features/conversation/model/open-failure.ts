@@ -14,3 +14,14 @@ export function openFailureCode(failure: unknown): string {
     failure.code === "session_start_failed" && failure.parameters.reason === HELD_ELSEWHERE;
   return held ? HELD_ELSEWHERE : failure.code;
 }
+
+/**
+ * The process that holds the session, when the session host found one without a claim, such as
+ * a terminal's `claude --resume`, so the owner knows where to stop it. Null otherwise.
+ */
+export function openFailureProcess(failure: unknown): string | null {
+  if (openFailureCode(failure) !== HELD_ELSEWHERE || !(failure instanceof RequestFailure))
+    return null;
+  const process = failure.parameters.process;
+  return typeof process === "string" ? process : null;
+}
