@@ -47,7 +47,6 @@
       "@lervo/adapter-claude@0.1.0",
       "@lervo/adapter-codex@0.1.0",
       "@lervo/adapter-contract@0.1.0",
-      "@lervo/adapter-discord@0.1.0",
       "@lervo/agent-organization@0.1.0",
       "@lervo/agent-workforce@0.1.0",
       "@lervo/application-contract@0.1.0",
@@ -59,15 +58,10 @@
       "@lervo/conversation-contract@0.1.0",
       "@lervo/conversation-control@0.1.0",
       "@lervo/conversation-deliberation-contract@0.1.0",
-      "@lervo/conversation-deliberation-sqlite@0.1.0",
-      "@lervo/conversation-platform-sqlite@0.1.0",
-      "@lervo/conversation-platform@0.1.0",
-      "@lervo/conversation-responder@0.1.0",
       "@lervo/core@0.1.0",
       "@lervo/deliberation-runtime@0.1.0",
       "@lervo/deliberation@0.1.0",
       "@lervo/diagnostics@0.1.0",
-      "@lervo/discord-gateway@0.1.0",
       "@lervo/documents@0.1.0",
       "@lervo/environment-adapter-tailscale@0.1.0",
       "@lervo/environment@0.1.0",
@@ -77,8 +71,6 @@
       "@lervo/execution-observability@0.1.0",
       "@lervo/filesystem-durability@0.1.0",
       "@lervo/hub-sync@0.1.0",
-      "@lervo/interaction-sqlite@0.1.0",
-      "@lervo/interaction@0.1.0",
       "@lervo/managed-provider-host@0.1.0",
       "@lervo/node-work-admission@0.1.0",
       "@lervo/orchestrator@0.1.0",
@@ -157,7 +149,7 @@
     "externalImports": [
       "@anthropic-ai/claude-agent-sdk"
     ],
-    "bundleDigest": "sha256:75eb1c72aa85ba2a401c941e435058849239e805aee274187fe9a7f1d87a7c11"
+    "bundleDigest": "sha256:7e857ca187411db8e903c1c2a2856068d130095df9204784a2823b7a7e56094f"
   },
   "archive": {
     "rootFiles": [
@@ -182,22 +174,22 @@
       {
         "path": "dist/native/cas-io-darwin.node",
         "size": 86256,
-        "sha256": "sha256:ea014fc6a87e2ebad6077d590396b8bd061ace6d732c243202645cd755f51c7a"
+        "sha256": "sha256:9a06065acd41df50b9e7f3a5eab421b91ab97d0d19d8f2af8d1e755902f525b9"
       },
       {
         "path": "dist/native/cas-io.json",
         "size": 320,
-        "sha256": "sha256:98888dcfe0d4961ef98c2cf3ae72313479b8f3cd1a056f7f95df6599b47c4ac0"
+        "sha256": "sha256:11eef65c82348b667ae4885c925ea1c3c34b826fd3db89e0e1b4b21ae2a7a382"
       },
       {
         "path": "dist/native/file-sync-darwin.node",
         "size": 85192,
-        "sha256": "sha256:9017e1a758e7b22b87a9014ccdf27768cc8deacd32907ac8c93b89c44c291941"
+        "sha256": "sha256:72f477a8f4c4f88c859519e78a8a75b6a409d35a52ef7667cd18a0abeb810f75"
       },
       {
         "path": "dist/native/file-sync.json",
         "size": 320,
-        "sha256": "sha256:f104abad933a0fecfede498a0908138e20d0430ac24aa9f94ffdea265aaa6333"
+        "sha256": "sha256:523d37d413403b0262e3a3fe1f4a400f3b8e9ffafc49f2e73298334e70e8aa74"
       },
       {
         "path": "dist/node-runtime.js",
@@ -206,32 +198,32 @@
       },
       {
         "path": "dist/repository-runtime-validators.cjs",
-        "size": 7786111,
-        "sha256": "sha256:b8a26e582c0bdcf02eab2278ece3f02618eda89bbb20a074e4ca0b39eb4d6fd1"
+        "size": 7866887,
+        "sha256": "sha256:cc80063240ddf8dbfa8bf883fc7874e22e9c16efe22db831be703a771c37a272"
       },
       {
         "path": "dist/repository-runtime.js",
-        "size": 14203828,
-        "sha256": "sha256:8dc233ed9870f252b4a3f194506cc457e81d74a3c2caf4b387f7ba492fd506d5"
+        "size": 12600395,
+        "sha256": "sha256:1967008b4f148a8ca87cace4ea495b4290c4a139e69c8369aacb4e64075075b6"
       },
       {
         "path": "dist/repository-runtime.json",
         "size": 421,
-        "sha256": "sha256:21466d2c6a29e61fde373be6a58842b26eadb14cd5041e172d4709466e888c0b"
+        "sha256": "sha256:016a4e2718d65a2e786f6a6d0618a3367be717b2668f3579ec4bc436c1685ff2"
       },
       {
         "path": "dist/terminal-hook-launcher.mjs",
-        "size": 16376,
-        "sha256": "sha256:4f823bc6bf040a5f832daca9cbbeea254aaae323a5850c590e615962ac94e9e5"
+        "size": 16382,
+        "sha256": "sha256:46370b1844f7474a86507a815231f72872da2567cbedf246a348baf0f06fb2ad"
       },
       {
         "path": "dist/terminal-hook.js",
-        "size": 7287309,
-        "sha256": "sha256:9a8d927e369c0ccfa4f92afd4f69073ade1761c9ccdcde339c9ffa86446e8e88"
+        "size": 7346250,
+        "sha256": "sha256:2e4d9981b2deaf00fb85b57dac2991061f5916aba64ec39e0863fbf48c1c5beb"
       }
     ],
     "fileCount": 14,
-    "contentDigest": "sha256:ea3255c60de902c4a406ca0cdac3e72250467c30b69a340109a2e003f77ef95d"
+    "contentDigest": "sha256:b2d7682b5411ff0399df3952f595032224030b994b10ef58d4a0e4e927f323c4"
   },
   "dependencies": {
     "portable": [
@@ -344,5 +336,5 @@
       }
     ]
   },
-  "artifactDigest": "sha256:db27cec5dea48576b860199fa6a96d1e7748da11e4ee7fb4178b98be913eaca3"
+  "artifactDigest": "sha256:b94cf7531f9b63c94071b3caa3c7ed61699c51cd4846b533d7fc35e189bee545"
 }
