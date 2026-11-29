@@ -277,6 +277,41 @@ it("restores the old checkout's configuration and Node when the moved Node does 
   }
 });
 
+it("restarts the unchanged old Node when a transition refuses before replacing anything", async () => {
+  const f = await fixture();
+  try {
+    const definition = await readFile(f.definition);
+    const refusal = Object.assign(new Error("The history move was undone."), {
+      code: "node_history_move_copy_failed",
+      predecessorUnchanged: true,
+    });
+    await expect(
+      manageRuntimeService(f.args("upgrade", f.candidate), {
+        ...f.options,
+        prepareConfigurationTransition: async (input, admission) => {
+          const inner = await createNodeCliConfigurationTransition(input, admission);
+          return {
+            ...inner,
+            apply: async () => {
+              throw refusal;
+            },
+          };
+        },
+      }),
+    ).rejects.toMatchObject({ code: "node_history_move_copy_failed" });
+    expect(await readFile(f.config, "utf8")).toBe(f.original);
+    expect(await readFile(f.definition)).toEqual(definition);
+    expect(f.running().root).toBe(f.previousRoot);
+    // The fence ended: the restarted Node holds the old store's scope, unfrozen.
+    expect(scope(f.previousRoot)).toEqual({
+      rows: [{ config_digest: digest(f.original), freeze_token: null }],
+      sessions: 1,
+    });
+  } finally {
+    f.close();
+  }
+});
+
 it("refuses a configuration replacement outside a Node upgrade or rollback", async () => {
   const f = await fixture();
   try {
