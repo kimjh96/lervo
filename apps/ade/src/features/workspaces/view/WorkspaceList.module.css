@@ -88,3 +88,16 @@ li[data-leaving],
   background: transparent;
   outline: none;
 }
+
+/* A row's signs at its end: the working agents' marks, the pin, and the needs-you dot. */
+.signs {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+}
+
+/* The pin is quiet: it says where the row stays, not that anything needs the person. */
+.sign {
+  display: inline-flex;
+  color: var(--color-text-tertiary);
+}

@@ -502,6 +502,16 @@
       "value": "Machining"
     }
   ],
+  "agents.working": [
+    {
+      "type": 1,
+      "value": "name"
+    },
+    {
+      "type": 0,
+      "value": " is working"
+    }
+  ],
   "app.name": [
     {
       "type": 0,
@@ -4065,6 +4075,12 @@
     {
       "type": 0,
       "value": "N"
+    }
+  ],
+  "workspaces.pinned": [
+    {
+      "type": 0,
+      "value": "Pinned"
     }
   ],
   "workspaces.rename": [

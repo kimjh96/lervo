@@ -19,6 +19,11 @@ import { pendingStartsOf, pendingStartsPath } from "../src/room-starts.js";
 import { sendToConversation } from "../src/workspace-agent-send.js";
 import { startAgentConversation } from "../src/workspace-agent-start.js";
 import { roomBlock } from "../src/room-context.js";
+import {
+  hostedLaunchRecordsPath,
+  recordHostedLaunch,
+  roomSessionRecords,
+} from "../src/hosted-launch-records.js";
 
 const execute = promisify(execFile);
 const roots: string[] = [];
@@ -530,6 +535,58 @@ describe("agents joining a conversation", () => {
     await expect(
       joinWorkspaceRoom({ workspaceId, agentId: `agt_${"0".repeat(24)}`, instruction: "Hi." }),
     ).rejects.toMatchObject({ code: "mention_target_inactive" });
+  });
+});
+
+describe("members who joined before ADR-0661", () => {
+  it("joins a reader again as a member with its next turn (ADR-0664)", async () => {
+    const app = await fixture();
+    const lead = await registerAgent({
+      repositoryRoot: app.repository,
+      roleId: "developer",
+      origin: "team",
+    });
+    const reader = await registerAgent({
+      repositoryRoot: app.repository,
+      roleId: "researcher",
+      origin: "team",
+    });
+    const started = await startWorkspaceFromInstruction({
+      instruction,
+      repository: app.projectId,
+      participants: [lead.agentId],
+    });
+    const workspaceId = started.workspaceId;
+    const path = hostedLaunchRecordsPath();
+    const [leadRecord] = await roomSessionRecords(path, workspaceId);
+    // A session that joined by a mention before members wrote: it reads in the lead's worktree.
+    const { participants: _participants, ...reading } = leadRecord!;
+    await recordHostedLaunch(path, {
+      ...reading,
+      sessionId: "00000000-0000-4000-8000-00000000aaaa",
+      agentId: reader.agentId,
+      access: "read",
+    });
+    // A turn without one, such as reopening, continues the reader's own session.
+    const resumed = await joinWorkspaceRoom({ workspaceId, agentId: reader.agentId });
+    expect(resumed.sessionId).toBe("00000000-0000-4000-8000-00000000aaaa");
+    // A delivered turn joins it again as a member, in a worktree of its own.
+    const joined = await joinWorkspaceRoom({
+      workspaceId,
+      agentId: reader.agentId,
+      instruction: "Add the retry budget.",
+    });
+    expect(joined.sessionId).not.toBe("00000000-0000-4000-8000-00000000aaaa");
+    expect(joined.launch.workingDirectory).not.toBe(started.launch.workingDirectory);
+    expect(joined.launch.arguments).not.toContain("dontAsk");
+    const listed = (await listWorkspaces()).workspaces.find(
+      (item) => item.workspaceId === workspaceId,
+    );
+    expect(listed?.sessions).toContainEqual({
+      agentId: reader.agentId,
+      sessionId: joined.sessionId,
+      access: "write",
+    });
   });
 });
 

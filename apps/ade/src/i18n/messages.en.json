@@ -1806,5 +1806,13 @@
   "lervo.command.role.remove": {
     "defaultMessage": "Removed a role",
     "description": "What Lervo did when the agent ran `lervo role remove`, as a quiet line in the conversation."
+  },
+  "workspaces.pinned": {
+    "defaultMessage": "Pinned",
+    "description": "Accessible name of the pin sign at the end of a pinned conversation's row."
+  },
+  "agents.working": {
+    "defaultMessage": "{name} is working",
+    "description": "Accessible name of a working agent's mark at the end of a conversation's row."
   }
 }

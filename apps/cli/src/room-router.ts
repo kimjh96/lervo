@@ -20,10 +20,14 @@ import type { TeamAgent } from "./workspace-participants.js";
 
 export type { RoomContext, RoomDelivery } from "./room-delivery.js";
 
-/** ADR-0454's exchange budget, and the depth of a chain from the turn that started it. */
-export const EXCHANGE_LIMIT = 12;
+/**
+ * ADR-0454's exchange budget, and the depth of a chain from the turn that started it: backstops
+ * against agents looping, sized for a team that works in the conversation (ADR-0664). At 12 in 10
+ * minutes and a depth of 8, a working room of five paused within minutes of real work.
+ */
+export const EXCHANGE_LIMIT = 48;
 export const EXCHANGE_WINDOW_MS = 10 * 60_000;
-export const EXCHANGE_DEPTH = 8;
+export const EXCHANGE_DEPTH = 24;
 const RECENT_KEPT = 16;
 /** Deliveries the session host has not sent yet; past this the oldest are forgotten. */
 const PENDING_DELIVERIES = 256;

@@ -5,6 +5,7 @@ import { hireAgent } from "../src/features/agents/model/controller";
 import { showProjectAgents } from "../src/features/agents/model/listing";
 import {
   agentActivity,
+  workingAgents,
   chosenParticipants,
   defaultParticipants,
   firstSentence,
@@ -174,5 +175,24 @@ describe("mentions in a conversation's text", () => {
       " and mail ops@Arin.dev",
     ]);
     expect(mentionParts("no mention here", team)).toEqual(["no mention here"]);
+  });
+});
+
+describe("the agents working in a conversation (2026-11-29)", () => {
+  it("names each working agent once, the lead first", () => {
+    const workspace = {
+      workspaceId: "wsp_1",
+      agentId: "agt_lead",
+      sessionId: "s1",
+      sessions: [
+        { agentId: "agt_lead", sessionId: "s1", access: "write" },
+        { agentId: "agt_haru", sessionId: "s2", access: "write" },
+        { agentId: "agt_iris", sessionId: "s3", access: "write" },
+      ],
+    } as unknown as Parameters<typeof workingAgents>[0];
+    const statuses = { s1: "working", s2: "idle", s3: "working" } as unknown as Parameters<
+      typeof workingAgents
+    >[1];
+    expect(workingAgents(workspace, statuses)).toEqual(["agt_lead", "agt_iris"]);
   });
 });

@@ -8,6 +8,7 @@ import {
   AgentProfile,
   listSettled,
   AgentSheets,
+  WorkingMarks,
   managesAgents,
   useAgentStore,
 } from "../features/agents";
@@ -131,6 +132,7 @@ export function Frame() {
         <WorkspaceList
           projectId={project?.projectId ?? null}
           beforeRows={<AgentList projectId={project?.projectId ?? null} />}
+          rowSigns={(workspace) => <WorkingMarks workspace={workspace} />}
           conversationsHeading={agentsManaged && agentsShown}
         />
         <div className={styles.footer}>

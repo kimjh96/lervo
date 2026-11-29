@@ -94,6 +94,11 @@ export async function joinWorkspaceRoom(
       );
     return joinAsMember(workspaceId, agentId, located, stringArgument(arguments_, "instruction"));
   }
+  // A member that joined before members worked in their own workspaces read only. It joins again
+  // as a member with the turn it receives, so it can do the work asked of it here (ADR-0664).
+  const instruction = arguments_.instruction;
+  if (own.access === "read" && typeof instruction === "string" && instruction.length > 0)
+    return joinAsMember(workspaceId, agentId, located, stringArgument(arguments_, "instruction"));
   if (own.room === undefined) return continueSession(arguments_, own, located);
   // A member continues in its own workspace; one whose worktree is gone is prepared again.
   const worktree = await worktreeOfBranch(located.repositoryRoot, own.branch);

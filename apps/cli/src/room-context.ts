@@ -208,7 +208,7 @@ export async function roomBlock(sessionId: string): Promise<string | null> {
     led.length === 0
       ? null
       : [
-          `Work for a conversation a teammate already leads goes there, not to a new one: run \`lervo workspace send --workspace <workspace ID> --from ${self.agentId} --json <<'EOF'\`, then the request, then \`EOF\`. It reaches the lead as your message when your turn ends. Open conversations your teammates lead:`,
+          `Work in this conversation's topic goes to the teammate here, by mention, even when that teammate leads conversations of its own. Send to one of those only work that belongs to its own topic: run \`lervo workspace send --workspace <workspace ID> --from ${self.agentId} --json <<'EOF'\`, then the request, then \`EOF\`. It reaches the lead as your message when your turn ends. Open conversations your teammates lead:`,
           ...led,
         ].join("\n"),
     hiring,
