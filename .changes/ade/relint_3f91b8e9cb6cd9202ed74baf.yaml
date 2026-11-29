@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_3f91b8e9cb6cd9202ed74baf"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A shell command's tool line names its program and subcommand, such as git status, and opens to the whole command"
