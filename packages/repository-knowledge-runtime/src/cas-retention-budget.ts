@@ -23,11 +23,15 @@ export const REFERENCE_SCAN_LIMITS: ReferenceReadLimits = {
   maximumWorkMs: 4_000,
 };
 
-/** One cycle's immutable SQL report lookups, with the existing one-MiB per-report limit. */
+/**
+ * One slice's immutable SQL report lookups, with the existing one-MiB per-report limit. ADR-0668:
+ * a lookup of an absent report is an index probe, and WSL's event log names about 30,000 hashes
+ * that no CAS object holds, so 64 lookups a slice took hours to reach the sweep. Time binds.
+ */
 export const REPORT_READ_LIMITS: ReferenceReadLimits = {
-  maximumReads: 64,
-  maximumBytes: 8 * MIB,
-  maximumWorkMs: 100,
+  maximumReads: 16_384,
+  maximumBytes: 64 * MIB,
+  maximumWorkMs: 2_000,
 };
 
 /**
