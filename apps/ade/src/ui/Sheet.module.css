@@ -1,6 +1,6 @@
 /* A small glass window in the middle of Lervo, over the window blurred behind it, as the image
-   viewer blurs it (ADE motion, "Overlays"), with labeled fields and its actions. The agents' hire
-   and role sheets use it; the project sheet keeps its own copy until it moves here.
+   viewer blurs it (ADE motion, "Overlays"), with labeled fields and its actions. The project, hire,
+   and role sheets use it.
 
    Nothing here fades as a whole: WebKit draws no backdrop blur under or on an element whose
    opacity animates. The backdrop's blur eases in by its own radius and its veil fades; the window

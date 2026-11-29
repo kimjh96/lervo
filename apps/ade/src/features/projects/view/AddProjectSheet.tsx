@@ -1,10 +1,10 @@
-import { type AnimationEvent, useCallback, useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 
 import { ChevronDownIcon, FolderIcon } from "../../../ui/icons";
 import { InlineAlert } from "../../../ui/InlineAlert";
 import { Presence } from "../../../ui/Presence";
+import { Sheet, SheetField, SheetHeading, sheetStyles } from "../../../ui/Sheet";
 import { Waiting } from "../../../ui/Waiting";
 import {
   addFromSource,
@@ -29,16 +29,13 @@ export function folderOf(path: string): string {
   return path.replace(/\/+$/u, "").split("/").at(-1) ?? path;
 }
 
-const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-
 /**
  * The "Clone Repository" and "New Project" windows (Lervo ADE projects, "Adding a project"): a
- * small window over Lervo with one labeled field, the location as a path with a Change button
- * that opens the system folder panel, and Cancel and Clone or Create. Return adds; Escape, Cancel,
- * or a click outside closes. Adding starts no work and selects the project. It opens and closes as
- * ADE motion's overlays do.
+ * sheet with one labeled field, the location as a path with a Change button that opens the system
+ * folder panel, and Cancel and Clone or Create. Return adds; Escape, Cancel, or a click outside
+ * closes. Adding starts no work and selects the project.
  */
-function Sheet(props: {
+function ProjectSheet(props: {
   kind: "clone" | "new";
   /** Closed from outside, such as by an add that succeeded and selected its project. */
   dismissed: boolean;
@@ -48,7 +45,6 @@ function Sheet(props: {
   const intl = useIntl();
   const dependencies = useAddDependencies();
   const [value, setValue] = useState("");
-  const { leaving, close, ended } = useSheetClosing(props.dismissed, props.onGone);
   const field = useRef<HTMLInputElement>(null);
   const adding = useAddStore((store) => store.adding);
   const failure = useAddStore((store) => store.failure);
@@ -80,56 +76,47 @@ function Sheet(props: {
     void added;
   };
 
-  return createPortal(
-    <div
-      className={styles.backdrop}
-      data-closing={leaving ? "" : undefined}
-      onPointerDown={(event) => {
-        if (
-          !(event.target instanceof Node) ||
-          !event.currentTarget.lastElementChild?.contains(event.target)
-        )
-          close();
-      }}
+  return (
+    <Sheet
+      labelledBy="project-sheet-title"
+      dismissed={props.dismissed}
+      onClose={closeProjectSheet}
+      onGone={props.onGone}
     >
-      <div className={styles.blur} />
-      <div className={styles.veil} />
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="project-sheet-title"
-        className={styles.sheet}
-        onAnimationEnd={ended}
-      >
-        <div className={styles.content}>
-          <div className={styles.heading}>
-            <h2 id="project-sheet-title" className={styles.title}>
-              {/* motion: Overlays: command palette, menus, popovers */}
-              {kind === "clone" ? (
+      {(close) => (
+        <>
+          <SheetHeading
+            id="project-sheet-title"
+            title={
+              /* motion: Overlays: command palette, menus, popovers */
+              kind === "clone" ? (
                 <FormattedMessage id="projects.sheet.clone.title" />
               ) : (
                 <FormattedMessage id="projects.sheet.new.title" />
-              )}
-            </h2>
-            <p className={styles.subtitle}>
-              {/* motion: Overlays: command palette, menus, popovers */}
-              {kind === "clone" ? (
+              )
+            }
+            subtitle={
+              /* motion: Overlays: command palette, menus, popovers */
+              kind === "clone" ? (
                 <FormattedMessage id="projects.sheet.clone.subtitle" />
               ) : (
                 <FormattedMessage id="projects.sheet.new.subtitle" />
-              )}
-            </p>
-          </div>
-          <label className={styles.label}>
-            {/* motion: Overlays: command palette, menus, popovers */}
-            {kind === "clone" ? (
-              <FormattedMessage id="projects.sheet.clone.field" />
-            ) : (
-              <FormattedMessage id="projects.sheet.new.field" />
-            )}
+              )
+            }
+          />
+          <SheetField
+            label={
+              /* motion: Overlays: command palette, menus, popovers */
+              kind === "clone" ? (
+                <FormattedMessage id="projects.sheet.clone.field" />
+              ) : (
+                <FormattedMessage id="projects.sheet.new.field" />
+              )
+            }
+          >
             <input
               ref={field}
-              className={styles.input}
+              className={sheetStyles.input}
               value={value}
               spellCheck={false}
               disabled={adding !== null}
@@ -138,29 +125,9 @@ function Sheet(props: {
                 if (event.key === "Enter" && !event.nativeEvent.isComposing) submit();
               }}
             />
-          </label>
-          <div className={styles.label}>
-            <FormattedMessage id="projects.sheet.location" />
-            <button
-              type="button"
-              className={styles.where}
-              title={destination === null ? undefined : shortPath(destination)}
-              disabled={adding !== null}
-              onClick={() =>
-                void chooseLocation(
-                  dependencies,
-                  intl.formatMessage({ id: "projects.sheet.location.title" }),
-                )
-              }
-            >
-              <FolderIcon size="md" />
-              <span className={styles.whereName}>
-                {location === null ? "" : folderOf(location)}
-              </span>
-              <ChevronDownIcon size="sm" />
-            </button>
-          </div>
-          <Presence className={styles.failure}>
+          </SheetField>
+          <LocationField destination={destination} disabled={adding !== null} />
+          <Presence className={sheetStyles.failure}>
             {/* motion: Inline errors */}
             {failure === null ? null : (
               <InlineAlert size="caption">
@@ -168,7 +135,7 @@ function Sheet(props: {
               </InlineAlert>
             )}
           </Presence>
-          <div className={styles.actions}>
+          <div className={sheetStyles.actions}>
             <Presence as="span">
               {adding === null ? null : (
                 <Waiting
@@ -180,10 +147,15 @@ function Sheet(props: {
                 />
               )}
             </Presence>
-            <button type="button" className={styles.secondary} onClick={close}>
+            <button type="button" className={sheetStyles.secondary} onClick={close}>
               <FormattedMessage id="projects.sheet.cancel" />
             </button>
-            <button type="button" className={styles.primary} disabled={!ready} onClick={submit}>
+            <button
+              type="button"
+              className={sheetStyles.primary}
+              disabled={!ready}
+              onClick={submit}
+            >
               {/* motion: Overlays: command palette, menus, popovers */}
               {kind === "clone" ? (
                 <FormattedMessage id="projects.sheet.clone.submit" />
@@ -192,43 +164,42 @@ function Sheet(props: {
               )}
             </button>
           </div>
-        </div>
-      </div>
-    </div>,
-    document.body,
+        </>
+      )}
+    </Sheet>
   );
 }
 
 /**
- * How the sheet closes: Cancel, Escape wherever the focus is in it, a click outside, and a
- * dismissal from outside, such as an add that succeeded, all play its closing before it unmounts;
- * under reduced motion it leaves at once.
+ * Where the project goes: the location's folder name, with the whole path as its tooltip, on a
+ * button that opens the system folder panel.
  */
-function useSheetClosing(dismissed: boolean, onGone: () => void) {
-  const [closing, setClosing] = useState(false);
-  const leaving = closing || dismissed;
-  useEffect(() => {
-    if (dismissed && reducedMotion()) onGone();
-  }, [dismissed, onGone]);
-  const close = useCallback(() => {
-    if (reducedMotion()) closeProjectSheet();
-    else setClosing(true);
-  }, []);
-  useEffect(() => {
-    const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      close();
-    };
-    window.addEventListener("keydown", escape);
-    return () => window.removeEventListener("keydown", escape);
-  }, [close]);
-  const ended = (event: AnimationEvent<HTMLElement>) => {
-    if (!leaving || event.target !== event.currentTarget) return;
-    closeProjectSheet();
-    onGone();
-  };
-  return { leaving, close, ended };
+function LocationField(props: { destination: string | null; disabled: boolean }) {
+  const intl = useIntl();
+  const dependencies = useAddDependencies();
+  const location = useAddStore((store) => store.location);
+  return (
+    // A group, not a label: the location's control is a button.
+    <div className={sheetStyles.label}>
+      <FormattedMessage id="projects.sheet.location" />
+      <button
+        type="button"
+        className={styles.where}
+        title={props.destination === null ? undefined : shortPath(props.destination)}
+        disabled={props.disabled}
+        onClick={() =>
+          void chooseLocation(
+            dependencies,
+            intl.formatMessage({ id: "projects.sheet.location.title" }),
+          )
+        }
+      >
+        <FolderIcon size="md" />
+        <span className={styles.whereName}>{location === null ? "" : folderOf(location)}</span>
+        <ChevronDownIcon size="sm" />
+      </button>
+    </div>
+  );
 }
 
 /** Shows the window "Add Project" opened, from the switcher or the first run. */
@@ -241,6 +212,6 @@ export function AddProjectSheet() {
   const gone = useCallback(() => setShown(null), []);
   // motion: Overlays: command palette, menus, popovers
   return shown === null ? null : (
-    <Sheet key={shown} kind={shown} dismissed={sheet === null} onGone={gone} />
+    <ProjectSheet key={shown} kind={shown} dismissed={sheet === null} onGone={gone} />
   );
 }
