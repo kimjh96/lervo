@@ -47,6 +47,7 @@ It is blocked when any of these holds:
 - `node_history_move_store_unrecognized`: the old checkout's `.lervo/data` holds an entry this release has no rule for.
 - `node_history_move_quarantine_unavailable`: the new checkout's `.lervo` cannot hold a quarantine.
 - `node_history_move_space_insufficient`: the new checkout's file system lacks the bytes the copy needs.
+- `node_history_move_stale_writer_running`, `node_history_move_writers_unreadable`: a live Lervo process may ignore the marker, under ADR-0680's precondition. The plan lists each one by pid, kind, and CLI version.
 
 The plan ID hashes the project, Node, both roots, the Node stage identity (its plan ID, the configuration move hashes, and the service and runtime hashes), and the list of carried entries. Record counts are left out, because a running Node changes them every minute. Apply plans again and refuses a different ID with `node_history_move_plan_stale` before it writes anything.
 
@@ -70,7 +71,7 @@ A source entry outside this list blocks the plan. Examples include `policy.sqlit
 1. Plan again and compare the plan ID. Prepare the ADR-0672 configuration candidate and its backup.
 2. Outside the freeze, stage the CAS in `.lervo/data/.history-move-staging/cas` of the new checkout. The new checkout's own objects are staged first, then the old checkout's. Each copied object is hashed before it takes its name. Objects never change, so staging is safe while the old Node runs.
 3. The ADR-0489 transition freezes the old Node's work scope, waits for admitted work to drain, and stops the Node.
-4. Inside the transition, before the configuration is replaced, an ADR-0680 `moving` marker is written in both checkouts' `.lervo/data`, and every writer of either store is refused from then on.
+4. Inside the transition, before the configuration is replaced, an ADR-0680 `moving` marker is written in both checkouts' `.lervo/data`, and every writer of either store is refused from then on. The host is scanned again for writers that ignore the marker, now with the old Node stopped.
 5. The new checkout's entries, except the per-root ones and the marker, move to `.lervo/quarantine/<time>-<move id>/data/`. A `quarantine.json` beside them records the move and the entries. The marker stays in `.lervo/data` the whole time, so no writer can create a fresh store in the gap. `.lervo/quarantine/.gitignore` ignores the directory, so Git never shows it.
 6. The CAS delta is staged, and the old store is snapshotted with `VACUUM INTO` into staging. The snapshot takes the name `events.sqlite` only when complete. The contract, notices, and report selection are copied, and the staged CAS takes the name `cas`.
 7. The copy is opened read-only and verified in full: `quick_check`, the foreign-key check, the outbox, and the whole hash chain. Its head must equal the old head by sequence and hash. Every CAS object a carried record names, and the old checkout holds, must exist in the new checkout. The rule for naming is ADR-0658's conservative one. A named hash the old checkout does not hold is an event or content hash, not a stored object.
@@ -114,6 +115,7 @@ New state:
 New failure codes, each with fixed text and no paths. Apply raises them, and so do the service manager and the Node fleet apply:
 
 - `node_history_move_plan_stale`, `node_history_move_blocked`: nothing was written.
+- `node_history_move_stale_writer_running`, `node_history_move_writers_unreadable` (inside the freeze): see ADR-0680. Both stores were restored, and the old Node runs unchanged.
 - `node_history_move_copy_failed`, `node_history_move_head_mismatch`, `node_history_move_integrity_failed`, `node_history_move_cas_incomplete`: the carry failed, both stores were restored, and the old Node runs unchanged.
 - `node_history_move_source_drifted`: a writer that ignores the marker changed the old store. The move was undone, and the new record stays in the old store.
 - `node_history_move_rollback_failed`: run `restore` in both checkouts.
@@ -125,7 +127,7 @@ New failure codes, each with fixed text and no paths. Apply raises them, and so 
 
 A CLI without ADR-0680 ignores the marker. Step 10 catches its writes to the old store. Its writes to the new checkout during the copy go to files that the quarantine and the snapshot rename replace. Install the release on the Mac before applying.
 
-1. Install the CLI release containing this decision on the Mac.
+1. Install the CLI release containing this decision on the Mac. Then put every listed writer on it: reopen the Lervo app and let the follower replace its services and the context server.
 2. In `~/Lervo/argo`, run `lervo repository node move-history plan --root ~/Lervo/argo` and give the plan to Orin.
 3. Run `apply` with that plan ID, then confirm with `lervo repository node status` that the argo instance is ready at `~/Lervo/argo`.
 4. Release the `~/Lervo/argo` hold afterwards. Later Node upgrades go through `lervo upgrade`, which now finds the stores contained.

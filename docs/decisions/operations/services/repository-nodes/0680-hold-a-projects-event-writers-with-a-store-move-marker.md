@@ -38,6 +38,24 @@ With no marker present, the check is one `lstat` per transaction.
 
 A hook whose write is refused reports `event_persistence_failed`. It answers with degraded context, as for any persistence failure. The turn leaves no Lervo record. It is direct provider work that Lervo did not observe, so it stays `unmanaged` (Invariant 6). The closed set of hook failure reasons is an event schema value, and nothing can be recorded while the store is held, so no reason is added.
 
+### Precondition: no writer on older code runs
+
+The gate binds only code that has it. Installing a release does not restart every process. The ADE core link (`lervo application serve --stdio`) restarts only with the app, and a host service or a Node keeps the runtime it started with. Such a process appends to either checkout without reading the marker. A record it writes into the old checkout after the copy would then be stranded there.
+
+So a history move refuses while such a writer runs. Plan and apply scan the host's process table (`ps` under `LC_ALL=C`) for Lervo processes:
+
+- Every host-wide kind counts: the ADE core link, the knowledge host, the release follower, the terminal context server, and the repository replica coordinator.
+- A scoped process counts when it writes one of the two checkouts. That is a Node by its configured root, a Node knowledge worker by `--root`, and a CLI or hook process by its working directory. A process whose root cannot be read counts.
+- Two pointers count as well, because new processes start from them: the host's current hook runtime and the `lervo` on PATH.
+
+A process honors the marker when the bundle directory of the code it loaded names `store-move.json`. Every bundle that writes events includes the gate, and the gate names that file. The terminal context supervisor detects its server mode the same way. Install directories and runtime directories are content-addressed and never change. When a process started through a symbolic link that changed in a later second than the process started, the code it loaded is unknown, and it counts.
+
+The Node being moved is left out of the plan's scan, with every process it started, because the move stops it first. Inside the freeze, after the markers are written and the writers drained, the carry scans again with nothing left out. A writer found then, or an unreadable table, undoes the move before anything is copied.
+
+The Lervo session host is not listed. It keeps its own conversation store and writes no event store, and the hooks of the sessions it hosts run the host's current hook runtime, which is checked. A checkout's generated hook launcher is skipped for the same reason.
+
+Refusals report each writer by pid, kind, CLI version (`null` when its path names none), and whether its marker support is `missing` or `unknown`, together with how to put it on the installed release. A command line or a path outside the scan never leaves it.
+
 ### Restore
 
 `lervo repository node move-history restore --root <checkout> --write` undoes a marker in one checkout:
@@ -58,9 +76,14 @@ New event store refusals:
 
 New restore failures, each with fixed text: `node_history_move_marker_unreadable` and `node_history_move_in_progress`. Neither changes anything.
 
+New move refusals, raised by plan, by apply's second plan, and inside the freeze:
+
+- `node_history_move_stale_writer_running`: at least one listed writer runs code without the gate. Nothing was copied, and inside the freeze the move was undone.
+- `node_history_move_writers_unreadable`: the process table could not be read. Nothing was copied, and inside the freeze the move was undone.
+
 ## Compatibility
 
-A CLI or Node runtime without this decision ignores the marker. ADR-0679 rereads the source head before it records a move, so such a write undoes the move instead of being lost. Installing this release on a host makes every writer there honor the marker.
+A CLI or Node runtime without this decision ignores the marker. The precondition above keeps a move from starting while one runs. As a last line, ADR-0679 rereads the source head before it records a move, so a write that still slips past undoes the move instead of being lost.
 
 ## Verification
 
@@ -69,4 +92,6 @@ Focused tests with real SQLite stores show:
 - A `moving` marker, in either role, refuses appends, outbox writes, and writable opens, while reads and read-only opens still work.
 - A `moved` marker refuses with `project_store_moved`. An unreadable marker refuses as `moving`. Removing the marker lets the same handle append again.
 - During an ADR-0679 copy, a hook-style append in either checkout is refused with `project_store_moving`.
+- The scan parses `ps` lines whose paths contain spaces. It reports old writers of either root and every host-wide one by pid, kind, and version only, and passes current code. It leaves out the moved Node and its children but not another Node of the same root. It counts a link changed after start, but not one set in the start second. It checks both pointers. An unreadable table refuses.
+- A stale writer blocks the plan and an unreadable table blocks it too. Either one found inside the freeze undoes the move and restarts the old Node unchanged.
 - Restore removes a moved marker, after which the old checkout appends again. It refuses an interrupted move while its mover runs, then undoes both checkouts once the mover is gone.
