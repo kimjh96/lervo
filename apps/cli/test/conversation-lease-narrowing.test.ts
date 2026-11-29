@@ -44,6 +44,22 @@ function write(sessionId: string, worktree: string, path: string) {
   return answerClaimHook(parsed, "claude", worktree);
 }
 
+/** What the claim hook prints for a `Bash` call of `command` in the session's worktree. */
+function shell(sessionId: string, worktree: string, command: string) {
+  const parsed = parseTerminalHookIngress(
+    JSON.stringify({
+      hook_event_name: "PreToolUse",
+      session_id: sessionId,
+      tool_name: "Bash",
+      tool_input: { command },
+      tool_use_id: "toolu_2",
+      cwd: worktree,
+    }),
+  );
+  if (parsed.event !== "PreToolUse") throw new Error("not a pre-tool input");
+  return answerClaimHook(parsed, "claude", worktree);
+}
+
 /** What the `Stop` hook prints in the session's worktree. */
 async function stop(sessionId: string, worktree: string): Promise<string> {
   const stdout: string[] = [];
@@ -130,6 +146,25 @@ describe("a conversation's lease at its turn's end", () => {
     ).toContain(
       "`src/citations.toml` was changed by Ciel (Developer), and that change is not committed yet.",
     );
+  }, 60_000);
+
+  it("releases an expired lease's directory and file when its branch has nothing beyond main", async () => {
+    // The Discord conversation of 2026-11-29 (`wsp_37ef1af3`): its merged branch and clean worktree
+    // kept `apps/node-runtime/test` and `scripts/code-convention-reviews.json` leased, and each
+    // reacquisition kept them.
+    app = await claimFixture();
+    const { first, second } = app;
+    expect(
+      await shell(first.sessionId, first.worktree, "rm -rf src/test && touch src/reviews.json"),
+    ).toBe("{}\n");
+    expect(await leasedPaths(app, first.leadAgentId)).toEqual(["src/reviews.json", "src/test"]);
+    await setLeaseExpired(app, first.leadAgentId);
+
+    // The turn's end reacquires the lease under the next generation and narrows it to nothing.
+    expect(await stop(first.sessionId, first.worktree)).toBe("{}\n");
+    expect(await leasedPaths(app, first.leadAgentId)).toEqual([]);
+    expect(await write(second.sessionId, second.worktree, "src/test/health.test.ts")).toBe("{}\n");
+    expect(await write(second.sessionId, second.worktree, "src/reviews.json")).toBe("{}\n");
   }, 60_000);
 
   it("leaves overlapping commits of one file to Git, which stops the second merge", async () => {
