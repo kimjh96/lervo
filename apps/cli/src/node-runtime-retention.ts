@@ -14,7 +14,8 @@ import {
   type RetainedRuntimeDirectory,
 } from "./node-runtime-retention-inventory.js";
 import { protectedRuntimeReferences } from "./node-runtime-retention-references.js";
-import { withNodeRuntimeRetentionLock } from "./node-runtime-retention-lock.js";
+import { retentionDetail, type HostRuntimeRetention } from "./host-retention-report.js";
+import { isRuntimeLockBusy, withNodeRuntimeRetentionLock } from "./node-runtime-retention-lock.js";
 import { nodeRuntimesDirectory, readCurrentNodeRuntime } from "./node-runtime-pointer.js";
 
 export interface RuntimeRetentionPlan {
@@ -23,7 +24,7 @@ export interface RuntimeRetentionPlan {
     "runtime_retention_current" | "runtime_retention_ready" | "runtime_references_unavailable";
   candidates: RetainedRuntimeDirectory[];
   reclaimableBytes: number;
-  keepNewest: 2;
+  keepNewest: typeof RECENT_RUNTIMES_KEPT;
 }
 
 export interface RuntimeRetentionOptions {
@@ -31,19 +32,35 @@ export interface RuntimeRetentionOptions {
   platform?: NodeJS.Platform;
   processCommands?: () => Promise<string>;
   observeProcess?: (pid: number) => ProcessObservation;
+  /** Epoch milliseconds now; the materialization grace counts back from it. */
+  now?: () => number;
 }
+
+/**
+ * ADR-0665: besides every independently protected consumer, only the newest other runtime stays,
+ * as the one before the current runtime.
+ */
+export const RECENT_RUNTIMES_KEPT = 1;
+
+/**
+ * ADR-0665: a runtime materialized this recently always stays. ADR-0579 materializes a launcher
+ * before the service definition that names it is written, and a follower pass can run beside an
+ * interactive `lervo upgrade`, so the newest two may both be unreferenced for that window.
+ */
+export const RUNTIME_MATERIALIZATION_GRACE_MILLISECONDS = 60 * 60 * 1000;
 
 /** Pure retention policy: recency is additional to every independently protected consumer. */
 export function runtimeRetirementCandidates(
   inventory: RetainedRuntimeDirectory[],
   protectedNames: ReadonlySet<string>,
+  materializedSince: number = Number.POSITIVE_INFINITY,
 ): RetainedRuntimeDirectory[] {
   const others = inventory
-    .filter((item) => !protectedNames.has(item.name))
+    .filter((item) => !protectedNames.has(item.name) && item.modifiedAt < materializedSince)
     .sort(
       (left, right) => right.modifiedAt - left.modifiedAt || right.name.localeCompare(left.name),
     );
-  return others.slice(2);
+  return others.slice(RECENT_RUNTIMES_KEPT);
 }
 
 export async function planNodeRuntimeRetention(
@@ -57,20 +74,25 @@ export async function planNodeRuntimeRetention(
         reason: "runtime_retention_current",
         candidates: [],
         reclaimableBytes: 0,
-        keepNewest: 2,
+        keepNewest: RECENT_RUNTIMES_KEPT,
       };
     const current = await readCurrentNodeRuntime(input.homeDirectory, input.platform);
     if (current === null || !inventory.some((item) => item.name === current))
       throw new Error("Runtime pointer is unavailable.");
     const protectedNames = await protectedRuntimeReferences(input);
     protectedNames.add(current);
-    const candidates = runtimeRetirementCandidates(inventory, protectedNames);
+    const now = input.now?.() ?? Date.now();
+    const candidates = runtimeRetirementCandidates(
+      inventory,
+      protectedNames,
+      now - RUNTIME_MATERIALIZATION_GRACE_MILLISECONDS,
+    );
     return {
       disposition: candidates.length ? "safe_apply" : "current",
       reason: candidates.length ? "runtime_retention_ready" : "runtime_retention_current",
       candidates,
       reclaimableBytes: candidates.reduce((sum, item) => sum + item.bytes, 0),
-      keepNewest: 2,
+      keepNewest: RECENT_RUNTIMES_KEPT,
     };
   } catch {
     return {
@@ -78,7 +100,7 @@ export async function planNodeRuntimeRetention(
       reason: "runtime_references_unavailable",
       candidates: [],
       reclaimableBytes: 0,
-      keepNewest: 2,
+      keepNewest: RECENT_RUNTIMES_KEPT,
     };
   }
 }
@@ -126,4 +148,30 @@ export async function applyNodeRuntimeRetention(
     }
     return removed;
   });
+}
+
+/**
+ * ADR-0665: plans and applies runtime retention as housekeeping after a host upgrade or a follower
+ * pass. The plan reads the caller's process snapshot, shared with install retention; the apply
+ * still observes again before each detach. It never fails its caller: an observation it cannot
+ * complete keeps every runtime and is reported with a short detail.
+ */
+export async function retainNodeRuntimes(
+  input: RuntimeRetentionOptions = {},
+  snapshot?: () => Promise<string>,
+): Promise<HostRuntimeRetention> {
+  try {
+    const plan = await planNodeRuntimeRetention(
+      snapshot === undefined ? input : { ...input, processCommands: snapshot },
+    );
+    if (plan.disposition === "deferred")
+      return { status: "skipped", reason: "references_unavailable", detail: plan.reason };
+    return { status: "ran", removed: await applyNodeRuntimeRetention(plan, input) };
+  } catch (error) {
+    return {
+      status: "skipped",
+      reason: isRuntimeLockBusy(error) ? "lock_busy" : "retention_failed",
+      detail: retentionDetail(error),
+    };
+  }
 }

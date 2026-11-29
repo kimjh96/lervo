@@ -120,8 +120,13 @@ describe("runtime retention service references", () => {
         reason: "runtime_retention_ready",
       });
       // current (1), the Node launcher (2), the replica payload (3), and the runtime the host
-      // resident's configuration names (4) are referenced; 9 and 8 are the two recent others.
-      expect(result.candidates.map((item) => item.name)).toEqual([name(7), name(6), name(5)]);
+      // resident's configuration names (4) are referenced; 9 is the one recent other (ADR-0665).
+      expect(result.candidates.map((item) => item.name)).toEqual([
+        name(8),
+        name(7),
+        name(6),
+        name(5),
+      ]);
     });
 
     it(`defers retention on ${platform} when a definition names --config in another shape`, async () => {
@@ -172,7 +177,7 @@ describe("runtime retention service references", () => {
     );
     const result = await plan(fixture);
     expect(result.disposition).toBe("safe_apply");
-    expect(result.candidates.map((item) => item.name)).toEqual([name(5)]);
+    expect(result.candidates.map((item) => item.name)).toEqual([name(8), name(5)]);
   });
 
   it.each([

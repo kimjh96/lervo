@@ -65,6 +65,9 @@ function dependencies(
     now: () => new Date("2026-11-16T00:00:00.000Z"),
     newActivationId: () => `hact_${String((counter += 1)).padStart(24, "0")}`,
     readCliPointer: async () => null,
+    retainNodeRuntimes: async () => ({ status: "ran", removed: 0 }),
+    inspectInstallConsumers: async () => ({ processes: [], serviceInstalls: [] }),
+    readProcessTable: async () => "",
     ...overrides,
   };
 }
@@ -595,6 +598,8 @@ describe("lervo host upgrade", () => {
       platform: "linux" as const,
       installer: extractingInstaller,
       newActivationId: () => `hact_${"a".repeat(24)}`,
+      inspectInstallConsumers: async () => ({ processes: [], serviceInstalls: [] }),
+      readProcessTable: async () => "",
     };
     const base = ["upgrade", "--from-release", "v9.9.9", "--repository", "owner/lervo"];
     expect(await runHostCommand([...base, "--json"], io, overrides)).toBe(0);

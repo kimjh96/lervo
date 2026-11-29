@@ -83,6 +83,9 @@ export async function followHarness(): Promise<FollowHarness> {
     now: () => new Date("2026-11-17T00:00:00.000Z"),
     newActivationId: () => `hact_${String((counter += 1)).padStart(24, "0")}`,
     readCliPointer: async () => null,
+    retainNodeRuntimes: async () => ({ status: "ran", removed: 0 }),
+    inspectInstallConsumers: async () => ({ processes: [], serviceInstalls: [] }),
+    readProcessTable: async () => "",
   };
   const releases = [release("9.9.9")];
   const fake = fakeReleaseSource(releases);

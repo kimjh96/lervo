@@ -3,6 +3,7 @@ import type { HostFollowInspection, HostFollowStatus } from "./host-follow-inspe
 import type { FollowServiceDefinition, HostFollowServicePlan } from "./host-follow-service.js";
 import type { HostFollowControl, HostFollowPass } from "./host-follow-state.js";
 import { formatFailureDetail } from "./host-follow-failure-detail.js";
+import { retentionLines } from "./host-retention-report.js";
 
 function passLines(pass: HostFollowPass | null): string[] {
   if (pass === null) return [];
@@ -14,6 +15,19 @@ function passLines(pass: HostFollowPass | null): string[] {
           repository.code === null ? "" : ` (${repository.code})`
         }${repository.pendingStages.length === 0 ? "" : `, pending ${repository.pendingStages.join(", ")}`}`,
     ),
+    ...(pass.retention === undefined
+      ? []
+      : [
+          ...retentionLines(pass.retention),
+          ...(pass.retention.overBoundPasses === 0
+            ? []
+            : [`retention above its bound for ${pass.retention.overBoundPasses} pass(es)`]),
+          ...(pass.retention.countReset === undefined
+            ? []
+            : [
+                `retention pass count reset (${pass.retention.countReset}): the recorded follower state was unreadable`,
+              ]),
+        ]),
   ];
 }
 
@@ -106,6 +120,7 @@ export function formatFollowStatus(status: HostFollowStatus): string {
         `held by the owner: ${hold.repositoryRoot} since ${hold.heldAt}${hold.reason === null ? "" : ` (${hold.reason})`}`,
     ),
     ...passLines(state.lastPass),
+    ...status.attention.map((item) => `attention: ${item}`),
   ].join("\n")}\n`;
 }
 

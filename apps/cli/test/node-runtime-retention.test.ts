@@ -52,7 +52,7 @@ async function runtimeHome(platform: "darwin" | "linux", total = 9) {
 }
 
 for (const platform of ["darwin", "linux"] as const) {
-  it(`keeps current, running payloads and launchers, rollback, configured services and two recent others on ${platform}`, async () => {
+  it(`keeps current, running payloads and launchers, rollback, configured services and one recent other on ${platform}`, async () => {
     const f = await runtimeHome(platform);
     const serviceDirectory =
       platform === "darwin"
@@ -85,12 +85,14 @@ for (const platform of ["darwin", "linux"] as const) {
         `42 /node ${resolve(f.root, name(2), "node-runtime.js")}\n43 ${resolve(f.root, name(6), `lervo-node-launcher-${name(6).slice(0, 12)}`)}`,
     };
     const plan = await planNodeRuntimeRetention(options);
-    expect(plan.candidates.map((item) => item.name)).toEqual([name(7)]);
-    expect(await applyNodeRuntimeRetention(plan, options)).toBe(1);
-    await expect(readFile(resolve(f.root, name(7), "node-runtime.js"))).rejects.toMatchObject({
-      code: "ENOENT",
-    });
-    for (const i of [1, 2, 3, 4, 5, 6, 8, 9])
+    // ADR-0665: only the newest unprotected runtime stays besides the protected ones.
+    expect(plan.candidates.map((item) => item.name)).toEqual([name(8), name(7)]);
+    expect(await applyNodeRuntimeRetention(plan, options)).toBe(2);
+    for (const i of [7, 8])
+      await expect(readFile(resolve(f.root, name(i), "node-runtime.js"))).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+    for (const i of [1, 2, 3, 4, 5, 6, 9])
       expect(await readFile(resolve(f.root, name(i), "node-runtime.js"), "utf8")).toBe(
         "export {};\n",
       );
@@ -191,8 +193,8 @@ it("removes the whole approved backlog in one upgrade apply", async () => {
   const f = await runtimeHome("linux", 30);
   const options = { ...f, processCommands: async () => "" };
   const plan = await planNodeRuntimeRetention(options);
-  expect(plan.candidates).toHaveLength(27);
-  expect(await applyNodeRuntimeRetention(plan, options)).toBe(27);
+  expect(plan.candidates).toHaveLength(28);
+  expect(await applyNodeRuntimeRetention(plan, options)).toBe(28);
   expect(await planNodeRuntimeRetention(options)).toMatchObject({
     disposition: "current",
     candidates: [],

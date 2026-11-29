@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-10-25
 Amends: [ADR-0219](0219-typed-derived-state-retention.md), [ADR-0518](0518-retire-settled-convergence-checkouts-on-every-host.md)
+Amended by: [ADR-0665](../../distribution/0665-keep-two-host-cli-installs-and-one-previous-node-runtime.md) (one recent runtime instead of two; host upgrades and follower passes also retire runtimes)
 Amended by: [ADR-0584](0584-let-cas-retention-finish-a-pass-on-a-live-host.md) (collector read bounds, live-change handling and the retention observation), [ADR-0585](0585-release-mirrored-backups-and-settled-assignment-inputs.md) (mirrored event-writer backups and settled assignment inputs), [ADR-0586](0586-release-superseded-stage-records.md) (records of superseded stages)
 
 ## Context
@@ -17,7 +18,7 @@ These are two typed lifecycle extensions to ADR-0219. They do not authorize a ge
 
 ### Installed Node runtimes
 
-The host retains the current runtime, running process bindings and command references, configured service executables and configuration references, and the last distinct rollback predecessor per service and every locally observed signed-rollout enrollment predecessor. It also retains the newest two other managed runtimes. Only the planned runtime retention stage of `lervo upgrade` retires runtimes; Node deployment and rollback no longer do ([ADR-0579](../../distribution/0579-describe-the-bundled-node-runtime-once-per-upgrade-and-time-its-stages.md)). Repository upgrade plans expose the exact directory identities and reclaimable bytes, and apply reobserves consumers before removing the approved intersection.
+The host retains the current runtime, running process bindings and command references, configured service executables and configuration references, and the last distinct rollback predecessor per service and every locally observed signed-rollout enrollment predecessor. It also retains the newest two other managed runtimes. Only the planned runtime retention stage of `lervo upgrade` retires runtimes; Node deployment and rollback no longer do ([ADR-0579](../../distribution/0579-describe-the-bundled-node-runtime-once-per-upgrade-and-time-its-stages.md)). _Amended by ADR-0665: the newest one other runtime stays, and every host upgrade and follower pass also retires runtimes._ Repository upgrade plans expose the exact directory identities and reclaimable bytes, and apply reobserves consumers before removing the approved intersection.
 
 A managed directory needs a 16-character hexadecimal name, a regular payload, the matching generated launcher, and the known runtime layout. Dependency links are inspected without traversal and must stay within that runtime. Foreign files, external links, unsafe roots and incomplete reference observations never authorize deletion. Installation, pointer changes, predecessor pins and retirement share one host lock.
 

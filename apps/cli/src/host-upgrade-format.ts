@@ -1,6 +1,7 @@
 import type { HostActivationRecord, HostLinkChange, HostLinkState } from "./host-cli-activation.js";
 import type { HostReleasePlan, HostUpgradeResult } from "./host-upgrade.js";
 import type { HostRollbackResult } from "./host-upgrade-rollback.js";
+import { retentionLines } from "./host-retention-report.js";
 
 const reconciledLine = (ids: string[]): string =>
   ids.length === 0
@@ -26,18 +27,17 @@ export function formatHostReleasePlan(plan: HostReleasePlan): string {
 }
 
 export function formatHostUpgradeResult(result: HostUpgradeResult): string {
+  const retention = retentionLines(result.retention)
+    .map((line) => `${line}\n`)
+    .join("");
   if (result.status === "current")
-    return `${reconciledLine(result.reconciledActivations)}This host already runs ${result.tag} from ${result.installDirectory}. No links changed.\n`;
+    return `${reconciledLine(result.reconciledActivations)}This host already runs ${result.tag} from ${result.installDirectory}. No links changed.\n${retention}`;
   const release = result.activation.release;
-  const pruned =
-    result.pruned.length === 0
-      ? ""
-      : `Removed ${result.pruned.length} unreferenced release directories.\n`;
   return (
     reconciledLine(result.reconciledActivations) +
     `Activated ${release?.tag ?? "release"} (activation ${result.activation.activationId}).\n` +
     linkLines(result.activation.links) +
-    pruned +
+    retention +
     `Roll back with: lervo host upgrade --rollback ${result.activation.activationId} --apply\n`
   );
 }
