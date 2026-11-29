@@ -16,7 +16,7 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
-async function store(writableEventSchemaVersion: 1 | 2 = 1): Promise<SQLiteEventStore> {
+async function store(writableEventSchemaVersion = 1): Promise<SQLiteEventStore> {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-terminal-coverage-"));
   roots.push(root);
   return SQLiteEventStore.open({
@@ -278,6 +278,78 @@ describe("unmanaged terminal context coverage", () => {
           reasonCode: "query_projection_usage_unavailable",
         },
       },
+    });
+    events.close();
+  });
+
+  it("reports a settled turn whose change was not observed as not inspected (schema 17)", async () => {
+    const events = await store(17);
+    events.append({
+      eventId: "evt_context_pending_01",
+      projectId,
+      runId: "run_unmanaged_abcdef0123456789abcdef01",
+      sessionId: "ses_unmanaged_abcdef0123456789abcdef01",
+      type: "terminal.context.prepared",
+      occurredAt: "2026-08-24T00:00:00Z",
+      actor: { kind: "provider", provider: "claude" },
+      schemaVersion: 1,
+      policyVersion,
+      payload: {
+        observationId: "tobs_context_pending_01",
+        executionMode: "unmanaged",
+        providerSessionDigest: sessionDigest,
+        providerTurnDigest: null,
+        sourceSnapshotId: `ksnap_${"d".repeat(24)}`,
+        repositoryRevision: `sha256:${"9".repeat(64)}`,
+        queryDigest: `sha256:${"e".repeat(64)}`,
+        contextHash: `sha256:${"f".repeat(64)}`,
+        recommendationCount: 0,
+        loadedDocuments: [],
+        workstreamId: null,
+        workstreamRevision: null,
+        workstreamSnapshotHash: null,
+        workstreamScope: null,
+        workstreamDeliveredByteCount: null,
+      },
+    });
+    events.append({
+      eventId: "evt_turn_unobserved_01",
+      projectId,
+      runId: "run_unmanaged_abcdef0123456789abcdef01",
+      sessionId: "ses_unmanaged_abcdef0123456789abcdef01",
+      type: "terminal.turn.observed",
+      occurredAt: "2026-08-24T00:00:05Z",
+      actor: { kind: "provider", provider: "claude" },
+      schemaVersion: 17,
+      policyVersion,
+      payload: {
+        observationId: "tobs_turn_unobserved_01",
+        contextEventId: "evt_context_pending_01",
+        referenceEventIds: [],
+        referenceCount: 0,
+        selectedCount: 0,
+        pathMentionCount: 0,
+        referenceTelemetry: "unavailable",
+        lifecycleStatus: "not_inspected",
+        completionResult: "not_checked",
+        ending: "expired",
+        repositoryObservation: "unobserved",
+        repositoryUnobservedReason: "no_end_snapshot",
+        providerSessionDigest: sessionDigest,
+        providerTurnDigest: null,
+        workspaceExecutionKind: null,
+        workspaceId: null,
+        workspaceGeneration: null,
+        workspaceRevision: null,
+        assignmentId: null,
+        leaseGeneration: null,
+        writerSessionId: null,
+        workspaceCheckpointEventId: null,
+      },
+    });
+    const report = createTerminalCoverageReport({ projectId, events });
+    expect(report.reports[0]).toMatchObject({
+      completion: { result: "not_checked", lifecycleStatus: "not_inspected" },
     });
     events.close();
   });

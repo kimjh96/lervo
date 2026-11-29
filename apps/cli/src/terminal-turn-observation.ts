@@ -269,9 +269,6 @@ export async function preparedTerminalTurnExpectation(
   try {
     const context = findLatestPreparedContext(storage.events, coordinates, provider, hint);
     if (context === null) return null;
-    // ADR-0669: a turn already recorded as ended without a Stop, or as expired, keeps that one
-    // record; a Stop that arrives after it adds none.
-    if (storage.events.get(settledTerminalTurnEventId(context.eventId)) !== null) return null;
     // ADR-0645: a turn the launcher answered from the cached base prepared nothing, so the
     // session's latest context is an earlier turn's. Its own Stop observed it; or, when the owner
     // interrupted it, the session's open-turn marker still names it, and the next prepared prompt
@@ -282,7 +279,14 @@ export async function preparedTerminalTurnExpectation(
       (await answeredFromCachedBaseSince(providerSessionId, Date.parse(context.occurredAt)))
     )
       return null;
-    return preparedTurnExpectationFromContext(context, provider, providerSessionId);
+    const expectation = preparedTurnExpectationFromContext(context, provider, providerSessionId);
+    // ADR-0669: a turn already recorded as ended without a Stop, or as expired, keeps that one
+    // record. Its own Stop, arriving after, still passes the lifecycle inspection and the worker
+    // gate; it only adds no second record.
+    const settled = settledTerminalTurnEventId(context.eventId);
+    return storage.events.get(settled) === null
+      ? expectation
+      : { ...expectation, settledTurnEventId: settled };
   } finally {
     await storage.close();
   }

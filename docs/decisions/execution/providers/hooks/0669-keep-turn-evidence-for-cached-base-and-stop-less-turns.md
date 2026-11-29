@@ -36,7 +36,7 @@ Event schema 17 adds the records below. This release ships the readers, and ever
    - the marker names the same checkout;
    - nothing records the turn yet.
 
-   The turn is recorded as `terminal.turn.observed` with `ending: next_prompt`, in the same transaction as point 1, and its marker is removed. A prepared prompt or session start that finds a cached-base prompt after the marker opened records the same record inline instead of writing a settlement request. In both paths only the same session's marker counts, so another session's prompt, session start, or Stop never settles the turn.
+   The turn is recorded as `terminal.turn.observed` with `ending: next_prompt`, in the same transaction as point 1, and its marker is removed. The record is dated when the cached-base prompt was delivered, which is when the turn ended, not when the recording hook ran. A prepared prompt or session start that finds a cached-base prompt after the marker opened records the same record inline instead of writing a settlement request. In both paths only the same session's marker counts, so another session's prompt, session start, or Stop never settles the turn.
 
 4. **A record says unobserved when it did not observe.** Schema 17 lets `terminal.turn.observed` carry `repositoryObservation: unobserved` with a reason:
    - `cached_base_boundary`: the turn ended at a cached-base prompt, which took no snapshot.
@@ -50,12 +50,14 @@ Event schema 17 adds the records below. This release ships the readers, and ever
    - This is a deadline, not a settlement by another session: it never fires before six hours, and it says the turn's end was not observed.
    - Marker reads now hide a marker older than six hours and delete it only after 24 hours, so a read in between does not remove it before the sweep records it.
    - A repository with no prepared prompt within those 24 hours records nothing for the turn.
+   - The sweep reads every marker, so it records nothing when that read fails: more than 128 markers, or one malformed entry. A session that prompts again meanwhile then replaces its expired marker, and that turn gets no record.
 6. **One record per turn.** Every record has a deterministic event ID, and each writer appends only if that ID is absent, inside the transaction.
    - A settled, cached-boundary, or expired record of a prepared turn uses `settledTerminalTurnEventId(contextEventId)`, the ID the schema-12 worker already uses. The first writer wins, and the others add nothing.
    - The cached-base turn's ID derives from the session digest, the delivery time, and the base digest. A retried Stop, or a served Stop followed by an in-process one, records once.
-   - A Stop whose prepared turn already has such a record records nothing. This also closes the case where an expired turn's real Stop arrives after six hours.
-   - The cached-boundary record has the same payload in every path, because it reads only the context event, the marker, and the fixed values above.
-7. **Readers first.** Schema 17 is added to `readableEventSchemaVersions` in the CLI, the Node, the Hub, and the hook runtime. Schemas 1 through 16 reject the new type. `terminalTurnObservedBeforeV17` makes the envelope refuse `expired`, `not_inspected`, and `repositoryObservation` below 17, because the payload schema ignores the envelope version. Each writer checks that the repository's selected writer is at least 17, and below that it behaves as before.
+   - A Stop whose prepared turn already has such a record adds no second turn record. It still runs the lifecycle inspection, the worker's checkpoint and Stop gate, and its stage observation. It skips only the turn record and what derives from it: references, the repository change and its knowledge job, the skill assessment, the ADR-0552 governance check, and host context outcomes. A turn that runs longer than six hours can be expired by another session's prompt, and its real Stop must still gate.
+   - The cached-boundary record has the same payload and time in every path, because it reads only the context event, the marker, the delivery time, and the fixed values above.
+   - A hook can read the turn file while the launcher is still writing it. When its content does not parse, the delivery time still counts and only the content is unknown, so the prompt path records the cached-boundary turn instead of requesting a schema-12 snapshot.
+7. **Readers first.** Schema 17 is added to `readableEventSchemaVersions` in the CLI, the Node, the Hub, and the hook runtime. Schemas 1 through 16 reject the new type. `terminalTurnObservedBeforeV17` makes the envelope refuse `expired`, `not_inspected`, and `repositoryObservation` below 17, because the payload schema ignores the envelope version. The terminal coverage report accepts `not_inspected` as a lifecycle status, so one such record does not fail the whole report. Each writer checks that the repository's selected writer is at least 17, and below that it behaves as before.
    - **A v0.72.0 reader in the rollback window.** This release writes no schema-17 event, because the target stays at 16, so a rollback to 0.72.0 meets none.
    - **Local state in the rollback window.** A 0.72.0 runtime only reads the turn file's time, so the new content changes nothing for it. It deletes markers at six hours, as before. No new settlement request shape exists, so its worker meets nothing it would drop.
    - **Raising the target.** A later release that raises the target to 17 activates only when every configured reader reports 1 through 17. It must also raise the host's rollback floor to the first release that reads 17. After that, a 0.72.0 reader would refuse the history as `event_schema_unsupported`.
@@ -74,6 +76,8 @@ Event schema 17 adds the records below. This release ships the readers, and ever
 
 - A cached-base Stop at writer 17 records one `terminal.turn.cached_base_observed` with the base digest, preparation time, and reason, and no selection or use. A repeated Stop adds nothing. At writer 16, and with an empty turn file, it records nothing.
 - That Stop settles the same session's interrupted turn with `ending: next_prompt` and an unobserved change. A later prepared prompt adds no second record. Another session's prompt or cached-base Stop leaves that session's turn open.
-- A marker older than six hours is recorded as `expired` by another session's prepared prompt. A younger one is not. A Stop after an expired record records nothing.
+- A marker older than six hours is recorded as `expired` by another session's prepared prompt. A younger one is not. A Stop after an expired record adds no turn record, but still records its stage observation with the lifecycle inspection.
+- The Stop path and the prompt path date the cached-boundary record at the delivery time. A half-written turn file still settles the turn inline, with no settlement request.
+- The terminal coverage report reads a schema-17 record with `lifecycleStatus: not_inspected`.
 - The envelope refuses the new type below 17, and refuses `expired`, `not_inspected`, and `repositoryObservation` below 17.
 - No recorded event contains the prompt text, the base's text, or any file's content.

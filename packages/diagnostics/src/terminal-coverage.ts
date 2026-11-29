@@ -19,6 +19,8 @@ const TERMINAL_EVENT_TYPES = [
 const maximumTerminalEvents = 100_000;
 
 type JsonObject = Record<string, unknown>;
+/** A recorded turn's lifecycle; `not_inspected` (schema 17) marks an unobserved change. */
+type ObservedLifecycleStatus = "current" | "action_required" | "not_inspected";
 
 function object(value: unknown): JsonObject {
   if (value === null || typeof value !== "object" || Array.isArray(value))
@@ -254,7 +256,7 @@ function reportForContext(context: EventEnvelope, events: EventEnvelope[]): Term
         : {
             // A turn that ended without a Stop hook (schema 12) stays `not_checked`, never `allowed`.
             result: string(turnPayload.completionResult) as "allowed" | "blocked" | "not_checked",
-            lifecycleStatus: string(turnPayload.lifecycleStatus) as "current" | "action_required",
+            lifecycleStatus: string(turnPayload.lifecycleStatus) as ObservedLifecycleStatus,
           },
     resources: {
       wholeTask: {

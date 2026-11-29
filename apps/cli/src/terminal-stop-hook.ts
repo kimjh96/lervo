@@ -5,6 +5,7 @@ import type { TerminalHookFailureReason } from "@lervo/schemas";
 import type {
   ParsedTerminalHookInput,
   PreparedTerminalTurnExpectation,
+  TerminalLifecycleInspection,
   UnmanagedTerminalCoordinates,
 } from "./terminal-hook-contract.js";
 import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
@@ -119,44 +120,23 @@ export async function completeTerminalHookTurn({
       }
     });
   }
-  const observation = await timing.measure("event_commit", () =>
-    recordObservedTerminalTurn({
-      root,
-      executionRoot,
-      provider,
-      coordinates,
-      hookInput: input,
-      lifecycle,
-      workspaceCheckpointEventId,
-      occurredAt,
-    }),
-  );
-  // ADR-0552: canon naming a changed path that the turn did not consult is shown next turn. A
-  // failure loses only this observation.
-  await timing.measure("lifecycle_inspection", () =>
-    recordTurnGovernance({
-      root,
-      turnKey: expectation.contextEventId,
-      changedPaths: observation.changedPaths,
-      selectedPaths: observation.consultedPaths,
-      at: occurredAt,
-    }).catch(() => undefined),
-  );
-  await timing.measure("lifecycle_inspection", () =>
-    // Outcomes read the changed files, so they observe the checkout. A linked worktree's own store
-    // selects no writer, so its outcomes stay unobserved until they can record into `root`.
-    observeHostContextOutcomes({
-      repositoryRoot: executionRoot,
-      origin: "terminal",
-      effects: "read_only",
-      coordinates,
-      task: hostOutcomeTask(
-        "Inspect observed terminal outputs; original task acceptance is unavailable.",
-        observation.changedPaths,
-      ),
-      artifacts: observation.changedPaths.map((path) => ({ kind: "repository" as const, path })),
-    }),
-  );
+  // ADR-0669: a turn already recorded without its Stop keeps that record, so this Stop adds no
+  // observation, governance, or outcome; it still inspects and gates above and below.
+  const observation =
+    expectation.settledTurnEventId === undefined
+      ? await recordStopObservation({
+          root,
+          executionRoot,
+          provider,
+          coordinates,
+          input,
+          lifecycle,
+          workspaceCheckpointEventId,
+          occurredAt,
+          expectation,
+          timing,
+        })
+      : null;
   await timing.measure("event_commit", () =>
     settleTerminalAgentTurn({
       root,
@@ -208,10 +188,14 @@ export async function completeTerminalHookTurn({
       hookEvent: input.event,
       result: blockReason === null ? "completion_allowed" : "completion_blocked",
       occurredAt,
-      observationEventId: observation.eventId,
-      referenceCount: observation.referenceCount,
-      selectedCount: observation.selectedCount,
-      pathMentionCount: observation.pathMentionCount,
+      ...(observation === null
+        ? { observationEventId: expectation.settledTurnEventId! }
+        : {
+            observationEventId: observation.eventId,
+            referenceCount: observation.referenceCount,
+            selectedCount: observation.selectedCount,
+            pathMentionCount: observation.pathMentionCount,
+          }),
     }),
   );
   await recordTerminalStageObservation({
@@ -240,4 +224,72 @@ function workerBlockReason(
     ),
     "Recover only this assignment workspace, then try to finish again; do not advance another workspace's global lifecycle.",
   ].join("\n");
+}
+
+/**
+ * Records the turn this Stop observed, then what follows from its changed paths: the ADR-0552
+ * governance check and the host context outcomes.
+ */
+async function recordStopObservation({
+  root,
+  executionRoot,
+  provider,
+  coordinates,
+  input,
+  lifecycle,
+  workspaceCheckpointEventId,
+  occurredAt,
+  expectation,
+  timing,
+}: {
+  root: string;
+  executionRoot: string;
+  provider: TerminalIntegrationProvider;
+  coordinates: UnmanagedTerminalCoordinates;
+  input: ParsedTerminalHookInput;
+  lifecycle: TerminalLifecycleInspection;
+  workspaceCheckpointEventId: string | null;
+  occurredAt: string;
+  expectation: PreparedTerminalTurnExpectation;
+  timing: TerminalStageObservationPort;
+}) {
+  const observation = await timing.measure("event_commit", () =>
+    recordObservedTerminalTurn({
+      root,
+      executionRoot,
+      provider,
+      coordinates,
+      hookInput: input,
+      lifecycle,
+      workspaceCheckpointEventId,
+      occurredAt,
+    }),
+  );
+  // ADR-0552: canon naming a changed path that the turn did not consult is shown next turn. A
+  // failure loses only this observation.
+  await timing.measure("lifecycle_inspection", () =>
+    recordTurnGovernance({
+      root,
+      turnKey: expectation.contextEventId,
+      changedPaths: observation.changedPaths,
+      selectedPaths: observation.consultedPaths,
+      at: occurredAt,
+    }).catch(() => undefined),
+  );
+  await timing.measure("lifecycle_inspection", () =>
+    // Outcomes read the changed files, so they observe the checkout. A linked worktree's own store
+    // selects no writer, so its outcomes stay unobserved until they can record into `root`.
+    observeHostContextOutcomes({
+      repositoryRoot: executionRoot,
+      origin: "terminal",
+      effects: "read_only",
+      coordinates,
+      task: hostOutcomeTask(
+        "Inspect observed terminal outputs; original task acceptance is unavailable.",
+        observation.changedPaths,
+      ),
+      artifacts: observation.changedPaths.map((path) => ({ kind: "repository" as const, path })),
+    }),
+  );
+  return observation;
 }

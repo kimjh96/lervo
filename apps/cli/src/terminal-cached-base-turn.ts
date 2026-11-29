@@ -80,9 +80,17 @@ export async function readCachedBaseTurn(
     const deliveredAtMs = Math.trunc(stat.mtimeMs);
     if (stat.size === 0 || stat.size > MAXIMUM_TURN_FILE_BYTES)
       return { deliveredAtMs, delivery: null };
-    const value = JSON.parse(
-      (await handle.readFile({ encoding: "utf8" })).slice(0, MAXIMUM_TURN_FILE_BYTES),
-    ) as { reason?: unknown; age?: unknown; digest?: unknown };
+    let value: { reason?: unknown; age?: unknown; digest?: unknown };
+    try {
+      value = JSON.parse(
+        (await handle.readFile({ encoding: "utf8" })).slice(0, MAXIMUM_TURN_FILE_BYTES),
+      ) as typeof value;
+    } catch {
+      // The launcher writes the file in place, so a hook can read it half written: the delivery
+      // still happened, only what it wrote is unknown.
+      return { deliveredAtMs, delivery: null };
+    }
+    if (value === null || typeof value !== "object") return { deliveredAtMs, delivery: null };
     const reason = terminalBaseDeliveryReasons.find((known) => known === value.reason);
     const age = value.age;
     const valid =

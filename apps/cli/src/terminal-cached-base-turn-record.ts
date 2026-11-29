@@ -38,6 +38,14 @@ export function cachedBaseTurnEventId(
   return `evt_${digest.slice("sha256:".length, "sha256:".length + 32)}`;
 }
 
+/**
+ * When the interrupted turn ended: the cached-base prompt's delivery, not the hook that records
+ * it, so the Stop and the next prepared prompt or session start record the same turn alike.
+ */
+function cachedPromptEndedAt(turn: CachedBaseTurn): string {
+  return new Date(turn.deliveredAtMs).toISOString();
+}
+
 /** Whether the cached-base prompt ended the open turn `marker` names. */
 function endedAtCachedPrompt(
   marker: OpenTerminalTurn | null,
@@ -132,7 +140,7 @@ export async function recordCachedBaseTurnAtStop(input: {
           providerSessionDigest: digest,
           contextEventId: marker.contextEventId,
           end: { ending: "next_prompt", reason: "cached_base_boundary" },
-          occurredAt: input.occurredAt,
+          occurredAt: cachedPromptEndedAt(turn),
         });
       return { recorded, settled };
     });
@@ -172,7 +180,7 @@ export async function settleOpenTurnAtCachedPrompt(input: {
       providerSessionDigest: input.providerSessionDigest,
       contextEventId: marker.contextEventId,
       end: { ending: "next_prompt", reason: "cached_base_boundary" },
-      occurredAt: input.now.toISOString(),
+      occurredAt: cachedPromptEndedAt(turn),
     }),
   );
   await removeOpenTerminalTurn(
