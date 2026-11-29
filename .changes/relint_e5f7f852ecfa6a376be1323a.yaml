@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_e5f7f852ecfa6a376be1323a"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Let a turn's end finish checking its changes on a loaded host instead of asking the agent to end the turn again."
