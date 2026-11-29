@@ -355,6 +355,10 @@
     "defaultMessage": "Opening the conversation",
     "description": "Where the conversation will appear, while the session host attaches and loads its newest page, or starts the session again."
   },
+  "conversation.paused": {
+    "defaultMessage": "Agents paused at {limit} turns in 10 minutes · Reply to start again",
+    "description": "In the working line's row while no work runs: the conversation's agents reached the exchange budget and send each other nothing until the owner replies."
+  },
   "conversation.peer.from": {
     "defaultMessage": "From {name}",
     "description": "Above a message another agent session sent this one; {name} is that session's name, such as lervo-b9."

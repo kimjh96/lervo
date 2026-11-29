@@ -32,3 +32,11 @@
 .working {
   min-height: calc(var(--type-meta-size) * var(--type-meta-line-height) + var(--space-12));
 }
+
+/* The agents wait at the exchange budget: a still, quiet line in the working line's row. */
+.paused {
+  margin: 0;
+  color: var(--color-text-tertiary);
+  font-size: var(--type-meta-size);
+  line-height: var(--type-meta-line-height);
+}
