@@ -145,6 +145,7 @@ Work for a conversation a teammate already leads goes there rather than to a new
 5. **What the conversations show.**
    - The sender's conversation shows "Bora sent work to Port the verifier".
    - The lead's conversation opens the turn with "Sent by Bora from Rebuild plan", then the request as Bora's message.
+   - When the core names how the two conversations relate (`relation` `sub` or `parent` on `work_sent` and `work_sent_from`, ADR-0670), the lines name the relation instead of the agent: "Sent work to the sub-conversation Checker" and "From the parent conversation Rebuild plan". A request that this conversation's own lead sent from such a conversation shows without "From <name>", since the line above names where it came from. Each title opens its conversation.
    - Each title opens the other conversation.
 
 ## Memory from conversation (slice 3)

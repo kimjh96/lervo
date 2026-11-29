@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_478f8a7b8d60309654ada58c"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Work a lead sends between its own conversation and sub-conversation shows as from the parent or sub-conversation, without the lead's own name"
