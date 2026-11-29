@@ -29,10 +29,16 @@ export function useDeparting<T>(items: readonly T[], keyOf: (item: T) => string)
   // changes only when an item comes or goes.
   const signature = items.map(keyOf).join("\n");
   const [seen, setSeen] = useState({ signature, items });
-  const [departed, setDeparted] = useState<readonly T[]>([]);
+  const [kept, setDeparted] = useState<readonly T[]>([]);
+  let departed = kept;
   if (seen.signature !== signature) {
+    // The new departed items return in this same render: a caller that places them from the list
+    // as last shown, as `useDepartingInPlace` does, would otherwise place a render without them
+    // first, lose where they were, and drop them to the list's end (2026-11-29, folding moved the
+    // leaving sub-conversations below the next conversation).
+    departed = departedOf(seen.items, items, kept, keyOf);
     setSeen({ signature, items });
-    setDeparted(departedOf(seen.items, items, departed, keyOf));
+    setDeparted(departed);
   }
   const leaving = departed.map(keyOf).join(" ");
   useEffect(() => {
