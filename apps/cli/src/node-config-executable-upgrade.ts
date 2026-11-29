@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { lstat, mkdtemp, open, readFile, rm, stat } from "node:fs/promises";
+import { lstat, mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -10,6 +10,7 @@ import {
   runningCliInstallRoot,
 } from "./cli-install-pointer.js";
 import { failNodeFleetApply } from "./node-fleet-apply-contract.js";
+import { backUpNodeConfig, writeExclusiveFile } from "./node-config-backup.js";
 import {
   planNodeConfigExecutableMigration,
   type NodeConfigExecutableMigrationPlan,
@@ -117,32 +118,6 @@ export async function inspectNodeConfigExecutables(
   };
 }
 
-async function writeExclusive(path: string, bytes: string, mode: number): Promise<void> {
-  const handle = await open(path, "wx", mode);
-  try {
-    await handle.writeFile(bytes);
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
-}
-
-/** Keeps the first bytes for one source hash; an existing identical backup is reused. */
-async function backUp(configPath: string, original: string): Promise<string> {
-  const backup = `${configPath}${NODE_CONFIG_BACKUP_SUFFIX}-${sha256(original).slice(7, 19)}`;
-  try {
-    await writeExclusive(backup, original, 0o600);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-    if ((await readFile(backup, "utf8")) !== original)
-      failNodeFleetApply(
-        "node_config_backup_conflict",
-        "A Node configuration backup with the same name holds different bytes.",
-      );
-  }
-  return backup;
-}
-
 /** A prepared configuration migration that the guarded Node service transition applies. */
 export interface PreparedNodeConfigExecutables {
   backupPath: string | null;
@@ -189,11 +164,11 @@ export async function prepareNodeConfigExecutables(
       "node_config_executables_plan_stale",
       "The Node configuration changed before its executables were migrated.",
     );
-  const backupPath = await backUp(configPath, original);
+  const backupPath = await backUpNodeConfig(configPath, original, NODE_CONFIG_BACKUP_SUFFIX);
   const directory = await mkdtemp(resolve(tmpdir(), "lervo-node-config-"));
   const configurationSource = resolve(directory, "node-config-candidate.json");
   try {
-    await writeExclusive(configurationSource, migration.migratedContent, 0o600);
+    await writeExclusiveFile(configurationSource, migration.migratedContent, 0o600);
   } catch (error) {
     await rm(directory, { recursive: true, force: true });
     throw error;

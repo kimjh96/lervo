@@ -6,6 +6,7 @@ import type {
   NodeConfigExecutablesInspection,
   NodeConfigExecutablesStage,
 } from "./node-config-executable-upgrade.js";
+import type { NodeRepositoryRootMoveStage } from "./node-repository-root-move.js";
 
 export interface NodeUpgradeStage {
   disposition: "current" | "safe_apply" | "lervo_debt" | "blocked";
@@ -19,6 +20,8 @@ export interface NodeUpgradeStage {
   desiredServiceHash?: string | null;
   /** ADR-0488: the host CLI pointer and the configuration's version-specific paths. */
   configExecutables?: NodeConfigExecutablesStage;
+  /** ADR-0669: the configuration hashes of a move to another checkout of the same project. */
+  repositoryRootMove?: NodeRepositoryRootMoveStage;
   reason: string;
   blockers?: Array<{ code: string; message: string }>;
 }

@@ -22,6 +22,10 @@ import {
   type DescribeInstalledNodeLauncher,
   type InstalledNodeLauncher,
 } from "./node-fleet-runtime-material.js";
+import {
+  inspectNodeRepositoryRootMove,
+  type NodeRepositoryRootMoveStage,
+} from "./node-repository-root-move.js";
 import { readNodeServiceCoordinates } from "./node-service-coordinates.js";
 import { nodeServiceToolDirectories } from "./node-service-tool-directories.js";
 
@@ -55,6 +59,49 @@ async function safeServiceCoordinates(
   } catch {
     return null;
   }
+}
+
+type NodeFleetInstanceStatus = Awaited<
+  ReturnType<typeof inspectNodeFleetStatus>
+>["instances"][number];
+
+/** An active service whose only unready components wait on an unavailable Hub. */
+function waitsOnlyForHub(status: NodeFleetInstanceStatus | undefined): boolean {
+  if (
+    status === undefined ||
+    !status.service.managerAvailable ||
+    !status.service.installed ||
+    !status.service.active ||
+    status.service.enabled === false
+  )
+    return false;
+  const components = [
+    status.runtime.sync,
+    status.runtime.workstreamReplication,
+    status.runtime.remoteControl,
+  ];
+  return (
+    components.every((value) =>
+      ["ready", "disabled", "unavailable:hub_unavailable"].includes(value),
+    ) && components.some((value) => value === "unavailable:hub_unavailable")
+  );
+}
+
+/** A move is safe to apply only when the configuration still names the root it leaves. */
+function rootMoveStage(
+  fields: Omit<Parameters<typeof stage>[0], "disposition" | "reason">,
+  move: NodeRepositoryRootMoveStage | null,
+): NodeUpgradeStage {
+  if (move === null)
+    return stage({
+      ...fields,
+      disposition: "blocked",
+      reason: "node_repository_root_move_blocked",
+    });
+  return {
+    ...stage({ ...fields, disposition: "safe_apply", reason: "node_repository_root_moved" }),
+    repositoryRootMove: move,
+  };
 }
 
 export async function inspectRegisteredNodeUpgrade(
@@ -210,7 +257,7 @@ export async function inspectRegisteredNodeUpgrade(
     replaceDeployment,
   });
   // The legacy singleton is replaced by the repository service in one guarded transition.
-  if (transitionLegacy)
+  if (transitionLegacy && plan.registry.reconciliation !== "move")
     return {
       ...inspected(
         stage({ ...deploymentFields, disposition: "safe_apply", reason: "legacy_node_transition" }),
@@ -258,6 +305,13 @@ export async function inspectRegisteredNodeUpgrade(
       };
     }
   }
+  // ADR-0669: a move restarts the Node at the new checkout with only its root rewritten.
+  if (plan.registry.reconciliation === "move") {
+    const move = transitionLegacy
+      ? null
+      : await inspectNodeRepositoryRootMove(coordinates.config, plan);
+    return inspected(rootMoveStage(deploymentFields, move), move !== null);
+  }
   const fleet = await inspectNodeFleetStatus({ registryPath });
   const status = fleet.instances.find((item) => item.projectId === projectId);
   const deploymentCurrent =
@@ -288,19 +342,7 @@ export async function inspectRegisteredNodeUpgrade(
     return deployed(
       stage({ ...deploymentFields, disposition: "current", reason: "exact_runtime_ready" }),
     );
-  const hubUnavailableOnly =
-    status !== undefined &&
-    status.service.managerAvailable &&
-    status.service.installed &&
-    status.service.active &&
-    status.service.enabled !== false &&
-    [status.runtime.sync, status.runtime.workstreamReplication, status.runtime.remoteControl].every(
-      (value) => ["ready", "disabled", "unavailable:hub_unavailable"].includes(value),
-    ) &&
-    [status.runtime.sync, status.runtime.workstreamReplication, status.runtime.remoteControl].some(
-      (value) => value === "unavailable:hub_unavailable",
-    );
-  if (deploymentCurrent && hubUnavailableOnly)
+  if (deploymentCurrent && waitsOnlyForHub(status))
     return deployed(
       stage({
         ...deploymentFields,

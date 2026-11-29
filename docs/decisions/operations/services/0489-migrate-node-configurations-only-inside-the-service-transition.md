@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-10-07
+Amended by: [ADR-0669](repository-nodes/0669-move-a-registered-node-to-another-checkout.md) (a root-only configuration change and a rollback that carries a configuration)
 Amends: [ADR-0488](0488-point-node-configurations-at-one-current-cli.md) (configuration apply), [ADR-0207](0207-transactional-repository-node-apply-and-readiness.md) (Node service upgrade fence)
 
 ## Context
