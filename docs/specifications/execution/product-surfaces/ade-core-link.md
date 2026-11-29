@@ -1,7 +1,7 @@
 # Lervo ADE core link
 
 Status: `proposed`
-As of: 2026-11-28
+As of: 2026-11-30
 
 This specification defines the core link: the protocol between the ADE session host and the resident Lervo application process. [ADR-0613](../../../decisions/execution/applications/0613-host-provider-clis-in-a-first-party-development-environment.md) requires that resident process, so that no action pays for a Node start. `@lervo/session-host-contract` holds the link's JSON Schema beside the [session-host protocol](ade-session-host-protocol.md), and both sides validate against the same document.
 
@@ -15,6 +15,7 @@ This specification defines the core link: the protocol between the ADE session h
   - Before a base command, it compares that with the executable `lervo` names now. When they differ, it starts a process from the new executable, the base command goes to it, and the old process ends. A `workspace.list` then advertises the new process's commands at once, and a `workspace.start` runs the new CLI.
   - It never replaces a process while a request waits on it or while a stream decoder is between a turn's start and its finish or inside a line. A replacement then waits for the next base command after they settle, so no decoder loses its state. Decoders open on the old process open again on the new one, as after a restart.
   - When the new executable cannot start, the old process keeps answering, and the next base command tries again.
+  - Whatever holds it, a running process that started from another executable than the one `lervo` names now is outdated. The session host asks for that every 15 seconds and tells the interface, which offers to restart the session host (session-host protocol, "Restarting for an outdated resident core"). A working team may never let the process go, as on 2026-11-30, when a resident process ran v0.72.0 for hours after v0.74.0 was installed.
   - On Windows, where `PATHEXT` decides what `lervo` names, the session host cannot identify the executable and keeps the running process until it exits.
 
 ## Contract and validation
