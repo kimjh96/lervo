@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_e792dbb5a4950a6af720f032"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Describe lervo repository node move-history plan, apply, and restore as quiet lines in a conversation."
