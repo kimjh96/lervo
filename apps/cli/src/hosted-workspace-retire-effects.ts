@@ -16,6 +16,7 @@ import {
   hostedLaunchRecordsPath,
   hostedSessionsOfWorkspace,
   latestHostedLaunch,
+  markHostedWorkspaceRetired,
   memberWorkspacesOf,
 } from "./hosted-launch-records.js";
 import { hostedSessionSettingsDirectory } from "./hosted-session-settings.js";
@@ -125,5 +126,7 @@ export function hostedWorkspaceRetireEffects(): WorkspaceRetireEffects {
         sessionIds.map((sessionId) => rm(resolve(directory, `${sessionId}.json`), { force: true })),
       );
     },
+    markRetired: (workspaceId) =>
+      markHostedWorkspaceRetired(records, workspaceId, new Date().toISOString()),
   };
 }

@@ -11,7 +11,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { registerAgent } from "@lervo/agent-workforce";
 
 import { runCli } from "../src/main.js";
-import { hostedLaunchRecordsPath } from "../src/hosted-launch-records.js";
+import {
+  hostedLaunchRecordsPath,
+  memberWorkspacesOf,
+  recordHostedLaunch,
+  roomSessionRecords,
+} from "../src/hosted-launch-records.js";
 import { listWorkspaces } from "../src/workspace-list-service.js";
 import { openWorkspace, startWorkspaceFromInstruction } from "../src/workspace-launch-service.js";
 import { joinWorkspaceRoom } from "../src/workspace-room.js";
@@ -96,19 +101,15 @@ describe("a conversation's agents in workspace.list", () => {
       agentId: researcher.agentId,
       instruction: "Is the Retry-After header in seconds?",
     });
-    // The bound of kept records dropped the lead's first record, so its reopening, the lead's
-    // first kept record, follows the member's (axli, 2026-11-29).
+    // Reopening the lead replaces its record, so the member's now comes first in the file, as
+    // when the bound dropped the lead's older records (axli, 2026-11-29).
     await openWorkspace(workspaceId);
     const path = hostedLaunchRecordsPath();
     const file = JSON.parse(await readFile(path, "utf8")) as { records: { agentId?: string }[] };
     expect(file.records.map((record) => record.agentId)).toEqual([
-      lead.agentId,
       researcher.agentId,
       lead.agentId,
     ]);
-    await writeFile(path, JSON.stringify({ ...file, records: file.records.slice(1) }), {
-      mode: 0o600,
-    });
 
     expect((await listWorkspaces()).workspaces).toMatchObject([
       {
@@ -121,5 +122,59 @@ describe("a conversation's agents in workspace.list", () => {
         ],
       },
     ]);
+  });
+
+  it("lists and joins an agent's newest member workspace, and retire still finds the older one", async () => {
+    const app = await repository();
+    const lead = await registerAgent({
+      repositoryRoot: app.root,
+      roleId: "developer",
+      origin: "team",
+    });
+    const researcher = await registerAgent({
+      repositoryRoot: app.root,
+      roleId: "researcher",
+      origin: "team",
+    });
+    const started = await startWorkspaceFromInstruction({
+      instruction: "Add a health check endpoint.",
+      repository: app.projectId,
+      participants: [lead.agentId],
+    });
+    const workspaceId = started.workspaceId;
+    const path = hostedLaunchRecordsPath();
+    // The member's first workspace, whose worktree a repair lost, as Haru's 01fbb5 (axli).
+    const [leadRecord] = await roomSessionRecords(path, workspaceId);
+    const { participants: _participants, ...base } = leadRecord!;
+    const older = "wsp_0123456789abcdef01234567";
+    await recordHostedLaunch(path, {
+      ...base,
+      workspaceId: older,
+      sessionId: "00000000-0000-4000-8000-00000000aaaa",
+      branch: "lervo/researcher-lost-0a0a0a",
+      agentId: researcher.agentId,
+      room: workspaceId,
+    });
+    // Its next mention prepares a new member workspace, and the core leaves the older record.
+    const joined = await joinWorkspaceRoom({
+      workspaceId,
+      agentId: researcher.agentId,
+      instruction: "Is the Retry-After header in seconds?",
+    });
+    expect(joined.sessionId).not.toBe("00000000-0000-4000-8000-00000000aaaa");
+
+    const [listed] = (await listWorkspaces()).workspaces;
+    expect(listed?.sessions).toEqual([
+      { agentId: lead.agentId, sessionId: started.sessionId, access: "write" },
+      { agentId: researcher.agentId, sessionId: joined.sessionId, access: "write" },
+    ]);
+    expect((await joinWorkspaceRoom({ workspaceId, agentId: researcher.agentId })).sessionId).toBe(
+      joined.sessionId,
+    );
+    const member = (await roomSessionRecords(path, workspaceId)).find(
+      (record) => record.agentId === researcher.agentId,
+    );
+    expect(member?.sessionId).toBe(joined.sessionId);
+    expect(await memberWorkspacesOf(path, workspaceId)).toEqual([older, member?.workspaceId]);
   });
 });

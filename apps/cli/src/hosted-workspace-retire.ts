@@ -60,6 +60,8 @@ export interface WorkspaceRetireEffects {
   branchMerged(root: string, branch: string): Promise<boolean>;
   deleteBranch(root: string, branch: string): Promise<void>;
   removeSessionSettings(sessionIds: readonly string[]): Promise<void>;
+  /** Marks the workspace's launch records retired, so they leave first past the records' bound. */
+  markRetired(workspaceId: string): Promise<void>;
   /** The conversation's coordination: its lease, generation records, and changed paths. */
   conversation: ConversationRetirementEffects;
 }
@@ -139,6 +141,7 @@ export async function retireHostedWorkspace(
     branch = removable ? "deleted" : "kept";
   }
   await effects.removeSessionSettings(await effects.sessionsOf(workspaceId));
+  await effects.markRetired(workspaceId);
   return {
     workspaceId,
     worktree: worktree === null ? "absent" : "removed",

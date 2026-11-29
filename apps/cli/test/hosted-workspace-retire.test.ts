@@ -72,6 +72,7 @@ function effects(state: {
     branchMerged: async () => state.merged ?? true,
     deleteBranch: async (_root, branch) => void changes.push(`branch ${branch}`),
     removeSessionSettings: async (ids) => void changes.push(`settings ${ids.join(",")}`),
+    markRetired: async (workspaceId) => void changes.push(`retired ${workspaceId}`),
     conversation: {
       assertRetirable: async () => {
         if (state.pending === true)
@@ -109,6 +110,7 @@ describe("retiring a hosted workspace", () => {
       "conversation wsp_a",
       "branch lervo/fix-the-build-1a2b3c",
       "settings session-a,session-b",
+      "retired wsp_a",
     ]);
   });
 
@@ -198,7 +200,11 @@ describe("retiring a hosted workspace", () => {
       worktree: "absent",
       branch: "absent",
     });
-    expect(changes).toEqual(["conversation wsp_a", "settings session-a,session-b"]);
+    expect(changes).toEqual([
+      "conversation wsp_a",
+      "settings session-a,session-b",
+      "retired wsp_a",
+    ]);
   });
 
   it("finds a conversation's worktree by its record when its branch moved", async () => {
