@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -27,9 +27,28 @@ vi.mock("../src/resident-cycle-state.js", () => ({
   readResidentCycleState: vi.fn(async () => null),
   writeResidentCycleState: vi.fn(async () => undefined),
 }));
-// The hold store lives in a private user state directory, so its watch sees only this test.
+// No kernel watch: a fixture root that does not exist would be watched from `/`, which macOS
+// serves through one volume-wide FSEvents stream per process, and kernel delivery takes real time
+// that fake timers cannot advance. Each test fires the captured notification itself.
+const fileWatches = vi.hoisted(() => [] as { paths: readonly string[]; notify: () => void }[]);
+vi.mock("../src/resident-file-watch.js", () => ({
+  watchFiles: vi.fn((paths: readonly string[], notify: () => void) => {
+    fileWatches.push({ paths, notify });
+    return { stop: () => undefined, unwatched: [] };
+  }),
+}));
+
+/** `lervo repository hold` or `release` wrote the host hold store: every watch on it notifies. */
+function holdStoreChanged() {
+  const watches = fileWatches.filter((watch) => watch.paths.includes(defaultRepositoryHoldPath()));
+  expect(watches.length).toBeGreaterThan(0);
+  for (const watch of watches) watch.notify();
+}
+
+// The hold store and the host admission live in a private directory, never the developer's home.
 let userState: string;
 const savedUserState = process.env.LERVO_USER_STATE_DIRECTORY;
+const admissionDirectory = () => join(userState, "knowledge-provider-admission");
 beforeEach(() => {
   userState = mkdtempSync(join(tmpdir(), "lervo-loop-health-"));
   process.env.LERVO_USER_STATE_DIRECTORY = userState;
@@ -37,6 +56,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.clearAllMocks();
+  fileWatches.length = 0;
   if (savedUserState === undefined) delete process.env.LERVO_USER_STATE_DIRECTORY;
   else process.env.LERVO_USER_STATE_DIRECTORY = savedUserState;
   rmSync(userState, { recursive: true, force: true });
@@ -75,6 +95,7 @@ it.each(["skipped", "failed", "rejected"] as const)(
       storage,
       workerId: "resident",
       provider: "codex",
+      admissionDirectory: admissionDirectory(),
       subscribe: () => () => undefined,
       refreshHealth,
       onFailure,
@@ -131,6 +152,7 @@ it("refreshes health by its age bound while a long cycle runs, one refresh at a 
     storage,
     workerId: "resident",
     provider: "codex",
+    admissionDirectory: admissionDirectory(),
     subscribe: () => () => undefined,
     refreshHealth,
     projectionMaximumAgeMilliseconds: 300_000,
@@ -193,6 +215,7 @@ it("arms a bounded number of timers while a long cycle runs past a moved head's 
     storage,
     workerId: "resident",
     provider: "codex",
+    admissionDirectory: admissionDirectory(),
     subscribe: (notify) => {
       wake = notify;
       return () => undefined;
@@ -231,67 +254,64 @@ it("arms a bounded number of timers while a long cycle runs past a moved head's 
   }
 });
 
-it(
-  "runs once more when the hold store changes during a cycle (ADR-0602)",
-  { timeout: 30_000 },
-  async () => {
-    // Still held when read after the cycle, so only the change seen mid-cycle can start another.
-    vi.mocked(readRepositoryHold).mockImplementation(async (repositoryRoot) => ({
-      repositoryRoot,
-      reason: null,
-      heldAt: new Date(0).toISOString(),
-    }));
-    let finishCycle!: () => void;
-    const result = {
-      state: {
-        schemaVersion: 1 as const,
-        fingerprint: null,
-        lastCycleAt: new Date().toISOString(),
-        lastResult: "held" as const,
-        idleStreak: 1,
-      },
-      earliestAvailableAt: null,
-      observedAt: Date.now(),
-      outcome: { kind: "skipped" as const },
-    };
-    vi.mocked(runResidentCycle)
-      .mockImplementationOnce(
-        () =>
-          new Promise((resolve) => {
-            finishCycle = () => resolve(result);
-          }),
-      )
-      .mockImplementation(async () => result);
-    const storage = {
-      paths: { repositoryRoot: "/fixture" },
-      manifest: { projectId: "prj_fixture" },
-    } as unknown as ProjectStorage;
-    const stop = startAutonomousKnowledgeWorker({
-      storage,
-      workerId: "resident",
-      provider: "codex",
-      subscribe: () => () => undefined,
-      wakeDebounceMilliseconds: 10,
-      onFailure: vi.fn(),
-    });
-    try {
-      await vi.waitFor(() => expect(runResidentCycle).toHaveBeenCalledTimes(1));
-      // The store changes while the cycle runs; the watch event takes real file-system time.
-      for (let index = 0; index < 30; index++) {
-        writeFileSync(defaultRepositoryHoldPath(), `[] ${index}\n`);
-        await new Promise((resolve) => setTimeout(resolve, 100));
-      }
-      finishCycle();
-      await vi.waitFor(() => expect(runResidentCycle).toHaveBeenCalledTimes(2), {
-        timeout: 5_000,
-      });
-    } finally {
-      await stop();
-      vi.mocked(readRepositoryHold).mockImplementation(async () => null);
-      vi.mocked(runResidentCycle).mockReset();
-    }
-  },
-);
+it("runs once more when the hold store changes during a cycle (ADR-0602)", async () => {
+  vi.useFakeTimers();
+  // Still held when read after the cycle, so only the change seen mid-cycle can start another.
+  vi.mocked(readRepositoryHold).mockImplementation(async (repositoryRoot) => ({
+    repositoryRoot,
+    reason: null,
+    heldAt: new Date(0).toISOString(),
+  }));
+  let finishCycle!: () => void;
+  const result = {
+    state: {
+      schemaVersion: 1 as const,
+      fingerprint: null,
+      lastCycleAt: new Date().toISOString(),
+      lastResult: "held" as const,
+      idleStreak: 1,
+    },
+    earliestAvailableAt: null,
+    observedAt: Date.now(),
+    outcome: { kind: "skipped" as const },
+  };
+  vi.mocked(runResidentCycle)
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishCycle = () => resolve(result);
+        }),
+    )
+    .mockImplementation(async () => result);
+  const storage = {
+    paths: { repositoryRoot: "/fixture" },
+    manifest: { projectId: "prj_fixture" },
+  } as unknown as ProjectStorage;
+  const stop = startAutonomousKnowledgeWorker({
+    storage,
+    workerId: "resident",
+    provider: "codex",
+    admissionDirectory: admissionDirectory(),
+    subscribe: () => () => undefined,
+    wakeDebounceMilliseconds: 10,
+    onFailure: vi.fn(),
+  });
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    expect(runResidentCycle).toHaveBeenCalledTimes(1);
+    holdStoreChanged();
+    finishCycle();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(runResidentCycle).toHaveBeenCalledTimes(2);
+    // Held again, the second cycle arms no deadline: nothing runs a third.
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(runResidentCycle).toHaveBeenCalledTimes(2);
+  } finally {
+    await stop();
+    vi.mocked(readRepositoryHold).mockImplementation(async () => null);
+    vi.mocked(runResidentCycle).mockReset();
+  }
+});
 
 /** A resident whose repository the owner holds until `release()`. */
 function startHeldResident() {
@@ -321,6 +341,7 @@ function startHeldResident() {
     storage,
     workerId: "resident",
     provider: "codex",
+    admissionDirectory: admissionDirectory(),
     subscribe: () => () => undefined,
     refreshHealth,
     onFailure: vi.fn(),
@@ -330,7 +351,7 @@ function startHeldResident() {
     /** The owner releases the hold: the store changes, as `lervo repository release` writes it. */
     release: () => {
       holding = false;
-      writeFileSync(defaultRepositoryHoldPath(), "[]\n");
+      holdStoreChanged();
     },
     stop: async () => {
       await stop();
@@ -369,10 +390,9 @@ it("wakes a held resident when the hold store records the release (ADR-0595, ADR
     const checks = vi.mocked(readRepositoryHold).mock.calls.length;
     held.release();
     // The store's watch checks the hold at once; the wake then waits out its 30-second debounce.
-    await vi.waitFor(
-      () => expect(vi.mocked(readRepositoryHold).mock.calls.length).toBeGreaterThan(checks),
-      { timeout: 5_000, interval: 20 },
-    );
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.mocked(readRepositoryHold).mock.calls.length).toBeGreaterThan(checks);
+    expect(runResidentCycle).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(31_000);
     expect(runResidentCycle).toHaveBeenCalledTimes(2);
     expect(vi.mocked(runResidentCycle).mock.calls[1]![0].previous).toMatchObject({ idleStreak: 0 });
@@ -394,6 +414,7 @@ it("backs off a cycle that keeps failing outside the fence and resets on a wakeu
     storage,
     workerId: "resident",
     provider: "codex",
+    admissionDirectory: admissionDirectory(),
     subscribe: (notify) => {
       wake = notify;
       return () => undefined;
