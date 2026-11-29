@@ -11,7 +11,7 @@
 # `decoder.open`, `decoder.send`, and `decoder.interrupt` it receives (an "older" release ends on a
 # `decoder.open` that names a session and on any `decoder.interrupt`),
 # and its third, a file that gets one line each time the process starts. Output "finish\n"
-# (`ZmluaXNoCg==`) finishes the turn. Its fourth, when given, is a trace file: each decoder
+# (`ZmluaXNoCg==`) finishes the turn, and a `decoder.send` of "slow" answers a second late. Its fourth, when given, is a trace file: each decoder
 # request adds "<pid> <kind> <decoderId>", a request for a decoder this process never opened
 # fails with `decoder_not_found` and adds "<pid> not_found <decoderId>", and the end of its input
 # adds "<pid> exit".
@@ -74,6 +74,7 @@ while IFS= read -r line; do
       printf '{"kind":"decoder.decoded","id":%s,"events":[],"input":"c3RvcAo="}\n' "$id" ;;
     decoder.send)
       [ -n "$reports" ] && printf '%s\n' "$line" >> "$reports"
+      case "$line" in *'"text":"slow"'*) sleep 1 ;; esac
       printf '{"kind":"decoder.decoded","id":%s,"events":[{"kind":"item","content":{"kind":"user_message","text":"hi"},"createdAtMs":1},{"kind":"status","event":"turn_started"}],"input":"aGkK"}\n' "$id" ;;
     decoder.answer)
       printf '{"kind":"decoder.decoded","id":%s,"events":[{"kind":"item","content":{"kind":"user_message","text":"Blue"},"createdAtMs":4}],"input":"Qmx1ZQo="}\n' "$id" ;;

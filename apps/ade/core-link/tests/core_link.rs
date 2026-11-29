@@ -621,6 +621,60 @@ async fn completes_each_swap_while_turns_overlap_without_pause() {
 }
 
 #[tokio::test]
+async fn keeps_a_turn_that_opens_while_a_swap_happens_on_its_process() {
+    // Orin's review of #773: a decoder between turns asked its process to start one, a swap made
+    // another process current meanwhile, and the old one ended before the answer's turn held it.
+    let (core, program, _starts, trace) = traced("swap-mid-request");
+    let launch = core
+        .command("workspace.start", arguments("go"))
+        .await
+        .unwrap()
+        .launch
+        .unwrap();
+    let mut decoder = core.decoder(&launch);
+    decoder.send("hi").await;
+    decoder.output(b"finish\n").await;
+    let swap = async {
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        upgrade(&program);
+        assert!(!core.follow_install().await, "the installed CLI started");
+    };
+    let ((_, decoded), ()) = tokio::join!(decoder.send("slow"), swap);
+    assert!(
+        decoded
+            .iter()
+            .any(|event| matches!(event, Decoded::Status(SessionEvent::TurnStarted))),
+        "{decoded:?}"
+    );
+    decoder.output(b"tail\n").await;
+    decoder.output(b"finish\n").await;
+    exited(&trace, 1).await;
+    assert_turns_stayed(&trace);
+}
+
+#[tokio::test]
+async fn keeps_the_old_process_when_the_new_executable_exits_at_once() {
+    // A check during `npm install -g` may find an executable that starts but cannot serve.
+    let (program, starts) = installed("unfinished");
+    let core = following(&program, &starts);
+    core.command("workspace.list", none()).await.unwrap();
+    let complete = std::fs::read_to_string(&program).unwrap();
+    std::fs::write(&program, "#!/bin/sh\nexit 1\n").unwrap();
+    assert!(
+        core.follow_install().await,
+        "the outdated process still takes new work"
+    );
+    assert!(core.command("provider.list", none()).await.is_ok());
+    assert_eq!(started(&starts), 1, "the outdated process kept serving");
+    std::fs::write(&program, format!("{complete}# upgraded\n")).unwrap();
+    assert!(
+        !core.follow_install().await,
+        "a later check starts the installed one"
+    );
+    assert_eq!(started(&starts), 2);
+}
+
+#[tokio::test]
 async fn keeps_the_old_process_when_the_new_executable_cannot_start() {
     use std::os::unix::fs::PermissionsExt;
     let (program, starts) = installed("broken");

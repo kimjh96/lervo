@@ -301,16 +301,15 @@ impl Core for CoreLink {
         Ok(outcome)
     }
 
-    /// Moves new work to a process from the installed executable when it changed, and asks that
-    /// process at once what it advertises, so newer commands reach it before the interface's next
-    /// workspace list. Answers whether an outdated process still takes new work, because the
-    /// installed one could not start.
+    /// Moves new work to a process from the installed executable when it changed and that
+    /// process answered its workspace list, whose commands are recorded at once, so newer
+    /// commands reach it before the interface's next list. Answers whether an outdated process
+    /// still takes new work, because the installed one could not start or did not answer.
     async fn follow_install(&self) -> bool {
-        match self.link.follow() {
+        match self.link.follow(COMMAND_DEADLINE).await {
             Followed::Current => false,
-            Followed::Swapped(generation) => {
-                self.refresh_advertised(Some(generation), COMMAND_DEADLINE)
-                    .await;
+            Followed::Swapped(generation, result) => {
+                self.record_advertised(generation, &result);
                 false
             }
             Followed::Outdated => true,
@@ -318,16 +317,27 @@ impl Core for CoreLink {
     }
 
     /// Sends the report only to the resident process that advertised `session.exited`; an older
-    /// one ends the link on a request it cannot validate. The answer only says what was recorded.
+    /// one ends the link on a request it cannot validate. When a swap replaced that process
+    /// before the new one's commands were recorded, it asks the current one once and sends the
+    /// report there. The answer only says what was recorded.
     async fn session_exited(&self, session_id: &str, exit_code: Option<u8>) {
-        let Some(generation) = self.advertiser_of(SESSION_EXITED) else {
-            return;
-        };
         let request =
             json!({"kind": SESSION_EXITED, "sessionId": session_id, "exitCode": exit_code});
-        let _ = self
-            .ask_on(request, COMMAND_DEADLINE, Some(generation), false)
-            .await;
+        for _ in 0..2 {
+            let Some(generation) = self.advertiser_of(SESSION_EXITED) else {
+                return;
+            };
+            let route = Route::Only(generation);
+            match self
+                .ask_along(request.clone(), COMMAND_DEADLINE, route, false)
+                .await
+            {
+                Err(LinkError::Replaced) => {
+                    self.refresh_advertised(None, COMMAND_DEADLINE).await;
+                }
+                _ => return,
+            }
+        }
     }
 
     async fn transcript(

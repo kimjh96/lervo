@@ -3,14 +3,15 @@
 //! One process is current: new requests and newly opened stream decoders go to it. When the
 //! installed `lervo` changes, a process from the new executable becomes current and the old one
 //! drains: it answers only the decoders that hold it, in the middle of a turn or a line, and ends
-//! once none does and no request waits on it.
+//! once none does and no request waits on it. A new process becomes current only after it
+//! answered, so an executable that starts but cannot serve leaves the old one current.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use lervo_session_protocol::core_link::{CoreLinkCodec, CoreLinkResponse};
-use serde_json::Value;
+use serde_json::{Map, Value, json};
 
 use crate::process::Process;
 use crate::program::{ProgramIdentity, identify};
@@ -41,14 +42,30 @@ pub enum Route {
 }
 
 /// What following the installed executable did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Followed {
     /// The current process runs the installed executable, or none runs.
     Current,
-    /// A process of this generation became current, and the one before drains.
-    Swapped(u64),
-    /// The installed executable could not start, so the outdated process stays current.
+    /// A process of this generation answered with this valid workspace list and became current,
+    /// and the one before drains.
+    Swapped(u64, Map<String, Value>),
+    /// The installed executable could not start or did not answer, so the outdated process stays
+    /// current.
     Outdated,
+}
+
+/// Keeps the process of `generation` running while it lives, current or draining. A stream
+/// decoder takes one before each request to its own process, so the process cannot end between
+/// the answer that opens a turn or a line and the decoder holding it for that turn or line.
+pub(crate) struct Pin {
+    link: Arc<Link>,
+    pub(crate) generation: u64,
+}
+
+impl Drop for Pin {
+    fn drop(&mut self) {
+        self.link.release(self.generation);
+    }
 }
 
 #[derive(Default)]
@@ -81,6 +98,8 @@ pub struct Link {
     arguments: Vec<String>,
     codec: Arc<CoreLinkCodec>,
     residents: Mutex<Residents>,
+    /// Taken while following the installed executable, so concurrent checks start it once.
+    following: tokio::sync::Mutex<()>,
     /// The current process's generation, 0 before the first start.
     current: AtomicU64,
     next_id: AtomicU64,
@@ -94,6 +113,7 @@ impl Link {
             arguments,
             codec: Arc::new(codec),
             residents: Mutex::new(Residents::default()),
+            following: tokio::sync::Mutex::new(()),
             current: AtomicU64::new(0),
             next_id: AtomicU64::new(1),
             started: AtomicU64::new(0),
@@ -117,17 +137,22 @@ impl Link {
             .is_some_and(|process| process.is_alive())
     }
 
-    /// A stream decoder entered a turn or a partial line on the process of `generation`, which
-    /// must stay until it settles.
-    pub fn hold(&self, generation: u64) {
-        if let Some(process) = self.residents().find(generation) {
-            process.hold();
-        }
+    /// Holds the process of `generation` until the pin drops, or `None` when it no longer runs.
+    pub(crate) fn pin(self: &Arc<Self>, generation: u64) -> Option<Pin> {
+        let residents = self.residents();
+        let process = residents
+            .find(generation)
+            .filter(|process| process.is_alive())?;
+        process.hold();
+        Some(Pin {
+            link: Arc::clone(self),
+            generation,
+        })
     }
 
-    /// A stream decoder settled, or ended while it held the process of `generation`. A draining
-    /// process that nothing holds or waits on then ends.
-    pub fn release(&self, generation: u64) {
+    /// A pin on the process of `generation` dropped. A draining process that nothing holds or
+    /// waits on then ends.
+    fn release(&self, generation: u64) {
         let mut residents = self.residents();
         if let Some(process) = residents.find(generation) {
             process.release();
@@ -136,53 +161,105 @@ impl Link {
     }
 
     /// When the current process runs an executable other than the installed one, starts the
-    /// installed one as current and lets the old one drain. When it cannot start, the old process
-    /// stays current. Without a running process nothing happens: the next request starts the
-    /// installed one.
-    pub fn follow(&self) -> Followed {
-        let mut residents = self.residents();
-        let Some(current) = residents.current.as_ref().filter(|p| p.is_alive()) else {
-            return Followed::Current;
+    /// installed one and asks it for `workspace.list`, waiting up to `deadline`. Only a valid
+    /// answer makes it current and lets the old one drain; otherwise the new process ends and the
+    /// old one stays current. Without a running process nothing happens: the next request starts
+    /// the installed one.
+    pub async fn follow(&self, deadline: Duration) -> Followed {
+        let _following = self.following.lock().await;
+        let (installed, outdated) = {
+            let residents = self.residents();
+            let Some(current) = residents.current.as_ref().filter(|p| p.is_alive()) else {
+                return Followed::Current;
+            };
+            // An executable that cannot be identified, as on Windows, is never outdated.
+            let Some(installed) = identify(&self.program) else {
+                return Followed::Current;
+            };
+            if current.identity.as_ref() == Some(&installed) {
+                return Followed::Current;
+            }
+            (installed, current.generation)
         };
-        // An executable that cannot be identified, as on Windows, is never outdated.
-        let Some(installed) = identify(&self.program) else {
-            return Followed::Current;
-        };
-        if current.identity.as_ref() == Some(&installed) {
-            return Followed::Current;
-        }
         let Ok(fresh) = self.start(Some(installed)) else {
             return Followed::Outdated;
         };
+        // An executable that starts and exits at once, as during an unfinished install, fails
+        // here, and dropping the process closes its input.
+        let Some(result) = self.introduce(&fresh, deadline).await else {
+            return Followed::Outdated;
+        };
         let generation = fresh.generation;
+        let mut residents = self.residents();
+        if residents.current.as_ref().map(|p| p.generation) != Some(outdated) {
+            // The outdated process ended meanwhile, and a request started the installed one.
+            return Followed::Current;
+        }
         if let Some(old) = residents.current.replace(Arc::new(fresh)) {
             residents.draining.push(old);
         }
         self.current.store(generation, Ordering::Release);
         residents.retire_idle();
-        Followed::Swapped(generation)
+        Followed::Swapped(generation, result)
     }
 
-    /// Sends `request` with a fresh `id` along `route` and waits up to `deadline` for its answer,
-    /// with the generation of the process that answered. With `refresh`, a `Current` request
-    /// first follows the installed executable.
+    /// The valid `workspace.list` result of a process not yet current, or `None` when it gave
+    /// none in time.
+    async fn introduce(&self, process: &Process, deadline: Duration) -> Option<Map<String, Value>> {
+        let Value::Object(request) = json!({
+            "kind": "core.command",
+            "command": "workspace.list",
+            "arguments": {},
+        }) else {
+            return None;
+        };
+        let Ok(CoreLinkResponse::CoreResultResponse(response)) =
+            self.exchange(process, request, deadline).await
+        else {
+            return None;
+        };
+        self.codec
+            .validate_result("workspace.list", &response.result)
+            .is_ok()
+            .then_some(response.result)
+    }
+
+    /// Sends `request` along `route` and waits up to `deadline` for its answer, with the
+    /// generation of the process that answered. With `refresh`, a `Current` request first follows
+    /// the installed executable, waiting up to `deadline` for a new process to answer.
     pub async fn request(
         &self,
-        mut request: serde_json::Map<String, Value>,
+        request: Map<String, Value>,
         deadline: Duration,
         route: Route,
         refresh: bool,
     ) -> Result<(CoreLinkResponse, u64), LinkError> {
+        if refresh && route == Route::Current {
+            let _ = self.follow(deadline).await;
+        }
+        let process = self.route(route)?;
+        let answered = self
+            .exchange(&process, request, deadline)
+            .await
+            .map(|response| (response, process.generation));
+        drop(process);
+        self.residents().retire_idle();
+        answered
+    }
+
+    /// Sends `request` with a fresh `id` to `process` and waits up to `deadline` for its answer.
+    async fn exchange(
+        &self,
+        process: &Process,
+        mut request: Map<String, Value>,
+        deadline: Duration,
+    ) -> Result<CoreLinkResponse, LinkError> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         request.insert("id".to_owned(), Value::from(id));
         let line = Value::Object(request).to_string();
-        if refresh && route == Route::Current {
-            let _ = self.follow();
-        }
-        let process = self.route(route)?;
         let answer = process.send(id, line).await.ok_or(LinkError::Unavailable)?;
-        let answered = match tokio::time::timeout(deadline, answer).await {
-            Ok(Ok(response)) => Ok((response, process.generation)),
+        match tokio::time::timeout(deadline, answer).await {
+            Ok(Ok(response)) => Ok(response),
             Ok(Err(_)) => Err(LinkError::Unavailable),
             Err(_) => {
                 // A late answer finds no entry and is dropped, so the table stays as large as
@@ -190,10 +267,7 @@ impl Link {
                 process.forget(id);
                 Err(LinkError::Timeout)
             }
-        };
-        drop(process);
-        self.residents().retire_idle();
-        answered
+        }
     }
 
     fn route(&self, route: Route) -> Result<Arc<Process>, LinkError> {
@@ -247,6 +321,7 @@ mod tests {
     // A failing setup step should stop the test at once, so this test module may unwrap.
     #![allow(clippy::unwrap_used)]
 
+    use std::sync::Arc;
     use std::time::Duration;
 
     use lervo_session_protocol::core_link::CoreLinkCodec;
@@ -277,18 +352,22 @@ mod tests {
             &program,
         )
         .unwrap();
-        let link = Link::new(
+        let link = Arc::new(Link::new(
             program.display().to_string(),
             vec!["current".to_owned()],
             CoreLinkCodec::new().unwrap(),
-        );
-        let ask = |route| link.request(list(), Duration::from_secs(10), route, false);
+        ));
+        let deadline = Duration::from_secs(10);
+        let ask = |route| link.request(list(), deadline, route, false);
         let (_, first) = ask(Route::Current).await.unwrap();
-        link.hold(first);
+        let pin = link.pin(first).unwrap();
         let mut text = std::fs::read_to_string(&program).unwrap();
         text.push_str("# upgraded\n");
         std::fs::write(&program, text).unwrap();
-        assert_eq!(link.follow(), Followed::Swapped(first + 1));
+        assert!(matches!(
+            link.follow(deadline).await,
+            Followed::Swapped(generation, _) if generation == first + 1
+        ));
         assert!(link.runs(first), "a held process drains");
         // A request pinned to a generation keeps the documented meaning: only while current.
         assert!(matches!(
@@ -298,12 +377,13 @@ mod tests {
         assert!(ask(Route::Holder(first)).await.is_ok());
         let (_, answered) = ask(Route::Current).await.unwrap();
         assert_eq!(answered, first + 1);
-        link.release(first);
+        drop(pin);
         assert!(!link.runs(first), "a settled draining process ends");
         assert!(matches!(
             ask(Route::Holder(first)).await,
             Err(LinkError::Replaced)
         ));
-        assert_eq!(link.follow(), Followed::Current);
+        assert!(link.pin(first).is_none(), "an ended process takes no pin");
+        assert_eq!(link.follow(deadline).await, Followed::Current);
     }
 }

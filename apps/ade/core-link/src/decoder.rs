@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 
 mod open;
 
-use crate::link::{LinkError, Route};
+use crate::link::{LinkError, Pin, Route};
 use crate::{
     CoreLink, DECODE_DEADLINE, DECODER_DELIVERIES, DECODER_IMAGES, DECODER_INTERRUPT,
     DECODER_QUESTIONS, DECODER_SESSION, OUTPUT_CHUNK_BYTES, events, failures,
@@ -41,20 +41,16 @@ pub struct LinkDecoder {
     in_turn: bool,
     /// The last output ended inside a line, which the resident process holds until the rest.
     mid_line: bool,
-    /// The generation of the resident process this decoder keeps running, if any.
-    held: Option<u64>,
+    /// The resident process this decoder keeps running inside a turn or a line, if any.
+    held: Option<Pin>,
     /// What the core answered the provider with on its own, such as allowing a tool, waiting to
     /// be written.
     replies: Vec<u8>,
 }
 
-impl Drop for LinkDecoder {
-    fn drop(&mut self) {
-        if let Some(generation) = self.held {
-            self.core.link.release(generation);
-        }
-    }
-}
+/// What the resident process decoded, the input it answered with, and the pin that kept it
+/// running from the request until the decoder decides whether to hold it.
+type Answered = (Vec<Decoded>, Option<String>, Option<Pin>);
 
 impl LinkDecoder {
     pub(crate) fn new(
@@ -80,8 +76,10 @@ impl LinkDecoder {
     }
 
     /// Follows the turn and the line through `decoded`, and holds the resident process while
-    /// either is open, because another process would start this decoder over.
-    fn track(&mut self, decoded: &[Decoded], mid_line: Option<bool>) {
+    /// either is open, because another process would start this decoder over. `pin` kept the
+    /// process that answered running since the request, so a swap meanwhile cannot end it before
+    /// the decoder holds it.
+    fn track(&mut self, decoded: &[Decoded], mid_line: Option<bool>, pin: Option<Pin>) {
         for event in decoded {
             match event {
                 Decoded::Status(SessionEvent::TurnStarted) => self.in_turn = true,
@@ -92,15 +90,12 @@ impl LinkDecoder {
         if let Some(mid_line) = mid_line {
             self.mid_line = mid_line;
         }
-        let held = self.holding().then_some(self.generation);
-        if held != self.held {
-            if let Some(generation) = self.held {
-                self.core.link.release(generation);
-            }
-            if let Some(generation) = held {
-                self.core.link.hold(generation);
-            }
-            self.held = held;
+        if !self.holding() {
+            self.held = None;
+        } else if self.held.as_ref().map(|held| held.generation) != Some(self.generation) {
+            self.held = pin
+                .filter(|pin| pin.generation == self.generation)
+                .or_else(|| self.core.link.pin(self.generation));
         }
     }
 
@@ -112,7 +107,7 @@ impl LinkDecoder {
     /// Sends `request` for this decoder to the process it is open on, opening it first if needed
     /// and once more if that process no longer runs or knows it. Between turns and lines it opens
     /// on the current process when another one became current.
-    async fn decode(&mut self, request: Value) -> Result<(Vec<Decoded>, Option<String>), Failure> {
+    async fn decode(&mut self, request: Value) -> Result<Answered, Failure> {
         for _ in 0..2 {
             if self.open
                 && !self.holding()
@@ -139,6 +134,7 @@ impl LinkDecoder {
                     }
                 }
             }
+            let pin = self.core.link.pin(self.generation);
             let answer = self
                 .core
                 .ask_along(
@@ -162,7 +158,8 @@ impl LinkDecoder {
                     let mut decoded: Vec<Decoded> =
                         response.events.into_iter().map(events::decoded).collect();
                     decoded.extend(response.deliveries.into_iter().map(events::delivery));
-                    return Ok((decoded, response.input.map(|input| input.to_string())));
+                    let input = response.input.map(|input| input.to_string());
+                    return Ok((decoded, input, pin));
                 }
                 CoreLinkResponse::CoreFailedResponse(response)
                     if response.code.as_str() == "decoder_not_found" =>
@@ -217,10 +214,10 @@ impl LinkDecoder {
         if self.open && (renamed || rerouted) && !self.in_turn && !self.mid_line {
             self.open = false;
         }
-        let answer = self.decode(request).await;
-        if let Ok((decoded, _)) = &answer {
-            self.track(decoded, None);
-        }
+        let answer = self.decode(request).await.map(|(decoded, input, pin)| {
+            self.track(&decoded, None, pin);
+            (decoded, input)
+        });
         match answer {
             Ok((decoded, Some(input))) => match STANDARD.decode(input) {
                 Ok(bytes) => (bytes, decoded),
@@ -291,6 +288,7 @@ impl StreamDecoder for LinkDecoder {
             return Ok((Vec::new(), Vec::new()));
         }
         let request = json!({"kind": "decoder.interrupt", "decoderId": self.decoder_id});
+        let pin = self.core.link.pin(self.generation);
         let (response, _) = self
             .core
             .ask_along(
@@ -305,7 +303,7 @@ impl StreamDecoder for LinkDecoder {
             CoreLinkResponse::DecoderDecodedResponse(response) => {
                 let decoded: Vec<Decoded> =
                     response.events.into_iter().map(events::decoded).collect();
-                self.track(&decoded, None);
+                self.track(&decoded, None, pin);
                 let bytes = match response.input {
                     Some(input) => STANDARD
                         .decode(input.to_string())
@@ -340,8 +338,8 @@ impl StreamDecoder for LinkDecoder {
             "requestId": question,
             "answers": answers,
         });
-        let (decoded, input) = self.decode(request).await?;
-        self.track(&decoded, None);
+        let (decoded, input, pin) = self.decode(request).await?;
+        self.track(&decoded, None, pin);
         let bytes = match input {
             Some(input) => STANDARD
                 .decode(input)
@@ -364,8 +362,8 @@ impl StreamDecoder for LinkDecoder {
                 "data": STANDARD.encode(chunk),
             });
             match self.decode(request).await {
-                Ok((decoded, replies)) => {
-                    self.track(&decoded, Some(!chunk.ends_with(b"\n")));
+                Ok((decoded, replies, pin)) => {
+                    self.track(&decoded, Some(!chunk.ends_with(b"\n")), pin);
                     // Replies that are not Base64 are lost; the provider then asks again or
                     // waits for the person's next message.
                     if let Some(bytes) = replies.and_then(|input| STANDARD.decode(input).ok()) {
