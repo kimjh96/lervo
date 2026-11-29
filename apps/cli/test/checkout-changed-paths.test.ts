@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
@@ -31,12 +31,32 @@ async function repository(): Promise<{ root: string; base: string }> {
   return { root, base: await git(root, "rev-parse", "HEAD") };
 }
 
-const changed = (root: string, base: string) =>
+const changed = (root: string, base: string, milliseconds = 10_000) =>
   listCheckoutChangedPaths(root, {
     baseCommit: base,
     integrationTargetDigest: repositoryCoordinateDigest("refs/heads/main"),
-    deadline: performance.now() + 10_000,
+    deadline: performance.now() + milliseconds,
   });
+
+/**
+ * Runs `operation` with a `git` on `PATH` that runs `script` before the real Git, as a loaded
+ * host's slow or failing Git would.
+ */
+async function withGitWrapper<T>(script: string, operation: () => Promise<T>): Promise<T> {
+  const { stdout } = await execute("sh", ["-c", "command -v git"]);
+  const directory = await realpath(await mkdtemp(resolve(tmpdir(), "lervo-git-wrapper-")));
+  roots.push(directory);
+  const wrapper = resolve(directory, "git");
+  await writeFile(wrapper, `#!/bin/sh\n${script}\nexec ${stdout.trim()} "$@"\n`);
+  await chmod(wrapper, 0o755);
+  const path = process.env.PATH;
+  process.env.PATH = `${directory}:${path ?? ""}`;
+  try {
+    return await operation();
+  } finally {
+    process.env.PATH = path;
+  }
+}
 
 afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
@@ -69,4 +89,31 @@ describe("a checkout's changed paths", () => {
     await writeFile(resolve(root, "single.md"), "one\n");
     expect((await changed(root, base))?.paths).toEqual(["bulk", "single.md"]);
   }, 60_000);
+
+  it("lists a checkout whose Git calls each take longer than 2 seconds", async () => {
+    const { root, base } = await repository();
+    await writeFile(resolve(root, "README.md"), "changed\n");
+    await writeFile(resolve(root, "new.md"), "new\n");
+    expect(await withGitWrapper("sleep 2.2", () => changed(root, base))).toEqual({
+      paths: ["README.md", "new.md"],
+      measuredFrom: base,
+    });
+  }, 30_000);
+
+  it("runs a Git call that failed once again", async () => {
+    const { root, base } = await repository();
+    await writeFile(resolve(root, "README.md"), "changed\n");
+    const marker = resolve(root, "..", `${root.split("/").pop()!}-failed-once`);
+    roots.push(marker);
+    const failDiffOnce = `case "$*" in *" diff "*) [ -e "${marker}" ] || { : > "${marker}"; exit 1; } ;; esac`;
+    expect((await withGitWrapper(failDiffOnce, () => changed(root, base)))?.paths).toEqual([
+      "README.md",
+    ]);
+  });
+
+  it("is unavailable once the deadline has passed", async () => {
+    const { root, base } = await repository();
+    expect(await changed(root, base, -1)).toBeNull();
+    expect(await withGitWrapper("sleep 1", () => changed(root, base, 500))).toBeNull();
+  });
 });
