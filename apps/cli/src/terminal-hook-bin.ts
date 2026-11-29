@@ -11,7 +11,8 @@ import { createTerminalStageObservation } from "./terminal-stage-observation.js"
 import { inProcessHookDelivery } from "./terminal-hook-delivery.js";
 import { prefetchTerminalPromptContext } from "./terminal-compact-context.js";
 import { settleTerminalTurns } from "./terminal-turn-settlement-worker.js";
-import { serveTerminalContext } from "./terminal-context-serve.js";
+import { serveTerminalContext, serveTerminalContextLaneProcess } from "./terminal-context-serve.js";
+import { TERMINAL_CONTEXT_LANE_FLAG } from "./terminal-context-lanes.js";
 
 if (
   !consumeTerminalRuntimeLaunchReceipt(fileURLToPath(import.meta.url)) &&
@@ -29,7 +30,10 @@ if (
   // Started and supervised by the host's knowledge resident (resident-context-socket.md).
   const entry = fileURLToPath(import.meta.url);
   process.env.LERVO_TERMINAL_HOOK_RUNTIME = entry;
-  await serveTerminalContext(entry);
+  // ADR-0677: the server starts its lanes from this same runtime.
+  if (process.argv[3] === TERMINAL_CONTEXT_LANE_FLAG)
+    await serveTerminalContextLaneProcess(entry, Number(process.argv[4]));
+  else await serveTerminalContext(entry);
 } else if (process.argv[2] === "knowledge-bootstrap") {
   // Detached from the first prompt of a checkout without built knowledge; it records its outcome.
   await runKnowledgeBootstrap({ root: process.cwd() });

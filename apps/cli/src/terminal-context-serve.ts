@@ -1,7 +1,8 @@
 // The hook runtime's `context-server` mode: the host's context server process. It runs the same
 // verified runtime the launcher would load, so a served hook and an in-process one run the same code
 // by construction.
-import { readFile, rename, writeFile } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
 import { handOffDetachedLaunches, type DetachedLaunch } from "./detached-knowledge-worker.js";
@@ -13,8 +14,19 @@ import {
   type TerminalContextRequest,
 } from "./terminal-context-request.js";
 import { startTerminalContextServer } from "./terminal-context-server.js";
+import {
+  serveTerminalContextLane,
+  type TerminalContextLane,
+  type TerminalContextLaneChannel,
+} from "./terminal-context-lane.js";
+import {
+  startTerminalContextLanes,
+  TERMINAL_CONTEXT_LANE_COUNT,
+  TERMINAL_CONTEXT_LANE_FLAG,
+} from "./terminal-context-lanes.js";
 import { applyTerminalContextSessionEnvironment } from "./terminal-context-session.js";
-import { terminalContextWarmth } from "./terminal-context-warmth.js";
+import { terminalContextStats } from "./terminal-context-stats.js";
+import { terminalContextWarmth, type TerminalContextWarmth } from "./terminal-context-warmth.js";
 import { keepTerminalCachedBase } from "./terminal-cached-base.js";
 import type { TerminalHookDelivery } from "./terminal-hook-delivery.js";
 import {
@@ -202,149 +214,141 @@ export async function runServedTerminalHook(
   };
 }
 
+/** What a served hook runs: the hook, then, after a prompt, keeping its checkout's base. */
+function servedTerminalContextRun(
+  store: string,
+  warmth: TerminalContextWarmth,
+): (request: TerminalContextRequest) => Promise<TerminalContextAnswer> {
+  return async (request) => {
+    // A claim is no prompt to come: it neither warms a checkout nor keeps its base.
+    if (request.kind === "tool") return runServedTerminalHook(request);
+    warmth.served(request.cwd);
+    const answer = await runServedTerminalHook(request);
+    if (request.kind !== "prompt") return answer;
+    // ADR-0645: a drained prompt records its checkout's cached-base deliveries and refreshes
+    // its base, while its lane stays busy, so nothing else shares the process.
+    return {
+      ...answer,
+      afterDrain: async () =>
+        (
+          await keepTerminalCachedBase({
+            store,
+            cwd: request.cwd,
+            args: request.args,
+            environment: request.environment,
+          })
+        ).settled,
+    };
+  };
+}
+
 /**
- * The server's counts since it started, kept beside its socket so a canary can tell whether
- * prompts were served, and why any were declined. It holds counts and times only.
+ * Stops at the first SIGTERM, SIGINT, or disconnect of the process's parent. A service manager
+ * signals a whole process group and the follower signals again, so every later signal must leave
+ * the first one's finish running, never cut the hook short.
  */
-/** The answer latencies kept per kind, from which the stats file reports percentiles. */
-const ANSWER_SAMPLES = 100;
-
-function percentile(sorted: readonly number[], fraction: number): number {
-  return Math.round(sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * fraction))]!);
-}
-
-function contextStats(runtime: string) {
-  const stats = {
-    schemaVersion: 1,
-    runtime,
-    pid: process.pid,
-    startedAt: new Date().toISOString(),
-    served: 0,
-    /** Served hooks by the launcher that sent them: the host's or a repository's copy. */
-    servedBy: {} as Record<string, number>,
-    /** Served hooks by kind: `prompt`, `stop`, or `tool`. */
-    servedKinds: {} as Record<string, number>,
-    declined: {} as Record<string, number>,
-    lastServedAt: null as string | null,
-    /**
-     * Milliseconds from the client's start to the answer, by kind, over the latest 100 answers:
-     * what the provider waited for, without the records that follow an early answer.
-     */
-    answerMilliseconds: {} as Record<
-      string,
-      { count: number; p50: number; p95: number; last: number }
-    >,
+function onStopRequest(stop: () => void): void {
+  let stopping = false;
+  const once = () => {
+    if (stopping) return;
+    stopping = true;
+    stop();
   };
-  const samples = new Map<string, number[]>();
-  let writing = Promise.resolve();
-  const write = () => {
-    const bytes = `${JSON.stringify(stats)}\n`;
-    writing = writing
-      .then(async () => {
-        // Owner-only whatever mask a served hook applied meanwhile.
-        await writeFile(`context-stats.json.${process.pid}.tmp`, bytes, { mode: 0o600 });
-        await rename(`context-stats.json.${process.pid}.tmp`, "context-stats.json");
-      })
-      .catch(() => undefined);
-  };
-  return {
-    outcome: (outcome: string, request?: { kind: string; launcher?: string | undefined }) => {
-      if (outcome === "served") {
-        stats.served += 1;
-        const by = request?.launcher ?? "unknown";
-        stats.servedBy[by] = (stats.servedBy[by] ?? 0) + 1;
-        const kind = request?.kind ?? "prompt";
-        stats.servedKinds[kind] = (stats.servedKinds[kind] ?? 0) + 1;
-        stats.lastServedAt = new Date().toISOString();
-      } else stats.declined[outcome] = (stats.declined[outcome] ?? 0) + 1;
-      write();
-    },
-    answered: (kind: string, milliseconds: number) => {
-      const kept = [...(samples.get(kind) ?? []), milliseconds].slice(-ANSWER_SAMPLES);
-      samples.set(kind, kept);
-      const sorted = [...kept].sort((left, right) => left - right);
-      stats.answerMilliseconds[kind] = {
-        count: (stats.answerMilliseconds[kind]?.count ?? 0) + 1,
-        p50: percentile(sorted, 0.5),
-        p95: percentile(sorted, 0.95),
-        last: Math.round(milliseconds),
-      };
-      write();
-    },
-  };
+  process.on("SIGTERM", once);
+  process.on("SIGINT", once);
+  // A server whose parent died must not outlive it and serve beside the next one.
+  if (process.send !== undefined) process.once("disconnect", once);
 }
 
 /**
- * Serves prompts until the process is stopped. The host's release follower supervises it: it
+ * The runtime lives at `<store>/<runtime directory>/runtime-v2.mjs`. Working in the store keeps
+ * the socket path within the platform's limit (about a hundred bytes) however deep the home
+ * directory is. Served hooks use the request's directory, never this process's.
+ */
+function enterStore(entry: string): string {
+  const store = dirname(dirname(entry));
+  process.chdir(store);
+  // The socket and the stats are created owner-only, with no window before their mode is set.
+  process.umask(0o077);
+  return store;
+}
+
+/**
+ * Serves hooks until the process is stopped. The host's release follower supervises it: it
  * starts one while it holds the follower lock, restarts it when it exits, and replaces it when the
- * installed runtime changes.
+ * installed runtime changes. This process owns the socket and checks each request; its lanes, one
+ * process each, run the hooks (ADR-0677).
  */
 export async function serveTerminalContext(entry: string): Promise<void> {
-  // The runtime lives at `<store>/<runtime directory>/runtime-v2.mjs`. Listening on a name
-  // relative to the store keeps the socket path within the platform's limit (about a hundred
-  // bytes) however deep the home directory is. Served hooks use the request's directory, never
-  // this process's.
-  process.chdir(dirname(dirname(entry)));
-  // The socket is created owner-only, with no window before its mode is set.
-  process.umask(0o077);
-  let release = () => undefined as void;
+  const store = enterStore(entry);
   const hash = await runtimeHash(entry);
-  const stats = contextStats(hash);
-  let busy = () => false;
-  const warmth = terminalContextWarmth({ busy: () => busy() });
+  const stats = terminalContextStats(hash, TERMINAL_CONTEXT_LANE_COUNT);
+  const lanes = startTerminalContextLanes({
+    start: (lane) =>
+      spawn(process.execPath, [entry, "context-server", TERMINAL_CONTEXT_LANE_FLAG, String(lane)], {
+        cwd: store,
+        env: process.env,
+        // A crash's trace reaches the host's log; a lane never writes a request there. The channel
+        // carries requests and their connections, and lets a lane exit when this server dies.
+        stdio: ["ignore", "ignore", "inherit", "ipc"],
+      }),
+    onMessage: (lane, message) => {
+      if (message.type === "served") stats.outcome("served", { ...message, lane });
+      else if (message.type === "answered") stats.answered(message.kind, message.milliseconds);
+    },
+    onExit: (lane) => stats.exited(lane),
+  });
   const server = startTerminalContextServer({
     socketPath: TERMINAL_CONTEXT_SOCKET_NAME,
     runtimeHash: hash,
-    onOutcome: stats.outcome,
-    onAnswered: stats.answered,
     environment: process.env,
-    run: async (request) => {
-      // A claim is no prompt to come: it neither warms a checkout nor keeps its base.
-      if (request.kind === "tool") return runServedTerminalHook(request);
-      warmth.served(request.cwd);
-      const answer = await runServedTerminalHook(request);
-      if (request.kind !== "prompt") return answer;
-      // ADR-0645: a drained prompt records its checkout's cached-base deliveries and refreshes
-      // its base, while the server stays busy, so nothing else shares the process.
-      return {
-        ...answer,
-        afterDrain: async () =>
-          (
-            await keepTerminalCachedBase({
-              store: dirname(dirname(entry)),
-              cwd: request.cwd,
-              args: request.args,
-              environment: request.environment,
-            })
-          ).settled,
-      };
-    },
-    // Exit so the host starts a fresh server: abandoned work must not reach the next request.
-    onOverrun: () => {
-      release();
-      process.exit(0);
-    },
-    runLimitMs: TERMINAL_HOOK_BUDGET_MS + 5000,
+    lanes,
+    onOutcome: stats.outcome,
   });
   await server.ready;
-  release = () => server.releaseSocket();
-  busy = () => server.busy();
-  void warmth.start();
-  // Stop accepting at once, and exit once the hook in flight answered and drained; the watchdog
-  // above still bounds a hook that never settles.
-  // A service manager signals the server and its follower together, and the follower then signals
-  // it again: every later signal must leave the first one's finish running, never kill the hook.
+  // Stop accepting at once, and exit once every lane finished the hook it holds; each lane's own
+  // watchdog still bounds a hook that never settles.
+  onStopRequest(
+    () =>
+      void server
+        .finish()
+        .then(() => stats.flush())
+        .then(() => process.exit(0)),
+  );
+  // Keep serving: the listening socket holds the event loop open.
+  await new Promise<never>(() => undefined);
+}
+
+/** One lane of the server: it runs the hooks the server hands it, one at a time. */
+export async function serveTerminalContextLaneProcess(entry: string, lane: number): Promise<void> {
+  if (process.send === undefined) throw new Error("A context lane needs its server's channel.");
+  const store = enterStore(entry);
+  let served: TerminalContextLane | null = null;
+  // The first lane remembers the checkouts it served across restarts and warms them when it
+  // starts; the others take only what overflows it and warm what they served.
+  const warmth = terminalContextWarmth({
+    busy: () => served?.busy() ?? false,
+    remember: lane === 1,
+  });
   let stopping = false;
+  // Asked by the server, a signal, or the server's exit: finish the hook in flight, then exit.
   const stop = () => {
     if (stopping) return;
     stopping = true;
     warmth.stop();
-    void server.finish().then(() => process.exit(0));
+    void (served?.finish() ?? Promise.resolve()).then(() => process.exit(0));
   };
-  process.on("SIGTERM", stop);
-  process.on("SIGINT", stop);
-  // A server whose host died must not outlive it and serve beside the next host's server.
-  if (process.send !== undefined) process.once("disconnect", stop);
-  // Keep serving: the listening socket holds the event loop open.
+  served = serveTerminalContextLane({
+    channel: process as unknown as TerminalContextLaneChannel,
+    runner: {
+      run: servedTerminalContextRun(store, warmth),
+      // Exit so the server starts a fresh lane: abandoned work must not reach the next request.
+      onOverrun: () => process.exit(0),
+      runLimitMs: TERMINAL_HOOK_BUDGET_MS + 5000,
+    },
+    onFinish: stop,
+  });
+  onStopRequest(stop);
+  void warmth.start();
   await new Promise<never>(() => undefined);
 }

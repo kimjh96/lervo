@@ -49,30 +49,129 @@ function failedRunAnswer(kind: TerminalContextKind): string {
   return `${JSON.stringify(answer)}\n`;
 }
 
-/**
- * Listens on `socketPath` and serves one request at a time. `run` prepares the prompt as the
- * in-process hook would. After an answer that `overran`, or a run that has not settled within
- * `runLimitMs`, `onOverrun` lets the caller exit, so abandoned work never runs into the next
- * request.
- */
-export function startTerminalContextServer(input: {
-  socketPath: string;
-  runtimeHash: string;
-  environment: NodeJS.ProcessEnv;
+/** What serving an accepted request needs; a lane worker passes the same (ADR-0677). */
+export interface TerminalContextRunner {
   run: (request: TerminalContextRequest) => Promise<TerminalContextAnswer>;
   onOverrun?: () => void;
   runLimitMs?: number;
-  /** Notes each request's outcome, so a canary can read whether prompts were served. */
   /**
    * Notes how long a served hook took to answer, from the client's start to the answer leaving
    * the server, records excluded (ADR-0636).
    */
   onAnswered?: (kind: TerminalContextKind, milliseconds: number) => void;
+  /** Notes each request's outcome, so a canary can read whether prompts were served. */
   onOutcome?: (
     outcome: "served" | TerminalContextDecline,
     request?: Pick<TerminalContextRequest, "kind" | "launcher">,
   ) => void;
-}): TerminalContextServer {
+}
+
+/**
+ * Hands each accepted request to a worker process that serves one at a time (ADR-0677), so a
+ * long Stop or prompt in one lane no longer turns the next session's hook away.
+ */
+export interface TerminalContextLanes {
+  /** Hands the connection and the bytes after its request line on; false when no lane is free. */
+  hand(socket: Socket, request: TerminalContextRequest, rest: Buffer): boolean;
+  busy(): boolean;
+  /** Lets every lane finish the hook it holds, then resolves once they all exited. */
+  finish(): Promise<void>;
+}
+
+/**
+ * Serves a request that passed every check: answers `A`, runs the hook once the client commits
+ * with `G`, answers, and drains. `settled` runs once, when nothing of the request remains: after
+ * a client that left before committing, or once the run drained. It says whether the run overran,
+ * in which case `onOverrun` follows at once and the process is about to exit. After an answer that `overran`,
+ * or a run that has not settled within `runLimitMs`, `onOverrun` lets the caller exit, so
+ * abandoned work never runs into the next request.
+ */
+export function serveAcceptedTerminalContext(
+  socket: Socket,
+  request: TerminalContextRequest,
+  rest: Buffer,
+  input: TerminalContextRunner,
+  settled: (overran: boolean) => void,
+): void {
+  let committed = false;
+  let done = false;
+  const settle = (overran = false) => {
+    if (done) return;
+    done = true;
+    settled(overran);
+  };
+  const commitTimer = setTimeout(() => socket.destroy(), COMMIT_WAIT_MILLISECONDS);
+  socket.on("error", () => undefined);
+  socket.on("close", () => {
+    clearTimeout(commitTimer);
+    // A client that left before committing abandons its request: nothing ran for it.
+    if (!committed) settle();
+  });
+  socket.on("data", (chunk: Buffer) => {
+    if (!committed) commit(chunk);
+  });
+  socket.write("A");
+  if (rest.length > 0) commit(rest);
+
+  function commit(chunk: Buffer) {
+    if (chunk[0] !== 0x47 /* G */) return socket.destroy();
+    committed = true;
+    clearTimeout(commitTimer);
+    input.onOutcome?.("served", request);
+    const committedAt = performance.now();
+    const current = request;
+    // A run that never settles would keep the server busy forever; the caller exits instead.
+    const watchdog = setTimeout(() => input.onOverrun?.(), input.runLimitMs ?? 30_000);
+    void input
+      .run(current)
+      .then(
+        async (answer) => {
+          const relayed = answer.pending === true && current.relay === true;
+          const line = `${JSON.stringify({
+            ok: true,
+            stdout: answer.stdout,
+            stderr: answer.stderr,
+            exitCode: answer.exitCode,
+            launches: answer.launches ?? [],
+            ...(relayed ? { pending: true } : {}),
+          })}\n`;
+          if (!socket.destroyed) {
+            if (relayed) socket.write(line);
+            else socket.end(line);
+          }
+          input.onAnswered?.(current.kind, current.elapsed + performance.now() - committedAt);
+          const drained = (await answer.drain?.()) ?? true;
+          // The relay that holds the connection now starts what the records asked for.
+          if (relayed && !socket.destroyed)
+            socket.end(`${JSON.stringify({ launches: answer.laterLaunches?.() ?? [] })}\n`);
+          if (answer.overran || !drained) return true;
+          return (await answer.afterDrain?.().catch(() => true)) === false;
+        },
+        () => {
+          if (!socket.destroyed) socket.end(failedRunAnswer(current.kind));
+          return true;
+        },
+      )
+      .then((overran) => {
+        clearTimeout(watchdog);
+        settle(overran);
+        if (overran) input.onOverrun?.();
+      });
+  }
+}
+
+/**
+ * Listens on `socketPath` and checks each request. With `lanes`, it hands every request that
+ * passed to a free lane; without, it serves one request at a time itself.
+ */
+export function startTerminalContextServer(
+  input: {
+    socketPath: string;
+    runtimeHash: string;
+    environment: NodeJS.ProcessEnv;
+    onOutcome?: TerminalContextRunner["onOutcome"];
+  } & ({ lanes: TerminalContextLanes } | ({ lanes?: undefined } & TerminalContextRunner)),
+): TerminalContextServer {
   let bound: { dev: number; ino: number } | null = null;
   const own = effectiveTerminalContextEnvironment(terminalContextEnvironment(input.environment));
   let busy = false;
@@ -94,100 +193,57 @@ export function startTerminalContextServer(input: {
     socket.end(`${JSON.stringify({ declined: reason })}\n`);
   }
 
+  function accept(socket: Socket, request: TerminalContextRequest, rest: Buffer) {
+    if (input.lanes !== undefined) {
+      // The lane owns the connection from here; this process keeps no copy of it.
+      connections.delete(socket);
+      if (!input.lanes.hand(socket, request, rest)) {
+        connections.add(socket);
+        decline(socket, "busy");
+      }
+      return;
+    }
+    if (busy) return decline(socket, "busy");
+    busy = true;
+    acceptedConnections.add(socket);
+    serveAcceptedTerminalContext(socket, request, rest, input, () => {
+      busy = false;
+      idle?.();
+    });
+  }
+
   function serve(socket: Socket) {
-    let buffered = Buffer.alloc(0);
-    let request: TerminalContextRequest | null = null;
-    let committed = false;
-    let commitTimer: NodeJS.Timeout | undefined;
+    let buffered: Buffer | null = Buffer.alloc(0);
     const readTimer = setTimeout(() => socket.destroy(), REQUEST_READ_MILLISECONDS);
     socket.on("error", () => undefined);
-    socket.on("close", () => {
-      clearTimeout(readTimer);
-      if (commitTimer !== undefined) clearTimeout(commitTimer);
-      // A client that left before committing abandons its request: nothing ran for it.
-      if (request !== null && !committed) {
-        busy = false;
-        idle?.();
-      }
-    });
-    socket.on("data", (chunk: Buffer) => {
-      if (request === null) {
-        buffered = Buffer.concat([buffered, chunk]);
-        const end = buffered.indexOf(0x0a);
-        if (end === -1) {
-          if (buffered.length > MAXIMUM_LINE_BYTES) {
-            clearTimeout(readTimer);
-            decline(socket, "request_too_large");
-          }
-          return;
+    socket.on("close", () => clearTimeout(readTimer));
+    const read = (chunk: Buffer) => {
+      if (buffered === null) return;
+      buffered = Buffer.concat([buffered, chunk]);
+      const end = buffered.indexOf(0x0a);
+      if (end === -1) {
+        if (buffered.length > MAXIMUM_LINE_BYTES) {
+          clearTimeout(readTimer);
+          buffered = null;
+          decline(socket, "request_too_large");
         }
-        clearTimeout(readTimer);
-        if (end > MAXIMUM_LINE_BYTES) return decline(socket, "request_too_large");
-        const parsed = parseTerminalContextRequest(buffered.subarray(0, end).toString("utf8"));
-        const rest = buffered.subarray(end + 1);
-        if (parsed === null) return decline(socket, "invalid_request");
-        if (parsed.runtime !== input.runtimeHash) return decline(socket, "runtime_mismatch");
-        const theirs = effectiveTerminalContextEnvironment(parsed.environment);
-        if (TERMINAL_CONTEXT_ENVIRONMENT.some((name) => theirs[name] !== own[name]))
-          return decline(socket, "environment_mismatch");
-        if (busy) return decline(socket, "busy");
-        busy = true;
-        request = parsed;
-        acceptedConnections.add(socket);
-        socket.write("A");
-        commitTimer = setTimeout(() => socket.destroy(), COMMIT_WAIT_MILLISECONDS);
-        if (rest.length > 0) commit(socket, rest);
         return;
       }
-      if (!committed) commit(socket, chunk);
-    });
-
-    function commit(socket: Socket, chunk: Buffer) {
-      if (chunk[0] !== 0x47 /* G */) return socket.destroy();
-      committed = true;
-      if (commitTimer !== undefined) clearTimeout(commitTimer);
-      input.onOutcome?.("served", request ?? undefined);
-      const committedAt = performance.now();
-      const current = request!;
-      // A run that never settles would keep the server busy forever; the caller exits instead.
-      const watchdog = setTimeout(() => input.onOverrun?.(), input.runLimitMs ?? 30_000);
-      void input
-        .run(current)
-        .then(
-          async (answer) => {
-            const relayed = answer.pending === true && current.relay === true;
-            const line = `${JSON.stringify({
-              ok: true,
-              stdout: answer.stdout,
-              stderr: answer.stderr,
-              exitCode: answer.exitCode,
-              launches: answer.launches ?? [],
-              ...(relayed ? { pending: true } : {}),
-            })}\n`;
-            if (!socket.destroyed) {
-              if (relayed) socket.write(line);
-              else socket.end(line);
-            }
-            input.onAnswered?.(current.kind, current.elapsed + performance.now() - committedAt);
-            const drained = (await answer.drain?.()) ?? true;
-            // The relay that holds the connection now starts what the records asked for.
-            if (relayed && !socket.destroyed)
-              socket.end(`${JSON.stringify({ launches: answer.laterLaunches?.() ?? [] })}\n`);
-            if (answer.overran || !drained) return true;
-            return (await answer.afterDrain?.().catch(() => true)) === false;
-          },
-          () => {
-            if (!socket.destroyed) socket.end(failedRunAnswer(current.kind));
-            return true;
-          },
-        )
-        .then((overran) => {
-          clearTimeout(watchdog);
-          busy = false;
-          idle?.();
-          if (overran) input.onOverrun?.();
-        });
-    }
+      clearTimeout(readTimer);
+      const line = buffered;
+      buffered = null;
+      // The accepted request's own reader takes every later byte.
+      socket.off("data", read);
+      if (end > MAXIMUM_LINE_BYTES) return decline(socket, "request_too_large");
+      const parsed = parseTerminalContextRequest(line.subarray(0, end).toString("utf8"));
+      if (parsed === null) return decline(socket, "invalid_request");
+      if (parsed.runtime !== input.runtimeHash) return decline(socket, "runtime_mismatch");
+      const theirs = effectiveTerminalContextEnvironment(parsed.environment);
+      if (TERMINAL_CONTEXT_ENVIRONMENT.some((name) => theirs[name] !== own[name]))
+        return decline(socket, "environment_mismatch");
+      accept(socket, parsed, line.subarray(end + 1));
+    };
+    socket.on("data", read);
   }
 
   const owned = (path: string) => {
@@ -221,13 +277,14 @@ export function startTerminalContextServer(input: {
   return {
     ready,
     releaseSocket,
-    busy: () => busy,
+    busy: () => input.lanes?.busy() ?? busy,
     finish: () => {
       server.close();
       releaseSocket();
       // A client counts itself committed once it read `A`, before its `G` arrives, so an accepted
       // connection is kept until it commits or its commit wait ends; any other has nothing to finish.
       for (const socket of connections) if (!acceptedConnections.has(socket)) socket.destroy();
+      if (input.lanes !== undefined) return input.lanes.finish();
       return busy ? new Promise<void>((resolveIdle) => (idle = resolveIdle)) : Promise.resolve();
     },
     // Closing never waits on a request in flight: its client prints an empty context.

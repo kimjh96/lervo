@@ -333,3 +333,29 @@ it("sweeps a day-old temporary file a writer left behind", async () => {
   await keep(path, ports().value);
   expect(await readdir(directory)).not.toContain(left);
 });
+
+it("leaves a checkout another lane keeps to a later prompt, and takes over a hold its lane left", async () => {
+  const path = await store();
+  const directory = resolve(path, "base");
+  await mkdir(directory, { recursive: true });
+  const key = terminalCachedBaseKey("/repository", args, environment);
+  const marker = resolve(directory, `${key}.${Date.now() - 20_000}.41.unserved`);
+  await writeFile(marker, '{"reason":"declined_busy","age":5}');
+  // Two lanes keep the same checkout at once: one records the delivery, the other leaves it.
+  const { value, append } = ports();
+  const both = await Promise.all([keep(path, value), keep(path, value)]);
+  expect(both.map((kept) => kept.recorded).sort()).toEqual([0, 1]);
+  expect(append).toHaveBeenCalledTimes(1);
+  expect(await readdir(directory)).not.toContain(`${key}.lock`);
+  // A lane that exited while it kept the checkout left its hold: under a minute old it stands,
+  await writeFile(marker, '{"reason":"declined_busy","age":5}');
+  const hold = resolve(directory, `${key}.lock`);
+  await writeFile(hold, "");
+  expect(await keep(path, value)).toEqual({ recorded: 0, refreshed: false, settled: true });
+  expect(append).toHaveBeenCalledTimes(1);
+  // and older than that it is taken over.
+  const old = new Date(Date.now() - 61_000);
+  await utimes(hold, old, old);
+  expect((await keep(path, value)).recorded).toBe(1);
+  expect(await readdir(directory)).not.toContain(`${key}.lock`);
+});
