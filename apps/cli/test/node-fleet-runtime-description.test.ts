@@ -24,7 +24,10 @@ vi.mock("node:fs/promises", async (original) => {
         : lstat(path, ...rest)) as typeof actual.lstat,
   };
 });
-vi.mock("../src/runtime-dependency-materialization.js", () => ({
+vi.mock("../src/runtime-dependency-materialization.js", async (original) => ({
+  ensureRuntimeFileMode: (
+    await original<typeof import("../src/runtime-dependency-materialization.js")>()
+  ).ensureRuntimeFileMode,
   inspectRuntimeDependencies: async () => "current",
   materializeRuntimeDependencies: async () => undefined,
 }));

@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -193,6 +193,22 @@ describe("installed runtime dependency closure", () => {
     await rm(root, { recursive: true });
     await symlink(f.sdk, root, "dir");
     expect(await inspectRuntimeDependencies(f.runtime, closure)).toBe("conflict");
+  });
+
+  it("leaves an unchanged installed file's change time alone and restores a changed mode", async () => {
+    // A running process loaded these files; touching their inode reads as code rewritten under it
+    // in the history-move writer scan (ADR-0680).
+    const f = await fixture();
+    const closure = await describeRuntimeDependencies(f.consumer, "fixture-sdk");
+    await materializeRuntimeDependencies(f.runtime, closure);
+    const file = resolve(f.runtime, "node_modules/.lervo-packages/0/index.js");
+    const before = await stat(file);
+    await new Promise((settle) => setTimeout(settle, 20));
+    await materializeRuntimeDependencies(f.runtime, closure);
+    expect((await stat(file)).ctimeMs).toBe(before.ctimeMs);
+    await chmod(file, 0o644);
+    await materializeRuntimeDependencies(f.runtime, closure);
+    expect((await stat(file)).mode & 0o777).toBe(0o600);
   });
 
   it("preserves native executable permissions and rejects redirected package links", async () => {

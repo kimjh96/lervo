@@ -7,16 +7,7 @@ import {
 } from "./node-fleet-runtime-module.js";
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import {
-  access,
-  chmod,
-  lstat,
-  mkdir,
-  readFile,
-  realpath,
-  utimes,
-  writeFile,
-} from "node:fs/promises";
+import { access, lstat, mkdir, readFile, realpath, utimes, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -28,6 +19,7 @@ import {
   type RuntimeDependencyClosure,
 } from "./runtime-dependency-closure.js";
 import {
+  ensureRuntimeFileMode,
   inspectRuntimeDependencies,
   materializeRuntimeDependencies,
 } from "./runtime-dependency-materialization.js";
@@ -208,7 +200,7 @@ async function installNodeLauncher(
         );
       }
     }
-    await chmod(path, mode);
+    await ensureRuntimeFileMode(path, mode);
   }
   await materializeNodeRuntimeModule(dirname(payload), runtimeModule);
   await materializeRuntimeDependencies(dirname(payload), dependencies);
