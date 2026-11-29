@@ -44,7 +44,7 @@ The owner asked that separate work be possible, that its results come back, that
   - each child row shows its working agents' marks;
   - the parent has a fold at its row's end;
   - a folded parent shows only its pin, and the amber dot when one of its sub-conversations needs the owner; who works shows in the agents list;
-  - a sub-conversation whose parent is gone shows at the top level.
+  - a sub-conversation whose parent is gone nests under its nearest listed ancestor, and shows at the top level only when none is listed (amended 2026-11-29, below).
 - **In the header,** a sub-conversation's title follows its parent's name, quieter, which opens the parent.
 
 ## State, events, privacy, and failure meaning
@@ -66,3 +66,14 @@ The owner asked that separate work be possible, that its results come back, that
 - The answer to a report reaches the agent that holds the work's context, never a copy.
 - Finished sub-conversations leave on their own, so the list holds only live work.
 - The ADE rooms specification, the ADE sessions specification's list, and the motion specification follow.
+
+## Amendment (2026-11-29): nest under the nearest listed ancestor
+
+On 2026-11-29 Juno started a conversation from inside a sub-conversation, so its parent was that sub-conversation. The owner then closed the parent, and the conversation moved to the top level of the sidebar. The owner read it as a new main conversation and asked where it had come from. Its own parent had come from a conversation still listed.
+
+- **`workspace.list`** reports `ancestorWorkspaceIds`: the conversations above a sub-conversation, nearest first. The core reads them from the lead records the host still keeps, closed conversations included. It stops at a conversation without a kept record, at a cycle, or after 16. `parentWorkspaceId` stays the direct parent.
+- **The sidebar** nests a sub-conversation under its nearest listed ancestor. The sidebar has one level, so any sub-conversation, at any depth, shows under its top-level conversation. Before this, a sub-conversation of a sub-conversation did not show at all. A sub-conversation with no listed ancestor, or one from an older core, which names only its parent, still shows at the top level.
+- **The header** names the same conversation the sidebar nests it under.
+- **Failure meaning.** An ancestor whose record left past the records' bound ends the walk; the conversation nests under the nearest one before it, or shows at the top level.
+
+A separate line saying where an orphaned sub-conversation started (plan `pli_3e4d850a`) was considered. It is superseded: nesting under the nearest listed ancestor already shows where the work belongs, and the closed parent's title is no longer known to the interface.
