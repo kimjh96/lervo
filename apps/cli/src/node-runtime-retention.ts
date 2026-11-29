@@ -14,7 +14,7 @@ import {
   type RetainedRuntimeDirectory,
 } from "./node-runtime-retention-inventory.js";
 import { protectedRuntimeReferences } from "./node-runtime-retention-references.js";
-import type { HostRuntimeRetention } from "./host-retention-report.js";
+import { retentionDetail, type HostRuntimeRetention } from "./host-retention-report.js";
 import { isRuntimeLockBusy, withNodeRuntimeRetentionLock } from "./node-runtime-retention-lock.js";
 import { nodeRuntimesDirectory, readCurrentNodeRuntime } from "./node-runtime-pointer.js";
 
@@ -152,20 +152,26 @@ export async function applyNodeRuntimeRetention(
 
 /**
  * ADR-0665: plans and applies runtime retention as housekeeping after a host upgrade or a follower
- * pass. It never fails its caller: an observation it cannot complete keeps every runtime.
+ * pass. The plan reads the caller's process snapshot, shared with install retention; the apply
+ * still observes again before each detach. It never fails its caller: an observation it cannot
+ * complete keeps every runtime and is reported with a short detail.
  */
 export async function retainNodeRuntimes(
   input: RuntimeRetentionOptions = {},
+  snapshot?: () => Promise<string>,
 ): Promise<HostRuntimeRetention> {
   try {
-    const plan = await planNodeRuntimeRetention(input);
+    const plan = await planNodeRuntimeRetention(
+      snapshot === undefined ? input : { ...input, processCommands: snapshot },
+    );
     if (plan.disposition === "deferred")
-      return { status: "skipped", reason: "references_unavailable" };
+      return { status: "skipped", reason: "references_unavailable", detail: plan.reason };
     return { status: "ran", removed: await applyNodeRuntimeRetention(plan, input) };
   } catch (error) {
     return {
       status: "skipped",
       reason: isRuntimeLockBusy(error) ? "lock_busy" : "retention_failed",
+      detail: retentionDetail(error),
     };
   }
 }

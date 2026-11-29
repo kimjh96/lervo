@@ -1,16 +1,21 @@
 import { mkdir, readdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { readHostLinks, recordActivation } from "../src/host-cli-activation.js";
 import { runFollowCycle } from "../src/host-follow-cycle.js";
 import { followPassRetention } from "../src/host-follow-retention.js";
 import { readFollowState, writeFollowState } from "../src/host-follow-state.js";
-import type { InstallConsumers } from "../src/host-install-consumers.js";
+import type { InspectInstallConsumers, InstallConsumers } from "../src/host-install-consumers.js";
+import type { HostProcess } from "../src/host-process-observation.js";
 import { parseProcessTable } from "../src/host-process-observation.js";
-import { retainHostInstalls } from "../src/host-release-retention.js";
-import { retentionAttention } from "../src/host-retention-report.js";
+import { retainHostInstalls, type InstallConsumerProbe } from "../src/host-release-retention.js";
+import {
+  retentionAttention,
+  retentionLines,
+  retentionOverBound,
+} from "../src/host-retention-report.js";
 import {
   applyReleaseUpgrade,
   retainHostReleases,
@@ -22,17 +27,21 @@ import { cleanDirectories, followHarness, release } from "./host-follow-fixture.
 afterEach(cleanDirectories);
 
 const install = (version: string) => `${version}-${"c".repeat(12)}`;
-const noConsumers = async (): Promise<InstallConsumers> => ({ processes: [], serviceInstalls: [] });
+const consumersOf =
+  (...processes: HostProcess[]): InspectInstallConsumers =>
+  async (): Promise<InstallConsumers> => ({ processes, serviceInstalls: [] });
+const probe = (inspect: InspectInstallConsumers): InstallConsumerProbe => ({
+  inspect,
+  snapshot: async () => "",
+  fresh: async () => "",
+});
+const noConsumers = probe(consumersOf());
 
-async function threeReleases(nowFor: (tag: string) => Date = () => new Date()) {
+async function threeReleases() {
   const harness = await followHarness();
   harness.releases.push(release("9.9.10"), release("9.9.11"));
   const upgrade = async (tag: string, deps: Partial<HostUpgradeDependencies> = {}) => {
-    const result = await applyReleaseUpgrade(harness.source, tag, {
-      ...harness.upgrade,
-      now: () => nowFor(tag),
-      ...deps,
-    });
+    const result = await applyReleaseUpgrade(harness.source, tag, { ...harness.upgrade, ...deps });
     if (result.status !== "activated") throw new Error(`expected ${tag} to activate`);
     return result;
   };
@@ -40,71 +49,128 @@ async function threeReleases(nowFor: (tag: string) => Date = () => new Date()) {
 }
 
 describe("ADR-0665 install consumers", () => {
-  it("keeps an old install that a live process started through the link still runs", async () => {
-    const started = Date.now() - 60 * 60 * 1000;
-    // v9.9.9 activated in the fixture on 2026-11-17; the process started after it, before 9.9.10.
+  it("keeps the install a process has mapped, lists it, and raises no alarm", async () => {
     const { harness, upgrade } = await threeReleases();
     await upgrade("v9.9.10");
-    const serve = {
+    const old = resolve(harness.layout.installsDirectory, install("9.9.9"));
+    const serve: HostProcess = {
       pid: 4242,
-      startedAt: started,
-      command: `node ${resolve(harness.layout.binDirectory, "lervo")} application serve`,
-      files: [],
+      command: `node ${resolve(harness.layout.binDirectory, "lervo")} application serve --stdio`,
+      files: [`7f00-7f10 r-xp 0 08:01 12 ${old}/node_modules/@lervo/cli/dist/native/x.node\n`],
     };
-    const third = await upgrade("v9.9.11", {
-      inspectInstallConsumers: async () => ({ processes: [serve], serviceInstalls: [] }),
-    });
+    const third = await upgrade("v9.9.11", { inspectInstallConsumers: consumersOf(serve) });
     expect(third.retention.installs).toMatchObject({
       status: "ran",
-      removed: [resolve(harness.layout.downloadsDirectory, `v${install("9.9.10")}`)],
       remaining: 3,
       bound: 2,
-      keptForConsumers: 1,
+      unexplained: 0,
+      keptForConsumers: [
+        {
+          installDirectory: old,
+          pid: 4242,
+          process: "node lervo application serve",
+          evidence: "named",
+        },
+      ],
     });
-    expect(await readdir(harness.layout.installsDirectory)).toContain(install("9.9.9"));
+    expect(retentionOverBound(third.retention)).toBe(false);
+    expect(retentionLines(third.retention).join("\n")).toContain(
+      `kept ${install("9.9.9")} for pid 4242 (node lervo application serve); restart that process`,
+    );
     // Once the process is gone, the next run removes it.
     const after = await retainHostReleases(harness.upgrade, async () => []);
-    expect(after.installs).toMatchObject({
-      status: "ran",
-      removed: [resolve(harness.layout.installsDirectory, install("9.9.9"))],
-    });
+    expect(after.installs).toMatchObject({ status: "ran", removed: [old] });
   });
 
-  it("keeps an install a process names or has mapped, and keeps everything when it cannot tell", async () => {
+  it("never narrows by start time: a link process without file evidence keeps every install", async () => {
     const { harness, upgrade } = await threeReleases();
     await upgrade("v9.9.10");
-    const mapped = `7f00-7f10 r-xp 0 08:01 12 ${resolve(harness.layout.installsDirectory, install("9.9.9"), "node_modules/x/binding.node")}\n`;
+    // On WSL2 ps could claim this Node started after the last switch; nothing here trusts that.
+    const node: HostProcess = {
+      pid: 77,
+      command: `node ${resolve(harness.layout.cliDirectory, "current")}/dist/bin.js node serve`,
+      files: [],
+    };
+    const third = await upgrade("v9.9.11", { inspectInstallConsumers: consumersOf(node) });
+    expect(third.retention.installs).toMatchObject({ status: "ran", remaining: 3 });
+    expect(
+      third.retention.installs.status === "ran" && third.retention.installs.keptForConsumers,
+    ).toEqual([
+      expect.objectContaining({
+        installDirectory: resolve(harness.layout.installsDirectory, install("9.9.9")),
+        evidence: "unproven",
+      }),
+    ]);
+    expect(await readdir(harness.layout.installsDirectory)).toHaveLength(3);
+  });
+
+  it("keeps everything with a short detail when inspection fails", async () => {
+    const { harness, upgrade } = await threeReleases();
+    await upgrade("v9.9.10");
     const unknown = await upgrade("v9.9.11", {
       inspectInstallConsumers: async () => {
-        throw new Error("ps failed");
+        throw Object.assign(new Error("ps failed"), { code: "ETIMEDOUT" });
       },
     });
     expect(unknown.retention.installs).toEqual({
       status: "skipped",
       reason: "references_unavailable",
       removed: [],
+      detail: "ETIMEDOUT",
     });
     expect(await readdir(harness.layout.installsDirectory)).toHaveLength(3);
-    const kept = await retainHostInstalls(harness.layout, [], async () => ({
-      processes: [{ pid: 7, startedAt: null, command: "claude", files: [mapped] }],
-      serviceInstalls: [],
-    }));
-    expect(kept).toMatchObject({ status: "ran", keptForConsumers: 1, remaining: 3 });
   });
 
-  it("parses the ps start time of single-digit days", () => {
-    expect(
-      parseProcessTable(
-        "  42 Sun Nov  1 04:07:00 2026 node /x/lervo serve\n7 Sat Nov 28 23:42:45 2026 sh\n",
-      ),
-    ).toEqual([
-      {
-        pid: 42,
-        startedAt: new Date(2026, 10, 1, 4, 7, 0).getTime(),
-        command: "node /x/lervo serve",
-        files: [],
-      },
-      { pid: 7, startedAt: new Date(2026, 10, 28, 23, 42, 45).getTime(), command: "sh", files: [] },
+  it("re-checks an install right before removing it and keeps one a process took up since", async () => {
+    const { harness, upgrade } = await threeReleases();
+    await upgrade("v9.9.10");
+    await upgrade("v9.9.11", {
+      inspectInstallConsumers: consumersOf({
+        pid: 9,
+        command: "claude",
+        files: [`${resolve(harness.layout.installsDirectory, install("9.9.9"))}/x`],
+      }),
+    });
+    const old = resolve(harness.layout.installsDirectory, install("9.9.9"));
+    const late: HostProcess = {
+      pid: 31,
+      command: "claude",
+      files: [`${old}/claude-agent-sdk/claude`],
+    };
+    let calls = 0;
+    const inspect: InspectInstallConsumers = async (_layout, readTable) => {
+      await readTable();
+      return { processes: (calls += 1) === 1 ? [] : [late], serviceInstalls: [] };
+    };
+    const fresh = vi.fn(async () => "");
+    const report = await retainHostInstalls(harness.layout, [], { ...probe(inspect), fresh });
+    expect(report).toMatchObject({
+      status: "ran",
+      removed: [],
+      keptForConsumers: [{ installDirectory: old, pid: 31, evidence: "named" }],
+    });
+    expect(calls).toBe(2);
+    // The re-check reads a fresh table, never the shared snapshot.
+    expect(fresh).toHaveBeenCalledTimes(1);
+    expect(await readdir(harness.layout.installsDirectory)).toContain(install("9.9.9"));
+  });
+
+  it("reads no process table when nothing beyond the window is installed", async () => {
+    const { harness, upgrade } = await threeReleases();
+    const readProcessTable = vi.fn(async () => "");
+    const inspectInstallConsumers = vi.fn(consumersOf());
+    const deps = { readProcessTable, inspectInstallConsumers };
+    const second = await upgrade("v9.9.10", deps);
+    await retainHostReleases({ ...harness.upgrade, ...deps }, async () => []);
+    expect(second.retention.installs).toMatchObject({ status: "ran", remaining: 2 });
+    expect(inspectInstallConsumers).not.toHaveBeenCalled();
+    expect(readProcessTable).not.toHaveBeenCalled();
+  });
+
+  it("parses the process table", () => {
+    expect(parseProcessTable("  42 node /x/lervo serve\n7 sh\n\n")).toEqual([
+      { pid: 42, command: "node /x/lervo serve", files: [] },
+      { pid: 7, command: "sh", files: [] },
     ]);
   });
 });
@@ -187,5 +253,19 @@ describe("ADR-0665 retention reporting", () => {
     const third = await followPassRetention(harness.dependencies);
     expect(third.overBoundPasses).toBe(3);
     expect(retentionAttention(third)).toMatch(/^host_retention_over_bound: /u);
+  });
+
+  it("says when unreadable follower state reset the pass count, and keeps a failure's detail", async () => {
+    const harness = await followHarness();
+    await writeFile(harness.layout.follow.statePath, "{");
+    harness.upgrade.retainNodeRuntimes = async () => {
+      throw Object.assign(new Error("disk"), { code: "EIO" });
+    };
+    const report = await followPassRetention(harness.dependencies);
+    expect(report).toMatchObject({
+      countReset: "follow_state_invalid",
+      overBoundPasses: 1,
+      runtimes: { status: "skipped", reason: "retention_failed", detail: "EIO" },
+    });
   });
 });

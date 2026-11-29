@@ -22,6 +22,11 @@ function passLines(pass: HostFollowPass | null): string[] {
           ...(pass.retention.overBoundPasses === 0
             ? []
             : [`retention above its bound for ${pass.retention.overBoundPasses} pass(es)`]),
+          ...(pass.retention.countReset === undefined
+            ? []
+            : [
+                `retention pass count reset (${pass.retention.countReset}): the recorded follower state was unreadable`,
+              ]),
         ]),
   ];
 }

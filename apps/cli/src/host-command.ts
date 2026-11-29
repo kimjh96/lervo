@@ -32,6 +32,7 @@ import { hostUpgradeLayout, type HostUpgradeLayout } from "./host-upgrade-layout
 import { installedCliProbes } from "./host-link-activation.js";
 import { retainNodeRuntimes } from "./node-runtime-retention.js";
 import { hostInstallConsumers } from "./host-install-consumers.js";
+import { readHostProcessTable } from "./host-process-observation.js";
 import { rollbackActivation } from "./host-upgrade-rollback.js";
 import type { CliIo } from "./types.js";
 
@@ -51,6 +52,7 @@ export interface HostCommandOverrides {
   now?: () => Date;
   newActivationId?: () => string;
   inspectInstallConsumers?: HostUpgradeDependencies["inspectInstallConsumers"];
+  readProcessTable?: HostUpgradeDependencies["readProcessTable"];
   follow?: HostFollowOverrides;
 }
 
@@ -140,16 +142,20 @@ function upgradeDependencies(
     now: overrides.now ?? (() => new Date()),
     newActivationId: overrides.newActivationId ?? newHostActivationId,
     readCliPointer: () => readCurrentCliInstall(overrides.homeDirectory, platform),
-    retainNodeRuntimes: () =>
-      retainNodeRuntimes({
-        platform,
-        ...(overrides.homeDirectory === undefined
-          ? {}
-          : { homeDirectory: overrides.homeDirectory }),
-      }),
+    retainNodeRuntimes: (snapshot) =>
+      retainNodeRuntimes(
+        {
+          platform,
+          ...(overrides.homeDirectory === undefined
+            ? {}
+            : { homeDirectory: overrides.homeDirectory }),
+        },
+        snapshot,
+      ),
     inspectInstallConsumers:
       overrides.inspectInstallConsumers ??
       hostInstallConsumers(overrides.homeDirectory ?? homedir(), platform),
+    readProcessTable: overrides.readProcessTable ?? readHostProcessTable,
   };
 }
 

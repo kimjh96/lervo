@@ -1,14 +1,13 @@
-import { lstat, readdir, readlink } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 
-import type { HostActivationRecord } from "./host-cli-activation.js";
-import { observeHostProcesses, type HostProcess } from "./host-process-observation.js";
+import { runningCliInstallRoot } from "./cli-install-pointer.js";
 import {
-  installDirectoryPattern,
-  installsOf,
-  pathSpellings,
-  recordPaths,
-} from "./host-release-directories.js";
+  observeHostProcesses,
+  type HostProcess,
+  type ReadProcessTable,
+} from "./host-process-observation.js";
+import { installDirectoryPattern, pathSpellings } from "./host-release-directories.js";
 import type { HostUpgradeLayout } from "./host-upgrade-layout.js";
 import { childReferences } from "./node-runtime-reference-text.js";
 import { collectRuntimeServiceReferences } from "./node-runtime-service-references.js";
@@ -24,25 +23,31 @@ export interface InstallConsumers {
   serviceInstalls: string[];
 }
 
-/** Observes consumers; throwing means retention cannot tell and keeps every install. */
-export type InspectInstallConsumers = (layout: HostUpgradeLayout) => Promise<InstallConsumers>;
+/** Observes consumers from one process snapshot; throwing means retention keeps every install. */
+export type InspectInstallConsumers = (
+  layout: HostUpgradeLayout,
+  readTable: ReadProcessTable,
+) => Promise<InstallConsumers>;
 
-/** Clock skew between a link switch, a process start, and second-precision `ps` times. */
-const START_MARGIN_MILLISECONDS = 120_000;
-
-interface EntryLink {
-  path: string;
-  /** Whether the activation journal records every switch of this link. */
-  journaled: boolean;
+/**
+ * One install a consumer keeps. `evidence` is `named` when the process names the install or has it
+ * open or mapped, `unproven` when it runs through a Lervo link and shows no install at all, so it
+ * keeps every install, and `service` for a service definition (`pid` null).
+ */
+export interface InstallConsumer {
+  installDirectory: string;
+  pid: number | null;
+  process: string;
+  evidence: "named" | "unproven" | "service";
 }
 
-function entryLinks(layout: HostUpgradeLayout): EntryLink[] {
+function entryLinks(layout: HostUpgradeLayout): string[] {
   return [
-    { path: resolve(layout.binDirectory, "lervo"), journaled: true },
-    { path: resolve(layout.binDirectory, "lervo-node"), journaled: true },
+    resolve(layout.binDirectory, "lervo"),
+    resolve(layout.binDirectory, "lervo-node"),
     // ADR-0488's pointer, which Node configurations name, and the ADR-0575 follower runtime.
-    { path: resolve(layout.cliDirectory, "current"), journaled: false },
-    { path: layout.follow.runtimePointer, journaled: false },
+    resolve(layout.cliDirectory, "current"),
+    layout.follow.runtimePointer,
   ];
 }
 
@@ -56,92 +61,54 @@ function mentions(text: string, path: string): boolean {
   return false;
 }
 
-async function mentionsLink(command: string, link: string): Promise<boolean> {
-  for (const directory of await pathSpellings(dirname(link)))
-    if (mentions(command, `${directory}/${basename(link)}`)) return true;
+async function runsThroughLink(command: string, links: readonly string[]): Promise<boolean> {
+  for (const link of links)
+    for (const directory of await pathSpellings(dirname(link)))
+      if (mentions(command, `${directory}/${basename(link)}`)) return true;
   return false;
 }
 
-/** Every install that already existed when a process started, for when nothing narrows it. */
-async function installsCreatedBy(layout: HostUpgradeLayout, time: number): Promise<Set<string>> {
-  const installs = new Set<string>();
-  const names = await readdir(layout.installsDirectory).catch(() => [] as string[]);
-  for (const name of names) {
-    if (!installDirectoryPattern.test(name)) continue;
-    const path = resolve(layout.installsDirectory, name);
-    const metadata = await lstat(path).catch(() => null);
-    if (metadata === null) continue;
-    const birth = metadata.birthtimeMs > 0 ? metadata.birthtimeMs : Number.POSITIVE_INFINITY;
-    if (Math.min(birth, metadata.mtimeMs, metadata.ctimeMs) <= time) installs.add(path);
-  }
-  return installs;
-}
-
 /**
- * The installs a journaled link named around `startedAt`: both sides of the last record before it
- * and of every record within the margin. Null when the journal cannot tell: the process predates
- * the journal, the link moved after its newest record, or that record was abandoned.
+ * A short label for a process: the program and the plain words of its command, never a flag value,
+ * so the report names `node bin.js host upgrade` without carrying arguments that may be secret.
  */
-async function journaledInstallsAt(
-  layout: HostUpgradeLayout,
-  journal: readonly HostActivationRecord[],
-  startedAt: number,
-  switchedAt: number | null,
-): Promise<Set<string> | null> {
-  const timed = journal.map((record) => ({ record, at: Date.parse(record.activatedAt) }));
-  const newest = timed.at(-1);
-  if (
-    newest === undefined ||
-    (switchedAt !== null && newest.at < switchedAt - START_MARGIN_MILLISECONDS)
-  )
-    return null;
-  const before = timed.filter((entry) => entry.at <= startedAt + START_MARGIN_MILLISECONDS);
-  const last = before.at(-1);
-  if (last === undefined || last.record.outcome === "abandoned") return null;
-  const near = timed.filter(
-    (entry) => Math.abs(entry.at - startedAt) <= START_MARGIN_MILLISECONDS || entry === last,
-  );
-  return installsOf(
-    layout,
-    near.flatMap((entry) => recordPaths(entry.record)),
-  );
+export function processLabel(command: string): string {
+  const words: string[] = [];
+  for (const token of command.trim().split(/\s+/u)) {
+    if (token.startsWith("-") || words.length === 5) break;
+    const word = token.includes("/") ? basename(token) : token;
+    if (/^[A-Za-z][\w.-]{0,40}$/u.test(word)) words.push(word);
+  }
+  return words.join(" ");
 }
 
-async function linkStartedInstalls(
-  layout: HostUpgradeLayout,
-  journal: readonly HostActivationRecord[],
-  consumer: HostProcess,
-  link: EntryLink,
-): Promise<Set<string>> {
-  const metadata = await lstat(link.path).catch(() => null);
-  const switchedAt = metadata?.isSymbolicLink() === true ? metadata.mtimeMs : null;
-  const { startedAt } = consumer;
-  if (startedAt === null) return installsCreatedBy(layout, Number.POSITIVE_INFINITY);
-  if (switchedAt !== null && startedAt >= switchedAt + START_MARGIN_MILLISECONDS)
-    return installsOf(layout, [await readlink(link.path).catch(() => null)]);
-  const narrowed = link.journaled
-    ? await journaledInstallsAt(layout, journal, startedAt, switchedAt)
-    : null;
-  return narrowed ?? installsCreatedBy(layout, startedAt + START_MARGIN_MILLISECONDS);
+async function existingInstalls(layout: HostUpgradeLayout): Promise<string[]> {
+  const names = await readdir(layout.installsDirectory).catch(() => [] as string[]);
+  return names
+    .filter((name) => installDirectoryPattern.test(name))
+    .map((name) => resolve(layout.installsDirectory, name));
 }
 
 /**
- * ADR-0665: every install a live process or a service may still run. A process that names an
- * install path, or has one open or mapped, keeps it. A process started through a link keeps what
- * the link named when it started: its target now when it started after the last switch, else what
- * the journal names around its start, else every install that existed by then.
+ * ADR-0665: every install a live process or a service may still run, from direct evidence only. A
+ * process keeps an install its command names or that it has open or mapped. One that runs through
+ * a Lervo link but shows no install keeps every install, because when it started is not trusted:
+ * `ps` start times jump on WSL2 after the host sleeps.
  */
 export async function consumedInstalls(
   layout: HostUpgradeLayout,
-  journal: readonly HostActivationRecord[],
   consumers: InstallConsumers,
-): Promise<Set<string>> {
-  const kept = new Set(
-    consumers.serviceInstalls.map((name) => resolve(layout.installsDirectory, name)),
-  );
+): Promise<InstallConsumer[]> {
+  const kept: InstallConsumer[] = consumers.serviceInstalls.map((name) => ({
+    installDirectory: resolve(layout.installsDirectory, name),
+    pid: null,
+    process: "service definition",
+    evidence: "service",
+  }));
   const spellings = await pathSpellings(layout.installsDirectory);
   const links = entryLinks(layout);
   for (const consumer of consumers.processes) {
+    const named = new Set<string>();
     for (const text of [consumer.command, ...consumer.files])
       for (const spelling of spellings)
         for (const name of childReferences(
@@ -150,22 +117,35 @@ export async function consumedInstalls(
           process.platform,
           installDirectoryPattern,
         ))
-          kept.add(resolve(layout.installsDirectory, name));
-    for (const link of links)
-      if (await mentionsLink(consumer.command, link.path))
-        for (const install of await linkStartedInstalls(layout, journal, consumer, link))
-          kept.add(install);
+          named.add(resolve(layout.installsDirectory, name));
+    const label = processLabel(consumer.command);
+    const unproven = named.size === 0 && (await runsThroughLink(consumer.command, links));
+    const installs = unproven ? await existingInstalls(layout) : [...named];
+    for (const installDirectory of installs)
+      kept.push({
+        installDirectory,
+        pid: consumer.pid,
+        process: label,
+        evidence: unproven ? "unproven" : "named",
+      });
   }
   return kept;
 }
 
-/** The production inspector: `ps` with open files, and every rendered Lervo service. */
+/**
+ * The production inspector: open and mapped files of the snapshot's processes, and every
+ * rendered Lervo service. This process's own install is its evidence, so retention running inside
+ * a Lervo process never counts itself as unproven.
+ */
 export function hostInstallConsumers(
   homeDirectory: string,
   platform: NodeJS.Platform,
 ): InspectInstallConsumers {
-  return async (layout) => {
-    const processes = await observeHostProcesses(platform);
+  return async (layout, readTable) => {
+    const processes = await observeHostProcesses(platform, readTable);
+    const own = await runningCliInstallRoot();
+    for (const entry of processes)
+      if (entry.pid === process.pid && own !== null) entry.files = [own];
     const names = new Set<string>();
     for (const spelling of await pathSpellings(layout.installsDirectory))
       await collectRuntimeServiceReferences(

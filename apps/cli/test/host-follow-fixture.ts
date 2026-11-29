@@ -85,6 +85,7 @@ export async function followHarness(): Promise<FollowHarness> {
     readCliPointer: async () => null,
     retainNodeRuntimes: async () => ({ status: "ran", removed: 0 }),
     inspectInstallConsumers: async () => ({ processes: [], serviceInstalls: [] }),
+    readProcessTable: async () => "",
   };
   const releases = [release("9.9.9")];
   const fake = fakeReleaseSource(releases);

@@ -6,7 +6,12 @@ import {
   readHostLinks,
   type HostActivationRecord,
 } from "./host-cli-activation.js";
-import { consumedInstalls, type InstallConsumers } from "./host-install-consumers.js";
+import {
+  consumedInstalls,
+  type InspectInstallConsumers,
+  type InstallConsumer,
+} from "./host-install-consumers.js";
+import type { ReadProcessTable } from "./host-process-observation.js";
 import {
   downloadDirectoryPattern,
   installDirectoryPattern,
@@ -14,7 +19,7 @@ import {
   recordPaths,
   referencedReleaseDirectories,
 } from "./host-release-directories.js";
-import { retentionSkipReason, type HostInstallRetention } from "./host-retention-report.js";
+import { skippedInstalls, type HostInstallRetention } from "./host-retention-report.js";
 import type { HostUpgradeLayout } from "./host-upgrade-layout.js";
 
 export { referencedReleaseDirectories } from "./host-release-directories.js";
@@ -71,12 +76,11 @@ async function currentDownloads(
   return downloads;
 }
 
-/** Every release directory that must stay, and the installs only consumers keep. */
+/** Every release directory that must stay before consumers are asked: links, pins, the window. */
 export async function retainedReleaseDirectories(
   layout: HostUpgradeLayout,
   pinned: readonly (string | null)[],
-  consumers: InstallConsumers,
-): Promise<{ referenced: Set<string>; consumed: Set<string> }> {
+): Promise<Set<string>> {
   const links = [...(await readHostLinks(layout)).values()];
   const journal = await readActivationJournal(layout);
   const referenced = await referencedReleaseDirectories(layout, [
@@ -87,12 +91,7 @@ export async function retainedReleaseDirectories(
     ...(await currentDownloads(layout, journal, await installsOf(layout, links))),
   ]);
   for (const install of await rollbackWindowInstalls(layout, journal)) referenced.add(install);
-  const consumed = new Set<string>();
-  for (const install of await consumedInstalls(layout, journal, consumers))
-    if (!referenced.has(install) && (await lstat(install).catch(() => null)) !== null)
-      consumed.add(install);
-  for (const install of consumed) referenced.add(install);
-  return { referenced, consumed };
+  return referenced;
 }
 
 /**
@@ -109,66 +108,97 @@ export async function prunedReleaseDirectory(
 }
 
 /**
- * Removes unreferenced release directories and leftover staging; call only under the lock. The
- * first removal that fails stops the run, which reports what it removed before.
+ * Removes unreferenced release directories and leftover staging; call only under the lock. Right
+ * before each install goes, `stillUsed` probes it again, so a process that started using it since
+ * the scan keeps it. The first removal that fails stops the run, which reports what went before.
  */
 export async function pruneHostReleases(
   layout: HostUpgradeLayout,
   referenced: ReadonlySet<string>,
-): Promise<{ removed: string[]; failed: boolean }> {
+  stillUsed: (install: string) => Promise<boolean> = async () => false,
+): Promise<{ removed: string[]; failed: unknown }> {
   const removed: string[] = [];
-  const prune = async (directory: string, pattern: RegExp) => {
+  const prune = async (directory: string, pattern: RegExp, probe: boolean) => {
     const names = await readdir(directory).catch(() => [] as string[]);
     for (const name of names) {
       const path = resolve(directory, name);
       const staging = stagingDirectoryPattern.test(name);
       if ((!pattern.test(name) && !staging) || referenced.has(path)) continue;
+      if (probe && !staging && (await stillUsed(path))) continue;
       await rm(path, { recursive: true, force: true });
       if (!staging) removed.push(path);
     }
   };
   try {
-    await prune(layout.installsDirectory, installDirectoryPattern);
-    await prune(layout.downloadsDirectory, downloadDirectoryPattern);
-  } catch {
-    return { removed, failed: true };
+    await prune(layout.installsDirectory, installDirectoryPattern, true);
+    await prune(layout.downloadsDirectory, downloadDirectoryPattern, false);
+  } catch (error) {
+    return { removed, failed: error };
   }
-  return { removed, failed: false };
+  return { removed, failed: null };
 }
 
-async function installCount(layout: HostUpgradeLayout): Promise<number> {
+async function existingInstalls(layout: HostUpgradeLayout): Promise<string[]> {
   const names = await readdir(layout.installsDirectory).catch(() => [] as string[]);
-  return names.filter((name) => installDirectoryPattern.test(name)).length;
+  return names
+    .filter((name) => installDirectoryPattern.test(name))
+    .map((name) => resolve(layout.installsDirectory, name));
+}
+
+/** How install retention reads consumers: one shared snapshot, and fresh ones for re-checks. */
+export interface InstallConsumerProbe {
+  inspect: InspectInstallConsumers;
+  snapshot: ReadProcessTable;
+  fresh: ReadProcessTable;
 }
 
 /**
- * ADR-0665: one install retention run under the host upgrade lock. Consumers that cannot be
+ * ADR-0665: one install retention run under the host upgrade lock. When nothing beyond the links,
+ * pins, and rollback window is installed, no process is inspected. Consumers that cannot be
  * observed keep every install; any failure is reported, never thrown.
  */
 export async function retainHostInstalls(
   layout: HostUpgradeLayout,
   pinned: readonly (string | null)[],
-  inspect: () => Promise<InstallConsumers>,
+  probe: InstallConsumerProbe,
 ): Promise<HostInstallRetention> {
-  let consumers: InstallConsumers;
+  let referenced: Set<string>;
   try {
-    consumers = await inspect();
-  } catch {
-    return { status: "skipped", reason: "references_unavailable", removed: [] };
-  }
-  let retained;
-  try {
-    retained = await retainedReleaseDirectories(layout, pinned, consumers);
+    referenced = await retainedReleaseDirectories(layout, pinned);
   } catch (error) {
-    return { status: "skipped", reason: retentionSkipReason(error), removed: [] };
+    return skippedInstalls(error);
   }
-  const { removed, failed } = await pruneHostReleases(layout, retained.referenced);
-  if (failed) return { status: "skipped", reason: "removal_failed", removed };
+  const candidates = (await existingInstalls(layout)).filter((path) => !referenced.has(path));
+  const kept: InstallConsumer[] = [];
+  if (candidates.length > 0)
+    try {
+      const consumers = await consumedInstalls(layout, await probe.inspect(layout, probe.snapshot));
+      for (const consumer of consumers)
+        if (candidates.includes(consumer.installDirectory)) kept.push(consumer);
+    } catch (error) {
+      return skippedInstalls(error, [], "references_unavailable");
+    }
+  for (const consumer of kept) referenced.add(consumer.installDirectory);
+  let unexplained = 0;
+  const stillUsed = async (install: string) => {
+    try {
+      const now = await consumedInstalls(layout, await probe.inspect(layout, probe.fresh));
+      const users = now.filter((consumer) => consumer.installDirectory === install);
+      kept.push(...users);
+      return users.length > 0;
+    } catch {
+      unexplained += 1;
+      return true;
+    }
+  };
+  const { removed, failed } = await pruneHostReleases(layout, referenced, stillUsed);
+  if (failed !== null) return skippedInstalls(failed, removed, "removal_failed");
   return {
     status: "ran",
     removed,
-    remaining: await installCount(layout),
+    remaining: (await existingInstalls(layout)).length,
     bound: HOST_RETAINED_INSTALLS,
-    keptForConsumers: retained.consumed.size,
+    keptForConsumers: kept,
+    unexplained,
   };
 }
