@@ -63,7 +63,6 @@ const eventLabels = {
   "assignment.claimed": "Assignment claimed",
   "assignment.lease.renewed": "Assignment lease renewed",
   "assignment.lease.widened": "Assignment lease widened by a claim",
-  "assignment.lease.narrowed": "Assignment lease narrowed at a turn's end",
   "assignment.claim.refused": "Claim refused",
   "assignment.handoff.recorded": "Assignment handoff recorded",
   "assignment.handoff.acknowledged": "Assignment handoff acknowledged",

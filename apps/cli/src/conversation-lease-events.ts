@@ -4,10 +4,7 @@ import type {
   ConversationLeaseEvent,
   ConversationLeaseEventRecorder,
 } from "@lervo/agent-workforce";
-import {
-  coordinationEventSchemaVersion,
-  leaseNarrowingEventSchemaVersion,
-} from "@lervo/event-contract";
+import { coordinationEventSchemaVersion } from "@lervo/event-contract";
 import type { ProjectStorage } from "@lervo/project-storage";
 import { sha256 } from "@lervo/repository-knowledge";
 
@@ -27,10 +24,6 @@ export function conversationLeaseEventsWritable(storage: ConversationLeaseEventS
  * and `assignment.lease.renewed`, as schema 16 envelopes in the registered repository's store,
  * beside the CLI's other workforce events. Below schema 16 each call throws, so a widening or a
  * renewal never commits without its event (ADR-0205) and a lease does not grow there.
- *
- * `assignment.lease.narrowed` is a schema 18 envelope. A writer at 16 or 17 records nothing for
- * it and the narrowing commits anyway: releasing paths at a turn's end cannot wait for the fleet's
- * readers, and the next `assignment.lease.widened` carries the narrowed set's digest and count.
  */
 export function conversationLeaseEventRecorder(
   storage: ConversationLeaseEventStore,
@@ -42,27 +35,17 @@ export function conversationLeaseEventRecorder(
         { code: "coordination_inactive" },
       );
     const identity = randomUUID().replaceAll("-", "");
-    const draft = {
+    storage.events.append({
       eventId: `evt_${identity}`,
       projectId: storage.manifest.projectId,
       runId: `run_${identity}`,
       sessionId: `ses_${identity}`,
+      type: event.type,
       occurredAt: event.occurredAt,
-      actor: { kind: "system" as const },
+      actor: { kind: "system" },
+      schemaVersion: coordinationEventSchemaVersion,
       policyVersion: sha256(JSON.stringify(event.payload)),
       payload: { ...event.payload },
-    };
-    if (event.type !== "assignment.lease.narrowed")
-      storage.events.append({
-        ...draft,
-        type: event.type,
-        schemaVersion: coordinationEventSchemaVersion,
-      });
-    else if ((storage.writableEventSchemaVersion ?? 1) >= leaseNarrowingEventSchemaVersion)
-      storage.events.append({
-        ...draft,
-        type: event.type,
-        schemaVersion: leaseNarrowingEventSchemaVersion,
-      });
+    });
   };
 }

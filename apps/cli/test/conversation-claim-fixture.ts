@@ -1,5 +1,5 @@
 // Two conversations whose coordination is active, in two worktrees of one registered repository
-// whose writer selects event schema 16 (or a later one), for the claim handler's tests.
+// whose writer selects event schema 16, for the claim handler's tests.
 import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -80,11 +80,10 @@ export interface ClaimFixture {
 }
 
 /**
- * A registered repository at schema 16, or `schemaVersion`, with the coordination gate open, and
- * two conversations, "Log format" and "Retry budget", each led by its own agent. The base commit
- * ignores `*.log`.
+ * A registered repository at schema 16 with the coordination gate open, and two conversations,
+ * "Log format" and "Retry budget", each led by its own agent. The base commit ignores `*.log`.
  */
-export async function claimFixture(schemaVersion: 16 | 18 = 16): Promise<ClaimFixture> {
+export async function claimFixture(): Promise<ClaimFixture> {
   const root = await realpath(await mkdtemp(resolve(tmpdir(), "lervo-claims-")));
   const repository = resolve(root, "app");
   const state = resolve(root, "state");
@@ -126,7 +125,7 @@ export async function claimFixture(schemaVersion: 16 | 18 = 16): Promise<ClaimFi
   const { registration } = JSON.parse(registered.stdout.join("")) as {
     registration: { projectId: string };
   };
-  await activateSchema(root, repository, schemaVersion);
+  await activateSchema(root, repository, 16);
   const start = async (title: string, displayName: string): Promise<StartedConversation> => {
     const lead = await registerAgent({
       repositoryRoot: repository,

@@ -1,11 +1,9 @@
 // Reconciliation (Lervo ADE coordination, "Reconciliation"): the paths a conversation's
-// generation changed since its base are recorded as the generation's changed paths, and those
-// still uncommitted hold them for every other claim (ADR-0679). The lease narrows to the
-// uncommitted ones, and their conflict-free part outside the lease is claimed in one transition.
-// Each conflict is reported with its holder.
+// generation changed since its base are recorded as the generation's changed paths, which then
+// hold them for every other claim, and the conflict-free ones outside the lease are claimed in one
+// transition. Each conflict is reported with its holder.
 import {
   conversationLeaseHolderWorkspaceIds,
-  heldUncommittedPaths,
   listWorkspaces,
   newestConversationWorkspace,
   readAssignment,
@@ -38,19 +36,17 @@ export interface ReconciliationConflict {
 export type ConversationReconciliation =
   | {
       readonly status: "reconciled";
-      /** How many claimable paths the generation changed, committed or not. */
+      /** How many claimable paths the generation changed. */
       readonly changedPathCount: number;
       readonly claimedPaths: readonly string[];
       readonly conflicts: readonly ReconciliationConflict[];
       /**
-       * The changes, or their uncommitted part, fit no bound: the generation holds top-level
-       * entries and claims nothing, so no path was judged and no pending claim settles.
+       * The changes fit no bound: the generation holds its top-level entries and claims nothing,
+       * so no path was judged and no pending claim settles.
        */
       readonly overflow: boolean;
       /** The lead reacquired the lease under the next generation first. */
       readonly leaseRegenerated: boolean;
-      /** The lease entries the turn's end released, because the generation no longer changes them. */
-      readonly releasedPaths: readonly string[];
     }
   /** Nothing to reconcile: coordination is inactive, or the generation is no longer open. */
   | { readonly status: "skipped"; readonly code: string }
@@ -97,13 +93,11 @@ async function conflictsOf(
 
 /**
  * Reconciles the conversation's newest generation: lists what its checkout changed since the
- * generation's base and what of it is uncommitted, records both on the generation, narrows the
- * lease to the entries the uncommitted paths overlap (`assignment.lease.narrowed`), and claims
- * their conflict-free part under the scheduler lock (`assignment.lease.widened` with `cause:
- * reconcile`). A committed path is neither judged nor claimed (ADR-0679). A lead whose lease expired, or which
- * another of its sessions holds, reacquires it first; a lease with less than 5 minutes left
- * renews even when nothing new is claimed. Each conflict records `assignment.claim.refused` once.
- * It never throws: a failure defers to the next reconciliation.
+ * generation's base, records it on the generation, and claims the conflict-free part under the
+ * scheduler lock (`assignment.lease.widened` with `cause: reconcile`). A lead whose lease expired,
+ * or which another of its sessions holds, reacquires it first; a lease with less than 5 minutes
+ * left renews even when nothing new is claimed. Each conflict records `assignment.claim.refused`
+ * once. It never throws: a failure defers to the next reconciliation.
  */
 export async function reconcileConversationCheckout(
   input: ReconcileConversationInput,
@@ -126,9 +120,6 @@ async function reconcile(
   if (generation === null || generation.assignmentId !== conversation.assignmentId)
     return { status: "skipped", code: "workspace_not_found" };
   if (!OPEN_STATES.has(generation.state)) return { status: "skipped", code: "workspace_not_open" };
-  // Read before Git lists the changes: a claim that widens the lease after this may write a path
-  // the listing misses, so its revision keeps the lease from narrowing this time.
-  const assignment = await readAssignment(repositoryRoot, conversation.assignmentId);
   const changed = await (input.ports ?? defaultPorts).changedPaths(conversation.worktree, {
     baseCommit: generation.baseCommit,
     integrationTargetDigest: generation.integrationTargetDigest,
@@ -143,26 +134,21 @@ async function reconcile(
       repositoryRoot,
       workspace: generation,
       changedPaths: changed.paths,
-      uncommittedPaths: changed.uncommittedPaths,
       measuredFrom: changed.measuredFrom,
       workspaces,
       now,
     });
-    // Only uncommitted paths hold, so only they are claimed and kept in the lease (ADR-0679). A
-    // set past its bound holds only top-level entries and cannot tell what still changes.
-    const held = heldUncommittedPaths(recorded);
-    const judged = !recorded.overflow && !held.overflow;
+    const assignment = await readAssignment(repositoryRoot, conversation.assignmentId);
     const result = await widenConversationLease({
       repositoryRoot,
       assignmentId: conversation.assignmentId,
       agentId: conversation.agentId,
       // The lead's live lease keeps its writer session; only an expired one is reacquired.
       sessionId: claimWriterSessionId(conversation, assignment.lease, now),
-      paths: judged ? held.paths : [],
+      paths: recorded.overflow ? [] : recorded.paths,
       mode: "reconcile",
       claimantWorkspaceId: conversation.workspaceId,
       regenerate: true,
-      ...(judged ? { narrowing: { changedPaths: held.paths, revision: assignment.revision } } : {}),
       leaseHolderWorkspaceIds: conversationLeaseHolderWorkspaceIds(workspaces),
       recordedRefusals: input.recordedRefusals,
       claimPathKey: await readOrCreateClaimPathKey(repositoryRoot),
@@ -177,9 +163,8 @@ async function reconcile(
       changedPathCount: recorded.changedPathCount,
       claimedPaths: result.addedPaths,
       conflicts: await conflictsOf(repositoryRoot, result.refusals, workspaces),
-      overflow: !judged,
+      overflow: recorded.overflow,
       leaseRegenerated: result.leaseRegenerated,
-      releasedPaths: result.releasedPaths,
     };
   } finally {
     await storage.close();

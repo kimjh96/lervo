@@ -15,7 +15,7 @@ import { instructionCaptureEventTypes } from "./instruction-capture-event.js";
 import { hostedSessionEventTypes } from "./hosted-session-event.js";
 import { terminalBaseDeliveryEventTypes } from "./terminal-base-delivery-event.js";
 import { roomEventTypes } from "./room-event.js";
-import { coordinationEventTypes, leaseNarrowingEventTypes } from "./coordination-event.js";
+import { coordinationEventTypes } from "./coordination-event.js";
 import { agentContextPromotedBeforeV16 } from "./agent-context-event.js";
 import {
   terminalTurnObservedBeforeV17,
@@ -235,9 +235,7 @@ export const eventTypesV16 = [...eventTypesV15, ...coordinationEventTypes] as co
  * `terminalTurnObservedBeforeV17` keeps out of older envelope versions.
  */
 export const eventTypesV17 = [...eventTypesV16, ...terminalUnobservedTurnEventTypes] as const;
-/** Lervo ADE coordination: a conversation's lease narrows at its turn's end. */
-export const eventTypesV18 = [...eventTypesV17, ...leaseNarrowingEventTypes] as const;
-export const eventTypes = eventTypesV18;
+export const eventTypes = eventTypesV17;
 
 const eventEnvelopeProperties = {
   eventId: eventIdSchema,
@@ -396,7 +394,6 @@ export const eventEnvelopeSchema = {
     { properties: { type: { enum: eventTypesV15 }, schemaVersion: { const: 15 } } },
     { properties: { type: { enum: eventTypesV16 }, schemaVersion: { const: 16 } } },
     { properties: { type: { enum: eventTypesV17 }, schemaVersion: { const: 17 } } },
-    { properties: { type: { enum: eventTypesV18 }, schemaVersion: { const: 18 } } },
   ],
 } as const;
 
@@ -462,11 +459,7 @@ export type EventEnvelopeV17 = Omit<EventEnvelopeV2, "schemaVersion" | "type"> &
   schemaVersion: 17;
   type: (typeof eventTypesV17)[number];
 };
-export type EventEnvelopeV18 = Omit<EventEnvelopeV2, "schemaVersion" | "type"> & {
-  schemaVersion: 18;
-  type: (typeof eventTypesV18)[number];
-};
-export type EventEnvelope = Omit<EventEnvelopeV18, "schemaVersion"> & {
+export type EventEnvelope = Omit<EventEnvelopeV17, "schemaVersion"> & {
   schemaVersion:
     | EventEnvelopeV1["schemaVersion"]
     | EventEnvelopeV2["schemaVersion"]
@@ -484,8 +477,7 @@ export type EventEnvelope = Omit<EventEnvelopeV18, "schemaVersion"> & {
     | 14
     | 15
     | 16
-    | 17
-    | 18;
+    | 17;
 };
 /**
  * `T` with its `events` typed as non-empty `EventEnvelope`s, keeping every other property and any
@@ -497,4 +489,4 @@ export type WithEnvelopeEvents<T> = {
 };
 export type EventTypeV1 = (typeof eventTypesV1)[number];
 export type EventTypeV2 = (typeof eventTypesV2)[number];
-export type EventType = (typeof eventTypesV18)[number];
+export type EventType = (typeof eventTypesV17)[number];

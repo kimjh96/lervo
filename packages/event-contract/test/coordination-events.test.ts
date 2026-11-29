@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { claimRefusalCodes, validateSchema, type EventType } from "@lervo/schemas";
-import {
-  coordinationEventSchemaVersion,
-  leaseNarrowingEventSchemaVersion,
-} from "../src/event-schema-versions.js";
+import { coordinationEventSchemaVersion } from "../src/event-schema-versions.js";
 import { sanitizeEventPayload } from "../src/redaction.js";
 
 const assignmentId = `asn_${"a".repeat(24)}`;
@@ -67,7 +64,7 @@ describe("claims in ADE conversations (schema 16, Lervo ADE coordination)", () =
   it("are event types only from schema 16", () => {
     expect(coordinationEventSchemaVersion).toBe(16);
     for (const type of types)
-      for (let schemaVersion = 1; schemaVersion <= 18; schemaVersion++)
+      for (let schemaVersion = 1; schemaVersion <= 17; schemaVersion++)
         expect(validateSchema("event", envelope(type, schemaVersion, payloads[type])).valid).toBe(
           schemaVersion >= 16,
         );
@@ -145,55 +142,6 @@ describe("claims in ADE conversations (schema 16, Lervo ADE coordination)", () =
   });
 });
 
-describe("a conversation's lease narrowing (schema 18, Lervo ADE coordination)", () => {
-  const narrowed = {
-    assignmentId,
-    agentId: lead,
-    leaseGeneration: 2,
-    revision: 5,
-    expectedPathDigest: `sha256:${"f".repeat(64)}`,
-    expectedPathCount: 0,
-    removedPathCount: 3,
-    cause: "reconcile",
-    occurredAt,
-  };
-
-  it("is an event type only from schema 18", () => {
-    expect(leaseNarrowingEventSchemaVersion).toBe(18);
-    for (let schemaVersion = 1; schemaVersion <= 18; schemaVersion++)
-      expect(
-        validateSchema("event", envelope("assignment.lease.narrowed", schemaVersion, narrowed))
-          .valid,
-        String(schemaVersion),
-      ).toBe(schemaVersion >= 18);
-  });
-
-  it("keeps counts and the path set's digest, and drops paths", () => {
-    const extra = sanitizeEventPayload("assignment.lease.narrowed", {
-      ...narrowed,
-      removedPaths: ["packages/core/src/index.ts"],
-    });
-    expect(extra.payload).toEqual(narrowed);
-    expect(extra.redactions.map((redaction) => redaction.path)).toEqual(["$.removedPaths"]);
-  });
-
-  it("refuses payloads outside its closed shape", () => {
-    for (const payload of [
-      { ...narrowed, removedPathCount: 0 },
-      { ...narrowed, expectedPathCount: 10_000 },
-      { ...narrowed, expectedPathCount: -1 },
-      { ...narrowed, revision: 1 },
-      { ...narrowed, cause: "claim" },
-      { ...narrowed, expectedPathDigest: "packages/core" },
-      { ...narrowed, leaseGeneration: 0 },
-    ])
-      expect(
-        () => sanitizeEventPayload("assignment.lease.narrowed", payload),
-        JSON.stringify(payload),
-      ).toThrow();
-  });
-});
-
 describe("an agent's conversation note (schema 16, ADR-0454)", () => {
   const promoted = {
     contextEntryId: `actx_${"a".repeat(24)}`,
@@ -230,7 +178,7 @@ describe("an agent's conversation note (schema 16, ADR-0454)", () => {
   it("is refused below schema 16, while the other kinds stay readable", () => {
     const valid = (payload: Record<string, unknown>, schemaVersion: number) =>
       validateSchema("event", envelope("agent.context.promoted", schemaVersion, payload)).valid;
-    for (let schemaVersion = 1; schemaVersion <= 18; schemaVersion++)
+    for (let schemaVersion = 1; schemaVersion <= 17; schemaVersion++)
       expect(valid(note, schemaVersion), String(schemaVersion)).toBe(schemaVersion >= 16);
     expect(valid(promoted, 15)).toBe(true);
     expect(valid(promoted, 16)).toBe(true);
