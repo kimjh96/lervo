@@ -10,9 +10,9 @@ This specification is the patterns and content chapter of the [design system](ad
 ### Status
 
 - **Words.** A workspace or session is "Working", "Needs you", or "Done". The workspace list shows them for every workspace, and the working line names the activity in the open conversation, such as "Writing a reply".
-- **Not by color alone.** Every status carries text for assistive technology, and working differs from needs-you by more than color: a working conversation's title moves, and the needs-you dot stays still.
+- **Not by color alone.** Every status carries text for assistive technology, and working differs from needs-you by more than color: a working ring breathes, and the needs-you dot stays still.
 - **Where.** Status lives in the sidebar and the working line, never in the header, so it never appears twice.
-- **Quiet until it needs the person.** Work in progress shows on the row itself: a conversation's title rests one step quieter while the working highlight sweeps across it (`WorkingLabel`), and an agent's mark wears a thin breathing ring (`StatusRing`). Only what needs the person adds a sign: the still amber dot beside a conversation or project, or an amber ring around an agent's mark.
+- **Quiet until it needs the person.** Work in progress shows on the row itself: a working conversation's row ends with the marks of the agents working in it, overlapped in one group inside one thin breathing ring (`WorkingMarks` in a `StatusRing`), and its title keeps the primary color; an agent's own mark wears the same ring ([craft rules](ade-craft.md), 21). Only what needs the person adds a sign: the still amber dot beside a conversation or project, or an amber ring around an agent's mark.
 - **Changes.** The needs-you dot and an agent's ring fade in once; the dot and the amber ring then stay still. A finished status is removed, with no celebration.
 - **Notifications.** A desktop notification fires only when a workspace the person is not watching starts needing them or finishes.
 
@@ -107,7 +107,6 @@ These patterns are defined with the features that need them:
 
 - **Evidence and verification.** The states `selected`, `loaded`, `injected`, `referenced`, and `used` never look promoted, and missing telemetry reads as unknown.
 - **Undo and after-the-fact notices.** A consequential effect is reversible and reported after the fact, never gated by an approval dialog.
-- **Overlays:** the command palette, menus, and popovers.
 - **Settings, first run, and more than one host.**
 
 ## Content

@@ -1,7 +1,7 @@
 # Lervo ADE motion
 
 Status: `active`
-As of: 2026-11-28
+As of: 2026-11-29
 
 This specification defines how the Lervo ADE moves. It is the motion chapter of the [design system](ade-design-system.md). The owner approved these principles on 2026-11-23 after trying interactive demos of each pattern. They extend the [visual language](ade-visual-language.md) and the [performance rules](../../../foundation/ade-convention/performance.md).
 
@@ -10,13 +10,13 @@ The same day, the owner used the real app and found it choppy: views swapped wit
 ## Principles
 
 1. **Motion explains a change.** An animation shows that something appeared, left, or changed state, or where focus went. Decorative motion is not allowed.
-2. **Motion is short.** Entries and leavings take 200 ms, control color changes take 120 ms, and the launch view's first frame and other exits take 100 ms. Nothing else lasts longer than 200 ms, except the working status, which loops while the work lasts.
+2. **Motion is short.** Entries and leavings take 200 ms, control color changes take 120 ms, and the launch view's first frame and its exit take 100 ms; every other leaving takes `leave` (principle 11). Nothing else lasts longer than 200 ms, except the working status, which loops while the work lasts.
 3. **Only opacity and transform move, and space.** Translations move at most 4 px, and scale stays between 0.98 and 1. Position, padding, blur, `backdrop-filter`, shadows, and the colors of large surfaces never animate. The working line's highlight, which moves its background across the words, is one exception. The space of an element that comes, goes, or changes in place is the other (principle 12). Nothing morphs from one shape into another: two versions of an element never overlap.
 4. **Stillness is the default.** With no agent working and no input, nothing on screen moves. The working status is the only looping animation: the working line's highlight in the open conversation, the same highlight across a working conversation's title in the sidebar, and the ring around a working agent's mark. All stop when the window is hidden, when nothing is working, and under reduced motion.
 5. **Work answers at once.** An action that starts work shows its result immediately, even while the work completes, and what arrives later continues it in place instead of replacing it.
 6. **Motion never waits.** Input works during every animation. A new state interrupts a running animation and continues from the current value. Content that comes back while it is still fading out turns around where it is instead of starting its arrival again. Content never waits for an animation to finish before it appears.
-7. **What stays, stays still.** An element on screen before and after a change, such as the header when the conversation mode switches or the workspace list during any change, neither fades nor moves; only what changes moves. Selecting what is already shown changes nothing. The owner asked for this on 2026-11-23, after the whole view, title included, faded on every mode switch.
-8. **Live changes move; loaded content does not.** Only changes that happen while the user watches animate. History loaded by scrolling, a reopened workspace, and restored sessions appear without motion.
+7. **What stays, stays still.** An element on screen before and after a change, such as the header while a turn starts or ends, or the workspace list during any change, neither fades nor moves; only what changes moves. Selecting what is already shown changes nothing. The owner asked for this on 2026-11-23, after the whole view, title included, faded on every mode switch.
+8. **Live changes move; loaded content does not.** Only changes that happen while the user watches animate. History loaded by scrolling, a reopened workspace, and restored sessions appear without motion. Content that arrives after its place first painted, such as a conversation's participants when the agents' list lands later, is a live arrival and fades in; only what the first painted frame holds takes its place at once (2026-11-29).
 9. **Reduced motion means no movement.** When the OS asks for reduced motion, translations, scaling, crossfades, the working highlights, and the working ring's breathing all stop; a working title rests in the secondary color instead. Changes happen at once. Only color changes on controls remain.
 10. **Every motion uses a token.** Components take durations and easing from the tokens below and never hard-code them; motion that script drives reads them from the generated `motion` module. A new pattern joins the catalog below, with a demo, before it ships. The three patterns that changed on 2026-11-23 shipped to the owner's running app as their demo.
 
@@ -94,7 +94,7 @@ The ADE uses no springs, bounces, or overshoot.
 
   Space moves only through `ui/space.ts`, from script, so no stylesheet animates a size.
 
-- The lint rule `lervo-ade-motion/declared-motion` checks every feature view and the app frame: an element that a view shows only sometimes sits in `Presence`, or a `motion:` comment names the row of this catalog that governs it. The interface tests check that each named row exists. A new kind of element that comes and goes therefore cannot ship without a decided motion.
+- The lint rule `lervo-ade-motion/declared-motion` checks every feature view and the app frame: an element that a view shows only sometimes sits in `Presence`, or a `motion:` comment names the row of this catalog that governs it. The interface tests check that each named row exists. A new kind of element that comes and goes therefore cannot ship without a decided motion. A component that renders nothing in some states also counts as shown only sometimes: it renders its own `Presence`, or sits in its parent's. The rule does not yet see a component that returns `null` early or a part passed in through a render prop, such as the sidebar's `WorkingMarks` through `rowSigns`, so until it does the [craft rules](ade-craft.md) "Review checklist" lists them by hand.
 - The working ring's breathing uses the `motion.easing.breathe` token, so no literal easing remains.
 - Interface tests cover reduced motion: under `prefers-reduced-motion: reduce`, no element in the catalog animates.
 - The performance harness covers each pattern in the catalog on the owner's Mac and in WSL.
