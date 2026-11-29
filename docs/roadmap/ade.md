@@ -161,6 +161,17 @@ The convention check found that the session host kept no log: its standard error
   - a unit test fills the log past its bound and finds the oldest entries gone;
   - a test against a served host finds a broken handshake and a failed request recorded by code only.
 
+### One session host per provider session
+
+On 2026-11-29, a session host serving from `/tmp` with its own lock ran a session. The owner then opened that conversation in the app, and the app's session host resumed it with a second `claude --resume`. The second provider's `SessionStart` ended the first one's running turn (`ending: session_start`). The app opens a conversation only when someone selects it, so the cause was two session hosts, not the app opening the conversation by itself. Session hosts now claim each provider session in one directory for the OS user, and a second session host refuses with `session_start_failed` and the reason `session_held_elsewhere` (session-host protocol, "Session claims").
+
+- **Its tests:**
+  - unit tests claim, refuse, hand over across a mode switch, and sweep claims that no session host holds;
+  - a contract test serves two session hosts from separate state directories over one claims directory. The second refuses a session the first runs and takes it once the first one's provider ends;
+  - a controller test shows the refusal by name and opens nothing beside the running session;
+  - a view test renders the notice, which says where the conversation runs and to stop it there before opening it here.
+- **On the Mac:** two release-candidate session hosts on the real core and one workspace. The second refused, there was one `claude` process, and it resumed the session once the first stopped.
+
 ### The terminal leaves the ADE
 
 On 2026-11-23 the owner used the CLI conversation on the Mac:

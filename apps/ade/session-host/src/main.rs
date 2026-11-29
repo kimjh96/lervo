@@ -27,10 +27,15 @@ fn main() -> ExitCode {
 }
 
 fn serve(state_dir: Option<std::path::PathBuf>, lervo: Option<String>) -> ExitCode {
-    let Some(layout) = state_dir.map(Layout::at).or_else(Layout::for_user) else {
+    let Some(mut layout) = state_dir.map(Layout::at).or_else(Layout::for_user) else {
         eprintln!("lervo-session-host: no state directory for this user");
         return ExitCode::FAILURE;
     };
+    // Every session host of the user claims provider sessions in one place, so one that serves
+    // from another state directory still refuses a session the user's own runs.
+    if let Some(claims) = Layout::shared_claims() {
+        layout.claims = claims;
+    }
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()

@@ -121,6 +121,26 @@ describe("the Lervo turn summary", () => {
     expect(summarize).toHaveBeenCalledTimes(2);
   });
 
+  it("says a change Lervo did not observe was not observed, never that nothing changed", () => {
+    const unobserved: TurnSummary = {
+      given: { documents: 0 },
+      searched: { documents: 0, paths: [] },
+      cited: 0,
+      outcome: {
+        repositoryChanged: false,
+        completion: "not_checked",
+        ending: "next_prompt",
+        repositoryObservation: "unobserved",
+      },
+    };
+    expect(render(unobserved)).toContain("Changes not observed");
+    expect(render(unobserved, ["t1"])).toMatch(/>Files<\/dt><dd[^>]*>Not observed<\/dd>/u);
+    // An observed turn without a change keeps its line and card quiet.
+    const { repositoryObservation: _omitted, ...observed } = unobserved.outcome;
+    expect(render({ ...unobserved, outcome: observed })).not.toContain("not observed");
+    expect(render({ ...unobserved, outcome: observed }, ["t1"])).not.toContain(">Files<");
+  });
+
   it("counts the rules Lervo gave, and says of how many when some did not fit", () => {
     const withRules = (prepared: number, omitted: number) =>
       render({ ...summary, given: { ...summary.given, ownerRules: { prepared, omitted } } }, [

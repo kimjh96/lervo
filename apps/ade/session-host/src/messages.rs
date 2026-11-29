@@ -108,6 +108,15 @@ pub fn failed_with(
     })
 }
 
+/// The `reason` parameter of a `request.failed`, such as why a session could not start.
+pub fn failure_reason(message: &HostMessage) -> Option<String> {
+    let HostMessage::RequestFailedMessage(failed) = message else {
+        return None;
+    };
+    let parameters = serde_json::to_value(&failed.parameters).ok()?;
+    parameters.get("reason")?.as_str().map(str::to_owned)
+}
+
 /// The answer to a `session.send` whose text reached the provider.
 /// The answer to an `image.read`: the image's bytes, or `image_not_found`.
 pub fn image_data(

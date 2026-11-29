@@ -2,9 +2,11 @@
 //! interface, and speaks the session-host protocol over an owner-only local socket.
 
 pub mod arguments;
+mod claims;
 mod connection;
 mod diagnostics;
 mod dispatch;
+mod holders;
 mod host;
 mod images;
 mod index;

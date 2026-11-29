@@ -2,7 +2,7 @@
   "schemaVersion": 11,
   "artifact": {
     "name": "@lervo/cli",
-    "version": "0.72.0",
+    "version": "0.73.0",
     "description": "Lervo CLI for managing AI agent execution and evidence in local repositories",
     "keywords": [
       "ai-agents",
@@ -336,5 +336,5 @@
       }
     ]
   },
-  "artifactDigest": "sha256:b94cf7531f9b63c94071b3caa3c7ed61699c51cd4846b533d7fc35e189bee545"
+  "artifactDigest": "sha256:715a1837a15912416785b45015f80cd955cf1738488a51a3c36be37ddb8e0dc0"
 }

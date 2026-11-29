@@ -1,6 +1,6 @@
 import type { TurnSummary } from "@lervo/session-host-contract";
 import { type ReactNode, useCallback, useLayoutEffect, useState } from "react";
-import { FormattedMessage, useIntl } from "react-intl";
+import { useIntl } from "react-intl";
 
 import type { PreparedImage } from "../../../ports";
 import { InlineAlert } from "../../../ui/InlineAlert";
@@ -14,6 +14,7 @@ import { Composer } from "./Composer";
 import { Conversation } from "./Conversation";
 import { ConversationImagesProvider } from "./ConversationImages";
 import styles from "./ConversationPane.module.css";
+import { OpenFailure } from "./OpenFailure";
 import { type AnswerQuestion, QuestionAnswers } from "./questions-context";
 import { ToolLinesProvider } from "./ToolLinesProvider";
 import { TurnSummariesProvider, type TurnWindow } from "./TurnSummariesProvider";
@@ -54,6 +55,7 @@ export function ConversationPane(props: {
   const intl = useIntl();
   const { source } = props;
   const error = useConversationStore((store) => store.error);
+  const errorProcess = useConversationStore((store) => store.errorProcess);
   const opening = useConversationStore(
     (store) => store.sessionId === null && store.window.items.length === 0 && store.error === null,
   );
@@ -80,7 +82,7 @@ export function ConversationPane(props: {
       <Presence className={styles.error}>
         {error === null ? null : (
           <InlineAlert size="meta">
-            <FormattedMessage id="conversation.unavailable" values={{ code: error }} />
+            <OpenFailure code={error} process={errorProcess} />
           </InlineAlert>
         )}
       </Presence>

@@ -9,6 +9,7 @@ import { FormattedMessage } from "react-intl";
 
 import { ChevronDownIcon } from "../../../ui/icons";
 import { Presence } from "../../../ui/Presence";
+import { commandSummary } from "./command-summary";
 import { LervoSentence } from "./LervoSentence";
 import { toolCountMessages, toolMessages } from "./messages";
 import styles from "./ToolLine.module.css";
@@ -23,11 +24,21 @@ const LERVO_COMMANDS: ReadonlySet<string> = new Set(lervoCommandIds);
 const MONO = new Set(["path", "command", "pattern", "url"]);
 const QUOTED = new Set(["pattern", "query"]);
 
+/**
+ * The command a closed line names in place of the whole command, or undefined when the line
+ * shows its subject as it is.
+ */
+function shortCommand(subject: ToolDetail["subject"]): string | undefined {
+  if (subject.kind !== "command") return undefined;
+  const short = commandSummary(subject.text);
+  return short === null || short === subject.text ? undefined : short;
+}
+
 function Subject({ subject }: { subject: ToolDetail["subject"] }) {
   const quoted = QUOTED.has(subject.kind);
   return (
     <span className={styles.subject} data-mono={MONO.has(subject.kind) ? "true" : undefined}>
-      {quoted ? `"${subject.text}"` : subject.text}
+      {quoted ? `"${subject.text}"` : (shortCommand(subject) ?? subject.text)}
     </span>
   );
 }
@@ -195,7 +206,8 @@ function Summary({ tool, detail }: { tool: ToolItem["tool"]; detail: ToolDetail 
 }
 
 /**
- * One tool call as a quiet line: the tool, what it acted on, and its result. A call with output
+ * One tool call as a quiet line: the tool, what it acted on, and its result. A shell command shows
+ * as its program and subcommand, and opens to the whole command. A call with output
  * or a change opens to its preview. Opening and closing move the details' space with their fade
  * (ADE motion, "Disclosure"). A line without detail, such as one stored before details existed or a
  * call whose input names nothing, shows the tool and its status, aligned with the others. `ToolLinesProvider` keeps which lines are open.
@@ -224,7 +236,9 @@ export function ToolLine({ item }: { item: ToolItem }) {
     );
   const lervo = detail.lervo;
   const summary = <Summary tool={tool} detail={detail} />;
-  if (detail.preview === undefined && lervo === undefined)
+  // A shell command the line names in short opens to the whole command.
+  const shortened = shortCommand(detail.subject) !== undefined;
+  if (detail.preview === undefined && lervo === undefined && !shortened)
     return (
       <div className={styles.tool}>
         <p className={styles.summary}>
@@ -246,7 +260,7 @@ export function ToolLine({ item }: { item: ToolItem }) {
       <Presence enterOnMount={false}>
         {opened ? (
           <PreviewLines
-            command={lervo === undefined ? undefined : detail.subject.text}
+            command={lervo === undefined && !shortened ? undefined : detail.subject.text}
             search={
               lervo?.hits === undefined
                 ? undefined

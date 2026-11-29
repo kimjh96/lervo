@@ -1,7 +1,7 @@
 # Lervo ADE session-host protocol
 
 Status: `proposed`
-As of: 2026-11-28
+As of: 2026-11-29
 
 This specification defines version 1 of the protocol between the ADE interface (the client) and the session host. `@lervo/session-host-contract` holds its JSON Schema. The TypeScript types and the Rust types are generated from that schema, and both sides decode the same fixtures in contract tests. The [sessions specification](ade-sessions.md) defines the sessions, events, and failure meanings this protocol carries.
 
@@ -52,9 +52,20 @@ One session host runs per OS user. Its owner-only directory is `~/Library/Applic
 - `session-host.sock`, the socket, at mode 0600. A socket file left by a session host that no longer runs is replaced at start;
 - `connection-token`, the token, at mode 0600;
 - `conversations/`, one conversation index per native session;
-- `diagnostics.log` and `diagnostics.log.1`, the diagnostics log at mode 0600 (see "Privacy and failure").
+- `diagnostics.log` and `diagnostics.log.1`, the diagnostics log at mode 0600 (see "Privacy and failure");
+- `session-claims/`, at mode 0700, the claims of provider sessions (below). Only the platform default directory holds it.
 
 The session host removes the socket and the token when it shuts down. Its sessions end with it.
+
+### Session claims
+
+A session host serving from another state directory has its own lock, so the lock alone lets two session hosts run beside each other on one core store. Both can then resume the same provider session, and the second provider's `SessionStart` ends the first one's running turn early. On 2026-11-29, a session host serving from `/tmp` ran a session. The owner then opened that conversation in the app, and the app's session host started a second `claude --resume` of it.
+
+- **The claim.** Before it runs a provider process, a session host claims the provider session. The claim is an exclusive lock on `session-claims/<SHA-256 of the session ID>.lock` in the platform default state directory. Every `lervo-session-host serve` uses that directory, whatever `--state-dir` or `LERVO_SESSION_HOST_DIR` names. Tests that call the host library with their own layout keep their claims inside it.
+- **Holding and releasing.** The claim lasts until that process ends, not until the ended session's 10 minutes of retention end. The session host then removes the file and unlocks it. A mode switch starts the session's next process under the claim it already holds. The OS drops a claim when its session host exits, however it exits. At start, a session host removes the files of claims that no session host holds, so the directory holds no more files than there are running sessions.
+- **Refusing.** A session that another session host has claimed does not start. Every start path refuses it the same way: `session.open`, `workspace.start`, and an agent joining a room. The session host answers `session_start_failed` with the `reason` parameter `session_held_elsewhere`, which is an existing code. An older interface therefore still accepts the answer and shows the code. The core has already prepared the launch by then, so its record and its `terminal.session.launch_prepared` event remain, and no `terminal.session.launched` follows. A room mention that reaches such a session fails with `room_delivery_failed` and the code `session_held_elsewhere`.
+- **Processes without a claim.** A claim cannot see a terminal's `claude --resume` or a session host from before claims. So after the claim succeeds, the session host also reads the process table (`ps -axww -o pid=,ppid=,args=`). A process of the same program file name that names the provider session as a whole argument holds it. The session host's own children are left out, so a session it just stopped, on a reopen or a mode switch, never counts. A holder gets the session host's 8 s stop grace to end. A holder that remains releases the new claim and refuses with the same `session_held_elsewhere`, plus `process`, the holder's ID. A process table that cannot be read refuses nothing.
+- **When the claim cannot be recorded.** If the system cannot record the claim, for example because the directory cannot be written, the start goes on as it did before claims existed, and the diagnostics log records `claim.unavailable`. Refusing every session would cost more than the rare second session host does.
 
 ## Sequencing and resumption
 
@@ -143,6 +154,7 @@ A tool call's `detail` says what the call acted on and what it showed, bounded s
   - It also leaves out `ToolSearch`, which only loads the definitions of tools the agent then calls; those calls show.
   - A `Monitor` call names its description, and a `SendMessage` call names its recipient.
   - A call that names nothing shows the tool's name in the same row as every other tool line: in the caret's place, in the tool name's face.
+- A closed line names a `command` subject by its program and subcommand, such as `git status` for `cd /repo && git status --short | head`. It leaves out `cd` steps, variable assignments, prefixes such as `sudo`, flags, paths, quoted arguments, pipes, and redirections, and keeps two subcommands for programs that group them, such as `gh pr view` and `lervo workstream update`. Opening the line shows the whole command above its output (owner, 2026-11-29: the raw command read as clutter).
 - The adapter builds the detail; the session host drops one that is not valid or that exceeds 6 KiB, and the line still shows the call. A line stored before details existed shows the tool and its status.
 - The core adds `lervo`, never a provider adapter. A shell call is Lervo's when it runs a `lervo` command. Its first one is the call. These belong to the call: input piped into it, such as a here-document; the filters its output is piped into; later calls; messages such as a separator; and a directory change or compound-command syntax around it, such as a loop's header. A here-document's lines are input, never commands. A command group alone, such as `lervo role`, prints its usage and reads as a help lookup. A line that also runs other commands still carries the call, and the interface reads those commands, as the line spells them, by the same rule: `readLervoShellLine` in the contract. A knowledge search on such a line keeps its output's preview, since the other commands' output is mixed in. The command path is the longest one in the CLI's command catalog (ADR-0562). A newer command keeps its first word.
 - A knowledge search's count and hits come from the lines `lervo knowledge query` prints, which the CLI formats and reads in one module. The adapter passes a shell call's output, at most 64 KiB, and each call's provider ID to the core within the resident process; the core link removes both before the session host receives the item. The core joins the ID to the claim Lervo made for the call. The hits stand in for the output's preview; a search that found nothing keeps its preview, which says why.
@@ -159,7 +171,7 @@ A tool call's `detail` says what the call acted on and what it showed, bounded s
 
 - Conversation text crosses only the owner-only local channel. Logs on either side record message kinds, identifiers, and sizes, never message bodies or terminal bytes.
 - **The diagnostics log.** The session host writes `diagnostics.log` in its state directory, one JSON line per event.
-  - Events: `host.started`, `accept.failed`, `connection.opened`, `connection.ended` with the code it ended with, `request.failed` with its code and, for a failure the core reported, the core's `coreCode` and `stage` (codes, never text; [core link](ade-core-link.md), "Failure meaning"), and `session.started` with the session, its mode, and its channel.
+  - Events: `host.started`, `accept.failed`, `connection.opened`, `connection.ended` with the code it ended with, `request.failed` with its code, its `reason`, and, for a failure the core reported, the core's `coreCode` and `stage` (codes, never text; [core link](ade-core-link.md), "Failure meaning"), `session.started` with the session, its mode, and its channel, `session.refused` with the session and the reason `session_held_elsewhere`, and `claim.unavailable` with the session ("Session claims").
   - Values: numbers, and strings that look like codes or identifiers. Anything else is written as `redacted`, so no message body, file path, or terminal byte can reach the log.
   - Bounds: the file rotates to `diagnostics.log.1` at 512 KiB, so the log holds at most 1 MiB.
   - Writing: a writer thread owns the file, and an entry that finds its queue full is dropped, so the log never delays the host.
@@ -176,7 +188,7 @@ A tool call's `detail` says what the call acted on and what it showed, bounded s
   - `application_failed`: the resident Lervo process reported a failure that the session host has no name for;
   - `application_unavailable`: the resident Lervo process is not running or not reachable;
   - `application_timeout`: the resident Lervo process did not answer within the request's deadline;
-  - `session_start_failed`: the provider's CLI exists, but its process could not start, for example because the system refused a PTY or a process. The `reason` parameter names the error kind;
+  - `session_start_failed`: the provider's CLI exists, but its process could not start, for example because the system refused a PTY or a process. The `reason` parameter names the error kind. The reason `session_held_elsewhere` means that another session host runs the provider session, so nothing started ("Session claims");
   - `session_stop_timeout`: a conversation mode switch could not stop the running provider process in time. The session keeps running in its current mode.
   - `message_empty`: a `session.send` carried neither text nor images;
   - `image_not_found`: the session host keeps no image with the identity `image.read` named;

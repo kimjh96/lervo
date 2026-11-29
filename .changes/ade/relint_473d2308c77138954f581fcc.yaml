@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_473d2308c77138954f581fcc"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A second session host no longer resumes a conversation another session host runs; the conversation says it runs elsewhere and opens once it stops there"
