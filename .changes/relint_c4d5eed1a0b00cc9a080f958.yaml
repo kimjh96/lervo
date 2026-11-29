@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c4d5eed1a0b00cc9a080f958"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "An agent can send work to another conversation it leads from a different conversation's session, with a backstop on two sessions waking each other."

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_a7dc0cffc59db8a6e063ca53"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "lervo upgrade moves a registered Node to another registered checkout of the same project. It freezes the running work at the old root, restarts the Node at the new one, restores registry, configuration, and service on any failure, and leaves the old checkout as it was."

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_f4bc600f19cfcde719b5df9e"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Read event schema 17: a turn answered from the cached base and a turn whose change was unobserved or that expired. Launcher 9 records the base digest for the Stop. Writers wait for schema 17; activation stays at 16."
