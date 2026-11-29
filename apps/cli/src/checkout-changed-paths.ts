@@ -6,7 +6,6 @@ import { execFile, spawn } from "node:child_process";
 
 import { repositoryCoordinateDigest } from "@lervo/project-storage";
 
-const GIT_TIMEOUT_MS = 2_000;
 /** Enough for well past 10,000 paths of ordinary length; a larger listing fails as unavailable. */
 const MAXIMUM_GIT_OUTPUT_BYTES = 16 * 1024 * 1024;
 const COMMIT = /^[a-f0-9]{40,64}$/u;
@@ -35,7 +34,11 @@ function gitEnvironment(): NodeJS.ProcessEnv {
   return environment;
 }
 
-function git(worktree: string, args: readonly string[], timeoutMs: number): Promise<string | null> {
+function gitOnce(
+  worktree: string,
+  args: readonly string[],
+  timeoutMs: number,
+): Promise<string | null> {
   return new Promise((resolve) => {
     execFile(
       "git",
@@ -49,6 +52,26 @@ function git(worktree: string, args: readonly string[], timeoutMs: number): Prom
       (error, stdout) => resolve(error === null ? stdout : null),
     );
   });
+}
+
+/**
+ * Git's output, or null when it failed or `remaining()` ran out. A loaded host fails a spawn or a
+ * read now and then, so a failed call runs once more while time is left; a timeout never does,
+ * since it spent the time left.
+ */
+async function git(
+  worktree: string,
+  args: readonly string[],
+  remaining: () => number,
+): Promise<string | null> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const timeoutMs = remaining();
+    // An `execFile` timeout of 0 means none, so a spent deadline must not reach it.
+    if (timeoutMs <= 0) return null;
+    const output = await gitOnce(worktree, args, timeoutMs);
+    if (output !== null) return output;
+  }
+  return null;
 }
 
 function fields(output: string): string[] {
@@ -106,7 +129,7 @@ async function untrackedPaths(worktree: string, remaining: () => number): Promis
   const listed = await git(
     worktree,
     ["ls-files", "--others", "--exclude-standard", "--directory", "--no-empty-directory", "-z"],
-    remaining(),
+    remaining,
   );
   return listed === null ? null : fields(listed).map((path) => path.replace(/\/+$/u, ""));
 }
@@ -118,12 +141,12 @@ async function untrackedPaths(worktree: string, remaining: () => number): Promis
 async function targetRefs(
   worktree: string,
   input: ChangedPathsInput,
-  timeoutMs: number,
+  remaining: () => number,
 ): Promise<{ ref: string; upstream: string | null } | null> {
   const listed = await git(
     worktree,
     ["for-each-ref", "--format=%(refname)%00%(upstream)", "refs/heads"],
-    timeoutMs,
+    remaining,
   );
   for (const line of (listed ?? "").split("\n")) {
     const [ref, upstream] = line.split("\0");
@@ -144,7 +167,7 @@ async function measuredFrom(
   input: ChangedPathsInput,
   remaining: () => number,
 ): Promise<string> {
-  const target = await targetRefs(worktree, input, remaining());
+  const target = await targetRefs(worktree, input, remaining);
   const attempts =
     target === null
       ? [[]]
@@ -154,7 +177,7 @@ async function measuredFrom(
   for (const refs of attempts) {
     if (remaining() <= 0) break;
     const base = (
-      await git(worktree, ["merge-base", "HEAD", input.baseCommit, ...refs], remaining())
+      await git(worktree, ["merge-base", "HEAD", input.baseCommit, ...refs], remaining)
     )?.trim();
     if (base !== undefined && COMMIT.test(base)) return base;
   }
@@ -166,7 +189,10 @@ export interface ChangedPathsInput {
   readonly baseCommit: string;
   /** The digest of the generation's integration target ref, `refs/heads/<branch>`. */
   readonly integrationTargetDigest: string;
-  /** On the `performance.now()` clock; each Git call is bounded by the time left. */
+  /**
+   * On the `performance.now()` clock. Each Git call may spend all the time left: on a loaded host
+   * one call can take seconds while the whole listing still fits.
+   */
   readonly deadline: number;
 }
 
@@ -176,21 +202,26 @@ export interface ChangedPathsInput {
  * the generation's base and the integration target with its upstream, so a merge or rebase onto
  * upstream adds nothing. With no local branch as the target, it is the merge base with the base,
  * which is the base itself unless a rebase left it behind. Renames count
- * as their source and their target. Untracked files count one by one, up to the file bound.
+ * as their source and their target. Untracked files count one by one, up to the file bound. The
+ * untracked listing needs no commit, so it runs while the commit is found.
  */
 export async function listCheckoutChangedPaths(
   worktree: string,
   input: ChangedPathsInput,
 ): Promise<{ paths: string[]; measuredFrom: string } | null> {
-  const remaining = () => Math.min(GIT_TIMEOUT_MS, Math.floor(input.deadline - performance.now()));
+  const remaining = () => Math.floor(input.deadline - performance.now());
   if (!COMMIT.test(input.baseCommit) || remaining() <= 0) return null;
-  const from = await measuredFrom(worktree, input, remaining);
-  if (remaining() <= 0) return null;
-  const [tracked, untracked] = await Promise.all([
-    git(worktree, ["diff", "--name-only", "--no-renames", "-z", from, "--"], remaining()),
-    untrackedPaths(worktree, remaining),
-  ]);
-  if (tracked === null || untracked === null) return null;
-  const paths = [...fields(tracked), ...untracked];
+  const listingUntracked = untrackedPaths(worktree, remaining);
+  const tracked = measuredFrom(worktree, input, remaining).then(async (from) => ({
+    from,
+    names: await git(
+      worktree,
+      ["diff", "--name-only", "--no-renames", "-z", from, "--"],
+      remaining,
+    ),
+  }));
+  const [{ from, names }, untracked] = await Promise.all([tracked, listingUntracked]);
+  if (names === null || untracked === null) return null;
+  const paths = [...fields(names), ...untracked];
   return { paths: [...new Set(paths)].sort(), measuredFrom: from };
 }

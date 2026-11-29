@@ -32,6 +32,8 @@ import {
   tryInvalidateProviderCliFailures,
 } from "../src/provider-cli-invalidation.js";
 import { openSqliteDatabase } from "@lervo/sqlite-connection";
+import { KnowledgeProviderAvailabilityError } from "@lervo/repository-knowledge-compiler";
+import { KnowledgeConvergenceRuntimeError } from "../src/failure.js";
 import { providerCliFindings, readProviderCliProjection } from "../src/provider-cli-findings.js";
 
 const roots: string[] = [];
@@ -691,4 +693,26 @@ it("waits briefly for an admission holding the host cache lock, then reports ins
   } finally {
     lock.close();
   }
+});
+
+it("records a quota pause as no admitted provider, and a foreground yield as nothing at all", async () => {
+  // ADR-0675: owner eligibility reads only this projection. A yield writes none, so team work
+  // can never make the host give up its lease; an observed quota pause can.
+  const f = await fixture();
+  const input = { ...f.input, preferred: "claude" as const, allowed: ["claude"] as const };
+  const yielded = vi.fn(async () => {
+    throw new KnowledgeConvergenceRuntimeError("knowledge_foreground_yield");
+  });
+  await expect(resolveAdmittedProviderCli({ ...input, probe: yielded })).rejects.toMatchObject({
+    code: "knowledge_foreground_yield",
+  });
+  expect(yielded).toHaveBeenCalledTimes(1);
+  expect(await readProviderCliProjection(f.home)).toBeNull();
+
+  const quota = vi.fn(async () => {
+    throw new KnowledgeProviderAvailabilityError("quota", sha256("quota observation"), null);
+  });
+  const paused = await resolveAdmittedProviderCli({ ...input, probe: quota });
+  expect(paused.selected).toBeNull();
+  expect(await readProviderCliProjection(f.home)).toMatchObject({ waiting: true });
 });

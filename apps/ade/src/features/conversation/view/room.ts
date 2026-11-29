@@ -9,14 +9,17 @@ import { activityOf } from "../model/activity";
 import { mentionablesOf } from "../model/mentionables";
 import { loadRoomAnswers } from "../model/room-answers";
 import { RoomMembers } from "../model/room-members";
+import { roomPause } from "../model/room-pause";
 import { routeTurn } from "../model/room-routing";
 import { useRoomStore } from "../model/room-store";
+import { useConversationStore } from "../model/store";
 import { activityMessages } from "./messages";
 
 /**
  * A conversation's room: it follows each joined agent's session, refreshes the list when an agent
  * joins, offers the agents the reply card's `@` mentions, routes the owner's mentions, and names
- * each working agent on the working line. Without a core that holds rooms, it does nothing.
+ * each working agent on the working line, and says when the agents wait at the exchange budget.
+ * Without a core that holds rooms, it does nothing.
  */
 export function useRoom(input: {
   host: SessionHost;
@@ -66,6 +69,16 @@ export function useRoom(input: {
     }
   }, [memberKey, room]);
 
+  // The agents wait at the exchange budget until the owner's next turn (Lervo ADE rooms, "Bounds").
+  const leadItems = useConversationStore((store) => store.window.items);
+  const pause = useMemo(
+    () =>
+      coreRooms
+        ? roomPause([leadItems, ...Object.values(lanes).map((lane) => lane.window.items)])
+        : null,
+    [coreRooms, leadItems, lanes],
+  );
+
   const nameOf = (agentId: string | null) =>
     agents.find((agent) => agent.agentId === agentId)?.displayName ?? null;
 
@@ -107,6 +120,7 @@ export function useRoom(input: {
 
   return {
     mentionables,
+    pause,
     /** True when the owner's turn went to agents beyond the lead only. */
     route: (text: string): Promise<boolean> =>
       workspaceId === null || sessionId === null || !coreRooms || leadAgentId === null

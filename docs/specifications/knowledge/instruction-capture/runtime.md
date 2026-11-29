@@ -40,7 +40,7 @@ The first cross-check disagreement records `crossCheckDisagreement.reasonIds` on
 
 A candidate carries `captureSource`, `captureId`, and the instruction-catalog digest used for assessment. An existing candidate for the same words counts as `covered`.
 
-Budgets are 4 assessments per cycle, 12 per hour, 60 per day, and 200,000 tokens per day. Spend requires reviewed convergence delegation, host admission, and an unpaused provider. Otherwise, the cycle reports `deferred` with `knowledge_authority_unavailable`, `knowledge_capacity_unavailable`, or `knowledge_provider_paused`, and turns remain queued.
+Budgets are 4 assessments per cycle, 12 per hour, 60 per day, and 200,000 tokens per day. Spend requires reviewed convergence delegation, host admission, and an unpaused provider. Otherwise, the cycle reports `deferred` with `knowledge_authority_unavailable`, `knowledge_capacity_unavailable`, `knowledge_foreground_yield` ([ADR-0675](../../../decisions/knowledge/maintenance/0675-give-background-knowledge-a-bounded-share-while-turns-run.md)), or `knowledge_provider_paused`, and turns remain queued.
 
 A failed call or invalid assessment counts as one attempt; the third failure drops an ordinary turn. A retained turn is never dropped; after each failure it waits `2^attempts` minutes, at most one day. Each assessment records ADR-0459 usage with `channel: knowledge_worker` and `stage: instruction_capture`; each cross-check records `stage: instruction_cross_check`. A cross-check that cannot run defers the cycle and keeps the turn queued. A rejected rule counts toward `assessedCount` only.
 

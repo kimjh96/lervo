@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { noCapabilityJsonInvocationStrategy } from "./no-capability-json-strategy.js";
-import { listAssignments } from "@lervo/agent-workforce";
-import { hasCurrentForegroundLease } from "./foreground-admission.js";
+import { foregroundWorkPending } from "./foreground-admission.js";
 import type { ProjectStorage } from "@lervo/project-storage";
 import { canonicalJson } from "@lervo/repository-knowledge";
 import {
@@ -62,7 +61,7 @@ export async function probeKnowledgeProviderAvailability(input: {
     provider: input.provider,
     purpose: "availability_probe",
     ...directory,
-    liveWorkPending: async () => hasCurrentForegroundLease(await listAssignments(root), Date.now()),
+    liveWorkPending: foregroundWorkPending(root),
   });
   if (!admission) throw new KnowledgeConvergenceRuntimeError("knowledge_capacity_unavailable");
   const controller = new AbortController();

@@ -206,12 +206,15 @@ async function runFreshnessCrossCheckRound(input: {
     responseSchema: contract.schema,
     prompt: documentFreshnessCrossCheckInstruction,
   });
-  // A call that reached the provider and then failed may have spent tokens: charge the bound.
-  if (result.status === "deferred" && result.attempted === true)
-    return unavailable(result.reason, remaining, runId);
   if (result.status === "deferred") {
+    const reason = result.reason;
+    // ADR-0675: the foreground share opens within 15 minutes, so a yield never settles a check.
+    if (reason === "knowledge_foreground_yield")
+      return { candidate, tokensObserved: 0, status: "pending" };
+    // A call that reached the provider and then failed may have spent tokens: charge the bound.
+    if (result.attempted === true) return unavailable(reason, remaining, runId);
     if (
-      result.reason === "knowledge_capacity_unavailable" &&
+      reason === "knowledge_capacity_unavailable" &&
       review.deferrals + 1 < MAXIMUM_CAPACITY_DEFERRALS
     ) {
       const next: DocumentFreshnessCandidateV1 = {
@@ -222,7 +225,7 @@ async function runFreshnessCrossCheckRound(input: {
       await writeFreshnessCandidate(context.storage.paths.repositoryRoot, next);
       return { candidate: next, tokensObserved: 0, status: "pending" };
     }
-    return unavailable(result.reason);
+    return unavailable(reason);
   }
   // A call that may have reached the model with unobserved usage is charged at the remaining bound.
   if (result.status === "failed")

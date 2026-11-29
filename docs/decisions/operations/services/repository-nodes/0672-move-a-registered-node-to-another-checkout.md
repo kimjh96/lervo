@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-11-29
 Amends: [ADR-0202](../0202-repository-node-fleet-identity-and-registry.md) (a different root for the same project), [ADR-0203](../0203-read-only-repository-node-onboarding-reconciliation.md) (registry reconciliation), [ADR-0489](../0489-migrate-node-configurations-only-inside-the-service-transition.md) (accepted configuration changes and rollback)
+Amended by: [ADR-0676](0676-refuse-a-checkout-move-that-would-leave-event-records-behind.md) (a move is admitted only when the new root's event store holds every record of the old one)
 Related: [ADR-0207](../0207-transactional-repository-node-apply-and-readiness.md), [ADR-0475](../0475-judge-node-replacement-readiness-by-regression.md), [repository Node fleet roadmap](../../../../roadmap/coordination/repository-node-fleet/fleet.md)
 
 ## Context
@@ -113,4 +114,4 @@ Focused tests show:
 - **CLI apply with a fake launchd and real admission:** a move updates the registry, configuration, and running Node. The baseline is read at the old health path and readiness at the new one. The backup holds the original bytes outside the checkout, and the old checkout is unchanged. A move without a source and a configuration edited after planning both change nothing. A replacement that does not start, readiness that never arrives, and a registry that cannot record the move each leave the registry, configuration, and service definition at their original bytes, with the Node running at the old checkout.
 - **Upgrade stage:** a move plans `node_repository_root_moved` with hashes and no paths. Its candidate rewrites only the root and the apply leaves the configuration untouched. A configuration naming a third root, or a legacy singleton, plans `node_repository_root_move_blocked`.
 
-No installed host has been moved by this change. The argo Node still runs at `/Users/jonghyeok/orca/argo` until a release containing it is installed and `lervo upgrade` runs.
+No installed host has been moved by this change. The argo Node still runs at `/Users/jonghyeok/orca/argo`. Under ADR-0676, a release refuses the argo move until the two checkouts' event stores are reconciled.

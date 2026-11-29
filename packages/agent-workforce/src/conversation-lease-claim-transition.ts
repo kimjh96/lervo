@@ -106,6 +106,7 @@ export async function claimConversationChunk(
           repositoryRoot: input.repositoryRoot,
           workforceDirectory: target.workforceDirectory,
           claimantConversationId: input.claimantWorkspaceId ?? null,
+          claimantAgentId: input.claimantWorkspaceId === undefined ? null : input.agentId,
           assignments,
           now: input.now,
         })),

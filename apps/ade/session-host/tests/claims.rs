@@ -199,7 +199,16 @@ async fn a_second_host_refuses_a_session_another_host_runs() {
 
     let mut other = Client::connect(&second.layout).await;
     assert_held_elsewhere(&other.open("req_2").await);
-    let diagnostics = std::fs::read_to_string(&second.layout.diagnostics).unwrap();
+    // The writer thread appends in the background, so wait for the refusal's entry; on a slow
+    // runner the answer arrives first (2026-11-29).
+    let mut diagnostics = String::new();
+    for _ in 0..500 {
+        diagnostics = std::fs::read_to_string(&second.layout.diagnostics).unwrap_or_default();
+        if diagnostics.contains(r#""event":"session.refused""#) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
     assert!(diagnostics.contains(r#""event":"session.refused""#));
     assert!(!diagnostics.contains(r#""event":"session.started""#));
     // The host that runs the session still answers with it.

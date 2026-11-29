@@ -13,7 +13,10 @@ import {
   createKnowledgeMigrationPlan,
   createTerminalIntegrationPlan,
 } from "@lervo/repository-knowledge";
-import { listQueuedInstructionCaptures } from "@lervo/repository-knowledge-runtime";
+import {
+  listQueuedInstructionCaptures,
+  recordKnowledgeResidentHealth,
+} from "@lervo/repository-knowledge-runtime";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { runCli } from "../src/main.js";
@@ -332,6 +335,61 @@ describe("a linked worktree of a registered repository", () => {
     ) as { bindings: Record<string, string> };
     expect(Object.keys(bindings.bindings)).toEqual(["work"]);
     expect(await events(worktree, ["terminal.context.prepared"])).toHaveLength(0);
+  }, 60_000);
+
+  it("reads the repository's resident, so a healthy one owes no declaration here", async () => {
+    const { main, worktree } = await linkedWorktree();
+    await recordKnowledgeResidentHealth({
+      repositoryRoot: main,
+      workerId: "linked-worktree-resident",
+      state: "idle",
+    });
+    // ADR-0675: only the repository's checkout runs a resident; the worktree has none of its own.
+    const status = JSON.parse(
+      await cli(worktree, ["knowledge", "convergence", "status", "--json"]),
+    ) as { worker: { status: string; reason: string | null } };
+    expect(status.worker).toMatchObject({ status: "healthy" });
+    expect(status.worker.reason).not.toBe("knowledge_resident_absent");
+
+    await cli(
+      worktree,
+      ["workstream", "start", "--stdin", "--apply-now", "--json"],
+      JSON.stringify({
+        schemaVersion: 1,
+        title: "Fix the login form",
+        objective: "Make the login form accept a long password.",
+        status: "active",
+        blockers: [],
+        nextActions: [],
+        notes: [],
+        references: [],
+        pendingApprovals: [],
+        pendingDecisions: [],
+      }),
+    );
+    await hook(worktree, {
+      hook_event_name: "UserPromptSubmit",
+      session_id: "resident-session",
+      turn_id: "turn-1",
+      prompt: "Raise the password limit.",
+    });
+    await writeFile(resolve(worktree, "login.ts"), "export const maximum = 1024;\n");
+    await cli(worktree, [
+      "workstream",
+      "update",
+      "--patch",
+      JSON.stringify({ appendNotes: ["Raised the password limit."] }),
+      "--apply-now",
+    ]);
+    // The prompt said no declaration is owed; Stop reads the same resident and agrees.
+    await hook(worktree, {
+      hook_event_name: "Stop",
+      session_id: "resident-session",
+      turn_id: "turn-1",
+      last_assistant_message: "Raised the limit in login.ts.",
+    });
+    const [turn] = await events(main, ["terminal.turn.observed"]);
+    expect(turn?.payload).toMatchObject({ repositoryChanged: true, lifecycleStatus: "current" });
   }, 60_000);
 
   it("ranks a worktree's prompts against the repository's knowledge and never scans its own", async () => {

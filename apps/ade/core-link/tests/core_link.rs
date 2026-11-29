@@ -549,6 +549,41 @@ async fn routes_mentions_only_through_a_process_that_advertised_deliveries() {
 }
 
 #[tokio::test]
+async fn opens_a_decoder_routed_again_on_the_process_that_replaced_a_crashed_one() {
+    // On 2026-11-29 the resident process ended repeatedly. Each decoder then opened again on the
+    // new process unrouted, because the advertisement it went by named the ended process, and
+    // the mentions delivered to it showed as the owner's messages.
+    let reports =
+        std::env::temp_dir().join(format!("lervo-reopen-routed-{}.log", std::process::id()));
+    let _ = std::fs::remove_file(&reports);
+    let core = reporting("rooms", &reports);
+    core.command("workspace.list", none()).await.unwrap();
+    let launch = core
+        .command("workspace.start", arguments("go"))
+        .await
+        .unwrap()
+        .launch
+        .unwrap();
+    let crashed = core
+        .command("workspace.start", arguments("crash"))
+        .await
+        .unwrap_err();
+    assert_eq!(crashed.code, FailureCode::ApplicationUnavailable);
+    let mut decoder = core.decoder(&launch);
+    let (input, _) = decoder
+        .send_delivery("[Lervo room] From Ciel (Developer):\nhi", "dlv_1")
+        .await;
+    assert!(!input.is_empty(), "the decoder did not open");
+    let opened = collected(&reports, "decoder.open");
+    assert_eq!(opened.len(), 1, "{opened:?}");
+    assert_eq!(opened[0]["sessionId"], launch.session_id.as_str());
+    assert_eq!(opened[0]["deliveries"], true);
+    let sent = collected(&reports, "decoder.send");
+    assert_eq!(sent[0]["deliveryId"], "dlv_1");
+    let _ = std::fs::remove_file(&reports);
+}
+
+#[tokio::test]
 async fn asks_for_questions_and_answers_them_only_through_a_process_that_advertised_it() {
     for (release, supported) in [("questions", true), ("current", false)] {
         let reports = std::env::temp_dir().join(format!(

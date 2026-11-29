@@ -28,7 +28,7 @@ import {
   type WidenConversationLeaseInput,
 } from "../src/index.js";
 import { heldChangedPaths } from "../src/conversation-changed-path-bounds.js";
-import { readUnsealedChangedPathHolders } from "../src/conversation-changed-paths.js";
+import { readUnsealedChangedPathHolders } from "../src/conversation-changed-path-holds.js";
 
 const execute = promisify(execFile);
 const roots: string[] = [];
@@ -262,6 +262,7 @@ describe("recording a generation's changed paths", () => {
         repositoryRoot: fixture.root,
         workforceDirectory: (await RepositoryCoordinationRecords.open(fixture.root)).home.workforce,
         claimantConversationId,
+        claimantAgentId: null,
         assignments,
         now,
       });
@@ -285,6 +286,32 @@ describe("recording a generation's changed paths", () => {
     // A retired conversation's worktree is gone, and so is its hold.
     await rm(worktree, { recursive: true });
     expect(await read(null)).toEqual([]);
+  });
+
+  it("lets its own agent continue an idle generation's work elsewhere, but not a live one's", async () => {
+    const fixture = await repository();
+    const { holder, workspace, assignment } = await holderGeneration(fixture);
+    await record(fixture.root, workspace, ["src/a.ts"]);
+    const workforceDirectory = (await RepositoryCoordinationRecords.open(fixture.root)).home
+      .workforce;
+    const read = (claimantAgentId: string | null, now: Date) =>
+      readUnsealedChangedPathHolders({
+        repositoryRoot: fixture.root,
+        workforceDirectory,
+        claimantConversationId: CLAIMANT_CONVERSATION,
+        claimantAgentId,
+        assignments: [assignment],
+        now,
+      });
+    const expiry = Date.parse(assignment.lease!.expiresAt);
+    const idle = new Date(expiry + 60_000);
+    // The same agent writing in two conversations at once is still held.
+    expect(await read(holder.agentId, NOW)).toHaveLength(1);
+    // Once the generation sits idle, its own agent may continue the work in another conversation.
+    expect(await read(holder.agentId, idle)).toEqual([]);
+    // Another agent stays held by the idle generation for a day.
+    expect(await read("agt_another_agent", idle)).toHaveLength(1);
+    expect(await read(null, idle)).toHaveLength(1);
   });
 
   it("keeps Lervo's own claims off a changed path, and never fails them on a bad record", async () => {

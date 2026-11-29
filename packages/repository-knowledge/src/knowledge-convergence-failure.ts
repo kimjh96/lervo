@@ -86,6 +86,7 @@ export function normalizedConvergenceFailure(error: unknown): string {
     "normalization_usage_unavailable",
     "normalization_budget_exceeded",
     "knowledge_capacity_unavailable",
+    "knowledge_foreground_yield",
     "assignment_path_conflict",
     "assignment_path_outside_responsibility",
     "knowledge_semantic_review_invalid",

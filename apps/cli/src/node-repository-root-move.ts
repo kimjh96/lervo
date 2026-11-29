@@ -10,6 +10,7 @@ import {
 
 import { backUpNodeConfig, writeExclusiveFile } from "./node-config-backup.js";
 import { failNodeFleetApply } from "./node-fleet-apply-contract.js";
+import { compareNodeRootMoveStores } from "./node-repository-root-move-stores.js";
 
 /**
  * ADR-0672 part of the repository Node upgrade stage: the configuration bytes the running Node
@@ -19,6 +20,33 @@ export interface NodeRepositoryRootMoveStage {
   sourceHash: string;
   movedHash: string;
 }
+
+/** Why a move plan cannot apply; nothing is changed in either case. */
+export type NodeRepositoryRootMoveBlock =
+  | "node_repository_root_move_blocked"
+  | "node_root_move_store_diverged"
+  | "node_root_move_store_unreadable";
+
+export type NodeRepositoryRootMoveInspection =
+  | { kind: "ready"; stage: NodeRepositoryRootMoveStage }
+  | {
+      kind: "blocked";
+      reason: NodeRepositoryRootMoveBlock;
+      blockers?: Array<{ code: string; message: string }>;
+    };
+
+type NodeRootMoveStoreBlock = Exclude<
+  NodeRepositoryRootMoveBlock,
+  "node_repository_root_move_blocked"
+>;
+
+/** Fixed, path-free explanations of a move the two checkouts' event stores refuse. */
+const STORE_BLOCK_MESSAGES: Record<NodeRootMoveStoreBlock, string> = {
+  node_root_move_store_diverged:
+    "The checkout this repository's Node is registered at holds event records that this checkout's store does not. Moving the Node would leave them behind, so it keeps running at the registered checkout. Reconcile the two stores, then rerun `lervo upgrade`.",
+  node_root_move_store_unreadable:
+    "The event stores of the registered checkout and this checkout could not be compared, so the Node keeps running at the registered checkout.",
+};
 
 /** An owner-only candidate the guarded service transition applies while the Node is stopped. */
 export interface PreparedNodeRepositoryRootMove {
@@ -78,12 +106,37 @@ async function moveCandidate(
   return { original, moved, stage: { sourceHash: sha256(original), movedHash: sha256(moved) } };
 }
 
-/** Read-only: the move a plan needs, or null when the configuration cannot be moved by it. */
+/**
+ * A move is refused unless the new checkout's store already holds every event record of the old
+ * one, because the restarted Node reads only the new root's store and would leave them behind.
+ */
+async function storeBlock(plan: NodeFleetOnboardingPlan): Promise<NodeRootMoveStoreBlock | null> {
+  const comparison = await compareNodeRootMoveStores({
+    fromRoot: nodeFleetPredecessorRepositoryRoot(plan),
+    toRoot: plan.desired.repositoryRoot,
+    projectId: plan.desired.projectId,
+  });
+  if (comparison === "contained") return null;
+  return comparison === "diverged"
+    ? "node_root_move_store_diverged"
+    : "node_root_move_store_unreadable";
+}
+
+/** Read-only: the move a plan needs, or why the plan cannot move this Node. */
 export async function inspectNodeRepositoryRootMove(
   configPath: string,
   plan: NodeFleetOnboardingPlan,
-): Promise<NodeRepositoryRootMoveStage | null> {
-  return (await moveCandidate(configPath, plan))?.stage ?? null;
+): Promise<NodeRepositoryRootMoveInspection> {
+  const candidate = await moveCandidate(configPath, plan);
+  if (candidate === null) return { kind: "blocked", reason: "node_repository_root_move_blocked" };
+  const block = await storeBlock(plan);
+  return block === null
+    ? { kind: "ready", stage: candidate.stage }
+    : {
+        kind: "blocked",
+        reason: block,
+        blockers: [{ code: block, message: STORE_BLOCK_MESSAGES[block] }],
+      };
 }
 
 /**
@@ -102,6 +155,9 @@ export async function prepareNodeRepositoryRootMove(
       "node_repository_root_move_plan_stale",
       "The Node configuration changed after the checkout move was planned.",
     );
+  // The stores are compared again before anything is written, since either root may have changed.
+  const block = await storeBlock(plan);
+  if (block !== null) failNodeFleetApply(block, STORE_BLOCK_MESSAGES[block]);
   const backupPath = await backUpNodeConfig(
     configPath,
     candidate.original,

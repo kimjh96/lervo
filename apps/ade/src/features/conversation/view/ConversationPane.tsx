@@ -1,6 +1,6 @@
 import type { TurnSummary } from "@lervo/session-host-contract";
 import { type ReactNode, useCallback, useLayoutEffect, useState } from "react";
-import { useIntl } from "react-intl";
+import { FormattedMessage, useIntl } from "react-intl";
 
 import type { PreparedImage } from "../../../ports";
 import { InlineAlert } from "../../../ui/InlineAlert";
@@ -19,6 +19,7 @@ import { type AnswerQuestion, QuestionAnswers } from "./questions-context";
 import { ToolLinesProvider } from "./ToolLinesProvider";
 import { TurnSummariesProvider, type TurnWindow } from "./TurnSummariesProvider";
 import type { Mentionable } from "../model/mentionables";
+import type { RoomPause } from "../model/room-pause";
 
 /**
  * The conversation with its dock: the working line while the agent works, and the reply card.
@@ -29,6 +30,8 @@ export function ConversationPane(props: {
   source: ConversationSource;
   /** What the agent is doing, while it works. */
   working: string | null;
+  /** The exchange budget the agents wait at until the owner replies, while no work runs. */
+  paused?: RoomPause | null | undefined;
   /** Where the reply card keeps its draft across reloads, when replies can be typed. */
   draftKey?: string | undefined;
   /** Shown in place of the reply card's placeholder while replies cannot be sent yet. */
@@ -68,6 +71,7 @@ export function ConversationPane(props: {
   // Each message the person sends returns the view to the conversation's end, where it lands.
   const [sends, setSends] = useState(0);
   const send = props.onSend ?? ((text, images) => source.send(text, sentImages(images)));
+  const shownPause = props.working === null ? (props.paused ?? null) : null;
   return (
     <div className={styles.pane}>
       {/* The wait's place covers the pane and centers it; Presence keeps its layers at the start
@@ -104,8 +108,19 @@ export function ConversationPane(props: {
                     {/* The working line keeps its row, so the conversation never moves as work starts
                 or ends. */}
                     <div className={styles.working} data-working-line="">
-                      <Presence>
-                        {props.working === null ? null : <WorkingLine label={props.working} />}
+                      {/* The paused line takes the working line's row while no work runs, and
+                          the two crossfade in place. */}
+                      <Presence contentKey={shownPause === null ? "working" : "paused"}>
+                        {props.working !== null ? (
+                          <WorkingLine label={props.working} />
+                        ) : shownPause === null ? null : (
+                          <p className={styles.paused} role="status">
+                            <FormattedMessage
+                              id="conversation.paused"
+                              values={{ limit: shownPause.limit }}
+                            />
+                          </p>
+                        )}
                       </Presence>
                     </div>
                     <Composer

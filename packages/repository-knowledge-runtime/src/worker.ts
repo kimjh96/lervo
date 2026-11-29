@@ -25,6 +25,7 @@ import {
   createConvergenceRuntimeHost,
 } from "./host.js";
 import { knowledgeProviderAdmissionState } from "./provider-admission.js";
+import { providerAdmissionHolds } from "./foreground-share.js";
 import type { ConvergenceRuntimeContext } from "./stage-context.js";
 import type { ConvergenceSourceObservation } from "./source-observation.js";
 import { convergenceRecoveryStatus } from "./recovery-status.js";
@@ -55,7 +56,6 @@ import { compactConvergenceWorkspaces } from "./workspace-retention.js";
 import { withVerificationFailureStatus } from "./verification-failure-status.js";
 
 async function changeReviewDeferred(context: ConvergenceRuntimeContext): Promise<boolean> {
-  if (await context.liveWorkPending()) return true;
   let selected;
   try {
     selected = await admittedBackgroundContext(context);
@@ -65,20 +65,23 @@ async function changeReviewDeferred(context: ConvergenceRuntimeContext): Promise
         "provider_not_admitted",
         "knowledge_provider_paused",
         "knowledge_capacity_unavailable",
+        "knowledge_foreground_yield",
         "knowledge_authority_unavailable",
       ].includes((error as { code: string }).code)
     )
       return true;
     throw error;
   }
-  return (
+  // ADR-0675: a running foreground turn defers the review only once its share is spent.
+  return providerAdmissionHolds(
     await knowledgeProviderAdmissionState({
       provider: selected.provider,
       ...(context.admissionDirectory === undefined
         ? {}
         : { directory: context.admissionDirectory }),
-    })
-  ).paused;
+    }),
+    await context.liveWorkPending(),
+  );
 }
 
 /** Startup, idle timer, event wakeups and detached CLI calls compose this same owner. */

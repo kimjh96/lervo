@@ -24,6 +24,9 @@ export default defineConfig({
       "@lervo/adapter-claude/no-capability-json": fromRoot(
         "./packages/adapter-claude/src/no-capability-json-invocation.ts",
       ),
+      "@lervo/adapter-claude/transcript-activity": fromRoot(
+        "./packages/adapter-claude/src/transcript-activity.ts",
+      ),
       "@lervo/adapter-claude": fromRoot("./packages/adapter-claude/src/index.ts"),
       "@lervo/adapter-codex": fromRoot("./packages/adapter-codex/src/index.ts"),
       "@lervo/cas": fromRoot("./packages/cas/src/index.ts"),

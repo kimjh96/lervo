@@ -14,3 +14,4 @@ export * from "./turn-result.js";
 
 export * from "./login-inspection.js";
 export * from "./hosted-session.js";
+export { codexTranscriptActivityStrategy } from "./transcript-activity.js";

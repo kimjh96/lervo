@@ -27,6 +27,13 @@ const failures = new Set([
   "practice_budget_exhausted",
   "foreground_pending",
 ]);
+/** Admission and authority waits, recorded as the practice wait `provider_not_admitted`. */
+const PROVIDER_WAITS = new Set([
+  "knowledge_provider_paused",
+  "knowledge_capacity_unavailable",
+  "knowledge_foreground_yield",
+  "knowledge_authority_unavailable",
+]);
 
 /** One lower-priority call per cycle; owner-turn capture has already had first admission. */
 export async function runPracticeLearningCycle(
@@ -173,11 +180,7 @@ export async function runPracticeLearningCycle(
           ? message
           : error instanceof TypeError
             ? "source_incomplete"
-            : [
-                  "knowledge_provider_paused",
-                  "knowledge_capacity_unavailable",
-                  "knowledge_authority_unavailable",
-                ].includes(code)
+            : PROVIDER_WAITS.has(code)
               ? "provider_not_admitted"
               : "assessment_failed",
     );

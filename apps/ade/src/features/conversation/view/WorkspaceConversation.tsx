@@ -156,6 +156,7 @@ export function WorkspaceConversation(props: {
     <ConversationPane
       source={source}
       working={workingLine}
+      paused={room.pause}
       draftKey={workspaceId === null ? undefined : `reply:${workspaceId}`}
       waiting={starting ? intl.formatMessage({ id: "conversation.reply.starting" }) : undefined}
       onStop={working && !starting && !stopping && hostIsCurrent && coreStops ? stop : undefined}
