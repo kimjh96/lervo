@@ -105,14 +105,40 @@ it("lets a turn whose subagents also went still count as idle", async () => {
   await expect(foregroundWorkPending(input.root, () => now)()).resolves.toBe(false);
 });
 
-it("counts a session with more subagent files than it reads as running", async () => {
+/** Fills a session's subagent directory past the bound, so these tests write 4,097 files. */
+async function crowdedSidechains(root: string, session: string, wroteAt: Date): Promise<string> {
+  const directory = join(root, session, "subagents");
+  await mkdir(directory, { recursive: true });
+  for (let index = 0; index <= MAXIMUM_ACTIVITY_DIRECTORY_ENTRIES; index++) {
+    const path = join(directory, `agent-${index}.jsonl`);
+    await writeFile(path, "");
+    await utimes(path, wroteAt, wroteAt);
+  }
+  return directory;
+}
+
+it("dates a session with more subagent files than it reads by its directory", async () => {
   const input = await repository();
   const window = FOREGROUND_TURN_ACTIVITY_WINDOW_MS / 60_000;
   await marker(input, "crowded", minutes(50), minutes(window + 20));
-  for (let index = 0; index <= MAXIMUM_ACTIVITY_DIRECTORY_ENTRIES; index++)
-    await sidechain(input.root, "crowded", minutes(window + 5), `agent-${index}`);
+  const directory = await crowdedSidechains(input.root, "crowded", minutes(window + 5));
+  // A subagent file created a minute ago moved the directory.
+  await utimes(directory, minutes(1), minutes(1));
   await expect(foregroundWorkPending(input.root, () => now)()).resolves.toBe(true);
-});
+}, 30_000);
+
+it("lets a turn whose crowded subagent directory holds only old files count as idle", async () => {
+  const input = await repository();
+  const window = FOREGROUND_TURN_ACTIVITY_WINDOW_MS / 60_000;
+  await marker(input, "waiting", minutes(50), minutes(window + 20));
+  const directory = await crowdedSidechains(input.root, "waiting", minutes(window + 5));
+  await utimes(directory, minutes(window + 5), minutes(window + 5));
+  await expect(observeForegroundTurns(input.root, now)).resolves.toEqual({
+    coverage: "complete",
+    running: 0,
+    idle: 1,
+  });
+}, 30_000);
 
 it("dates a turn without a transcript by its prompt", async () => {
   const input = await repository();

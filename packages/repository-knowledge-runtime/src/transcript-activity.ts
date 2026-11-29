@@ -5,8 +5,12 @@ import type { TranscriptActivityStrategy } from "@lervo/adapter-contract";
 import { claudeTranscriptActivityStrategy } from "@lervo/adapter-claude/transcript-activity";
 import { codexTranscriptActivityStrategy } from "@lervo/adapter-codex";
 
-/** Entries read from one activity directory; more cannot rule out activity. */
-export const MAXIMUM_ACTIVITY_DIRECTORY_ENTRIES = 256;
+/**
+ * Entries read from one activity directory. The directory belongs to the session, not the turn,
+ * and Claude writes two files per subagent, so it grows over a session's life; sessions on the
+ * Mac held up to 652 entries on 2026-11-29. Each entry costs one `lstat`.
+ */
+export const MAXIMUM_ACTIVITY_DIRECTORY_ENTRIES = 4096;
 
 function transcriptActivityStrategy(provider: "codex" | "claude"): TranscriptActivityStrategy {
   return provider === "claude" ? claudeTranscriptActivityStrategy : codexTranscriptActivityStrategy;
@@ -18,15 +22,20 @@ async function modifiedAt(path: string): Promise<number | null> {
 }
 
 /**
- * The newest write among a directory's files. Infinity when it holds more entries than the bound
- * or cannot be read, because neither rules out a write now; null when it does not exist.
+ * The newest write among a directory's files; null when it does not exist. Past the bound, the
+ * directory's own modification time stands in: it moves whenever a new subagent file is created,
+ * and the caller compares it with the main transcript's. An unreadable directory is Infinity,
+ * because nothing rules out a write now.
  */
 async function newestWrite(directory: string): Promise<number | null> {
   let newest: number | null = null;
   let count = 0;
   try {
     for await (const entry of await opendir(directory)) {
-      if (++count > MAXIMUM_ACTIVITY_DIRECTORY_ENTRIES) return Number.POSITIVE_INFINITY;
+      if (++count > MAXIMUM_ACTIVITY_DIRECTORY_ENTRIES) {
+        const stats = await lstat(directory).catch(() => null);
+        return stats?.isDirectory() ? stats.mtimeMs : Number.POSITIVE_INFINITY;
+      }
       if (!entry.isFile()) continue;
       const written = await modifiedAt(resolve(directory, entry.name));
       if (written !== null && (newest === null || written > newest)) newest = written;
