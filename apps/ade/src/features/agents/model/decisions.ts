@@ -91,3 +91,19 @@ export function agentActivity(
     }
   return activity;
 }
+
+/**
+ * The agents working in `workspace`, in the order its sessions list them: the lead first, then
+ * each member. A conversation's row shows their marks with the working ring (ADE motion, "Working
+ * status"), so who works shows apart from the title.
+ */
+export function workingAgents(
+  workspace: Workspace,
+  statuses: Readonly<Record<string, Parameters<typeof visibleStatus>[0]>>,
+): string[] {
+  const working = sessionsOf(workspace)
+    .filter((session) => visibleStatus(statuses[session.sessionId]) === "working")
+    .map((session) => session.agentId)
+    .filter((agentId): agentId is string => agentId !== undefined);
+  return [...new Set(working)];
+}

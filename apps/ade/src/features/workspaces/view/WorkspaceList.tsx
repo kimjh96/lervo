@@ -3,12 +3,12 @@ import { type ReactNode, useMemo } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 
 import { commandModifier } from "../../../platform/keyboard";
-import { PlusIcon } from "../../../ui/icons";
+import { PlusIcon, PinIcon } from "../../../ui/icons";
 import { InlineAlert } from "../../../ui/InlineAlert";
 import { Kbd } from "../../../ui/Kbd";
 import { ListRow } from "../../../ui/ListRow";
 import { type ShownItem, useDepartingInPlace } from "../../../ui/departing";
-import { useMoved } from "../../../ui/moving";
+import { useMoved, usePlaceKeys } from "../../../ui/moving";
 import { useItemSpace } from "../../../ui/space";
 import { StatusDot } from "../../../ui/StatusDot";
 import { WorkingLabel } from "../../../ui/WorkingLabel";
@@ -25,13 +25,15 @@ import { TitleField } from "./TitleField";
 import styles from "./WorkspaceList.module.css";
 
 /**
- * A row's key for its place: a pinned conversation's row is another row than its unpinned one, so
- * pinning leaves its place and arrives at the top, and unpinning the other way (ADE motion,
- * "Moving a row").
+ * A row's place: pinned or listed. A row that changes its place to another index is another row,
+ * so pinning leaves its place and arrives at the top, and unpinning the other way (ADE motion,
+ * "Moving a row"); one that stays where it was only changes its sign.
  */
-const placeKey = (workspace: Workspace) =>
-  `${workspace.pinnedAt === undefined ? "listed" : "pinned"}:${workspace.workspaceId}`;
+const placeOf = (workspace: Workspace) => (workspace.pinnedAt === undefined ? "listed" : "pinned");
 const workspaceKey = (workspace: Workspace) => workspace.workspaceId;
+
+/** The signs another feature puts at the end of a conversation's row. */
+type RowSigns = (workspace: Workspace) => ReactNode;
 
 /**
  * A workspace row: one that arrives while the person watches opens its space and enters; one that
@@ -68,7 +70,7 @@ function Heading(props: { arrived: boolean; leaving: boolean; children: ReactNod
 }
 
 /** A conversation's row, or its title's field while the person renames it in place. */
-function WorkspaceRow(props: { workspace: Workspace }) {
+function WorkspaceRow(props: { workspace: Workspace; signs?: RowSigns }) {
   const intl = useIntl();
   const commands = useApplicationCommands();
   const lists = useListCache();
@@ -106,18 +108,24 @@ function WorkspaceRow(props: { workspace: Workspace }) {
         event.preventDefault();
         showConversationMenu({ intl, menus, commands, lists, changes }, workspace);
       }}
-      label={
-        <WorkingLabel
-          title={title}
-          working={status === "working" ? intl.formatMessage(statusMessages.working) : null}
-        />
-      }
+      // The working agents' marks show the work; the title stays as readable as any other.
+      label={<WorkingLabel title={title} working={null} />}
       trailing={
-        <Presence as="span">
-          {status === "needsYou" ? (
-            <StatusDot label={intl.formatMessage(statusMessages.needsYou)} />
-          ) : null}
-        </Presence>
+        <span className={styles.signs}>
+          {props.signs?.(workspace)}
+          <Presence as="span" className={styles.sign}>
+            {workspace.pinnedAt === undefined ? null : (
+              <span role="img" aria-label={intl.formatMessage({ id: "workspaces.pinned" })}>
+                <PinIcon size="sm" />
+              </span>
+            )}
+          </Presence>
+          <Presence as="span">
+            {status === "needsYou" ? (
+              <StatusDot label={intl.formatMessage(statusMessages.needsYou)} />
+            ) : null}
+          </Presence>
+        </span>
       }
     />
   );
@@ -126,7 +134,10 @@ function WorkspaceRow(props: { workspace: Workspace }) {
 function WorkspaceRows(props: {
   rows: readonly ShownItem<Workspace>[];
   moved: ReadonlySet<string>;
+  placeKey: (workspace: Workspace) => string;
+  signs?: RowSigns | undefined;
 }) {
+  const { placeKey } = props;
   const arrived = useWorkspaceStore((store) => store.arrived);
   return (
     <ul className={styles.rows}>
@@ -136,7 +147,10 @@ function WorkspaceRows(props: {
           arrived={arrived.has(workspace.workspaceId) || props.moved.has(placeKey(workspace))}
           leaving={leaving}
         >
-          <WorkspaceRow workspace={workspace} />
+          <WorkspaceRow
+            workspace={workspace}
+            {...(props.signs === undefined ? {} : { signs: props.signs })}
+          />
         </Row>
       ))}
     </ul>
@@ -214,6 +228,8 @@ export function WorkspaceList(props: {
   projectId: string | null;
   /** What sits between "New work" and the conversations, such as the project's agents. */
   beforeRows?: ReactNode;
+  /** What a row shows at its end before its pin, such as the marks of the agents working in it. */
+  rowSigns?: RowSigns;
   /** Whether a "Conversations" heading names the rows, as it does below the agents; it shows only
    * over rows. */
   conversationsHeading?: boolean;
@@ -224,6 +240,7 @@ export function WorkspaceList(props: {
   const ordered = useMemo(() => conversationOrder(workspaces), [workspaces]);
   // Departures and moves are tracked over every workspace, so switching projects never reads as
   // removal.
+  const placeKey = usePlaceKeys(ordered, placeOf, workspaceKey);
   const all = useDepartingInPlace(ordered, placeKey);
   const moved = useMoved(ordered, placeKey, workspaceKey);
   const { projectId } = props;
@@ -241,7 +258,7 @@ export function WorkspaceList(props: {
       </Presence>
       {projectId !== null ? (
         <Presence contentKey={projectId} className={styles.project}>
-          <WorkspaceRows rows={shown} moved={moved} />
+          <WorkspaceRows rows={shown} moved={moved} placeKey={placeKey} signs={props.rowSigns} />
         </Presence>
       ) : (
         groupByRepository(shown, (row) => row.item.repositoryName).map((group) => (
@@ -252,7 +269,12 @@ export function WorkspaceList(props: {
             >
               {group.repositoryName}
             </Heading>
-            <WorkspaceRows rows={group.items} moved={moved} />
+            <WorkspaceRows
+              rows={group.items}
+              moved={moved}
+              placeKey={placeKey}
+              signs={props.rowSigns}
+            />
           </div>
         ))
       )}
