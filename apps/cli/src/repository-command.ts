@@ -16,6 +16,7 @@ import { onboardKnowledgeContinuity } from "./knowledge-continuity-onboarding.js
 import { formatNodeFleetStatus } from "./node-fleet-status-format.js";
 import type { CliIo } from "./types.js";
 import { repositoryHoldUsage, runRepositoryHoldCommand } from "./repository-hold-command.js";
+import { nodeHistoryMoveUsage, runNodeHistoryMoveCommand } from "./node-history-move-command.js";
 import {
   applyNodeFleetOnboarding,
   inspectNodeFleetStatus,
@@ -30,6 +31,7 @@ export const repositoryUsage = [
   "  lervo repository node plan --root <absolute-path> --node <node-id> --destination <destination-id> --runtime-version <semver> --manager <systemd|launchd> [--registry <absolute-path>] [--home <absolute-path>] [--json]",
   "  lervo repository node apply --root <absolute-path> --node <node-id> --destination <destination-id> --runtime-version <semver> --manager <systemd|launchd> --config <absolute-path> --apply <plan-id> --write [--transition-legacy] [--registry <absolute-path>] [--home <absolute-path>] [--json]",
   "  lervo repository node status [--registry <absolute-path>] [--home <absolute-path>] [--json]",
+  nodeHistoryMoveUsage,
   repositoryHoldUsage,
 ].join("\n");
 
@@ -67,10 +69,18 @@ function parse(args: string[]) {
   });
 }
 
-export async function runRepositoryCommand(args: string[], io: CliIo): Promise<number> {
-  // ADR-0561: the owner's per-repository hold has its own small command surface.
+/** Subcommands with their own small surfaces: the owner's hold (ADR-0561) and history moves (ADR-0678). */
+function delegatedRepositoryCommand(args: string[], io: CliIo): Promise<number> | null {
   if (["hold", "release", "holds"].includes(args[0] ?? ""))
     return runRepositoryHoldCommand(args, io);
+  if (args[0] === "node" && args[1] === "move-history")
+    return runNodeHistoryMoveCommand(args.slice(2), io);
+  return null;
+}
+
+export async function runRepositoryCommand(args: string[], io: CliIo): Promise<number> {
+  const delegated = delegatedRepositoryCommand(args, io);
+  if (delegated !== null) return delegated;
   let parsed;
   try {
     parsed = parse(args);

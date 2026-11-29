@@ -25,6 +25,7 @@ import {
 import {
   inspectNodeRepositoryRootMove,
   type NodeRepositoryRootMoveInspection,
+  type NodeRootMoveStoreRule,
 } from "./node-repository-root-move.js";
 import { readNodeServiceCoordinates } from "./node-service-coordinates.js";
 import { nodeServiceToolDirectories } from "./node-service-tool-directories.js";
@@ -66,7 +67,7 @@ type NodeFleetInstanceStatus = Awaited<
 >["instances"][number];
 
 /** An active service whose only unready components wait on an unavailable Hub. */
-function waitsOnlyForHub(status: NodeFleetInstanceStatus | undefined): boolean {
+export function waitsOnlyForHub(status: NodeFleetInstanceStatus | undefined): boolean {
   if (
     status === undefined ||
     !status.service.managerAvailable ||
@@ -112,6 +113,7 @@ export async function inspectRegisteredNodeUpgrade(
   projectId: string,
   desiredVersion: string,
   describeLauncher: DescribeInstalledNodeLauncher = describeInstalledNodeLauncher,
+  storeRule: NodeRootMoveStoreRule = "compare",
 ): Promise<NodeUpgradeInspection> {
   const registryPath = defaultNodeFleetRegistryPath();
   const physicalRoot = await realpath(root);
@@ -143,12 +145,7 @@ export async function inspectRegisteredNodeUpgrade(
       serviceManager: registration.serviceManager,
     });
   } catch (error) {
-    if (
-      error !== null &&
-      typeof error === "object" &&
-      "code" in error &&
-      error.code === "node_fleet_sync_disabled"
-    ) {
+    if ((error as { code?: unknown } | null)?.code === "node_fleet_sync_disabled") {
       // ADR-0561: Lervo reports the policy gap as its own debt instead of asking the owner.
       return {
         stage: stage({
@@ -312,7 +309,7 @@ export async function inspectRegisteredNodeUpgrade(
   if (plan.registry.reconciliation === "move") {
     const move: NodeRepositoryRootMoveInspection = transitionLegacy
       ? { kind: "blocked", reason: "node_repository_root_move_blocked" }
-      : await inspectNodeRepositoryRootMove(coordinates.config, plan);
+      : await inspectNodeRepositoryRootMove(coordinates.config, plan, storeRule);
     return inspected(rootMoveStage(deploymentFields, move), move.kind === "ready");
   }
   const fleet = await inspectNodeFleetStatus({ registryPath });
