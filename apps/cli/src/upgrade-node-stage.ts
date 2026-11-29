@@ -6,7 +6,11 @@ import type {
   NodeConfigExecutablesInspection,
   NodeConfigExecutablesStage,
 } from "./node-config-executable-upgrade.js";
-import type { NodeRepositoryRootMoveStage } from "./node-repository-root-move.js";
+import type {
+  NodeRepositoryRootMoveInspection,
+  NodeRepositoryRootMoveStage,
+} from "./node-repository-root-move.js";
+import type { RootMoveStoreLineage } from "./node-root-move-stores.js";
 
 export interface NodeUpgradeStage {
   disposition: "current" | "safe_apply" | "lervo_debt" | "blocked";
@@ -22,6 +26,8 @@ export interface NodeUpgradeStage {
   configExecutables?: NodeConfigExecutablesStage;
   /** ADR-0672: the configuration hashes of a move to another checkout of the same project. */
   repositoryRootMove?: NodeRepositoryRootMoveStage;
+  /** ADR-0672: both checkouts' event histories when a move is refused for diverging. */
+  repositoryRootMoveStores?: { source: RootMoveStoreLineage; target: RootMoveStoreLineage };
   reason: string;
   blockers?: Array<{ code: string; message: string }>;
 }
@@ -68,5 +74,49 @@ export function stage(input: {
       input.configPath === undefined || input.configPath === null ? null : sha256(input.configPath),
     serviceTargetHash: input.serviceTargetHash ?? null,
     reason: input.reason,
+  };
+}
+
+const storeLine = (store: RootMoveStoreLineage): string =>
+  `genesis ${store.genesisEventId ?? "none"}, ${store.eventCount} ${store.eventCount === 1 ? "event" : "events"}`;
+
+/**
+ * ADR-0672: a move applies only when the configuration still names the root it leaves and the new
+ * root's event store is absent or on that root's chain. A configuration it cannot move blocks the
+ * stage; a store refusal is Lervo's own debt, so only this repository waits and the host upgrade
+ * goes on.
+ */
+export function repositoryRootMoveStage(
+  fields: Omit<Parameters<typeof stage>[0], "disposition" | "reason">,
+  move: NodeRepositoryRootMoveInspection,
+): NodeUpgradeStage {
+  if (move.status === "move")
+    return {
+      ...stage({ ...fields, disposition: "safe_apply", reason: "node_repository_root_moved" }),
+      repositoryRootMove: move.stage,
+    };
+  if (move.reason === "node_repository_root_move_blocked")
+    return stage({ ...fields, disposition: "blocked", reason: move.reason });
+  const refused = stage({ ...fields, disposition: "lervo_debt", reason: move.reason });
+  if (move.reason === "node_root_move_store_unverified")
+    return {
+      ...refused,
+      blockers: [
+        {
+          code: move.reason,
+          message:
+            "An event store exists in the checkout the Node would move to, but it could not be compared with the registered checkout's. The Node stays where it is.",
+        },
+      ],
+    };
+  return {
+    ...refused,
+    repositoryRootMoveStores: move.stores,
+    blockers: [
+      {
+        code: move.reason,
+        message: `The checkout the Node would move to holds another event history for this project (registered checkout: ${storeLine(move.stores.source)}; new checkout: ${storeLine(move.stores.target)}). The Node stays at the registered checkout until one history is chosen.`,
+      },
+    ],
   };
 }

@@ -186,6 +186,37 @@ describe("runFollowCycle", () => {
     expect((await readFollowState(harness.layout)).failedTags).toEqual([]);
   });
 
+  it("keeps a release active while one repository's refused checkout move waits as Lervo debt", async () => {
+    // ADR-0672: a move into another event history is refused at plan time as the Node stage's own
+    // debt, so that repository waits and the host activation and other repositories go on.
+    const harness = await settledHarness();
+    harness.behavior.current = (args, version) =>
+      version === "9.9.10" && args[2] === "/repositories/one"
+        ? upgradeResult("lervo_debt", { planId: "plan_move", lervoDebtStages: ["node"] })
+        : upgradeResult("current");
+    harness.releases.push(release("9.9.10"));
+    const result = await runFollowCycle(harness.dependencies);
+    expect(result).toMatchObject({ outcome: "upgraded", handover: true });
+    expect(result.pass?.repositories).toMatchObject([
+      {
+        repositoryRoot: "/repositories/one",
+        outcome: "blocked",
+        status: "lervo_debt",
+        code: "upgrade_lervo_debt",
+        pendingStages: ["node"],
+      },
+      { repositoryRoot: "/repositories/two", outcome: "current" },
+    ]);
+    // The refused move is never applied, so no Node restart can time out and roll the host back.
+    expect(
+      harness.calls.some(
+        (call) => call.args[2] === "/repositories/one" && call.args.includes("--apply"),
+      ),
+    ).toBe(false);
+    expect((await readActiveCli(harness.layout)).version).toBe("9.9.10");
+    expect((await readFollowState(harness.layout)).failedTags).toEqual([]);
+  });
+
   it("holds following while paused and installs only the pinned release", async () => {
     const harness = await settledHarness();
     harness.releases.push(release("9.9.10"), release("9.9.11"));

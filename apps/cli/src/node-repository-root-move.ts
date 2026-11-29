@@ -10,6 +10,7 @@ import {
 
 import { backUpNodeConfig, writeExclusiveFile } from "./node-config-backup.js";
 import { failNodeFleetApply } from "./node-fleet-apply-contract.js";
+import { compareRootMoveEventStores, type RootMoveStoreLineage } from "./node-root-move-stores.js";
 
 /**
  * ADR-0672 part of the repository Node upgrade stage: the configuration bytes the running Node
@@ -18,7 +19,22 @@ import { failNodeFleetApply } from "./node-fleet-apply-contract.js";
 export interface NodeRepositoryRootMoveStage {
   sourceHash: string;
   movedHash: string;
+  /** The new root's event store: none yet, or a history on the registered root's chain. */
+  targetStore: "absent" | "compatible";
 }
+
+/** Why a planned move cannot run; each refusal changes nothing. */
+export type NodeRepositoryRootMoveRefusal =
+  | { reason: "node_repository_root_move_blocked" }
+  | {
+      reason: "node_root_move_store_diverged";
+      stores: { source: RootMoveStoreLineage; target: RootMoveStoreLineage };
+    }
+  | { reason: "node_root_move_store_unverified" };
+
+export type NodeRepositoryRootMoveInspection =
+  | { status: "move"; stage: NodeRepositoryRootMoveStage }
+  | ({ status: "refused" } & NodeRepositoryRootMoveRefusal);
 
 /** An owner-only candidate the guarded service transition applies while the Node is stopped. */
 export interface PreparedNodeRepositoryRootMove {
@@ -46,10 +62,10 @@ async function readConfig(path: string): Promise<string | null> {
 }
 
 /** Null unless the configuration still names the registered root the plan moves away from. */
-async function moveCandidate(
+async function configCandidate(
   configPath: string,
   plan: NodeFleetOnboardingPlan,
-): Promise<{ original: string; moved: string; stage: NodeRepositoryRootMoveStage } | null> {
+): Promise<{ original: string; moved: string } | null> {
   if (plan.registry.reconciliation !== "move") return null;
   const original = await readConfig(configPath);
   if (original === null) return null;
@@ -75,15 +91,52 @@ async function moveCandidate(
     null,
     2,
   )}\n`;
-  return { original, moved, stage: { sourceHash: sha256(original), movedHash: sha256(moved) } };
+  return { original, moved };
 }
 
-/** Read-only: the move a plan needs, or null when the configuration cannot be moved by it. */
+/**
+ * The move a plan needs, read-only. ADR-0672: before any fence or configuration write, the new
+ * root's event store must be absent, empty, or a prefix of the registered root's history; a store
+ * with another genesis event or a head off that chain would run the Node on another history.
+ */
+async function moveCandidate(
+  configPath: string,
+  plan: NodeFleetOnboardingPlan,
+): Promise<
+  | { status: "move"; original: string; moved: string; stage: NodeRepositoryRootMoveStage }
+  | ({ status: "refused" } & NodeRepositoryRootMoveRefusal)
+> {
+  const config = await configCandidate(configPath, plan);
+  if (config === null) return { status: "refused", reason: "node_repository_root_move_blocked" };
+  const stores = await compareRootMoveEventStores(
+    nodeFleetPredecessorRepositoryRoot(plan),
+    plan.desired.repositoryRoot,
+  );
+  if (stores.status === "unverified")
+    return { status: "refused", reason: "node_root_move_store_unverified" };
+  if (stores.status === "diverged")
+    return {
+      status: "refused",
+      reason: "node_root_move_store_diverged",
+      stores: { source: stores.source, target: stores.target },
+    };
+  return {
+    status: "move",
+    ...config,
+    stage: {
+      sourceHash: sha256(config.original),
+      movedHash: sha256(config.moved),
+      targetStore: stores.status,
+    },
+  };
+}
+
 export async function inspectNodeRepositoryRootMove(
   configPath: string,
   plan: NodeFleetOnboardingPlan,
-): Promise<NodeRepositoryRootMoveStage | null> {
-  return (await moveCandidate(configPath, plan))?.stage ?? null;
+): Promise<NodeRepositoryRootMoveInspection> {
+  const candidate = await moveCandidate(configPath, plan);
+  return candidate.status === "move" ? { status: "move", stage: candidate.stage } : candidate;
 }
 
 /**
@@ -97,7 +150,15 @@ export async function prepareNodeRepositoryRootMove(
   approved: NodeRepositoryRootMoveStage,
 ): Promise<PreparedNodeRepositoryRootMove> {
   const candidate = await moveCandidate(configPath, plan);
-  if (candidate === null || JSON.stringify(candidate.stage) !== JSON.stringify(approved))
+  // A store that diverged since planning is refused again here, still before any write.
+  if (candidate.status === "refused" && candidate.reason !== "node_repository_root_move_blocked")
+    failNodeFleetApply(
+      candidate.reason,
+      candidate.reason === "node_root_move_store_diverged"
+        ? "The new checkout's event store holds another history than the registered checkout's."
+        : "The new checkout's event store could not be compared with the registered checkout's.",
+    );
+  if (candidate.status !== "move" || JSON.stringify(candidate.stage) !== JSON.stringify(approved))
     failNodeFleetApply(
       "node_repository_root_move_plan_stale",
       "The Node configuration changed after the checkout move was planned.",

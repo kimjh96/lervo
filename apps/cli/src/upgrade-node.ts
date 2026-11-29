@@ -22,14 +22,12 @@ import {
   type DescribeInstalledNodeLauncher,
   type InstalledNodeLauncher,
 } from "./node-fleet-runtime-material.js";
-import {
-  inspectNodeRepositoryRootMove,
-  type NodeRepositoryRootMoveStage,
-} from "./node-repository-root-move.js";
+import { inspectNodeRepositoryRootMove } from "./node-repository-root-move.js";
 import { readNodeServiceCoordinates } from "./node-service-coordinates.js";
 import { nodeServiceToolDirectories } from "./node-service-tool-directories.js";
 
 import {
+  repositoryRootMoveStage,
   sha256,
   stage,
   type NodeUpgradeInspection,
@@ -85,23 +83,6 @@ function waitsOnlyForHub(status: NodeFleetInstanceStatus | undefined): boolean {
       ["ready", "disabled", "unavailable:hub_unavailable"].includes(value),
     ) && components.some((value) => value === "unavailable:hub_unavailable")
   );
-}
-
-/** A move is safe to apply only when the configuration still names the root it leaves. */
-function rootMoveStage(
-  fields: Omit<Parameters<typeof stage>[0], "disposition" | "reason">,
-  move: NodeRepositoryRootMoveStage | null,
-): NodeUpgradeStage {
-  if (move === null)
-    return stage({
-      ...fields,
-      disposition: "blocked",
-      reason: "node_repository_root_move_blocked",
-    });
-  return {
-    ...stage({ ...fields, disposition: "safe_apply", reason: "node_repository_root_moved" }),
-    repositoryRootMove: move,
-  };
 }
 
 export async function inspectRegisteredNodeUpgrade(
@@ -308,9 +289,9 @@ export async function inspectRegisteredNodeUpgrade(
   // ADR-0672: a move restarts the Node at the new checkout with only its root rewritten.
   if (plan.registry.reconciliation === "move") {
     const move = transitionLegacy
-      ? null
+      ? ({ status: "refused", reason: "node_repository_root_move_blocked" } as const)
       : await inspectNodeRepositoryRootMove(coordinates.config, plan);
-    return inspected(rootMoveStage(deploymentFields, move), move !== null);
+    return inspected(repositoryRootMoveStage(deploymentFields, move), move.status === "move");
   }
   const fleet = await inspectNodeFleetStatus({ registryPath });
   const status = fleet.instances.find((item) => item.projectId === projectId);

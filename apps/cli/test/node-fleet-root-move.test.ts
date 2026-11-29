@@ -12,6 +12,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import {
   SQLiteNodeWorkAdmission,
@@ -28,6 +29,7 @@ import {
 } from "@lervo/repository-registry";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { recordCheckoutEvent } from "./event-history-fixture.js";
 import { runCli } from "../src/main.js";
 import { applyNodeFleetOnboarding } from "../src/node-fleet-apply.js";
 import {
@@ -216,10 +218,23 @@ async function movedNode() {
 
 type Fixture = Awaited<ReturnType<typeof movedNode>>;
 
+/** The old checkout's admission rows: a refused move never freezes its scope. */
+function frozenScopes(root: string): number {
+  const database = new DatabaseSync(nodeWorkAdmissionDatabasePath(root), { readOnly: true });
+  try {
+    const row = database
+      .prepare("SELECT COUNT(*) AS count FROM node_work_scope WHERE freeze_token IS NOT NULL")
+      .get() as { count: number };
+    return Number(row.count);
+  } finally {
+    database.close();
+  }
+}
+
 async function prepared(f: Fixture) {
-  const stage = await inspectNodeRepositoryRootMove(f.config, f.plan);
-  expect(stage).not.toBeNull();
-  return prepareNodeRepositoryRootMove(f.config, f.plan, stage!);
+  const move = await inspectNodeRepositoryRootMove(f.config, f.plan);
+  if (move.status !== "move") throw new Error(`The move was refused: ${move.reason}`);
+  return prepareNodeRepositoryRootMove(f.config, f.plan, move.stage);
 }
 
 describe("moving a running repository Node to another checkout (ADR-0672)", () => {
@@ -230,6 +245,11 @@ describe("moving a running repository Node to another checkout (ADR-0672)", () =
       expect(f.running()?.root).toBe(f.previous);
       const original = await readFile(f.config, "utf8");
       const previousBytes = await checkoutBytes(f.previous);
+      // A new checkout without an event store keeps the move as it was before ADR-0672's check.
+      expect(await inspectNodeRepositoryRootMove(f.config, f.plan)).toMatchObject({
+        status: "move",
+        stage: { targetStore: "absent" },
+      });
       const move = await prepared(f);
       try {
         f.healthReads.length = 0;
@@ -263,6 +283,86 @@ describe("moving a running repository Node to another checkout (ADR-0672)", () =
     }
   });
 
+  it("refuses a checkout with another event history before any fence or write (ADR-0672)", async () => {
+    const f = await movedNode();
+    try {
+      // The argo shape: each checkout recorded its own history for the same project.
+      await recordCheckoutEvent(f.previous);
+      await recordCheckoutEvent(f.previous);
+      await recordCheckoutEvent(f.next);
+      const before = await f.snapshot();
+      const move = await inspectNodeRepositoryRootMove(f.config, f.plan);
+      expect(move).toMatchObject({
+        status: "refused",
+        reason: "node_root_move_store_diverged",
+        stores: { source: { eventCount: 2 }, target: { eventCount: 1 } },
+      });
+      if (move.status !== "refused" || move.reason !== "node_root_move_store_diverged")
+        throw new Error("not refused");
+      expect(move.stores.target.genesisEventId).not.toBe(move.stores.source.genesisEventId);
+      expect(await f.snapshot()).toEqual(before);
+      expect(await readdir(resolve(f.config, ".."))).toEqual(["config.json"]);
+      expect(frozenScopes(f.previous)).toBe(0);
+      expect(f.running()?.root).toBe(f.previous);
+    } finally {
+      f.close();
+    }
+  });
+
+  it("refuses again at apply when the new checkout's history diverged after planning", async () => {
+    const f = await movedNode();
+    try {
+      await recordCheckoutEvent(f.previous);
+      const move = await inspectNodeRepositoryRootMove(f.config, f.plan);
+      if (move.status !== "move") throw new Error(`The move was refused: ${move.reason}`);
+      expect(move.stage.targetStore).toBe("absent");
+      await recordCheckoutEvent(f.next);
+      const before = await f.snapshot();
+      await expect(
+        prepareNodeRepositoryRootMove(f.config, f.plan, move.stage),
+      ).rejects.toMatchObject({ code: "node_root_move_store_diverged" });
+      expect(await f.snapshot()).toEqual(before);
+      expect(await readdir(resolve(f.config, ".."))).toEqual(["config.json"]);
+      expect(frozenScopes(f.previous)).toBe(0);
+      expect(f.running()?.root).toBe(f.previous);
+    } finally {
+      f.close();
+    }
+  });
+
+  it("moves into a checkout whose history is a prefix of the registered one", async () => {
+    const f = await movedNode();
+    try {
+      await recordCheckoutEvent(f.previous);
+      // A copy of the registered checkout's history; the admission store stays its own.
+      await cp(resolve(f.previous, ".lervo/data"), resolve(f.next, ".lervo/data"), {
+        recursive: true,
+        filter: (path) => !path.includes("node-work-admission.sqlite"),
+      });
+      await mkdir(resolve(f.next, ".lervo/state"), { recursive: true });
+      await recordCheckoutEvent(f.previous);
+      const inspected = await inspectNodeRepositoryRootMove(f.config, f.plan);
+      expect(inspected).toMatchObject({ status: "move", stage: { targetStore: "compatible" } });
+      const move = await prepared(f);
+      try {
+        await expect(
+          applyNodeFleetOnboarding({
+            plan: f.plan,
+            configPath: f.config,
+            homeDirectory: f.home,
+            configurationSource: move.configurationSource,
+            ports: f.ports(),
+          }),
+        ).resolves.toMatchObject({ registry: { change: "moved" } });
+      } finally {
+        await move.cleanup();
+      }
+      expect(f.running()?.root).toBe(f.next);
+    } finally {
+      f.close();
+    }
+  });
+
   it("refuses a move that does not come with its prepared configuration", async () => {
     const f = await movedNode();
     try {
@@ -285,10 +385,13 @@ describe("moving a running repository Node to another checkout (ADR-0672)", () =
   it("refuses a configuration that changed after the move was planned", async () => {
     const f = await movedNode();
     try {
-      const stage = await inspectNodeRepositoryRootMove(f.config, f.plan);
+      const move = await inspectNodeRepositoryRootMove(f.config, f.plan);
+      if (move.status !== "move") throw new Error(`The move was refused: ${move.reason}`);
       const edited = (await readFile(f.config, "utf8")).replace("node:argo", "node:argo-edited");
       await writeFile(f.config, edited, { mode: 0o600 });
-      await expect(prepareNodeRepositoryRootMove(f.config, f.plan, stage!)).rejects.toMatchObject({
+      await expect(
+        prepareNodeRepositoryRootMove(f.config, f.plan, move.stage),
+      ).rejects.toMatchObject({
         code: "node_repository_root_move_plan_stale",
       });
       expect(await readdir(resolve(f.config, ".."))).toEqual(["config.json"]);

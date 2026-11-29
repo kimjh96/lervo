@@ -3,7 +3,10 @@ import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
+import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { recordCheckoutEvent } from "./event-history-fixture.js";
 
 import { inspectRegisteredNodeUpgrade, applyRegisteredNodeUpgrade } from "../src/upgrade-node.js";
 
@@ -106,6 +109,7 @@ describe("repository upgrade of a Node registered at another checkout (ADR-0672)
       repositoryRootMove: {
         sourceHash: sha256(original(previous)),
         movedHash: sha256(original(next)),
+        targetStore: "absent",
       },
     });
     expect(JSON.stringify(result.stage)).not.toContain(parent);
@@ -138,6 +142,43 @@ describe("repository upgrade of a Node registered at another checkout (ADR-0672)
     });
     expect(result.stage.repositoryRootMove).toBeUndefined();
     expect(result.replaceDeployment).toBe(false);
+  });
+
+  it("holds a move into another event history as Lervo debt with both histories named", async () => {
+    // Each checkout of the project recorded its own history, as argo's two checkouts did.
+    for (const [root, events] of [
+      [previous, 3],
+      [next, 1],
+    ] as const) {
+      await applyInitPlan(
+        await createInitPlan({ root, name: "argo", projectId: "prj_argo12345678" }),
+      );
+      for (let index = 0; index < events; index += 1) await recordCheckoutEvent(root);
+    }
+    const result = await inspectRegisteredNodeUpgrade(next, "prj_argo12345678", "0.31.0");
+    expect(result.stage).toMatchObject({
+      disposition: "lervo_debt",
+      reason: "node_root_move_store_diverged",
+      repositoryRootMoveStores: {
+        source: { eventCount: 3 },
+        target: { eventCount: 1 },
+      },
+    });
+    const stores = result.stage.repositoryRootMoveStores!;
+    expect(stores.source.genesisEventId).not.toBe(stores.target.genesisEventId);
+    expect(result.stage.blockers?.[0]?.code).toBe("node_root_move_store_diverged");
+    expect(result.stage.blockers?.[0]?.message).toContain(
+      `genesis ${stores.source.genesisEventId}, 3 events`,
+    );
+    expect(result.stage.blockers?.[0]?.message).toContain(
+      `genesis ${stores.target.genesisEventId}, 1 event`,
+    );
+    expect(result.stage.repositoryRootMove).toBeUndefined();
+    expect(result.replaceDeployment).toBe(false);
+    expect(JSON.stringify(result.stage)).not.toContain(parent);
+    // Refused before any write: no backup, no candidate, the configuration unchanged.
+    expect(await readdir(resolve(parent, "nodes"))).toEqual(["config.json"]);
+    expect(await readFile(fixture.config, "utf8")).toBe(original(previous));
   });
 
   it("blocks a move that a legacy singleton transition would accompany", async () => {
