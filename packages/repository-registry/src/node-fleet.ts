@@ -6,6 +6,7 @@ import { basename, dirname, isAbsolute, resolve } from "node:path";
 import { loadProjectManifest, resolveProjectPaths } from "@lervo/project";
 import { calculateProjectIdentityHash } from "@lervo/sync-contract";
 
+import { observeNodeFleetCheckoutMove } from "./node-fleet-move.js";
 import { defaultRepositoryRegistryPath, RepositoryRegistryError } from "./registry.js";
 import type {
   NodeFleetInstanceRegistration,
@@ -415,6 +416,13 @@ function sameDesired(
   return JSON.stringify(coordinates) === JSON.stringify(desired);
 }
 
+const registryActionCodes = {
+  register: "register_fleet_instance",
+  refresh: "refresh_fleet_instance",
+  move: "move_fleet_instance",
+  unchanged: "register_fleet_instance",
+} as const satisfies Record<NodeFleetRegistryReconciliation, NodeFleetOnboardingAction["code"]>;
+
 function planIdentifier(value: unknown): string {
   const digest = createHash("sha256").update(JSON.stringify(value)).digest("hex");
   return `nfp_${digest.slice(0, 24)}`;
@@ -449,8 +457,14 @@ export async function createNodeFleetOnboardingPlan(input: {
   if (nodeConflict !== undefined) {
     fail("node_fleet_node_conflict", "The Node identity already belongs to a different project.");
   }
+  const moved = await observeNodeFleetCheckoutMove({
+    repositoryRegistryPath: repositoryRegistryPathBesideNodeFleet(registryPath),
+    current,
+    desired,
+  });
   if (
     current !== null &&
+    !moved &&
     (current.repositoryRoot !== desired.repositoryRoot || current.nodeId !== desired.nodeId)
   )
     fail(
@@ -459,7 +473,13 @@ export async function createNodeFleetOnboardingPlan(input: {
     );
 
   const reconciliation: NodeFleetRegistryReconciliation =
-    current === null ? "register" : sameDesired(current, desired) ? "unchanged" : "refresh";
+    current === null
+      ? "register"
+      : moved
+        ? "move"
+        : sameDesired(current, desired)
+          ? "unchanged"
+          : "refresh";
   const homeDirectory = input.homeDirectory ?? homedir();
   const targetPath = nodeFleetServiceTargetPath(
     homeDirectory,
@@ -480,7 +500,7 @@ export async function createNodeFleetOnboardingPlan(input: {
   const legacyTargetState = legacyTargetObservation.state;
   const actions: NodeFleetOnboardingAction[] = [
     {
-      code: reconciliation === "refresh" ? "refresh_fleet_instance" : "register_fleet_instance",
+      code: registryActionCodes[reconciliation],
       state: reconciliation === "unchanged" ? "not_required" : "required",
       authority: "local_state_write",
       failureMeaning:
@@ -577,8 +597,14 @@ export async function registerNodeFleetInstance(input: {
   const sameProject = registry.instances.find((entry) => entry.projectId === next.projectId);
   const sameRoot = registry.instances.find((entry) => entry.repositoryRoot === next.repositoryRoot);
   const sameNode = registry.instances.find((entry) => entry.nodeId === next.nodeId);
+  const moved = await observeNodeFleetCheckoutMove({
+    repositoryRegistryPath: repositoryRegistryPathBesideNodeFleet(registryPath),
+    current: sameProject,
+    desired: next,
+  });
   if (
     sameProject !== undefined &&
+    !moved &&
     (sameProject.repositoryRoot !== next.repositoryRoot || sameProject.nodeId !== next.nodeId)
   )
     fail(
@@ -619,5 +645,8 @@ export async function registerNodeFleetInstance(input: {
     instances,
   });
   await writeRegistry(registryPath, updated, registry);
-  return { change: sameProject === undefined ? "registered" : "refreshed", registration: next };
+  return {
+    change: sameProject === undefined ? "registered" : moved ? "moved" : "refreshed",
+    registration: next,
+  };
 }

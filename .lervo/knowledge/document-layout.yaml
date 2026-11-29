@@ -141,6 +141,10 @@ routes:
     path: operations/security
     priority: 62
     description: "Scope carried from the legacy title terms: bearer token; trust material; credential; tls."
+  - id: operations.services.repository-nodes
+    path: operations/services/repository-nodes
+    priority: 62
+    description: "Repository Node fleet operations: registered Node coordinates, configuration transitions, and moves to another checkout of the same project."
   - id: operations.services
     path: operations/services
     priority: 61

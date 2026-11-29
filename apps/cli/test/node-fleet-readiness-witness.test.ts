@@ -198,6 +198,7 @@ describe("the Node upgrade with a predecessor witness", () => {
           repositoryRoot: root,
           runtimeVersion: "0.30.2",
         },
+        registry: { reconciliation: "unchanged", current: null },
       },
       configPath,
       stage: {

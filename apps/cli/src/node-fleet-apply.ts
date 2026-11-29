@@ -1,12 +1,12 @@
 import { pinRuntimeRollbackPredecessor } from "./node-runtime-rollback-pins.js";
 import { createHash } from "node:crypto";
-import { chmod, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
-import { loadNodeRuntimeConfig } from "@lervo/node-runtime";
 import {
   createNodeFleetOnboardingPlan,
+  nodeFleetPredecessorHealthPath,
   registerNodeFleetInstance,
   registerRepository,
   repositoryRegistryPathBesideNodeFleet,
@@ -35,6 +35,10 @@ import {
   captureNodeFleetReadinessBaseline,
   observeNodeFleetReadiness,
 } from "./node-fleet-readiness.js";
+import {
+  retainMovedNodeConfig,
+  verifyNodeFleetConfigBinding,
+} from "./node-fleet-config-binding.js";
 import { transitionLegacyNodeSingleton } from "./node-fleet-legacy-transition.js";
 import { pointCurrentNodeRuntimeAt } from "./node-runtime-pointer.js";
 import { nodeServiceToolDirectories } from "./node-service-tool-directories.js";
@@ -51,10 +55,6 @@ export {
   observeNodeFleetReadiness,
 } from "./node-fleet-readiness.js";
 export { assertNodeFleetExecutable } from "./node-fleet-runtime-material.js";
-
-function safeAbsolute(value: string): boolean {
-  return resolve(value) === value && !/[\0\r\n]/u.test(value);
-}
 
 function serviceArgs(input: {
   action: "install" | "upgrade" | "rollback" | "remove";
@@ -142,29 +142,13 @@ export async function applyNodeFleetOnboarding(input: {
       "The legacy singleton is absent or unsafe and cannot be transitioned.",
     );
 
-  const configPath = resolve(input.configPath);
-  if (!safeAbsolute(configPath))
-    fail("node_fleet_config_invalid", "The Node runtime config path must be absolute and safe.");
-  const config = await loadNodeRuntimeConfig(configPath).catch((error: unknown) =>
-    fail("node_fleet_config_invalid", "The Node runtime config could not be verified.", error),
-  );
-  const configRoot = await realpath(config.repositoryRoot).catch((error: unknown) =>
-    fail(
-      "node_fleet_config_invalid",
-      "The configured repository root could not be verified.",
-      error,
-    ),
-  );
-  if (
-    configRoot !== current.desired.repositoryRoot ||
-    config.hub.destinationId !== current.desired.destinationId ||
-    (config.remoteCommands !== undefined && config.remoteCommands.nodeId !== current.desired.nodeId)
-  ) {
-    fail(
-      "node_fleet_config_mismatch",
-      "The runtime config does not match the planned repository, destination, or Node identity.",
-    );
-  }
+  const configPath = await verifyNodeFleetConfigBinding({
+    plan: current,
+    configPath: input.configPath,
+    ...(input.configurationSource === undefined
+      ? {}
+      : { configurationSource: input.configurationSource }),
+  });
   // A Node's checkout is a repository this host knows. Joining the host repository registry before
   // any service effect keeps `lervo repository list|resolve` consistent with the fleet, and a
   // conflicting stale entry stops onboarding while nothing has changed yet.
@@ -193,16 +177,22 @@ export async function applyNodeFleetOnboarding(input: {
   const temporaryDirectory = await mkdtemp(resolve(tmpdir(), "lervo-node-service-"));
   const definition = resolve(temporaryDirectory, "service-definition");
   const previousDefinition = resolve(temporaryDirectory, "previous-service-definition");
-  // An existing service's health is the regression baseline; a first install has none.
+  // An existing service's health is the regression baseline; a first install has none. A moved
+  // Node's predecessor still writes it at the checkout it is leaving (ADR-0672).
   const baseline =
     current.service.targetState === "present_unverified"
-      ? await captureNodeFleetReadinessBaseline(current.desired.healthPath, ports, new Date())
+      ? await captureNodeFleetReadinessBaseline(
+          nodeFleetPredecessorHealthPath(current),
+          ports,
+          new Date(),
+        )
       : ({ status: "not_applicable" } as const);
   const appliedAt = new Date();
   let service: NodeFleetServiceResult | null = null;
   let compensated = false;
   let registryCommitted = false;
   let rollbackDefinition = true;
+  let restoreConfiguration: string | undefined;
   let serviceStartedAt: number;
   const options = {
     ...ports.serviceOptions,
@@ -224,7 +214,8 @@ export async function applyNodeFleetOnboarding(input: {
         }),
         options,
       );
-    } else if (service.change === "upgraded" && rollbackDefinition) {
+    } else if (service.change === "upgraded" && (rollbackDefinition || restoreConfiguration)) {
+      // ADR-0672: undoing a move also carries the configuration back to the checkout it left.
       await manageRuntimeService(
         serviceArgs({
           action: "rollback",
@@ -235,6 +226,9 @@ export async function applyNodeFleetOnboarding(input: {
           executable,
           config: configPath,
           pathDirectories,
+          ...(restoreConfiguration === undefined
+            ? {}
+            : { configurationSource: restoreConfiguration }),
         }),
         options,
       );
@@ -277,6 +271,7 @@ export async function applyNodeFleetOnboarding(input: {
         });
       await writeFile(previousDefinition, currentBytes, { mode: 0o600, flag: "wx" });
       await chmod(previousDefinition, 0o600);
+      restoreConfiguration = await retainMovedNodeConfig(current, configPath, temporaryDirectory);
       service = (await manageRuntimeService(
         serviceArgs({
           action: "upgrade",
