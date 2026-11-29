@@ -36,7 +36,7 @@ The hash is a digest of layout policy and counts. It carries no rule text or pat
 
 - With the 11 `axli` candidates parked, each cycle pays one layout evaluation instead of 11 full apply attempts. Before this change, those attempts cost 20.9 seconds of CPU per cycle.
 - The first cycle after upgrade retries each recorded candidate once, because older records have no hash. From then on, the candidates are parked.
-- Parking does not land the rules. Generated rules still go into one flat directory, so `axli` cannot apply them until its layout allows more documents there. Attention keeps reporting the 11 failures. Giving generated rules a layout that does not stop at one directory's limit is a separate decision, tracked from #762.
+- Parking does not land the rules. Generated rules still go into one flat directory, so `axli` cannot apply them until its layout allows more documents there. Attention keeps reporting the 11 failures. [ADR-0684](0684-bound-the-owner-rule-folder-by-what-context-delivers.md) raises that folder's limit to the 64 rules context delivers. Giving generated rules more than one directory is a separate decision, tracked from #762.
 
 ## Verification
 

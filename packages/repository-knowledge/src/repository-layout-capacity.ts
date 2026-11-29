@@ -7,6 +7,7 @@ import {
 } from "@lervo/documents";
 import type { DecisionTaxonomy } from "@lervo/project";
 
+import { withGeneratedInstructionCapacity } from "./generated-instruction-capacity.js";
 import { providerSurfaceRoles } from "./provider-surface-descriptors.js";
 import type { RepositoryLayoutCandidate } from "./repository-layout-candidates.js";
 import type { RepositoryKnowledgeScan } from "./types.js";
@@ -90,7 +91,7 @@ export function holdRepositoryLayoutMovesOverCapacity(input: {
         destinationPath: candidate.toPath,
         contentHash: candidate.source.contentHash ?? "",
       })),
-      policy: input.taxonomy.documentPolicy.capacity,
+      policy: withGeneratedInstructionCapacity(input.taxonomy.documentPolicy.capacity),
       roles,
     });
     const overfilled = evaluation.blockers.filter(

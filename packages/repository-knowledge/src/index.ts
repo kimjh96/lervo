@@ -33,6 +33,7 @@ export * from "./compiler.js";
 export * from "./css-source-units.js";
 export * from "./decision-layout.js";
 export * from "./document-layout-enforcement.js";
+export * from "./generated-instruction-capacity.js";
 export * from "./document-layout.js";
 export type { ApplicationContentEvidence } from "./application-content-evidence.js";
 export * from "./document-route-classification-contract.js";

@@ -12,6 +12,7 @@ import { loadDecisionTaxonomy, loadProjectManifest } from "@lervo/project";
 
 import { stableId } from "./integrity.js";
 import { loadRepositoryKnowledgePolicy } from "./policy.js";
+import { withGeneratedInstructionCapacity } from "./generated-instruction-capacity.js";
 import { providerSurfaceRoles } from "./provider-surface-descriptors.js";
 import { scanRepositoryKnowledge } from "./scanner.js";
 import { RepositoryKnowledgeError } from "./types.js";
@@ -83,7 +84,7 @@ export async function evaluateCurrentRepositoryDocumentLayout(input: {
       const converted = layoutOperation(operation);
       return converted === null ? [] : [converted];
     }),
-    policy: taxonomy.documentPolicy.capacity,
+    policy: withGeneratedInstructionCapacity(taxonomy.documentPolicy.capacity),
     roles: [...taxonomy.documentPolicy.roles, ...providerSurfaceRoles()],
   });
 }

@@ -16,7 +16,8 @@ import { MAX_CONTEXT_SOURCE_BYTES } from "./source-limits.js";
 
 export const GENERATED_INSTRUCTION_DIRECTORY = "docs/instructions/generated";
 const RULE_FILE = /^rule_[a-f0-9]{24}\.md$/u;
-const MAXIMUM_RULES = 64;
+/** The most owner rules context delivers; a 65th rule file fails as `instruction_catalog_overflow`. */
+export const MAXIMUM_GENERATED_INSTRUCTIONS = 64;
 
 export interface InstructionSource {
   path: string;
@@ -54,7 +55,10 @@ export async function generatedInstructionPaths(root: string): Promise<string[]>
   let entries = 0;
   for await (const entry of await opendir(directory)) {
     entries += 1;
-    if (entries > 4096 || (RULE_FILE.test(entry.name) && paths.length === MAXIMUM_RULES))
+    if (
+      entries > 4096 ||
+      (RULE_FILE.test(entry.name) && paths.length === MAXIMUM_GENERATED_INSTRUCTIONS)
+    )
       throw new ContextPreparationError(
         "instruction_catalog_overflow",
         "Instruction catalog exceeds its supported capacity.",
