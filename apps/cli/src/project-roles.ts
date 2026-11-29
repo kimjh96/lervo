@@ -136,6 +136,18 @@ async function ownSource(root: string, roleId: string, contracts: ResolvedRoleCo
 }
 
 /**
+ * Refuses to replace a role source whose bytes are no longer those the change was made from, such
+ * as one another checkout rewrote meanwhile: `role_contract_stale`, and nothing is written.
+ */
+async function assertSourceUnchanged(root: string, roleId: string, bytes: string) {
+  if ((await readOwnRoleSource(root, roleId))?.bytes !== bytes)
+    throw new RoleContractError(
+      "role_contract_stale",
+      `${projectRolePath(roleId)} changed while this change was prepared; nothing was written.`,
+    );
+}
+
+/**
  * Moves every agent and assignment bound to the edited role to its new version, as ADR-0561's
  * refresh does. A plan with ambiguous capability targets restores the previous source and fails
  * with `role_binding_blocked`; a refresh that stops partway resumes on the next `lervo upgrade`.
@@ -184,6 +196,7 @@ export async function editProjectRole(
   if (edit.name !== undefined) assertRoleNameAvailable(names, edit.name, roleId);
   const after = contractOf(await previewRoleContracts(shared, [next]), roleId);
   const holders = await readRoleHolders(shared, roleId);
+  await assertSourceUnchanged(shared, roleId, own.bytes);
   await writeRoleSource(shared, next, "replace");
   await refreshBindings(shared, roleId, own.bytes);
   await followSharedRoleSource(checkouts, roleId, own.bytes, next);
@@ -230,6 +243,7 @@ export async function removeProjectRole(
       `Role ${roleId} is held by ${holders.agentIds.length} agent(s) and ${holders.assignmentIds.length} open assignment(s); move or retire them first.`,
       { agentIds: holders.agentIds, assignmentIds: holders.assignmentIds },
     );
+  await assertSourceUnchanged(shared, roleId, own.bytes);
   const keptPath = await keepRemovedRoleSource(shared, roleId, own.bytes);
   await removeRoleSource(shared, roleId);
   await followSharedRoleSource(checkouts, roleId, own.bytes, null);

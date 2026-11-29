@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { access, mkdtemp, readFile, realpath, rm } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
@@ -23,7 +23,7 @@ afterEach(async () => {
 const git = (cwd: string, ...args: string[]) =>
   run("git", ["-c", "user.email=t@example.invalid", "-c", "user.name=T", ...args], { cwd });
 
-async function cli(cwd: string, args: string[]): Promise<string> {
+async function attempt(cwd: string, args: string[]) {
   const out: string[] = [];
   const err: string[] = [];
   const code = await runCli(args, {
@@ -31,12 +31,33 @@ async function cli(cwd: string, args: string[]): Promise<string> {
     stdout: (message) => out.push(message),
     stderr: (message) => err.push(message),
   });
-  expect(code, `${args.join(" ")}: ${err.join("")}`).toBe(0);
-  return out.join("");
+  return { code, stdout: out.join(""), stderr: err.join("") };
 }
 
-/** A registered Lervo repository, committed, with two linked worktrees beside it. */
-async function repositoryWithWorktrees() {
+async function cli(cwd: string, args: string[]): Promise<string> {
+  const result = await attempt(cwd, args);
+  expect(result.code, `${args.join(" ")}: ${result.stderr}`).toBe(0);
+  return result.stdout;
+}
+
+const learningEngineer = [
+  "role",
+  "add",
+  "--name",
+  "Learning Engineer",
+  "--description",
+  "Builds the learning pipeline.",
+  "--from",
+  "developer",
+  "--write",
+  "--json",
+];
+
+/**
+ * A Lervo repository, committed, with two linked worktrees beside it: registered on this host
+ * unless `registered` is false, in which case it keeps no event store either.
+ */
+async function repositoryWithWorktrees(registered = true) {
   const base = await realpath(await mkdtemp(resolve(tmpdir(), "lervo-role-worktrees-")));
   roots.push(base);
   const state = resolve(base, "state");
@@ -48,16 +69,18 @@ async function repositoryWithWorktrees() {
   await cli(main, ["init", "--name", "role-worktrees"]);
   await git(main, "add", "-A");
   await git(main, "commit", "-q", "-m", "base");
-  await cli(main, [
-    "repository",
-    "register",
-    "--root",
-    main,
-    "--registry",
-    resolve(state, "repositories.json"),
-    "--write",
-    "--json",
-  ]);
+  if (!registered) await rm(resolve(main, ".lervo/data"), { recursive: true, force: true });
+  if (registered)
+    await cli(main, [
+      "repository",
+      "register",
+      "--root",
+      main,
+      "--registry",
+      resolve(state, "repositories.json"),
+      "--write",
+      "--json",
+    ]);
   const first = resolve(base, "first");
   const second = resolve(base, "second");
   await git(main, "worktree", "add", "-q", "-b", "first", first);
@@ -75,20 +98,9 @@ describe("project roles in a linked worktree (ADR-0674)", () => {
   it("writes a role a worktree adds to the main checkout, where every checkout resolves it", async () => {
     const { main, first, second } = await repositoryWithWorktrees();
     // As in the axli incident: `lervo role add` run in a linked worktree, then a hire there.
-    const added = JSON.parse(
-      await cli(first, [
-        "role",
-        "add",
-        "--name",
-        "Learning Engineer",
-        "--description",
-        "Builds the learning pipeline.",
-        "--from",
-        "developer",
-        "--write",
-        "--json",
-      ]),
-    ) as { role: { roleId: string; contractHash: string } };
+    const added = JSON.parse(await cli(first, learningEngineer)) as {
+      role: { roleId: string; contractHash: string };
+    };
     expect(added.role.roleId).toBe("learning-engineer");
     expect(await exists(resolve(main, ".lervo/roles/learning-engineer.json"))).toBe(true);
     expect(await exists(resolve(first, ".lervo/roles/learning-engineer.json"))).toBe(false);
@@ -158,5 +170,45 @@ describe("project roles in a linked worktree (ADR-0674)", () => {
     await removeProjectRole(first, "machining", undefined);
     expect(await exists(resolve(main, ".lervo/roles/machining.json"))).toBe(false);
     expect(await exists(resolve(first, ".lervo/roles/machining.json"))).toBe(false);
+  });
+
+  it("writes nothing in the main checkout but the role source", async () => {
+    const { main, first } = await repositoryWithWorktrees();
+    await cli(first, learningEngineer);
+    // Lervo's own local data is ignored by Git; the checkout's files change by one role source.
+    const { stdout } = await git(main, "status", "--porcelain", "--untracked-files=all");
+    expect(stdout.trim().split("\n")).toEqual(["?? .lervo/roles/learning-engineer.json"]);
+  });
+
+  it("refuses a role whose ID the main checkout already holds with other bytes", async () => {
+    const { main, first } = await repositoryWithWorktrees();
+    // As at 19:35:24 in the axli incident: a source copied into the main checkout by hand.
+    const copied = `${JSON.stringify({
+      schemaVersion: 1,
+      kind: "lervo_repository_role",
+      roleId: "learning-engineer",
+      version: "1.0.0",
+      extends: [{ roleId: "developer", version: "1.0.0" }],
+      profile: { name: "Learning Lead", description: "A hand-copied source." },
+      checks: [],
+    })}\n`;
+    await mkdir(resolve(main, ".lervo/roles"), { recursive: true });
+    await writeFile(resolve(main, ".lervo/roles/learning-engineer.json"), copied);
+    const refused = await attempt(first, [...learningEngineer, "--role", "learning-engineer"]);
+    expect(refused.code).toBe(1);
+    expect(refused.stderr).toContain("(role_exists)");
+    expect(await readFile(resolve(main, ".lervo/roles/learning-engineer.json"), "utf8")).toBe(
+      copied,
+    );
+    expect(await exists(resolve(first, ".lervo/roles/learning-engineer.json"))).toBe(false);
+  });
+
+  it("fails rather than write only the worktree when Lervo records no main checkout", async () => {
+    const { main, first } = await repositoryWithWorktrees(false);
+    const refused = await attempt(first, learningEngineer);
+    expect(refused.code).toBe(1);
+    expect(refused.stderr).toContain("(role_checkout_unavailable)");
+    expect(await exists(resolve(first, ".lervo/roles/learning-engineer.json"))).toBe(false);
+    expect(await exists(resolve(main, ".lervo/roles/learning-engineer.json"))).toBe(false);
   });
 });

@@ -1,5 +1,10 @@
 import { registerAgent, type WorkforceAgent, type WorkforceProvider } from "@lervo/agent-workforce";
-import { ensureTemplateRole, HIRING_REQUEST_TYPE, resolveRoleContract } from "@lervo/roles";
+import {
+  ensureTemplateRole,
+  HIRING_REQUEST_TYPE,
+  isRoleTemplateId,
+  resolveRoleContract,
+} from "@lervo/roles";
 
 import { noticeEffect } from "./effect-notice.js";
 import { assertOrganizationAuthority } from "./organization-authority.js";
@@ -18,6 +23,25 @@ export interface AgentHireRequest {
 }
 
 /**
+ * Where a hire writes a template role it lacks: the main checkout of a linked worktree, which
+ * every checkout reads (ADR-0674). A hire that writes nothing, because the role is no template or
+ * already resolves, needs no shared checkout.
+ */
+async function templateRoleRoot(root: string, roleId: string): Promise<string> {
+  if (!isRoleTemplateId(roleId)) return root;
+  try {
+    return (await roleSourceCheckouts(root)).shared;
+  } catch (error) {
+    const present = await resolveRoleContract(root, roleId).then(
+      () => true,
+      () => false,
+    );
+    if (present) return root;
+    throw error;
+  }
+}
+
+/**
  * Hires an agent, as `lervo agent hire` and the core link's `agent.hire` do. A project without a
  * template role, such as `product-owner`, gets it on its first hire, reported after the fact with
  * an undo that retires the agent. An agent hires only when its role carries `agent.hire`, and the
@@ -26,8 +50,7 @@ export interface AgentHireRequest {
 export async function hireAgent(root: string, request: AgentHireRequest): Promise<WorkforceAgent> {
   await assertOrganizationAuthority(root, request.actorAgentId, HIRING_REQUEST_TYPE);
   const parentAgentId = request.parentAgentId ?? request.actorAgentId;
-  // A template a linked worktree writes goes to its main checkout, which every checkout reads.
-  const roleRoot = (await roleSourceCheckouts(root)).shared;
+  const roleRoot = await templateRoleRoot(root, request.roleId);
   const template = await ensureTemplateRole(roleRoot, request.roleId);
   await resolveRoleContract(root, request.roleId);
   const agent = await mutateWorkforceState(root, (recordEvent) =>

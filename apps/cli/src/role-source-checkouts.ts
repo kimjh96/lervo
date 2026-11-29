@@ -2,7 +2,11 @@
 // agent registry, and a linked worktree reads the roles its own files lack from the main checkout,
 // so a role a worktree writes only into itself is missing from every other checkout while the
 // shared registry names it. A role change in a linked worktree of a Lervo repository writes to
-// the main checkout instead; a single checkout writes to itself, as it always did.
+// the main checkout instead; a single checkout writes to itself, as it always did. Only the role
+// source itself, `.lervo/roles/<role-id>.json`, is written in the main checkout's files.
+import { lstat } from "node:fs/promises";
+import { resolve } from "node:path";
+
 import {
   readOwnRoleSource,
   removeRoleSource,
@@ -10,6 +14,7 @@ import {
   type RepositoryRoleSource,
 } from "@lervo/roles";
 
+import { CommandFailure } from "./command-error-output.js";
 import {
   defaultTerminalRootsPorts,
   resolveTerminalRoots,
@@ -23,20 +28,49 @@ export interface RoleSourceCheckouts {
   readonly own: string;
 }
 
+/** Why a linked worktree has no main checkout a role change may write to. */
+const UNSHARED: Readonly<Record<string, string>> = {
+  linked_worktree_unregistered:
+    "its main checkout is neither registered on this host nor keeps a Lervo store",
+  linked_worktree_unresolved: "Git names no main checkout for it",
+  worker_workspace: "it is a live worker workspace, whose changes integrate through review",
+};
+
+async function isLinkedWorktree(root: string): Promise<boolean> {
+  return lstat(resolve(root, ".git")).then(
+    (found) => found.isFile(),
+    () => false,
+  );
+}
+
+function unshared(root: string, why: string): never {
+  throw new CommandFailure(
+    "role_checkout_unavailable",
+    `No role changes in ${root}: ${why}. A role written only here would be missing from every other checkout of the repository; change it in the main checkout instead.`,
+    { root },
+  );
+}
+
 /**
  * The checkouts a role change at `root` touches. A linked worktree whose main checkout is a Lervo
  * repository, registered on this host or keeping its event store, writes to the main checkout,
- * as ADR-0633 records its evidence there. A main checkout, a live worker workspace, and a
- * worktree whose main checkout Lervo does not record keep their own.
+ * as ADR-0633 records its evidence there. A main checkout and a directory outside Git write to
+ * themselves. Any other linked worktree fails with `role_checkout_unavailable` rather than writing
+ * a role only it can read.
  */
 export async function roleSourceCheckouts(
   root: string,
   ports: TerminalRootsPorts = defaultTerminalRootsPorts,
 ): Promise<RoleSourceCheckouts> {
   const roots = await resolveTerminalRoots(root, ports).catch(() => null);
-  return roots?.reason === "linked_worktree"
-    ? { shared: roots.evidenceRoot, own: root }
-    : { shared: root, own: root };
+  if (roots === null)
+    return (await isLinkedWorktree(root))
+      ? unshared(root, "its repository roots could not be resolved")
+      : { shared: root, own: root };
+  if (roots.reason === "linked_worktree") return { shared: roots.evidenceRoot, own: root };
+  const why = UNSHARED[roots.reason];
+  if (why !== undefined) unshared(root, why);
+  return { shared: root, own: root };
 }
 
 /**
