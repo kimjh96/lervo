@@ -108,6 +108,11 @@ export const lervoCommandMessages: Readonly<Record<LervoCommandId, MessageDescri
   "repository holds": { id: "lervo.command.repository.holds" },
   "repository list": { id: "lervo.command.repository.list" },
   "repository node apply": { id: "lervo.command.repository.node.apply" },
+  "repository node move-history apply": { id: "lervo.command.repository.node.move_history.apply" },
+  "repository node move-history plan": { id: "lervo.command.repository.node.move_history.plan" },
+  "repository node move-history restore": {
+    id: "lervo.command.repository.node.move_history.restore",
+  },
   "repository node plan": { id: "lervo.command.repository.node.plan" },
   "repository node status": { id: "lervo.command.repository.node.status" },
   "repository register": { id: "lervo.command.repository.register" },

@@ -2634,6 +2634,24 @@
       "value": "Applied a repository node change"
     }
   ],
+  "lervo.command.repository.node.move_history.apply": [
+    {
+      "type": 0,
+      "value": "Moved the repository node and its history to this checkout"
+    }
+  ],
+  "lervo.command.repository.node.move_history.plan": [
+    {
+      "type": 0,
+      "value": "Planned moving the repository node's history"
+    }
+  ],
+  "lervo.command.repository.node.move_history.restore": [
+    {
+      "type": 0,
+      "value": "Restored a checkout after a history move"
+    }
+  ],
   "lervo.command.repository.node.plan": [
     {
       "type": 0,

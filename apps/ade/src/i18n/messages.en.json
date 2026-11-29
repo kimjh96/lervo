@@ -1023,6 +1023,18 @@
     "defaultMessage": "Applied a repository node change",
     "description": "What Lervo did when the agent ran `lervo repository node apply`, as a quiet line in the conversation."
   },
+  "lervo.command.repository.node.move_history.apply": {
+    "defaultMessage": "Moved the repository node and its history to this checkout",
+    "description": "What Lervo did when the agent ran `lervo repository node move-history apply`, as a quiet line in the conversation."
+  },
+  "lervo.command.repository.node.move_history.plan": {
+    "defaultMessage": "Planned moving the repository node's history",
+    "description": "What Lervo did when the agent ran `lervo repository node move-history plan`, as a quiet line in the conversation."
+  },
+  "lervo.command.repository.node.move_history.restore": {
+    "defaultMessage": "Restored a checkout after a history move",
+    "description": "What Lervo did when the agent ran `lervo repository node move-history restore`, as a quiet line in the conversation."
+  },
   "lervo.command.repository.node.plan": {
     "defaultMessage": "Planned a repository node change",
     "description": "What Lervo did when the agent ran `lervo repository node plan`, as a quiet line in the conversation."
