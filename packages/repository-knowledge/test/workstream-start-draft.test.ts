@@ -45,13 +45,25 @@ describe("workstream start drafts", () => {
     const { references: _references, ...withoutReferences } = draft;
     expect(problem(withoutSchemaVersion)).toContain("schemaVersion");
     expect(problem(withoutReferences)).toContain("references");
-    expect(problem({ ...draft, revision: 2 })).toMatch(/^unsupported field revision;/);
+    expect(problem({ ...draft, revision: 2 })).toMatch(
+      /^unsupported field revision; the service sets /,
+    );
     expect(problem({ ...draft, workstreamId: "wks_x", origin: {} })).toMatch(
       /^unsupported field workstreamId, origin;/,
     );
     expect(problem({ ...draft, nextActions: [""] })).toContain("/nextActions/0");
     expect(problem({ ...draft, references: [{ path: "docs/a.md" }] })).toContain("/references/0");
     expect(problem({ ...draft, references: [{ path: "docs/a.md" }] })).toContain("label");
+    expect(
+      problem({ ...draft, references: [{ path: "docs/a.md", label: "A", note: "x" }] }),
+    ).toMatch(/^\/references\/0 .*additional properties: note$/);
+    expect(problem({ ...draft, foo: 1 })).toBe("unsupported field foo");
+    expect(problem({ ...draft, a: 1, b: 1, c: 1, revision: 2, e: 1 })).toBe(
+      "unsupported field a, b, c, 2 more; the service sets workstreamId, revision, origin",
+    );
+    expect(problem({ ...draft, ["x".repeat(500)]: 1 })).toBe(
+      `unsupported field ${"x".repeat(64)}…`,
+    );
     expect(problem({ ...draft, status: "wip" })).toMatch(/^\/status .*\(active, /);
     expect(problem([draft])).toBe("the draft is not a JSON object");
   });

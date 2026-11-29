@@ -64,20 +64,48 @@ const START_DRAFT_FIELDS = new Set([
   "updatedAt",
 ]);
 
-/** The schema errors a caller needs to locate, bounded so one bad draft cannot flood a blocker. */
-const MAXIMUM_REPORTED_SCHEMA_ERRORS = 3;
+/** Fields a caller may not supply because the service owns them. */
+const SERVICE_SET_FIELDS = ["workstreamId", "revision", "origin"];
+
+/** The problems a caller needs to locate, bounded so one bad draft cannot flood a blocker. */
+const MAXIMUM_REPORTED_PROBLEMS = 3;
+
+/** Bounds a caller-supplied field name echoed into a blocker. */
+const MAXIMUM_REPORTED_NAME_LENGTH = 64;
 
 /** A built start snapshot, or the first reason the draft was refused, phrased for the caller. */
 export type StartDraftResult = { snapshot: WorkstreamSnapshot } | { problem: string };
 
+function boundedList(items: string[], separator: string): string {
+  const shown = items.slice(0, MAXIMUM_REPORTED_PROBLEMS);
+  const more = items.length - shown.length;
+  return `${shown.join(separator)}${more > 0 ? `${separator}${more} more` : ""}`;
+}
+
+function reportedName(name: string): string {
+  return name.length > MAXIMUM_REPORTED_NAME_LENGTH
+    ? `${name.slice(0, MAXIMUM_REPORTED_NAME_LENGTH)}…`
+    : name;
+}
+
 function schemaProblem(errors: Extract<ValidationResult, { valid: false }>["errors"]): string {
-  const described = errors.slice(0, MAXIMUM_REPORTED_SCHEMA_ERRORS).map((error) => {
-    const allowed = error.params.allowedValues;
-    const choices = Array.isArray(allowed) ? ` (${allowed.join(", ")})` : "";
-    return `${error.instancePath || "/"} ${error.message ?? "is invalid"}${choices}`;
-  });
-  const more = errors.length - described.length;
-  return `${described.join("; ")}${more > 0 ? `; ${more} more` : ""}`;
+  return boundedList(
+    errors.map((error) => {
+      const allowed = error.params.allowedValues;
+      const choices = Array.isArray(allowed) ? ` (${allowed.join(", ")})` : "";
+      const extra = error.params.additionalProperty;
+      const field = typeof extra === "string" ? `: ${reportedName(extra)}` : "";
+      return `${error.instancePath || "/"} ${error.message ?? "is invalid"}${field}${choices}`;
+    }),
+    "; ",
+  );
+}
+
+function unsupportedFieldProblem(unsupported: string[]): string {
+  const serviceSet = unsupported.some((key) => SERVICE_SET_FIELDS.includes(key))
+    ? `; the service sets ${SERVICE_SET_FIELDS.join(", ")}`
+    : "";
+  return `unsupported field ${boundedList(unsupported.map(reportedName), ", ")}${serviceSet}`;
 }
 
 function validatedSnapshot(snapshot: Record<string, unknown>): StartDraftResult {
@@ -126,10 +154,7 @@ export function startDraftResult(
     );
   }
   const unsupported = Object.keys(value).filter((key) => !START_DRAFT_FIELDS.has(key));
-  if (unsupported.length > 0)
-    return {
-      problem: `unsupported field ${unsupported.join(", ")}; the service sets workstreamId, revision, and origin`,
-    };
+  if (unsupported.length > 0) return { problem: unsupportedFieldProblem(unsupported) };
   const normalizedDraft = normalizedStartDraft(value);
   return validatedSnapshot({
     ...normalizedDraft,
