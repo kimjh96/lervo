@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_3f76e19051c1ca67484883b7"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Add lervo repository node move-history plan, apply, and restore, which carry a registered Node's event history into another checkout of its project and move the Node there in one guarded transition."

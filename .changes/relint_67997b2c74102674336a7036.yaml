@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_67997b2c74102674336a7036"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Name every resident Lervo process that keeps running an older CLI than the installed one, with both versions, in lervo upgrade and lervo application attention, without ever stopping it."
