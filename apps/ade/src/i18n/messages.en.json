@@ -424,20 +424,60 @@
     "description": "A tool call that failed."
   },
   "conversation.tool.files": {
-    "defaultMessage": "{count, plural, one {# file} other {# files}}",
-    "description": "Files a search tool call found, at the end of its line."
+    "defaultMessage": "{count, plural, =0 {No files} one {# file} other {# files}}",
+    "description": "Files a search tool call found, at the end of its line; a reported zero reads in words."
+  },
+  "conversation.tool.files.listed": {
+    "defaultMessage": "{count, number}+ files",
+    "description": "Files a file-pattern call listed when the provider cut the list and gave no complete count, at the end of its line."
+  },
+  "conversation.tool.image": {
+    "defaultMessage": "Image",
+    "description": "A file read that returned an image whose size the provider did not report, at the end of its line."
+  },
+  "conversation.tool.image.size": {
+    "defaultMessage": "Image, {width} × {height}",
+    "description": "A file read that returned an image, at the end of its line; {width} and {height} are its size in pixels."
   },
   "conversation.tool.lines": {
-    "defaultMessage": "{count, plural, one {# line} other {# lines}}",
-    "description": "Lines a tool call read from a file, at the end of its line."
+    "defaultMessage": "{count, plural, =0 {Empty} one {# line} other {# lines}}",
+    "description": "Lines a tool call read or showed, at the end of its line; a file with no lines reads Empty."
+  },
+  "conversation.tool.lines.part": {
+    "defaultMessage": "{count, number} of {total, plural, one {# line} other {# lines}}",
+    "description": "A content search whose output a limit or an offset cut, at the end of its line: the lines shown and all of them."
+  },
+  "conversation.tool.lines.past": {
+    "defaultMessage": "Past the end of {total, plural, one {# line} other {# lines}}",
+    "description": "A file read that started past the file's end, at the end of its line; {total} is the file's length."
+  },
+  "conversation.tool.lines.range": {
+    "defaultMessage": "Lines {first, number}–{last, number} of {total, number}",
+    "description": "A read of part of a file, at the end of its line: the first and last line it read and the file's length."
   },
   "conversation.tool.matches": {
-    "defaultMessage": "{count, plural, one {# match} other {# matches}}",
-    "description": "Matching lines a search tool call found, at the end of its line."
+    "defaultMessage": "{count, plural, =0 {No matches} one {# match} other {# matches}}",
+    "description": "Matches a search tool call counted, at the end of its line; a reported zero reads in words."
+  },
+  "conversation.tool.matches.files": {
+    "defaultMessage": "{matches, plural, one {# match} other {# matches}} in {files, plural, one {# file} other {# files}}",
+    "description": "A count search's matches and the files they are in, at the end of its line."
+  },
+  "conversation.tool.notebook": {
+    "defaultMessage": "Notebook",
+    "description": "A file read that returned a notebook whose cells the provider did not count, at the end of its line."
+  },
+  "conversation.tool.notebook.cells": {
+    "defaultMessage": "{count, plural, =0 {No cells} one {# cell} other {# cells}}",
+    "description": "A file read that returned a notebook, at the end of its line: its cells."
   },
   "conversation.tool.omitted": {
     "defaultMessage": "{count, plural, one {# more line} other {# more lines}}",
     "description": "Lines of a tool call's output or change left out of its preview; the full output stays in the provider's transcript."
+  },
+  "conversation.tool.pdf": {
+    "defaultMessage": "PDF",
+    "description": "A file read that returned a PDF, at the end of its line."
   },
   "conversation.tool.removed": {
     "defaultMessage": "−{count}",
@@ -454,6 +494,10 @@
   "conversation.tool.succeeded": {
     "defaultMessage": "{name}{calls, plural, =1 {} other { · # calls}}",
     "description": "A finished tool call; the count shows when the agent called the tool more than once."
+  },
+  "conversation.tool.unchanged": {
+    "defaultMessage": "Unchanged",
+    "description": "A file read the provider skipped because the file had not changed since it last read it, at the end of its line."
   },
   "conversation.turn.blocked": {
     "defaultMessage": "Completion blocked",

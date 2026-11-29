@@ -96,6 +96,33 @@ describe("tool lines", () => {
     expect(failed).toContain("pnpm test");
   });
 
+  it("reads each count in the unit of what the call read, and a reported zero in words", () => {
+    const end = (name: string, counts: NonNullable<ToolItem["tool"]["detail"]>["counts"]) =>
+      render(tool({ name, detail: { subject: { kind: "path", text: "a" }, counts } })).match(
+        /<span class="[^"]*result[^"]*">(.*?)<\/span><\/p>/u,
+      )?.[1];
+    expect(end("Read", { kind: "image", width: 2000, height: 2000 })).toBe("Image, 2000 × 2000");
+    expect(end("Read", { kind: "image" })).toBe("Image");
+    expect(end("Read", { kind: "pdf" })).toBe("PDF");
+    expect(end("Read", { kind: "notebook", cells: 3 })).toBe("3 cells");
+    expect(end("Read", { kind: "notebook" })).toBe("Notebook");
+    expect(end("Read", { kind: "unchanged" })).toBe("Unchanged");
+    expect(end("Read", { lines: 5, startLine: 37, totalLines: 68 })).toBe("Lines 37–41 of 68");
+    expect(end("Read", { lines: 0, startLine: 170, totalLines: 167 })).toBe(
+      "Past the end of 167 lines",
+    );
+    expect(end("Read", { lines: 0 })).toBe("Empty");
+    expect(end("Grep", { files: 427 })).toBe("427 files");
+    expect(end("Grep", { files: 0 })).toBe("No files");
+    expect(end("Grep", { lines: 60 })).toBe("60 lines");
+    expect(end("Grep", { lines: 60, totalLines: 15_359 })).toBe("60 of 15,359 lines");
+    expect(end("Grep", { matches: 16, files: 7 })).toBe("16 matches in 7 files");
+    expect(end("Grep", { matches: 0 })).toBe("No matches");
+    expect(end("Glob", { files: 196_203 })).toBe("196,203 files");
+    expect(end("Glob", { files: 100, complete: false })).toBe("100+ files");
+    expect(end("Read", {})).toBeUndefined();
+  });
+
   it("shows a Lervo command as what Lervo did, opening to the exact command", () => {
     const call = (text: string, lervo: object, status: "succeeded" | "failed" = "succeeded") =>
       tool({

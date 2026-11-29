@@ -11,7 +11,8 @@ import { ChevronDownIcon } from "../../../ui/icons";
 import { Presence } from "../../../ui/Presence";
 import { commandSummary } from "./command-summary";
 import { LervoSentence } from "./LervoSentence";
-import { toolCountMessages, toolMessages } from "./messages";
+import { toolMessages } from "./messages";
+import { toolCount } from "./tool-count";
 import styles from "./ToolLine.module.css";
 import { useToolLine } from "./ToolLinesProvider";
 
@@ -43,7 +44,7 @@ function Subject({ subject }: { subject: ToolDetail["subject"] }) {
   );
 }
 
-/** What the line shows at its end: a failure, lines added and removed, or a count. */
+/** What the line shows at its end: a failure, lines added and removed, or what the call read. */
 function Result({ tool }: { tool: ToolItem["tool"] }) {
   if (tool.status === "failed")
     return (
@@ -73,16 +74,12 @@ function Result({ tool }: { tool: ToolItem["tool"] }) {
         ) : null}
       </span>
     );
-  for (const [name, message] of toolCountMessages) {
-    const count = counts[name];
-    if (count !== undefined)
-      return (
-        <span className={styles.result}>
-          <FormattedMessage {...message} values={{ count }} />
-        </span>
-      );
-  }
-  return null;
+  const shown = toolCount(counts);
+  return shown === undefined ? null : (
+    <span className={styles.result}>
+      <FormattedMessage {...shown.message} values={shown.values} />
+    </span>
+  );
 }
 
 function lineChange(format: Preview["format"], line: string): string | undefined {
