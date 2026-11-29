@@ -49,7 +49,7 @@ const moving = (role: "source" | "target") => ({
   mover: localProcessIdentity(),
 });
 
-describe("the ADR-0678 history move marker", () => {
+describe("the ADR-0680 history move marker", () => {
   it("refuses every write and every writable open while a move holds the store", async () => {
     const path = await databasePath();
     const store = await SQLiteEventStore.open({ path, projectId });

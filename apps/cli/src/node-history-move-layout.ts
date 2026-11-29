@@ -10,7 +10,7 @@ import {
 } from "@lervo/project-storage";
 
 /**
- * ADR-0678: how a history move treats each entry of `.lervo/data`.
+ * ADR-0679: how a history move treats each entry of `.lervo/data`.
  *
  * - Carried: the event history and the files that describe how to read and write it. The source
  *   keeps its bytes; the target's own copies are quarantined first.

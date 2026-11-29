@@ -36,7 +36,7 @@ export interface NodeHistoryMoveReceipt {
 }
 
 /**
- * ADR-0678: carries the registered Node's event history into this checkout and moves the Node here
+ * ADR-0679: carries the registered Node's event history into this checkout and moves the Node here
  * in one service transition. Every failure before the registry records the move undoes it; the
  * receipt's `head` is the old checkout's head, now this checkout's.
  */

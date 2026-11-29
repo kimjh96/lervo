@@ -113,7 +113,7 @@ export interface NodeConfigurationTransition {
 }
 
 /**
- * ADR-0678: a caller-owned step that joins one service transition. The service manager calls
+ * ADR-0679: a caller-owned step that joins one service transition. The service manager calls
  * `prepareConfigurationTransition` inside the work fence; apply calls `confirm` after readiness
  * and before the registry records the result, and `beforeCompensation` before compensation
  * restarts the predecessor. `beforeCompensation` records its own failures and never throws.

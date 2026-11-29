@@ -81,9 +81,9 @@
     },
     {
       "path": "packages/event-store-sqlite/src/event-store.ts",
-      "contentHash": "sha256:33964e94657f2b62cfaae3d378ba4da5be8d9d48ee3152cdb5a4c8eb44e01106",
+      "contentHash": "sha256:f657a678fc559fb624500b33729c3e5174dbd0d74833c3d4e3623fb2759760ec",
       "responsibility": "SQLite event store facade implementing the EventStore and outbox contracts",
-      "rationale": "One class owns opening, binding verification, transactions, appends, and the closed-state guard; every read delegates in a few lines to the event and outbox repositories, which hold the queries. The ADR-0678 history-move gate is one call into its own module, at writable open and under each transaction's write lock, where every writer already passes. Splitting the delegation out would duplicate the open-and-transaction guard each method shares.",
+      "rationale": "One class owns opening, binding verification, transactions, appends, and the closed-state guard; every read delegates in a few lines to the event and outbox repositories, which hold the queries. The ADR-0680 history-move gate is one call into its own module, at writable open and under each transaction's write lock, where every writer already passes. Splitting the delegation out would duplicate the open-and-transaction guard each method shares.",
       "disposition": "cohesive"
     },
     {
@@ -256,9 +256,9 @@
     },
     {
       "path": "scripts/distribution/lib/runtime-service-management.mjs",
-      "contentHash": "sha256:97659f4ff34ba9f0713151c47bc71984f85fd69aadf7ba261d9f70e8d11f59c7",
+      "contentHash": "sha256:e0823897b13849f948bb1ea47f6d61798be2969fd4a728e2947e9e1dc470cbbd",
       "responsibility": "Runtime service lifecycle manager",
-      "rationale": "One coordinator owns exact predecessor validation, stable manager observations within the graceful stop bound, and transactional replacement for every runtime service, including Node config transitions (ADR-0672 move rollback, and the ADR-0678 restart of an unchanged predecessor after a refusal before replacement). Transition selection, recovery, and rewrite policy stay in adapters. Argument validation extraction remains the bounded roadmap follow-up.",
+      "rationale": "One coordinator owns exact predecessor validation, stable manager observations within the graceful stop bound, and transactional replacement for every runtime service, including Node config transitions (ADR-0672 move rollback, and the ADR-0679 restart of an unchanged predecessor after a refusal before replacement). Transition selection, recovery, and rewrite policy stay in adapters. Argument validation extraction remains the bounded roadmap follow-up.",
       "disposition": "cohesive"
     },
     {

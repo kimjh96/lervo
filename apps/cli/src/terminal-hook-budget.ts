@@ -18,7 +18,7 @@ export class TerminalHookFailure extends Error {
 export function terminalHookFailureReason(error: unknown): TerminalHookFailureReason {
   if (error instanceof TerminalHookFailure || error instanceof RepositorySnapshotError)
     return error.code;
-  // ADR-0678: a history move refuses the write; the turn stays direct provider work, unmanaged.
+  // ADR-0680: a history move refuses the write; the turn stays direct provider work, unmanaged.
   if (
     error instanceof EventStoreError &&
     (error.code === "project_store_moving" || error.code === "project_store_moved")

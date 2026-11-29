@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path";
 import { EventStoreError } from "./errors.js";
 import type { LocalProcessIdentity } from "./process-identity.js";
 
-/** ADR-0678: the file a history move writes beside an event database it holds or carried away. */
+/** ADR-0680: the file a history move writes beside an event database it holds or carried away. */
 export const STORE_MOVE_MARKER_NAME = "store-move.json";
 
 const MAXIMUM_MARKER_BYTES = 16_384;

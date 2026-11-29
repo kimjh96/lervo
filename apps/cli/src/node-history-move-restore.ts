@@ -42,7 +42,7 @@ async function findQuarantine(root: string, moveId: string): Promise<TargetQuara
 }
 
 /**
- * ADR-0678: the operator's undo. A moved marker is removed, so the old checkout accepts writes
+ * ADR-0679: the operator's undo. A moved marker is removed, so the old checkout accepts writes
  * again; its history then diverges from the checkout the Node moved to. A moving marker is undone
  * only when the process that wrote it no longer runs: a source is released, and a target gets its
  * quarantined store back, with whatever was carried kept beside it.
