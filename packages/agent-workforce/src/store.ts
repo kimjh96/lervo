@@ -1,4 +1,5 @@
 export { listAgents } from "./agent-registry.js";
+export { assertAgentRoleResolved } from "./agent-role-resolution.js";
 export { registerAgent } from "./agent-registration.js";
 export { changeAgentStatus } from "./agent-status-transition.js";
 export { changeAgentDisplayName } from "./agent-identity-transition.js";

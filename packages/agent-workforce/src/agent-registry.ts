@@ -12,6 +12,7 @@ import {
   type DiscoveredCapability,
 } from "@lervo/capabilities";
 import { withAgentDisplayIdentity } from "./agent-display-identity.js";
+import { storedAgent, unresolvedRoleCode } from "./agent-role-resolution.js";
 import { state, readBounded } from "./workforce-state-io.js";
 import { resolve } from "node:path";
 import { workforceLimits } from "./limits.js";
@@ -84,10 +85,15 @@ function registryReadSources(root: string): RegistryReadSources {
   };
 }
 
-export async function normalizeAgentRole(
+/**
+ * The agent with its role binding verified against the checkout's role contract. An agent whose
+ * role does not resolve here is returned as stored, marked `role_unresolved` (ADR-0674); a stale
+ * binding of a role that resolves still fails.
+ */
+async function normalizeAgentRole(
   root: string,
   agent: WorkforceAgent,
-  sources: RegistryReadSources = registryReadSources(root),
+  sources: RegistryReadSources,
 ): Promise<WorkforceAgent> {
   // Retirement is terminal; removed role sources must not erase inspectable historical identities.
   if (
@@ -96,7 +102,14 @@ export async function normalizeAgentRole(
     agent.roleContractHash !== undefined
   )
     return agent;
-  const contract = await sources.resolveRole(agent.roleId);
+  let contract;
+  try {
+    contract = await sources.resolveRole(agent.roleId);
+  } catch (error) {
+    const code = unresolvedRoleCode(error);
+    if (code === null) throw error;
+    return { ...agent, roleResolution: { status: "unresolved", code } };
+  }
   const currentProfileHash = roleProfileHash(contract.definition.profile);
   const legacyCapabilityHash = digest(stableJson(contract.definition.profile.capabilities));
   if (agent.roleVersion === undefined || agent.roleContractHash === undefined) {
@@ -165,14 +178,24 @@ export async function normalizeAgentRole(
   return agent;
 }
 
-export function normalizeAgent(
-  root: string,
-  agent: WorkforceAgent,
-  sources?: RegistryReadSources,
-): Promise<WorkforceAgent> {
-  return normalizeAgentRole(root, withAgentDisplayIdentity(agent), sources);
+/** Every agent of the registry, verified, with `role_unresolved` marks where a role is missing. */
+async function readVerifiedAgents(root: string, options: { readOnly?: boolean }) {
+  const current = await readAgentRegistryState(root, options);
+  const sources = registryReadSources(root);
+  // A stored mark is never trusted: each read decides it again.
+  const agents = await Promise.all(
+    current.value.agents.map((agent) =>
+      normalizeAgentRole(root, withAgentDisplayIdentity(storedAgent(agent)), sources),
+    ),
+  );
+  return { current, agents };
 }
 
+/**
+ * The registry for a change: every agent verified, as the registry stores it. An agent whose role
+ * does not resolve keeps its stored binding, so a change to another agent, or one that needs no
+ * contract such as retiring it, writes it back unchanged.
+ */
 export async function registry(
   root: string,
   options: { readOnly?: boolean } = {},
@@ -183,26 +206,24 @@ export async function registry(
   value: AgentRegistry;
   projectId: string;
 }> {
-  const current = await readAgentRegistryState(root, options);
-  const value = current.value;
-  const sources = registryReadSources(root);
-  const normalized = await Promise.all(
-    value.agents.map((agent) => normalizeAgent(root, agent, sources)),
-  );
+  const { current, agents } = await readVerifiedAgents(root, options);
   return {
     path: current.path,
     lockPath: current.lockPath,
     source: current.source,
-    value: { ...value, agents: normalized },
+    value: { ...current.value, agents: agents.map(storedAgent) },
     projectId: current.projectId,
   };
 }
 
+/**
+ * The project's agents, each verified against its role contract. An agent whose role does not
+ * resolve in this checkout is listed with `roleResolution` rather than failing the list, so one
+ * unresolved role never hides the rest of the team (ADR-0674).
+ */
 export async function listAgents(
   root: string,
   options: { readOnly?: boolean } = {},
 ): Promise<WorkforceAgent[]> {
-  return structuredClone(
-    (await registry(root, options)).value.agents.map(withAgentDisplayIdentity),
-  );
+  return structuredClone((await readVerifiedAgents(root, options)).agents);
 }

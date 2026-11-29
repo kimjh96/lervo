@@ -17,6 +17,7 @@ import {
   stableJson,
 } from "./workforce-state-validation.js";
 import { listAgents } from "./agent-registry.js";
+import { assertAgentRoleResolved } from "./agent-role-resolution.js";
 import { judgeAssignmentPathConflicts } from "./assignment-path-conflict.js";
 import { readAssignmentClaimPathHolders } from "./conversation-path-holders.js";
 import { assignmentPath, readAssignmentState, listAssignments } from "./assignment-state.js";
@@ -50,6 +51,7 @@ export async function claimAssignmentOnce(input: {
   const agent = agents.find((item) => item.agentId === input.agentId);
   if (agent === undefined || agent.status !== "active")
     fail("agent_state_conflict", "Only an active agent can claim an assignment.");
+  assertAgentRoleResolved(agent);
   const target = await assignmentPath(input.repositoryRoot, input.assignmentId);
   const release = await acquireLock(target.lockPath, now);
   try {

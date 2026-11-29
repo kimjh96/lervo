@@ -1,4 +1,5 @@
 import { listAgents } from "./agent-registry.js";
+import { assertAgentRoleResolved } from "./agent-role-resolution.js";
 import { assignmentAccessMode } from "./assignment-access-mode.js";
 import { isConversationTaskType } from "./assignment-path-bounds.js";
 import type { AssignmentPathRefusal, ChangedPathHolder } from "./assignment-path-conflict.js";
@@ -95,6 +96,7 @@ export async function claimConversationChunk(
     );
     if (agent === undefined || agent.status !== "active")
       fail("agent_state_conflict", "Only an active agent can widen its conversation lease.");
+    assertAgentRoleResolved(agent);
     const assignments = await listAssignments(input.repositoryRoot);
     const judged = {
       responsibilityPaths: agent.responsibilityPaths,
