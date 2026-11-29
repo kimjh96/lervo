@@ -1,4 +1,8 @@
-import type { KnowledgePublicationForge } from "./knowledge-publication-forge.js";
+import {
+  KnowledgePublicationForgeError,
+  type KnowledgePublicationForge,
+} from "./knowledge-publication-forge.js";
+import { InvalidResponse } from "./knowledge-publication-github-cli.js";
 import { git, KnowledgePublicationGitError, tracking } from "./knowledge-publication-git.js";
 import type { KnowledgePublicationSettings } from "./knowledge-publication-settings.js";
 
@@ -16,6 +20,11 @@ export const RELEASE_PULL_REQUEST_LABEL = "release";
 /** The preparation commit both release paths write, by subject and author. */
 export const RELEASE_PREPARATION_SUBJECT = "chore(cli): prepare release";
 export const RELEASE_PREPARATION_AUTHOR = "lervo-release[bot]";
+/** The workflows behind the candidate branch and the label; signals 2 and 3 need one on the base. */
+export const RELEASE_WORKFLOWS = [
+  ".github/workflows/release-preparation.yml",
+  ".github/workflows/release-pull-request.yml",
+] as const;
 /** The CLI release tags; the tag plan tags the prepared base head `v<version>`. */
 const RELEASE_TAGS = "refs/tags/v*";
 /** Preparation commits read from the base, newest first, to find one whose subject is exact. */
@@ -28,8 +37,9 @@ const COMPARED_TAGS = 16;
  * - `release_in_flight`: a release pull request is open into the base, or the base carries a
  *   preparation commit that no release tag contains yet. A merge then moves the base and
  *   supersedes the release's preparation.
- * - `release_unreadable`: a signal could not be read. The merge waits as if a release were in
- *   flight, because a merge cannot be undone and a later cycle reads the signal again.
+ * - `release_unreadable`: a Git read, or a forge read without a failure class, failed. The merge
+ *   waits as if a release were in flight, because a merge cannot be undone and a later cycle reads
+ *   the signal again. A classified forge failure or any other error fails the publication instead.
  */
 export type KnowledgePublicationReleaseHold = "clear" | "release_in_flight" | "release_unreadable";
 
@@ -120,8 +130,53 @@ async function untaggedPreparation(
 }
 
 /**
- * ADR-0686: reads the release signals of the fetched base. The local Git signal is read first, so a
- * repository with an untagged preparation asks GitHub nothing more.
+ * Whether the fetched base carries the release workflows that open a release candidate or prepare
+ * a labeled pull request. Without them no such pull request means a release, so GitHub is not asked.
+ * The check reads the fetched base, never the working tree. Git exits 128 for a path the commit
+ * lacks; the base itself was just read by the preparation signal, so 128 here means absent.
+ */
+async function releaseTooling(
+  root: string,
+  settings: KnowledgePublicationSettings,
+): Promise<boolean> {
+  for (const path of RELEASE_WORKFLOWS) {
+    const present = await git(
+      root,
+      ["cat-file", "-e", `${tracking(settings, settings.baseBranch)}:${path}`],
+      "inspect",
+    ).then(
+      () => true,
+      (error: unknown) => {
+        if (error instanceof KnowledgePublicationGitError && error.exitCode === 128) return false;
+        throw error;
+      },
+    );
+    if (present) return true;
+  }
+  return false;
+}
+
+/** Forge failures without a class of their own; a classified one keeps its class and remedy. */
+const UNCLASSIFIED_FORGE_FAILURES: ReadonlySet<string> = new Set(["unknown", "invalid_response"]);
+
+/**
+ * A signal that could not be read: a Git failure, an invalid forge response, or a forge failure
+ * without a class. A classified forge failure, such as `auth` or `rate_limited`, fails the
+ * publication with its class, so the existing backoff and credential notice apply. Any other error
+ * is a defect and fails the publication too.
+ */
+function unreadable(error: unknown): boolean {
+  return (
+    error instanceof KnowledgePublicationGitError ||
+    error instanceof InvalidResponse ||
+    (error instanceof KnowledgePublicationForgeError &&
+      UNCLASSIFIED_FORGE_FAILURES.has(error.failureClass))
+  );
+}
+
+/**
+ * ADR-0686: reads the release signals of the fetched base. The local Git signals are read first,
+ * so an untagged preparation, or a repository without the release workflows, asks GitHub nothing.
  */
 export async function readKnowledgePublicationReleaseHold(input: {
   root: string;
@@ -131,6 +186,7 @@ export async function readKnowledgePublicationReleaseHold(input: {
   const base = input.settings.baseBranch;
   try {
     if (await untaggedPreparation(input.root, input.settings)) return "release_in_flight";
+    if (!(await releaseTooling(input.root, input.settings))) return "clear";
     if ((await input.forge.findPullRequest({ head: RELEASE_CANDIDATE_BRANCH, base })) !== null)
       return "release_in_flight";
     const labeled = await input.forge.labeledPullRequests({
@@ -138,7 +194,8 @@ export async function readKnowledgePublicationReleaseHold(input: {
       label: RELEASE_PULL_REQUEST_LABEL,
     });
     return labeled.length > 0 ? "release_in_flight" : "clear";
-  } catch {
-    return "release_unreadable";
+  } catch (error) {
+    if (unreadable(error)) return "release_unreadable";
+    throw error;
   }
 }

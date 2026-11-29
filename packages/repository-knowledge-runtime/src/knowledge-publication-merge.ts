@@ -40,7 +40,8 @@ export async function mergeKnowledgePublication(input: {
   if (gate === "review_required") return { status: "waiting", kind: "review", reason: gate };
   if (gate !== "ready" && gate !== "queue")
     return { status: "waiting", kind: "gate", reason: gate };
-  const release = await input.releaseHold();
+  // An unexpected error while reading the release signals fails the merge; it never merges.
+  const release = await step("knowledge_publication_merge_failed", input.releaseHold);
   if (release !== "clear") return { status: "waiting", kind: "gate", reason: release };
   const method = gate === "queue" ? "queue" : input.method;
   const attempted = await step("knowledge_publication_merge_failed", () =>

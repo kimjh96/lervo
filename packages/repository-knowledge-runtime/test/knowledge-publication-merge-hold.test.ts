@@ -56,3 +56,14 @@ it("merges once the gate is ready and no release is in flight", async () => {
   });
   expect(merge).toHaveBeenCalledTimes(1);
 });
+
+it("fails the merge on an unexpected release read error, without merging", async () => {
+  const { value, merge } = forge("ready");
+  const releaseHold = vi.fn(async (): Promise<KnowledgePublicationReleaseHold> => {
+    throw new TypeError("a defect");
+  });
+  await expect(
+    mergeKnowledgePublication({ ...input, forge: value, releaseHold }),
+  ).rejects.toMatchObject({ code: "knowledge_publication_merge_failed", transient: false });
+  expect(merge).not.toHaveBeenCalled();
+});

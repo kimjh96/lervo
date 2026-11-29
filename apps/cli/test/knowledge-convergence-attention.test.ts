@@ -388,7 +388,7 @@ it("names a release hold's own remedy once its wait is spent (ADR-0686)", () => 
     })[0] as { failureCode?: string; instruction?: string };
   expect(held("release_in_flight")).toMatchObject({
     failureCode: "knowledge_publication_waiting",
-    instruction: expect.stringContaining("merges after the release is tagged"),
+    instruction: expect.stringContaining("closing a pull request does not end that hold"),
   });
   expect(held("release_unreadable").instruction).toContain("holds the merge");
   expect(held("release_train").instruction).toContain("release follower is paused");

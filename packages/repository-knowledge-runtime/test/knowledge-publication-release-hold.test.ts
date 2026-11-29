@@ -1,9 +1,11 @@
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import { KnowledgePublicationForgeError } from "../src/knowledge-publication-forge.js";
+import { InvalidResponse } from "../src/knowledge-publication-github-cli.js";
 import { createGitHubKnowledgePublicationForge } from "../src/knowledge-publication-github.js";
 import {
   readKnowledgePublicationReleaseHold,
@@ -11,6 +13,7 @@ import {
   RELEASE_PREPARATION_AUTHOR,
   RELEASE_PREPARATION_SUBJECT,
   RELEASE_PULL_REQUEST_LABEL,
+  RELEASE_WORKFLOWS,
 } from "../src/knowledge-publication-release-hold.js";
 import type { KnowledgePublicationSettings } from "../src/knowledge-publication-settings.js";
 import {
@@ -28,6 +31,9 @@ const settings = {
   baseBranch: "main",
   branch: "lervo/knowledge-outputs",
 } as KnowledgePublicationSettings;
+
+/** The release workflows on the base; signals 2 and 3 are read only where one exists. */
+const tooling = { [RELEASE_WORKFLOWS[1]]: "name: CLI release in pull request\n" };
 
 const release = {
   GIT_AUTHOR_NAME: RELEASE_PREPARATION_AUTHOR,
@@ -70,14 +76,30 @@ const fetchBase = (root: string) =>
   ]);
 
 describe("knowledge publication release hold (ADR-0686)", () => {
-  it("is clear in a repository that never prepared a CLI release", async () => {
-    const { root, forge } = await setup();
+  it("is clear in a repository without the release tooling, and asks GitHub nothing", async () => {
+    const { root } = await setup();
+    // The working tree has a workflow the fetched base lacks; only the base counts.
+    await mkdir(resolve(root, ".github/workflows"), { recursive: true });
+    await writeFile(resolve(root, RELEASE_WORKFLOWS[0]), "name: local only\n");
+    const untouched = {
+      findPullRequest: vi.fn(async () => null),
+      labeledPullRequests: vi.fn(async () => []),
+    };
+    await expect(
+      readKnowledgePublicationReleaseHold({ root, settings, forge: untouched }),
+    ).resolves.toBe("clear");
+    expect(untouched.findPullRequest).toHaveBeenCalledTimes(0);
+    expect(untouched.labeledPullRequests).toHaveBeenCalledTimes(0);
+  });
+
+  it("is clear where the release tooling exists and nothing is in flight", async () => {
+    const { root, forge } = await setup({ seed: tooling });
     await expect(readKnowledgePublicationReleaseHold({ root, settings, forge })).resolves.toBe(
       "clear",
     );
   });
 
-  it("holds while the base carries a preparation no release tag contains", async () => {
+  it("holds while the base carries a preparation no release tag contains, even without the release workflows", async () => {
     const { root, remote, forge } = await setup();
     const other = await landPreparation(remote);
     await fetchBase(root);
@@ -116,7 +138,7 @@ describe("knowledge publication release hold (ADR-0686)", () => {
   });
 
   it("holds while a release candidate or a labeled release pull request is open", async () => {
-    const { root, forge } = await setup();
+    const { root, forge } = await setup({ seed: tooling });
     forge.pullRequests.push({
       number: 41,
       url: "https://github.invalid/pull/41",
@@ -146,12 +168,18 @@ describe("knowledge publication release hold (ADR-0686)", () => {
     ).resolves.toBe("release_in_flight");
   });
 
-  it("reads an unreadable signal as a hold, never as clear", async () => {
-    const { root, remote, forge } = await setup();
-    forge.labeledError = new Error("rate limited");
-    await expect(readKnowledgePublicationReleaseHold({ root, settings, forge })).resolves.toBe(
-      "release_unreadable",
-    );
+  it("holds on a Git failure, an invalid response, or an unclassified forge failure", async () => {
+    const { root, remote, forge } = await setup({ seed: tooling });
+    for (const error of [
+      new KnowledgePublicationForgeError("find", 1, "unknown"),
+      new KnowledgePublicationForgeError("find", null, "invalid_response"),
+      new InvalidResponse("The GitHub labeled pull request list is invalid."),
+    ]) {
+      forge.labeledError = error;
+      await expect(readKnowledgePublicationReleaseHold({ root, settings, forge })).resolves.toBe(
+        "release_unreadable",
+      );
+    }
     forge.labeledError = null;
     // The tags cannot be listed once a preparation needs them.
     await landPreparation(remote);
@@ -163,6 +191,51 @@ describe("knowledge publication release hold (ADR-0686)", () => {
         forge,
       }),
     ).resolves.toBe("release_unreadable");
+  });
+
+  it.each([
+    ["rate-limited", "rate_limited", "gh find exit 1 rate_limited", true],
+    ["credential-refused", "auth", "gh find exit 4 auth", false],
+  ] as const)(
+    "keeps a %s release read as a publication failure",
+    async (_label, failureClass, detail, transient) => {
+      const { root, forge, publish } = await setup({ seed: tooling });
+      forge.labeledError = new KnowledgePublicationForgeError(
+        "find",
+        failureClass === "auth" ? 4 : 1,
+        failureClass,
+      );
+      await expect(
+        readKnowledgePublicationReleaseHold({ root, settings, forge }),
+      ).rejects.toMatchObject({ failureClass });
+      forge.checkState = "passed";
+      await commit(root, "docs/runtime.md", `# Runtime\n\n${failureClass}.\n`, knowledge);
+      const outcome = await publish();
+      expect(outcome).toMatchObject({
+        state: { failure: { code: "knowledge_publication_merge_failed", detail } },
+      });
+      expect(outcome).not.toHaveProperty("state.wait");
+      // A transient class keeps the existing backoff; auth waits for a person's credential.
+      expect(outcome.status).toBe("published");
+      if (outcome.status === "published") expect(outcome.retryAfterMs !== null).toBe(transient);
+      expect(forge.merges).toBe(0);
+    },
+  );
+
+  it("lets an unexpected error fail the publication instead of holding it", async () => {
+    const { root, forge, publish } = await setup({ seed: tooling });
+    forge.labeledError = new TypeError("a defect");
+    await expect(readKnowledgePublicationReleaseHold({ root, settings, forge })).rejects.toThrow(
+      TypeError,
+    );
+    forge.checkState = "passed";
+    await commit(root, "docs/runtime.md", "# Runtime\n\nDefect.\n", knowledge);
+    const outcome = await publish();
+    expect(outcome).toMatchObject({
+      state: { failure: { code: "knowledge_publication_merge_failed" } },
+    });
+    expect(outcome).not.toHaveProperty("state.wait");
+    expect(forge.merges).toBe(0);
   });
 
   it(
@@ -243,6 +316,7 @@ describe("knowledge publication release hold (ADR-0686)", () => {
     expect(workflow).toContain(`github.event.label.name == '${RELEASE_PULL_REQUEST_LABEL}'`);
     expect(workflow).toContain(`= '${RELEASE_PREPARATION_AUTHOR}'`);
     expect(workflow).toContain(`= '${RELEASE_PREPARATION_SUBJECT}'`);
+    for (const path of RELEASE_WORKFLOWS) await expect(read(path)).resolves.not.toBe("");
     const tag = await read("scripts/release/lib/release-tag.mjs");
     expect(tag).toContain("const tag = `v${version}`;");
   });
