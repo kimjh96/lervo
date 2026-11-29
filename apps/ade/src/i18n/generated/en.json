@@ -1255,6 +1255,14 @@
       "type": 6,
       "value": "count",
       "options": {
+        "=0": {
+          "value": [
+            {
+              "type": 0,
+              "value": "No files"
+            }
+          ]
+        },
         "one": {
           "value": [
             {
@@ -1282,10 +1290,94 @@
       "pluralType": "cardinal"
     }
   ],
+  "conversation.tool.files.listed": [
+    {
+      "type": 2,
+      "value": "count",
+      "style": null
+    },
+    {
+      "type": 0,
+      "value": "+ files"
+    }
+  ],
+  "conversation.tool.image": [
+    {
+      "type": 0,
+      "value": "Image"
+    }
+  ],
+  "conversation.tool.image.size": [
+    {
+      "type": 0,
+      "value": "Image, "
+    },
+    {
+      "type": 1,
+      "value": "width"
+    },
+    {
+      "type": 0,
+      "value": " × "
+    },
+    {
+      "type": 1,
+      "value": "height"
+    }
+  ],
   "conversation.tool.lines": [
     {
       "type": 6,
       "value": "count",
+      "options": {
+        "=0": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Empty"
+            }
+          ]
+        },
+        "one": {
+          "value": [
+            {
+              "type": 7
+            },
+            {
+              "type": 0,
+              "value": " line"
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 7
+            },
+            {
+              "type": 0,
+              "value": " lines"
+            }
+          ]
+        }
+      },
+      "offset": 0,
+      "pluralType": "cardinal"
+    }
+  ],
+  "conversation.tool.lines.part": [
+    {
+      "type": 2,
+      "value": "count",
+      "style": null
+    },
+    {
+      "type": 0,
+      "value": " of "
+    },
+    {
+      "type": 6,
+      "value": "total",
       "options": {
         "one": {
           "value": [
@@ -1314,10 +1406,110 @@
       "pluralType": "cardinal"
     }
   ],
+  "conversation.tool.lines.past": [
+    {
+      "type": 0,
+      "value": "Nothing past line "
+    },
+    {
+      "type": 2,
+      "value": "total",
+      "style": null
+    }
+  ],
+  "conversation.tool.lines.range": [
+    {
+      "type": 0,
+      "value": "Lines "
+    },
+    {
+      "type": 2,
+      "value": "first",
+      "style": null
+    },
+    {
+      "type": 0,
+      "value": "–"
+    },
+    {
+      "type": 2,
+      "value": "last",
+      "style": null
+    },
+    {
+      "type": 0,
+      "value": " of "
+    },
+    {
+      "type": 2,
+      "value": "total",
+      "style": null
+    }
+  ],
+  "conversation.tool.lines.single": [
+    {
+      "type": 0,
+      "value": "Line "
+    },
+    {
+      "type": 2,
+      "value": "first",
+      "style": null
+    },
+    {
+      "type": 0,
+      "value": " of "
+    },
+    {
+      "type": 2,
+      "value": "total",
+      "style": null
+    }
+  ],
   "conversation.tool.matches": [
     {
       "type": 6,
       "value": "count",
+      "options": {
+        "=0": {
+          "value": [
+            {
+              "type": 0,
+              "value": "No matches"
+            }
+          ]
+        },
+        "one": {
+          "value": [
+            {
+              "type": 7
+            },
+            {
+              "type": 0,
+              "value": " match"
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 7
+            },
+            {
+              "type": 0,
+              "value": " matches"
+            }
+          ]
+        }
+      },
+      "offset": 0,
+      "pluralType": "cardinal"
+    }
+  ],
+  "conversation.tool.matches.files": [
+    {
+      "type": 6,
+      "value": "matches",
       "options": {
         "one": {
           "value": [
@@ -1338,6 +1530,86 @@
             {
               "type": 0,
               "value": " matches"
+            }
+          ]
+        }
+      },
+      "offset": 0,
+      "pluralType": "cardinal"
+    },
+    {
+      "type": 0,
+      "value": " in "
+    },
+    {
+      "type": 6,
+      "value": "files",
+      "options": {
+        "one": {
+          "value": [
+            {
+              "type": 7
+            },
+            {
+              "type": 0,
+              "value": " file"
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 7
+            },
+            {
+              "type": 0,
+              "value": " files"
+            }
+          ]
+        }
+      },
+      "offset": 0,
+      "pluralType": "cardinal"
+    }
+  ],
+  "conversation.tool.notebook": [
+    {
+      "type": 0,
+      "value": "Notebook"
+    }
+  ],
+  "conversation.tool.notebook.cells": [
+    {
+      "type": 6,
+      "value": "count",
+      "options": {
+        "=0": {
+          "value": [
+            {
+              "type": 0,
+              "value": "No cells"
+            }
+          ]
+        },
+        "one": {
+          "value": [
+            {
+              "type": 7
+            },
+            {
+              "type": 0,
+              "value": " cell"
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 7
+            },
+            {
+              "type": 0,
+              "value": " cells"
             }
           ]
         }
@@ -1376,6 +1648,12 @@
       },
       "offset": 0,
       "pluralType": "cardinal"
+    }
+  ],
+  "conversation.tool.pdf": [
+    {
+      "type": 0,
+      "value": "PDF"
     }
   ],
   "conversation.tool.removed": [
@@ -1434,6 +1712,12 @@
       },
       "offset": 0,
       "pluralType": "cardinal"
+    }
+  ],
+  "conversation.tool.unchanged": [
+    {
+      "type": 0,
+      "value": "Unchanged"
     }
   ],
   "conversation.turn.blocked": [

@@ -98,10 +98,17 @@ describe("Claude Code tool detail", () => {
     expect(
       claudeToolDetail(
         { name: "Grep", input: { pattern: "maximum", output_mode: "content" } },
-        succeeded("/work/repo/src/login.ts:1:export const maximum = 64;", { numLines: 1 }),
+        succeeded("/work/repo/src/login.ts:1:export const maximum = 64;", {
+          mode: "content",
+          numFiles: 0,
+          filenames: [],
+          content: "/work/repo/src/login.ts:1:export const maximum = 64;",
+          numLines: 1,
+          totalLines: 1,
+        }),
         places,
       ),
-    ).toMatchObject({ counts: { matches: 1 } });
+    ).toMatchObject({ counts: { lines: 1 } });
   });
 
   it("previews a command's output by its start and its end, within the bounds", () => {

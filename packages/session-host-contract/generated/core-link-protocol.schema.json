@@ -2739,11 +2739,42 @@
                   "type": "integer",
                   "minimum": 0
                 },
+                "startLine": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "totalLines": {
+                  "type": "integer",
+                  "minimum": 0
+                },
                 "matches": {
                   "type": "integer",
                   "minimum": 0
                 },
                 "files": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "complete": {
+                  "type": "boolean"
+                },
+                "kind": {
+                  "enum": [
+                    "image",
+                    "pdf",
+                    "notebook",
+                    "unchanged"
+                  ]
+                },
+                "width": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "height": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "cells": {
                   "type": "integer",
                   "minimum": 0
                 },
