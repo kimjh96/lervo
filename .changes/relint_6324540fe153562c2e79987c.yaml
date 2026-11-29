@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_6324540fe153562c2e79987c"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Keep a conversation worktree's workstream when it switches branches, and explain a missing workstream in the update refusal."

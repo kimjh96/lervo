@@ -4,9 +4,14 @@ import { promisify } from "node:util";
 import { gitCheckedOutBranchFromFiles } from "@lervo/orchestrator";
 import type { WorkstreamSnapshot } from "@lervo/schemas";
 import {
+  conversationWorkstream,
   readWorkstreamBranchBindings,
+  readWorkstreamConversationBindings,
+  withConversationBinding,
   writeWorkstreamBranchBindings,
+  writeWorkstreamConversationBindings,
   type WorkstreamBranchBindings,
+  type WorkstreamConversationBindings,
 } from "@lervo/repository-knowledge";
 
 const execute = promisify(execFile);
@@ -67,11 +72,67 @@ export type WorkstreamBranchSelection =
   | { kind: "unbound"; branch: string; bindings: WorkstreamBranchBindings };
 
 /**
- * Resolves which workstream the checked-out branch continues. The first call in a repository that
- * already has a workstream binds it to the default branch, where it continues as the repository-wide
+ * A conversation worktree's own binding, read so that any failure leaves selection to the branch:
+ * the file is a local convenience, and an unreadable one is neither guessed at nor overwritten.
+ */
+class ConversationScope {
+  private constructor(
+    private readonly bindingsRoot: string,
+    readonly conversationId: string,
+    private bindings: WorkstreamConversationBindings | null,
+  ) {}
+
+  static async open(
+    bindingsRoot: string,
+    conversationId: string | null | undefined,
+  ): Promise<ConversationScope | null> {
+    if (conversationId === null || conversationId === undefined) return null;
+    try {
+      const bindings = await readWorkstreamConversationBindings(bindingsRoot);
+      return new ConversationScope(bindingsRoot, conversationId, bindings);
+    } catch {
+      return null;
+    }
+  }
+
+  get workstreamId(): string | undefined {
+    return conversationWorkstream(this.bindings, this.conversationId);
+  }
+
+  async bind(workstreamId: string): Promise<void> {
+    if (this.workstreamId === workstreamId) return;
+    const next = withConversationBinding(this.bindings, {
+      conversationId: this.conversationId,
+      workstreamId,
+    });
+    try {
+      await writeWorkstreamConversationBindings(this.bindingsRoot, next);
+      this.bindings = next;
+    } catch {
+      // The branch binding still selects; the conversation re-binds from it on a later call.
+    }
+  }
+}
+
+function withBranchBinding(
+  bindings: WorkstreamBranchBindings,
+  branch: string,
+  workstreamId: string,
+): WorkstreamBranchBindings {
+  return { ...bindings, bindings: { ...bindings.bindings, [branch]: workstreamId } };
+}
+
+/**
+ * Resolves which workstream the checkout continues. The first call in a repository that already has
+ * a workstream binds it to the default branch, where it continues as the repository-wide
  * workstream; every other branch starts its own. In a linked worktree the first call binds the
  * worktree's own branch instead: binding its workstream to the default branch would leave the
  * branch unbound and clear the projection it was made with.
+ *
+ * A conversation worktree, named by `conversationId`, continues its conversation's workstream on
+ * every branch it checks out. Its first call binds the conversation to its branch's workstream,
+ * and each call binds the checked-out branch to the conversation's, so a reader that knows only
+ * branches selects the same workstream.
  *
  * `root` is the checkout whose branch counts. The bindings belong to the repository, so a linked
  * worktree passes its registered repository as `bindingsRoot` and shares them with every checkout.
@@ -79,24 +140,35 @@ export type WorkstreamBranchSelection =
 export async function selectBranchWorkstream(input: {
   root: string;
   bindingsRoot?: string;
+  conversationId?: string | null;
   projected: Pick<WorkstreamSnapshot, "workstreamId" | "origin"> | null;
 }): Promise<WorkstreamBranchSelection> {
   const bindingsRoot = input.bindingsRoot ?? input.root;
   const branch = await observeCheckedOutBranch(input.root);
   if (branch === null) return { kind: "unscoped" };
+  const conversation = await ConversationScope.open(bindingsRoot, input.conversationId);
   let bindings = await readWorkstreamBranchBindings(bindingsRoot);
   if (bindings === null) {
-    if (input.projected === null) return { kind: "unscoped" };
+    if (input.projected === null && conversation?.workstreamId === undefined)
+      return { kind: "unscoped" };
     const defaultBranch = await resolveDefaultBranch(input.root, branch);
     const carrier = (await isLinkedWorktree(input.root)) ? branch : defaultBranch;
     bindings = {
       schemaVersion: 1,
       defaultBranch,
-      bindings: { [carrier]: input.projected.workstreamId },
+      bindings: input.projected === null ? {} : { [carrier]: input.projected.workstreamId },
     };
     await writeWorkstreamBranchBindings(bindingsRoot, bindings);
   }
-  let workstreamId = bindings.bindings[branch];
+  // The default branch carries the repository-wide workstream that Hub replication publishes. A
+  // conversation that checks it out still continues its own workstream there, but never adopts the
+  // repository-wide one or moves its binding.
+  const onDefaultBranch = branch === bindings.defaultBranch;
+  const scope =
+    conversation !== null && (!onDefaultBranch || conversation.workstreamId !== undefined)
+      ? conversation
+      : null;
+  let workstreamId = scope?.workstreamId ?? bindings.bindings[branch];
   const projected = input.projected;
   if (
     workstreamId !== undefined &&
@@ -104,22 +176,27 @@ export async function selectBranchWorkstream(input: {
     projected.workstreamId !== workstreamId &&
     projected.origin.kind === "successor" &&
     projected.origin.predecessorWorkstreamId === workstreamId
-  ) {
-    // A successor started for this branch's settled goal continues the branch.
+  )
+    // A successor started for this branch's or conversation's settled goal continues it.
     workstreamId = projected.workstreamId;
-    bindings = { ...bindings, bindings: { ...bindings.bindings, [branch]: workstreamId } };
+  if (workstreamId === undefined) return { kind: "unbound", branch, bindings };
+  await scope?.bind(workstreamId);
+  if ((scope === null || !onDefaultBranch) && bindings.bindings[branch] !== workstreamId) {
+    bindings = withBranchBinding(bindings, branch, workstreamId);
     await writeWorkstreamBranchBindings(bindingsRoot, bindings);
   }
-  return workstreamId === undefined
-    ? { kind: "unbound", branch, bindings }
-    : { kind: "bound", branch, workstreamId, bindings };
+  return { kind: "bound", branch, workstreamId, bindings };
 }
 
-/** Binds the checked-out branch to a workstream it just started; a no-op outside a branch. */
+/**
+ * Binds the checked-out branch, and the conversation whose worktree it is, to a workstream it just
+ * started; a no-op outside a branch.
+ */
 export async function bindCheckedOutBranch(
   root: string,
   workstreamId: string,
   bindingsRoot: string = root,
+  conversationId: string | null = null,
 ): Promise<void> {
   const branch = await observeCheckedOutBranch(root);
   if (branch === null) return;
@@ -128,8 +205,9 @@ export async function bindCheckedOutBranch(
     defaultBranch: await resolveDefaultBranch(root, branch),
     bindings: {},
   };
-  await writeWorkstreamBranchBindings(bindingsRoot, {
-    ...bindings,
-    bindings: { ...bindings.bindings, [branch]: workstreamId },
-  });
+  await writeWorkstreamBranchBindings(
+    bindingsRoot,
+    withBranchBinding(bindings, branch, workstreamId),
+  );
+  await (await ConversationScope.open(bindingsRoot, conversationId))?.bind(workstreamId);
 }

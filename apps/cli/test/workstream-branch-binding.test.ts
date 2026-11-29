@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { access, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
@@ -7,12 +7,17 @@ import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { runCli } from "../src/main.js";
-import { selectBranchWorkstream } from "../src/workstream-branch-selection.js";
+import {
+  bindCheckedOutBranch,
+  selectBranchWorkstream,
+} from "../src/workstream-branch-selection.js";
 
 const execute = promisify(execFile);
 const roots: string[] = [];
 const bindingsPath = ".lervo/state/workstreams/bindings.json";
 const currentPath = ".lervo/state/workstreams/current.json";
+const conversationBindingsPath = ".lervo/state/workstreams/conversation-bindings.json";
+const conversationId = `wsp_${"a".repeat(24)}`;
 
 afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
@@ -165,5 +170,71 @@ describe("branch-bound workstream selection", () => {
 
     expect(selection).toMatchObject({ kind: "bound", branch: "main", workstreamId: successor });
     expect((await bindings(root)).bindings).toEqual({ main: successor });
+  }, 60_000);
+
+  it("moves a conversation and its branch to the successor of its settled workstream", async () => {
+    const root = await gitRepository();
+    const predecessor = await start(root, "Conversation work");
+    await bindCheckedOutBranch(root, predecessor, root, conversationId);
+    await git(root, "switch", "-q", "-c", "second");
+    const successor = `wks_${"b".repeat(24)}`;
+
+    const selection = await selectBranchWorkstream({
+      root,
+      conversationId,
+      projected: {
+        workstreamId: successor,
+        origin: {
+          kind: "successor",
+          predecessorWorkstreamId: predecessor,
+          predecessorSnapshotContentHash: `sha256:${"c".repeat(64)}`,
+        } as never,
+      },
+    });
+
+    expect(selection).toMatchObject({ kind: "bound", branch: "second", workstreamId: successor });
+    expect((await bindings(root)).bindings).toEqual({ main: predecessor, second: successor });
+    expect(JSON.parse(await readFile(resolve(root, conversationBindingsPath), "utf8"))).toEqual({
+      schemaVersion: 1,
+      bindings: [{ conversationId, workstreamId: successor }],
+    });
+  }, 60_000);
+
+  it("selects by branch and keeps an unreadable conversation file as it is", async () => {
+    const root = await gitRepository();
+    const repositoryWide = await start(root, "Repository program");
+    await mkdir(resolve(root, ".lervo/state/workstreams"), { recursive: true });
+    await writeFile(resolve(root, conversationBindingsPath), "not json");
+    await git(root, "switch", "-q", "-c", "feature");
+
+    const selection = await selectBranchWorkstream({ root, conversationId, projected: null });
+
+    expect(selection).toMatchObject({ kind: "unbound", branch: "feature" });
+    expect((await bindings(root)).bindings).toEqual({ main: repositoryWide });
+    expect(await readFile(resolve(root, conversationBindingsPath), "utf8")).toBe("not json");
+  }, 60_000);
+
+  it("never moves or adopts the default branch's workstream for a conversation", async () => {
+    const root = await gitRepository();
+    const repositoryWide = await start(root, "Repository program");
+    const conversationWork = `wks_${"d".repeat(24)}`;
+
+    expect(await selectBranchWorkstream({ root, conversationId, projected: null })).toMatchObject({
+      kind: "bound",
+      workstreamId: repositoryWide,
+    });
+    await expect(access(resolve(root, conversationBindingsPath))).rejects.toThrow();
+
+    await git(root, "switch", "-q", "-c", "feature");
+    await bindCheckedOutBranch(root, conversationWork, root, conversationId);
+    await git(root, "switch", "-q", "main");
+    expect(await selectBranchWorkstream({ root, conversationId, projected: null })).toMatchObject({
+      kind: "bound",
+      workstreamId: conversationWork,
+    });
+    expect((await bindings(root)).bindings).toEqual({
+      main: repositoryWide,
+      feature: conversationWork,
+    });
   }, 60_000);
 });

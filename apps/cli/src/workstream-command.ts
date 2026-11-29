@@ -26,6 +26,8 @@ import {
 import { workstreamSnapshotRecorder } from "./workstream-recording.js";
 import { observeRepositoryHead, observeWorkstreamFreshness } from "./workstream-repository-head.js";
 import { bindCheckedOutBranch } from "./workstream-branch-selection.js";
+import { checkoutConversationId } from "./workstream-conversation-scope.js";
+import { explainMissingWorkstream } from "./workstream-missing-explanation.js";
 import { verifiedCurrentWorkstream } from "./workstream-services.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import { runWorkstreamHubCommand, workstreamHubUsage } from "./workstream-hub-command.js";
@@ -167,8 +169,14 @@ async function runStart(args: string[], io: CliIo): Promise<number> {
       actor: actor.kind,
       recordApplied: workstreamSnapshotRecorder({ storage, actor, operation: "start" }),
     });
-    // The new workstream continues on this branch; other branches keep their own selection.
-    await bindCheckedOutBranch(root, receipt.workstreamId, roots.evidenceRoot);
+    // The new workstream continues on this branch, or across a conversation worktree's branches;
+    // other checkouts keep their own selection.
+    await bindCheckedOutBranch(
+      root,
+      receipt.workstreamId,
+      roots.evidenceRoot,
+      await checkoutConversationId(roots.evidenceRoot, root),
+    );
     io.stdout(
       parsed.values.json
         ? `${JSON.stringify(receipt, null, 2)}\n`
@@ -199,12 +207,15 @@ async function runUpdate(args: string[], io: CliIo): Promise<number> {
   const storage = await openProjectStorage(roots.evidenceRoot);
   try {
     await verifiedCurrentWorkstream(storage, root);
-    const plan = await createWorkstreamRevisionPlan({
-      repositoryRoot: root,
-      projectId: storage.manifest.projectId,
-      change,
-      bookkeeping: await bookkeepingNow(root),
-    });
+    const plan = await explainMissingWorkstream(
+      await createWorkstreamRevisionPlan({
+        repositoryRoot: root,
+        projectId: storage.manifest.projectId,
+        change,
+        bookkeeping: await bookkeepingNow(root),
+      }),
+      { checkoutRoot: root, repositoryRoot: roots.evidenceRoot },
+    );
     if (mode.kind === "plan_only" || plan.status === "blocked") {
       io.stdout(
         parsed.values.json
