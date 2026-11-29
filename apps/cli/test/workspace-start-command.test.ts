@@ -14,7 +14,7 @@ import { runCoreLinkWorkspaceCommand } from "../src/core-link-workspace-commands
 import { listRepositories, listWorkspaces } from "../src/workspace-list-service.js";
 import { openWorkspace, startWorkspaceFromInstruction } from "../src/workspace-launch-service.js";
 import { joinWorkspaceRoom, routeRoomTurn } from "../src/workspace-room.js";
-import { pendingSendsOf, pendingSendsPath } from "../src/room-sends.js";
+import { pendingSendsOf, pendingSendsPath, SELF_SEND_CHAIN_LIMIT } from "../src/room-sends.js";
 import { pendingStartsOf, pendingStartsPath } from "../src/room-starts.js";
 import { sendToConversation } from "../src/workspace-agent-send.js";
 import { startAgentConversation } from "../src/workspace-agent-start.js";
@@ -742,12 +742,50 @@ describe("conversations an agent starts", () => {
         text: "Then start step 2.",
       },
     ]);
+    // The lead sends to its own conversation only from another conversation's session (ADR-0670).
+    const asMachining = { ...process.env, LERVO_AGENT_ID: machining.agentId };
+    for (const conversation of [undefined, "", started.workspaceId])
+      await expect(
+        sendToConversation(
+          { workspaceId: started.workspaceId, from: machining.agentId, text: "Hi." },
+          { ...asMachining, LERVO_CONVERSATION_ID: conversation },
+        ),
+      ).rejects.toMatchObject({ code: "send_target_self" });
+    const fromMain = { ...asMachining, LERVO_CONVERSATION_ID: "wsp_machining_main" };
+    for (let index = 0; index < SELF_SEND_CHAIN_LIMIT; index += 1)
+      expect(
+        await sendToConversation(
+          { workspaceId: started.workspaceId, from: machining.agentId, text: "Continue." },
+          fromMain,
+        ),
+      ).toMatchObject({ status: "queued", agentId: machining.agentId });
+    expect(await pendingSendsOf(pendingSendsPath(), machining.agentId)).toMatchObject([
+      {
+        workspaceId: started.workspaceId,
+        sentBy: machining.agentId,
+        from: { workspaceId: "wsp_machining_main", title: "wsp_machining_main" },
+      },
+      {},
+      {},
+    ]);
+    // Its two conversations waking each other stop at the backstop, observably.
     await expect(
       sendToConversation(
-        { workspaceId: started.workspaceId, from: machining.agentId, text: "Hi." },
-        { ...process.env, LERVO_AGENT_ID: machining.agentId },
+        { workspaceId: started.workspaceId, from: machining.agentId, text: "Continue." },
+        fromMain,
       ),
-    ).rejects.toMatchObject({ code: "send_target_self" });
+    ).rejects.toMatchObject({ code: "conversation_send_loop_limited" });
+    // A teammate's send into either conversation starts a new run.
+    await sendToConversation(
+      { workspaceId: started.workspaceId, from: bora.agentId, text: "Then step 3." },
+      as,
+    );
+    expect(
+      await sendToConversation(
+        { workspaceId: started.workspaceId, from: machining.agentId, text: "Continue." },
+        fromMain,
+      ),
+    ).toMatchObject({ status: "queued" });
     await expect(
       sendToConversation(
         { workspaceId: started.workspaceId, from: bora.agentId, text: "Hi." },

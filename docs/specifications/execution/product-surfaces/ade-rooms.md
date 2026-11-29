@@ -137,10 +137,12 @@ Work for a conversation a teammate already leads goes there rather than to a new
 1. **The command.** The agent runs `lervo workspace send --workspace <workspace> --from <agent> --json`, with the request on standard input. The room block lists the open conversations each teammate leads, by lead, workspace ID, and branch, at most 12. A read-access session's allowlist admits the command.
 2. **The guard.**
    - `--from` must be the calling session's agent (`agent_not_caller`).
-   - The conversation must have a lead (`send_target_invalid`) that is not the sender (`send_target_self`).
+   - The conversation must have a lead (`send_target_invalid`).
+   - The lead may be the sender when it sends from another conversation's session ([ADR-0670](../../../decisions/coordination/conversations/agent-organization/0670-let-a-lead-send-work-between-its-own-conversations.md)). A send to the calling session's own conversation, or from a session without `LERVO_CONVERSATION_ID`, is refused (`send_target_self`).
    - Both must be active teammates (`participant_invalid`).
    - An agent sends at most 24 times an hour (`conversation_send_limited`), a backstop.
-3. **The delivery.** The command records a pending send beside the pending starts: the lead, its session, and the conversation's title. When the sender's turn ends, the core delivers the request to the lead's session as the sender's message. The message tells the lead to do the work there and to mention the sender when it needs it or when the work is done. The resident drops the send once delivered, so a restarted core never delivers it twice.
+   - Two conversations one agent leads send each other work at most three times in a row within an hour, until another agent sends into either (`conversation_send_loop_limited`), a backstop.
+3. **The delivery.** The command records a pending send beside the pending starts: the lead, its session, and the conversation's title. When the sender's turn ends, the core delivers the request to the lead's session as the sender's message. The message tells the lead to do the work there and to mention the sender when it needs it or when the work is done. A send between one lead's own conversations also records the sender's conversation, and its message tells the lead that it sent itself the work from that conversation and reports back with `lervo workspace send`. The resident drops the send once delivered, so a restarted core never delivers it twice.
 4. **A stopped lead.** A lead whose session stopped, such as one that rested, resumes through `room.join` as the conversation's own session, not as a joined agent's, and then receives the turn.
 5. **What the conversations show.**
    - The sender's conversation shows "Bora sent work to Port the verifier".

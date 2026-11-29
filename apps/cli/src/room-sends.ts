@@ -14,6 +14,12 @@ export const PENDING_SEND_LIMIT = 16;
 export const PENDING_SEND_MS = 60 * 60 * 1000;
 /** How much work one agent may send in an hour: a backstop against a runaway loop, not a gate. */
 export const AGENT_SENDS_PER_HOUR = 24;
+/**
+ * How many sends in a row may pass between two conversations one agent leads, with no other
+ * agent's send into either between them: a backstop against the two sessions waking each other
+ * without end (ADR-0670), not a gate.
+ */
+export const SELF_SEND_CHAIN_LIMIT = 3;
 const HOUR_MS = 60 * 60 * 1000;
 const MAX_FILE_BYTES = 4 * 1024 * 1024;
 
@@ -29,12 +35,27 @@ export interface PendingSend {
   readonly sentBy: string;
   readonly text: string;
   readonly preparedAt: string;
+  /**
+   * The sender's own conversation, when the sender also leads the one the work goes to: the
+   * delivery names it, since the work comes from the lead's other session (ADR-0670).
+   */
+  readonly from?: { readonly workspaceId: string; readonly title: string };
+}
+
+/** One send of the past hour, for the backstops. */
+interface SentEntry {
+  readonly agentId: string;
+  readonly at: string;
+  /** The conversation the send went to; absent in entries from before ADR-0670. */
+  readonly to?: string;
+  /** The sender's conversation, when the sender also led the one it went to. */
+  readonly selfFrom?: string;
 }
 
 interface SendsFile {
   readonly sends: PendingSend[];
-  /** When each agent sent, within the last hour, for the backstop. */
-  readonly sent: { readonly agentId: string; readonly at: string }[];
+  /** When each agent sent, within the last hour, for the backstops. */
+  readonly sent: SentEntry[];
 }
 
 /** Where pending sends live: beside the hosted launch records. */
@@ -52,7 +73,21 @@ function isSend(value: unknown): value is PendingSend {
     typeof send.title === "string" &&
     typeof send.sentBy === "string" &&
     typeof send.text === "string" &&
-    typeof send.preparedAt === "string"
+    typeof send.preparedAt === "string" &&
+    (send.from === undefined ||
+      (typeof send.from?.workspaceId === "string" && typeof send.from.title === "string"))
+  );
+}
+
+const optionalString = (value: unknown) => value === undefined || typeof value === "string";
+
+function isSentEntry(value: unknown): value is SentEntry {
+  const entry = value as Partial<SentEntry> | null;
+  return (
+    typeof entry?.agentId === "string" &&
+    typeof entry.at === "string" &&
+    optionalString(entry.to) &&
+    optionalString(entry.selfFrom)
   );
 }
 
@@ -66,10 +101,7 @@ async function readSends(path: string, now: Date): Promise<SendsFile> {
     within(send.preparedAt, now, PENDING_SEND_MS),
   );
   const sent = (Array.isArray(value.sent) ? value.sent : []).filter(
-    (entry): entry is SendsFile["sent"][number] =>
-      typeof (entry as { agentId?: unknown }).agentId === "string" &&
-      typeof (entry as { at?: unknown }).at === "string" &&
-      within((entry as { at: string }).at, now, HOUR_MS),
+    (entry): entry is SentEntry => isSentEntry(entry) && within(entry.at, now, HOUR_MS),
   );
   return { sends, sent };
 }
@@ -95,11 +127,39 @@ export async function recordPendingSend(
     sendId: `snd_${randomUUID().replaceAll("-", "").slice(0, 24)}`,
     preparedAt: now.toISOString(),
   };
+  const entry: SentEntry = {
+    agentId: send.sentBy,
+    at: recorded.preparedAt,
+    to: send.workspaceId,
+    ...(send.from === undefined ? {} : { selfFrom: send.from.workspaceId }),
+  };
   await writeSends(path, {
     sends: [...file.sends, recorded].slice(-PENDING_SEND_LIMIT),
-    sent: [...file.sent, { agentId: send.sentBy, at: recorded.preparedAt }],
+    sent: [...file.sent, entry],
   });
   return recorded;
+}
+
+/**
+ * How many sends in a row, within the past hour, went between conversations `from` and `to` from
+ * `agentId`, who leads both, counted back to the newest send another agent made into either.
+ * Sends that touch neither conversation are passed over.
+ */
+export async function selfSendChain(
+  path: string,
+  agentId: string,
+  conversations: { readonly from: string; readonly to: string },
+  now = new Date(),
+): Promise<number> {
+  const pair = new Set([conversations.from, conversations.to]);
+  let chain = 0;
+  for (const entry of (await readSends(path, now)).sent.toReversed()) {
+    if (entry.to === undefined || !pair.has(entry.to)) continue;
+    if (entry.agentId !== agentId || entry.selfFrom === undefined || !pair.has(entry.selfFrom))
+      break;
+    chain += 1;
+  }
+  return chain;
 }
 
 /** The sends `agentId` made that still wait, oldest first, for its turn's end to deliver. */

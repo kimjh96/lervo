@@ -12,6 +12,7 @@ import {
   dropPendingSend,
   pendingSendsOf,
   recordPendingSend,
+  selfSendChain,
   type PendingSend,
 } from "../src/room-sends.js";
 
@@ -66,6 +67,38 @@ describe("work an agent sends to a teammate's conversation", () => {
     ).not.toBeNull();
   });
 
+  it("counts the sends in a row between two conversations one agent leads", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "lervo-room-sends-"));
+    directories.push(directory);
+    const path = join(directory, "room-sends.json");
+    const at = new Date("2026-11-28T00:00:00.000Z");
+    const own = (workspaceId: string, from: string) => ({
+      workspaceId,
+      agentId: "agt_mach",
+      sessionId: null,
+      title: workspaceId,
+      sentBy: "agt_mach",
+      text: "Continue.",
+      from: { workspaceId: from, title: from },
+    });
+    const pair = { from: "wsp_a", to: "wsp_b" };
+    await recordPendingSend(path, own("wsp_b", "wsp_a"), at);
+    await recordPendingSend(path, own("wsp_a", "wsp_b"), at);
+    // A send that touches neither conversation is passed over.
+    const { from: _unused, ...elsewhere } = own("wsp_c", "wsp_a");
+    await recordPendingSend(path, elsewhere, at);
+    expect(await selfSendChain(path, "agt_mach", pair, at)).toBe(2);
+    // Another agent's send into either conversation ends the run.
+    const { from: _teammate, ...teammate } = own("wsp_a", "wsp_x");
+    await recordPendingSend(path, { ...teammate, sentBy: "agt_bora" }, at);
+    expect(await selfSendChain(path, "agt_mach", pair, at)).toBe(0);
+    await recordPendingSend(path, own("wsp_b", "wsp_a"), at);
+    expect(await selfSendChain(path, "agt_mach", pair, at)).toBe(1);
+    // An hour later the run is forgotten.
+    const later = new Date(at.getTime() + 60 * 60_000 + 1);
+    expect(await selfSendChain(path, "agt_mach", pair, later)).toBe(0);
+  });
+
   it("delivers a send to the lead's session once, at the sender's turn end, and settles it", async () => {
     const tasks: Promise<void>[] = [];
     const settled: string[] = [];
@@ -117,6 +150,41 @@ describe("work an agent sends to a teammate's conversation", () => {
     expect(settled).toEqual(["snd_1"]);
     // A later turn never sends it again.
     expect(link.output("d1", "s-bora", [ended]).deliveries ?? []).toEqual([]);
+  });
+
+  it("frames work a lead sent from its other conversation as its own", async () => {
+    const tasks: Promise<void>[] = [];
+    const own: PendingSend = {
+      ...send,
+      agentId: "agt_bora",
+      sentBy: "agt_bora",
+      from: { workspaceId: "wsp_main", title: "Rebuild plan" },
+    };
+    let waiting: PendingSend[] = [];
+    const link = new RoomLink(
+      () =>
+        Promise.resolve({
+          workspaceId: "wsp_main",
+          projectId: "prj_1",
+          agentId: "agt_bora",
+          team,
+          sessions: new Map([["agt_bora", "s-bora"]]),
+        }),
+      (task) => void tasks.push(task),
+      () => Promise.resolve([]),
+      undefined,
+      undefined,
+      undefined,
+      { load: () => Promise.resolve(waiting), settle: () => Promise.resolve() },
+    );
+    link.opened("d1", "s-bora", true);
+    await Promise.all(tasks.splice(0));
+    waiting = [own];
+    link.output("d1", "s-bora", [tool]);
+    await Promise.all(tasks.splice(0));
+    const text = link.output("d1", "s-bora", [ended]).deliveries?.[0]?.text ?? "";
+    expect(text).toContain('You sent yourself this work from "Rebuild plan"');
+    expect(text).not.toContain("mention @Bora");
   });
 
   it("opens the lead's turn with who sent the work, and from where", () => {

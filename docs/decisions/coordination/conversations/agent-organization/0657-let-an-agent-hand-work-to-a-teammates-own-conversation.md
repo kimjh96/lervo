@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-11-28
-Amended by: [ADR-0666](0666-let-a-conversation-hold-sub-conversations.md) (a conversation an agent starts is its parent's sub-conversation)
+Amended by: [ADR-0666](0666-let-a-conversation-hold-sub-conversations.md) (a conversation an agent starts is its parent's sub-conversation), [ADR-0670](0670-let-a-lead-send-work-between-its-own-conversations.md) (a lead sends work between its own conversations)
 Amends: [ADR-0644](0644-keep-agent-coordination-in-conversations.md) (agent-started conversations), [Lervo ADE rooms](../../../../specifications/execution/product-surfaces/ade-rooms.md) slice 2
 Amended by: [ADR-0661](0661-let-every-member-of-a-conversation-work-in-it-from-its-own-worktree.md)
 Related: [ADR-0641](0641-let-agents-mention-each-other-in-core-rooms-and-keep-their-own-context.md), [ADR-0646](0646-lead-conversations-with-a-product-owner.md), [ADR-0222](../../../execution/orchestration/0222-isolated-agent-workspace-lifecycle.md)
@@ -59,7 +59,7 @@ The owner asked for the root cause to be fixed.
   - `participant_invalid`: `--started-by` or `--lead` names no active team agent.
   - `conversation_start_limited` and `conversation_send_limited`: a backstop tripped.
   - `send_target_invalid`: no agent leads the conversation.
-  - `send_target_self`: the caller leads the conversation it sends to.
+  - `send_target_self`: the caller leads the conversation it sends to. ADR-0670 narrows this to the calling session's own conversation.
 - **Lines.**
   - The sender's conversation shows "Bora sent work to <title>" (`work_sent`).
   - The lead's conversation opens the turn with "Sent by Bora from <title>" (`work_sent_from`).

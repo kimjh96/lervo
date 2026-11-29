@@ -75,7 +75,9 @@ export function sendHandOffs(
           role: self.roleName,
           message: send.text,
           recent: [],
-          reason: "sent",
+          ...(send.from === undefined
+            ? { reason: "sent" as const }
+            : { reason: "sent_own" as const, fromTitle: send.from.title }),
         }),
       },
       line: {
