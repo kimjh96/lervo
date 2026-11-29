@@ -183,6 +183,8 @@ async function collect(
     delete records[hash];
   }
   scan.eligible = scan.eligible.filter((hash) => !deleted.has(hash));
+  // ADR-0668: report lookups stay: a body is immutable by digest, and an absence is looked up
+  // again whenever an event names the hash at a later sequence.
   await saveScan(
     statePath,
     remaining
@@ -192,7 +194,7 @@ async function collect(
           nextScanAt: Date.now() + 24 * 60 * 60 * 1000,
           eligible: [],
           files: {},
-          reports: {},
+          reports: scan.reports,
           records,
         },
   );

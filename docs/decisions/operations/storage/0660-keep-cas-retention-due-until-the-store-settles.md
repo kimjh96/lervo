@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-11-28
 Amends: [ADR-0584](0584-let-cas-retention-finish-a-pass-on-a-live-host.md) (the per-cycle read bounds and the 32-object sweep cap), [ADR-0658](0658-name-what-stops-cas-retention-and-tombstone-what-it-prunes.md) (the observation says whether work is left; read-budget stalls), [ADR-0602](../../knowledge/maintenance/0602-wait-on-change-tokens-and-guard-idle-timers.md) (a retention deadline beside the reconcile deadline)
+Amended by: [ADR-0668](0668-resolve-cas-retention-report-lookups-in-bulk.md) (report lookups bounded by time and kept across passes)
 Related: [ADR-0574](../../distribution/0574-admit-upgrades-ahead-of-background-knowledge-cycles.md), [ADR-0534](0534-bound-installed-runtimes-and-convergence-artifacts.md), [ADR-0610](../../knowledge/maintenance/0610-write-lervo-effects-only-on-the-base-branch-as-commits.md), [project CAS retention](../../../specs/background-knowledge-convergence/recovery-and-retention/project-cas.md)
 
 ## Context

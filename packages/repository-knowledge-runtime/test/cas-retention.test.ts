@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { withRepositoryKnowledgeWorkerLock } from "@lervo/repository-knowledge-compiler";
 import { openSqliteDatabase } from "@lervo/sqlite-connection";
 import { compactProjectConvergenceArtifacts } from "../src/cas-retention.js";
+import { REPORT_READ_LIMITS } from "../src/cas-retention-budget.js";
 import * as files from "../src/cas-retention-files.js";
 import { retentionFixture, finishRetention } from "./cas-retention-fixture.js";
 
@@ -261,11 +262,21 @@ it("resumes bounded SQLite-report reference reads and preserves their candidate 
       reports: { getReport: (hash: string) => reports.get(hash) ?? null },
     },
   };
-  expect(await compactProjectConvergenceArtifacts(storage)).toMatchObject({
-    status: "yielded",
-    removedObjects: 0,
-  });
-  expect(await finishRetention(storage)).toMatchObject({ status: "collected", removedObjects: 0 });
+  // A slice's lookup budget smaller than the 70 reports, so the walk resumes across slices.
+  const limits = { ...REPORT_READ_LIMITS };
+  Object.assign(REPORT_READ_LIMITS, { maximumReads: 64 });
+  try {
+    expect(await compactProjectConvergenceArtifacts(storage)).toMatchObject({
+      status: "yielded",
+      removedObjects: 0,
+    });
+    expect(await finishRetention(storage)).toMatchObject({
+      status: "collected",
+      removedObjects: 0,
+    });
+  } finally {
+    Object.assign(REPORT_READ_LIMITS, limits);
+  }
   expect(await f.artifacts.has(obsolete.uri)).toBe(true);
 });
 
