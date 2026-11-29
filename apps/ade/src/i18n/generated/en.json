@@ -2834,6 +2834,12 @@
       "value": "Recovered a workspace"
     }
   ],
+  "lervo.command.workspace.restore": [
+    {
+      "type": 0,
+      "value": "Restored a removed workspace"
+    }
+  ],
   "lervo.command.workspace.retire": [
     {
       "type": 0,

@@ -1139,6 +1139,10 @@
     "defaultMessage": "Recovered a workspace",
     "description": "What Lervo did when the agent ran `lervo workspace recover`, as a quiet line in the conversation."
   },
+  "lervo.command.workspace.restore": {
+    "defaultMessage": "Restored a removed workspace",
+    "description": "What Lervo did when the agent ran `lervo workspace restore`, which opens a new workspace with a removed workspace's kept changes, as a quiet line in the conversation."
+  },
   "lervo.command.workspace.retire": {
     "defaultMessage": "Retired a workspace",
     "description": "What Lervo did when the agent ran `lervo workspace retire`, as a quiet line in the conversation."
