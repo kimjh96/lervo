@@ -1,24 +1,19 @@
-//! The resident process and the requests in flight to it.
+//! The resident processes and where each request goes (ADE core link, "Transport").
+//!
+//! One process is current: new requests and newly opened stream decoders go to it. When the
+//! installed `lervo` changes, a process from the new executable becomes current and the old one
+//! drains: it answers only the decoders that hold it, in the middle of a turn or a line, and ends
+//! once none does and no request waits on it.
 
-use std::collections::HashMap;
-use std::process::Stdio;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use lervo_session_protocol::core_link::{CoreLinkCodec, CoreLinkResponse};
 use serde_json::Value;
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::process::{Child, Command};
-use tokio::sync::{mpsc, oneshot};
 
+use crate::process::Process;
 use crate::program::{ProgramIdentity, identify};
-
-/// Bytes in one response line. A response carries at most 4,096 events or 1 MiB of input.
-const MAX_RESPONSE_LINE_BYTES: usize = 16 * 1024 * 1024;
-const REQUEST_QUEUE: usize = 256;
-
-type Pending = Arc<Mutex<HashMap<u64, oneshot::Sender<CoreLinkResponse>>>>;
 
 /// Why a request got no answer.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -27,42 +22,69 @@ pub enum LinkError {
     Unavailable,
     #[error("core_link_timeout")]
     Timeout,
-    /// The resident process a request was meant for has ended, so a newer one would receive it.
+    /// The resident process a request was meant for takes no new work: it ended, or a newer one
+    /// replaced it.
     #[error("core_link_replaced")]
     Replaced,
 }
 
-/// One running resident process.
-struct Connection {
-    /// Which start of the resident process this is, counting from 1.
-    generation: u64,
-    requests: mpsc::Sender<String>,
-    pending: Pending,
-    /// Cleared by the reader when the process ends, before it fails the waiting requests.
-    alive: Arc<AtomicBool>,
-    /// The executable the process was started from.
-    identity: Option<ProgramIdentity>,
-    _child: Child,
+/// Which resident process a request goes to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Route {
+    /// The current process, started first when none runs.
+    Current,
+    /// Only the process of this generation, and only while it is current.
+    Only(u64),
+    /// The process of this generation while it runs, current or draining: a stream decoder's own
+    /// process, which keeps its state.
+    Holder(u64),
 }
 
-impl Connection {
-    fn is_alive(&self) -> bool {
-        self.alive.load(Ordering::Acquire)
+/// What following the installed executable did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Followed {
+    /// The current process runs the installed executable, or none runs.
+    Current,
+    /// A process of this generation became current, and the one before drains.
+    Swapped(u64),
+    /// The installed executable could not start, so the outdated process stays current.
+    Outdated,
+}
+
+#[derive(Default)]
+struct Residents {
+    current: Option<Arc<Process>>,
+    /// Older processes that decoders still hold, oldest first.
+    draining: Vec<Arc<Process>>,
+}
+
+impl Residents {
+    fn find(&self, generation: u64) -> Option<&Arc<Process>> {
+        self.current
+            .iter()
+            .chain(&self.draining)
+            .find(|process| process.generation == generation)
+    }
+
+    /// Lets every draining process go that has ended or that nothing holds or waits on.
+    fn retire_idle(&mut self) {
+        self.draining
+            .retain(|process| process.is_alive() && !process.is_idle());
     }
 }
 
-/// The resident Lervo process, started on the first request and again after it exits. When the
-/// installed `lervo` changes, it is replaced at the next request that allows it, so the session
-/// host always reaches the CLI its host runs.
+/// The resident Lervo processes, started on the first request and again after the current one
+/// exits. When the installed `lervo` changes, new work moves to a process from it at once, and
+/// the old one ends when the turns it holds have finished.
 pub struct Link {
     program: String,
     arguments: Vec<String>,
-    codec: CoreLinkCodec,
-    connection: tokio::sync::Mutex<Option<Connection>>,
+    codec: Arc<CoreLinkCodec>,
+    residents: Mutex<Residents>,
+    /// The current process's generation, 0 before the first start.
+    current: AtomicU64,
     next_id: AtomicU64,
     started: AtomicU64,
-    /// Stream decoders in the middle of a turn or a line, whose state a new process would lack.
-    busy: AtomicUsize,
 }
 
 impl Link {
@@ -70,199 +92,218 @@ impl Link {
         Self {
             program,
             arguments,
-            codec,
-            connection: tokio::sync::Mutex::new(None),
+            codec: Arc::new(codec),
+            residents: Mutex::new(Residents::default()),
+            current: AtomicU64::new(0),
             next_id: AtomicU64::new(1),
             started: AtomicU64::new(0),
-            busy: AtomicUsize::new(0),
         }
     }
 
-    /// A stream decoder entered a turn or a partial line; the process must stay until it settles.
-    pub fn hold(&self) {
-        self.busy.fetch_add(1, Ordering::AcqRel);
-    }
-
-    /// A stream decoder settled, or ended while it held the process.
-    pub fn release(&self) {
-        let _ = self
-            .busy
-            .try_update(Ordering::AcqRel, Ordering::Acquire, |busy| {
-                busy.checked_sub(1)
-            });
-    }
-
-    /// Whether `connection` runs an executable other than the installed one and may be replaced
-    /// now: no request waits on it and no stream decoder holds it.
-    fn outdated(&self, connection: &Connection) -> bool {
-        self.busy.load(Ordering::Acquire) == 0
-            && lock(&connection.pending).is_empty()
-            && self.runs_outdated(connection)
-    }
-
-    /// Whether `connection` is alive and started from an executable other than the one the
-    /// program names now. An executable that cannot be identified is never outdated.
-    fn runs_outdated(&self, connection: &Connection) -> bool {
-        connection.is_alive()
-            && identify(&self.program).is_some_and(|now| connection.identity.as_ref() != Some(&now))
-    }
-
-    /// Whether the running resident process started from an executable other than the one
-    /// installed now, whatever holds it. Without a running process, nothing is outdated: the
-    /// next request starts the installed one.
-    pub async fn stale(&self) -> bool {
-        let guard = self.connection.lock().await;
-        guard
-            .as_ref()
-            .is_some_and(|connection| self.runs_outdated(connection))
-    }
-
-    /// The codec that validates the resident process's responses.
+    /// The codec that validates the resident processes' responses.
     pub fn codec(&self) -> &CoreLinkCodec {
         &self.codec
     }
 
-    /// Sends `request` with a fresh `id` and waits up to `deadline` for its answer, with the
-    /// generation of the resident process that answered. With `generation`, it sends only to that
-    /// process and fails with `Replaced` once another one runs or would have to start. With
-    /// `refresh`, an outdated process is first replaced by one from the installed executable;
-    /// when that one cannot start, the old process answers.
+    /// The generation new work goes to, 0 before the first start.
+    pub fn current_generation(&self) -> u64 {
+        self.current.load(Ordering::Acquire)
+    }
+
+    /// Whether the process of `generation` still runs, current or draining.
+    pub fn runs(&self, generation: u64) -> bool {
+        self.residents()
+            .find(generation)
+            .is_some_and(|process| process.is_alive())
+    }
+
+    /// A stream decoder entered a turn or a partial line on the process of `generation`, which
+    /// must stay until it settles.
+    pub fn hold(&self, generation: u64) {
+        if let Some(process) = self.residents().find(generation) {
+            process.hold();
+        }
+    }
+
+    /// A stream decoder settled, or ended while it held the process of `generation`. A draining
+    /// process that nothing holds or waits on then ends.
+    pub fn release(&self, generation: u64) {
+        let mut residents = self.residents();
+        if let Some(process) = residents.find(generation) {
+            process.release();
+        }
+        residents.retire_idle();
+    }
+
+    /// When the current process runs an executable other than the installed one, starts the
+    /// installed one as current and lets the old one drain. When it cannot start, the old process
+    /// stays current. Without a running process nothing happens: the next request starts the
+    /// installed one.
+    pub fn follow(&self) -> Followed {
+        let mut residents = self.residents();
+        let Some(current) = residents.current.as_ref().filter(|p| p.is_alive()) else {
+            return Followed::Current;
+        };
+        // An executable that cannot be identified, as on Windows, is never outdated.
+        let Some(installed) = identify(&self.program) else {
+            return Followed::Current;
+        };
+        if current.identity.as_ref() == Some(&installed) {
+            return Followed::Current;
+        }
+        let Ok(fresh) = self.start(Some(installed)) else {
+            return Followed::Outdated;
+        };
+        let generation = fresh.generation;
+        if let Some(old) = residents.current.replace(Arc::new(fresh)) {
+            residents.draining.push(old);
+        }
+        self.current.store(generation, Ordering::Release);
+        residents.retire_idle();
+        Followed::Swapped(generation)
+    }
+
+    /// Sends `request` with a fresh `id` along `route` and waits up to `deadline` for its answer,
+    /// with the generation of the process that answered. With `refresh`, a `Current` request
+    /// first follows the installed executable.
     pub async fn request(
-        self: &Arc<Self>,
+        &self,
         mut request: serde_json::Map<String, Value>,
         deadline: Duration,
-        generation: Option<u64>,
+        route: Route,
         refresh: bool,
     ) -> Result<(CoreLinkResponse, u64), LinkError> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         request.insert("id".to_owned(), Value::from(id));
         let line = Value::Object(request).to_string();
-        let (sender, answer) = oneshot::channel();
-        let answered_by;
-        {
-            let mut guard = self.connection.lock().await;
-            // Dropping the old connection ends its process.
-            if refresh
-                && generation.is_none()
-                && guard.as_ref().is_some_and(|c| self.outdated(c))
-                && let Ok(fresh) = self.start()
-            {
-                *guard = Some(fresh);
-            }
-            if !guard.as_ref().is_some_and(Connection::is_alive) {
-                if generation.is_some() {
-                    return Err(LinkError::Replaced);
-                }
-                *guard = Some(self.start()?);
-            }
-            let connection = guard.as_ref().ok_or(LinkError::Unavailable)?;
-            if generation.is_some_and(|wanted| wanted != connection.generation) {
-                return Err(LinkError::Replaced);
-            }
-            answered_by = connection.generation;
-            lock(&connection.pending).insert(id, sender);
-            // The reader may have ended between the check above and the insert.
-            if !connection.is_alive() || connection.requests.send(line).await.is_err() {
-                lock(&connection.pending).remove(&id);
-                return Err(LinkError::Unavailable);
-            }
+        if refresh && route == Route::Current {
+            let _ = self.follow();
         }
-        match tokio::time::timeout(deadline, answer).await {
-            Ok(Ok(response)) => Ok((response, answered_by)),
+        let process = self.route(route)?;
+        let answer = process.send(id, line).await.ok_or(LinkError::Unavailable)?;
+        let answered = match tokio::time::timeout(deadline, answer).await {
+            Ok(Ok(response)) => Ok((response, process.generation)),
             Ok(Err(_)) => Err(LinkError::Unavailable),
             Err(_) => {
-                // A late answer finds no entry and is dropped, so the table stays as large as the
-                // requests in flight.
-                if let Some(connection) = self.connection.lock().await.as_ref() {
-                    lock(&connection.pending).remove(&id);
-                }
+                // A late answer finds no entry and is dropped, so the table stays as large as
+                // the requests in flight.
+                process.forget(id);
                 Err(LinkError::Timeout)
             }
-        }
+        };
+        drop(process);
+        self.residents().retire_idle();
+        answered
     }
 
-    fn start(self: &Arc<Self>) -> Result<Connection, LinkError> {
-        let identity = identify(&self.program);
-        let mut child = Command::new(&self.program)
-            .args(&self.arguments)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .kill_on_drop(true)
-            .spawn()
-            .map_err(|_| LinkError::Unavailable)?;
-        let mut stdin = child.stdin.take().ok_or(LinkError::Unavailable)?;
-        let stdout = child.stdout.take().ok_or(LinkError::Unavailable)?;
-        let (requests, mut queue) = mpsc::channel::<String>(REQUEST_QUEUE);
-        let pending: Pending = Arc::new(Mutex::new(HashMap::new()));
-
-        tokio::spawn(async move {
-            while let Some(line) = queue.recv().await {
-                let written = async {
-                    stdin.write_all(line.as_bytes()).await?;
-                    stdin.write_all(b"\n").await?;
-                    stdin.flush().await
-                };
-                if written.await.is_err() {
-                    break;
+    fn route(&self, route: Route) -> Result<Arc<Process>, LinkError> {
+        let mut residents = self.residents();
+        let wanted = match route {
+            Route::Current => {
+                if let Some(process) = residents.current.as_ref().filter(|p| p.is_alive()) {
+                    return Ok(Arc::clone(process));
                 }
+                // The ended process's decoders lost their state with it, so none drains.
+                let fresh = Arc::new(
+                    self.start(identify(&self.program))
+                        .map_err(|_| LinkError::Unavailable)?,
+                );
+                self.current.store(fresh.generation, Ordering::Release);
+                residents.current = Some(Arc::clone(&fresh));
+                return Ok(fresh);
             }
-        });
+            Route::Only(generation) => residents
+                .current
+                .as_ref()
+                .filter(|process| process.generation == generation),
+            Route::Holder(generation) => residents.find(generation),
+        };
+        wanted
+            .filter(|process| process.is_alive())
+            .map(Arc::clone)
+            .ok_or(LinkError::Replaced)
+    }
 
-        let link = Arc::clone(self);
-        let routes = Arc::clone(&pending);
-        let alive = Arc::new(AtomicBool::new(true));
-        let reading = Arc::clone(&alive);
-        tokio::spawn(async move {
-            let mut reader = BufReader::new(stdout);
-            let mut line = Vec::new();
-            loop {
-                line.clear();
-                let read = (&mut reader)
-                    .take(MAX_RESPONSE_LINE_BYTES as u64)
-                    .read_until(b'\n', &mut line)
-                    .await;
-                let Ok(read) = read else { break };
-                if read == 0 || line.last() != Some(&b'\n') {
-                    break;
-                }
-                let Ok(text) = std::str::from_utf8(&line) else {
-                    break;
-                };
-                let Ok(response) = link.codec.decode_response(text.trim_end()) else {
-                    break;
-                };
-                if let Some(answer) = lock(&routes).remove(&response_id(&response)) {
-                    let _ = answer.send(response);
-                }
-            }
-            // The process ended or broke the protocol: every waiting request fails, and the
-            // next request starts a new process.
-            reading.store(false, Ordering::Release);
-            lock(&routes).clear();
-        });
-        Ok(Connection {
-            generation: self.started.fetch_add(1, Ordering::Relaxed) + 1,
-            requests,
-            pending,
-            alive,
+    fn start(&self, identity: Option<ProgramIdentity>) -> std::io::Result<Process> {
+        let generation = self.started.fetch_add(1, Ordering::Relaxed) + 1;
+        Process::start(
+            &self.program,
+            &self.arguments,
+            Arc::clone(&self.codec),
+            generation,
             identity,
-            _child: child,
-        })
+        )
+    }
+
+    fn residents(&self) -> MutexGuard<'_, Residents> {
+        self.residents
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 }
 
-fn response_id(response: &CoreLinkResponse) -> u64 {
-    match response {
-        CoreLinkResponse::CoreResultResponse(response) => response.id.get(),
-        CoreLinkResponse::CoreFailedResponse(response) => response.id.get(),
-        CoreLinkResponse::DecoderDecodedResponse(response) => response.id.get(),
-        CoreLinkResponse::TranscriptPageResponse(response) => response.id.get(),
-    }
-}
+#[cfg(test)]
+mod tests {
+    // A failing setup step should stop the test at once, so this test module may unwrap.
+    #![allow(clippy::unwrap_used)]
 
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+    use std::time::Duration;
+
+    use lervo_session_protocol::core_link::CoreLinkCodec;
+    use serde_json::{Map, Value, json};
+
+    use super::{Followed, Link, LinkError, Route};
+
+    fn list() -> Map<String, Value> {
+        let Value::Object(request) = json!({
+            "kind": "core.command",
+            "command": "workspace.list",
+            "arguments": {},
+        }) else {
+            unreachable!()
+        };
+        request
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn keeps_a_pinned_request_off_a_draining_process_but_serves_its_holders() {
+        let directory =
+            std::env::temp_dir().join(format!("lervo-link-pinned-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let program = directory.join("lervo");
+        std::fs::copy(
+            format!("{}/tests/fake-resident.sh", env!("CARGO_MANIFEST_DIR")),
+            &program,
+        )
+        .unwrap();
+        let link = Link::new(
+            program.display().to_string(),
+            vec!["current".to_owned()],
+            CoreLinkCodec::new().unwrap(),
+        );
+        let ask = |route| link.request(list(), Duration::from_secs(10), route, false);
+        let (_, first) = ask(Route::Current).await.unwrap();
+        link.hold(first);
+        let mut text = std::fs::read_to_string(&program).unwrap();
+        text.push_str("# upgraded\n");
+        std::fs::write(&program, text).unwrap();
+        assert_eq!(link.follow(), Followed::Swapped(first + 1));
+        assert!(link.runs(first), "a held process drains");
+        // A request pinned to a generation keeps the documented meaning: only while current.
+        assert!(matches!(
+            ask(Route::Only(first)).await,
+            Err(LinkError::Replaced)
+        ));
+        assert!(ask(Route::Holder(first)).await.is_ok());
+        let (_, answered) = ask(Route::Current).await.unwrap();
+        assert_eq!(answered, first + 1);
+        link.release(first);
+        assert!(!link.runs(first), "a settled draining process ends");
+        assert!(matches!(
+            ask(Route::Holder(first)).await,
+            Err(LinkError::Replaced)
+        ));
+        assert_eq!(link.follow(), Followed::Current);
+    }
 }

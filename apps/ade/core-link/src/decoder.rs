@@ -10,13 +10,18 @@ use lervo_session_core::transcript::{Content, Input};
 use lervo_session_protocol::core_link::CoreLinkResponse;
 use serde_json::{Value, json};
 
+mod open;
+
+use crate::link::{LinkError, Route};
 use crate::{
     CoreLink, DECODE_DEADLINE, DECODER_DELIVERIES, DECODER_IMAGES, DECODER_INTERRUPT,
     DECODER_QUESTIONS, DECODER_SESSION, OUTPUT_CHUNK_BYTES, events, failures,
 };
 
 /// One native session's decoder in the resident process. It opens there on first use and again
-/// after the resident process restarted; a restart loses only a partial line.
+/// after the resident process restarted; a restart loses only a partial line. Inside a turn or a
+/// line it stays on the process it opened on, even after a CLI upgrade made another one current;
+/// between them it opens again on the current one.
 pub struct LinkDecoder {
     core: CoreLink,
     decoder_id: String,
@@ -24,6 +29,8 @@ pub struct LinkDecoder {
     /// The hosted session the decoder serves, named to a resident process that records usage.
     session_id: String,
     open: bool,
+    /// The generation of the resident process the decoder is open on.
+    generation: u64,
     /// Whether the open decoder heard the session's ID. One opened before its resident process
     /// advertised `decoder.session` opens again, named, before the next turn.
     named: bool,
@@ -34,8 +41,8 @@ pub struct LinkDecoder {
     in_turn: bool,
     /// The last output ended inside a line, which the resident process holds until the rest.
     mid_line: bool,
-    /// Whether this decoder keeps the resident process from being replaced.
-    holding: bool,
+    /// The generation of the resident process this decoder keeps running, if any.
+    held: Option<u64>,
     /// What the core answered the provider with on its own, such as allowing a tool, waiting to
     /// be written.
     replies: Vec<u8>,
@@ -43,8 +50,8 @@ pub struct LinkDecoder {
 
 impl Drop for LinkDecoder {
     fn drop(&mut self) {
-        if self.holding {
-            self.core.link.release();
+        if let Some(generation) = self.held {
+            self.core.link.release(generation);
         }
     }
 }
@@ -62,17 +69,18 @@ impl LinkDecoder {
             provider,
             session_id,
             open: false,
+            generation: 0,
             named: false,
             routed: false,
             in_turn: false,
             mid_line: false,
-            holding: false,
+            held: None,
             replies: Vec::new(),
         }
     }
 
     /// Follows the turn and the line through `decoded`, and holds the resident process while
-    /// either is open, because a replaced process would start this decoder over.
+    /// either is open, because another process would start this decoder over.
     fn track(&mut self, decoded: &[Decoded], mid_line: Option<bool>) {
         for event in decoded {
             match event {
@@ -84,73 +92,41 @@ impl LinkDecoder {
         if let Some(mid_line) = mid_line {
             self.mid_line = mid_line;
         }
-        let holding = self.in_turn || self.mid_line;
-        if holding != self.holding {
-            self.holding = holding;
-            if holding {
-                self.core.link.hold();
-            } else {
-                self.core.link.release();
+        let held = self.holding().then_some(self.generation);
+        if held != self.held {
+            if let Some(generation) = self.held {
+                self.core.link.release(generation);
             }
-        }
-    }
-
-    /// Opens the decoder in the resident process. Only a process that advertised
-    /// `decoder.session` hears the session's ID, because an older one ends the link on a field it
-    /// cannot validate; when that process was replaced meanwhile, the decoder opens without it
-    /// and the new process records no usage for it.
-    ///
-    /// A process that also advertised `decoder.deliveries` routes the session's mentions: the
-    /// session host performs the deliveries its answers carry (Lervo ADE rooms).
-    ///
-    /// When the process that advertised them has ended, the one running now is asked what it
-    /// advertises first, so a decoder that opens again after a restart stays named and routed.
-    /// Opened unrouted, its deliveries would show as the owner's messages.
-    async fn open_decoder(&self) -> Result<(CoreLinkResponse, bool, bool), Failure> {
-        let opened = json!({
-            "kind": "decoder.open",
-            "decoderId": self.decoder_id,
-            "provider": self.provider,
-        });
-        if let Some(answer) = self.open_named(&opened).await {
-            return Ok(answer);
-        }
-        if self.core.advertiser_of(DECODER_SESSION).is_some() {
-            self.core.refresh_advertised(None, DECODE_DEADLINE).await;
-            if let Some(answer) = self.open_named(&opened).await {
-                return Ok(answer);
+            if let Some(generation) = held {
+                self.core.link.hold(generation);
             }
+            self.held = held;
         }
-        Ok((self.core.ask(opened, DECODE_DEADLINE).await?, false, false))
     }
 
-    /// Opens the decoder with the session's ID on the process that advertised `decoder.session`,
-    /// or `None` when none did or that process no longer runs.
-    async fn open_named(&self, opened: &Value) -> Option<(CoreLinkResponse, bool, bool)> {
-        let generation = self.core.advertiser_of(DECODER_SESSION)?;
-        let mut named = opened.clone();
-        named["sessionId"] = Value::from(self.session_id.as_str());
-        let routed = self.core.advertiser_of(DECODER_DELIVERIES) == Some(generation);
-        if routed {
-            named["deliveries"] = Value::from(true);
-        }
-        let (response, _) = self
-            .core
-            .ask_on(named, DECODE_DEADLINE, Some(generation), false)
-            .await
-            .ok()?;
-        Some((response, true, routed))
+    /// Whether the decoder is inside a turn or a line, whose state only its process has.
+    fn holding(&self) -> bool {
+        self.in_turn || self.mid_line
     }
 
-    /// Sends `request` for this decoder, opening it first if needed and once more if the resident
-    /// process no longer knows it.
+    /// Sends `request` for this decoder to the process it is open on, opening it first if needed
+    /// and once more if that process no longer runs or knows it. Between turns and lines it opens
+    /// on the current process when another one became current.
     async fn decode(&mut self, request: Value) -> Result<(Vec<Decoded>, Option<String>), Failure> {
         for _ in 0..2 {
+            if self.open
+                && !self.holding()
+                && self.generation != self.core.link.current_generation()
+            {
+                self.open = false;
+            }
             if !self.open {
-                let (response, named, routed) = self.open_decoder().await?;
-                match response {
+                let opened = self.open_decoder().await?;
+                let (named, routed, generation) = (opened.named, opened.routed, opened.generation);
+                match opened.response {
                     CoreLinkResponse::DecoderDecodedResponse(_) => {
                         self.open = true;
+                        self.generation = generation;
                         self.named = named;
                         self.routed = routed;
                     }
@@ -163,7 +139,25 @@ impl LinkDecoder {
                     }
                 }
             }
-            match self.core.ask(request.clone(), DECODE_DEADLINE).await? {
+            let answer = self
+                .core
+                .ask_along(
+                    request.clone(),
+                    DECODE_DEADLINE,
+                    Route::Holder(self.generation),
+                    false,
+                )
+                .await;
+            let response = match answer {
+                Ok((response, _)) => response,
+                // Its process ended; the decoder's state went with it, as after a restart.
+                Err(LinkError::Replaced) => {
+                    self.open = false;
+                    continue;
+                }
+                Err(error) => return Err(failures::from_link(&error)),
+            };
+            match response {
                 CoreLinkResponse::DecoderDecodedResponse(response) => {
                     let mut decoded: Vec<Decoded> =
                         response.events.into_iter().map(events::decoded).collect();
@@ -280,21 +274,33 @@ impl StreamDecoder for LinkDecoder {
         Ok(self.message(request).await)
     }
 
-    /// Asks the resident process that advertised `decoder.interrupt` for the bytes that stop
-    /// the turn. A decoder never opened has run no turn, so there is nothing to stop. During a
-    /// turn this decoder holds its process, so the advertiser is the process that knows it.
+    /// Asks the resident process this decoder is open on for the bytes that stop the turn, when
+    /// that process advertised `decoder.interrupt`. A decoder never opened has run no turn, so
+    /// there is nothing to stop. During a turn this decoder holds its process, which knows it
+    /// even when a newer one became current.
     async fn interrupt(&mut self) -> Result<(Vec<u8>, Vec<Decoded>), Failure> {
-        let Some(generation) = self.core.advertiser_of(DECODER_INTERRUPT) else {
-            return Err(Failure::new(FailureCode::InterruptUnsupported));
+        let supported = if self.open {
+            self.core.advertised_by(self.generation, DECODER_INTERRUPT)
+        } else {
+            self.core.advertiser_of(DECODER_INTERRUPT).is_some()
         };
+        if !supported {
+            return Err(Failure::new(FailureCode::InterruptUnsupported));
+        }
         if !self.open || !self.in_turn {
             return Ok((Vec::new(), Vec::new()));
         }
         let request = json!({"kind": "decoder.interrupt", "decoderId": self.decoder_id});
         let (response, _) = self
             .core
-            .ask_on(request, DECODE_DEADLINE, Some(generation), false)
-            .await?;
+            .ask_along(
+                request,
+                DECODE_DEADLINE,
+                Route::Holder(self.generation),
+                false,
+            )
+            .await
+            .map_err(|error| failures::from_link(&error))?;
         match response {
             CoreLinkResponse::DecoderDecodedResponse(response) => {
                 let decoded: Vec<Decoded> =
@@ -318,14 +324,14 @@ impl StreamDecoder for LinkDecoder {
         }
     }
 
-    /// Asks the resident process that advertised `decoder.questions` for the bytes that answer
-    /// the question; the process that decoded the question knows it.
+    /// Asks the resident process that decoded the question for the bytes that answer it, when
+    /// that process advertised `decoder.questions`; a waiting question holds its process.
     async fn answer(
         &mut self,
         question: &str,
         answers: &BTreeMap<String, String>,
     ) -> Result<(Vec<u8>, Vec<Decoded>), Failure> {
-        if self.core.advertiser_of(DECODER_QUESTIONS).is_none() || !self.open {
+        if !self.open || !self.core.advertised_by(self.generation, DECODER_QUESTIONS) {
             return Err(Failure::new(FailureCode::QuestionNotOpen));
         }
         let request = json!({

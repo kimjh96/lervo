@@ -270,10 +270,11 @@ pub trait Core: Send + Sync + 'static {
         async {}
     }
 
-    /// Whether the core runs from an executable other than the one installed now, as a resident
-    /// process started before a CLI upgrade does, so the interface can offer a restart. A core
-    /// that runs no such process never is.
-    fn outdated(&self) -> impl Future<Output = bool> + Send {
+    /// Moves new work to the executable installed now, when a CLI upgrade changed it, and
+    /// answers whether the core still takes new work on an outdated one, because the installed
+    /// one could not start, so the interface can offer a restart. A core that runs no such
+    /// process never is outdated.
+    fn follow_install(&self) -> impl Future<Output = bool> + Send {
         async { false }
     }
 }
