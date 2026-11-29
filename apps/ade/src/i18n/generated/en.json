@@ -3861,6 +3861,24 @@
             }
           ]
         },
+        "own": {
+          "value": [
+            {
+              "type": 0,
+              "value": "From "
+            },
+            {
+              "type": 8,
+              "value": "link",
+              "children": [
+                {
+                  "type": 1,
+                  "value": "title"
+                }
+              ]
+            }
+          ]
+        },
         "other": {
           "value": [
             {
