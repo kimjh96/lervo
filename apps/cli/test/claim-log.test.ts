@@ -250,7 +250,6 @@ describe("recording claims from the pre-tool hook", () => {
           workspaceId: "wsp_a",
           conversationTitle: "Log format",
           kind: "lease",
-          until: null,
         },
         message: "Arin holds src/a.ts.",
       }),
