@@ -61,7 +61,7 @@ Every effect lands as its own commit, so it applies only when that commit is pos
 A repository hold does not hold the host stages, `host_service`, `replica_service`, and `runtime_retention`. They change this host's user services and the Node runtimes nothing uses, not the held repository. They must leave the held repository's files, its Node service, and the install that Node runs untouched. During the v0.73.0 rollout on 2026-11-29 they ran under the hold on `~/Lervo/argo` and looked like a broken hold, so the upgrade output now sets them apart:
 
 - The plan lists them under their own heading, which says a repository hold does not hold them. A held plan also says no repository stage applies until the hold is released, and that the host stages still apply.
-- A receipt labels each applied host stage `host stage <stage>` and adds an `applied host stages` line. A held receipt says no repository stage applied.
+- A receipt lists the applied host stages on their own `applied host stages` line, apart from `applied`, and labels a skipped or pending host stage `host stage <stage>`. A held receipt says no repository stage applied.
 
 Bounded follow-ups: `repository-replica restore` does not guard work done after the resolution; a `concurrent_commit` leaves the effect's reverse diff uncommitted; effects on Git-ignored paths have no undo; `lervo init` applies without the user-owned check; Node supervision and principal-proxy writes do not read the hold.
 
