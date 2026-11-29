@@ -43,10 +43,34 @@ export interface WorkforceAgent {
    * repository asset by its hash, as a project's mark is. Absent until the owner chooses one.
    */
   mark?: AgentMark;
+  /**
+   * Present only on an agent `listAgents` returns whose role does not resolve in the reading
+   * checkout (ADR-0674). It is a read-time projection: the registry never stores it.
+   */
+  roleResolution?: AgentRoleUnresolved;
   revision: number;
   createdAt: string;
   updatedAt: string;
 }
+
+/**
+ * The `role_unresolved` state of an agent (ADR-0674): its record is valid, but the checkout that
+ * reads it cannot verify its binding. `code` is the stable reason. It carries no path or message, only what the record already names.
+ * Operations that need the agent's role contract fail with `agent_role_unresolved`; reads and
+ * the lifecycle changes that need no contract go on.
+ */
+export interface AgentRoleUnresolved {
+  status: "unresolved";
+  code: AgentRoleUnresolvedCode;
+}
+
+/**
+ * Why the agent's binding cannot be verified here: its role is missing, its role sources are
+ * invalid, its binding names another version of the role than this checkout holds, or its
+ * capability binding no longer matches the role and the capabilities installed.
+ */
+export type AgentRoleUnresolvedCode =
+  "role_not_found" | "role_profile_invalid" | "role_contract_stale" | "capability_binding_stale";
 
 export type AgentOrigin = "team" | "lervo";
 
@@ -228,6 +252,7 @@ export class AgentWorkforceError extends Error {
     readonly code:
       | "agent_invalid"
       | "agent_not_found"
+      | "agent_role_unresolved"
       | "agent_state_conflict"
       | "assignment_invalid"
       | "assignment_not_found"

@@ -95,6 +95,8 @@ function view(agent: WorkforceAgent, roleNames: Map<string, string>, lervos: Set
     parentAgentId: agent.parentAgentId,
     revision: agent.revision,
     mark: agent.mark ?? null,
+    // An agent whose role does not resolve here still shows, with the reason (ADR-0674).
+    ...(agent.roleResolution === undefined ? {} : { roleResolution: agent.roleResolution }),
     ...(agent.origin === "lervo" || lervos.has(agent.agentId) ? {} : { model: modelView(agent) }),
   };
 }

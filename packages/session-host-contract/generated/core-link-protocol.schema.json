@@ -1334,6 +1334,27 @@
               "type": "null"
             }
           ]
+        },
+        "roleResolution": {
+          "title": "AgentRoleResolution",
+          "type": "object",
+          "required": [
+            "status",
+            "code"
+          ],
+          "properties": {
+            "status": {
+              "const": "unresolved"
+            },
+            "code": {
+              "enum": [
+                "role_not_found",
+                "role_profile_invalid",
+                "role_contract_stale",
+                "capability_binding_stale"
+              ]
+            }
+          }
         }
       }
     },

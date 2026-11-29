@@ -36,12 +36,21 @@ export async function resolveParticipants(
       `participants is 1 to ${MAXIMUM_PARTICIPANTS} distinct agent IDs.`,
     );
   const team = await teamAgents(repositoryRoot);
-  for (const id of requested as string[])
-    if (!team.some((agent) => agent.agentId === id))
+  for (const id of requested as string[]) {
+    const agent = team.find((candidate) => candidate.agentId === id);
+    if (agent === undefined)
       throw new CommandFailure(
         "participant_invalid",
         `${id} is not an active agent of the project's team.`,
       );
+    // An agent whose role does not resolve is shown, never launched (ADR-0674).
+    if (agent.roleUnresolved === true)
+      throw new CommandFailure(
+        "agent_role_unresolved",
+        `${agent.displayName}'s role does not resolve in this project, so no session starts for it.`,
+        { agentId: id },
+      );
+  }
   return { agentId: requested[0] as string, participants: requested as string[] };
 }
 
@@ -50,6 +59,8 @@ export interface TeamAgent {
   readonly agentId: string;
   readonly displayName: string;
   readonly roleName: string;
+  /** Present when the agent's role does not resolve: it is shown, but no session starts for it. */
+  readonly roleUnresolved?: true;
 }
 
 /**
@@ -77,5 +88,6 @@ export async function teamAgents(repositoryRoot: string): Promise<TeamAgent[]> {
       agentId: agent.agentId,
       displayName: agent.displayName,
       roleName: names.get(agent.roleId) ?? agent.roleId,
+      ...(agent.roleResolution === undefined ? {} : { roleUnresolved: true as const }),
     }));
 }

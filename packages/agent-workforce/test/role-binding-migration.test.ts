@@ -48,7 +48,10 @@ describe("workforce role-binding migration", () => {
     await writeFile(rolePath, roleSource);
     const retired = await registerAgent({ repositoryRoot: root, roleId: "archived-reviewer" });
     await rm(rolePath);
-    await expect(listAgents(root)).rejects.toMatchObject({ code: "role_not_found" });
+    // An active agent whose role went is listed unresolved, not failing the list (ADR-0674).
+    expect(
+      (await listAgents(root)).find((agent) => agent.agentId === retired.agentId),
+    ).toMatchObject({ roleResolution: { status: "unresolved", code: "role_not_found" } });
     await writeFile(rolePath, roleSource);
     await changeAgentStatus({
       repositoryRoot: root,
@@ -139,7 +142,12 @@ describe("workforce role-binding migration", () => {
       { mode: 0o600 },
     );
 
-    await expect(listAgents(root)).rejects.toMatchObject({ code: "agent_state_conflict" });
+    // A stale binding is listed, not fatal to the list, until the migration moves it (ADR-0674).
+    expect(await listAgents(root)).toEqual([
+      expect.objectContaining({
+        roleResolution: { status: "unresolved", code: "role_contract_stale" },
+      }),
+    ]);
     await expect(listAssignments(root)).rejects.toMatchObject({
       code: "assignment_lease_conflict",
     });

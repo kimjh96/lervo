@@ -403,7 +403,7 @@ describe("repository agent workforce", () => {
     expect(betaLease.roleContractHash).toBe(child.roleContractHash);
   });
 
-  it("fails closed when a hired repository role changes contract bytes without a version change", async () => {
+  it("marks an agent whose repository role changed contract bytes without a version change", async () => {
     const root = await repository();
     await mkdir(resolve(root, ".lervo/roles"), { recursive: true });
     const path = resolve(root, ".lervo/roles/legal-researcher.json");
@@ -422,7 +422,12 @@ describe("repository agent workforce", () => {
       path,
       `${JSON.stringify({ ...definition, profile: { name: "Legal Researcher", description: "Changed contract bytes." } }, null, 2)}\n`,
     );
-    await expect(listAgents(root)).rejects.toMatchObject({ code: "agent_state_conflict" });
+    // Listed, not fatal to the list; work under the changed contract still fails (ADR-0674).
+    expect(await listAgents(root)).toEqual([
+      expect.objectContaining({
+        roleResolution: { status: "unresolved", code: "role_contract_stale" },
+      }),
+    ]);
   });
 
   it("runs same-role agents concurrently on disjoint paths and rejects overlapping leases", async () => {
@@ -668,9 +673,12 @@ describe("repository agent workforce", () => {
     expect(inventoryReads.count).toBe(1);
     await rm(resolve(root, ".lervo/capabilities/packages"), { recursive: true });
     inventoryReads.count = 0;
-    await expect(listAgents(root, { readOnly: true })).rejects.toMatchObject({
-      code: "capability_not_found",
-    });
+    // The agents whose packages went are listed with the reason, not fatal to the list (ADR-0674).
+    const listed = await listAgents(root, { readOnly: true });
+    expect(listed).toHaveLength(3);
+    expect(listed.some((agent) => agent.roleResolution?.code === "capability_binding_stale")).toBe(
+      true,
+    );
     expect(inventoryReads.count).toBe(1);
   });
 

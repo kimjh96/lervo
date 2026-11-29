@@ -19,6 +19,7 @@ import {
   HANDOFF_ID,
 } from "./workforce-state-validation.js";
 import { listAgents } from "./agent-registry.js";
+import { assertAgentRoleResolved } from "./agent-role-resolution.js";
 import { resolveRoleContract, assertRoleContractBinding } from "@lervo/roles";
 import { readAssignmentState, assignmentPath } from "./assignment-state.js";
 import { exactLease } from "./assignment-lease.js";
@@ -55,6 +56,8 @@ export async function recordAssignmentHandoffOnce(input: {
   const to = agents.find((agent) => agent.agentId === input.toAgentId);
   if (from === undefined || to === undefined || from.status !== "active" || to.status !== "active")
     fail("agent_state_conflict", "A handoff requires two active agents.");
+  assertAgentRoleResolved(from);
+  assertAgentRoleResolved(to);
   const fromContract = await resolveRoleContract(input.repositoryRoot, from.roleId);
   const toContract = await resolveRoleContract(input.repositoryRoot, to.roleId);
   try {
@@ -181,6 +184,7 @@ export async function acknowledgeAssignmentHandoffOnce(input: {
   if (recipient === undefined || recipient.status !== "active") {
     fail("agent_state_conflict", "A handoff acknowledgement requires its active recipient.");
   }
+  assertAgentRoleResolved(recipient);
   try {
     assertRoleContractBinding(
       await resolveRoleContract(input.repositoryRoot, recipient.roleId),

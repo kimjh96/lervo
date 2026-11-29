@@ -1,6 +1,7 @@
 import { repositoryPathWithinScope } from "@lervo/work-controller";
 
 import { listAgents } from "./agent-registry.js";
+import { assertAgentRoleResolved } from "./agent-role-resolution.js";
 import { assignmentAccessMode } from "./assignment-access-mode.js";
 import { exactLease } from "./assignment-lease.js";
 import { readAssignment } from "./assignment-state.js";
@@ -95,6 +96,7 @@ async function leasedAssignmentAuthority(input: {
       "agent_state_conflict",
       "The managed run agent, role, status, or provider does not match the assignment.",
     );
+  assertAgentRoleResolved(agent);
   if (
     agent.roleVersion !== assignment.roleVersion ||
     agent.roleContractHash !== assignment.roleContractHash

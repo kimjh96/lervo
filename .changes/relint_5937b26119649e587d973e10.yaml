@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_5937b26119649e587d973e10"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Write a role changed in a linked worktree to the main checkout, and keep listing the team when one agent's role does not resolve."

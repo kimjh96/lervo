@@ -104,7 +104,7 @@ async function listAction(values: AgentValues, root: string, io: CliIo): Promise
       : agents
           .map(
             (agent) =>
-              `${agent.displayName} · ${agent.agentId} · ${agent.roleId} · ${agent.status}${agent.parentAgentId === null ? "" : ` · parent ${agent.parentAgentId}`}`,
+              `${agent.displayName} · ${agent.agentId} · ${agent.roleId} · ${agent.status}${agent.parentAgentId === null ? "" : ` · parent ${agent.parentAgentId}`}${agent.roleResolution === undefined ? "" : ` · role unresolved (${agent.roleResolution.code})`}`,
           )
           .join("\n"),
   );

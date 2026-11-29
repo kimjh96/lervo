@@ -26,6 +26,27 @@ export const agentModelSchema = {
   },
 } as const;
 
+/**
+ * An agent whose role does not resolve in the project's checkout (ADR-0674): it is listed with the
+ * roles package's stable reason, and only work that needs its role contract fails.
+ */
+export const agentRoleResolutionSchema = {
+  title: "AgentRoleResolution",
+  type: "object",
+  required: ["status", "code"],
+  properties: {
+    status: { const: "unresolved" },
+    code: {
+      enum: [
+        "role_not_found",
+        "role_profile_invalid",
+        "role_contract_stale",
+        "capability_binding_stale",
+      ],
+    },
+  },
+} as const;
+
 /** One agent of a project, as the sidebar shows it. */
 export const agentSummarySchema = {
   title: "AgentSummary",
@@ -45,6 +66,8 @@ export const agentSummarySchema = {
     model: agentModelSchema,
     /** The image the owner chose, as a project's mark; null shows the first letter. */
     mark: projectMarkOrNullSchema,
+    /** Present only when the agent's role does not resolve; absent for every resolved agent. */
+    roleResolution: agentRoleResolutionSchema,
   },
 } as const;
 
