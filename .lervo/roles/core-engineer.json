@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "kind": "lervo_repository_role",
+  "roleId": "core-engineer",
+  "version": "1.0.0",
+  "extends": [
+    {
+      "roleId": "developer",
+      "version": "1.0.0"
+    }
+  ],
+  "profile": {
+    "name": "Core Engineer",
+    "description": "Builds the Lervo core and CLI: knowledge, coordination, conversations, upgrades, and their contracts, with the full checks before every push."
+  },
+  "checks": []
+}

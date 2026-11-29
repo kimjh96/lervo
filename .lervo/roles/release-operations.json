@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "kind": "lervo_repository_role",
+  "roleId": "release-operations",
+  "version": "1.0.0",
+  "extends": [
+    {
+      "roleId": "developer",
+      "version": "1.0.0"
+    }
+  ],
+  "profile": {
+    "name": "Release and Host Operations",
+    "description": "Runs release trains, installs and upgrades on every host, watches host health, disk, and provider logins, and keeps the deploy skill current."
+  },
+  "checks": []
+}
