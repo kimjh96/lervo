@@ -263,6 +263,12 @@ const WAIT_INSTRUCTIONS: Record<string, string> = {
     "GitHub reports the knowledge publication pull request in conflict with the base. Lervo rebuilds it on the next cycle that runs for another reason; inspect it if this repeats.",
   blocked:
     "GitHub blocks the knowledge publication pull request for a requirement it does not name. Inspect the pull request's merge box for the missing requirement.",
+  release_train:
+    "This host's CLI release follower is paused, so a CLI release is between its cut and its tag. Lervo merges the knowledge publication after the follower resumes.",
+  release_in_flight:
+    "A CLI release is in flight on the base branch: a lervo/release-cli or release-labeled pull request is open, or a prepared release merge has no v tag yet. Merging now would move the base under the release, so Lervo merges after the release is tagged. If the release was abandoned, close its pull request, remove the release label, or tag the prepared merge.",
+  release_unreadable:
+    "Lervo could not read whether a CLI release is in flight on the base branch, for example because GitHub or the remote's tags were unreachable. It holds the merge rather than risk moving the base under a release. Check gh auth status and access to the remote.",
 };
 
 /**

@@ -146,6 +146,16 @@ export class FakeForge implements KnowledgePublicationForge {
     );
     return found === undefined ? null : { ...found, headSha: await this.head(head) };
   }
+  /** ADR-0686: labels by pull request number; only open ones into the base are listed. */
+  labels = new Map<number, string[]>();
+  labeledError: Error | null = null;
+  async labeledPullRequests({ base, label }: { base: string; label: string }) {
+    if (this.labeledError !== null) throw this.labeledError;
+    return this.pullRequests
+      .filter((pr) => pr.base === base && pr.state === "open")
+      .filter((pr) => this.labels.get(pr.number)?.includes(label) === true)
+      .map((pr) => pr.number);
+  }
   async createPullRequest(input: { head: string; base: string; title: string; body: string }) {
     const number = this.pullRequests.length + 1;
     const created = {

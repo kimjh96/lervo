@@ -1,0 +1,144 @@
+import type { KnowledgePublicationForge } from "./knowledge-publication-forge.js";
+import { git, KnowledgePublicationGitError, tracking } from "./knowledge-publication-git.js";
+import type { KnowledgePublicationSettings } from "./knowledge-publication-settings.js";
+
+/*
+ * ADR-0686: whether a CLI release is in flight on the publication's base, read from the repository
+ * itself so every host answers the same. These are the markers the release tooling writes
+ * (ADR-0221, ADR-0615); a test pins them to scripts/release and the release workflows. A
+ * repository that never uses them reads `clear`.
+ */
+
+/** The candidate branch `reconcile-release-candidate.sh` opens into the base. */
+export const RELEASE_CANDIDATE_BRANCH = "lervo/release-cli";
+/** The label that makes `release-pull-request.yml` prepare a release in a pull request. */
+export const RELEASE_PULL_REQUEST_LABEL = "release";
+/** The preparation commit both release paths write, by subject and author. */
+export const RELEASE_PREPARATION_SUBJECT = "chore(cli): prepare release";
+export const RELEASE_PREPARATION_AUTHOR = "lervo-release[bot]";
+/** The CLI release tags; the tag plan tags the prepared base head `v<version>`. */
+const RELEASE_TAGS = "refs/tags/v*";
+/** Preparation commits read from the base, newest first, to find one whose subject is exact. */
+const PREPARATION_LOOKBACK = 8;
+/** Release tags compared, newest version first; a release tags its own preparation's descendant. */
+const COMPARED_TAGS = 16;
+
+/**
+ * - `clear`: no release is in flight, so the merge may proceed.
+ * - `release_in_flight`: a release pull request is open into the base, or the base carries a
+ *   preparation commit that no release tag contains yet. A merge then moves the base and
+ *   supersedes the release's preparation.
+ * - `release_unreadable`: a signal could not be read. The merge waits as if a release were in
+ *   flight, because a merge cannot be undone and a later cycle reads the signal again.
+ */
+export type KnowledgePublicationReleaseHold = "clear" | "release_in_flight" | "release_unreadable";
+
+const COMMIT = /^[0-9a-f]{40,64}$/u;
+
+/**
+ * The newest preparation commit on the fetched base, or null when the base has none. Author and
+ * subject must match exactly; `git log` only narrows the candidates.
+ */
+async function newestPreparation(
+  root: string,
+  settings: KnowledgePublicationSettings,
+): Promise<string | null> {
+  const output = await git(
+    root,
+    [
+      "log",
+      `--max-count=${PREPARATION_LOOKBACK}`,
+      "--fixed-strings",
+      `--author=${RELEASE_PREPARATION_AUTHOR}`,
+      `--grep=${RELEASE_PREPARATION_SUBJECT}`,
+      "--format=%H%x00%an%x00%s",
+      tracking(settings, settings.baseBranch),
+      "--",
+    ],
+    "inspect",
+  );
+  for (const line of output.split("\n")) {
+    const [sha, author, subject] = line.split("\0");
+    if (
+      sha !== undefined &&
+      COMMIT.test(sha) &&
+      author === RELEASE_PREPARATION_AUTHOR &&
+      subject === RELEASE_PREPARATION_SUBJECT
+    )
+      return sha;
+  }
+  return null;
+}
+
+/**
+ * The commits of the remote's newest release tags, newest version first. An annotated tag counts
+ * by the commit it points to.
+ */
+async function releaseTagCommits(
+  root: string,
+  settings: KnowledgePublicationSettings,
+): Promise<string[]> {
+  const output = await git(
+    root,
+    ["ls-remote", "--tags", "--sort=-v:refname", settings.remote, RELEASE_TAGS],
+    "inspect",
+  );
+  const order: string[] = [];
+  const commits = new Map<string, string>();
+  for (const line of output.split("\n")) {
+    const [sha, ref] = line.split("\t");
+    if (sha === undefined || ref === undefined || !COMMIT.test(sha)) continue;
+    const peeled = ref.endsWith("^{}");
+    const name = peeled ? ref.slice(0, -3) : ref;
+    if (!commits.has(name)) order.push(name);
+    if (peeled || !commits.has(name)) commits.set(name, sha);
+  }
+  return order.slice(0, COMPARED_TAGS).map((name) => commits.get(name)!);
+}
+
+/** Git exits 1 when `ancestor` is not one; a tag commit missing locally is not on the base. */
+async function contains(root: string, ancestor: string, commit: string): Promise<boolean> {
+  return git(root, ["merge-base", "--is-ancestor", ancestor, commit], "inspect").then(
+    () => true,
+    (error: unknown) => {
+      if (error instanceof KnowledgePublicationGitError && error.exitCode === 1) return false;
+      if (error instanceof KnowledgePublicationGitError && error.exitCode === 128) return false;
+      throw error;
+    },
+  );
+}
+
+async function untaggedPreparation(
+  root: string,
+  settings: KnowledgePublicationSettings,
+): Promise<boolean> {
+  const preparation = await newestPreparation(root, settings);
+  if (preparation === null) return false;
+  for (const tagged of await releaseTagCommits(root, settings))
+    if (await contains(root, preparation, tagged)) return false;
+  return true;
+}
+
+/**
+ * ADR-0686: reads the release signals of the fetched base. The local Git signal is read first, so a
+ * repository with an untagged preparation asks GitHub nothing more.
+ */
+export async function readKnowledgePublicationReleaseHold(input: {
+  root: string;
+  settings: KnowledgePublicationSettings;
+  forge: Pick<KnowledgePublicationForge, "findPullRequest" | "labeledPullRequests">;
+}): Promise<KnowledgePublicationReleaseHold> {
+  const base = input.settings.baseBranch;
+  try {
+    if (await untaggedPreparation(input.root, input.settings)) return "release_in_flight";
+    if ((await input.forge.findPullRequest({ head: RELEASE_CANDIDATE_BRANCH, base })) !== null)
+      return "release_in_flight";
+    const labeled = await input.forge.labeledPullRequests({
+      base,
+      label: RELEASE_PULL_REQUEST_LABEL,
+    });
+    return labeled.length > 0 ? "release_in_flight" : "clear";
+  } catch {
+    return "release_unreadable";
+  }
+}

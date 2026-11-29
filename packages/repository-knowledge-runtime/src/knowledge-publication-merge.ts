@@ -4,6 +4,7 @@ import {
 } from "./knowledge-publication-forge.js";
 import { PublicationFailure, step } from "./knowledge-publication-failure.js";
 import type { KnowledgePublicationMergeMethod } from "./knowledge-publication-policy.js";
+import type { KnowledgePublicationReleaseHold } from "./knowledge-publication-release-hold.js";
 
 /**
  * - `merged`: the forge reports the pull request merged. `mergeCommit` is null while the forge
@@ -11,6 +12,7 @@ import type { KnowledgePublicationMergeMethod } from "./knowledge-publication-po
  *   them (ADR-0607), whatever the body says.
  * - `waiting`: something on the forge stands before the merge, named by `reason`: a gate such as
  *   `behind`, `blocked`, `conflict`, `draft`, or `queued`, or a person's review (`review`).
+ *   ADR-0686: `release_in_flight` and `release_unreadable` hold a merge the forge would allow.
  */
 export type KnowledgePublicationMergeOutcome =
   | { status: "merged"; mergeCommit: string | null }
@@ -22,12 +24,15 @@ export type KnowledgePublicationMergeOutcome =
  * through the queue. A refusal of the method itself is a policy refusal, which needs a person; any
  * other refusal is a merge failure of its own class. A merge counts only once the forge reports
  * the pull request merged; a command that succeeds without merging and without a queue fails.
+ * ADR-0686: once the forge would merge, a CLI release in flight on the base still holds it, and so
+ * does a release signal that cannot be read.
  */
 export async function mergeKnowledgePublication(input: {
   forge: KnowledgePublicationForge;
   number: number;
   headSha: string;
   method: KnowledgePublicationMergeMethod | "queue";
+  releaseHold: () => Promise<KnowledgePublicationReleaseHold>;
 }): Promise<KnowledgePublicationMergeOutcome> {
   const gate = await step("knowledge_publication_merge_failed", () =>
     input.forge.gate(input.number),
@@ -35,6 +40,8 @@ export async function mergeKnowledgePublication(input: {
   if (gate === "review_required") return { status: "waiting", kind: "review", reason: gate };
   if (gate !== "ready" && gate !== "queue")
     return { status: "waiting", kind: "gate", reason: gate };
+  const release = await input.releaseHold();
+  if (release !== "clear") return { status: "waiting", kind: "gate", reason: release };
   const method = gate === "queue" ? "queue" : input.method;
   const attempted = await step("knowledge_publication_merge_failed", () =>
     input.forge.merge({ number: input.number, headSha: input.headSha, method }).then(

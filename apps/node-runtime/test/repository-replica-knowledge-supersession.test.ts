@@ -89,6 +89,7 @@ async function configureOwner(root: string): Promise<void> {
 /** No pull request exists: the replay conflicts before anything is pushed. */
 const forge: KnowledgePublicationForge = {
   findPullRequest: async () => null,
+  labeledPullRequests: async () => [],
   createPullRequest: () => Promise.reject(new Error("unexpected create")),
   updatePullRequest: () => Promise.reject(new Error("unexpected update")),
   viewPullRequest: () => Promise.reject(new Error("unexpected view")),

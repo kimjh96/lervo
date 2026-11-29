@@ -366,3 +366,30 @@ it("still reads missing gh credentials when GitHub's reason follows the class", 
   });
   expect(item).toMatchObject({ state: "credentials_missing", requiresUserAction: true });
 });
+
+it("names a release hold's own remedy once its wait is spent (ADR-0686)", () => {
+  const held = (reason: string) =>
+    knowledgeConvergenceAttentionItems({
+      owner: null,
+      publication: {
+        ...failedPublication,
+        status: "awaiting_checks",
+        failure: null,
+        wait: {
+          pullRequestNumber: 6,
+          carried: `sha256:${"d".repeat(64)}`,
+          head: "a".repeat(40),
+          kind: "gate",
+          reason,
+          attempts: 7,
+          since: new Date(0).toISOString(),
+        },
+      },
+    })[0] as { failureCode?: string; instruction?: string };
+  expect(held("release_in_flight")).toMatchObject({
+    failureCode: "knowledge_publication_waiting",
+    instruction: expect.stringContaining("merges after the release is tagged"),
+  });
+  expect(held("release_unreadable").instruction).toContain("holds the merge");
+  expect(held("release_train").instruction).toContain("release follower is paused");
+});

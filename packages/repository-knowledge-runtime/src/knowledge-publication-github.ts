@@ -1,7 +1,6 @@
 import {
   type KnowledgePublicationForge,
   type KnowledgePublicationHistoryEntry,
-  type KnowledgePublicationPullRequest,
 } from "./knowledge-publication-forge.js";
 import { summarizeKnowledgePublicationChecks } from "./knowledge-publication-github-checks.js";
 import {
@@ -17,6 +16,12 @@ import {
   InvalidResponse,
   type Runner,
 } from "./knowledge-publication-github-cli.js";
+import {
+  findOwnPullRequest,
+  labeledPullRequests,
+  PULL_REQUEST_FIELDS,
+  pullRequest,
+} from "./knowledge-publication-github-pulls.js";
 import { jsonLines, mergeGate, readGitHubPolicy } from "./knowledge-publication-github-policy.js";
 import { reduceKnowledgePublicationPolicy } from "./knowledge-publication-policy.js";
 
@@ -26,33 +31,6 @@ export {
 } from "./knowledge-publication-github-cli.js";
 export { mergeGate } from "./knowledge-publication-github-policy.js";
 export { summarizeKnowledgePublicationChecks } from "./knowledge-publication-github-checks.js";
-
-const PULL_REQUEST_FIELDS = "number,url,state,headRefOid,title,body,mergeCommit";
-
-function pullRequest(value: unknown): KnowledgePublicationPullRequest {
-  const item = value as Record<string, unknown> | null;
-  const state = String(item?.state ?? "").toLowerCase();
-  if (
-    item === null ||
-    !Number.isSafeInteger(item.number) ||
-    typeof item.url !== "string" ||
-    typeof item.headRefOid !== "string" ||
-    (state !== "open" && state !== "merged" && state !== "closed")
-  )
-    throw new InvalidResponse("The GitHub pull request response is invalid.");
-  return {
-    number: item.number as number,
-    url: item.url,
-    state,
-    headSha: item.headRefOid,
-    title: typeof item.title === "string" ? item.title : "",
-    body: typeof item.body === "string" ? item.body : "",
-    mergeCommit:
-      typeof (item.mergeCommit as { oid?: unknown } | null)?.oid === "string"
-        ? (item.mergeCommit as { oid: string }).oid
-        : null,
-  };
-}
 
 const RECORD_START = "<!-- lervo-publication-record";
 /**
@@ -213,33 +191,9 @@ export function createGitHubKnowledgePublicationForge(input: {
       );
   };
   return {
-    findPullRequest: ({ head, base }) =>
-      guarded("find", async () => {
-        const list = JSON.parse(
-          await run([
-            "pr",
-            "list",
-            "--head",
-            head,
-            "--base",
-            base,
-            "--state",
-            "open",
-            "--limit",
-            "20",
-            "--json",
-            `${PULL_REQUEST_FIELDS},isCrossRepository`,
-          ]),
-        ) as unknown[];
-        if (!Array.isArray(list))
-          throw new InvalidResponse("The GitHub pull request list is invalid.");
-        // ADR-0603: `--head` matches a branch name in any fork; only the pull request from this
-        // repository's own publication branch counts.
-        const own = list.find(
-          (item) => (item as { isCrossRepository?: unknown } | null)?.isCrossRepository === false,
-        );
-        return own === undefined ? null : pullRequest(own);
-      }),
+    findPullRequest: ({ head, base }) => guarded("find", () => findOwnPullRequest(run, head, base)),
+    labeledPullRequests: ({ base, label }) =>
+      guarded("find", () => labeledPullRequests(run, base, label)),
     createPullRequest: ({ head, base, title, body }) =>
       guarded("create", async () => {
         const url = (
