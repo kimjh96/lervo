@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { createIntl, RawIntlProvider } from "react-intl";
 
-import { bindConnection, bindHostUpdate } from "../features/connection";
+import { bindAppUpdate, bindConnection, bindHostUpdate } from "../features/connection";
 import { bindProjects, useProjectStore } from "../features/projects";
 import { bindProviders } from "../features/providers";
 import { bindAgentMarks, bindProfile } from "../features/agents";
@@ -9,9 +9,13 @@ import { bindStart, bindStartDraft } from "../features/start";
 import { bindWorkspaces, notificationMessages, useWorkspaceStore } from "../features/workspaces";
 import { chooseLocale, defaultLocale, messagesFor } from "../i18n/catalog";
 import { isCommandKey } from "../platform/keyboard";
+import { whileSeen } from "../platform/visibility";
 import { type Adapters, AdaptersProvider, type Notifier } from "../ports";
 import { Frame } from "./Frame";
 import { useLaunched } from "./launch";
+
+/** How often the installed bundle's version is read while the window is seen. */
+const appUpdateCheckMs = 60_000;
 
 const locale = chooseLocale(navigator.languages);
 const intl = createIntl({ locale, defaultLocale, messages: messagesFor(locale) });
@@ -24,11 +28,23 @@ export function App(props: { adapters: Adapters; notifier: Notifier }) {
   const { adapters, notifier } = props;
   const launched = useLaunched();
   useEffect(() => {
-    const { host, replacement, commands, drafts, lists, projects, images, files, choosers } =
-      adapters;
+    const {
+      host,
+      replacement,
+      application,
+      commands,
+      drafts,
+      lists,
+      projects,
+      images,
+      files,
+      choosers,
+    } = adapters;
     const unbind = [
       bindConnection(host),
       bindHostUpdate(replacement),
+      // A newer bundle is installed while the window is open, so the check repeats while seen.
+      bindAppUpdate(application, (check) => whileSeen(check, appUpdateCheckMs)),
       bindWorkspaces({
         client: host,
         commands,

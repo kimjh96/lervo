@@ -1,0 +1,227 @@
+//! Restarting into a newer installed application (ADE session-host protocol, "Restarting into a
+//! newer application"). Installing a newer bundle replaces the files under a running window, which
+//! keeps running the old code. The shell reads the version the bundle on disk names, so the
+//! interface can offer a restart, and relaunches the bundle through LaunchServices. The session
+//! host outlives the window, so a restart ends no session.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, SystemTime};
+
+use serde::Serialize;
+use tauri::{AppHandle, Runtime};
+
+/// How long every file the restart starts must have stood unchanged before the shell names the
+/// installed version. An install that copies the bundle file by file is still writing it before
+/// then, and an offer then could start a new `Info.plist` beside an old or partial program.
+const SETTLED: Duration = Duration::from_secs(60);
+
+/// The running application's version and the one its bundle on disk names.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppVersions {
+    pub running: String,
+    /// `None` outside a bundle, such as a development build, while the bundle's files changed
+    /// within `SETTLED`, and when the bundle names no version or no program it can start.
+    pub installed: Option<String>,
+}
+
+/// The running version and the installed bundle's. The interface compares them.
+#[tauri::command]
+pub fn app_versions<R: Runtime>(app: AppHandle<R>) -> AppVersions {
+    AppVersions {
+        running: app.package_info().version.to_string(),
+        installed: std::env::current_exe()
+            .ok()
+            .and_then(|executable| bundle_contents(&executable))
+            .and_then(|contents| installed_version(&contents, SystemTime::now())),
+    }
+}
+
+/// Starts a new instance of the bundle on disk through LaunchServices, then exits, so no answer
+/// reaches the interface. When the new instance cannot be started, this one keeps running and
+/// answers `app_restart_failed`.
+#[tauri::command]
+pub fn app_restart<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
+    let bundle = std::env::current_exe()
+        .ok()
+        .and_then(|executable| bundle_contents(&executable))
+        .and_then(|contents| contents.parent().map(Path::to_path_buf))
+        .ok_or("app_restart_failed")?;
+    // `open` returns once LaunchServices has started the new instance, which owns its own
+    // session and process group.
+    let started = Command::new("/usr/bin/open")
+        .arg("-n")
+        .arg(&bundle)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success());
+    if !started {
+        return Err("app_restart_failed".to_owned());
+    }
+    app.cleanup_before_exit();
+    std::process::exit(0);
+}
+
+/// `Contents/` of the bundle whose `Contents/MacOS/` holds `executable`.
+fn bundle_contents(executable: &Path) -> Option<PathBuf> {
+    let programs = executable.parent()?;
+    let contents = programs.parent()?;
+    (programs.file_name()? == "MacOS" && contents.file_name()? == "Contents")
+        .then(|| contents.to_path_buf())
+}
+
+/// The version `contents/Info.plist` names, once the list, the program it names, and every other
+/// file in `contents/MacOS/`, such as the session host, have settled at `now`. The program must be
+/// executable.
+fn installed_version(contents: &Path, now: SystemTime) -> Option<String> {
+    let list = contents.join("Info.plist");
+    let information: plist::Dictionary = plist::from_file(&list).ok()?;
+    let version = information
+        .get("CFBundleShortVersionString")?
+        .as_string()?
+        .trim();
+    let program = contents
+        .join("MacOS")
+        .join(information.get("CFBundleExecutable")?.as_string()?);
+    if version.is_empty() || !executable(&program) || !settled(&list, now) {
+        return None;
+    }
+    let programs = std::fs::read_dir(contents.join("MacOS")).ok()?;
+    for entry in programs {
+        if !settled(&entry.ok()?.path(), now) {
+            return None;
+        }
+    }
+    Some(version.to_owned())
+}
+
+/// Whether `path` is a file someone may execute.
+fn executable(path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::metadata(path)
+            .is_ok_and(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
+    }
+    #[cfg(not(unix))]
+    {
+        path.is_file()
+    }
+}
+
+/// Whether `path` last changed at least `SETTLED` before `now`. It reads the status change time,
+/// which a copy that keeps modification times still sets, so a bundle copied with `ditto` counts
+/// from its copy.
+fn settled(path: &Path, now: SystemTime) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let Ok(metadata) = std::fs::symlink_metadata(path) else {
+            return false;
+        };
+        let Ok(seconds) = u64::try_from(metadata.ctime()) else {
+            return false;
+        };
+        let changed = SystemTime::UNIX_EPOCH + Duration::from_secs(seconds);
+        now.duration_since(changed)
+            .is_ok_and(|elapsed| elapsed >= SETTLED)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (path, now);
+        false
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::path::Path;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::time::{Duration, SystemTime};
+
+    use super::{SETTLED, bundle_contents, installed_version};
+
+    const LIST: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>\
+        <key>CFBundleExecutable</key><string>Lervo</string>\
+        <key>CFBundleShortVersionString</key><string>0.16.0</string></dict></plist>";
+
+    /// A bundle's `Contents/` in a new temporary directory, with `list` and an executable `Lervo`.
+    fn bundle(list: &str, mode: u32) -> std::path::PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        // Tests run in parallel, so each bundle takes its own number.
+        let root = std::env::temp_dir().join(format!(
+            "lervo-app-update-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let contents = root.join("Lervo.app/Contents");
+        std::fs::create_dir_all(contents.join("MacOS")).unwrap_or_else(|e| panic!("{e}"));
+        std::fs::write(contents.join("Info.plist"), list).unwrap_or_else(|e| panic!("{e}"));
+        let program = contents.join("MacOS/Lervo");
+        std::fs::write(&program, "#!/bin/sh\n").unwrap_or_else(|e| panic!("{e}"));
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(mode))
+            .unwrap_or_else(|e| panic!("{e}"));
+        contents
+    }
+
+    fn later() -> SystemTime {
+        SystemTime::now() + SETTLED + Duration::from_secs(1)
+    }
+
+    #[test]
+    fn a_bundled_executable_reads_its_bundles_contents() {
+        assert_eq!(
+            bundle_contents(Path::new("/Applications/Lervo.app/Contents/MacOS/Lervo")),
+            Some(Path::new("/Applications/Lervo.app/Contents").to_path_buf())
+        );
+    }
+
+    #[test]
+    fn an_executable_outside_a_bundle_has_no_contents() {
+        assert_eq!(
+            bundle_contents(Path::new("/repo/apps/ade/target/debug/Lervo")),
+            None
+        );
+        assert_eq!(bundle_contents(Path::new("/Lervo")), None);
+    }
+
+    #[test]
+    fn a_settled_bundle_names_its_version() {
+        let contents = bundle(LIST, 0o755);
+        assert_eq!(
+            installed_version(&contents, later()),
+            Some("0.16.0".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_bundle_still_being_written_names_none() {
+        let contents = bundle(LIST, 0o755);
+        assert_eq!(installed_version(&contents, SystemTime::now()), None);
+    }
+
+    #[test]
+    fn a_bundle_without_a_program_it_can_start_names_none() {
+        assert_eq!(installed_version(&bundle(LIST, 0o644), later()), None);
+        let contents = bundle(LIST, 0o755);
+        std::fs::remove_file(contents.join("MacOS/Lervo")).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(installed_version(&contents, later()), None);
+    }
+
+    #[test]
+    fn a_list_without_a_readable_version_names_none() {
+        let without = LIST.replace(
+            "<key>CFBundleShortVersionString</key><string>0.16.0</string>",
+            "",
+        );
+        assert_eq!(installed_version(&bundle(&without, 0o755), later()), None);
+        let blank = LIST.replace("0.16.0", " ");
+        assert_eq!(installed_version(&bundle(&blank, 0o755), later()), None);
+        assert_eq!(installed_version(&bundle("bplist00", 0o755), later()), None);
+    }
+}

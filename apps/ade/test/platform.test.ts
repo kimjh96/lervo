@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { localDrafts, localLists } from "../src/platform/storage";
-import { bindVisibility } from "../src/platform/visibility";
+import { bindVisibility, whileSeen } from "../src/platform/visibility";
 
 /** An in-memory `Storage`. */
 function memory(): Storage {
@@ -85,6 +85,36 @@ describe("window visibility", () => {
     expect(page.documentElement.dataset.visibility).toBe("hidden");
     unbind();
     expect(page.documentElement.dataset.visibility).toBeUndefined();
+  });
+
+  it("checks on showing, and repeats only while the window is visible", () => {
+    vi.useFakeTimers();
+    try {
+      const target = new EventTarget();
+      const page = Object.assign(target, {
+        visibilityState: "visible" as DocumentVisibilityState,
+        documentElement: { dataset: {} as DOMStringMap },
+      });
+      const check = vi.fn();
+      const stop = whileSeen(check, 1000, page as unknown as Parameters<typeof whileSeen>[2]);
+      vi.advanceTimersByTime(2500);
+      expect(check).toHaveBeenCalledTimes(2);
+      page.visibilityState = "hidden";
+      target.dispatchEvent(new Event("visibilitychange"));
+      vi.advanceTimersByTime(5000);
+      expect(check).toHaveBeenCalledTimes(2);
+      page.visibilityState = "visible";
+      target.dispatchEvent(new Event("visibilitychange"));
+      expect(check).toHaveBeenCalledTimes(3);
+      vi.advanceTimersByTime(1000);
+      expect(check).toHaveBeenCalledTimes(4);
+      stop();
+      vi.advanceTimersByTime(5000);
+      target.dispatchEvent(new Event("visibilitychange"));
+      expect(check).toHaveBeenCalledTimes(4);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

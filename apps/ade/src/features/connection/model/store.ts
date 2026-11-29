@@ -15,15 +15,30 @@ export type HostUpdate =
   | { readonly kind: "restarted" }
   | { readonly kind: "failed"; readonly code: string };
 
+/**
+ * Whether the installed bundle names a newer version than the running application, and the
+ * restart into it. `version` is the installed one.
+ */
+export type AppUpdate =
+  | { readonly kind: "none" }
+  | { readonly kind: "available"; readonly version: string }
+  | { readonly kind: "restarting" }
+  | { readonly kind: "failed"; readonly version: string; readonly code: string };
+
 interface ConnectionStore {
   readonly state: ConnectionState;
   readonly update: HostUpdate;
+  readonly appUpdate: AppUpdate;
 }
 
-/** The connection's state, which only the session-host client changes, and the host update. */
+/**
+ * The connection's state, which only the session-host client changes, and the updates of the
+ * session host and the application.
+ */
 export const useConnectionStore = create<ConnectionStore>(() => ({
   state: "connecting",
   update: { kind: "none" },
+  appUpdate: { kind: "none" },
 }));
 
 /** Mirrors `client`'s connection state into the store; returns the unsubscribe function. */

@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { App } from "./app/App";
 import { restoreProjects } from "./features/projects";
 import { restoreWorkspaces } from "./features/workspaces";
+import { shellApplication } from "./platform/application";
 import { shellChoosers } from "./platform/choosers";
 import { webClipboard } from "./platform/clipboard";
 import { shellFiles } from "./platform/files";
@@ -35,6 +36,7 @@ const host = new SessionHostClient(tauriTransport());
 const adapters = {
   host,
   replacement: host,
+  application: shellApplication(),
   commands: new SessionHostCommands(host),
   drafts: localDrafts(),
   lists: localLists(),

@@ -3,6 +3,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod app_update;
 mod commands;
 mod files;
 mod host_link;
@@ -44,6 +45,8 @@ fn main() -> ExitCode {
             commands::host_connect,
             commands::host_send,
             commands::host_replace,
+            app_update::app_versions,
+            app_update::app_restart,
             window::window_ready,
             window::window_painted,
             measure::measure_report,

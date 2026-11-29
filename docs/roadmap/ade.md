@@ -412,6 +412,10 @@ On 2026-11-24 the owner's Lervo app still ran from a development worktree: its b
 
 A newer app still met the session host that an older one started, because the session host outlives the window and the shell connects to whatever answers. Now the shell reports the session host's version from `welcome`, with its own, after each handshake. When the session host is older, the sidebar offers to restart it and says what stops ([protocol](../specifications/execution/product-surfaces/ade-session-host-protocol.md), "Replacing an older session host"). The shell finds the session host's process from the socket's peer, which works with every session host already installed, and ends it with SIGTERM. The interface never restarts on its own: `sessions.watch` gives no sign that every running session's status has arrived, so it cannot know that no agent is working. On the owner's Mac, tests showed that the socket reports the session host's process and that SIGTERM ends a process. The first real handover is the owner's 0.3.0 session host meeting the next ADE release.
 
+### Restarting into a newer installed app
+
+On 2026-11-28 the owner expected the app to notice a newer installed version and offer Restart to update, instead of a manual quit and reopen. The shell now reads the installed bundle's version, and the sidebar footer offers Restart when it is newer than the running one. Restart relaunches the bundle and leaves the session host and its agents running ([protocol](../specifications/execution/product-surfaces/ade-session-host-protocol.md), "Restarting into a newer application"). Noticing a published version that is not installed yet waits for S3, which publishes signed bundles; until then a release has no bundle to download.
+
 ### The owner's review of the installed app
 
 On 2026-11-24 the owner used the installed app and asked for four changes:

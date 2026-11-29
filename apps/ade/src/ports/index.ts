@@ -1,6 +1,7 @@
 export {
   type Adapters,
   AdaptersProvider,
+  useApplication,
   useApplicationCommands,
   useChoosers,
   useClipboard,
@@ -13,6 +14,7 @@ export {
   useProjectMemory,
   useSessionHost,
 } from "./context";
+export type { Application, ApplicationVersions } from "./application";
 export type { Choosers } from "./choosers";
 export type { Clipboard } from "./clipboard";
 export type { Drafts } from "./drafts";

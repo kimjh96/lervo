@@ -1,5 +1,6 @@
 import { createContext, type ReactNode, useContext } from "react";
 
+import type { Application } from "./application";
 import type { Choosers } from "./choosers";
 import type { Clipboard } from "./clipboard";
 import type { Drafts } from "./drafts";
@@ -14,6 +15,7 @@ import type { ApplicationCommands, HostReplacement, SessionHost } from "./sessio
 export interface Adapters {
   readonly host: SessionHost;
   readonly replacement: HostReplacement;
+  readonly application: Application;
   readonly commands: ApplicationCommands;
   readonly drafts: Drafts;
   readonly lists: ListCache;
@@ -46,6 +48,11 @@ export function useSessionHost(): SessionHost {
 /** The reached session host's identity, and its replacement by the shell's own. */
 export function useHostReplacement(): HostReplacement {
   return useAdapters().replacement;
+}
+
+/** The installed application, which a newer bundle can replace while this one runs. */
+export function useApplication(): Application {
+  return useAdapters().application;
 }
 
 /** Application commands through the session host and the Lervo core. */

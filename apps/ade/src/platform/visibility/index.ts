@@ -22,3 +22,30 @@ export function bindVisibility(page: VisibilityPage = document): () => void {
     delete dataset.visibility;
   };
 }
+
+/**
+ * Calls `check` when the window becomes visible, and every `everyMs` while it is visible, so a
+ * check that polls costs nothing while nobody can see its result. WebKit reports a window that
+ * another one covers as hidden. Returns the stop function.
+ */
+export function whileSeen(
+  check: () => void,
+  everyMs: number,
+  page: VisibilityPage = document,
+): () => void {
+  let timer: ReturnType<typeof setInterval> | undefined;
+  const pace = () => {
+    clearInterval(timer);
+    timer = page.visibilityState === "hidden" ? undefined : setInterval(check, everyMs);
+  };
+  const shown = () => {
+    pace();
+    if (timer !== undefined) check();
+  };
+  pace();
+  page.addEventListener("visibilitychange", shown);
+  return () => {
+    clearInterval(timer);
+    page.removeEventListener("visibilitychange", shown);
+  };
+}

@@ -1,7 +1,7 @@
 import { workspaceTitle } from "@lervo/session-host-contract";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 
-import { ConnectionStatus, HostUpdateNotice } from "../features/connection";
+import { AppUpdateNotice, ConnectionStatus, HostUpdateNotice } from "../features/connection";
 import { preloadConversation, WorkspaceConversation } from "../features/conversation";
 import {
   AgentList,
@@ -155,6 +155,7 @@ export function Frame() {
         />
         <div className={styles.footer}>
           <ConnectionStatus />
+          <AppUpdateNotice />
           <HostUpdateNotice />
         </div>
       </nav>
