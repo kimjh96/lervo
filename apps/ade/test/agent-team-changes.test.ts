@@ -32,7 +32,11 @@ function core(team: AgentSummary[]) {
 
 const names = () => useAgentStore.getState().agents.map((item) => item.displayName);
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
-const workspace = (workspaceId: string) => ({ workspaceId }) as unknown as Workspace;
+const workspace = (workspaceId: string, participants?: string[]) =>
+  ({
+    workspaceId,
+    ...(participants === undefined ? {} : { participants }),
+  }) as unknown as Workspace;
 
 let unbind: () => void = () => undefined;
 
@@ -77,6 +81,29 @@ describe("the team after an agent changes it", () => {
     useWorkspaceStore.setState({ workspaces: [workspace("wsp_a"), workspace("wsp_b")] });
     await settle();
     expect(asked).toEqual(["prj_lervo"]);
+  });
+
+  it("lists nothing for a reload with the same people, and once for a new participant", async () => {
+    // Every reload of the list is a new array; before 2026-11-29 each one reloaded the team too.
+    const { commands, asked } = core([agent("Yuna")]);
+    unbind = bindTeamChanges(commands);
+    useWorkspaceStore.setState({ workspaces: [workspace("wsp_a")] });
+    useWorkspaceStore.setState({ workspaces: [workspace("wsp_a")] });
+    await settle();
+    expect(asked).toEqual([]);
+    useWorkspaceStore.setState({ workspaces: [workspace("wsp_a", ["agt_juno"])] });
+    useWorkspaceStore.setState({ workspaces: [workspace("wsp_a", ["agt_juno"])] });
+    await settle();
+    expect(asked).toEqual(["prj_lervo"]);
+  });
+
+  it("lists nothing when the list only reorders the same conversations", async () => {
+    useWorkspaceStore.setState({ workspaces: [workspace("wsp_a"), workspace("wsp_b")] });
+    const { commands, asked } = core([agent("Yuna")]);
+    unbind = bindTeamChanges(commands);
+    useWorkspaceStore.setState({ workspaces: [workspace("wsp_b"), workspace("wsp_a")] });
+    await settle();
+    expect(asked).toEqual([]);
   });
 
   it("asks nothing of a core without agents, or before a project's team shows", async () => {
