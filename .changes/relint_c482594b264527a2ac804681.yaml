@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c482594b264527a2ac804681"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Keep only the two newest host CLI installs and the current download, refuse a rollback to a pruned install, and retire unused Node runtimes after every host upgrade and follower pass"
