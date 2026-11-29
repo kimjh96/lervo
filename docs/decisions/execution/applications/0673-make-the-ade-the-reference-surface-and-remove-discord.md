@@ -71,7 +71,7 @@ Only the Node start path, a run or `--check-config`, writes the warning, once pe
 
 The field list and the warning live in `apps/node-runtime/src/discord-config-removal.ts`.
 
-Considered and rejected: refusing to start with a dedicated error code. On 2026-11-29 six running WSL Nodes read configurations outside the registered Node fleet, under `~/.local/share/lervo/acceptance-canary/` and `~/.config/lervo/nodes/`, so a refusal would stop each one at its next restart. A stale configuration must never stop a Node. Deleting the keys during `lervo upgrade` was rejected for the same reason Lervo deletes nothing on its own.
+Considered and rejected: refusing to start with a dedicated error code. All six running Nodes read their configurations under `~/.local/share/lervo/acceptance-canary/`, outside the registered Node fleet (checked on WSL on 2026-11-29), so a refusal would stop each one at its next restart. A stale configuration must never stop a Node. Deleting the keys during `lervo upgrade` was rejected for the same reason Lervo deletes nothing on its own.
 
 ### Stored Discord requests
 

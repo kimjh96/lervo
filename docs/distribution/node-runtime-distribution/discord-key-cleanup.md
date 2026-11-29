@@ -18,6 +18,7 @@ An operator cleans up only configurations that no running Node reads, by hand, a
 3. Move token files to quarantine with their original permissions. Never delete them directly.
 4. After the retention period, the adversarial reviewer checks once more before the backups and token files are deleted.
 5. Give the owner the list of Discord bot tokens to revoke. Only the owner can revoke them.
+6. To roll a Node back to a runtime released before ADR-0673 within the retention period, first move its quarantined token files and conversation data directories back to their original paths with their original permissions. That runtime opens the bot token file during startup preflight and does not start without it.
 
 Conversation data directories that a Node wrote under its data directory follow the same steps. Lervo no longer reads them.
 
