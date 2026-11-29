@@ -1,0 +1,43 @@
+# ADR-0674: Keep the team visible when a role exists in one worktree
+
+Status: `accepted`
+Decision date: 2026-11-29
+Amends: [ADR-0662](0662-let-a-lead-shape-the-projects-roles-and-name-hires-like-people.md) (where a role change in a linked worktree writes), [ADR-0209](../../../execution/orchestration/0209-versioned-repository-role-contracts.md) (an agent whose role does not resolve is listed, not fatal to the list)
+Related: [ADR-0633](../../../execution/providers/hooks/0633-record-a-linked-worktree-in-its-registered-repository.md)
+
+## Context
+
+On 2026-11-29 every agent of axli disappeared from the ADE for five minutes.
+
+- 19:30:16 KST: an axli agent in a linked worktree ran `lervo role add`. The command wrote `.lervo/roles/learning-engineer.json` into that worktree only, because it writes to the checkout it runs in.
+- 19:30:20: it hired Sena into the agent registry. Every checkout of a repository shares that registry in Git's common directory.
+- From 19:32:29, every `listAgents` read from another checkout failed with `role_not_found`. A checkout resolves roles from its own `.lervo/roles/` and, in a linked worktree, from the main checkout's. It never reads a sibling worktree's. The registry read failed as a whole when one agent's role did not resolve, so the ADE sidebar showed no agents.
+- 19:35:24: someone copied the file into the main checkout, and the failures stopped.
+
+Two defects combined. A role was written where only one checkout could read it. Then one unresolvable agent hid the whole team.
+
+## Decision
+
+### A role change in a linked worktree writes to the main checkout
+
+- `lervo role add|edit|remove`, the core link's `role.add`, `role.edit`, and `role.remove`, and a hire that writes a template role resolve the checkout's roots as ADR-0633 does. In a linked worktree whose main checkout is a Lervo repository, the role source is written to the main checkout. The main checkout is registered on this host or keeps its event store. Every checkout of the repository resolves the role from there.
+- A main checkout, a single checkout, a live worker workspace, and a worktree whose main checkout Lervo does not record write to themselves, as before. A worker workspace keeps its own root, so its changes still integrate through its workspace.
+- Validation, the binding refresh of an edit, the removed source kept for undo, and the effect notice all use the main checkout. A role ID or name that either checkout already names is taken.
+- The worktree gets no copy of an added role. Its own copy would win over the main checkout's in that worktree. The next edit from another checkout would leave it stale, so that worktree would fail its agents' bindings. A worktree that already holds its own copy from its commit follows the change when its bytes matched the main checkout's source: an edit replaces it, and a remove deletes it, so the branch carries the change. A copy that differs is the branch's own change, and it stays.
+
+### An agent whose role does not resolve is listed as `role_unresolved`
+
+- `listAgents` verifies each agent against its role contract. If an agent's role does not resolve in the reading checkout, the read returns that agent with a `roleResolution` field instead of failing. Every other agent is listed as before.
+- **Name:** `role_unresolved`, carried as `roleResolution: { status: "unresolved", code }` on the listed agent and on the core link's `agents.list` summary.
+- **Required fields:** `status`, always `unresolved`, and `code`, the roles package's stable reason: `role_not_found`, `role_profile_invalid`, or `role_contract_stale`. The agent keeps its stored `roleId`, `roleVersion`, and `roleContractHash`.
+- **Privacy:** the state names only the role ID already on the agent and a fixed code. It carries no file path and no error message. It is a read-time projection: the registry never stores it, and a read ignores one that was stored.
+- **Failure meaning:** the checkout cannot verify the agent's binding, so it grants nothing under that role. Claiming an assignment, a managed run's execution authority, widening a conversation lease, and recording or acknowledging a handoff fail with `agent_role_unresolved`. Commands that resolve the role themselves, such as organization authority, fail with the role's own code. Listing, display, pausing, resuming, retiring, renaming, marks, and moving the agent to a role that resolves need no contract and still work. A change to another agent writes the unresolved agent's record back unchanged.
+- A stale binding of a role that does resolve still fails the read with `agent_state_conflict`. The role-binding migration repairs that case. This decision does not change it.
+
+## Consequences
+
+- A role added in an ADE workspace resolves at once in the main checkout and every sibling worktree. A hire there is visible to the whole team.
+- If a role source goes missing, the ADE still lists the team. The affected agent shows the reason, and only work under its role stops.
+- A role added from a linked worktree is an uncommitted file in the main checkout until someone commits it. The main checkout already holds template roles the same way.
+- A sibling worktree whose commit holds an older copy of an edited role still resolves that copy until its branch catches up. Its agents' bindings fail there with `agent_state_conflict` until then.
+- `listAssignments` still fails as a whole when a live assignment's role does not resolve. Making assignments degrade the same way is a separate follow-up.
