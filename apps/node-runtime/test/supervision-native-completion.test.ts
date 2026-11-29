@@ -9,7 +9,6 @@ import type { ConversationOutboundMessage } from "@lervo/schemas";
 import type { NodeSupervisionResultDeliveryConfiguration } from "../src/supervision-result-delivery.js";
 import { SQLiteEventStore } from "@lervo/event-store-sqlite";
 import { FileSystemCas } from "@lervo/cas";
-import { readConversationOutboundText } from "@lervo/conversation-platform";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
@@ -326,10 +325,11 @@ it.each(Object.keys(variations))(
         },
         deliver: async (outbound) => {
           expect(
-            await readConversationOutboundText({
-              message: outbound,
-              artifactStore: adapterArtifacts,
-            }),
+            new TextDecoder().decode(
+              await adapterArtifacts.get(
+                `lervo-cas://sha256/${outbound.content.contentHash.slice("sha256:".length)}`,
+              ),
+            ),
           ).toContain("saved value");
           sent.push(structuredClone(outbound));
           if (sent.length === 1) throw new Error("fixture_transport_failure");

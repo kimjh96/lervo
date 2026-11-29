@@ -54,4 +54,13 @@ describe("agent organization CLI", () => {
       teamKindRevision: 2,
     });
   });
+
+  it("no longer binds a Node configuration's Discord deployments (ADR-0672)", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-bind-runtime-"));
+    roots.push(root);
+    expect(await runCli(["init", "--root", root, "--name", "bind-runtime"], io(root))).toBe(0);
+    await expect(
+      runCli(["organization", "bind-runtime", "--root", root, "--write"], io(root)),
+    ).rejects.toThrow("The organization action is invalid.");
+  });
 });

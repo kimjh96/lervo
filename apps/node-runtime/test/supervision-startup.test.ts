@@ -2,14 +2,12 @@ import { rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { openProjectStorage } from "@lervo/project-storage";
-import { FileSystemCas } from "@lervo/cas";
 import { createLoginFixture } from "../../../packages/adapter-contract/test/login.fixture.js";
 import { supervisionFixture } from "./supervision.fixture.js";
 import { parseSupervisionStartupConfiguration } from "../src/supervision-startup-config.js";
 import { openNodeSupervisionService } from "../src/supervision-startup.js";
 import { openDeploymentSupervision } from "../src/deployment-supervision.js";
-import type { NodeRuntimeConfig, NodeDiscordConversationConfig } from "../src/config-types.js";
-import type { NodeDiscordConversationRuntime } from "../src/discord-conversation-runtime-types.js";
+import type { NodeRuntimeConfig } from "../src/config-types.js";
 import type { NodeRuntimeHealthPublisher } from "../src/health.js";
 import { SupervisionTaskSource } from "../src/supervision-task-source.js";
 import type { NodeRuntimeComponentHealth } from "../src/health-contract.js";
@@ -123,46 +121,10 @@ it("keeps an installed owner dormant without a bound request and launches no pro
   expect(() => service.start()).toThrow(/closed/iu);
 });
 
-it("uses the durable owner's role for a configured Discord result speaker", async () => {
+it("opens installed supervision without a conversation surface", async () => {
   const { f, configuration } = await fixture();
-  const conversation = {
-    agentId: f.owner.agentId,
-    agentParticipantId: "ptc_startupowner",
-    integrationId: "itg_startupresult",
-    command: { agentId: null, roleId: "researcher", provider: "codex" },
-    conversations: [{ conversationId: "cnv_startupresult" }],
-  } as unknown as NodeDiscordConversationConfig;
-  const config = {
-    repositoryRoot: f.root,
-    discordConversation: conversation,
-    outcomeSupervision: {
-      ...configuration,
-      resultOrigin: {
-        sourceEventId: `cve_${"3".repeat(64)}`,
-        policyId: `cpp_${"4".repeat(64)}`,
-        target: {
-          integrationId: conversation.integrationId,
-          projectId: f.owner.projectId,
-          conversationId: "cnv_startupresult",
-          threadId: null,
-        },
-        actor: {
-          kind: "agent" as const,
-          participantId: conversation.agentParticipantId,
-          roleId: f.owner.roleId,
-        },
-      },
-    },
-  } as NodeRuntimeConfig;
-  const artifacts = await FileSystemCas.open(resolve(f.root, "fixture-conversation-artifacts"));
   const service = await openDeploymentSupervision({
-    config,
-    projectId: f.owner.projectId,
-    conversation: {
-      resultAdapter: () => ({ descriptor: { integrationId: "itg_startupresult" } }),
-      resultArtifacts: () => artifacts,
-      resultReplay: () => "absent",
-    } as unknown as NodeDiscordConversationRuntime,
+    config: { repositoryRoot: f.root, outcomeSupervision: configuration } as NodeRuntimeConfig,
     health: { observeSupervision: async () => undefined } as unknown as NodeRuntimeHealthPublisher,
   });
   expect(service).not.toBeNull();

@@ -2414,12 +2414,6 @@
       "value": "Cleared the model"
     }
   ],
-  "lervo.command.organization.bind_runtime": [
-    {
-      "type": 0,
-      "value": "Bound a runtime to the organization"
-    }
-  ],
   "lervo.command.organization.bind_team": [
     {
       "type": 0,

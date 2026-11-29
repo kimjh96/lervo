@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { dirname } from "node:path";
 
+import { omitRemovedConfigFields, removedConfigFields } from "@lervo/node-runtime";
+
 import { CLI_DIST_FILES } from "./cli-install-pointer.js";
 
 /**
@@ -13,6 +15,8 @@ import { CLI_DIST_FILES } from "./cli-install-pointer.js";
  * - A Node runtime path is `<runtimes>/<hash16>/...` and becomes `<runtimes>/current/...` once the
  *   ADR-0483 pointer exists; until then it is retained and reported.
  * - Any other value in a CLI field is an explicit override: kept, and reported.
+ *
+ * ADR-0672: the same plan deletes the fields Lervo removed from the configuration and reports them.
  */
 export interface NodeConfigExecutableRewrite {
   field: string;
@@ -31,6 +35,8 @@ export interface NodeConfigExecutableMigrationPlan {
   overrideFields: string[];
   /** Node runtime pins kept because the host has no `current` Node runtime pointer yet. */
   retainedFields: string[];
+  /** ADR-0672: removed configuration fields this plan deletes. */
+  removedFields: string[];
 }
 
 export interface NodeConfigExecutableMigrationInput {
@@ -43,9 +49,8 @@ export interface NodeConfigExecutableMigrationInput {
   nodeRuntimePointerPresent: boolean;
 }
 
-/** The fields that by contract name the Lervo CLI bundle, in any conversation deployment. */
-const CLI_FIELD =
-  /\.deliberation\.cliExecutable$|^outcomeSupervision\.managedExecution\.cliBundle$/u;
+/** The field that by contract names the Lervo CLI bundle. */
+const CLI_FIELD = /^outcomeSupervision\.managedExecution\.cliBundle$/u;
 const PACKAGE_SUFFIX = "/node_modules/@lervo/cli";
 const BIN_SUFFIX = "/dist/bin.js";
 const RUNTIME_DIRECTORY = /^([a-f0-9]{16})(\/.*)?$/u;
@@ -105,7 +110,16 @@ export function planNodeConfigExecutableMigration(
     document = null;
   }
   if (document === null || typeof document !== "object" || Array.isArray(document))
-    return { status: "invalid", sourceHash, ...empty, overrideFields: [], retainedFields: [] };
+    return {
+      status: "invalid",
+      sourceHash,
+      ...empty,
+      overrideFields: [],
+      retainedFields: [],
+      removedFields: [],
+    };
+  const removedFields = removedConfigFields(document);
+  document = omitRemovedConfigFields(document as Record<string, unknown>);
   const leaves: StringLeaf[] = [];
   stringLeaves(document, "", leaves);
 
@@ -160,8 +174,15 @@ export function planNodeConfigExecutableMigration(
     if (CLI_FIELD.test(leaf.field) && !leaf.value.startsWith(`${input.cliPointerRoot}/`))
       overrideFields.push(leaf.field);
   }
-  if (rewrites.length === 0)
-    return { status: "current", sourceHash, ...empty, overrideFields, retainedFields };
+  if (rewrites.length === 0 && removedFields.length === 0)
+    return {
+      status: "current",
+      sourceHash,
+      ...empty,
+      overrideFields,
+      retainedFields,
+      removedFields,
+    };
   const byField = new Map(leaves.map((leaf) => [leaf.field, leaf]));
   for (const rewrite of rewrites) byField.get(rewrite.field)!.replace(rewrite.to);
   const migratedContent = `${JSON.stringify(document, null, 2)}\n`;
@@ -173,5 +194,6 @@ export function planNodeConfigExecutableMigration(
     rewrites,
     overrideFields,
     retainedFields,
+    removedFields,
   };
 }

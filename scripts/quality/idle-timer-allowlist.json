@@ -8,17 +8,12 @@
     "apps/cli/src/knowledge-host-residents.ts",
     "apps/hub/src",
     "apps/hub-runtime/src",
-    "apps/conversation/src",
     "packages/hub-sync/src",
     "packages/hub-sync-sqlite/src",
     "packages/hub-command/src",
     "packages/hub-control/src",
-    "packages/conversation-platform/src",
-    "packages/conversation-platform-sqlite/src",
     "packages/conversation-control/src",
     "packages/conversation-responder/src",
-    "packages/adapter-discord/src",
-    "packages/discord-gateway/src",
     "packages/sync/src"
   ],
   "entries": [
@@ -51,12 +46,6 @@
       "kind": "rearm",
       "count": 2,
       "reason": "Restarts a crashed knowledge worker after 60 s; it is armed only after a failure, never while idle."
-    },
-    {
-      "path": "apps/node-runtime/src/node-requested-runtime-process.ts",
-      "kind": "loop",
-      "count": 1,
-      "reason": "Bounded readiness wait while a requested runtime starts; it ends at its deadline."
     },
     {
       "path": "apps/node-runtime/src/repository-knowledge-loop.ts",
@@ -111,18 +100,6 @@
       "kind": "period",
       "name": "intervalMs",
       "reason": "Base of the one extra cycle a lapsed deadline gets and of the exponential failure backoff; the change loop never polls (ADR-0602)."
-    },
-    {
-      "path": "packages/adapter-discord/src/rest-typing.ts",
-      "kind": "interval",
-      "count": 1,
-      "reason": "Discord typing indicator refresh while a reply is being written; Discord drops the indicator after 10 s, and the refresh ends with the reply."
-    },
-    {
-      "path": "packages/adapter-discord/src/rest-typing.ts",
-      "kind": "period",
-      "name": "DEFAULT_REFRESH_INTERVAL_MS",
-      "reason": "The typing indicator refresh above."
     },
     {
       "path": "packages/conversation-control/src/deliberation-lease-worker.ts",

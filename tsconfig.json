@@ -18,8 +18,6 @@
         "packages/adapter-claude/src/no-capability-json-invocation.ts"
       ],
       "@lervo/adapter-codex": ["packages/adapter-codex/src/index.ts"],
-      "@lervo/adapter-discord": ["packages/adapter-discord/src/index.ts"],
-      "@lervo/discord-gateway": ["packages/discord-gateway/src/index.ts"],
       "@lervo/provider-writing-evaluator": ["packages/provider-writing-evaluator/src/index.ts"],
       "@lervo/cas": ["packages/cas/src/index.ts"],
       "@lervo/capabilities": ["packages/capabilities/src/index.ts"],
@@ -34,10 +32,7 @@
       "@lervo/conversation-deliberation-sqlite": [
         "packages/conversation-deliberation-sqlite/src/index.ts"
       ],
-      "@lervo/conversation-platform": ["packages/conversation-platform/src/index.ts"],
-      "@lervo/conversation-platform-sqlite": ["packages/conversation-platform-sqlite/src/index.ts"],
       "@lervo/conversation-responder": ["packages/conversation-responder/src/index.ts"],
-      "@lervo/conversation-app": ["apps/conversation/src/index.ts"],
       "@lervo/deliberation": ["packages/deliberation/src/index.ts"],
       "@lervo/deliberation-runtime": ["packages/deliberation-runtime/src/index.ts"],
       "@lervo/diagnostics": ["packages/diagnostics/src/index.ts"],

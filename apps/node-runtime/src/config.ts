@@ -13,10 +13,7 @@ import {
 } from "./config-values.js";
 import { NodeRuntimeError } from "./errors.js";
 import { parseRemoteCommandConfig } from "./remote-command-config.js";
-import {
-  configuredDiscordConversations,
-  parseDiscordConversationDeployments,
-} from "./discord-conversation-deployments-config.js";
+import { omitRemovedConfigFields, refuseRemovedConfigFields } from "./discord-config-removal.js";
 
 const MAX_CONFIG_BYTES = 1_048_576;
 const DESTINATION_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/u;
@@ -48,8 +45,24 @@ function httpsUrl(value: unknown): string {
   return url.href;
 }
 
-export function parseNodeRuntimeConfig(value: unknown, baseDirectory: string): NodeRuntimeConfig {
-  const source = configRecord(value, "Node runtime config");
+/**
+ * How a parse treats removed configuration fields (ADR-0672). A Node refuses them; a CLI reader
+ * that inspects the configuration `lervo upgrade` will write omits them instead.
+ */
+export interface NodeRuntimeConfigParseOptions {
+  removedFields?: "refuse" | "omit";
+}
+
+export function parseNodeRuntimeConfig(
+  value: unknown,
+  baseDirectory: string,
+  options: NodeRuntimeConfigParseOptions = {},
+): NodeRuntimeConfig {
+  const source =
+    options.removedFields === "omit"
+      ? omitRemovedConfigFields(configRecord(value, "Node runtime config"))
+      : configRecord(value, "Node runtime config");
+  refuseRemovedConfigFields(source);
   exactConfigKeys(
     source,
     [
@@ -61,8 +74,6 @@ export function parseNodeRuntimeConfig(value: unknown, baseDirectory: string): N
       "workspaceCoordination",
       "repositoryReplica",
       "remoteCommands",
-      "discordConversation",
-      "discordConversations",
     ],
     "Node runtime config",
   );
@@ -108,51 +119,10 @@ export function parseNodeRuntimeConfig(value: unknown, baseDirectory: string): N
     source.remoteCommands === undefined
       ? undefined
       : parseRemoteCommandConfig(source.remoteCommands, baseDirectory);
-  const discordDeployments = parseDiscordConversationDeployments({
-    legacy: source.discordConversation,
-    deployments: source.discordConversations,
-    baseDirectory,
-  });
   const outcomeSupervision =
     source.outcomeSupervision === undefined
       ? undefined
       : parseSupervisionStartupConfiguration(source.outcomeSupervision);
-  for (const discordConversation of configuredDiscordConversations(discordDeployments)) {
-    if (
-      discordConversation.policy?.acceptsSupervisionGoals === true &&
-      (outcomeSupervision === undefined ||
-        discordConversation.agentId !== outcomeSupervision.binding.ownerAgentId)
-    ) {
-      throw new NodeRuntimeError(
-        "invalid_config",
-        "Discord supervision goal intake requires a matching installed supervision owner binding.",
-      );
-    }
-    if (discordConversation.routing === undefined) continue;
-    const hosted = remoteCommands?.providerHost;
-    const conversationProviders = [
-      ...(discordConversation.routing.intent === undefined
-        ? []
-        : [discordConversation.routing.intent.provider]),
-      discordConversation.routing.response.provider,
-      ...(discordConversation.routing.evaluation === undefined
-        ? []
-        : [discordConversation.routing.evaluation.provider]),
-      ...(discordConversation.routing.resultEvaluation === undefined
-        ? []
-        : [discordConversation.routing.resultEvaluation.provider]),
-      discordConversation.command.provider,
-    ];
-    if (
-      hosted !== undefined &&
-      conversationProviders.some((provider) => !hosted.providers.includes(provider))
-    ) {
-      throw new NodeRuntimeError(
-        "invalid_config",
-        "Discord conversation providers must be allowlisted by the managed provider host.",
-      );
-    }
-  }
   const workspaceCoordination =
     source.workspaceCoordination === undefined
       ? undefined
@@ -247,11 +217,13 @@ export function parseNodeRuntimeConfig(value: unknown, baseDirectory: string): N
           },
         }),
     ...(remoteCommands === undefined ? {} : { remoteCommands }),
-    ...discordDeployments,
   };
 }
 
-export async function loadNodeRuntimeConfigSnapshot(path: string): Promise<{
+export async function loadNodeRuntimeConfigSnapshot(
+  path: string,
+  options: NodeRuntimeConfigParseOptions = {},
+): Promise<{
   config: NodeRuntimeConfig;
   sourceDigest: string;
 }> {
@@ -277,11 +249,14 @@ export async function loadNodeRuntimeConfigSnapshot(path: string): Promise<{
     });
   }
   return {
-    config: parseNodeRuntimeConfig(value, dirname(absolutePath)),
+    config: parseNodeRuntimeConfig(value, dirname(absolutePath), options),
     sourceDigest: `sha256:${createHash("sha256").update(serialized).digest("hex")}`,
   };
 }
 
-export async function loadNodeRuntimeConfig(path: string): Promise<NodeRuntimeConfig> {
-  return (await loadNodeRuntimeConfigSnapshot(path)).config;
+export async function loadNodeRuntimeConfig(
+  path: string,
+  options: NodeRuntimeConfigParseOptions = {},
+): Promise<NodeRuntimeConfig> {
+  return (await loadNodeRuntimeConfigSnapshot(path, options)).config;
 }

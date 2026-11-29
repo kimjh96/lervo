@@ -6,7 +6,7 @@ import type { EventEnvelope } from "@lervo/schemas";
 import { expect, it, vi } from "vitest";
 import { NodeWorkstreamReplicationLocalPort } from "../src/workstream-replication.js";
 import { NodeWorkstreamReplicationLocalPort as Baseline } from "./workstream-baseline.fixture.js";
-import { sqliteRow, sqliteRows } from "../src/sqlite-row.js";
+import { sqliteRow, sqliteRows } from "./sqlite-row.fixture.js";
 
 const root = process.env.LERVO_RUNTIME_BENCHMARK_ROOT;
 

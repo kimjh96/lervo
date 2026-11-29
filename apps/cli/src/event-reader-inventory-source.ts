@@ -56,7 +56,9 @@ async function readNodeConfig(path: string): Promise<{ config: NodeRuntimeConfig
   try {
     const content = await readOwnerOnlyText(path, maximumConfigBytes);
     return {
-      config: parseNodeRuntimeConfig(JSON.parse(content), dirname(path)),
+      config: parseNodeRuntimeConfig(JSON.parse(content), dirname(path), {
+        removedFields: "omit",
+      }),
       hash: sha256(content),
     };
   } catch (error) {

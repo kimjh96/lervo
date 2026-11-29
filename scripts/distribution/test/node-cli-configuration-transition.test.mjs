@@ -20,14 +20,13 @@ async function fixture() {
   await writeFile(executable, "#!/bin/sh\nexit 0\n", { mode: 0o700 });
   const before = {
     repositoryRoot: root,
-    discordConversation: { deliberation: { cliExecutable: resolve(root, "old-cli") } },
     outcomeSupervision: {
       owner: "preserved",
       managedExecution: { cliBundle: resolve(root, "old-cli") },
     },
   };
   const after = structuredClone(before);
-  after.discordConversation.deliberation.cliExecutable = executable;
+  after.outcomeSupervision.managedExecution.cliBundle = executable;
   await writeFile(config, JSON.stringify(before), { mode: 0o600 });
   await writeFile(configurationSource, JSON.stringify(after), { mode: 0o600 });
   let current = hash(await readFile(config));
@@ -38,7 +37,16 @@ async function fixture() {
       return true;
     },
   };
-  return { root, config, configurationSource, before, after, admission, current: () => current };
+  return {
+    root,
+    config,
+    configurationSource,
+    executable,
+    before,
+    after,
+    admission,
+    current: () => current,
+  };
 }
 
 it("keeps exact original bytes, applies only CLI references, and restores both bytes and frozen binding", async () => {
@@ -57,31 +65,10 @@ it("keeps exact original bytes, applies only CLI references, and restores both b
   );
 });
 
-it.each(["managed", "both"])(
-  "replaces exact %s CLI references and restores the predecessor",
-  async (binding) => {
-    const f = await fixture();
-    const after = structuredClone(f.before);
-    const executable = f.after.discordConversation.deliberation.cliExecutable;
-    after.outcomeSupervision.managedExecution.cliBundle = executable;
-    if (binding === "both") after.discordConversation.deliberation.cliExecutable = executable;
-    await writeFile(f.configurationSource, JSON.stringify(after), { mode: 0o600 });
-    const original = await readFile(f.config);
-    const transition = await createNodeCliConfigurationTransition(f, f.admission);
-    await transition.apply();
-    expect(JSON.parse(await readFile(f.config, "utf8"))).toEqual(after);
-    expect(f.current()).toBe(hash(await readFile(f.config)));
-    await transition.restore();
-    expect(await readFile(f.config)).toEqual(original);
-    expect(f.current()).toBe(hash(original));
-  },
-);
-
 it("rejects an unrelated managed execution change with a CLI reference", async () => {
   const f = await fixture();
   const after = structuredClone(f.before);
-  after.outcomeSupervision.managedExecution.cliBundle =
-    f.after.discordConversation.deliberation.cliExecutable;
+  after.outcomeSupervision.managedExecution.cliBundle = f.executable;
   after.outcomeSupervision.managedExecution.nodeExecutable = resolve(f.root, "new-node");
   await writeFile(f.configurationSource, JSON.stringify(after), { mode: 0o600 });
   await expect(createNodeCliConfigurationTransition(f, f.admission)).rejects.toMatchObject({
@@ -102,26 +89,18 @@ it("rejects new repository or supervision authority before configuration effects
   expect(JSON.parse(await readFile(f.config, "utf8"))).toEqual(f.before);
 });
 
-it("adds one already shared Discord channel and restores its exact predecessor", async () => {
+it.each([
+  ["alone", false],
+  ["with a CLI reference", true],
+])("deletes the removed Discord fields %s and restores them", async (_label, withCli) => {
   const f = await fixture();
-  const shared = { tenantKey: "guild", conversationKey: "channel", conversationId: "shared" };
   const before = {
-    repositoryRoot: f.root,
-    discordConversations: [
-      {
-        allowedGuildIds: ["guild"],
-        conversations: [],
-        deliberation: { cliExecutable: resolve(f.root, "old-cli") },
-      },
-      {
-        allowedGuildIds: ["guild"],
-        conversations: [shared],
-        deliberation: { cliExecutable: resolve(f.root, "old-cli") },
-      },
-    ],
+    ...f.before,
+    discordConversation: { integrationId: "itg_old" },
+    discordConversations: [{ integrationId: "itg_other" }],
+    outcomeSupervision: { ...f.before.outcomeSupervision, resultOrigin: { target: "old" } },
   };
-  const after = structuredClone(before);
-  after.discordConversations[0].conversations.push(shared);
+  const after = structuredClone(withCli ? f.after : f.before);
   await writeFile(f.config, JSON.stringify(before), { mode: 0o600 });
   await writeFile(f.configurationSource, JSON.stringify(after), { mode: 0o600 });
   const original = await readFile(f.config);
@@ -134,33 +113,11 @@ it("adds one already shared Discord channel and restores its exact predecessor",
   expect(await readFile(f.config)).toEqual(original);
 });
 
-it("rejects a novel channel or a simultaneous CLI authority change", async () => {
+it("rejects a Discord deletion that also changes another field", async () => {
   const f = await fixture();
-  const shared = { tenantKey: "guild", conversationKey: "channel", conversationId: "shared" };
-  const before = {
-    repositoryRoot: f.root,
-    discordConversations: [
-      {
-        allowedGuildIds: ["guild"],
-        conversations: [],
-        deliberation: { cliExecutable: resolve(f.root, "old-cli") },
-      },
-      {
-        allowedGuildIds: ["guild"],
-        conversations: [shared],
-        deliberation: { cliExecutable: resolve(f.root, "old-cli") },
-      },
-    ],
-  };
-  const after = structuredClone(before);
-  after.discordConversations[0].conversations.push({ ...shared, conversationKey: "other" });
+  const before = { ...f.before, discordConversation: { integrationId: "itg_old" } };
+  const after = { ...structuredClone(f.before), userOwned: "new value" };
   await writeFile(f.config, JSON.stringify(before), { mode: 0o600 });
-  await writeFile(f.configurationSource, JSON.stringify(after), { mode: 0o600 });
-  await expect(createNodeCliConfigurationTransition(f, f.admission)).rejects.toMatchObject({
-    code: "service_upgrade_unknown",
-  });
-  after.discordConversations[0].conversations[0] = shared;
-  after.discordConversations[0].deliberation.cliExecutable = resolve(f.root, "new-cli");
   await writeFile(f.configurationSource, JSON.stringify(after), { mode: 0o600 });
   await expect(createNodeCliConfigurationTransition(f, f.admission)).rejects.toMatchObject({
     code: "service_upgrade_unknown",

@@ -63,9 +63,13 @@ function nodeConfigExecutableLines(stage: NodeConfigExecutablesStage | undefined
     lines.push(
       `  The host CLI pointer moves to the CLI running this upgrade (${stage.cliPointer}).`,
     );
-  if (stage.config === "migrate")
+  if (stage.config === "migrate" && stage.rewrittenFields.length > 0)
     lines.push(
       `  The Node configuration names the host CLI pointer instead of a version-specific path in ${stage.rewrittenFields.length} field(s); a .pre-adr-0488 backup stays beside it.`,
+    );
+  if (stage.config === "migrate" && stage.removedFields.length > 0)
+    lines.push(
+      `  The Node configuration drops fields Lervo removed (${stage.removedFields.join(", ")}); a .pre-adr-0488 backup stays beside it.`,
     );
   if (stage.overrideFields.length > 0)
     lines.push(

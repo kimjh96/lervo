@@ -30,6 +30,8 @@ export interface NodeConfigExecutablesStage {
   rewrittenFields: string[];
   overrideFields: string[];
   retainedFields: string[];
+  /** ADR-0672: removed configuration fields the migration deletes. */
+  removedFields: string[];
 }
 
 export interface NodeConfigExecutablesInspection {
@@ -94,8 +96,10 @@ export async function inspectNodeConfigExecutables(
           nodeRuntimesDirectory: nodeRuntimesDirectory(options.homeDirectory),
           nodeRuntimePointerPresent: (await readCurrentNodeRuntime(options.homeDirectory)) !== null,
         });
-  // Without an installed CLI there is no install to point at, so no rewrite is planned.
-  const migrate = migration?.status === "migrate" && installRoot !== null;
+  // Without an installed CLI there is no install to point at, so no rewrite is planned. A plan that
+  // only deletes removed fields needs no install.
+  const migrate =
+    migration?.status === "migrate" && (installRoot !== null || migration.rewrites.length === 0);
   return {
     installRoot,
     migration,
@@ -113,6 +117,7 @@ export async function inspectNodeConfigExecutables(
       rewrittenFields: migrate ? migration.rewrites.map((item) => item.field) : [],
       overrideFields: migration?.overrideFields ?? [],
       retainedFields: migration?.retainedFields ?? [],
+      removedFields: migrate ? migration.removedFields : [],
     },
   };
 }

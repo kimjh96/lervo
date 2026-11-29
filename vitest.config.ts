@@ -12,7 +12,6 @@ export default defineConfig({
       "@lervo/conversation-deliberation-contract": fromRoot(
         "./packages/conversation-deliberation-contract/src/index.ts",
       ),
-      "@lervo/discord-gateway": fromRoot("./packages/discord-gateway/src/index.ts"),
       "@lervo/filesystem-durability": fromRoot("./packages/filesystem-durability/src/index.ts"),
       "@lervo/hub-runtime": fromRoot("./apps/hub-runtime/src/index.ts"),
       "@lervo/node-work-admission": fromRoot("./packages/node-work-admission/src/index.ts"),
@@ -27,7 +26,6 @@ export default defineConfig({
       ),
       "@lervo/adapter-claude": fromRoot("./packages/adapter-claude/src/index.ts"),
       "@lervo/adapter-codex": fromRoot("./packages/adapter-codex/src/index.ts"),
-      "@lervo/adapter-discord": fromRoot("./packages/adapter-discord/src/index.ts"),
       "@lervo/cas": fromRoot("./packages/cas/src/index.ts"),
       "@lervo/capabilities": fromRoot("./packages/capabilities/src/index.ts"),
       "@lervo/context": fromRoot("./packages/context/src/index.ts"),
@@ -38,12 +36,7 @@ export default defineConfig({
       "@lervo/conversation-deliberation-sqlite": fromRoot(
         "./packages/conversation-deliberation-sqlite/src/index.ts",
       ),
-      "@lervo/conversation-platform": fromRoot("./packages/conversation-platform/src/index.ts"),
-      "@lervo/conversation-platform-sqlite": fromRoot(
-        "./packages/conversation-platform-sqlite/src/index.ts",
-      ),
       "@lervo/conversation-responder": fromRoot("./packages/conversation-responder/src/index.ts"),
-      "@lervo/conversation-app": fromRoot("./apps/conversation/src/index.ts"),
       "@lervo/deliberation": fromRoot("./packages/deliberation/src/index.ts"),
       "@lervo/deliberation-runtime": fromRoot("./packages/deliberation-runtime/src/index.ts"),
       "@lervo/diagnostics": fromRoot("./packages/diagnostics/src/index.ts"),

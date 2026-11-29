@@ -135,9 +135,6 @@ importers:
       '@lervo/adapter-contract':
         specifier: workspace:*
         version: link:../../packages/adapter-contract
-      '@lervo/adapter-discord':
-        specifier: workspace:*
-        version: link:../../packages/adapter-discord
       '@lervo/agent-organization':
         specifier: workspace:*
         version: link:../../packages/agent-organization
@@ -298,64 +295,6 @@ importers:
         specifier: 2.9.0
         version: 2.9.0
 
-  apps/conversation:
-    dependencies:
-      '@lervo/adapter-discord':
-        specifier: workspace:*
-        version: link:../../packages/adapter-discord
-      '@lervo/cas':
-        specifier: workspace:*
-        version: link:../../packages/cas
-      '@lervo/conversation-contract':
-        specifier: workspace:*
-        version: link:../../packages/conversation-contract
-      '@lervo/conversation-control':
-        specifier: workspace:*
-        version: link:../../packages/conversation-control
-      '@lervo/conversation-deliberation-sqlite':
-        specifier: workspace:*
-        version: link:../../packages/conversation-deliberation-sqlite
-      '@lervo/conversation-platform':
-        specifier: workspace:*
-        version: link:../../packages/conversation-platform
-      '@lervo/conversation-platform-sqlite':
-        specifier: workspace:*
-        version: link:../../packages/conversation-platform-sqlite
-      '@lervo/discord-gateway':
-        specifier: workspace:*
-        version: link:../../packages/discord-gateway
-      '@lervo/event-contract':
-        specifier: workspace:*
-        version: link:../../packages/event-contract
-      '@lervo/interaction':
-        specifier: workspace:*
-        version: link:../../packages/interaction
-      '@lervo/interaction-sqlite':
-        specifier: workspace:*
-        version: link:../../packages/interaction-sqlite
-      '@lervo/remote-command':
-        specifier: workspace:*
-        version: link:../../packages/remote-command
-      '@lervo/schemas':
-        specifier: workspace:*
-        version: link:../../packages/schemas
-      '@lervo/storage-contract':
-        specifier: workspace:*
-        version: link:../../packages/storage-contract
-      '@lervo/sync':
-        specifier: workspace:*
-        version: link:../../packages/sync
-    devDependencies:
-      '@lervo/conversation-responder':
-        specifier: workspace:*
-        version: link:../../packages/conversation-responder
-      '@lervo/core':
-        specifier: workspace:*
-        version: link:../../packages/core
-      '@lervo/writing':
-        specifier: workspace:*
-        version: link:../../packages/writing
-
   apps/hub:
     dependencies:
       '@lervo/capabilities':
@@ -465,9 +404,6 @@ importers:
       '@lervo/adapter-contract':
         specifier: workspace:*
         version: link:../../packages/adapter-contract
-      '@lervo/adapter-discord':
-        specifier: workspace:*
-        version: link:../../packages/adapter-discord
       '@lervo/agent-organization':
         specifier: workspace:*
         version: link:../../packages/agent-organization
@@ -483,9 +419,6 @@ importers:
       '@lervo/context':
         specifier: workspace:*
         version: link:../../packages/context
-      '@lervo/conversation-app':
-        specifier: workspace:*
-        version: link:../conversation
       '@lervo/conversation-contract':
         specifier: workspace:*
         version: link:../../packages/conversation-contract
@@ -504,9 +437,6 @@ importers:
       '@lervo/deliberation-runtime':
         specifier: workspace:*
         version: link:../../packages/deliberation-runtime
-      '@lervo/discord-gateway':
-        specifier: workspace:*
-        version: link:../../packages/discord-gateway
       '@lervo/event-contract':
         specifier: workspace:*
         version: link:../../packages/event-contract
@@ -658,21 +588,6 @@ importers:
       mdast-util-from-markdown:
         specifier: ^2.0.3
         version: 2.0.3
-
-  packages/adapter-discord:
-    dependencies:
-      '@lervo/conversation-contract':
-        specifier: workspace:*
-        version: link:../conversation-contract
-      '@lervo/conversation-platform':
-        specifier: workspace:*
-        version: link:../conversation-platform
-      '@lervo/schemas':
-        specifier: workspace:*
-        version: link:../schemas
-      '@lervo/storage-contract':
-        specifier: workspace:*
-        version: link:../storage-contract
 
   packages/agent-organization:
     dependencies:
@@ -838,37 +753,6 @@ importers:
         specifier: workspace:*
         version: link:../conversation-control
 
-  packages/conversation-platform:
-    dependencies:
-      '@lervo/conversation-contract':
-        specifier: workspace:*
-        version: link:../conversation-contract
-      '@lervo/schemas':
-        specifier: workspace:*
-        version: link:../schemas
-      '@lervo/storage-contract':
-        specifier: workspace:*
-        version: link:../storage-contract
-    devDependencies:
-      '@lervo/cas':
-        specifier: workspace:*
-        version: link:../cas
-      '@lervo/writing-contract':
-        specifier: workspace:*
-        version: link:../writing-contract
-
-  packages/conversation-platform-sqlite:
-    dependencies:
-      '@lervo/conversation-platform':
-        specifier: workspace:*
-        version: link:../conversation-platform
-      '@lervo/schemas':
-        specifier: workspace:*
-        version: link:../schemas
-      '@lervo/sqlite-connection':
-        specifier: workspace:*
-        version: link:../sqlite-connection
-
   packages/conversation-responder:
     dependencies:
       '@lervo/adapter-contract':
@@ -1011,12 +895,6 @@ importers:
       '@lervo/storage-contract':
         specifier: workspace:*
         version: link:../storage-contract
-
-  packages/discord-gateway:
-    dependencies:
-      '@lervo/adapter-discord':
-        specifier: workspace:*
-        version: link:../adapter-discord
 
   packages/documents:
     dependencies:

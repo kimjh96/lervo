@@ -30,7 +30,6 @@ import { readSupervisionPeerFacts } from "./supervision-peer-facts.js";
 import { readSupervisionHandoffState } from "./supervision-handoff-state.js";
 import { readBoundSupervisionRequest } from "./supervision-bound-request.js";
 import { staleResponsibilityFacts } from "./supervision-goal-revision.js";
-import { readDiscordGoalRequesterProvenance } from "./supervision-discord-request-provenance.js";
 import { observeSupervisionResearchPolicy } from "./supervision-research-policy.js";
 import { readSupervisionResearchEvidence } from "./supervision-research-evidence.js";
 import { readCompletedResearchReviewEvidence } from "./supervision-research-review-evidence.js";
@@ -108,9 +107,9 @@ export async function canonicalOwnerReasoningFacts(
   }
   const policy = await loadRepositoryKnowledgePolicy(storage.paths.repositoryRoot);
   const boundRequest = await readBoundSupervisionRequest(storage, source, binding);
-  const requesterProvenance = await readDiscordGoalRequesterProvenance(storage, boundRequest);
+  // ADR-0672: a stored Discord request has no interaction store left to verify its requester.
   const verifiedBoundRequest =
-    boundRequest?.source === "discord" && requesterProvenance === null
+    boundRequest?.source === "discord"
       ? { ...boundRequest, conversationContext: null }
       : boundRequest;
   const unstartedWorkspaces = await observeUnstartedSupervisionWorkspaces({
@@ -168,7 +167,7 @@ export async function canonicalOwnerReasoningFacts(
     resultWritingContract,
     acceptedGoal: await readAcceptedSupervisionGoal(storage, source),
     boundRequest: verifiedBoundRequest,
-    requesterProvenance,
+    requesterProvenance: null,
     mandate,
     workstream: source.workstream,
     agents: source.agents,

@@ -27,7 +27,6 @@ const baseFiles = {
   "apps/runtime/src/discord-reply.ts": "export const reply = 'Discord';\n",
   "apps/runtime/src/neutral.ts": "export const neutral = true;\n",
   "apps/runtime/test/config.test.ts": "const discord = 'test only';\n",
-  "packages/adapter-discord/src/adapter.ts": "export const discord = 'adapter';\n",
   "apps/runtime/src/slack-adapter.ts": "export const slack = 'adapter';\n",
 };
 
@@ -42,7 +41,7 @@ async function observedBaseline(root) {
 }
 
 describe("platform boundary ratchet", () => {
-  it("excludes adapter packages, prefixed adapter files, and tests from the observation", async () => {
+  it("excludes prefixed adapter files and tests from the observation", async () => {
     const root = await fixtureTree(baseFiles);
     const observation = await observePlatformBoundary({ repositoryRoot: root });
     assert.deepEqual(observation, {
