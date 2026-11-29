@@ -36,7 +36,14 @@ export const agentRoleResolutionSchema = {
   required: ["status", "code"],
   properties: {
     status: { const: "unresolved" },
-    code: { enum: ["role_not_found", "role_profile_invalid", "role_contract_stale"] },
+    code: {
+      enum: [
+        "role_not_found",
+        "role_profile_invalid",
+        "role_contract_stale",
+        "capability_binding_stale",
+      ],
+    },
   },
 } as const;
 

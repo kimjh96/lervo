@@ -1350,7 +1350,8 @@
               "enum": [
                 "role_not_found",
                 "role_profile_invalid",
-                "role_contract_stale"
+                "role_contract_stale",
+                "capability_binding_stale"
               ]
             }
           }

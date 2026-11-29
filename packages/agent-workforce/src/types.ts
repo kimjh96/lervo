@@ -55,8 +55,7 @@ export interface WorkforceAgent {
 
 /**
  * The `role_unresolved` state of an agent (ADR-0674): its record is valid, but the checkout that
- * reads it cannot resolve its role, so its binding cannot be verified. `code` is the roles
- * package's stable reason. It carries no path or message, only what the record already names.
+ * reads it cannot verify its binding. `code` is the stable reason. It carries no path or message, only what the record already names.
  * Operations that need the agent's role contract fail with `agent_role_unresolved`; reads and
  * the lifecycle changes that need no contract go on.
  */
@@ -65,8 +64,13 @@ export interface AgentRoleUnresolved {
   code: AgentRoleUnresolvedCode;
 }
 
+/**
+ * Why the agent's binding cannot be verified here: its role is missing, its role sources are
+ * invalid, its binding names another version of the role than this checkout holds, or its
+ * capability binding no longer matches the role and the capabilities installed.
+ */
 export type AgentRoleUnresolvedCode =
-  "role_not_found" | "role_profile_invalid" | "role_contract_stale";
+  "role_not_found" | "role_profile_invalid" | "role_contract_stale" | "capability_binding_stale";
 
 export type AgentOrigin = "team" | "lervo";
 

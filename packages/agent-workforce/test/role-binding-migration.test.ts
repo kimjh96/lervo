@@ -142,7 +142,12 @@ describe("workforce role-binding migration", () => {
       { mode: 0o600 },
     );
 
-    await expect(listAgents(root)).rejects.toMatchObject({ code: "agent_state_conflict" });
+    // A stale binding is listed, not fatal to the list, until the migration moves it (ADR-0674).
+    expect(await listAgents(root)).toEqual([
+      expect.objectContaining({
+        roleResolution: { status: "unresolved", code: "role_contract_stale" },
+      }),
+    ]);
     await expect(listAssignments(root)).rejects.toMatchObject({
       code: "assignment_lease_conflict",
     });
