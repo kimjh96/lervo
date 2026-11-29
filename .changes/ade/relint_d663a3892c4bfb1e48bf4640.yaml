@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_d663a3892c4bfb1e48bf4640"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Working marks, participant marks, the parent conversation's name, and the sidebar's fold now move when they change instead of appearing or vanishing in one frame, and with reduced motion they change at once"

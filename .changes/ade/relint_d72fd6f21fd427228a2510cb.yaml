@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_d72fd6f21fd427228a2510cb"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Opening a conversation follows a teammate's reopened session instead of failing with session_not_found, and says by name when a teammate has nothing to resume there"

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_683d32ce87271e0fb15cf85d"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A sidebar row is as tall with its working marks as without, the ring stays whole while sub-conversations fold, and it sits as far from the pin and fold as the icons sit from each other"

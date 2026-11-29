@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_0ae9120405bc9c01fed9e974"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "An agent that a teammate hires shows in the sidebar when that teammate's turn ends, without switching projects"
