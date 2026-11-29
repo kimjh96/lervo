@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_37cd8c3fea4cced12127efeb"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A parked owner rule records the layout it met after an earlier rule in the same pass landed, and an upgrade that changes the layout evaluator retries every parked rule once."

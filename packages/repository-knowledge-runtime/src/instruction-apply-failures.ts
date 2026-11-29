@@ -15,8 +15,8 @@ export interface InstructionApplyFailure {
   firstFailedAt: string;
   lastFailedAt: string;
   attempts: number;
-  /** For a layout-capacity refusal, the capacity hash it met; an unchanged hash parks the retry. */
-  layoutCapacityHash?: string;
+  /** For a layout-capacity refusal, the parking key it met; an unchanged key parks the retry. */
+  layoutCapacityKey?: string;
 }
 
 interface InstructionApplyFailureFile {
@@ -56,7 +56,7 @@ export async function readInstructionApplyFailures(
           Number.isSafeInteger(failure.attempts) &&
           Number.isFinite(Date.parse(failure.firstFailedAt)) &&
           Number.isFinite(Date.parse(failure.lastFailedAt)) &&
-          (failure.layoutCapacityHash === undefined || HASH.test(failure.layoutCapacityHash)),
+          (failure.layoutCapacityKey === undefined || HASH.test(failure.layoutCapacityKey)),
       ),
     );
   } catch {
@@ -110,13 +110,13 @@ export function nextInstructionApplyFailure(
   previous: InstructionApplyFailure | undefined,
   code: string,
   at: string,
-  layoutCapacityHash?: string,
+  layoutCapacityKey?: string,
 ): InstructionApplyFailure {
   return {
     code,
     firstFailedAt: previous?.firstFailedAt ?? at,
     lastFailedAt: at,
     attempts: Math.min((previous?.attempts ?? 0) + 1, 1_000_000),
-    ...(layoutCapacityHash === undefined ? {} : { layoutCapacityHash }),
+    ...(layoutCapacityKey === undefined ? {} : { layoutCapacityKey }),
   };
 }
