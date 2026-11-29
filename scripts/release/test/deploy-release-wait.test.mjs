@@ -335,7 +335,8 @@ describe("deploy-lervo-release wait with an unavailable GitHub", () => {
       // Backoff doubles the pause after each failed round.
       assert.ok(result.stderr.includes("(3 rounds in a row; next poll in 4x0.2s)"), result.stderr);
     }
-  });
+    // Three stages, each through three backed-off failing rounds, exceed the 5 s default.
+  }, 20_000);
 
   it("names the last failure when a stage times out and keeps the timeout exit", async () => {
     for (const [name, [state, stage]] of Object.entries(stages)) {
@@ -365,6 +366,19 @@ describe("deploy-lervo-release wait with an unavailable GitHub", () => {
       /^TIMEOUT release-pr : no release PR yet; preparation in_progress\//u,
     );
     assert.doesNotMatch(recovered.stdout, /query failure/u);
+  });
+
+  it("never passes a release candidate that lacks current main", async () => {
+    const candidate = {
+      FAKE_RELEASE_PR: "41",
+      FAKE_CANDIDATE: "2 0 0 Code quality=completed/success, CLI release matrix=completed/success",
+    };
+    const stale = await wait({ ...candidate, FAKE_COMPARE: "behind" }, "0", ["release-pr"]);
+    assert.equal(stale.status, 2, stale.stdout);
+    assert.match(stale.stdout, /lacks current main; waiting for refresh/u);
+    const fresh = await wait(candidate, "0", ["release-pr"]);
+    assert.equal(fresh.status, 0, fresh.stdout);
+    assert.match(fresh.stdout, /candidate passed/u);
   });
 
   it("reads an empty answer as empty, not as unavailable", async () => {
