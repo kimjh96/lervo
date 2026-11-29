@@ -42,14 +42,14 @@ export interface NodeFleetRegistry {
   instances: NodeFleetInstanceRegistration[];
 }
 
-export type NodeFleetRegistrationChange = "registered" | "refreshed" | "unchanged";
+export type NodeFleetRegistrationChange = "registered" | "refreshed" | "moved" | "unchanged";
 
 export interface RegisterNodeFleetInstanceResult {
   change: NodeFleetRegistrationChange;
   registration: NodeFleetInstanceRegistration;
 }
 
-export type NodeFleetRegistryReconciliation = "register" | "refresh" | "unchanged";
+export type NodeFleetRegistryReconciliation = "register" | "refresh" | "move" | "unchanged";
 export type NodeFleetServiceFileState = "absent" | "present_unverified" | "conflict";
 
 export type NodeFleetDesiredInstance = Omit<
@@ -61,6 +61,7 @@ export interface NodeFleetOnboardingAction {
   code:
     | "register_fleet_instance"
     | "refresh_fleet_instance"
+    | "move_fleet_instance"
     | "install_repository_service"
     | "review_service_conflict"
     | "review_legacy_singleton"

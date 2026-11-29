@@ -5,6 +5,7 @@ import { isAbsolute } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { readNodeUpgradeConfigSource } from "./node-upgrade-config-source.mjs";
 import { omitRemovedDiscordConfig } from "./node-removed-discord-config.mjs";
+import { assertOwnedRepositoryRoot, repositoryRootMove } from "./node-repository-root-move.mjs";
 import {
   assertOwnedRewrittenPaths,
   executablePathRewrites,
@@ -103,8 +104,14 @@ async function prepare(input, admission) {
   if (pathRewrites !== null) await assertOwnedRewrittenPaths(pathRewrites);
   const onlyDiscordRemoval =
     removed.length > 0 && !cliChanged && pathRewrites === null && isDeepStrictEqual(before, after);
+  // A checkout move may come with the Discord deletion, because `before` no longer holds Discord.
+  const rootMove =
+    cliChanged || pathRewrites !== null || onlyDiscordRemoval
+      ? null
+      : repositoryRootMove(before, after);
+  if (rootMove !== null) await assertOwnedRepositoryRoot(rootMove.to);
   if (
-    (!onlyCliChange && pathRewrites === null && !onlyDiscordRemoval) ||
+    (!onlyCliChange && pathRewrites === null && !onlyDiscordRemoval && rootMove === null) ||
     source.sourceDigest !== digest(original)
   )
     fail();
@@ -145,7 +152,10 @@ async function prepare(input, admission) {
   async function applyBytes(current, desired) {
     if (digest(await ownedBytes(input.config)) !== digest(current)) fail();
     await replace(input.config, desired);
-    if (!admission.replaceConfiguration(digest(current), digest(desired))) fail();
+    // ADR-0672: work admission lives in each root's store. The frozen scope belongs to the root
+    // being left and keeps its binding; the replacement registers its own at the other root.
+    if (rootMove === null && !admission.replaceConfiguration(digest(current), digest(desired)))
+      fail();
   }
   const guarded = (operation) => async () => {
     try {
@@ -225,7 +235,8 @@ export async function selectNodeConfigurationTransition(input, admission, prepar
       );
     return createMigratedConfigurationRecovery(input, admission, predecessor);
   }
-  if (input.action !== "upgrade") return undefined;
+  // ADR-0672: a rollback carries a configuration only to undo a checkout move.
+  if (input.action !== "upgrade" && input.configurationSource === undefined) return undefined;
   const prepare =
     prepareOverride ??
     (input.configurationSource === undefined ? undefined : createNodeCliConfigurationTransition);

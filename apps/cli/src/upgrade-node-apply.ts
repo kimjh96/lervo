@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 
+import { nodeFleetPredecessorHealthPath } from "@lervo/repository-registry";
+
 import {
   prepareNodeConfigExecutables,
   nodeConfigExecutablesPending,
@@ -15,6 +17,7 @@ import {
   witnessRestoredPredecessor,
 } from "./node-fleet-readiness-witness.js";
 import type { DescribeInstalledNodeLauncher } from "./node-fleet-runtime-material.js";
+import { prepareNodeRepositoryRootMove } from "./node-repository-root-move.js";
 import type { NodeUpgradeInspection } from "./upgrade-node.js";
 
 function sha256(value: string): string {
@@ -34,11 +37,16 @@ export async function applyRegisteredNodeUpgrade(
     throw new Error("The registered Node upgrade inputs could not be revalidated.");
   // ADR-0489: the migrated configuration replaces the file only inside the guarded service
   // transition, while the Node is stopped, so the work admission binding moves with it.
+  // ADR-0672: a checkout move is the one configuration change of its transition; a pending
+  // ADR-0488 migration applies on the next upgrade, from the moved configuration.
   const executables = inspection.configExecutables?.stage;
+  const rootMove = inspection.stage.repositoryRootMove;
   const prepared =
-    executables !== undefined && nodeConfigExecutablesPending(executables)
-      ? await prepareNodeConfigExecutables(inspection.configPath, executables)
-      : null;
+    rootMove !== undefined && inspection.plan.registry.reconciliation === "move"
+      ? await prepareNodeRepositoryRootMove(inspection.configPath, inspection.plan, rootMove)
+      : executables !== undefined && nodeConfigExecutablesPending(executables)
+        ? await prepareNodeConfigExecutables(inspection.configPath, executables)
+        : null;
   try {
     if (inspection.replaceDeployment === false && prepared?.configurationSource == null)
       return null;
@@ -59,7 +67,8 @@ export async function applyRegisteredNodeUpgrade(
       });
     const appliedAt = new Date();
     try {
-      const receipt = await settle(apply, appliedAt, plan.desired.healthPath);
+      // A failed move restores the predecessor at the checkout it left, which writes health there.
+      const receipt = await settle(apply, appliedAt, nodeFleetPredecessorHealthPath(plan));
       await clearUpgradeNodeFailure(plan.desired.repositoryRoot);
       return receipt;
     } catch (error) {

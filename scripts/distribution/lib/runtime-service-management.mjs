@@ -125,8 +125,11 @@ function parse(args) {
   }
   const nodeExecutable = values.get("--node-executable");
   const configurationSource = values.get("--configuration-source");
-  if (configurationSource !== undefined && (runtime !== "node" || action !== "upgrade"))
-    fail("invalid_arguments", "CLI configuration replacement requires a Node upgrade.");
+  if (
+    configurationSource !== undefined &&
+    (runtime !== "node" || !["upgrade", "rollback"].includes(action))
+  )
+    fail("invalid_arguments", "CLI configuration replacement requires a Node upgrade or rollback.");
   const expectedSize =
     (runtime === "node" ? 7 : 6) +
     (["upgrade", "rollback"].includes(action) ? 1 : 0) +
