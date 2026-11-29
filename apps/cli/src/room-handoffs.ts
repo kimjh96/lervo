@@ -6,7 +6,7 @@ import type { HostedDecodedEvent } from "@lervo/adapter-contract";
 
 import { envelopeText } from "./room-envelope.js";
 import type { RoomDelivery } from "./room-delivery.js";
-import type { PendingSend } from "./room-sends.js";
+import type { PendingSend, SendRelation } from "./room-sends.js";
 import { type PendingStart, starterOf } from "./room-starts.js";
 import type { TeamAgent } from "./workspace-participants.js";
 
@@ -15,6 +15,13 @@ export interface HandOffOrigin {
   readonly code: "conversation_started_by" | "work_sent_from" | "reported_from" | "answered_from";
   /** The conversation it came from, which the line opens. */
   readonly workspace: string;
+  /** For work one lead sent between its own conversations: where that conversation sits. */
+  readonly relation?: SendRelation;
+}
+
+/** The target as the sending conversation sees it: the reverse of the target's view. */
+function towardTarget(relation: SendRelation): SendRelation {
+  return relation === "sub" ? "parent" : relation === "parent" ? "sub" : "own";
 }
 
 /** One handed-out turn: its delivery, the line it leaves here, and the line it opens with there. */
@@ -77,14 +84,27 @@ export function sendHandOffs(
           recent: [],
           ...(send.from === undefined
             ? { reason: "sent" as const }
-            : { reason: "sent_own" as const, fromTitle: send.from.title }),
+            : {
+                reason: "sent_own" as const,
+                fromConversation: { title: send.from.title, relation: send.from.relation },
+              }),
         }),
       },
+      // Between one lead's conversations the lines name how they relate, not who sent (ADR-0670).
       line: {
         code: "work_sent",
-        parameters: { agent: self.displayName, title: send.title, workspace: send.workspaceId },
+        parameters: {
+          agent: self.displayName,
+          title: send.title,
+          workspace: send.workspaceId,
+          ...(send.from === undefined ? {} : { relation: towardTarget(send.from.relation) }),
+        },
       },
-      origin: { code: "work_sent_from", workspace: workspaceId },
+      origin: {
+        code: "work_sent_from",
+        workspace: workspaceId,
+        ...(send.from === undefined ? {} : { relation: send.from.relation }),
+      },
     }));
 }
 

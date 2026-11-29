@@ -763,7 +763,7 @@ describe("conversations an agent starts", () => {
       {
         workspaceId: started.workspaceId,
         sentBy: machining.agentId,
-        from: { workspaceId: "wsp_machining_main", title: "wsp_machining_main" },
+        from: { workspaceId: "wsp_machining_main", title: "wsp_machining_main", relation: "own" },
       },
       {},
       {},
@@ -786,6 +786,28 @@ describe("conversations an agent starts", () => {
         fromMain,
       ),
     ).toMatchObject({ status: "queued" });
+    // A sub-conversation Machining starts from there relates to it as ADR-0666 records.
+    const inStarted = { ...asMachining, LERVO_CONVERSATION_ID: started.workspaceId };
+    const sub = await startAgentConversation(
+      { instruction, repository: app.projectId, startedBy: machining.agentId, title: "Verifier" },
+      inStarted,
+    );
+    await sendToConversation(
+      { workspaceId: sub.workspaceId, from: machining.agentId, text: "Start the geometry layer." },
+      inStarted,
+    );
+    await sendToConversation(
+      { workspaceId: started.workspaceId, from: machining.agentId, text: "Geometry is done." },
+      { ...asMachining, LERVO_CONVERSATION_ID: sub.workspaceId },
+    );
+    expect(
+      (await pendingSendsOf(pendingSendsPath(), machining.agentId))
+        .slice(-2)
+        .map((send) => [send.workspaceId, send.from?.relation]),
+    ).toEqual([
+      [sub.workspaceId, "parent"],
+      [started.workspaceId, "sub"],
+    ]);
     await expect(
       sendToConversation(
         { workspaceId: started.workspaceId, from: bora.agentId, text: "Hi." },

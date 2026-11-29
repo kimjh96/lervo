@@ -79,7 +79,7 @@ describe("work an agent sends to a teammate's conversation", () => {
       title: workspaceId,
       sentBy: "agt_mach",
       text: "Continue.",
-      from: { workspaceId: from, title: from },
+      from: { workspaceId: from, title: from, relation: "own" as const },
     });
     const pair = { from: "wsp_a", to: "wsp_b" };
     await recordPendingSend(path, own("wsp_b", "wsp_a"), at);
@@ -158,7 +158,7 @@ describe("work an agent sends to a teammate's conversation", () => {
       ...send,
       agentId: "agt_bora",
       sentBy: "agt_bora",
-      from: { workspaceId: "wsp_main", title: "Rebuild plan" },
+      from: { workspaceId: "wsp_main", title: "Rebuild plan", relation: "parent" },
     };
     let waiting: PendingSend[] = [];
     const link = new RoomLink(
@@ -182,9 +182,16 @@ describe("work an agent sends to a teammate's conversation", () => {
     waiting = [own];
     link.output("d1", "s-bora", [tool]);
     await Promise.all(tasks.splice(0));
-    const text = link.output("d1", "s-bora", [ended]).deliveries?.[0]?.text ?? "";
-    expect(text).toContain('You sent yourself this work from "Rebuild plan"');
+    const handed = link.output("d1", "s-bora", [ended]);
+    const text = handed.deliveries?.[0]?.text ?? "";
+    expect(text).toContain(
+      'You sent yourself this work from your parent conversation "Rebuild plan"',
+    );
     expect(text).not.toContain("mention @Bora");
+    // The sending conversation's line names the target as its sub-conversation, not a sender.
+    expect(handed.events.at(-1)).toMatchObject({
+      content: { code: "work_sent", parameters: { relation: "sub", workspace: "wsp_mach" } },
+    });
   });
 
   it("opens the lead's turn with who sent the work, and from where", () => {

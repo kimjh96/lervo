@@ -209,6 +209,9 @@ export class RoomRouter {
               this.notice(delivery.origin.code, {
                 agent: read.from,
                 workspace: delivery.origin.workspace,
+                ...(delivery.origin.relation === undefined
+                  ? {}
+                  : { relation: delivery.origin.relation }),
               }),
               peer,
             ];

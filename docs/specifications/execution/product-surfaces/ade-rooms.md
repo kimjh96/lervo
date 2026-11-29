@@ -142,12 +142,13 @@ Work for a conversation a teammate already leads goes there rather than to a new
    - Both must be active teammates (`participant_invalid`).
    - An agent sends at most 24 times an hour (`conversation_send_limited`), a backstop.
    - Two conversations one agent leads send each other work at most three times in a row within an hour, until another agent sends into either (`conversation_send_loop_limited`), a backstop.
-3. **The delivery.** The command records a pending send beside the pending starts: the lead, its session, and the conversation's title. When the sender's turn ends, the core delivers the request to the lead's session as the sender's message. The message tells the lead to do the work there and to mention the sender when it needs it or when the work is done. A send between one lead's own conversations also records the sender's conversation, and its message tells the lead that it sent itself the work from that conversation and reports back with `lervo workspace send`. The resident drops the send once delivered, so a restarted core never delivers it twice.
+3. **The delivery.** The command records a pending send beside the pending starts: the lead, its session, and the conversation's title. When the sender's turn ends, the core delivers the request to the lead's session as the sender's message. The message tells the lead to do the work there and to mention the sender when it needs it or when the work is done. A send between one lead's own conversations also records the sender's conversation and how the two relate (`sub`, `parent`, or `own`, from the sub-conversation links), and its message tells the lead that it sent itself the work from its parent or sub-conversation and reports back with `lervo workspace send`. The resident drops the send once delivered, so a restarted core never delivers it twice.
 4. **A stopped lead.** A lead whose session stopped, such as one that rested, resumes through `room.join` as the conversation's own session, not as a joined agent's, and then receives the turn.
 5. **What the conversations show.**
    - The sender's conversation shows "Bora sent work to Port the verifier".
    - The lead's conversation opens the turn with "Sent by Bora from Rebuild plan", then the request as Bora's message.
    - Each title opens the other conversation.
+   - Between one lead's own conversations the lines carry `relation` and name the conversations instead of the agent: "Sent work to the sub-conversation Verifier" and "From the parent conversation Rebuild plan" (ADR-0670).
 
 ## Memory from conversation (slice 3)
 

@@ -37,10 +37,20 @@ export interface PendingSend {
   readonly preparedAt: string;
   /**
    * The sender's own conversation, when the sender also leads the one the work goes to: the
-   * delivery names it, since the work comes from the lead's other session (ADR-0670).
+   * delivery names it by how the two relate, since the work comes from the lead's other session
+   * (ADR-0670). It lives only as long as the pending send.
    */
-  readonly from?: { readonly workspaceId: string; readonly title: string };
+  readonly from?: {
+    readonly workspaceId: string;
+    readonly title: string;
+    /** Where it sits for the receiving conversation: its sub-conversation, its parent, or neither. */
+    readonly relation: SendRelation;
+  };
 }
+
+/** How the conversation a lead sends from relates to the one it sends to (ADR-0666, ADR-0670). */
+export type SendRelation = "sub" | "parent" | "own";
+const RELATIONS: readonly unknown[] = ["sub", "parent", "own"] satisfies SendRelation[];
 
 /** One send of the past hour, for the backstops. */
 interface SentEntry {
@@ -75,7 +85,9 @@ function isSend(value: unknown): value is PendingSend {
     typeof send.text === "string" &&
     typeof send.preparedAt === "string" &&
     (send.from === undefined ||
-      (typeof send.from?.workspaceId === "string" && typeof send.from.title === "string"))
+      (typeof send.from?.workspaceId === "string" &&
+        typeof send.from.title === "string" &&
+        RELATIONS.includes(send.from.relation)))
   );
 }
 

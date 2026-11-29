@@ -1,4 +1,5 @@
 // The turn a mention delivers to an agent (Lervo ADE rooms, "Routing"), and reading it back.
+import type { SendRelation } from "./room-sends.js";
 
 /** One earlier turn of the conversation, as the delivered turn recalls it. */
 export interface RoomTurn {
@@ -19,11 +20,21 @@ export interface RoomEnvelope {
    * conversation it leads (ADR-0670).
    */
   readonly reason: "mention" | "answer" | "start" | "handed" | "sent" | "sent_own" | "report";
-  /** For `sent_own`: the title of the conversation the work came from. */
-  readonly fromTitle?: string;
+  /** For `sent_own`: the conversation the work came from, and how it relates to this one. */
+  readonly fromConversation?: { readonly title: string; readonly relation: SendRelation };
 }
 
 const MARK = "[Lervo room]";
+
+function ownConversation(from: RoomEnvelope["fromConversation"]): string {
+  if (from === undefined) return "another conversation you lead";
+  const title = JSON.stringify(from.title);
+  return from.relation === "sub"
+    ? `your sub-conversation ${title}`
+    : from.relation === "parent"
+      ? `your parent conversation ${title}`
+      : `${title}, another conversation you lead`;
+}
 
 /** The turn the agent that started a paused exchange receives, to summarize it. */
 export const PAUSED_SUMMARY = [
@@ -74,7 +85,7 @@ export function envelopeText(envelope: RoomEnvelope): string {
           : envelope.reason === "sent"
             ? `\n\n${MARK} ${envelope.from} sent you this work from another conversation. Do it here, in the conversation you lead; mention @${envelope.from} when you need it or when the work is done.`
             : envelope.reason === "sent_own"
-              ? `\n\n${MARK} You sent yourself this work from "${envelope.fromTitle ?? "another conversation"}", another conversation you lead. Do it here; to report back there, send it with \`lervo workspace send\`.`
+              ? `\n\n${MARK} You sent yourself this work from ${ownConversation(envelope.fromConversation)}. Do it here; to report back there, send it with \`lervo workspace send\`.`
               : envelope.reason === "handed"
                 ? `\n\n${MARK} ${envelope.from} started this conversation for your work and handed it to you: you lead it and change the files here. Do the work yourself; mention @${envelope.from} when you need it or when the work is done, and @Name for another agent's role or knowledge.`
                 : `\n\n${MARK} Answer here; your answer returns to ${envelope.from}. Mention @Name only when your work needs that agent's role or knowledge.`;

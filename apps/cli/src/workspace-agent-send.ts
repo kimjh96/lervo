@@ -10,6 +10,7 @@ import { isConversationLead, roomSessionRecords } from "./hosted-launch-records.
 import {
   AGENT_SENDS_PER_HOUR,
   pendingSendsPath,
+  type SendRelation,
   recordPendingSend,
   SELF_SEND_CHAIN_LIMIT,
   selfSendChain,
@@ -58,7 +59,7 @@ export async function sendToConversation(
   const from =
     lead.agentId === options.from
       ? await ownOtherConversation(
-          { workspaceId: options.workspaceId, records: path, leadSession: lead.sessionId },
+          { workspaceId: options.workspaceId, records: path, lead },
           sends,
           environment,
           now,
@@ -121,11 +122,19 @@ const refusedSelf = () =>
  * A session that names no conversation, such as a terminal one, cannot show that and is refused.
  */
 async function ownOtherConversation(
-  target: { readonly workspaceId: string; readonly records: string; readonly leadSession: string },
+  target: {
+    readonly workspaceId: string;
+    readonly records: string;
+    readonly lead: { readonly sessionId: string; readonly parent?: string };
+  },
   sends: string,
   environment: NodeJS.ProcessEnv,
   now: Date,
-): Promise<{ readonly workspaceId: string; readonly title: string }> {
+): Promise<{
+  readonly workspaceId: string;
+  readonly title: string;
+  readonly relation: SendRelation;
+}> {
   const caller = environment.LERVO_CONVERSATION_ID;
   const agentId = environment.LERVO_AGENT_ID ?? "";
   if (caller === undefined || caller.length === 0 || caller === target.workspaceId)
@@ -133,7 +142,7 @@ async function ownOtherConversation(
   const own = (await roomSessionRecords(target.records, caller)).find(
     (record) => record.agentId === agentId,
   );
-  if (own?.sessionId === target.leadSession) throw refusedSelf();
+  if (own?.sessionId === target.lead.sessionId) throw refusedSelf();
   if (
     (await selfSendChain(sends, agentId, { from: caller, to: target.workspaceId }, now)) >=
     SELF_SEND_CHAIN_LIMIT
@@ -142,5 +151,8 @@ async function ownOtherConversation(
       "conversation_send_loop_limited",
       `Your two conversations already sent each other work ${SELF_SEND_CHAIN_LIMIT} times in a row; do the next step here, or wait for a teammate or the owner.`,
     );
-  return { workspaceId: caller, title: await conversationTitle(caller, environment) };
+  // Read from the sub-conversation links ADR-0666 already records, never stored anew.
+  const relation: SendRelation =
+    own?.parent === target.workspaceId ? "sub" : target.lead.parent === caller ? "parent" : "own";
+  return { workspaceId: caller, title: await conversationTitle(caller, environment), relation };
 }
