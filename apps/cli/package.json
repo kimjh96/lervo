@@ -48,7 +48,6 @@
     "@lervo/adapter-claude": "workspace:*",
     "@lervo/adapter-codex": "workspace:*",
     "@lervo/adapter-contract": "workspace:*",
-    "@lervo/adapter-discord": "workspace:*",
     "@lervo/agent-organization": "workspace:*",
     "@lervo/agent-workforce": "workspace:*",
     "@lervo/application-contract": "workspace:*",

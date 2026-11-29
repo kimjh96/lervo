@@ -1,9 +1,11 @@
 # ADR-0382: Node-hosted Discord conversation service
 
-- Status: accepted (amended 2026-09-16)
+- Status: `superseded` (amended 2026-09-16)
 - Decision date: 2026-09-07
 - Shutdown-drain amendment: 2026-09-24
 - Cross-process admission amendment: 2026-09-24
+
+Superseded by [ADR-0673](../../execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md). Lervo no longer ships this capability.
 
 ## Context
 

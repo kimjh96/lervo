@@ -12,7 +12,7 @@ The concrete Node adapter reobserves the staffing gap and actual executable/logi
 
 ## Recording and recovery
 
-The workforce recorder appends `agent.registered` and `organization.agent.membership.changed` together under the owner fence. The child belongs to the same exact repository team. Hiring creates no Discord identity, channel, external deployment, or assignment. A failed fenced event transaction restores the preceding workforce bytes. Both events retain their existing privacy rules. The effect adds no event type; task prose and staffing rationale remain in governed CAS.
+The workforce recorder appends `agent.registered` and `organization.agent.membership.changed` together under the owner fence. The child belongs to the same exact repository team. Hiring creates no platform identity, channel, external deployment, or assignment. A failed fenced event transaction restores the preceding workforce bytes. Both events retain their existing privacy rules. The effect adds no event type; task prose and staffing rationale remain in governed CAS.
 
 Deterministic registered and membership event IDs bind the preceding admitted decision. Recovery checks those events against the actual child identity, parent, role, provider, path scope, and membership. An unchanged roster with neither event proves no hire. A changed roster or partial evidence remains uncertain and never triggers a blind duplicate hire.
 

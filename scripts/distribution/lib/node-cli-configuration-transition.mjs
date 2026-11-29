@@ -4,7 +4,6 @@ import { lstat, open, rename } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { readNodeUpgradeConfigSource } from "./node-upgrade-config-source.mjs";
-import { applySharedDiscordChannelBinding } from "./node-discord-channel-binding-transition.mjs";
 import { assertOwnedRepositoryRoot, repositoryRootMove } from "./node-repository-root-move.mjs";
 import {
   assertOwnedRewrittenPaths,
@@ -58,14 +57,6 @@ async function replace(path, bytes) {
   await rename(temporary, path);
 }
 
-function cliBindings(config) {
-  return (
-    config.discordConversations ?? (config.discordConversation ? [config.discordConversation] : [])
-  )
-    .filter((conversation) => conversation.deliberation)
-    .map((conversation) => conversation.deliberation);
-}
-
 async function assertOwnedCliExecutable(executable) {
   if (typeof executable !== "string" || !isAbsolute(executable)) fail();
   const stat = await lstat(executable);
@@ -94,21 +85,11 @@ async function prepare(input, admission) {
   const original = await ownedBytes(input.config);
   const replacement = await ownedBytes(input.configurationSource);
   const source = await readNodeUpgradeConfigSource(input.config);
+  // ADR-0673: Lervo never edits the removed Discord fields, so they compare equal on both sides.
   const before = JSON.parse(original);
   const after = JSON.parse(replacement);
   const expected = structuredClone(before);
-  const oldBindings = cliBindings(expected);
-  const newBindings = cliBindings(after);
   let cliChanged = false;
-  if (oldBindings.length === newBindings.length) {
-    for (let index = 0; index < oldBindings.length; index += 1) {
-      const executable = newBindings[index].cliExecutable;
-      if (oldBindings[index].cliExecutable === executable) continue;
-      await assertOwnedCliExecutable(executable);
-      cliChanged = true;
-      oldBindings[index].cliExecutable = executable;
-    }
-  }
   const oldManaged = expected.outcomeSupervision?.managedExecution;
   const newManaged = after.outcomeSupervision?.managedExecution;
   if (oldManaged && newManaged && oldManaged.cliBundle !== newManaged.cliBundle) {
@@ -120,15 +101,10 @@ async function prepare(input, admission) {
   // ADR-0489: an ADR-0488 migration may also move CLI paths in argument lists and runtime pins.
   const pathRewrites = onlyCliChange ? null : executablePathRewrites(before, after);
   if (pathRewrites !== null) await assertOwnedRewrittenPaths(pathRewrites);
-  const onlyChannelChange =
-    !cliChanged && pathRewrites === null && applySharedDiscordChannelBinding(before, after);
-  const rootMove =
-    cliChanged || pathRewrites !== null || onlyChannelChange
-      ? null
-      : repositoryRootMove(before, after);
+  const rootMove = cliChanged || pathRewrites !== null ? null : repositoryRootMove(before, after);
   if (rootMove !== null) await assertOwnedRepositoryRoot(rootMove.to);
   if (
-    (!onlyCliChange && pathRewrites === null && !onlyChannelChange && rootMove === null) ||
+    (!onlyCliChange && pathRewrites === null && rootMove === null) ||
     source.sourceDigest !== digest(original)
   )
     fail();

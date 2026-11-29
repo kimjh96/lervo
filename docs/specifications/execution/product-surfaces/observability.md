@@ -2,7 +2,7 @@
 
 ## Evidence authority
 
-Discord and future first-party surfaces consume existing causal work, context coverage, resource, stage, search, normalization, state-retention, verification, and delivery evidence. They must not introduce a second telemetry vocabulary or reinterpret historical observations.
+The Lervo ADE and any later surface consume existing causal work, context coverage, resource, stage, search, normalization, state-retention, verification, and delivery evidence. They must not introduce a second telemetry vocabulary or reinterpret historical observations.
 
 A surface observability view is a rebuildable projection. It joins only exact compatible coordinates, preserves every source status, descriptor, and missing reason, adds no canonical event, and does not make presentation state durable truth.
 
@@ -31,7 +31,7 @@ Bind surface origin to existing work, run, conversation, assignment, result, and
 
 Ordinary conversation and formal deliberation are distinct task modes. Compare resources only with proven equivalent decision objective, source revision, participants, verification, and acceptance. Keep deliberation overhead visible; never charge it to the originating conversation turn or collapse it into one provider total.
 
-Compare Discord, local CLI, managed supervision, and future first-party journeys only with proven compatible task input, repository revision, provider and model, accounting descriptor, search plan, environment profile, verification, and acceptance criteria. Otherwise show separate observations and name the incompatibility.
+Compare ADE, local CLI, and managed supervision journeys only with proven compatible task input, repository revision, provider and model, accounting descriptor, search plan, environment profile, verification, and acceptance criteria. Otherwise show separate observations and name the incompatibility.
 
 Dashboards must not:
 
@@ -56,7 +56,7 @@ Invalid or contradictory evidence makes only the affected section `invalid`. Mis
 
 ## Acceptance
 
-Common product-surface fixtures must prove that Discord, CLI, supervision, and the future first-party host render the same underlying evidence without changing counts or meanings. Installed Discord acceptance also verifies:
+Common product-surface fixtures must prove that the ADE, CLI, and supervision render the same underlying evidence without changing counts or meanings. Installed ADE acceptance also verifies:
 
 - One cold journey and one revision-matched warm journey.
 - Exact document coverage stages.

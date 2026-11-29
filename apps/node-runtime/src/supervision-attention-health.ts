@@ -58,9 +58,14 @@ export function supervisionCycleFailureCode(error: unknown): string {
   return derived.length > 0 && CODE_PATTERN.test(derived) ? derived : "cycle_error_unclassified";
 }
 
-/** A different current workstream parks this owner without making the Node unavailable. */
+/**
+ * A different current workstream, or a request from a removed surface (ADR-0673), parks this owner
+ * without making the Node unavailable.
+ */
 export function supervisionCycleHealth(error: unknown): NodeRuntimeComponentHealth {
   const code = supervisionCycleFailureCode(error);
+  if (error instanceof NodeSupervisionError && error.code === "supervision_request_surface_removed")
+    return { status: "dormant", reasonCode: "request_surface_removed" };
   return error instanceof NodeSupervisionError && error.code === "supervision_workstream_inactive"
     ? { status: "dormant", reasonCode: "workstream_inactive" }
     : {
@@ -68,6 +73,30 @@ export function supervisionCycleHealth(error: unknown): NodeRuntimeComponentHeal
         failureCode: "supervision_cycle_failed",
         reasonCodes: [code],
       };
+}
+
+/** ADR-0673: one journal line per binding held because its request came from a removed surface. */
+export function supervisionHeldLine(supervisionId: string): string {
+  return `Lervo supervision held (supervision_request_surface_removed): ${supervisionId} makes no reasoning turn and no effect until a local request replaces it.`;
+}
+
+/** Bindings each journal already reported as held, so a held owner is named once, not per cycle. */
+const heldBindingsByJournal = new WeakMap<(line: string) => void, Set<string>>();
+
+/** Journals a failed cycle: every failure except a dormant one, and a held binding once. */
+export function journalCycleFailure(
+  log: (line: string) => void,
+  health: NodeRuntimeComponentHealth,
+  error: unknown,
+  supervisionId: string,
+): void {
+  if (health.status !== "dormant") return log(supervisionCycleFailureLine(error));
+  if (health.reasonCode !== "request_surface_removed") return;
+  const held = heldBindingsByJournal.get(log) ?? new Set<string>();
+  heldBindingsByJournal.set(log, held);
+  if (held.has(supervisionId)) return;
+  held.add(supervisionId);
+  log(supervisionHeldLine(supervisionId));
 }
 
 /** Journal line for a failed cycle: bounded reason and bundle coordinate without a local path. */

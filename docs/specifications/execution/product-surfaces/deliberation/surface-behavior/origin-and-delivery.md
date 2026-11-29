@@ -1,5 +1,7 @@
 # Origin, terminal content, and delivery
 
+[ADR-0673](../../../../../decisions/execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md) removed the Discord decision thread and its Node projector. The contract below describes records that stay readable; a later surface reuses it without a Discord thread.
+
 ## Origin-bound conversation
 
 Discord uses one bound decision thread for the start acknowledgment, writing-gated artifact updates, and one terminal result. The main channel may receive coalesced start and terminal notices. Replies, restart recovery, and terminal delivery remain attached to the original Lervo origin.

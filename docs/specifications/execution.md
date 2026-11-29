@@ -1,7 +1,7 @@
 # Lervo Execution and Evidence Specification
 
 Status: `active`
-As of: 2026-09-16
+As of: 2026-11-29
 
 Defines provider-neutral managed execution and evidence contracts. ADRs retain rationale.
 
@@ -31,7 +31,7 @@ Defines provider-neutral managed execution and evidence contracts. ADRs retain r
 - [Hub and Node coordination](coordination/hub-and-node.md): remote coordination.
 - [Conflict-safe repository replica continuation](../decisions/coordination/sync/0396-conflict-safe-repository-replica-continuation.md): exact uncommitted Mac/WSL source handoff, bidirectional compare-and-swap, readiness receipts, and native-work completion enforcement.
 - [Open collaboration platform](../decisions/foundation/0452-open-collaboration-by-default-with-authority-at-consequential-effects.md): open-by-default edges over a hardened core, cross-check, reversible effect, and notice at consequential effects ([ADR-0561](../decisions/foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md)), core robustness mechanisms, the measurement contract (ADR-0459), and completion labels; delivery in [the platform roadmap](../roadmap/open-collaboration-platform.md).
-- [Product surfaces](execution/product-surfaces.md): Discord-visible installed acceptance, future first-party host parity, responsibility separation, unified search, canonicalization, observability, and compatibility.
+- [Product surfaces](execution/product-surfaces.md): the Lervo ADE as the reference surface, its installed acceptance, responsibility separation, unified search, canonicalization, observability, and compatibility.
 
 ## References
 

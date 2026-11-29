@@ -1,14 +1,13 @@
 import { openDeploymentSupervision } from "./deployment-supervision.js";
 import { startDeploymentKnowledgeLoop } from "./deployment-knowledge.js";
 import { startSupervisionResultBranchLoop } from "./supervision-result-branch.js";
-import type { NodeSupervisionBinding } from "./supervision-authority.js";
 import type { NodeSupervisionService } from "./supervision-startup.js";
 import { createSyncCycleObserver } from "./sync-cycle-observer.js";
 import { createNodeDeploymentTransports } from "./deployment-transports.js";
 import { watchLocalEventChanges } from "./local-event-wakeup.js";
 
 import { FileSystemCas } from "@lervo/cas";
-import { ConversationOperationDrain } from "@lervo/conversation-app";
+import { OperationDrain } from "./operation-drain.js";
 import { SQLiteEventStore } from "@lervo/event-store-sqlite";
 import { loadProjectManifest, recordEffectNotice, resolveProjectPaths } from "@lervo/project";
 import { openProjectStorage } from "@lervo/project-storage";
@@ -24,9 +23,6 @@ import { loadNodeBearerToken, ReloadableNodeBearerToken } from "./credentials.js
 import { NodeRuntimeError } from "./errors.js";
 import { createNodeRuntimeHealthPublisher, type NodeRuntimeHealthPublisher } from "./health.js";
 import { createNodeRuntimeDeployment, type NodeRuntimeDeployment } from "./lifecycle.js";
-import { openDeploymentConversation } from "./deployment-conversation.js";
-import { configuredDiscordConversations } from "./discord-conversation-deployments-config.js";
-import type { NodeDiscordConversationRuntime } from "./discord-conversation-runtime.js";
 import { openNodeRemoteControlRuntime, type NodeRemoteControlRuntime } from "./control-runtime.js";
 import type { NodeRuntimeOpenPorts } from "./open-ports.js";
 import { loadNodeRuntimeTrust, ReloadableNodeRuntimeTrust } from "./trust.js";
@@ -42,9 +38,8 @@ export async function openNodeRuntime(
   let store: SQLiteEventStore | undefined;
   let remoteControl: NodeRemoteControlRuntime | undefined;
   let runtimeTrust: ReloadableNodeRuntimeTrust | undefined;
-  let conversation: NodeDiscordConversationRuntime | undefined;
   let supervision: NodeSupervisionService | null = null;
-  let operationDrain = new ConversationOperationDrain();
+  let operationDrain = new OperationDrain();
   let workAdmission: NodeRuntimeWorkAdmission | undefined;
   let openedHealth: NodeRuntimeHealthPublisher | undefined;
   // ADR-0480: cache warm-ups wait until readiness settles, so they never delay it.
@@ -82,7 +77,7 @@ export async function openNodeRuntime(
         repositoryIdentityHash: calculateProjectIdentityHash(manifest),
         destinationId: validated.hub.destinationId,
       },
-      configuredDiscordConversations(validated).length > 0,
+      false,
       validated.outcomeSupervision !== undefined,
       { onSettled: () => deferredWork.release() },
     );
@@ -116,14 +111,9 @@ export async function openNodeRuntime(
         operationDrain,
         ports: {
           ...ports.remoteCommands,
-          onAcknowledgementPrepared: async (input) => {
-            await conversation?.observeRemoteAcknowledgement(input);
-            await ports.remoteCommands!.onAcknowledgementPrepared?.(input);
-          },
           onCycle: async (result) => {
             await health.observeRemoteControl(result);
             await ports.remoteCommands!.onCycle?.(result);
-            await conversation?.runResultDeliveryCycle();
           },
         },
         trust: runtimeTrust,
@@ -168,45 +158,7 @@ export async function openNodeRuntime(
           }),
     };
     await health.initialize();
-    // Standing supervision hands successor bindings from goal intake to the owner service.
-    const supervisionControl = {
-      onRebound: async (_binding: NodeSupervisionBinding): Promise<void> => {
-        throw new Error("Standing supervision is not running.");
-      },
-    };
-    conversation = await openDeploymentConversation({
-      supervisionControl,
-      config: validated,
-      project: manifest,
-      projectIdentityHash: target.projectIdentityHash,
-      repositoryRoot: paths.repositoryRoot,
-      ...(ports.knowledgeWorkerEntry === undefined
-        ? {}
-        : { snapshotWorkerEntry: ports.knowledgeWorkerEntry }),
-      deferredWork,
-      dataDirectory: paths.data,
-      operationDrain,
-      ...(ports.runtimeConfigPath === undefined
-        ? {}
-        : { runtimeConfigPath: ports.runtimeConfigPath }),
-      bearerToken: () => bearerToken.current(),
-      repositoryArtifacts: artifacts,
-      repositoryEvents: store,
-      legacyPorts: ports.discordConversation,
-      deploymentPorts: ports.discordConversations,
-      onReady: () => health.observeConversationReady(),
-      onFailure: (code) => health.observeConversationFailure(code),
-    });
-    supervision = await openDeploymentSupervision({
-      config: validated,
-      projectId: manifest.projectId,
-      conversation,
-      health,
-    });
-    if (supervision !== null) {
-      const service = supervision;
-      supervisionControl.onRebound = (binding) => service.rebind(binding);
-    }
+    supervision = await openDeploymentSupervision({ config: validated, health });
     return createNodeRuntimeDeployment(
       store,
       async (signal) => {
@@ -313,7 +265,6 @@ export async function openNodeRuntime(
         }
       },
       remoteControl ?? null,
-      conversation ?? null,
       async () => {
         const next = await loadNodeBearerToken(validated.hub.bearerTokenFile);
         bearerToken.replace(next);
@@ -345,11 +296,6 @@ export async function openNodeRuntime(
     const cleanupErrors: unknown[] = [];
     try {
       await supervision?.close();
-    } catch (cleanupError) {
-      cleanupErrors.push(cleanupError);
-    }
-    try {
-      await conversation?.close();
     } catch (cleanupError) {
       cleanupErrors.push(cleanupError);
     }

@@ -88,7 +88,6 @@ export const lervoCommandMessages: Readonly<Record<LervoCommandId, MessageDescri
   "model set": { id: "lervo.command.model.set" },
   "model show": { id: "lervo.command.model.show" },
   "model unset": { id: "lervo.command.model.unset" },
-  "organization bind-runtime": { id: "lervo.command.organization.bind_runtime" },
   "organization bind-team": { id: "lervo.command.organization.bind_team" },
   "organization inspect": { id: "lervo.command.organization.inspect" },
   "organization set-team-kind": { id: "lervo.command.organization.set_team_kind" },

@@ -12,4 +12,4 @@ Computer use is an explicit capability-package permission. A provider feature na
 
 ## Conversation
 
-Ordinary agent conversation remains read-only unless an existing authority path creates or changes an assignment, workstream, approval, or external effect. Bounded discussions reuse Lervo deliberation for evidence, disagreement, decision rules, and termination. Discord supplies distinct visible speakers.
+Ordinary agent conversation remains read-only unless an existing authority path creates or changes an assignment, workstream, approval, or external effect. Bounded discussions reuse Lervo deliberation for evidence, disagreement, decision rules, and termination. Each agent speaks as a distinct participant.

@@ -12,7 +12,7 @@
 | Conversation retry/delivery and deliberation | Queue/WAL hint or next eligible deadline | Lease expiry, uncertainty recovery, failed work, missed notification |
 | Supervision request admission | Owner-lease SQLite/WAL hint | Missed notification within the bounded admission deadline |
 | Workstream integrity | Full validation at startup and scheduled audit | Required integrity revalidation, distributed over 45–60 seconds |
-| Discord Gateway, typing, worker leases | Existing socket or active work lifecycle | Protocol heartbeat, typing expiry, ownership renewal |
+| Worker leases | Active work lifecycle | Ownership renewal |
 
 Periodic health, retry, and integrity observations must not be described as entirely timer-free. The independent Arca CPU burst investigation is outside this change.
 

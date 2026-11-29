@@ -1,7 +1,7 @@
 import { rename, rm, writeFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import { computeEventHash, eventWithoutHash } from "@lervo/event-contract";
-import { sqliteRow } from "../src/sqlite-row.js";
+import { sqliteRow } from "./sqlite-row.fixture.js";
 import { openProjectStorage } from "@lervo/project-storage";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SupervisionAuthorityHistory } from "../src/supervision-authority-history.js";

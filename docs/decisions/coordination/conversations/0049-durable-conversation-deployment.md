@@ -3,6 +3,8 @@
 Status: `accepted`
 Decision date: 2026-08-20
 
+Partially superseded by [ADR-0673](../../execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md) (conversation deployment composition in the Node).
+
 ## Context
 
 Adapter ports alone cannot reconnect external replies to canonical events after restart. Retrying a lost API response may duplicate a reply. Deployment must compose credential transport, reversible identity mapping, and delivery state without leaking raw external IDs into interaction state.

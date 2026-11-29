@@ -943,10 +943,6 @@
     "defaultMessage": "Cleared the model",
     "description": "What Lervo did when the agent ran `lervo model unset`, as a quiet line in the conversation."
   },
-  "lervo.command.organization.bind_runtime": {
-    "defaultMessage": "Bound a runtime to the organization",
-    "description": "What Lervo did when the agent ran `lervo organization bind-runtime`, as a quiet line in the conversation."
-  },
   "lervo.command.organization.bind_team": {
     "defaultMessage": "Bound a team to the organization",
     "description": "What Lervo did when the agent ran `lervo organization bind-team`, as a quiet line in the conversation."

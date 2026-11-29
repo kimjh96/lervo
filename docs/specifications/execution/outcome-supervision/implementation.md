@@ -11,7 +11,7 @@ The workforce package provides an event/CAS decision journal and SQLite owner fe
 
 Automatic topology and scoped workforce effects require exact admitted mandate policy; the topology-v2 manual review path remains separate. Research binds explicit repository source policy and real artifact checks to an independent evaluator. Cross-team handoffs use separate owner receipts and read-only peer observations without sharing assignment leases. Stopped failures, rework, attention, cancellation, and publication retain separate evidence and replay boundaries.
 
-Implementation alone installs no mandate, enables no event writer, and activates no production service. Controlled native tests and signed-in local execution are separate from installed Discord acceptance. The [delivery roadmap](../../../roadmap/product-outcome-convergence/execution/outcome-supervision.md) tracks remaining operational proof and activation.
+Implementation alone installs no mandate, enables no event writer, and activates no production service. Controlled native tests and signed-in local execution are separate from installed acceptance. The [delivery roadmap](../../../roadmap/product-outcome-convergence/execution/outcome-supervision.md) tracks remaining operational proof and activation.
 
 ## Implementation contracts
 

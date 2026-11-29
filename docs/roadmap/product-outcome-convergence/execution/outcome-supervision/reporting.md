@@ -1,6 +1,6 @@
 # Contextual reporting acceptance
 
-Replace the unconditional footer in `apps/node-runtime/src/conversation-repository-work-responder.ts` with evidence-aware response composition. Preserve canonical change observations as inspectable evidence. Apply the shared writing contract across providers and hosts; Discord formatting must not impose Korean stock prose on other languages.
+Compose evidence-aware responses instead of an unconditional footer. [ADR-0673](../../../../decisions/execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md) removed the Node repository-work responder that had the footer. Preserve canonical change observations as inspectable evidence. Apply the shared writing contract across providers and hosts; surface formatting must not impose Korean stock prose on other languages.
 
 Verify these scenarios:
 

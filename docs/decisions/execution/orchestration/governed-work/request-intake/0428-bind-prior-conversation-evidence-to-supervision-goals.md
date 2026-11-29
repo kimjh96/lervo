@@ -1,7 +1,9 @@
 # ADR-0428: Bind prior conversation evidence to supervised Discord goals
 
-- Status: accepted
+- Status: `superseded`
 - Decision date: 2026-09-24
+
+Superseded by [ADR-0673](../../../applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md). Lervo no longer ships this capability.
 
 ## Context
 

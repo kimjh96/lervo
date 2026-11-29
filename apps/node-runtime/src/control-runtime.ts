@@ -1,5 +1,5 @@
 import { AuthenticatedHubHttpTransport } from "@lervo/sync";
-import type { ConversationOperationDrain } from "@lervo/conversation-app";
+import type { OperationDrain } from "./operation-drain.js";
 import { RuntimeIdleWait } from "./runtime-idle-wait.js";
 import { runtimeHintAvailability } from "./runtime-hint-availability.js";
 import { resolve } from "node:path";
@@ -94,7 +94,7 @@ export async function openNodeRemoteControlRuntime(input: {
   token: () => string;
   target: RemoteCommandTarget;
   stateDirectory: string;
-  operationDrain?: ConversationOperationDrain;
+  operationDrain?: OperationDrain;
   ports: NodeRemoteCommandPorts;
   trust?: ReloadableNodeRuntimeTrust;
   /** ADR-0602: where a failing hint wait is recorded as attention. */

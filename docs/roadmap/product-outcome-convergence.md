@@ -2,7 +2,7 @@
 
 Status: `active`
 
-As of: 2026-10-04
+As of: 2026-11-29
 
 ## Outcome
 
@@ -15,7 +15,7 @@ Each outcome has exactly one acceptance owner and one state. [ADR-0452](../decis
 - `contract-only`: schema, type, or specification exists; no runtime behaviour.
 - `unwired`: runtime code exists, but no CLI, Node, or surface path reaches it.
 - `wired`: reachable from a shipped path; evidence is unit tests, scripted or fixture providers, or packed temporary consumers.
-- `installed-proven`: the named scenario ran on an installed Node with real providers and, for conversational scenarios, a real guild; a regression test exists at that boundary.
+- `installed-proven`: the named scenario ran on an installed Node with real providers and, for conversational scenarios, a real installed Lervo ADE conversation; a regression test exists at that boundary.
 - `converged`: reserved for the true-Lervo journeys in the [open collaboration platform roadmap](open-collaboration-platform.md).
 - `delivery required`: Lervo owns the accepted outcome, but the exact installed scenario is incomplete. Lower-level primitives are evidence, not fractional acceptance.
 - `external dependency`: provider or platform support and evidence beyond Lervo's control are required. Lervo delivery becomes actionable only when that dependency exists.
@@ -36,7 +36,7 @@ Acceptance records and boundaries:
 - [Repository knowledge and Hermes-derived outcomes](product-outcome-convergence/repository-knowledge.md)
 - [Prime-Agent-derived execution outcomes](product-outcome-convergence/execution.md)
 - [Paperclip-, Buzz-, loop-, graph-, and host-product outcomes](product-outcome-convergence/host-products.md)
-- [Discord-first reference product](product-outcome-convergence/host-products/discord-first-reference-product.md)
+- [Lervo ADE delivery](ade.md), the reference product surface under [ADR-0673](../decisions/execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md)
 - [Open foundation outcomes](product-outcome-convergence/foundation.md)
 - [Corrected claim boundaries](product-outcome-convergence/claim-boundaries.md)
 - [Delivery status and remaining boundaries](product-outcome-convergence/delivery-status.md)

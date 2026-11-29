@@ -1,7 +1,6 @@
 import { runNodeRuntimeCli } from "./cli.js";
 import { runKnowledgeWorkerCli } from "./knowledge-worker-cli.js";
 import { runConversationSnapshotCli } from "./conversation-snapshot-cli.js";
-import { runDiscordWorkforceReconciliationCli } from "./discord-workforce-reconciliation-cli.js";
 import { runRepositoryReplicaCli } from "./repository-replica-cli.js";
 import { runLocalSupervisionCli } from "./local-supervision-cli.js";
 import { runAbandonedTurnRecoveryCli } from "./supervision-abandoned-turn-recovery-cli.js";
@@ -36,11 +35,6 @@ export async function runNodeRuntimeEntry(args: string[], entrypoint: string): P
       cwd: process.cwd(),
       stdout: (message) => process.stdout.write(message),
       stderr: (message) => process.stderr.write(message),
-    });
-  } else if (args[0] === "discord-workforce-reconcile") {
-    return await runDiscordWorkforceReconciliationCli(args.slice(1), {
-      cwd: process.cwd(),
-      stdout: (message) => process.stdout.write(message),
     });
   } else if (args[0] === "repository-replica") {
     const abort = new AbortController();

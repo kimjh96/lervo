@@ -1,13 +1,13 @@
 # Open collaboration platform
 
 Status: `proposed`
-As of: 2026-10-04
+As of: 2026-11-29
 
 ## Outcome
 
-Deliver the operating experience in [ADR-0452](../decisions/foundation/0452-open-collaboration-by-default-with-authority-at-consequential-effects.md): an owner-run organization of durable agents that converse, self-organize, keep working and improving, act within the owner's mandate, follow work between the Mac terminal and Discord, and ground and measure every turn on a hardened, provider-neutral, local-first core. The [strengths matrix](open-collaboration-platform/strengths-matrix.md) records reference-product strengths, Lervo's advantages, and each adoption's verified status.
+Deliver the operating experience in [ADR-0452](../decisions/foundation/0452-open-collaboration-by-default-with-authority-at-consequential-effects.md): an owner-run organization of durable agents that converse, self-organize, keep working and improving, act within the owner's mandate, follow work between the Mac terminal and the Lervo ADE, and ground and measure every turn on a hardened, provider-neutral, local-first core. The [strengths matrix](open-collaboration-platform/strengths-matrix.md) records reference-product strengths, Lervo's advantages, and each adoption's verified status.
 
-Lervo is `converged` only when the seven true-Lervo journeys in ADR-0452 section 6 pass on installed Nodes with real Codex, Claude, and a real guild, each with a boundary regression test. Until then, entries carry only the ADR-0452 completion label supported by evidence.
+Lervo is `converged` only when the seven true-Lervo journeys in ADR-0452 section 6 pass on installed hosts with real Codex and Claude through the installed Lervo ADE, each with a boundary regression test. Until then, entries carry only the ADR-0452 completion label supported by evidence.
 
 ## Delivery sequence
 
@@ -29,7 +29,7 @@ Native skill observation follows [ADR-0542](../decisions/execution/grounding/054
 ## References
 
 - [Product outcome convergence](product-outcome-convergence.md)
-- [Discord-first reference product](product-outcome-convergence/host-products/discord-first-reference-product.md)
+- [Lervo ADE delivery](ade.md), the reference product surface under [ADR-0673](../decisions/execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md)
 - [Autonomous background convergence](knowledge/autonomous-background-convergence.md)
 - [ADR-0463 document freshness](../decisions/knowledge/documents/0463-refresh-stale-documents-with-evidence-bound-minimal-edits.md) and its [specification](../specifications/knowledge/document-freshness.md)
 - [Product vision](../product/vision.md)

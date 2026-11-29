@@ -1,5 +1,5 @@
 import type { NodeSupervisionService } from "./supervision-startup.js";
-import type { ConversationOperationDrain } from "@lervo/conversation-app";
+import type { OperationDrain } from "./operation-drain.js";
 import { SQLiteEventStore } from "@lervo/event-store-sqlite";
 import { type OutboundSyncLoopResult } from "@lervo/sync";
 
@@ -10,10 +10,7 @@ import type { NodeRuntimeHealthPublisher } from "./health.js";
 export interface NodeRuntimeCloseResult {
   status: "stopped" | "failed";
   failureCode?:
-    | "sync_runtime_failed"
-    | "remote_control_runtime_failed"
-    | "conversation_runtime_failed"
-    | "supervision_runtime_failed";
+    "sync_runtime_failed" | "remote_control_runtime_failed" | "supervision_runtime_failed";
   sync: OutboundSyncLoopResult | null;
   remoteControl: RemoteControlLoopResult | null;
 }
@@ -46,16 +43,11 @@ class DefaultNodeRuntimeDeployment implements NodeRuntimeDeployment {
       run(signal: AbortSignal): Promise<RemoteControlLoopResult>;
       close(): void;
     } | null,
-    private readonly conversation: {
-      failed: Promise<void>;
-      stopIngress?(): void;
-      close(): void | Promise<void>;
-    } | null,
     private readonly reloadBearerTokenSnapshot: () => Promise<void>,
     private readonly reloadRuntimeMaterialSnapshot: () => Promise<void>,
     private readonly health: Pick<NodeRuntimeHealthPublisher, "stopping"> | null,
     private readonly supervision: NodeSupervisionService | null,
-    private readonly operationDrain: ConversationOperationDrain | null,
+    private readonly operationDrain: OperationDrain | null,
     private readonly closeOperationAdmission: (() => void) | null,
   ) {
     this.closed = new Promise<NodeRuntimeCloseResult>((resolve, reject) => {
@@ -86,12 +78,6 @@ class DefaultNodeRuntimeDeployment implements NodeRuntimeDeployment {
       this.controlLoop = Promise.resolve().then(() => control.run(this.abort.signal));
       void this.controlLoop.catch(() => {
         this.failureCode ??= "remote_control_runtime_failed";
-        void this.close();
-      });
-    }
-    if (this.conversation !== null) {
-      void this.conversation.failed.then(() => {
-        this.failureCode ??= "conversation_runtime_failed";
         void this.close();
       });
     }
@@ -170,11 +156,6 @@ class DefaultNodeRuntimeDeployment implements NodeRuntimeDeployment {
     let remoteControl: RemoteControlLoopResult | null = null;
     const shutdownErrors: unknown[] = [];
     try {
-      this.conversation?.stopIngress?.();
-    } catch (error) {
-      shutdownErrors.push(error);
-    }
-    try {
       if (this.syncLoop !== null) sync = await this.syncLoop;
     } catch {
       this.failureCode ??= "sync_runtime_failed";
@@ -191,11 +172,6 @@ class DefaultNodeRuntimeDeployment implements NodeRuntimeDeployment {
     }
     try {
       await this.supervision?.close();
-    } catch (error) {
-      shutdownErrors.push(error);
-    }
-    try {
-      await this.conversation?.close();
     } catch (error) {
       shutdownErrors.push(error);
     }
@@ -229,23 +205,17 @@ export function createNodeRuntimeDeployment(
     run(signal: AbortSignal): Promise<RemoteControlLoopResult>;
     close(): void;
   } | null = null,
-  conversation: {
-    failed: Promise<void>;
-    stopIngress?(): void;
-    close(): void | Promise<void>;
-  } | null = null,
   reloadBearerToken: () => Promise<void> = async () => undefined,
   reloadRuntimeMaterials: () => Promise<void> = reloadBearerToken,
   health: Pick<NodeRuntimeHealthPublisher, "stopping"> | null = null,
   supervision: NodeSupervisionService | null = null,
-  operationDrain: ConversationOperationDrain | null = null,
+  operationDrain: OperationDrain | null = null,
   closeOperationAdmission: (() => void) | null = null,
 ): NodeRuntimeDeployment {
   return new DefaultNodeRuntimeDeployment(
     store,
     runLoop,
     control,
-    conversation,
     reloadBearerToken,
     reloadRuntimeMaterials,
     health,

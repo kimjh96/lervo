@@ -78,7 +78,7 @@ export class NativeSupervisionOwner {
         source,
         this.now,
       );
-      const publicationOrigin = this.publicationOrigin ?? facts.boundRequest?.origin ?? undefined;
+      const publicationOrigin = this.publicationOrigin;
       if (report.nextAction === "publish_result" && publicationOrigin === undefined) return null;
       const owner = facts.agents.find((agent) => agent.agentId === this.binding.ownerAgentId)!;
       const base: OperatingActionPlanV1 = {

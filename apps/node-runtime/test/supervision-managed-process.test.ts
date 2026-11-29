@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
@@ -36,7 +35,6 @@ import { openNodeOutcomeSupervisionRuntime } from "../src/outcome-supervision-ru
 import { assertCanonicalGoalCompletionBasis } from "../src/supervision-goal-completion-basis.js";
 import { inspectGoalCompletion } from "../src/supervision-goal-completion-receipt.js";
 import { dispatchFixture } from "./supervision-dispatch.fixture.js";
-import { admitSupervisionRequest } from "../src/supervision-request-intake.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -164,25 +162,9 @@ it.each([
       },
       actor: { kind: "agent", participantId: "ptc_supervisionowner", roleId: f.owner.roleId },
     } as const;
-    const dynamicOrigin = !suspendBeforeWrite && !reportUsage;
-    if (dynamicOrigin) {
-      await admitSupervisionRequest({
-        repositoryRoot: f.root,
-        binding: f.binding,
-        request: {
-          source: "discord",
-          sourceId: origin.sourceEventId,
-          requesterId: "ptc_supervisionrequester:owner",
-          request: "Complete the installed managed goal.",
-          contentHash: `sha256:${createHash("sha256")
-            .update("Complete the installed managed goal.")
-            .digest("hex")}`,
-          origin,
-        },
-      });
-    }
+    // ADR-0673: a stored Discord request is held, so the origin comes from configuration only.
     const resultDelivery: NodeSupervisionResultDeliveryConfiguration = {
-      ...(dynamicOrigin ? {} : { origin }),
+      origin,
       adapter: {
         descriptor: {
           schemaVersion: 1,

@@ -55,11 +55,9 @@ try {
   await access(resolve(installed, "lervo-node-distribution.manifest.json"));
 
   const hubToken = resolve(fixtureRoot, "hub.token");
-  const discordToken = resolve(fixtureRoot, "discord.token");
   const config = resolve(fixtureRoot, "node-runtime.json");
   await Promise.all([
     writeFile(hubToken, `${"h".repeat(40)}\n`, { mode: 0o600 }),
-    writeFile(discordToken, `discord.${"d".repeat(40)}\n`, { mode: 0o600 }),
     writeFile(
       config,
       JSON.stringify({
@@ -72,48 +70,36 @@ try {
           hubIdentityHash: `sha256:${"9".repeat(64)}`,
         },
         sync: { workerId: "node:packed-consumer" },
-        discordConversation: {
-          integrationId: "itg_packeddiscord",
-          applicationId: "999999999999999999",
-          botTokenFile: discordToken,
-          intents: 37_377,
-          allowedGuildIds: ["123456789012345678"],
-          allowDirectMessages: false,
-          workerId: "discord-packed-consumer",
-          agentParticipantId: "ptc_packedagent",
-          conversations: [
-            {
-              tenantKey: "123456789012345678",
-              conversationKey: "223456789012345678",
-              conversationId: "cnv_packedconsumer",
-            },
-          ],
-          participants: [
-            {
-              tenantKey: "123456789012345678",
-              userId: "323456789012345678",
-              participantId: "ptc_packedoperator",
-            },
-          ],
-          command: {
-            roleId: "developer",
-            provider: "codex",
-            risk: "medium",
-            verificationSuiteIds: ["repo.check"],
-            lifetimeMs: 120_000,
-          },
-        },
       }),
       { mode: 0o600 },
     ),
   ]);
-  await Promise.all([chmod(hubToken, 0o600), chmod(discordToken, 0o600), chmod(config, 0o600)]);
+  await Promise.all([chmod(hubToken, 0o600), chmod(config, 0o600)]);
   const preflight = await execFileAsync(
     process.execPath,
     [resolve(installed, "dist/bin.js"), "--check-config", config],
     { cwd: fixtureRoot, encoding: "utf8", timeout: 30_000 },
   );
   assert.equal(preflight.stdout, "Lervo Node configuration preflight passed.\n");
+
+  // ADR-0673: a configuration that still names Discord starts and warns with a fixed code.
+  const discordConfig = resolve(fixtureRoot, "node-runtime-discord.json");
+  await writeFile(
+    discordConfig,
+    JSON.stringify({ ...JSON.parse(await readFile(config, "utf8")), discordConversation: {} }),
+    { mode: 0o600 },
+  );
+  await chmod(discordConfig, 0o600);
+  const ignored = await execFileAsync(
+    process.execPath,
+    [resolve(installed, "dist/bin.js"), "--check-config", discordConfig],
+    { cwd: fixtureRoot, encoding: "utf8", timeout: 30_000 },
+  );
+  assert.equal(ignored.stdout, "Lervo Node configuration preflight passed.\n");
+  assert.match(
+    ignored.stderr,
+    /Lervo Node warning: \{"code":"node_config_discord_ignored".*"keys":\["discordConversation"\]/u,
+  );
 
   await assert.rejects(
     run("scripts/distribution/install-node-runtime-distribution.mjs", [

@@ -1,6 +1,6 @@
 # Installed supervision configuration
 
-Node configuration may include one `outcomeSupervision` object with required `runtimeReadiness`, `ownerReasoning`, and `managedExecution` fields, exactly one of `binding` or `standing`, and optional `resultOrigin`. Both or neither of `binding` and `standing` reject startup.
+Node configuration may include one `outcomeSupervision` object with required `runtimeReadiness`, `ownerReasoning`, and `managedExecution` fields, and exactly one of `binding` or `standing`. Both or neither of `binding` and `standing` reject startup.
 
 `binding` names an already installed supervision ID, workstream, owner, and mandate hash. Configuration selects that exact authority; it cannot install a mandate, approve a plan, or widen scope.
 
@@ -16,4 +16,4 @@ Managed execution selects absolute Node and CLI bundle paths. Owner reasoning se
 
 Secrets are excluded; stored credentials remain behind the existing owner-only login boundary. Unknown fields, invalid coordinates, missing required provider material, or absent workspace configuration reject startup.
 
-Every configured Discord deployment is resolved against the current durable workforce during preflight and live composition. A deployed `product-owner` requires exactly one matching `outcomeSupervision` owner and `acceptsSupervisionGoals: true`. A Node cannot downgrade that role to chat-only behavior by omitting authority or changing the intake flag. A Node without a deployed product owner may omit supervision. This validation never installs a mandate.
+[ADR-0673](../../../../../../decisions/execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md) removed `resultOrigin` and the Discord deployments that a product owner was resolved against. A Node ignores `resultOrigin`, `discordConversation`, or `discordConversations` when a configuration still sets them and warns with `node_config_discord_ignored`. No Lervo path, `lervo upgrade` included, deletes or rewrites those keys.

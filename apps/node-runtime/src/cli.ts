@@ -54,6 +54,7 @@ export async function runNodeRuntimeCli(
     const request = configArgument(args);
     const path = resolve(ports.cwd, request.path);
     const snapshot = await loadNodeRuntimeConfigSnapshot(path);
+    for (const warning of snapshot.warnings) ports.stderr(warning);
     const config = snapshot.config;
     await assertNodeStartupExecutables(config);
     await assertNodeRuntimeDependencies();

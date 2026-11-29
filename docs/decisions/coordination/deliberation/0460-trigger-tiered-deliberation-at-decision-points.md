@@ -6,6 +6,8 @@ Amends: [ADR-0019](0019-provider-neutral-deliberation.md), [ADR-0133](0133-cli-t
 Amended by: [ADR-0463](../../knowledge/documents/0463-refresh-stale-documents-with-evidence-bound-minimal-edits.md)
 Part of: [ADR-0452 open collaboration platform](../../foundation/0452-open-collaboration-by-default-with-authority-at-consequential-effects.md)
 
+Partially superseded by [ADR-0673](../../execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md) (Discord as a channel).
+
 ## Context
 
 Deliberation is a distinctive but practically unused Lervo capability. The Mac event store (`.lervo/data/events.sqlite`, 15,631 events through 2026-10-04) shows:

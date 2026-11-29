@@ -6,6 +6,6 @@ State: `delivery required`.
 
 `lervo application attention` projects current authority and knowledge maintenance. [ADR-0560](../../../decisions/foundation/0560-remove-unused-subsystems-to-harden-the-core.md) removed the static board, which had no invoker. No interactive operating surface exists.
 
-Lervo owns a first-party reference composition and supports separately installed hosts. Discord must first expose material objective, staff, work, blocker, approval, verification, usage, cost, and result states in a usable native projection. The future first-party surface then composes the same commands, queries, subscriptions, source coordinates, and observability into an interactive operating view without acquiring repository authority.
+The Lervo ADE is the reference surface ([ADR-0673](../../../decisions/execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md)). It composes the existing commands, queries, subscriptions, source coordinates, and observability into an interactive operating view of objective, staff, work, blocker, approval, verification, usage, cost, and result states without acquiring repository authority.
 
-Acceptance follows the [Discord-first reference-product roadmap](discord-first-reference-product.md) and [product-surface specification](../../../specifications/execution/product-surfaces.md).
+Acceptance follows the [ADE delivery roadmap](../../ade.md) and [product-surface specification](../../../specifications/execution/product-surfaces.md).

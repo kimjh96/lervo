@@ -4,4 +4,4 @@ Controller tests cover scope and budget expansion, unknown resources, expiry, re
 
 Composition tests use in-memory port implementations and cover duplicate owners, unchanged idle sources, restart recovery, revocation between recording and execution, unavailable write scope, and persisted start deadlines.
 
-These fixtures do not prove SQLite persistence, installed Node behavior, provider execution, Discord delivery, or cross-repository handoff acceptance.
+These fixtures do not prove SQLite persistence, installed Node behavior, provider execution, result delivery, or cross-repository handoff acceptance.

@@ -8,7 +8,10 @@ import { NodeRuntimeError } from "./errors.js";
 
 export type NodeRuntimeComponentHealth =
   | { status: "pending" | "ready" | "disabled" }
-  | { status: "dormant"; reasonCode: "workstream_inactive" | "local_result_canonical" }
+  | {
+      status: "dormant";
+      reasonCode: "workstream_inactive" | "local_result_canonical" | "request_surface_removed";
+    }
   | {
       status: "attention";
       reasonCode: "goal_budget_insufficient";
@@ -77,7 +80,9 @@ function componentHealth(value: unknown): value is NodeRuntimeComponentHealth {
   }
   if (component.status === "dormant") {
     return (
-      ["workstream_inactive", "local_result_canonical"].includes(String(component.reasonCode)) &&
+      ["workstream_inactive", "local_result_canonical", "request_surface_removed"].includes(
+        String(component.reasonCode),
+      ) &&
       component.failureCode === undefined &&
       component.reasonCodes === undefined &&
       component.resourceBudget === undefined

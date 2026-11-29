@@ -1,6 +1,8 @@
 # Discord-first reference product
 
-State: `delivery required`
+State: `historical`
+
+Superseded by: [ADR-0673](../../../decisions/execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md). Lervo no longer ships Discord, and the Lervo ADE is the reference product surface. The [ADE delivery roadmap](../../ade.md) carries the surface work. The sequence below is historical.
 
 ## Outcome
 

@@ -4,7 +4,7 @@ One production Slack adapter implements the GLA8 boundary without granting the s
 
 The adapter persists `reserved` before the effect and `sending` immediately before one Web API call. Delivered, rejected, and unknown are exact terminal outcomes. Restarting with `sending` records unknown and never automatically replays.
 
-The bounded SQLite store has explicit capacity failure and terminal-only retention. Shared conformance makes the safety behavior portable to future Discord, Teams, or other connectors.
+The bounded SQLite store has explicit capacity failure and terminal-only retention. Shared conformance makes the safety behavior portable to the Lervo ADE or other connectors.
 
 ## Acceptance
 

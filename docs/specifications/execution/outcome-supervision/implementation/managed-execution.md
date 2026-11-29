@@ -12,7 +12,7 @@ The CLI accepts request text through `--stdin` without a positional request, cap
 
 Reservation prevents repeated invocation under one key; it neither establishes the outcome of a crashed prelude nor authorizes a new key. A recovered decision without `run.requested` remains uncertain. A spawned CLI process is not provider-start evidence. Startup, progress, verification, acceptance, and delivery each require their respective canonical records.
 
-The explicit Node factory can compose the [managed worker adapter](managed-execution/worker.md) with configured Node and CLI paths. Production startup activation and installed Discord acceptance remain open. The application must still provide grounded planning and current task-derived admission, including budget evidence.
+The explicit Node factory can compose the [managed worker adapter](managed-execution/worker.md) with configured Node and CLI paths. Production startup activation and installed acceptance remain open. The application must still provide grounded planning and current task-derived admission, including budget evidence.
 
 Canonical owner controls compose [artifact review](managed-execution/artifact-review.md), [goal completion](managed-execution/goal-completion.md), and [accepted-result delivery](result-delivery.md) with actual task admission. Configured [native owner reasoning](owner-reasoning.md) uses separate provider reservations and read-only managed execution before proposing those effects.
 

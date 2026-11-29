@@ -23,7 +23,7 @@ The manifest binds every changed path. Above 64 published paths, the event carri
 
 The generic owner reviews source changes in a no-capability process. Implementation-only work becomes `current` only after read-only knowledge inspection passes; the host never applies migration or refresh. A canonical verdict attempts to register a typed candidate and settles `pending_review`. Missing before-bytes, lifecycle debt, or a needs-review verdict settle attention. Transient failures retry with bounded backoff and a 16-attempt ceiling.
 
-Canonical candidates surface through terminal attention and Discord repository-work instructions. A later authorized agent documents the change in the canonical target. Since [ADR-0561](../../decisions/foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md), only the background canonical reviewer promotes or rejects the candidate; the turn never records a promotion. Resolution does not currently schedule separate convergence completion. Background normalization likewise stores candidates for later turn-owned review/application, rather than independently draining the full lifecycle.
+Canonical candidates surface through terminal attention. A later authorized agent documents the change in the canonical target. Since [ADR-0561](../../decisions/foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md), only the background canonical reviewer promotes or rejects the candidate; the turn never records a promotion. Resolution does not currently schedule separate convergence completion. Background normalization likewise stores candidates for later turn-owned review/application, rather than independently draining the full lifecycle.
 
 Owner-accepted supervised checkouts are exported to create-only `lervo/results/<assignment>` branches. A later observed merge queues its knowledge job. The seal/integration lifecycle is not composed into this automated background path; a result branch does not prove target-byte integration.
 
@@ -49,6 +49,6 @@ These are reusable contracts, not proof of composition in the active generic wor
 - [ ] Recover baseline debt and acknowledged unfinished jobs without changing historical resolutions or inventing former bytes.
 - [ ] Close source/context drift and null-candidate settlement gaps before verified current outcomes.
 - [ ] Prove provider/resource bounds, user-owned conflict safety, recovery during apply, and no-Hub execution.
-- [ ] Separately measure an installed Discord result and subsequent convergence, including idle completion without another human turn.
+- [ ] Separately measure an installed Lervo ADE result and subsequent convergence, including idle completion without another human turn.
 
 Detailed gates are in [autonomous background convergence](autonomous-background-convergence.md). Local verified gates are checked there; remaining installed gates retain their unobserved scope.

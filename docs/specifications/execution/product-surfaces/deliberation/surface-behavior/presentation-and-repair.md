@@ -12,7 +12,6 @@ Every acknowledgment, artifact update, failure notice, and terminal result is an
 
 - Outbound and normalized inbound contracts carry `audienceParticipation: observe_only`.
 - Interaction records `publication_observation_only` without semantic relevance, typing, or provider execution.
-- Discord preserves classification in versioned transport metadata, not visible text; history recovery restores it after restart.
 - Missing or unsupported transport encoding fails before ambiguous publication.
 - The field contains no content or platform identifier and grants no authority.
 
