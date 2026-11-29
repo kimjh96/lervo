@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_36949c547adb9aed75f5b772"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "When the host release follower sees a newer published CLI release, it wakes only the repositories whose knowledge publication merge is held on release_in_flight, so the held merge is read again without a timer or polling."

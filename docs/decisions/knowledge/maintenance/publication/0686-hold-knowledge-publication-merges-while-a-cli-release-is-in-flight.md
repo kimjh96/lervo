@@ -54,6 +54,16 @@ Both reasons follow the ADR-0602 gate schedule: 2 minutes, doubling to an hour. 
 
 The attention item says the same.
 
+A hold that ends is noticed at the next publication cycle. The host release follower (`lervo host upgrade --follow`) starts that cycle for holds that a release ends, as follows:
+
+- On its existing release poll, the follower checks whether the newest published CLI release differs from the `lastSeenTag` it recorded. If it does, the follower reads the publication state of each repository registered on the host.
+- For each repository whose wait is a gate wait with reason `release_in_flight`, it writes `.lervo/state/knowledge-resident-request.json`. That is the request file that wakes the resident ([ADR-0606](../0606-close-the-adr-0598-and-0599-follow-ups.md)), so the resident's next cycle reads the release signals again.
+- A repository that is not held, including one waiting on `release_unreadable` or any other reason, gets no request.
+- The follower adds no timer and no GitHub request; it acts only on the listing it already makes. A paused follower makes no listing, so a host whose follower is paused wakes nothing until it resumes.
+- An unreadable registry or publication state wakes nothing, and a failed request is dropped. Neither failure affects the follow cycle.
+
+A published release appears after its tag and its release matrix, so the wake comes later than the tag. A hold that the tag ends before the release is published can still end sooner, at a cycle that runs for another reason.
+
 ### Other repositories
 
 The knowledge runtime serves any repository. A repository without a `lervo-release[bot]` preparation commit and without the two release workflows reads `clear` from local Git alone. Its merges behave as before, with no extra GitHub request.
@@ -67,22 +77,17 @@ The `release_train` follower hold stays. It answers from the forge's gate, befor
 - Signal 2 holds for as long as a candidate pull request is open. #683 was open for 10.5 hours (2026-11-28 16:53Z to 2026-11-29 03:28Z). On 2026-11-29 (UTC), candidates #683, #692, #719, #744, and #778 were open for about 6 hours in total.
 - People's pull requests keep merging during that time, and each such merge rebuilds the candidate pull request, while knowledge publication waits.
 - Once the 2-minute-to-one-hour backoff is spent, `knowledge_publication_waiting` attention appears in ordinary operation, not only after a failure.
-- A tag push does not start a publication cycle. A hold that ends at a tag is noticed only at the next cycle that runs for another reason. This scope accepts that delay.
+- A tag push alone does not start a publication cycle. The follower wakes a held repository once the tag's release is published, as [When a hold ends](#when-a-hold-ends) describes. On a host without a follower, the hold ends at the next cycle that runs for another reason.
 - A repository that has the release workflows and uses the `release` label for something else holds knowledge merges while such a pull request is open. A repository without those workflows never reads signals 2 or 3. Publication with `merge: never` is unaffected.
 
 ### Limits
 
 - **Merge queue.** A pull request already `queued` stays in the queue when a release starts later, and the queue may merge it during the release. The hold applies only before the publisher enqueues. This repository does not use a merge queue.
 
-### Follow-up
-
-- **Restart a held publication at a tag push.** Today a hold that a tag ends is noticed only at the next cycle that runs for another reason.
-  - Scope: when the host release follower (`lervo host upgrade --follow`) observes a new `v*` CLI release, it writes `.lervo/state/knowledge-resident-request.json` for each repository on that host whose publication state waits with reason `release_in_flight`. That is the existing request file that wakes the resident (ADR-0606), so the change adds no timer and no GitHub polling. Repositories that are not held, and hosts without a follower, are unchanged.
-  - Verification: a CLI test holds a publication on signal 1 with its wait schedule spent. It then has the follower observe the tag, and asserts that the resident runs one publication cycle and merges with no other repository change. A second test asserts that a repository that is not held receives no request.
-
 ## Verification
 
 - `packages/repository-knowledge-runtime/test/knowledge-publication-release-hold.test.ts`: covers each signal against a real bare remote. It also covers a repository without the release workflows, which asks GitHub nothing, look-alike commits, and older tags. It checks that the working tree's workflow files do not count and that the forge is called 0 times without the workflows. Failed Git reads, invalid responses, and unclassified forge failures hold the merge. Rate-limited and credential-refused reads fail the publication with their class, and an unexpected error fails it too. The GitHub label query and the pins to the release tooling are covered too. It also runs a publication that waits on `release_in_flight` with its pull request open and merges once the tag exists.
 - `packages/repository-knowledge-runtime/test/knowledge-publication-merge-hold.test.ts`: covers both reasons for the `ready` and `queue` gates without a merge call. It checks that a closed forge gate reads no release signal, and that an unexpected read error fails as `knowledge_publication_merge_failed`. A `rate_limited` or `auth` read stays that failure's `cause` with its class; only `rate_limited` is transient.
+- `apps/cli/test/host-follow-release-wake.test.ts`: covers the wake against real checkouts. A repository held on `release_in_flight` receives the resident request. Repositories waiting on `draft` or `release_unreadable`, or without a publication, receive none. The test also checks that the follow cycle wakes only when it sees a newer published release, and that a failing wake leaves the cycle's outcome unchanged. `repository-change-watch.test.ts` already covers the resident waking on the request file.
 - `apps/cli/test/knowledge-convergence-attention.test.ts`: covers the instruction for each release reason. It also checks that a merge failure with detail `gh find exit 4 auth` becomes the credential notice, and that `gh find exit 1 rate_limited` becomes the rate-limit retry instruction.
 - On 2026-11-30, the read-only signal against this repository's `main` (`c4ac6ce01`, #778 merged, no `v0.75.0` tag yet) read `release_in_flight`.
