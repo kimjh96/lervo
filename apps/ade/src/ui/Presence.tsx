@@ -12,6 +12,7 @@ import {
 
 import { motion } from "../design/generated/motion";
 import styles from "./Presence.module.css";
+import { leavingMs } from "./reduced-motion";
 import { marginsOf, moveSpace, sizeOf, type SpaceAxis, spaceStep } from "./space";
 
 const shownOf = (children: ReactNode) =>
@@ -112,7 +113,7 @@ export function Presence(props: {
     if (leaving === "") return;
     const timer = setTimeout(
       () => setLayers((all) => all.filter((layer) => !layer.leaving)),
-      motion.leaveMs,
+      leavingMs(),
     );
     return () => clearTimeout(timer);
   }, [leaving]);
@@ -228,8 +229,14 @@ function usePlaceSpace(structure: string, axis: SpaceAxis) {
       return;
     }
     const layers = [...place.children] as HTMLElement[];
-    const shown = layers.find((layer) => !layer.hasAttribute("data-leaving"));
-    const old = layers.filter((layer) => layer.hasAttribute("data-leaving"));
+    // Content that came back keeps its leaving fade while it turns, so it is told apart by
+    // `data-returning`. Read as leaving, it left the place no content to size to: the place closed
+    // and held shut, as the start card's participants chip did after a project switch (owner,
+    // 2026-11-29).
+    const leaving = (layer: HTMLElement) =>
+      layer.hasAttribute("data-leaving") && !layer.hasAttribute("data-returning");
+    const shown = layers.find((layer) => !leaving(layer));
+    const old = layers.filter(leaving);
     const from = running
       ? sizeOf(place, axis)
       : step === "open"

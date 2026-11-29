@@ -1,5 +1,6 @@
 // `workspace.list` names every agent of a conversation, whatever order the kept launch records
-// hold them in (Lervo ADE rooms, "One timeline").
+// hold them in (Lervo ADE rooms, "One timeline"), and the conversations above a sub-conversation
+// (ADR-0666); `room.join` reopens a member only when it has a session to resume.
 import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -12,6 +13,7 @@ import { registerAgent } from "@lervo/agent-workforce";
 
 import { runCli } from "../src/main.js";
 import {
+  type HostedLaunchRecord,
   hostedLaunchRecordsPath,
   memberWorkspacesOf,
   recordHostedLaunch,
@@ -176,5 +178,98 @@ describe("a conversation's agents in workspace.list", () => {
     );
     expect(member?.sessionId).toBe(joined.sessionId);
     expect(await memberWorkspacesOf(path, workspaceId)).toEqual([older, member?.workspaceId]);
+  });
+});
+
+describe("a sub-conversation's ancestors in workspace.list (ADR-0666)", () => {
+  it("names the conversations above it, through a parent that was closed", async () => {
+    const app = await repository();
+    const top = await startWorkspaceFromInstruction({
+      instruction: "Plan the release.",
+      repository: app.projectId,
+    });
+    const sub = await startWorkspaceFromInstruction({
+      instruction: "Fix the retry budget.",
+      repository: app.projectId,
+    });
+    const path = hostedLaunchRecordsPath();
+    const file = JSON.parse(await readFile(path, "utf8")) as { records: HostedLaunchRecord[] };
+    const own = file.records.find((record) => record.workspaceId === sub.workspaceId)!;
+    // The parent was itself a sub-conversation of `top`; the owner closed it, so its record stays
+    // retired and its worktree is gone.
+    const closed = "wsp_0123456789abcdef0b0b0b0b";
+    await recordHostedLaunch(path, {
+      ...own,
+      workspaceId: closed,
+      sessionId: "00000000-0000-4000-8000-00000000bbbb",
+      branch: "lervo/closed-0b0b0b",
+      parent: top.workspaceId,
+      retiredAt: new Date().toISOString(),
+    });
+    await recordHostedLaunch(path, { ...own, parent: closed });
+
+    const listed = (await listWorkspaces()).workspaces;
+    expect(listed.map((workspace) => workspace.workspaceId).sort()).toEqual(
+      [top.workspaceId, sub.workspaceId].sort(),
+    );
+    expect(listed.find((workspace) => workspace.workspaceId === sub.workspaceId)).toMatchObject({
+      parentWorkspaceId: closed,
+      ancestorWorkspaceIds: [closed, top.workspaceId],
+    });
+    expect(
+      listed.find((workspace) => workspace.workspaceId === top.workspaceId)?.ancestorWorkspaceIds,
+    ).toBeUndefined();
+  });
+});
+
+describe("reopening a conversation's member without a turn", () => {
+  it("refuses with room_resume_unavailable when the member has nothing to resume", async () => {
+    const app = await repository();
+    const lead = await registerAgent({
+      repositoryRoot: app.root,
+      roleId: "developer",
+      origin: "team",
+    });
+    const researcher = await registerAgent({
+      repositoryRoot: app.root,
+      roleId: "researcher",
+      origin: "team",
+    });
+    const designer = await registerAgent({
+      repositoryRoot: app.root,
+      roleId: "designer",
+      origin: "team",
+    });
+    const started = await startWorkspaceFromInstruction({
+      instruction: "Add a health check endpoint.",
+      repository: app.projectId,
+      participants: [lead.agentId],
+    });
+    const workspaceId = started.workspaceId;
+    const joined = await joinWorkspaceRoom({
+      workspaceId,
+      agentId: researcher.agentId,
+      instruction: "Is the Retry-After header in seconds?",
+    });
+    // The member's worktree is gone, so its session has nowhere to resume.
+    await git(app.root, "worktree", "remove", "--force", joined.launch.workingDirectory);
+    await expect(
+      joinWorkspaceRoom({ workspaceId, agentId: researcher.agentId }),
+    ).rejects.toMatchObject({ code: "room_resume_unavailable" });
+    // An agent that never joined has nothing to resume either.
+    await expect(
+      joinWorkspaceRoom({ workspaceId, agentId: designer.agentId }),
+    ).rejects.toMatchObject({ code: "room_resume_unavailable" });
+    // A turn that mentions the member starts it again, in a new workspace.
+    const again = await joinWorkspaceRoom({
+      workspaceId,
+      agentId: researcher.agentId,
+      instruction: "Pick the retry budget up again.",
+    });
+    expect(again.sessionId).not.toBe(joined.sessionId);
+    // An empty turn stays an invalid request.
+    await expect(
+      joinWorkspaceRoom({ workspaceId, agentId: designer.agentId, instruction: "" }),
+    ).rejects.toMatchObject({ code: "room_request_invalid" });
   });
 });

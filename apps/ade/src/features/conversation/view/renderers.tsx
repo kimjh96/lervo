@@ -135,6 +135,7 @@ const roomMessages: Readonly<Record<string, MessageDescriptor>> = {
   room_paused: { id: "room.paused" },
   room_delivery_failed: { id: "room.deliveryFailed" },
   room_rejoin_failed: { id: "room.rejoinFailed" },
+  room_resume_unavailable: { id: "room.resumeUnavailable" },
   claim_deferred: { id: "room.claimDeferred" },
 };
 

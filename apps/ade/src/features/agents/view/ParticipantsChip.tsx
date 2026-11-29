@@ -46,7 +46,6 @@ export function ParticipantsChip(props: {
   const chosen = props.chosen
     .map((id) => candidates.find((agent) => agent.agentId === id))
     .filter((agent): agent is Candidate => agent !== undefined);
-  if (chosen.length === 0) return null;
   const chosenKey = chosen.map((agent) => agent.agentId).join(" ");
   const list = (agents: readonly Candidate[]) =>
     new Intl.ListFormat(intl.locale, { type: "unit", style: "short" }).format(
@@ -61,29 +60,35 @@ export function ParticipantsChip(props: {
         );
   return (
     <>
-      <button
-        type="button"
-        className={styles.chip}
-        aria-label={intl.formatMessage({ id: "agents.participants.label" }, { names })}
-        aria-expanded={menuAt !== null}
-        onClick={(event) =>
-          setMenuAt({
-            rect: event.currentTarget.getBoundingClientRect(),
-            byKey: event.detail === 0,
-          })
-        }
-      >
-        {/* Choosing another participant, or another project's, crossfades the marks and names
-            to their new width as one: two places that resized apart could leave the names over
-            the marks (owner, 2026-11-29). */}
-        <Presence as="span" contentKey={chosenKey}>
-          <span className={styles.content}>
-            <MarkStack agents={chosen.slice(0, SHOWN_MARKS)} />
-            <span className={styles.names}>{names}</span>
-          </span>
-        </Presence>
-        <ChevronDownIcon size="sm" />
-      </button>
+      {/* The chip comes and goes in its own place, such as while the team's list arrives, so the
+          controls beside it slide instead of jumping (owner, 2026-11-29). */}
+      <Presence as="span">
+        {chosen.length === 0 ? null : (
+          <button
+            type="button"
+            className={styles.chip}
+            aria-label={intl.formatMessage({ id: "agents.participants.label" }, { names })}
+            aria-expanded={menuAt !== null}
+            onClick={(event) =>
+              setMenuAt({
+                rect: event.currentTarget.getBoundingClientRect(),
+                byKey: event.detail === 0,
+              })
+            }
+          >
+            {/* Choosing another participant, or another project's, crossfades the marks and names
+                to their new width as one: two places that resized apart could leave the names over
+                the marks (owner, 2026-11-29). */}
+            <Presence as="span" contentKey={chosenKey}>
+              <span className={styles.content}>
+                <MarkStack agents={chosen.slice(0, SHOWN_MARKS)} />
+                <span className={styles.names}>{names}</span>
+              </span>
+            </Presence>
+            <ChevronDownIcon size="sm" />
+          </button>
+        )}
+      </Presence>
       {/* motion: Overlays: command palette, menus, popovers */}
       {menuAt === null ? null : (
         <PopoverMenu

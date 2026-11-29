@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import { finishedSubConversations } from "../src/features/workspaces/model/finished";
-import { nestedRows } from "../src/features/workspaces/model/nesting";
+import {
+  nearestListedAncestor,
+  nestedRows,
+  revealedRows,
+} from "../src/features/workspaces/model/nesting";
 import type { Workspace } from "../src/features/workspaces/model/types";
 
 const conversation = (workspaceId: string, extra: Partial<Workspace> = {}) =>
@@ -27,6 +31,56 @@ describe("sub-conversations in the sidebar (ADR-0666)", () => {
       "wsp_shape",
       "wsp_screens",
     ]);
+  });
+
+  it("nests a sub-conversation whose parent was closed under the nearest listed ancestor", () => {
+    // Juno's conversation came from a sub-conversation the owner closed (2026-11-29).
+    const stranded = conversation("wsp_stranded", {
+      parentWorkspaceId: "wsp_closed",
+      ancestorWorkspaceIds: ["wsp_closed", "wsp_parent"],
+    });
+    const rows = nestedRows([stranded, other, parent], new Set());
+    expect(rows.map((row) => [row.workspace.workspaceId, row.depth])).toEqual([
+      ["wsp_other", 0],
+      ["wsp_parent", 0],
+      ["wsp_stranded", 1],
+    ]);
+    const listed = new Map([parent, other].map((workspace) => [workspace.workspaceId, workspace]));
+    expect(nearestListedAncestor(stranded, listed)).toBe(parent);
+    expect(nearestListedAncestor(orphan, listed)).toBeUndefined();
+  });
+
+  it("shows a sub-conversation of a sub-conversation beside its parent, under their top level", () => {
+    const deeper = conversation("wsp_deeper", {
+      parentWorkspaceId: "wsp_shape",
+      ancestorWorkspaceIds: ["wsp_shape", "wsp_parent"],
+    });
+    const rows = nestedRows([deeper, parent, shape], new Set());
+    expect(rows.map((row) => [row.workspace.workspaceId, row.depth])).toEqual([
+      ["wsp_parent", 0],
+      ["wsp_deeper", 1],
+      ["wsp_shape", 1],
+    ]);
+  });
+
+  it("keeps conversations whose parents name each other at the top level", () => {
+    const left = conversation("wsp_left", { parentWorkspaceId: "wsp_right" });
+    const right = conversation("wsp_right", { parentWorkspaceId: "wsp_left" });
+    const rows = nestedRows([left, right], new Set());
+    expect(rows.map((row) => [row.workspace.workspaceId, row.depth])).toEqual([
+      ["wsp_left", 0],
+      ["wsp_right", 0],
+    ]);
+  });
+
+  it("names the sub-conversations an unfold shows, and none for a fold", () => {
+    const open = nestedRows([parent, shape, screens, other], new Set());
+    expect([...revealedRows(new Set(["wsp_parent"]), new Set(), open)]).toEqual([
+      "wsp_shape",
+      "wsp_screens",
+    ]);
+    expect(revealedRows(new Set(), new Set(["wsp_parent"]), open).size).toBe(0);
+    expect(revealedRows(new Set(["wsp_other"]), new Set(), open).size).toBe(0);
   });
 
   it("hides a folded parent's sub-conversations but keeps them as its children", () => {

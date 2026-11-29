@@ -7,6 +7,6 @@ export { bindWorkspaces, reloadWorkspaces, restoreWorkspaces } from "./controlle
 export { isRunning, sessionsOf, visibleStatus, workspaceStatus } from "./decisions";
 export { type RetireStep, retireWorkspace, useKeptChanges } from "./retire";
 export { finishedSubConversations, useClosesFinishedSubConversations } from "./finished";
-export { type NestedRow, nestedRows } from "./nesting";
+export { type NestedRow, nearestListedAncestor, nestedRows, revealedRows } from "./nesting";
 export { useWorkspaceStore } from "./store";
 export type { Repository, Workspace } from "./types";

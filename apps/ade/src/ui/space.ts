@@ -1,6 +1,7 @@
 import { type RefObject, useLayoutEffect, useRef } from "react";
 
 import { motion } from "../design/generated/motion";
+import { reducedMotion } from "./reduced-motion";
 
 /** Which size of an element its space is: its height, or its width inside a line of controls. */
 export type SpaceAxis = "block" | "inline";
@@ -37,9 +38,6 @@ export function spaceStep(previous: string, next: string): SpaceStep {
   return before.leaving.length > 0 && after.leaving.length === 0 ? "settle" : "none";
 }
 
-const reducedMotion = () =>
-  typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-
 /** An element's size on an axis, as laid out now, including a running animation's value. */
 export function sizeOf(element: Element, axis: SpaceAxis): number {
   const box = element.getBoundingClientRect();
@@ -63,10 +61,10 @@ const NO_MARGINS: Margins = [0, 0];
 
 /**
  * Moves an element's space from one size to another on the fade easing, so the content around it
- * slides instead of jumping (ADE motion, "Space"). What overflows the moving space is clipped only
- * while it moves. `hold` keeps the last size until the caller cancels the animation, as a place
- * whose old content still lays out at its full size needs; otherwise the element returns to its
- * natural size when the motion ends. An element that opens or closes moves its margins with its
+ * slides instead of jumping (ADE motion, "Space"). What overflows the moving space along its axis
+ * is clipped only while it moves. `hold` keeps the last size until the caller cancels the
+ * animation, as a place whose old content still lays out at its full size needs; otherwise the
+ * element returns to its natural size when the motion ends. An element that opens or closes moves its margins with its
  * size, so they never jump when it mounts or unmounts. Nothing moves under reduced motion, without
  * the Web Animations API, or when the sizes match.
  */
@@ -93,12 +91,15 @@ export function moveSpace(
           [block ? "marginBlockEnd" : "marginInlineEnd"]: `${margins[1]}px`,
         }),
   });
-  element.style.overflow = "clip";
+  // Only the moving axis clips, so what paints outside the content across it, such as a working
+  // mark's ring, stays whole while an inline place closes.
+  const clipped = block ? "overflow-y" : "overflow-x";
+  element.style.setProperty(clipped, "clip");
   const animation = element.animate(
     [frame(move.from, move.margins?.from), frame(move.to, move.margins?.to)],
     { duration: move.duration, easing: motion.fadeEasing, fill: "forwards" },
   );
-  animation.addEventListener("cancel", () => element.style.removeProperty("overflow"));
+  animation.addEventListener("cancel", () => element.style.removeProperty(clipped));
   animation.addEventListener("finish", () => {
     if (!move.hold) animation.cancel();
   });

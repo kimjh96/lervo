@@ -1,10 +1,8 @@
 /* The images a user message carried, inside its bubble above the text (image mockup,
-   "A"). A message of images alone wraps them in 4 px, so their corners follow the bubble's. They
-   keep the bubble's end edge, the side the person's own messages take. */
+   "A"). A message of images alone wraps them in 4 px, so their corners follow the bubble's. */
 .media {
   display: flex;
   flex-wrap: wrap;
-  justify-content: flex-end;
   gap: var(--space-4);
   margin: calc(-1 * var(--space-6)) calc(-1 * var(--space-10)) var(--space-10);
 }

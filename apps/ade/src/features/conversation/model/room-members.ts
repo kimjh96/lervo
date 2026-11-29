@@ -7,6 +7,7 @@ import {
   RequestFailure,
   type SessionHost,
 } from "../../../ports";
+import { useAgentStore } from "../../agents/model";
 import { useWorkspaceStore } from "../../workspaces/model";
 import type { MemberLane } from "./room";
 import { forgetArrivals, withoutArrivals } from "./arrivals";
@@ -31,7 +32,8 @@ function running(sessionId: string): boolean {
 /**
  * Follows each joined agent's own session: its newest page, then its live items. A member whose
  * session does not run, such as after the session host restarted, reopens through `room.join`,
- * which resumes the agent's session beside the lead.
+ * which resumes the agent's session beside the lead, or starts it again as a new session; either
+ * way, the agent's lane follows the session the core answers with. Each agent has one lane.
  */
 export class RoomMembers {
   private readonly unsubscribe: (() => void)[] = [];
@@ -53,10 +55,13 @@ export class RoomMembers {
     this.unsubscribe.push(this.client.onMessage((message) => this.receive(message)));
   }
 
-  /** Follows `member`, once, from its newest page on. */
+  /**
+   * Follows `member`, once, from its newest page on. A new session of an agent already followed,
+   * such as the one a turn that mentions it joins with, replaces the agent's older lane.
+   */
   follow(member: RoomMember): void {
     if (this.closed || this.members.has(member.sessionId)) return;
-    this.members.set(member.sessionId, member);
+    this.track(member);
     void this.load(member);
   }
 
@@ -75,8 +80,27 @@ export class RoomMembers {
     useRoomStore.setState({ leadAgentId: null, members: {}, unrouted: null, arrived: new Set() });
   }
 
+  /** Makes `member` the agent's one followed session, dropping the lane of any older one. */
+  private track(member: RoomMember): void {
+    const stale = [...this.members.values()].filter(
+      (known) => known.agentId === member.agentId && known.sessionId !== member.sessionId,
+    );
+    for (const known of stale) {
+      this.members.delete(known.sessionId);
+      void this.client
+        .send({ kind: "session.detach", sessionId: known.sessionId })
+        .catch(() => undefined);
+    }
+    this.members.set(member.sessionId, member);
+    if (stale.length === 0 || this.closed) return;
+    const lanes = { ...useRoomStore.getState().members };
+    for (const known of stale) delete lanes[known.sessionId];
+    useRoomStore.setState({ members: lanes });
+  }
+
+  /** Updates the member's lane, while the member is still the session its agent is followed by. */
   private lane(member: RoomMember, update: (lane: MemberLane) => MemberLane): void {
-    if (this.closed) return;
+    if (this.closed || this.members.get(member.sessionId) !== member) return;
     const members = useRoomStore.getState().members;
     const lane = members[member.sessionId] ?? { ...member, window: emptyWindow };
     useRoomStore.setState({ members: { ...members, [member.sessionId]: update(lane) } });
@@ -84,21 +108,29 @@ export class RoomMembers {
 
   /**
    * Attaches to the member's session. A session that does not run, such as after the session
-   * host restarted or stopped it while idle, is resumed by the core through `room.join`; the
-   * host's status report says when it runs. A failure shows as a room line, never silently.
+   * host restarted or stopped it while idle, is reopened by the core through `room.join`, which
+   * resumes it or answers with the agent's new session; the lane follows the answered session,
+   * and the host's status report says when it runs. The join carries no turn, so the core only
+   * resumes: an agent with nothing to resume here answers `room_resume_unavailable`. A failure
+   * shows as a room line, never silently.
    */
   private async load(member: RoomMember): Promise<void> {
+    let current = member;
     try {
       // A running session attaches at once, even before its status report arrives.
       if (await this.attached(member)) return;
-      await this.commands.run("room.join", {
+      const joined = await this.commands.run("room.join", {
         workspaceId: this.workspaceId,
         agentId: member.agentId,
       });
-      await this.started(member.sessionId);
-      await this.attach(member);
+      if (joined.sessionId !== member.sessionId) {
+        current = { agentId: member.agentId, sessionId: joined.sessionId };
+        this.track(current);
+      }
+      await this.started(current.sessionId);
+      await this.attach(current);
     } catch (failure) {
-      this.failed(member, failureCode(failure));
+      this.failed(current, failureCode(failure));
     }
   }
 
@@ -130,8 +162,18 @@ export class RoomMembers {
     });
   }
 
-  /** Shows in the member's lane that its session could not reopen, with the failure's code. */
+  /**
+   * Shows in the member's lane that its session could not reopen: with the failure's code, or, for
+   * an agent with nothing to resume here, that a turn mentioning it starts it again.
+   */
   private failed(member: RoomMember, code: string): void {
+    const agent =
+      useAgentStore.getState().agents.find((known) => known.agentId === member.agentId)
+        ?.displayName ?? member.agentId;
+    const notice =
+      code === "room_resume_unavailable"
+        ? { code: "room_resume_unavailable", parameters: { agent } }
+        : { code: "room_rejoin_failed", parameters: { code } };
     this.lane(member, (lane) => ({
       ...lane,
       window: applyAppended(lane.window, [
@@ -140,8 +182,7 @@ export class RoomMembers {
           itemId: "rejoin-failed",
           createdAtMs: Date.now(),
           state: "complete",
-          code: "room_rejoin_failed",
-          parameters: { code },
+          ...notice,
         },
       ]),
     }));

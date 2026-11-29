@@ -18,10 +18,11 @@ export function ParticipantMarks(props: { participants: readonly string[] | unde
   const names = new Intl.ListFormat(intl.locale, { type: "unit", style: "short" }).format(
     shown.map((agent) => agent.displayName),
   );
-  // The marks arrive with the agents' list, so the header never pops them in, and an agent that
-  // joins crossfades the cluster to its new width.
+  // The marks arrive with the agents' list, so the header never pops them in. An agent that joins
+  // or leaves comes or goes alone, in its own place in the group, instead of the whole group
+  // crossfading (owner, 2026-11-29).
   return (
-    <Presence as="span" justify="end" contentKey={shown.map((agent) => agent.agentId).join(" ")}>
+    <Presence as="span" justify="end">
       {shown.length === 0 ? null : (
         <span
           role="img"

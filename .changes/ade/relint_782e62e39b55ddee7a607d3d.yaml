@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_782e62e39b55ddee7a607d3d"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Images and files in your own message start on the same line as its text, instead of sitting apart at the right end of a long message's bubble"
