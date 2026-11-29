@@ -72,5 +72,6 @@ export function crossingText(crossing: Crossing, from: TeamAgent, message: strin
     message,
     recent: [],
     reason: crossing.reason,
+    source: crossing.origin.workspace,
   });
 }

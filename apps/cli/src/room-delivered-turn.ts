@@ -2,7 +2,7 @@
 // its sender's message, opened by a line naming where it came from when it crossed conversations.
 import type { HostedDecodedEvent } from "@lervo/adapter-contract";
 
-import { readEnvelope } from "./room-envelope.js";
+import { type EnvelopeOrigin, readEnvelope } from "./room-envelope.js";
 import type { HandOffOrigin } from "./room-handoffs.js";
 
 /** Makes a quiet Lervo line, stamped as the router stamps its own. */
@@ -26,7 +26,12 @@ export function deliveredTurnEvents(
   if (read === null) return [];
   const peer: HostedDecodedEvent = {
     kind: "item",
-    content: { kind: "peer_message", from: read.from, text: read.message },
+    content: {
+      kind: "peer_message",
+      from: read.from,
+      text: read.message,
+      ...originOf(origin, read.origin),
+    },
     createdAtMs: event.createdAtMs,
   };
   if (origin === undefined) return [peer];
@@ -38,4 +43,19 @@ export function deliveredTurnEvents(
     }),
     peer,
   ];
+}
+
+/** The conversation a delivered turn crossed from: its delivery live, else its closing lines. */
+function originOf(
+  live: HandOffOrigin | undefined,
+  read: EnvelopeOrigin | undefined,
+): { origin?: EnvelopeOrigin } {
+  if (live !== undefined)
+    return {
+      origin: {
+        workspaceId: live.workspace,
+        ...(live.relation === undefined ? {} : { relation: live.relation }),
+      },
+    };
+  return read === undefined ? {} : { origin: read };
 }

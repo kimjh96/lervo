@@ -29,6 +29,8 @@ const OPENED_KEPT = 64;
 export class RoomLink {
   private readonly router: RoomRouter;
   private readonly delivering = new Set<string>();
+  /** Decoders whose session host reads a peer message's `origin` (ADR-0670). */
+  private readonly peerOrigin = new Set<string>();
   private readonly sessions = new Map<string, string>();
   /** Each agent's pending starts, as last read: the file is read off the decoder's path. */
   private readonly starts = new Map<string, readonly PendingStart[]>();
@@ -70,7 +72,14 @@ export class RoomLink {
   }
 
   /** A decoder the session host opened or named; it routes when the host performs deliveries. */
-  opened(decoderId: string, sessionId: string | undefined, deliveries: boolean): void {
+  opened(
+    decoderId: string,
+    sessionId: string | undefined,
+    deliveries: boolean,
+    peerOrigin = false,
+  ): void {
+    if (peerOrigin) this.peerOrigin.add(decoderId);
+    else this.peerOrigin.delete(decoderId);
     if (sessionId === undefined || !deliveries) return;
     this.delivering.add(decoderId);
     this.sessions.set(sessionId, decoderId);
@@ -79,6 +88,7 @@ export class RoomLink {
 
   closed(decoderId: string, sessionId: string | undefined): void {
     this.delivering.delete(decoderId);
+    this.peerOrigin.delete(decoderId);
     if (sessionId === undefined) return;
     this.sessions.delete(sessionId);
     this.router.forget(sessionId);
@@ -163,7 +173,8 @@ export class RoomLink {
     // or the terminal, is no longer mentioned when this turn ends.
     this.refresh(sessionId);
     if (deliveryId === undefined) this.noteOwnerTurn(sessionId, events);
-    return this.router.sent(sessionId, deliveryId, events);
+    const shown = this.router.sent(sessionId, deliveryId, events);
+    return this.peerOrigin.has(decoderId) ? shown : shown.map(withoutOrigin);
   }
 
   /** A turn the owner typed, not one a delivery carried, ends a lead's run of sends there. */
@@ -223,9 +234,29 @@ export class RoomLink {
   }
 }
 
-/** A transcript item as a conversation shows it: a delivered turn reads as its sender's message. */
-export function roomTranscriptContent(content: HostedDecodedContent): HostedDecodedContent {
+/**
+ * A transcript item as a conversation shows it: a delivered turn reads as its sender's message,
+ * with the conversation it crossed from when the reader asked for `peerOrigin`.
+ */
+export function roomTranscriptContent(
+  content: HostedDecodedContent,
+  peerOrigin = false,
+): HostedDecodedContent {
   if (content.kind !== "user_message") return content;
   const read = readEnvelope(content.text);
-  return read === null ? content : { kind: "peer_message", from: read.from, text: read.message };
+  if (read === null) return content;
+  return {
+    kind: "peer_message",
+    from: read.from,
+    text: read.message,
+    ...(peerOrigin && read.origin !== undefined ? { origin: read.origin } : {}),
+  };
+}
+
+/** A decoded event without a peer message's `origin`, for a session host that does not read it. */
+function withoutOrigin(event: HostedDecodedEvent): HostedDecodedEvent {
+  if (event.kind !== "item" || event.content.kind !== "peer_message") return event;
+  if (event.content.origin === undefined) return event;
+  const { origin: _origin, ...content } = event.content;
+  return { ...event, content };
 }

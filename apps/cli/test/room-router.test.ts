@@ -174,7 +174,13 @@ describe("routing between a conversation's agents", () => {
         code: "conversation_started_by",
         parameters: { agent: "Ciel", workspace: "wsp_1" },
       },
-      { kind: "peer_message", from: "Ciel", text: "Fix the retry budget." },
+      {
+        kind: "peer_message",
+        from: "Ciel",
+        text: "Fix the retry budget.",
+        // Nothing in the new conversation repeats it, so it names where it came from.
+        origin: { workspaceId: "wsp_1" },
+      },
     ]);
   });
 

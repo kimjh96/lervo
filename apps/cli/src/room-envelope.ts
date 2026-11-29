@@ -22,6 +22,8 @@ export interface RoomEnvelope {
   readonly reason: "mention" | "answer" | "start" | "handed" | "sent" | "sent_own" | "report";
   /** For `sent_own`: the conversation the work came from, and how it relates to this one. */
   readonly fromConversation?: { readonly title: string; readonly relation: SendRelation };
+  /** The conversation a turn crossed from, named on its last line so it can be read back. */
+  readonly source?: string;
 }
 
 const MARK = "[Lervo room]";
@@ -89,16 +91,43 @@ export function envelopeText(envelope: RoomEnvelope): string {
               : envelope.reason === "handed"
                 ? `\n\n${MARK} ${envelope.from} started this conversation for your work and handed it to you: you lead it and change the files here. Do the work yourself; mention @${envelope.from} when you need it or when the work is done, and @Name for another agent's role or knowledge.`
                 : `\n\n${MARK} Answer here; your answer returns to ${envelope.from}. Mention @Name only when your work needs that agent's role or knowledge.`;
-  return `${head}\n${envelope.message.trim()}${recalled}${guide}`;
+  const source =
+    envelope.source === undefined ? "" : `\n\n${MARK} Sent from conversation ${envelope.source}.`;
+  return `${head}\n${envelope.message.trim()}${recalled}${guide}${source}`;
 }
 
+/** The conversation a delivered turn crossed from, as its closing lines name it (ADR-0670). */
+export interface EnvelopeOrigin {
+  readonly workspaceId: string;
+  readonly relation?: SendRelation;
+}
+
+const SOURCE_LINE = /^Sent from conversation ([A-Za-z0-9][A-Za-z0-9_-]{0,127})\.$/u;
+const OWN_GUIDES: readonly (readonly [string, SendRelation])[] = [
+  ["This work comes from your parent conversation ", "parent"],
+  ["This work comes from your sub-conversation ", "sub"],
+  ["This work comes from ", "own"],
+];
+
 /** The sender and message of a delivered turn, or null for any other text. */
-export function readEnvelope(text: string): { from: string; message: string } | null {
+export function readEnvelope(
+  text: string,
+): { from: string; message: string; origin?: EnvelopeOrigin } | null {
   const newline = text.indexOf("\n");
   if (newline < 0) return null;
   const first = FIRST_LINE.exec(text.slice(0, newline));
   if (first === null) return null;
   const rest = text.slice(newline + 1);
   const end = rest.indexOf(`\n\n${MARK} `);
-  return { from: first[1] as string, message: end < 0 ? rest : rest.slice(0, end) };
+  const lines = end < 0 ? [] : rest.slice(end + MARK.length + 3).split(`\n\n${MARK} `);
+  const source = SOURCE_LINE.exec(lines.at(-1) ?? "")?.[1];
+  const guide = lines.at(-2) ?? "";
+  const relation = OWN_GUIDES.find(([prefix]) => guide.startsWith(prefix))?.[1];
+  return {
+    from: first[1] as string,
+    message: end < 0 ? rest : rest.slice(0, end),
+    ...(source === undefined
+      ? {}
+      : { origin: { workspaceId: source, ...(relation === undefined ? {} : { relation }) } }),
+  };
 }

@@ -6,7 +6,12 @@
 import type { FromSchema } from "json-schema-to-ts";
 
 import { imageMarksSchema } from "./image.js";
-import { codeSchema, epochMillisecondsSchema, parametersSchema } from "./primitives.js";
+import {
+  codeSchema,
+  epochMillisecondsSchema,
+  parametersSchema,
+  peerOriginSchema,
+} from "./primitives.js";
 import { toolDetailSchema } from "./tool-detail.js";
 import { choicesSchema } from "./choices.js";
 
@@ -67,6 +72,11 @@ export const decodedContentSchemas = [
       kind: { type: "string", enum: ["peer_message"] },
       from: { type: "string", minLength: 1, maxLength: 128 },
       text: textSchema,
+      /**
+       * The conversation a turn crossed from, so a room view keeps it and names where it came from
+       * (ADR-0670). Only for a request with `peerOrigin`.
+       */
+      origin: peerOriginSchema,
     },
   },
   {

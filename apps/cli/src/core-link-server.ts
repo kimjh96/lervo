@@ -173,7 +173,9 @@ export class CoreLinkServer {
               complete: page.complete,
               items: page.items.map((item) => ({
                 ...item,
-                content: this.annotated(roomTranscriptContent(item.content)),
+                content: this.annotated(
+                  roomTranscriptContent(item.content, request.peerOrigin === true),
+                ),
               })),
             }),
           ),
@@ -257,7 +259,7 @@ export class CoreLinkServer {
         // The session host names a decoder it opened unnamed: keep it, and record the turns it
         // already decoded. Their coordinates are deterministic, so nothing counts twice.
         this.decoderSessions.set(decoderId, request.sessionId);
-        this.rooms.opened(decoderId, request.sessionId, request.deliveries === true);
+        this.rooms.opened(decoderId, request.sessionId, ...roomReads(request));
         const pending = this.pendingUsage.get(decoderId) ?? [];
         this.pendingUsage.delete(decoderId);
         if (pending.length > 0 && reportsUsage(existing))
@@ -269,7 +271,7 @@ export class CoreLinkServer {
       this.pendingUsage.delete(decoderId);
       if (typeof request.sessionId === "string") {
         this.decoderSessions.set(decoderId, request.sessionId);
-        this.rooms.opened(decoderId, request.sessionId, request.deliveries === true);
+        this.rooms.opened(decoderId, request.sessionId, ...roomReads(request));
       } else this.decoderSessions.delete(decoderId);
       this.decoded(request.id, []);
     } catch (error) {
@@ -390,3 +392,7 @@ export class CoreLinkServer {
     return withoutShellOutput(this.handlers.annotate?.(content) ?? content);
   }
 }
+
+/** What a decoder's session host reads: deliveries (ADR-0657) and a peer's origin (ADR-0670). */
+const roomReads = (request: Request) =>
+  [request.deliveries === true, request.peerOrigin === true] as const;

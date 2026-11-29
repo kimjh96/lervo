@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_bb5cb443060c37954d6e8a49"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The core names the conversation a peer message crossed from, with origin, for a session host that asks for it, so a room view keeps it."
