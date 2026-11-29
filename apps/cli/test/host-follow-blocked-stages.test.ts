@@ -4,7 +4,9 @@ import { dirname, join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { runFollowCycle } from "../src/host-follow-cycle.js";
 import { formatFollowStatus } from "../src/host-follow-format.js";
+import { readActiveCli } from "../src/host-follow-runtime.js";
 import {
   emptyFollowControl,
   readFollowState,
@@ -16,11 +18,23 @@ import {
   type RepositoryUpgradeInvocation,
 } from "../src/host-repository-upgrade-runner.js";
 import { hostUpgradeLayout } from "../src/host-upgrade-layout.js";
+import { cleanDirectories, followHarness, release, upgradeResult } from "./host-follow-fixture.js";
 
 const homes: string[] = [];
 afterEach(async () => {
   await Promise.all(homes.splice(0).map((home) => rm(home, { recursive: true, force: true })));
+  await cleanDirectories();
 });
+
+/** A host whose first follow cycle already ran the repository pass for v9.9.9. */
+async function settledHarness() {
+  const harness = await followHarness();
+  expect(await runFollowCycle(harness.dependencies)).toMatchObject({
+    outcome: "repositories_upgraded",
+  });
+  harness.calls.splice(0);
+  return harness;
+}
 
 /** The plan `lervo upgrade --json` prints for a Node move the event stores refuse (ADR-0676). */
 const refusedMovePlan = JSON.stringify({
@@ -141,5 +155,57 @@ describe("blocked stages in the host follower's repository entries", () => {
     ).toContain(
       "/repositories/argo: blocked (upgrade_plan_blocked), blocked node (node_root_move_store_diverged)",
     );
+  });
+
+  it("keeps a release active while one repository's Node move is refused, with its reason", async () => {
+    // ADR-0676: the refusal is that repository's block, never the host's, so nothing restarts a
+    // Node or rolls the host back.
+    const harness = await settledHarness();
+    const blocked = [{ stage: "node", reason: "node_root_move_store_diverged" }];
+    harness.behavior.current = (args, version) =>
+      version === "9.9.10" && args[2] === "/repositories/one"
+        ? upgradeResult("blocked", { planId: "plan_move", blockedStages: blocked })
+        : upgradeResult("current");
+    harness.releases.push(release("9.9.10"));
+    const result = await runFollowCycle(harness.dependencies);
+    expect(result).toMatchObject({ outcome: "upgraded", handover: true });
+    expect(result.pass?.repositories).toMatchObject([
+      { repositoryRoot: "/repositories/one", outcome: "blocked", code: "upgrade_plan_blocked" },
+      { repositoryRoot: "/repositories/two", outcome: "current" },
+    ]);
+    expect(
+      harness.calls.some(
+        (call) => call.args[2] === "/repositories/one" && call.args.includes("--apply"),
+      ),
+    ).toBe(false);
+    expect((await readActiveCli(harness.layout)).version).toBe("9.9.10");
+    const state = await readFollowState(harness.layout);
+    expect(state.failedTags).toEqual([]);
+    expect(state.lastPass?.repositories[0]?.blockedStages).toEqual(blocked);
+  });
+
+  it("keeps a release active when a move planned as safe is refused at apply", async () => {
+    // The stores changed after planning, so apply refuses before any write: a repository failure
+    // retried on its own schedule, not a host failure.
+    const harness = await settledHarness();
+    harness.behavior.current = (args, version) => {
+      if (version !== "9.9.10" || args[2] !== "/repositories/one") return upgradeResult("current");
+      return args.includes("--apply")
+        ? { kind: "failed", code: "node_root_move_store_diverged" }
+        : upgradeResult("ready", { planId: "plan_move" });
+    };
+    harness.releases.push(release("9.9.10"));
+    const result = await runFollowCycle(harness.dependencies);
+    expect(result).toMatchObject({ outcome: "upgraded", handover: true });
+    expect(result.pass?.repositories).toMatchObject([
+      {
+        repositoryRoot: "/repositories/one",
+        outcome: "failed",
+        code: "node_root_move_store_diverged",
+      },
+      { repositoryRoot: "/repositories/two", outcome: "current" },
+    ]);
+    expect((await readActiveCli(harness.layout)).version).toBe("9.9.10");
+    expect((await readFollowState(harness.layout)).failedTags).toEqual([]);
   });
 });
