@@ -216,10 +216,14 @@ async function movedNode() {
 
 type Fixture = Awaited<ReturnType<typeof movedNode>>;
 
+async function readyStage(f: Fixture) {
+  const inspection = await inspectNodeRepositoryRootMove(f.config, f.plan);
+  if (inspection.kind !== "ready") throw new Error(`The move is blocked: ${inspection.reason}`);
+  return inspection.stage;
+}
+
 async function prepared(f: Fixture) {
-  const stage = await inspectNodeRepositoryRootMove(f.config, f.plan);
-  expect(stage).not.toBeNull();
-  return prepareNodeRepositoryRootMove(f.config, f.plan, stage!);
+  return prepareNodeRepositoryRootMove(f.config, f.plan, await readyStage(f));
 }
 
 describe("moving a running repository Node to another checkout (ADR-0672)", () => {
@@ -285,10 +289,10 @@ describe("moving a running repository Node to another checkout (ADR-0672)", () =
   it("refuses a configuration that changed after the move was planned", async () => {
     const f = await movedNode();
     try {
-      const stage = await inspectNodeRepositoryRootMove(f.config, f.plan);
+      const stage = await readyStage(f);
       const edited = (await readFile(f.config, "utf8")).replace("node:argo", "node:argo-edited");
       await writeFile(f.config, edited, { mode: 0o600 });
-      await expect(prepareNodeRepositoryRootMove(f.config, f.plan, stage!)).rejects.toMatchObject({
+      await expect(prepareNodeRepositoryRootMove(f.config, f.plan, stage)).rejects.toMatchObject({
         code: "node_repository_root_move_plan_stale",
       });
       expect(await readdir(resolve(f.config, ".."))).toEqual(["config.json"]);
