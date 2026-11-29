@@ -1,6 +1,6 @@
 # ADR-0679: Hold only uncommitted changes, and narrow the lease at a turn's end
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-11-29
 Amends: [ADR-0640](0640-coordinate-agents-in-the-workstream-and-let-git-store-and-publish.md) (conflicts surface at claim time), [Lervo ADE coordination](../../../specifications/execution/product-surfaces/ade-coordination.md) ("Conflicts", "How the lease narrows", "Reconciliation", "The message")
 Related: [ADR-0205](0205-conflict-safe-repository-agent-workforce.md), [ADR-0222](0222-isolated-agent-workspace-lifecycle.md)
@@ -27,7 +27,7 @@ Yuna, the product owner, set the scope on 2026-11-29: bytes already in main bloc
 4. **Git decides committed overlaps.** Two branches with commits to one file merge as Git merges them: changes in separate hunks both land, and overlapping hunks stop the merge as a conflict that a person or the agent resolves. Lervo does not resolve, pick a side, or retry a conflicted merge. Integration into a batch records `integration_conflict` and keeps the source sealed, as it already does.
 5. **Reconciliation judges and claims only uncommitted paths.** It still records every changed path, committed or not, because sealing, the bound, and the ADE read the whole change. It claims the conflict-free uncommitted paths and reports a conflict only for an uncommitted one. A committed path is never judged, so a conversation that committed a file another conversation took afterwards is not blocked for the other's later work. Committing a path that was `unresolved` resolves it at the next reconciliation, since the commit no longer holds anything.
 6. **Sealed changes keep holding until they integrate.** `path_awaiting_integration` is unchanged. Sealing requires a clean checkout, so a sealed generation has no uncommitted paths and holds only through its sealed result, which keeps integration in small steps from interleaving.
-7. **Refusals name no time.** A live lease renews while its holder works, so its expiry is not when the path frees. A refusal by a conversation's lease says to try again after the holder's current turn ends. A refusal by an uncommitted change says to try again after the holder commits it.
+7. **Refusals name no time.** A live lease renews while its holder works, so its expiry is not when the path frees. A refusal by a conversation's lease says to try again after the holder's current turn ends. A refusal by an uncommitted change says the change was not committed as of the holder's last turn end. It says to try again after the holder commits the change and the holder's current turn ends, such as "try again after Arin commits that change and Arin's current turn ends". The holder's turn end is what rewrites the changes file, so a commit made mid-turn still holds until then.
 
 ## State, events, privacy, and failure meaning
 

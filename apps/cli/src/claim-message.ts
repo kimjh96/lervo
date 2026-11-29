@@ -100,15 +100,17 @@ function heldMessage(
   const guidance = `${CONFLICT_REASON} Do not write ${these} another way.`;
   if (holder.origin === "lervo")
     return `${subject} ${plural ? "are" : "is"} claimed by Lervo's knowledge maintenance. ${guidance} Continue with other paths, or try again once that maintenance finishes.`;
-  // Only an uncommitted change holds, so committing it frees the path (ADR-0679).
-  const committed =
-    holder.origin === "team"
-      ? `try again after ${holder.displayName} commits that change`
-      : "try again after that change is committed";
+  // Only an uncommitted change holds, and the holder's turn end records what it committed, so a
+  // commit frees the path once that turn ends (ADR-0679).
+  const team = holder.origin === "team";
+  const turn = team ? `${holder.displayName}'s` : "that conversation's";
+  const committed = team
+    ? `try again after ${holder.displayName} commits that change and ${turn} current turn ends`
+    : `try again after that change is committed and ${turn} current turn ends`;
   if (code === "path_leased")
     return `${subject} ${plural ? "are" : "is"} claimed by ${holderLabel(holder)}. ${guidance} ${choices(holder, leaseWait(holder))}${where(holder)}`;
   if (code === "path_changed_unsealed")
-    return `${subject} ${plural ? "were" : "was"} changed by ${holderLabel(holder)}, and that change is not committed yet. ${guidance} ${choices(holder, committed)}${where(holder)}`;
+    return `${subject} ${plural ? "were" : "was"} changed by ${holderLabel(holder)}, and that change was not committed as of ${turn} last turn end. ${guidance} ${choices(holder, committed)}${where(holder)}`;
   if (code === "path_awaiting_integration")
     return `${subject} ${plural ? "are" : "is"} part of a sealed change by ${holderLabel(holder)} that has not integrated yet. ${guidance} ${choices(holder, "try again once that change integrates")}${where(holder)}`;
   return null;

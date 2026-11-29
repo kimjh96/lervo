@@ -263,7 +263,7 @@ The message is one paragraph: what stopped, the path, the holder, why, what to d
 
 - The message names no time. It once said "until 14:32", the lease's expiry, but a live lease renews at each claim, turn end, and renewal, so that time kept moving and was never when the path freed (axli, 2026-11-29). For a conversation's lease it says to try again after the holder's current turn ends, when the lease releases what the turn did not change (under "How the lease narrows"); for another assignment's lease, after the holder's change is sealed.
 - When Lervo's own agent holds the path, the message names "Lervo's knowledge maintenance" and offers only other paths or trying again once that maintenance finishes, because Lervo's agents are never mentioned.
-- For `path_changed_unsealed`, it names the conversation whose worktree changed the path, says the change is not committed yet, and offers the same choices, waiting for the holder to commit it.
+- For `path_changed_unsealed`, it names the conversation whose worktree changed the path and says the change was not committed as of the holder's last turn end. It offers the same choices, with "try again after Arin commits that change and Arin's current turn ends": the holder's turn end rewrites its changes file, so a commit made mid-turn still holds until then. The `Stop` block's sentence for such a holder says the same.
 - For `path_awaiting_integration`, it names the sealed change's conversation and says to try again once the change integrates.
 - For `outside_responsibility`, it says to mention an agent whose responsibility covers the path.
 - For `path_outside_workspace`, it says to write inside the conversation's own worktree.

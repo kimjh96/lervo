@@ -125,10 +125,18 @@ describe("a conversation's lease at its turn's end", () => {
     // Uncommitted, the change holds the path for every other conversation.
     expect(
       denialReason(await write(second.sessionId, second.worktree, "src/citations.toml")),
-    ).toContain("or try again after Arin commits that change.");
+    ).toContain("or try again after Arin commits that change and Arin's current turn ends.");
 
-    // Committed, with nothing uncommitted left: the next turn's end releases it, merged or not.
+    // Committed mid-turn: the changes file still says uncommitted until Arin's turn ends, and the
+    // refusal says so rather than claiming the change is uncommitted now (Orin, #747).
     await commitAll(first.worktree, "citations");
+    expect(
+      denialReason(await write(second.sessionId, second.worktree, "src/citations.toml")),
+    ).toContain(
+      "`src/citations.toml` was changed by Arin (Developer), and that change was not committed as of Arin's last turn end.",
+    );
+
+    // Committed, with nothing uncommitted left: the turn's end releases it, merged or not.
     expect(await stop(first.sessionId, first.worktree)).toBe("{}\n");
     expect(await leasedPaths(app, first.leadAgentId)).toEqual([]);
     expect(await write(second.sessionId, second.worktree, "src/citations.toml")).toBe("{}\n");
@@ -144,7 +152,7 @@ describe("a conversation's lease at its turn's end", () => {
     expect(
       denialReason(await write(first.sessionId, first.worktree, "src/citations.toml")),
     ).toContain(
-      "`src/citations.toml` was changed by Ciel (Developer), and that change is not committed yet.",
+      "`src/citations.toml` was changed by Ciel (Developer), and that change was not committed as of Ciel's last turn end.",
     );
   }, 60_000);
 
