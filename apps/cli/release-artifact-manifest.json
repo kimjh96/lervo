@@ -2,7 +2,7 @@
   "schemaVersion": 11,
   "artifact": {
     "name": "@lervo/cli",
-    "version": "0.74.0",
+    "version": "0.75.0",
     "description": "Lervo CLI for managing AI agent execution and evidence in local repositories",
     "keywords": [
       "ai-agents",
@@ -198,18 +198,18 @@
       },
       {
         "path": "dist/repository-runtime-validators.cjs",
-        "size": 7866887,
-        "sha256": "sha256:cc80063240ddf8dbfa8bf883fc7874e22e9c16efe22db831be703a771c37a272"
+        "size": 7920983,
+        "sha256": "sha256:658ec4174d64ff3aa9acd07a73701f2bd2a52b94650e69cb17e2212ff4aa2623"
       },
       {
         "path": "dist/repository-runtime.js",
-        "size": 12649205,
-        "sha256": "sha256:902ff2002c925f8c50acfe3ebbb8fc315398080d6cca65187a76e8a20addfd3c"
+        "size": 12829378,
+        "sha256": "sha256:e7af36ccb1dc3f16ab6cf60ed0e669fbc0220f174e303e70e350203f13f84cc2"
       },
       {
         "path": "dist/repository-runtime.json",
         "size": 421,
-        "sha256": "sha256:8b5af7ab5c84737fab8c8a1c89829cc8e053f3c3594a0b89fbdef9bce0e50a7a"
+        "sha256": "sha256:49dba282601f214f19fde630554e32982bcfaa9d5b3d4501181c8038045d2bdb"
       },
       {
         "path": "dist/terminal-hook-launcher.mjs",
@@ -218,12 +218,12 @@
       },
       {
         "path": "dist/terminal-hook.js",
-        "size": 7346830,
-        "sha256": "sha256:340d79dcb4e90e6f562ca970b40782869a669bcf06e658b89f23bae607debce6"
+        "size": 7394558,
+        "sha256": "sha256:eee4428ccbeacb66c127b137ec0a552be011f487b082ce0b01bcaa2cef5269a6"
       }
     ],
     "fileCount": 14,
-    "contentDigest": "sha256:33bf0412115ee01a7622b9abea6fb066b0d85e4be521881195bb3e5294ce8f9e"
+    "contentDigest": "sha256:4bbafa333990cb9fa0d4b8ff9ac1400b1792a0d22b083d88186d8a33312054e0"
   },
   "dependencies": {
     "portable": [
@@ -336,5 +336,5 @@
       }
     ]
   },
-  "artifactDigest": "sha256:5adca4abb0e9ba2ddf376ffa9f4b958fe51b64ef908cf34e7e7d0b7ef8fc099c"
+  "artifactDigest": "sha256:3690145f22fc25c6a72707d75875db39d40687a064941ce786d2cdb0f7926b56"
 }

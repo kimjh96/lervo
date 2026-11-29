@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_ea4f0da097efdc88eea4583d"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Show a held repository's block reasons and time from the follower's last pass that ran it, or no recorded pass."

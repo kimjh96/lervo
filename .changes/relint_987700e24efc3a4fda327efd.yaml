@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_987700e24efc3a4fda327efd"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "An owner rule the document layout refuses on capacity waits for the layout to change, or an hour, instead of being retried with a full event-store read on every resident cycle."
