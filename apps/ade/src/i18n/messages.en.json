@@ -159,6 +159,14 @@
     "defaultMessage": "Lervo",
     "description": "The product name, shown beside the logo."
   },
+  "connection.app.available": {
+    "defaultMessage": "Lervo {version} is installed. Restart to use it; working agents keep working.",
+    "description": "A newer Lervo was installed under this window, which still runs the older one; restarting the window leaves the session host and its agents running."
+  },
+  "connection.app.failed": {
+    "defaultMessage": "Lervo could not restart ({code}).",
+    "description": "Relaunching from the installed bundle failed; code names why."
+  },
   "connection.connecting": {
     "defaultMessage": "Connecting to this computer",
     "description": "The interface is reaching the session host."
@@ -181,7 +189,7 @@
   },
   "connection.update.restart": {
     "defaultMessage": "Restart",
-    "description": "Restarts the session host: ends the older one and starts the one this Lervo carries."
+    "description": "Restarts into what the offer above names: the newer Lervo that was installed, or the session host this Lervo carries."
   },
   "connection.update.restarted": {
     "defaultMessage": "Restarted the session host",

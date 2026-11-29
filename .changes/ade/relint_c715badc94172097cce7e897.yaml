@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_c715badc94172097cce7e897"
+"package": "@lervo/ade"
+"impact": "minor"
+"summary": "Lervo offers to restart into a newer version installed under its open window, without stopping working agents"

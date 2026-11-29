@@ -518,6 +518,34 @@
       "value": "Lervo"
     }
   ],
+  "connection.app.available": [
+    {
+      "type": 0,
+      "value": "Lervo "
+    },
+    {
+      "type": 1,
+      "value": "version"
+    },
+    {
+      "type": 0,
+      "value": " is installed. Restart to use it; working agents keep working."
+    }
+  ],
+  "connection.app.failed": [
+    {
+      "type": 0,
+      "value": "Lervo could not restart ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
   "connection.connecting": [
     {
       "type": 0,

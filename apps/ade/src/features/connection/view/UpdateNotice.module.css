@@ -1,4 +1,5 @@
-/* The sidebar footer's offer to restart an older session host, under the connection status. */
+/* The sidebar footer's offers to restart into a newer application or session host, under the
+   connection status. */
 .notice {
   display: flex;
   flex-direction: column;

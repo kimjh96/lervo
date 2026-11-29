@@ -3,12 +3,12 @@ import { FormattedMessage, useIntl } from "react-intl";
 
 import { motion } from "../../../design/generated/motion";
 import { useHostReplacement } from "../../../ports";
-import { Button } from "../../../ui/Button";
 import { Presence } from "../../../ui/Presence";
 import { Waiting } from "../../../ui/Waiting";
 import { type HostUpdate, useConnectionStore } from "../model/store";
 import { restartHost, settleHostUpdate } from "../model/update";
-import styles from "./HostUpdateNotice.module.css";
+import { RestartOffer } from "./RestartOffer";
+import styles from "./UpdateNotice.module.css";
 
 /**
  * Offers to restart a session host that an older Lervo started, under the connection status. It
@@ -54,18 +54,17 @@ function Notice(props: { update: Exclude<HostUpdate, { kind: "none" }> }) {
     );
   // Pressing Restart answers at once: the offer leaves.
   return (
-    <div className={styles.notice} role="status">
-      {/* A block, so the sentence wraps in the narrow sidebar instead of ending in an ellipsis. */}
-      <Presence className={styles.text} contentKey={update.kind}>
-        {update.kind === "failed" ? (
+    <RestartOffer
+      sentenceKey={update.kind}
+      sentence={
+        /* motion: Changing in place */
+        update.kind === "failed" ? (
           <FormattedMessage id="connection.update.failed" values={{ code: update.code }} />
         ) : (
           <FormattedMessage id="connection.update.available" />
-        )}
-      </Presence>
-      <Button variant="outlined" onClick={() => void restartHost(replacement)}>
-        <FormattedMessage id="connection.update.restart" />
-      </Button>
-    </div>
+        )
+      }
+      onRestart={() => void restartHost(replacement)}
+    />
   );
 }
