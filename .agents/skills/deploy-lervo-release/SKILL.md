@@ -18,7 +18,7 @@ Releases are batched (owner rule: batch releases, never one per change). A train
 5. **Merge and tag.** `gh pr merge <number> --merge --match-head-commit <sha>`, then `scripts/wait-release.sh tag <version>`.
 6. **Install** on every host with `lervo host upgrade --from-release v<version> --repository kimjh96/lervo --apply`, and keep the printed activation id for a rollback.
 7. **Upgrade repositories** from each host's registry with `scripts/upgrade-all.sh` (under "Order across hosts").
-8. **Verify.** Hub health on the always-on host (`curl http://127.0.0.1:8787/v1/health/live` and `/ready`), `systemctl --user --failed` empty there, and each `lervo_debt` reason read.
+8. **Verify.** Hub health on the always-on host (`curl http://127.0.0.1:8787/v1/health/live` and `/ready`), `systemctl --user --failed` empty there, and each `lervo_debt` reason read. On every host with the ADE, check which install the resident `lervo application serve` and `lervo-session-host serve` loaded (`lsof -p <pid> | grep runtimes/cli/installs/`): a new CLI and a restarted Lervo window leave them on the old build, which then records no owner turns (2026-11-29: v0.72.0 serve under a v0.73.0 CLI). Report an old one and ask the owner when to restart it; never stop it yourself.
 9. **Resume.** `lervo host upgrade --follow --resume` on every host, then send teammates the tag line ("v<version> is tagged and installed; merges are open").
 
 Report to the owner in short status lines: what runs now and when it should finish. A check that could not finish, such as a timeout or an unreadable state, is reported as a failure, never as a pass.
