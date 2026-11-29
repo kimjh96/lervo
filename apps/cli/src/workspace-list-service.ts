@@ -54,6 +54,9 @@ export interface WorkspaceSummary {
   activeAt: string;
   /** When the owner pinned the conversation (Lervo ADE sessions, "Renaming and pinning"). */
   pinnedAt?: string;
+  /** The conversation this one is a sub-conversation of, and when its work was done (ADR-0666). */
+  parentWorkspaceId?: string;
+  doneAt?: string;
 }
 
 /**
@@ -205,6 +208,8 @@ export async function listWorkspaces(): Promise<{ workspaces: WorkspaceSummary[]
       ...roomOf(listed),
       activeAt: listed.activeAt,
       ...(listed.pinnedAt === undefined ? {} : { pinnedAt: listed.pinnedAt }),
+      ...(record.parent === undefined ? {} : { parentWorkspaceId: record.parent }),
+      ...(listed.profile?.doneAt === undefined ? {} : { doneAt: listed.profile.doneAt }),
     });
   }
   return { workspaces };

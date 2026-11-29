@@ -1,7 +1,7 @@
 // Routing between a conversation's agents inside the resident core (Lervo ADE rooms, "Routing").
 import type { HostedDecodedContent, HostedDecodedEvent } from "@lervo/adapter-contract";
 
-import { envelopeText, readEnvelope, type RoomTurn } from "./room-envelope.js";
+import { envelopeText, PAUSED_SUMMARY, readEnvelope, type RoomTurn } from "./room-envelope.js";
 import type { RoomEvent } from "./room-events.js";
 import type { ConversationNote } from "./conversation-notes.js";
 import { RoomLedger, type RoomMention, type RoomReceipt } from "./room-ledger.js";
@@ -12,6 +12,7 @@ import {
   sendHandOffs,
   startHandOffs,
 } from "./room-handoffs.js";
+import { type Crossing, Crossings, crossingText } from "./room-crossing.js";
 import { mentionedAgents, turnTargets } from "./room-mentions.js";
 import type { PendingSend } from "./room-sends.js";
 import type { PendingStart } from "./room-starts.js";
@@ -75,6 +76,7 @@ export class RoomRouter {
   private readonly rooms = new Map<string, Room>();
   private readonly turns = new Map<string, SessionTurn>();
   private readonly deliveries = new Map<string, Delivery>();
+  private readonly crossings = new Crossings();
   private readonly ledger: RoomLedger;
 
   constructor(
@@ -295,24 +297,22 @@ export class RoomRouter {
       });
       const opener = context.team.find((agent) => agent.agentId === room.opener);
       if (opener !== undefined)
-        deliveries.push(
-          this.deliver(
-            context,
-            opener.agentId,
-            turn.depth,
-            self,
-            [
-              "[Lervo room] Agents paused after reaching the exchange budget.",
-              "Summarize the exchange for the owner. Hand whatever is still open to the product owner as a decision; never wait on the owner.",
-            ].join("\n"),
-          ),
-        );
+        deliveries.push(this.deliver(context, opener.agentId, turn.depth, self, PAUSED_SUMMARY));
       return { events, deliveries };
     }
     for (const target of targets) {
       const agent = context.team.find((item) => item.agentId === target.agentId);
       if (agent === undefined) continue;
       room.deliveredAt.push(now);
+      // A report goes up to the agent that started this sub-conversation, and the answer to a
+      // report goes back down, never joining a copy of the agent here (ADR-0666).
+      const crossing = this.crossings.crossing(context, agent.agentId);
+      if (crossing !== null) {
+        const { code, workspace } = crossing.line;
+        events.push(this.notice(code, { agent: agent.displayName, workspace }));
+        deliveries.push(this.cross(crossing, agent.agentId, self, text, turn.depth + 1));
+        continue;
+      }
       if (target.reason === "mention") {
         const owed = room.owed.get(agent.agentId) ?? new Set<string>();
         owed.add(self.agentId);
@@ -371,6 +371,20 @@ export class RoomRouter {
       sessionId: context.sessions.get(agentId) ?? null,
       text,
     };
+  }
+
+  /** A turn that crosses to another conversation; the session host joins its agent there. */
+  private cross(
+    crossing: Crossing,
+    agentId: string,
+    from: TeamAgent,
+    message: string,
+    depth: number,
+  ): RoomDelivery {
+    const deliveryId = this.newId();
+    this.deliveries.set(deliveryId, { depth, from: from.displayName, origin: crossing.origin });
+    const text = crossingText(crossing, from, message);
+    return { deliveryId, workspaceId: crossing.workspaceId, agentId, sessionId: null, text };
   }
 
   private notice(code: string, parameters: Record<string, string | number>): HostedDecodedEvent {

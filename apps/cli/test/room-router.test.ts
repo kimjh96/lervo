@@ -212,6 +212,57 @@ describe("routing between a conversation's agents", () => {
     ).toEqual([]);
   });
 
+  it("sends a sub-conversation's report up to its starter, and the answer back down (ADR-0666)", () => {
+    let id = 0;
+    const room = new RoomRouter(
+      () => 1_000_000,
+      () => `dlv_${++id}`,
+    );
+    // Elio started the sub-conversation wsp_sub from wsp_1 for Ciel, who leads it.
+    room.know("s-elio", context("agt_elio", { agt_elio: "s-elio" }));
+    room.know("s-ciel-sub", {
+      ...context("agt_ciel", { agt_ciel: "s-ciel-sub" }),
+      workspaceId: "wsp_sub",
+      parent: { workspaceId: "wsp_1", startedBy: "agt_elio" },
+    });
+
+    const report = room.observe("s-ciel-sub", said("@Elio the retry budget is merged."));
+    // The report goes up to Elio's conversation, and no copy of Elio joins the sub-conversation.
+    expect(report.deliveries).toEqual([
+      expect.objectContaining({ workspaceId: "wsp_1", agentId: "agt_elio", sessionId: null }),
+    ]);
+    expect(report.deliveries[0]?.text).toContain("reports from a sub-conversation");
+    expect(report.events).toContainEqual(
+      expect.objectContaining({
+        content: {
+          kind: "lervo_notice",
+          code: "reported_to",
+          parameters: { agent: "Elio", workspace: "wsp_1" },
+        },
+      }),
+    );
+    // Up there, the report opens with where it came from.
+    const shown = room.sent("s-elio", report.deliveries[0]?.deliveryId, [
+      {
+        kind: "item",
+        content: { kind: "user_message", text: report.deliveries[0]?.text ?? "" },
+        createdAtMs: 1,
+      },
+    ]);
+    expect(shown[0]).toMatchObject({
+      content: { code: "reported_from", parameters: { agent: "Ciel", workspace: "wsp_sub" } },
+    });
+
+    // Elio's answer that names Ciel goes back down to the sub-conversation.
+    const answer = room.observe("s-elio", said("@Ciel thanks, start the next layer."));
+    expect(answer.deliveries).toEqual([
+      expect.objectContaining({ workspaceId: "wsp_sub", agentId: "agt_ciel" }),
+    ]);
+    // A later mention of Ciel stays in Elio's conversation.
+    const later = room.observe("s-elio", said("@Ciel one more thing."));
+    expect(later.deliveries).toEqual([expect.objectContaining({ workspaceId: "wsp_1" })]);
+  });
+
   it("leaves a session outside any conversation untouched", () => {
     const room = router();
     const events = said("@Ciel hello");

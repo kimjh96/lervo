@@ -189,6 +189,7 @@ async function continueSession(
       ...(previous.questions === true ? { questions: true } : {}),
     }),
     agentId,
+    workspaceId,
   );
   if (launch.settingsFile !== null) await writeHostedSessionSettings(launch.settingsFile);
   const written =

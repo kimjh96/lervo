@@ -1,5 +1,5 @@
 import { workspaceTitle } from "@lervo/session-host-contract";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 
 import { ConnectionStatus, HostUpdateNotice } from "../features/connection";
 import { preloadConversation, WorkspaceConversation } from "../features/conversation";
@@ -15,7 +15,12 @@ import {
 import { AddProjectSheet, ProjectSwitcher, useCurrentProject } from "../features/projects";
 import { StartScreen, type Surface, useFirstRun, useSurface } from "../features/start";
 import { WorkspaceHeader } from "../features/workspace-header";
-import { useWorkspaceStore, WorkspaceList } from "../features/workspaces";
+import {
+  useClosesFinishedSubConversations,
+  useWorkspaceStore,
+  WorkspaceList,
+} from "../features/workspaces";
+import { useApplicationCommands, useListCache, useSessionHost } from "../ports";
 import { motion } from "../design/generated/motion";
 import { Presence } from "../ui/Presence";
 import { moveSpace } from "../ui/space";
@@ -104,6 +109,15 @@ function useSidebarFold(folded: boolean) {
  * The window (approved mockups "1" and "2a/2b"): the workspace list beside the main area, which
  * shows what `useSurface` decides. It only wires views to the surface.
  */
+/** Sub-conversations whose work is done close on their own (ADR-0666). */
+function useClosesFinished() {
+  const host = useSessionHost();
+  const commands = useApplicationCommands();
+  const lists = useListCache();
+  const ports = useMemo(() => ({ host, commands, lists }), [host, commands, lists]);
+  useClosesFinishedSubConversations(ports);
+}
+
 export function Frame() {
   const surface = useSurface();
   const project = useCurrentProject();
@@ -116,6 +130,7 @@ export function Frame() {
   // takes the window; adding a project opens it like a disclosure (ADE motion, "Space").
   const folded = useFirstRun().folded;
   const sidebar = useSidebarFold(folded);
+  useClosesFinished();
   // The conversation's chunk loads once the start screen has painted.
   useEffect(() => {
     const timer = setTimeout(preloadConversation, 0);

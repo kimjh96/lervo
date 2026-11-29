@@ -16,6 +16,11 @@ export interface RoomContext {
   readonly team: readonly TeamAgent[];
   /** Each agent's session in the conversation; an agent without one joins on delivery. */
   readonly sessions: ReadonlyMap<string, string>;
+  /**
+   * The conversation this one is a sub-conversation of, and the agent that started it there, whose
+   * mentions here go up to it (ADR-0666).
+   */
+  readonly parent?: { readonly workspaceId: string; readonly startedBy: string };
 }
 
 /** A turn for the session host to give an agent, opening its session first when it has none. */

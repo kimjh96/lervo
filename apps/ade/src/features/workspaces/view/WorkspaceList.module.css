@@ -101,3 +101,32 @@ li[data-leaving],
   display: inline-flex;
   color: var(--color-text-tertiary);
 }
+
+/* A sub-conversation sits under its parent (ADR-0666): indented, with a thin guide line that starts
+   under the parent's title, and one type step smaller. */
+li[data-depth="1"] {
+  position: relative;
+  padding-inline-start: var(--space-14);
+}
+
+li[data-depth="1"]::before {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: var(--space-10);
+  width: 1px;
+  background: var(--color-border-default);
+  content: "";
+}
+
+li[data-depth="1"] button {
+  font-size: var(--type-note-size);
+  line-height: var(--type-note-line-height);
+}
+
+/* The fold of a conversation with sub-conversations: the tool line's caret, quiet. */
+.fold {
+  display: inline-flex;
+  align-items: center;
+  color: var(--color-text-tertiary);
+  cursor: pointer;
+}

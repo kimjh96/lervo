@@ -21,6 +21,8 @@ const HOUR_MS = 60 * 60 * 1000;
  * session's own agent may start one (`agent_not_caller`), for itself or any active teammate, and
  * at most {@link AGENT_STARTS_PER_HOUR} an hour (`conversation_start_limited`).
  */
+const WORKSPACE_ID = /^wsp_[a-f0-9]{24}$/u;
+
 export async function startAgentConversation(
   options: WorkspaceStartOptions & { readonly startedBy: string; readonly lead?: string },
   environment: NodeJS.ProcessEnv = process.env,
@@ -47,9 +49,13 @@ export async function startAgentConversation(
   );
   const lead = options.lead ?? options.startedBy;
   const { lead: _lead, ...start } = options;
+  // A conversation an agent starts from another is that conversation's sub-conversation: it nests
+  // under it, and its reports to the starter go there (ADR-0666).
+  const parent = environment.LERVO_CONVERSATION_ID;
   const result = await startWorkspaceFromInstruction({
     ...start,
     participants: [lead],
+    ...(parent !== undefined && WORKSPACE_ID.test(parent) ? { parent } : {}),
     ...(own?.questions === true ? { questions: true } : {}),
   });
   const title = titleFor(options.title ?? options.instruction);

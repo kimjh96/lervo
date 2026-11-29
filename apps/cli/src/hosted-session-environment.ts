@@ -21,6 +21,11 @@ const SHARED_STATE = [
 export function withSessionEnvironment(
   launch: HostedLaunch,
   agentId: string | undefined,
+  /**
+   * The conversation the session takes part in, so a conversation the agent starts from it is its
+   * sub-conversation (ADR-0666).
+   */
+  conversationId?: string,
   core: NodeJS.ProcessEnv = process.env,
 ): HostedLaunch {
   const shared = Object.fromEntries(
@@ -35,6 +40,7 @@ export function withSessionEnvironment(
       ...launch.environment,
       ...shared,
       ...(agentId === undefined ? {} : { LERVO_AGENT_ID: agentId }),
+      ...(conversationId === undefined ? {} : { LERVO_CONVERSATION_ID: conversationId }),
     },
   };
 }

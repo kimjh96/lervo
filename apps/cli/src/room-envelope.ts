@@ -16,10 +16,16 @@ export interface RoomEnvelope {
    * Why the turn came: a mention, the answer to the agent's own mention, the first turn of a
    * conversation the agent started for its own work, or of one a teammate handed it (ADR-0657).
    */
-  readonly reason: "mention" | "answer" | "start" | "handed" | "sent";
+  readonly reason: "mention" | "answer" | "start" | "handed" | "sent" | "report";
 }
 
 const MARK = "[Lervo room]";
+
+/** The turn the agent that started a paused exchange receives, to summarize it. */
+export const PAUSED_SUMMARY = [
+  `${MARK} Agents paused after reaching the exchange budget.`,
+  "Summarize the exchange for the owner. Hand whatever is still open to the product owner as a decision; never wait on the owner.",
+].join("\n");
 const RECENT_TURNS = 8;
 const RECENT_BYTES = 16 * 1024;
 const FIRST_LINE = /^\[Lervo room\] (?:From|Answer from) (.+) \((.+)\):$/u;
@@ -59,11 +65,13 @@ export function envelopeText(envelope: RoomEnvelope): string {
       ? `\n\n${MARK} Continue your work with this answer.`
       : envelope.reason === "start"
         ? `\n\n${MARK} You started this conversation for this work, and you lead it. Work here; mention @Name only when your work needs that agent's role or knowledge.`
-        : envelope.reason === "sent"
-          ? `\n\n${MARK} ${envelope.from} sent you this work from another conversation. Do it here, in the conversation you lead; mention @${envelope.from} when you need it or when the work is done.`
-          : envelope.reason === "handed"
-            ? `\n\n${MARK} ${envelope.from} started this conversation for your work and handed it to you: you lead it and change the files here. Do the work yourself; mention @${envelope.from} when you need it or when the work is done, and @Name for another agent's role or knowledge.`
-            : `\n\n${MARK} Answer here; your answer returns to ${envelope.from}. Mention @Name only when your work needs that agent's role or knowledge.`;
+        : envelope.reason === "report"
+          ? `\n\n${MARK} ${envelope.from} reports from a sub-conversation it works in for you. Answer here; mention @${envelope.from} to answer it there.`
+          : envelope.reason === "sent"
+            ? `\n\n${MARK} ${envelope.from} sent you this work from another conversation. Do it here, in the conversation you lead; mention @${envelope.from} when you need it or when the work is done.`
+            : envelope.reason === "handed"
+              ? `\n\n${MARK} ${envelope.from} started this conversation for your work and handed it to you: you lead it and change the files here. Do the work yourself; mention @${envelope.from} when you need it or when the work is done, and @Name for another agent's role or knowledge.`
+              : `\n\n${MARK} Answer here; your answer returns to ${envelope.from}. Mention @Name only when your work needs that agent's role or knowledge.`;
   return `${head}\n${envelope.message.trim()}${recalled}${guide}`;
 }
 

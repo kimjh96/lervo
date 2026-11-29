@@ -6,7 +6,6 @@ import {
 
 import {
   conversationOf,
-  conversationsLedBy,
   hostedLaunchRecordsPath,
   latestHostedLaunch,
   latestHostedLaunchOfSession,
@@ -16,6 +15,7 @@ import { learnedEntries } from "./core-link-agent-context.js";
 import { clipAtWord } from "./conversation-note-text.js";
 import { hiringGuidanceFor } from "./room-hiring-guidance.js";
 import type { RoomContext } from "./room-router.js";
+import { subConversationLines } from "./room-subconversations.js";
 import { teamAgents, type TeamAgent } from "./workspace-participants.js";
 import { worktreesByBranch } from "./workspace-start-effects.js";
 
@@ -45,6 +45,8 @@ export async function loadRoomContext(sessionId: string): Promise<SessionRoom | 
   if (repository === null) return null;
   // A member's session takes part in the conversation its own workspace belongs to.
   const workspaceId = conversationOf(record);
+  // A sub-conversation's reports to the agent that started it go up to its parent (ADR-0666).
+  const lead = await latestHostedLaunch(path, workspaceId);
   const sessions = new Map<string, string>();
   const branches = new Map<string, string>();
   for (const room of await roomSessionRecords(path, workspaceId))
@@ -61,6 +63,9 @@ export async function loadRoomContext(sessionId: string): Promise<SessionRoom | 
     team: await teamAgents(repository.repositoryRoot),
     sessions,
     branches,
+    ...(lead?.parent !== undefined && lead.startedBy !== undefined
+      ? { parent: { workspaceId: lead.parent, startedBy: lead.startedBy } }
+      : {}),
     ...(record.access === "read" ? { readOnly: true } : {}),
   };
 }
@@ -95,35 +100,6 @@ function namedWithIds(
     .map((agent) => `${agent.displayName} (${agent.roleName}, ${agent.agentId})`)
     .join(", ");
 }
-
-/** The most teammates' conversations a block names, so the block stays bounded. */
-const LISTED_CONVERSATIONS = 12;
-
-/**
- * The open conversations the session's teammates lead, newest first, as `send` names them
- * (ADR-0657): the lead, the workspace ID, and the branch. A conversation whose worktree is gone,
- * such as a retired one, is not listed.
- */
-async function teammateConversations(
-  context: RoomContextLike,
-  teammates: readonly TeamAgent[],
-): Promise<string[]> {
-  if (context.repositoryRoot === undefined || teammates.length === 0) return [];
-  const path = hostedLaunchRecordsPath();
-  const live = await worktreesByBranch(context.repositoryRoot);
-  const lines: string[] = [];
-  for (const teammate of teammates)
-    for (const workspaceId of await conversationsLedBy(path, teammate.agentId)) {
-      if (workspaceId === context.workspaceId) continue;
-      const record = await latestHostedLaunch(path, workspaceId);
-      if (record?.projectId !== context.projectId || !live.has(record.branch)) continue;
-      lines.push(`- ${teammate.displayName}: ${workspaceId} (${record.branch})`);
-      if (lines.length >= LISTED_CONVERSATIONS) return lines;
-    }
-  return lines;
-}
-
-type RoomContextLike = Pick<SessionRoom, "workspaceId" | "projectId" | "repositoryRoot">;
 
 /** The most of an agent's own notes its session's start recalls. */
 const RECALLED_NOTES = 3;
@@ -184,7 +160,10 @@ export async function roomBlock(sessionId: string): Promise<string | null> {
   const others = context.team.filter((agent) => agent.agentId !== self.agentId);
   const present = others.filter((agent) => context.sessions.has(agent.agentId));
   const notes = await ownNotes(context.repositoryRoot, self.agentId);
-  const led = await teammateConversations(context, others).catch(() => []);
+  const starter = context.team.find((agent) => agent.agentId === context.parent?.startedBy);
+  const subs = await subConversationLines(context, self, starter?.displayName ?? null).catch(
+    () => [],
+  );
   const worktrees = await worktreeLines(context, context.team).catch(() => []);
   const hiring = await hiringGuidanceFor(
     context.repositoryRoot,
@@ -204,13 +183,8 @@ export async function roomBlock(sessionId: string): Promise<string | null> {
     worktrees.length === 0
       ? null
       : ["Where each agent of this conversation works:", ...worktrees].join("\n"),
-    `Start a separate conversation only for a topic of its own, never for work inside this conversation's topic: run \`lervo workspace start --repository ${context.projectId} --started-by ${self.agentId} --title "<title>" --json <<'EOF'\`, then its first turn, then \`EOF\`. It opens when your turn ends. You lead it unless you add \`--lead <agent ID>\` to hand it to the teammate whose topic it is: that teammate leads it, your request is its first turn, and it mentions you when it needs you.`,
-    led.length === 0
-      ? null
-      : [
-          `Work in this conversation's topic goes to the teammate here, by mention, even when that teammate leads conversations of its own. Send to one of those only work that belongs to its own topic: run \`lervo workspace send --workspace <workspace ID> --from ${self.agentId} --json <<'EOF'\`, then the request, then \`EOF\`. It reaches the lead as your message when your turn ends. Open conversations your teammates lead:`,
-          ...led,
-        ].join("\n"),
+    ...subs,
+    `To open a sub-conversation, run \`lervo workspace start --repository ${context.projectId} --started-by ${self.agentId} --title "<title>" --json <<'EOF'\`, then its first turn, then \`EOF\`. It opens when your turn ends, nested under this conversation. You lead it unless you add \`--lead <agent ID>\` to hand it to the teammate whose work it is: that teammate leads it, your request is its first turn, and its reports to you come back here.`,
     hiring,
     "Hand work over and ask only through these Lervo commands and mentions. Never message another session through a provider's own tools, and never stop a process Lervo runs; when a conversation is no longer needed, say so in your answer and the owner removes it.",
     notes.length === 0

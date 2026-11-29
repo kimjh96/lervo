@@ -8,7 +8,7 @@ const launch = { environment: { PATH: "/usr/bin" } } as unknown as HostedLaunch;
 
 describe("a hosted session's environment", () => {
   it("names the agent and shares the core's Lervo state locations that are set", () => {
-    const shared = withSessionEnvironment(launch, "agt_1", {
+    const shared = withSessionEnvironment(launch, "agt_1", undefined, {
       LERVO_USER_STATE_DIRECTORY: "/state/dev",
       LERVO_WORKSPACES_HOME: "",
       HOME: "/home/me",
@@ -22,6 +22,8 @@ describe("a hosted session's environment", () => {
   });
 
   it("adds nothing a default core leaves unset", () => {
-    expect(withSessionEnvironment(launch, undefined, {}).environment).toEqual({ PATH: "/usr/bin" });
+    expect(withSessionEnvironment(launch, undefined, undefined, {}).environment).toEqual({
+      PATH: "/usr/bin",
+    });
   });
 });

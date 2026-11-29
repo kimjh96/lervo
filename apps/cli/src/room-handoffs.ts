@@ -12,7 +12,7 @@ import type { TeamAgent } from "./workspace-participants.js";
 
 /** The line a handed-out turn opens with in the conversation it reaches. */
 export interface HandOffOrigin {
-  readonly code: "conversation_started_by" | "work_sent_from";
+  readonly code: "conversation_started_by" | "work_sent_from" | "reported_from" | "answered_from";
   /** The conversation it came from, which the line opens. */
   readonly workspace: string;
 }

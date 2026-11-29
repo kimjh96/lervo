@@ -379,6 +379,14 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 64
+        },
+        "parentWorkspaceId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "doneAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
         }
       }
     },
