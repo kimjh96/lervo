@@ -21,8 +21,10 @@ Two defects combined. A role was written where only one checkout could read it. 
 ### A role change in a linked worktree writes to the main checkout
 
 - `lervo role add|edit|remove`, the core link's `role.add`, `role.edit`, and `role.remove`, and a hire that writes a template role resolve the checkout's roots as ADR-0633 does. In a linked worktree whose main checkout is a Lervo repository, the role source is written to the main checkout. The main checkout is registered on this host or keeps its event store. Every checkout of the repository resolves the role from there.
-- A main checkout, a single checkout, a live worker workspace, and a worktree whose main checkout Lervo does not record write to themselves, as before. A worker workspace keeps its own root, so its changes still integrate through its workspace.
-- Validation, the binding refresh of an edit, the removed source kept for undo, and the effect notice all use the main checkout. A role ID or name that either checkout already names is taken.
+- A main checkout and a single checkout write to themselves, as before.
+- Any other linked worktree fails with `role_checkout_unavailable` and writes nothing. That covers a worktree whose main checkout is neither registered nor keeps a store, one for which Git names no main checkout, and a live worker workspace, whose changes integrate through review. Writing the role into that worktree alone is exactly what hid axli's team. A hire there fails the same way only when it would have to write a template role that does not resolve yet.
+- In the main checkout's files, a role change writes only `.lervo/roles/<role-id>.json`. Its effect notice and the source kept for undo go to the main checkout's ignored Lervo data, where ADR-0633 already records a worktree's evidence.
+- Validation and the binding refresh of an edit use the main checkout. A role ID or name that either checkout already names is taken: `role_exists` or `role_name_conflict`. A source already in the main checkout is never overwritten by an add, and an edit or a remove whose source changed after it was read fails with `role_contract_stale` and writes nothing.
 - The worktree gets no copy of an added role. Its own copy would win over the main checkout's in that worktree. The next edit from another checkout would leave it stale, so that worktree would fail its agents' bindings. A worktree that already holds its own copy from its commit follows the change when its bytes matched the main checkout's source: an edit replaces it, and a remove deletes it, so the branch carries the change. A copy that differs is the branch's own change, and it stays.
 
 ### An agent whose role does not resolve is listed as `role_unresolved`
@@ -31,7 +33,11 @@ Two defects combined. A role was written where only one checkout could read it. 
 - **Name:** `role_unresolved`, carried as `roleResolution: { status: "unresolved", code }` on the listed agent and on the core link's `agents.list` summary.
 - **Required fields:** `status`, always `unresolved`, and `code`, the roles package's stable reason: `role_not_found`, `role_profile_invalid`, or `role_contract_stale`. The agent keeps its stored `roleId`, `roleVersion`, and `roleContractHash`.
 - **Privacy:** the state names only the role ID already on the agent and a fixed code. It carries no file path and no error message. It is a read-time projection: the registry never stores it, and a read ignores one that was stored.
-- **Failure meaning:** the checkout cannot verify the agent's binding, so it grants nothing under that role. Claiming an assignment, a managed run's execution authority, widening a conversation lease, and recording or acknowledging a handoff fail with `agent_role_unresolved`. Commands that resolve the role themselves, such as organization authority, fail with the role's own code. Listing, display, pausing, resuming, retiring, renaming, marks, and moving the agent to a role that resolves need no contract and still work. A change to another agent writes the unresolved agent's record back unchanged.
+- **Failure meaning:** the agent is shown and nothing more. The checkout cannot verify its binding, so it grants nothing under that role:
+  - No work is assigned to it. Every assignment reaches an agent through a claim, and claiming, a managed run's execution authority, widening a conversation lease, and recording or acknowledging a handoff fail with `agent_role_unresolved`.
+  - No session is launched for it. Starting a conversation with it, joining it to one, and reopening its session fail with `agent_role_unresolved` before any worktree or provider process is made.
+  - Commands that resolve the role themselves, such as organization authority, fail with the role's own code.
+  - Listing, display, pausing, resuming, retiring, renaming, marks, and moving the agent to a role that resolves need no contract and still work. A change to another agent writes the unresolved agent's record back unchanged.
 - A stale binding of a role that does resolve still fails the read with `agent_state_conflict`. The role-binding migration repairs that case. This decision does not change it.
 
 ## Consequences
