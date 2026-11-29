@@ -133,7 +133,7 @@ async function untaggedPreparation(
  * Whether the fetched base carries the release workflows that open a release candidate or prepare
  * a labeled pull request. Without them no such pull request means a release, so GitHub is not asked.
  * The check reads the fetched base, never the working tree. Git exits 128 for a path the commit
- * lacks; the base itself was just read by the preparation signal, so 128 here means absent.
+ * lacks; signal 1 has just read that same ref, so 128 means the workflow is absent.
  */
 async function releaseTooling(
   root: string,

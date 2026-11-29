@@ -391,5 +391,28 @@ it("names a release hold's own remedy once its wait is spent (ADR-0686)", () => 
     instruction: expect.stringContaining("closing a pull request does not end that hold"),
   });
   expect(held("release_unreadable").instruction).toContain("holds the merge");
+  expect(held("release_unreadable").instruction).not.toContain("gh auth status");
   expect(held("release_train").instruction).toContain("release follower is paused");
+});
+
+it("names a release read's auth failure as credentials and its rate limit as a retry (ADR-0686)", () => {
+  const failed = (detail: string) =>
+    knowledgeConvergenceAttentionItems({
+      owner: null,
+      publication: {
+        ...failedPublication,
+        failure: {
+          ...failedPublication.failure!,
+          code: "knowledge_publication_merge_failed",
+          detail,
+        },
+      },
+    })[0] as { state?: string; requiresUserAction?: boolean; instruction?: string };
+  expect(failed("gh find exit 4 auth")).toMatchObject({
+    state: "credentials_missing",
+    requiresUserAction: true,
+  });
+  const limited = failed("gh find exit 1 rate_limited");
+  expect(limited.state).not.toBe("credentials_missing");
+  expect(limited.instruction).toContain("GitHub rate-limited the gh CLI");
 });

@@ -1,9 +1,11 @@
 import { expect, it, vi } from "vitest";
 
-import type {
-  KnowledgePublicationForge,
-  KnowledgePublicationMergeGate,
+import {
+  KnowledgePublicationForgeError,
+  type KnowledgePublicationForge,
+  type KnowledgePublicationMergeGate,
 } from "../src/knowledge-publication-forge.js";
+import { PublicationFailure } from "../src/knowledge-publication-failure.js";
 import { mergeKnowledgePublication } from "../src/knowledge-publication-merge.js";
 import type { KnowledgePublicationReleaseHold } from "../src/knowledge-publication-release-hold.js";
 
@@ -67,3 +69,29 @@ it("fails the merge on an unexpected release read error, without merging", async
   ).rejects.toMatchObject({ code: "knowledge_publication_merge_failed", transient: false });
   expect(merge).not.toHaveBeenCalled();
 });
+
+it.each([
+  ["rate_limited", true],
+  ["auth", false],
+] as const)(
+  "keeps a %s release read as the merge failure's cause with its class",
+  async (failureClass, transient) => {
+    const { value, merge } = forge("ready");
+    const cause = new KnowledgePublicationForgeError("find", 1, failureClass);
+    const failure = await mergeKnowledgePublication({
+      ...input,
+      forge: value,
+      releaseHold: async () => {
+        throw cause;
+      },
+    }).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(PublicationFailure);
+    expect(failure).toMatchObject({
+      code: "knowledge_publication_merge_failed",
+      detail: `gh find exit 1 ${failureClass}`,
+      transient,
+    });
+    expect((failure as PublicationFailure).cause).toBe(cause);
+    expect(merge).not.toHaveBeenCalled();
+  },
+);
