@@ -44,11 +44,52 @@ const WILDCARD = /[*?[]/u;
 type Words = { readonly words: readonly string[] };
 
 /**
- * Splits a command into statements at `;`, `&&`, `||`, `|`, and line ends, outside quotes. The
- * `|` of `>|`, which writes over a file the shell would protect, stays in its word.
+ * The here-document delimiters a line's statements open, in order: `<<EOF`, `<< 'EOF'`, and
+ * `<<-EOF`, whose body may indent its lines with tabs. `<<<` is a here-string and opens none.
+ */
+function hereDocuments(line: readonly Words[]): { delimiter: string; tabs: boolean }[] {
+  const opened: { delimiter: string; tabs: boolean }[] = [];
+  for (const { words } of line)
+    words.forEach((word, at) => {
+      const operator = /^<<(?!<)(-?)(.*)$/u.exec(word);
+      if (operator === null) return;
+      const delimiter = operator[2] !== "" ? operator[2]! : words[at + 1];
+      if (delimiter !== undefined && delimiter !== "")
+        opened.push({ delimiter, tabs: operator[1] === "-" });
+    });
+  return opened;
+}
+
+/**
+ * Where the line after `newline` starts once the bodies of `opened` are skipped: each body runs
+ * to the line that is exactly its delimiter. A body is text the command writes or reads, never
+ * a statement, so a conflict marker such as `>>>>>>> main` in it is not a redirection.
+ */
+function afterHereDocuments(
+  command: string,
+  newline: number,
+  opened: readonly { delimiter: string; tabs: boolean }[],
+): number {
+  let at = newline + 1;
+  for (const { delimiter, tabs } of opened) {
+    while (at < command.length) {
+      const end = command.indexOf("\n", at);
+      const line = command.slice(at, end === -1 ? command.length : end);
+      at = end === -1 ? command.length : end + 1;
+      if ((tabs ? line.replace(/^\t+/u, "") : line) === delimiter) break;
+    }
+  }
+  return at;
+}
+
+/**
+ * Splits a command into statements at `;`, `&&`, `||`, `|`, and line ends, outside quotes, and
+ * skips here-document bodies. The `|` of `>|`, which writes over a file the shell would protect,
+ * stays in its word.
  */
 function statements(command: string): Words[] {
   const all: Words[] = [];
+  let lineStart = 0;
   let words: string[] = [];
   let word = "";
   let quote: "'" | '"' | null = null;
@@ -77,7 +118,12 @@ function statements(command: string): Words[] {
       word += command[(at += 1)]!;
       started = true;
     } else if (char === " " || char === "\t") endWord();
-    else if (char === "\n" || char === ";") endStatement();
+    else if (char === "\n") {
+      endStatement();
+      const opened = hereDocuments(all.slice(lineStart));
+      lineStart = all.length;
+      if (opened.length > 0) at = afterHereDocuments(command, at, opened) - 1;
+    } else if (char === ";") endStatement();
     else if (char === "&" && command[at + 1] === "&") {
       endStatement();
       at += 1;
@@ -106,7 +152,63 @@ function target(operand: string, directory: string, kind: "file" | "directory") 
   return { path: isAbsolute(operand) ? resolve(operand) : resolve(directory, operand), kind };
 }
 
-const operandsOf = (words: readonly string[]) => words.filter((word) => !word.startsWith("-"));
+/** A command's operands: its words that are not options. An empty word names no path. */
+const operandsOf = (words: readonly string[]) =>
+  words.filter((word) => word !== "" && !word.startsWith("-"));
+
+/** The single-letter options of `sed` and `perl` whose value follows them, attached or next. */
+const VALUE_OPTIONS = { sed: new Set(["e", "f", "l"]), perl: new Set(["e", "E", "I"]) } as const;
+/** The long `sed` options whose value follows them, after `=` or as the next word. */
+const SED_VALUE_OPTIONS = new Set(["--expression", "--file", "--line-length"]);
+
+/**
+ * The files an in-place `sed` or `perl` edits, or none when it does not edit in place. `-i` may
+ * carry a backup suffix, attached as in `-i.bak` or, for BSD `sed`, as the next word when that
+ * word is empty or starts with a dot, as in `sed -i '' …`. The values of `-e`, `-f`, and their
+ * long forms are scripts, and the first operand is the script only when none of them is given.
+ */
+function inPlaceFiles(command: "sed" | "perl", rest: readonly string[]): string[] {
+  let inPlace = false;
+  let scripted = false;
+  const operands: string[] = [];
+  for (let at = 0; at < rest.length; at += 1) {
+    const word = rest[at]!;
+    if (word === "--") {
+      operands.push(...rest.slice(at + 1));
+      break;
+    }
+    if (word.startsWith("--")) {
+      const [name, ...value] = word.split("=");
+      if (name === "--in-place") inPlace = true;
+      else if (command === "sed" && SED_VALUE_OPTIONS.has(name!)) {
+        scripted ||= name !== "--line-length";
+        if (value.length === 0) at += 1;
+      }
+      continue;
+    }
+    if (!word.startsWith("-") || word === "-") {
+      operands.push(word);
+      continue;
+    }
+    for (let letter = 1; letter < word.length; letter += 1) {
+      const option = word[letter]!;
+      const last = letter === word.length - 1;
+      if (option === "i") {
+        inPlace = true;
+        const next = rest[at + 1];
+        if (last && command === "sed" && next !== undefined && /^(?:\..*)?$/u.test(next)) at += 1;
+        break;
+      }
+      if (VALUE_OPTIONS[command].has(option)) {
+        scripted ||= option !== "l" && option !== "I";
+        if (last) at += 1;
+        break;
+      }
+    }
+  }
+  if (!inPlace) return [];
+  return operandsOf(scripted ? operands : operands.slice(1));
+}
 
 /** The operands of a statement's command that it writes, with their kind. */
 function written(words: readonly string[]): { operand: string; kind: "file" | "directory" }[] {
@@ -132,11 +234,8 @@ function written(words: readonly string[]): { operand: string; kind: "file" | "d
       return last === undefined ? [] : [{ operand: last, kind: recursive ? "directory" : "file" }];
     }
     case "sed":
-    case "perl": {
-      if (!rest.some((word) => /^-[a-zA-Z]*i/u.test(word))) return [];
-      // The first operand is the script, after -e or alone; the rest are files.
-      return operands.slice(1).map((operand) => ({ operand, kind: "file" }));
-    }
+    case "perl":
+      return inPlaceFiles(command, rest).map((operand) => ({ operand, kind: "file" }));
     case "git": {
       const [subcommand, ...paths] = operands;
       return subcommand === "mv" || subcommand === "rm"
@@ -154,9 +253,10 @@ function shellIntent(command: string, workingDirectory: string): HostedWriteInte
   let directory = workingDirectory;
   let undetected = false;
   const add = (operand: string, kind: "file" | "directory") => {
-    const found = target(operand, directory, kind);
+    // An operand that starts like an operator, such as `>>>>>`, is a misread word, not a path.
+    const found = /^[<>]/u.test(operand) ? null : target(operand, directory, kind);
     if (found === null) undetected = true;
-    else if (!found.path.startsWith("/dev/")) targets.push(found);
+    else if (!found.path.startsWith("/dev/")) targets.push({ ...found, operand });
   };
   for (const statement of statements(command)) {
     const words: string[] = [];
@@ -164,7 +264,7 @@ function shellIntent(command: string, workingDirectory: string): HostedWriteInte
       const word = statement.words[at]!;
       // Input redirection reads; its file is not an operand.
       if (word.startsWith("<")) {
-        if (word === "<" || word === "<<" || word === "<<<") at += 1;
+        if (word === "<" || word === "<<" || word === "<<-" || word === "<<<") at += 1;
         continue;
       }
       const redirect = REDIRECTION.exec(word);
