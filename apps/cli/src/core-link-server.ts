@@ -70,7 +70,11 @@ export class CoreLinkServer {
       handlers.writeConversationNote,
       handlers.pendingSends === undefined || handlers.settleSend === undefined
         ? undefined
-        : { load: handlers.pendingSends, settle: handlers.settleSend },
+        : {
+            load: handlers.pendingSends,
+            settle: handlers.settleSend,
+            ...(handlers.noteOwnerTurn === undefined ? {} : { ownerSpoke: handlers.noteOwnerTurn }),
+          },
     );
   }
 

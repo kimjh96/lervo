@@ -14,6 +14,8 @@ export interface RoomSends {
   readonly load: (agentId: string) => Promise<readonly PendingSend[]>;
   /** Drops a send once its delivery went out, so a restarted core never delivers it again. */
   readonly settle: (sendId: string) => Promise<unknown>;
+  /** Notes the owner's turn in a conversation, which ends a lead's run of sends (ADR-0670). */
+  readonly ownerSpoke?: (workspaceId: string) => Promise<unknown>;
 }
 
 /** Opened conversations remembered so a start opens once; far more than starts can wait. */
@@ -160,7 +162,23 @@ export class RoomLink {
     // Each turn rereads its conversation, so an agent paused or retired since, by the interface
     // or the terminal, is no longer mentioned when this turn ends.
     this.refresh(sessionId);
+    if (deliveryId === undefined) this.noteOwnerTurn(sessionId, events);
     return this.router.sent(sessionId, deliveryId, events);
+  }
+
+  /** A turn the owner typed, not one a delivery carried, ends a lead's run of sends there. */
+  private noteOwnerTurn(sessionId: string, events: readonly HostedDecodedEvent[]): void {
+    const ownerSpoke = this.roomSends?.ownerSpoke;
+    const workspaceId = this.router.conversationOf(sessionId);
+    if (ownerSpoke === undefined || workspaceId === null) return;
+    if (!events.some((event) => event.kind === "item" && event.content.kind === "user_message"))
+      return;
+    this.track(
+      ownerSpoke(workspaceId).then(
+        () => undefined,
+        () => undefined,
+      ),
+    );
   }
 
   output(

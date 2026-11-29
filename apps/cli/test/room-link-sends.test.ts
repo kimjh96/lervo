@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -11,7 +11,9 @@ import {
   AGENT_SENDS_PER_HOUR,
   dropPendingSend,
   pendingSendsOf,
+  recordOwnerTurn,
   recordPendingSend,
+  selfSendChain,
   type PendingSend,
 } from "../src/room-sends.js";
 
@@ -66,6 +68,88 @@ describe("work an agent sends to a teammate's conversation", () => {
     ).not.toBeNull();
   });
 
+  it("reads a relation a later CLI adds as own, so the send is still delivered", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "lervo-room-sends-"));
+    directories.push(directory);
+    const path = join(directory, "room-sends.json");
+    const at = new Date("2026-11-28T00:00:00.000Z");
+    const later = {
+      ...send,
+      preparedAt: at.toISOString(),
+      from: { workspaceId: "wsp_a", title: "A", relation: "cousin" },
+    };
+    await writeFile(path, JSON.stringify({ schemaVersion: 1, sends: [later], sent: [] }), {
+      mode: 0o600,
+    });
+    expect(await pendingSendsOf(path, "agt_bora", at)).toMatchObject([
+      { sendId: "snd_1", from: { relation: "own" } },
+    ]);
+  });
+
+  it("counts the sends in a row between two conversations one agent leads", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "lervo-room-sends-"));
+    directories.push(directory);
+    const path = join(directory, "room-sends.json");
+    const at = new Date("2026-11-28T00:00:00.000Z");
+    const own = (workspaceId: string, from: string) => ({
+      workspaceId,
+      agentId: "agt_mach",
+      sessionId: null,
+      title: workspaceId,
+      sentBy: "agt_mach",
+      text: "Continue.",
+      from: { workspaceId: from, title: from, relation: "own" as const },
+    });
+    const pair = { from: "wsp_a", to: "wsp_b" };
+    await recordPendingSend(path, own("wsp_b", "wsp_a"), at);
+    await recordPendingSend(path, own("wsp_a", "wsp_b"), at);
+    // A send that touches neither conversation is passed over.
+    const { from: _unused, ...elsewhere } = own("wsp_c", "wsp_a");
+    await recordPendingSend(path, elsewhere, at);
+    expect(await selfSendChain(path, "agt_mach", pair, at)).toBe(2);
+    // Another agent's send into either conversation ends the run.
+    const { from: _teammate, ...teammate } = own("wsp_a", "wsp_x");
+    await recordPendingSend(path, { ...teammate, sentBy: "agt_bora" }, at);
+    expect(await selfSendChain(path, "agt_mach", pair, at)).toBe(0);
+    await recordPendingSend(path, own("wsp_b", "wsp_a"), at);
+    expect(await selfSendChain(path, "agt_mach", pair, at)).toBe(1);
+    // A cycle through three conversations is one run, not three pairs.
+    await recordPendingSend(path, own("wsp_c", "wsp_b"), at);
+    await recordPendingSend(path, own("wsp_a", "wsp_c"), at);
+    expect(await selfSendChain(path, "agt_mach", pair, at)).toBe(3);
+    // The owner's turn in one of them ends the run, and only its newest is kept.
+    await recordOwnerTurn(path, "wsp_c", at);
+    await recordOwnerTurn(path, "wsp_c", at);
+    expect(await selfSendChain(path, "agt_mach", pair, at)).toBe(0);
+    await recordPendingSend(path, own("wsp_b", "wsp_a"), at);
+    expect(await selfSendChain(path, "agt_mach", pair, at)).toBe(1);
+    // An hour later the run is forgotten.
+    const later = new Date(at.getTime() + 60 * 60_000 + 1);
+    expect(await selfSendChain(path, "agt_mach", pair, later)).toBe(0);
+  });
+
+  it("loses no waiting send when sends, deliveries, and owner turns write at once", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "lervo-room-sends-"));
+    directories.push(directory);
+    const path = join(directory, "room-sends.json");
+    const at = new Date("2026-11-28T00:00:00.000Z");
+    const { sendId: _sendId, preparedAt: _preparedAt, ...request } = send;
+    const first = await recordPendingSend(path, request, at);
+    // Each writer reads the whole file and writes it back; overlapping, one would drop another's.
+    await Promise.all([
+      ...Array.from({ length: 8 }, (_, index) =>
+        recordPendingSend(path, { ...request, sentBy: `agt_${index}` }, at),
+      ),
+      ...Array.from({ length: 8 }, (_, index) => recordOwnerTurn(path, `wsp_${index}`, at)),
+      dropPendingSend(path, first?.sendId ?? "", at),
+    ]);
+    const waiting = await Promise.all(
+      Array.from({ length: 8 }, (_, index) => pendingSendsOf(path, `agt_${index}`, at)),
+    );
+    expect(waiting.map((sends) => sends.length)).toEqual(Array(8).fill(1));
+    expect(await pendingSendsOf(path, "agt_bora", at)).toEqual([]);
+  });
+
   it("delivers a send to the lead's session once, at the sender's turn end, and settles it", async () => {
     const tasks: Promise<void>[] = [];
     const settled: string[] = [];
@@ -117,6 +201,87 @@ describe("work an agent sends to a teammate's conversation", () => {
     expect(settled).toEqual(["snd_1"]);
     // A later turn never sends it again.
     expect(link.output("d1", "s-bora", [ended]).deliveries ?? []).toEqual([]);
+  });
+
+  it("notes a turn the owner typed, not one a delivery carried, for the send backstop", async () => {
+    const tasks: Promise<void>[] = [];
+    const spoke: string[] = [];
+    const link = new RoomLink(
+      () =>
+        Promise.resolve({
+          workspaceId: "wsp_main",
+          projectId: "prj_1",
+          agentId: "agt_bora",
+          team,
+          sessions: new Map([["agt_bora", "s-bora"]]),
+        }),
+      (task) => void tasks.push(task),
+      () => Promise.resolve([]),
+      undefined,
+      undefined,
+      undefined,
+      {
+        load: () => Promise.resolve([]),
+        settle: () => Promise.resolve(),
+        ownerSpoke: (workspaceId) => {
+          spoke.push(workspaceId);
+          return Promise.resolve();
+        },
+      },
+    );
+    link.opened("d1", "s-bora", true);
+    await Promise.all(tasks.splice(0));
+    const typed: HostedDecodedEvent = {
+      kind: "item",
+      content: { kind: "user_message", text: "Keep going." },
+      createdAtMs: 1,
+    };
+    link.sent("d1", "s-bora", "dlv_1", [typed]);
+    expect(spoke).toEqual([]);
+    link.sent("d1", "s-bora", undefined, [typed]);
+    await Promise.all(tasks.splice(0));
+    expect(spoke).toEqual(["wsp_main"]);
+  });
+
+  it("frames work a lead sent from its other conversation as its own", async () => {
+    const tasks: Promise<void>[] = [];
+    const own: PendingSend = {
+      ...send,
+      agentId: "agt_bora",
+      sentBy: "agt_bora",
+      from: { workspaceId: "wsp_main", title: "Rebuild plan", relation: "parent" },
+    };
+    let waiting: PendingSend[] = [];
+    const link = new RoomLink(
+      () =>
+        Promise.resolve({
+          workspaceId: "wsp_main",
+          projectId: "prj_1",
+          agentId: "agt_bora",
+          team,
+          sessions: new Map([["agt_bora", "s-bora"]]),
+        }),
+      (task) => void tasks.push(task),
+      () => Promise.resolve([]),
+      undefined,
+      undefined,
+      undefined,
+      { load: () => Promise.resolve(waiting), settle: () => Promise.resolve() },
+    );
+    link.opened("d1", "s-bora", true);
+    await Promise.all(tasks.splice(0));
+    waiting = [own];
+    link.output("d1", "s-bora", [tool]);
+    await Promise.all(tasks.splice(0));
+    const handed = link.output("d1", "s-bora", [ended]);
+    const text = handed.deliveries?.[0]?.text ?? "";
+    expect(text).toContain('This work comes from your parent conversation "Rebuild plan"');
+    expect(text).not.toContain("yourself");
+    expect(text).not.toContain("mention @Bora");
+    // The sending conversation's line names the target as its sub-conversation, not a sender.
+    expect(handed.events.at(-1)).toMatchObject({
+      content: { code: "work_sent", parameters: { relation: "sub", workspace: "wsp_mach" } },
+    });
   });
 
   it("opens the lead's turn with who sent the work, and from where", () => {

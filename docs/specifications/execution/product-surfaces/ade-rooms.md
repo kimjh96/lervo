@@ -137,16 +137,19 @@ Work for a conversation a teammate already leads goes there rather than to a new
 1. **The command.** The agent runs `lervo workspace send --workspace <workspace> --from <agent> --json`, with the request on standard input. The room block lists the open conversations each teammate leads, by lead, workspace ID, and branch, at most 12. A read-access session's allowlist admits the command.
 2. **The guard.**
    - `--from` must be the calling session's agent (`agent_not_caller`).
-   - The conversation must have a lead (`send_target_invalid`) that is not the sender (`send_target_self`).
+   - The conversation must have a lead (`send_target_invalid`).
+   - The lead may be the sender when it sends from another conversation's session ([ADR-0670](../../../decisions/coordination/conversations/agent-organization/0670-let-a-lead-send-work-between-its-own-conversations.md)). A send to the calling session's own conversation, or from a session without `LERVO_CONVERSATION_ID`, is refused (`send_target_self`).
    - Both must be active teammates (`participant_invalid`).
    - An agent sends at most 24 times an hour (`conversation_send_limited`), a backstop.
-3. **The delivery.** The command records a pending send beside the pending starts: the lead, its session, and the conversation's title. When the sender's turn ends, the core delivers the request to the lead's session as the sender's message. The message tells the lead to do the work there and to mention the sender when it needs it or when the work is done. The resident drops the send once delivered, so a restarted core never delivers it twice.
+   - Conversations one agent leads send each other work at most three times in a row within an hour, counted across all of them, until the owner speaks or another agent sends in one of them (`conversation_send_loop_limited`), a backstop.
+3. **The delivery.** The command records a pending send beside the pending starts: the lead, its session, and the conversation's title. When the sender's turn ends, the core delivers the request to the lead's session as the sender's message. The message tells the lead to do the work there and to mention the sender when it needs it or when the work is done. A send between one lead's own conversations also records the sender's conversation and how the two relate (`sub`, `parent`, or `own`, from the sub-conversation links), and its message says the work comes from the lead's parent or sub-conversation and asks for one send back when the work is done. The resident drops the send once delivered, so a restarted core never delivers it twice.
 4. **A stopped lead.** A lead whose session stopped, such as one that rested, resumes through `room.join` as the conversation's own session, not as a joined agent's, and then receives the turn.
 5. **What the conversations show.**
    - The sender's conversation shows "Bora sent work to Port the verifier".
    - The lead's conversation opens the turn with "Sent by Bora from Rebuild plan", then the request as Bora's message.
    - When the core names how the two conversations relate (`relation` `sub` or `parent` on `work_sent` and `work_sent_from`, ADR-0670), the lines name the relation instead of the agent: "Sent work to the sub-conversation Checker" and "From the parent conversation Rebuild plan". A request that this conversation's own lead sent from such a conversation shows without "From <name>", since the line above names where it came from. Each title opens its conversation.
    - Each title opens the other conversation.
+   - Between one lead's own conversations the lines carry `relation` and name the conversations instead of the agent: "Sent work to the sub-conversation Verifier" and "From the parent conversation Rebuild plan" (ADR-0670).
 
 ## Memory from conversation (slice 3)
 

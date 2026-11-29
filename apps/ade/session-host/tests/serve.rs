@@ -35,6 +35,10 @@ struct FakeCore;
 /// The `room.join` arguments the fake core received: workspace, agent, and instruction.
 static JOINS: std::sync::Mutex<Vec<(String, String, String)>> = std::sync::Mutex::new(Vec::new());
 
+/// The delivery each turn the decoder sent as a delivery carried, so a test can tell it from the
+/// owner's typed turn, which carries none.
+static DELIVERED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
 /// The exits that sessions reported to the fake core, by session.
 static EXITS: std::sync::Mutex<Vec<(String, Option<u8>)>> = std::sync::Mutex::new(Vec::new());
 
@@ -62,7 +66,8 @@ impl StreamDecoder for LineDecoder {
     }
 
     /// A delivered turn shows as its sender's message, as the core decodes it.
-    async fn send_delivery(&mut self, text: &str, _delivery_id: &str) -> (Vec<u8>, Vec<Decoded>) {
+    async fn send_delivery(&mut self, text: &str, delivery_id: &str) -> (Vec<u8>, Vec<Decoded>) {
+        DELIVERED.lock().unwrap().push(delivery_id.to_owned());
         let shown = Decoded::Conversation(Input::Item {
             content: Content::PeerMessage {
                 from: "Elio".to_owned(),
@@ -1181,7 +1186,14 @@ async fn opens_a_conversation_its_lead_started_as_the_workspaces_own_session() {
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    assert_eq!(started_items.len(), 2, "{started_items:?}");
+    // Its first turn is the start's delivery, never a turn the owner typed: the core counts only
+    // a turn without a delivery as the owner's (ADR-0670).
+    assert_eq!(
+        started_items,
+        ["peer:Elio:first-turn", "agent:first-turn"],
+        "{started_items:?}"
+    );
+    assert!(DELIVERED.lock().unwrap().iter().any(|id| id == "dlv_start"));
 
     // Opening the new conversation finds that session, as its own.
     client

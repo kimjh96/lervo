@@ -24,7 +24,12 @@ import { loadRoomContext } from "./room-context.js";
 import { writeConversationNote } from "./conversation-notes.js";
 import { roomAnswers } from "./room-answers.js";
 import { recordRoomEvents } from "./room-events.js";
-import { dropPendingSend, pendingSendsOf, pendingSendsPath } from "./room-sends.js";
+import {
+  dropPendingSend,
+  pendingSendsOf,
+  pendingSendsPath,
+  recordOwnerTurn,
+} from "./room-sends.js";
 import { pendingStartsOf, pendingStartsPath } from "./room-starts.js";
 
 const transcripts = new WorkspaceTranscripts();
@@ -70,6 +75,7 @@ export const coreLinkHandlers: CoreLinkHandlers = {
   pendingStarts: (agentId) => pendingStartsOf(pendingStartsPath(), agentId),
   pendingSends: (agentId) => pendingSendsOf(pendingSendsPath(), agentId),
   settleSend: (sendId) => dropPendingSend(pendingSendsPath(), sendId),
+  noteOwnerTurn: (workspaceId) => recordOwnerTurn(pendingSendsPath(), workspaceId),
   recordRoomEvents,
   writeConversationNote: (note) => writeConversationNote(note),
   routeRoom: routeRoomTurn,

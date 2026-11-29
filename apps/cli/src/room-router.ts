@@ -1,7 +1,7 @@
 // Routing between a conversation's agents inside the resident core (Lervo ADE rooms, "Routing").
 import type { HostedDecodedContent, HostedDecodedEvent } from "@lervo/adapter-contract";
 
-import { envelopeText, PAUSED_SUMMARY, readEnvelope, type RoomTurn } from "./room-envelope.js";
+import { envelopeText, PAUSED_SUMMARY, type RoomTurn } from "./room-envelope.js";
 import type { RoomEvent } from "./room-events.js";
 import type { ConversationNote } from "./conversation-notes.js";
 import { RoomLedger, type RoomMention, type RoomReceipt } from "./room-ledger.js";
@@ -13,6 +13,7 @@ import {
   startHandOffs,
 } from "./room-handoffs.js";
 import { type Crossing, Crossings, crossingText } from "./room-crossing.js";
+import { deliveredTurnEvents } from "./room-delivered-turn.js";
 import { mentionedAgents, turnTargets } from "./room-mentions.js";
 import type { PendingSend } from "./room-sends.js";
 import type { PendingStart } from "./room-starts.js";
@@ -93,6 +94,11 @@ export class RoomRouter {
   /** Records what the core loaded about a session's conversation. */
   know(sessionId: string, context: RoomContext): void {
     this.contexts.set(sessionId, context);
+  }
+
+  /** The conversation a session takes part in, as its room knows it. */
+  conversationOf(sessionId: string): string | null {
+    return this.contexts.get(sessionId)?.workspaceId ?? null;
   }
 
   /** The agent of a session whose conversation the core loaded, or null. */
@@ -193,26 +199,13 @@ export class RoomRouter {
     });
     return events.flatMap((event): HostedDecodedEvent[] => {
       if (event.kind !== "item" || event.content.kind !== "user_message") return [event];
-      if (deliveryId !== undefined) {
-        // A delivered turn is never the owner's: it shows as its sender's message, or not at all
-        // when it only asks for a summary that the paused line already announced.
-        const read = readEnvelope(event.content.text);
-        if (read === null) return [];
-        const peer: HostedDecodedEvent = {
-          ...event,
-          content: { kind: "peer_message", from: read.from, text: read.message },
-        };
-        // Work handed out from another conversation opens with who handed it, and from where.
-        return delivery?.origin === undefined
-          ? [peer]
-          : [
-              this.notice(delivery.origin.code, {
-                agent: read.from,
-                workspace: delivery.origin.workspace,
-              }),
-              peer,
-            ];
-      }
+      if (deliveryId !== undefined)
+        return deliveredTurnEvents(
+          event,
+          event.content.text,
+          delivery?.origin,
+          (code, parameters) => this.notice(code, parameters),
+        );
       if (context !== undefined) {
         const room = this.room(context.workspaceId);
         this.remember(room, { speaker: OWNER, text: event.content.text });
