@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_7f933af42eb58e0b4acd10b5"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Images and files waiting in the reply card sit on their own line above your text, starting where it starts, instead of beside it on the left"
