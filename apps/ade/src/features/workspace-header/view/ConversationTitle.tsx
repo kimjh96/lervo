@@ -11,6 +11,7 @@ import {
   useWorkspaceStore,
 } from "../../workspaces";
 import { ChevronRightIcon } from "../../../ui/icons";
+import { Presence } from "../../../ui/Presence";
 import styles from "./ConversationTitle.module.css";
 
 /**
@@ -44,14 +45,23 @@ function ParentTitle(props: { workspace: Workspace }) {
     [props.workspace, workspaces],
   );
   const select = useWorkspaceStore((store) => store.select);
-  if (parent === undefined) return null;
+  // It comes and goes in its own place, and a new parent crossfades in place, such as when the
+  // parent closes and the nearest listed conversation above it shows instead (owner, 2026-11-29).
   return (
-    <>
-      <button type="button" className={styles.parent} onClick={() => select(parent.workspaceId)}>
-        {parent.title ?? parent.branch}
-      </button>
-      <ChevronRightIcon size="sm" />
-    </>
+    <Presence as="span" contentKey={parent?.workspaceId ?? "none"}>
+      {parent === undefined ? null : (
+        <span className={styles.parentTrail}>
+          <button
+            type="button"
+            className={styles.parent}
+            onClick={() => select(parent.workspaceId)}
+          >
+            {parent.title ?? parent.branch}
+          </button>
+          <ChevronRightIcon size="sm" />
+        </span>
+      )}
+    </Presence>
   );
 }
 

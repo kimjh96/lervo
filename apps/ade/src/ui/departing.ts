@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { motion } from "../design/generated/motion";
+import { leavingMs } from "./reduced-motion";
 
 /**
  * The items that left a list and still fade out: those that were in `previous` or already leaving,
@@ -37,7 +37,7 @@ export function useDeparting<T>(items: readonly T[], keyOf: (item: T) => string)
   const leaving = departed.map(keyOf).join(" ");
   useEffect(() => {
     if (leaving === "") return;
-    const timer = setTimeout(() => setDeparted([]), motion.leaveMs);
+    const timer = setTimeout(() => setDeparted([]), leavingMs());
     return () => clearTimeout(timer);
   }, [leaving]);
   return departed;

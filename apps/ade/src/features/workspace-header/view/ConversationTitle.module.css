@@ -42,6 +42,13 @@
   color: var(--color-text-tertiary);
 }
 
+/* The parent and its chevron, which come and go together in their own place. */
+.parentTrail {
+  display: inline-flex;
+  gap: var(--space-6);
+  align-items: center;
+}
+
 .parent {
   flex: none;
   margin: 0;

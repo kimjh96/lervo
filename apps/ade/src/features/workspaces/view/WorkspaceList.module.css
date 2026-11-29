@@ -123,10 +123,22 @@ li[data-depth="1"] button {
   line-height: var(--type-note-line-height);
 }
 
-/* The fold of a conversation with sub-conversations: the tool line's caret, quiet. */
+/* The fold of a conversation with sub-conversations: the tool line's caret, quiet, which turns to
+   point at the row when folded (ADE motion, "Disclosure: tool activity, details"). */
 .fold {
   display: inline-flex;
   align-items: center;
   color: var(--color-text-tertiary);
   cursor: pointer;
+  transition: transform var(--motion-duration-change) var(--motion-easing-standard);
+}
+
+.fold[data-folded] {
+  transform: rotate(-90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fold {
+    transition: none;
+  }
 }

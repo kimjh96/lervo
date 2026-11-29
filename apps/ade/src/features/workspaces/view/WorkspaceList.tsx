@@ -3,7 +3,7 @@ import { type ReactNode, useMemo } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 
 import { commandModifier } from "../../../platform/keyboard";
-import { ChevronDownIcon, ChevronRightIcon, PlusIcon, PinIcon } from "../../../ui/icons";
+import { ChevronDownIcon, PlusIcon, PinIcon } from "../../../ui/icons";
 import { InlineAlert } from "../../../ui/InlineAlert";
 import { Kbd } from "../../../ui/Kbd";
 import { ListRow } from "../../../ui/ListRow";
@@ -154,6 +154,7 @@ function WorkspaceRow(props: {
             {props.subs.length === 0 ? null : (
               <span
                 className={styles.fold}
+                data-folded={folded ? "" : undefined}
                 aria-hidden="true"
                 onClick={(event) => {
                   // The fold is the row's own; the rest of the row opens the conversation.
@@ -161,8 +162,9 @@ function WorkspaceRow(props: {
                   toggleFolded(workspace.workspaceId);
                 }}
               >
-                {/* motion: Disclosure: tool activity, details */}
-                {folded ? <ChevronRightIcon size="sm" /> : <ChevronDownIcon size="sm" />}
+                {/* The chevron turns, as a tool line's caret does, rather than swapping icons in
+                    one frame (owner, 2026-11-29). */}
+                <ChevronDownIcon size="sm" />
               </span>
             )}
           </Presence>

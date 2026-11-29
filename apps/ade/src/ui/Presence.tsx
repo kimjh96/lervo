@@ -12,6 +12,7 @@ import {
 
 import { motion } from "../design/generated/motion";
 import styles from "./Presence.module.css";
+import { leavingMs } from "./reduced-motion";
 import { marginsOf, moveSpace, sizeOf, type SpaceAxis, spaceStep } from "./space";
 
 const shownOf = (children: ReactNode) =>
@@ -112,7 +113,7 @@ export function Presence(props: {
     if (leaving === "") return;
     const timer = setTimeout(
       () => setLayers((all) => all.filter((layer) => !layer.leaving)),
-      motion.leaveMs,
+      leavingMs(),
     );
     return () => clearTimeout(timer);
   }, [leaving]);

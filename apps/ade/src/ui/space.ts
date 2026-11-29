@@ -1,6 +1,7 @@
 import { type RefObject, useLayoutEffect, useRef } from "react";
 
 import { motion } from "../design/generated/motion";
+import { reducedMotion } from "./reduced-motion";
 
 /** Which size of an element its space is: its height, or its width inside a line of controls. */
 export type SpaceAxis = "block" | "inline";
@@ -36,9 +37,6 @@ export function spaceStep(previous: string, next: string): SpaceStep {
   if (before.current !== after.current) return "resize";
   return before.leaving.length > 0 && after.leaving.length === 0 ? "settle" : "none";
 }
-
-const reducedMotion = () =>
-  typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** An element's size on an axis, as laid out now, including a running animation's value. */
 export function sizeOf(element: Element, axis: SpaceAxis): number {
