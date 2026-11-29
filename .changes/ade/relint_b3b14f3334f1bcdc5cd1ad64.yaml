@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_b3b14f3334f1bcdc5cd1ad64"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "The first turn of a conversation with several agents shows once, a working row's agents show as one group, the start card's participants no longer overlap their names, and a sent message's attachments sit on its side"

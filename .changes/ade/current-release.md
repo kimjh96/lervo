@@ -1,10 +1,9 @@
-<!-- lervo-release package="@lervo/ade" version="0.15.0" schema="1" -->
+<!-- lervo-release package="@lervo/ade" version="0.16.0" schema="1" -->
 
 Needs the Lervo CLI 0.72.0 or later.
 
 ## What's changed
 
-- A conversation's row shows the marks of the agents working in it and a pin sign when pinned, and pinning a row already at the top only adds the sign.
-- Sub-conversations nest under their parent in the sidebar with a fold, show their parent in the header, name the reports and answers that cross, and close on their own once their work is done.
-- A Lervo line that also ran other commands reads as the Lervo sentence alone, and opening it shows the exact command.
-- Sending a message while scrolled up returns the conversation to its end.
+- Lervo offers to restart into a newer version installed under its open window, without stopping working agents
+- The first turn of a conversation with several agents shows once, a working row's agents show as one group, the start card's participants no longer overlap their names, and a sent message's attachments sit on its side
+- Work a lead sends between its own conversation and sub-conversation shows as from the parent or sub-conversation, without the lead's own name
