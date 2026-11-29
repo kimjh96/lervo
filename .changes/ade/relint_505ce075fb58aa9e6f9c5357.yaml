@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_505ce075fb58aa9e6f9c5357"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A sub-conversation whose parent was closed shows under the nearest conversation above it that is still listed, instead of looking like a main conversation"

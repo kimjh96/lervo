@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_e5e968ea5559938d45d20a6a"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "room.join without a turn only resumes and refuses with room_resume_unavailable when the agent has nothing to resume, and workspace.list names a sub-conversation's ancestors in ancestorWorkspaceIds"
