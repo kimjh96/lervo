@@ -111,6 +111,11 @@ function handlers(release?: Promise<void>): CoreLinkHandlers {
         throw new CommandFailure("workspace_has_changes", "changed");
       return { workspaceId, worktree: "removed", branch: "deleted" };
     },
+    async restoreWorkspace(workspaceId) {
+      if (workspaceId !== "wsp_retired")
+        throw new CommandFailure("git_failed", "failed", { stage: "changes" });
+      return { ...started, restoredFrom: workspaceId };
+    },
     recordSessionExit: async (sessionId, exitCode) => ({
       status: sessionId === started.sessionId && exitCode === null ? "recorded" : "unknown_session",
     }),
@@ -216,6 +221,65 @@ describe("the core-link server", () => {
       kind: "core.failed",
       code: "workspace_not_found",
     });
+  });
+
+  it("answers workspace.restore with the new workspace's launch and passes on Git's step", async () => {
+    const command = (id: number, workspaceId: string) => ({
+      kind: "core.command",
+      id,
+      command: "workspace.restore",
+      arguments: { workspaceId },
+    });
+    const { written } = await serve([
+      command(1, "wsp_retired"),
+      command(2, "wsp_other"),
+      command(3, "../x"),
+    ]);
+    const restored = written.find((response) => response.id === 1);
+    expect(restored).toMatchObject({
+      kind: "core.result",
+      result: { workspaceId: started.workspaceId, restoredFrom: "wsp_retired" },
+      launch: { sessionId: started.sessionId, workspaceId: started.workspaceId },
+    });
+    const valid = validResult("workspace.restore");
+    expect(valid(restored?.result), JSON.stringify(valid.errors)).toBe(true);
+    expect(written.find((response) => response.id === 2)).toEqual({
+      kind: "core.failed",
+      id: 2,
+      code: "git_failed",
+      stage: "changes",
+    });
+    expect(written.find((response) => response.id === 3)).toMatchObject({
+      kind: "core.failed",
+      code: "workspace_not_found",
+    });
+  });
+
+  it("refuses workspace.restore without starting a workspace when the core cannot restore", async () => {
+    const { restoreWorkspace: _restore, ...withoutRestore } = handlers();
+    let starts = 0;
+    const written: Record<string, unknown>[] = [];
+    await new CoreLinkServer(
+      {
+        ...withoutRestore,
+        startWorkspace: async () => {
+          starts += 1;
+          return started;
+        },
+      },
+      (line) => written.push(JSON.parse(line) as Record<string, unknown>),
+    ).serve(
+      input([
+        {
+          kind: "core.command",
+          id: 1,
+          command: "workspace.restore",
+          arguments: { workspaceId: "wsp_retired" },
+        },
+      ]),
+    );
+    expect(written).toEqual([{ kind: "core.failed", id: 1, code: "command_unsupported" }]);
+    expect(starts).toBe(0);
   });
 
   it("answers room.join with the joining agent's launch, and room.route with its agents", async () => {

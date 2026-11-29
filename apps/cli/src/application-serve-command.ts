@@ -20,6 +20,8 @@ import { hostedWorkspaceRetireEffects } from "./hosted-workspace-retire-effects.
 import { withLervoCall } from "./lervo-command-detail.js";
 import { summarizeWorkspaceTurns } from "./turn-summary-service.js";
 import { joinWorkspaceRoom, routeRoomTurn } from "./workspace-room.js";
+import { restoreRetiredWorkspace } from "./workspace-restore.js";
+import { workspaceRestoreEffects } from "./workspace-restore-effects.js";
 import { loadRoomContext } from "./room-context.js";
 import { writeConversationNote } from "./conversation-notes.js";
 import { roomAnswers } from "./room-answers.js";
@@ -85,6 +87,8 @@ export const coreLinkHandlers: CoreLinkHandlers = {
   readTranscript: (workspaceId, offset, limit) => transcripts.read(workspaceId, offset, limit),
   retireWorkspace: (workspaceId, options) =>
     retireHostedWorkspace(workspaceId, hostedWorkspaceRetireEffects(), options),
+  restoreWorkspace: (workspaceId) =>
+    restoreRetiredWorkspace(workspaceId, workspaceRestoreEffects()),
   recordSessionExit: async (sessionId, exitCode) => {
     try {
       return await recordHostedSessionExit(sessionId, exitCode);

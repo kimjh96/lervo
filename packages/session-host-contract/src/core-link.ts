@@ -250,7 +250,11 @@ export const coreFailedResponseSchema = {
     kind: { type: "string", enum: ["core.failed"] },
     id: requestIdSchema,
     code: codeSchema,
-    stage: { type: "string", enum: ["workspace", "workstream", "launch"] },
+    /**
+     * The stage that failed: a start's `workspace`, `workstream`, or `launch`, or `changes` when
+     * `workspace.restore` could not put the kept changes back in the new worktree.
+     */
+    stage: { type: "string", enum: ["workspace", "workstream", "launch", "changes"] },
   },
 } as const;
 

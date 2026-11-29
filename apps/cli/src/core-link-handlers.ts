@@ -10,6 +10,7 @@ import type { HostedProviderSummary } from "./hosted-session-adapters.js";
 import type { HostedTurnUsageOutcome } from "./hosted-turn-usage-events.js";
 import type { RepositorySummary, WorkspaceSummary } from "./workspace-list-service.js";
 import type { WorkspaceStartResult } from "./workspace-start.js";
+import type { WorkspaceRestoreResult } from "./workspace-restore.js";
 import type { WorkspaceOpenResult } from "./workspace-launch-service.js";
 import type { RoomJoinResult } from "./workspace-room.js";
 import type { RoomContext } from "./room-router.js";
@@ -35,6 +36,11 @@ export interface CoreLinkHandlers {
   ): Promise<{ items: HostedTranscriptItem[]; complete: boolean }>;
   /** Retires a hosted workspace without discarding work. */
   retireWorkspace(workspaceId: string, options: { discardChanges: boolean }): Promise<object>;
+  /**
+   * Opens a new workspace with a retired workspace's kept changes (Lervo ADE sessions, "Restoring
+   * a removed workspace").
+   */
+  restoreWorkspace?(workspaceId: string): Promise<WorkspaceRestoreResult>;
   /** Renames or pins a conversation for the owner (Lervo ADE sessions, "Renaming and pinning"). */
   runWorkspaceCommand?(
     command: string,

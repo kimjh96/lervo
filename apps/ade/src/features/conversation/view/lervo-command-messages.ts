@@ -144,6 +144,7 @@ export const lervoCommandMessages: Readonly<Record<LervoCommandId, MessageDescri
   "workspace inspect": { id: "lervo.command.workspace.inspect" },
   "workspace open": { id: "lervo.command.workspace.open" },
   "workspace recover": { id: "lervo.command.workspace.recover" },
+  "workspace restore": { id: "lervo.command.workspace.restore" },
   "workspace retire": { id: "lervo.command.workspace.retire" },
   "workspace retire-unstarted": { id: "lervo.command.workspace.retire_unstarted" },
   "workspace send": { id: "lervo.command.workspace.send" },
