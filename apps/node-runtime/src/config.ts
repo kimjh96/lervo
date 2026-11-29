@@ -236,7 +236,7 @@ export async function loadNodeRuntimeConfigSnapshot(path: string): Promise<{
   }
   return {
     config: parseNodeRuntimeConfig(value, dirname(absolutePath)),
-    ...removed.ignoredConfigFields(value, absolutePath),
+    ...removed.ignoredConfigFields(value),
     sourceDigest: `sha256:${createHash("sha256").update(serialized).digest("hex")}`,
   };
 }

@@ -64,8 +64,8 @@ Only the Node start path, a run or `--check-config`, writes the warning, once pe
 
 - **Code:** `node_config_discord_ignored`.
 - **Where:** one line in the Node runtime's startup diagnostics on standard error, `Lervo Node warning: <JSON>` followed by the guidance. No event is written.
-- **Fields:** `code`; `configPath`, the configuration file itself, which is not a secret; `keys`, whichever of `discordConversation`, `discordConversations`, `speaker.webhooks`, `administration.webhookCredentialDirectory`, and `outcomeSupervision.resultOrigin` are present, in that order; `entryCount`, the number of `discordConversations[]` entries, 0 without that array.
-- **Guidance:** "These fields are ignored and have no effect. Remove them only while the Node is stopped. Cleaning up the token files is the operator's choice." It names no command.
+- **Fields:** `code`; `keys`, whichever of `discordConversation`, `discordConversations`, `speaker.webhooks`, `administration.webhookCredentialDirectory`, and `outcomeSupervision.resultOrigin` are present, in that order; `entryCount`, the number of `discordConversations[]` entries, 0 without that array. No path is written, the configuration file included.
+- **Guidance:** "These fields are ignored and have no effect. Remove them only while the Node is stopped. Cleaning up the token files is the operator's choice." It names no command. "While the Node is stopped" excludes a `lervo upgrade` service transition in progress: its frozen work scope refuses a changed configuration digest ("A frozen Node cannot change its configuration binding."), so the file must not change until the transition completes or is restored.
 - **Privacy:** never a bot token or its file path, a webhook URL or ID, a guild or channel ID, or any other secret value.
 - **Failure:** none. It is a notice: Node status and exit code do not change. The Node runs as if the keys were absent, opens no Discord connection, and reads no Discord token. The warning ends once the keys are gone from the file.
 

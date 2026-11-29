@@ -50,8 +50,6 @@ export const DISCORD_CONFIG_WARNING_CODE = "node_config_discord_ignored";
 
 export interface DiscordConfigWarning {
   code: typeof DISCORD_CONFIG_WARNING_CODE;
-  /** The configuration file itself, so an operator can clean it up. It is not a secret. */
-  configPath: string;
   /** The Discord structures present, in a fixed order; never their values. */
   keys: string[];
   /** The number of `discordConversations[]` entries, 0 without that array. */
@@ -66,11 +64,8 @@ const WARNING_KEYS = [
   "outcomeSupervision.resultOrigin",
 ] as const;
 
-/** What a raw configuration still holds of Discord, or null when it holds nothing. */
-export function discordConfigWarning(
-  value: unknown,
-  configPath: string,
-): DiscordConfigWarning | null {
+/** What a raw configuration still holds of Discord, or null when it holds nothing. No path. */
+export function discordConfigWarning(value: unknown): DiscordConfigWarning | null {
   if (!record(value) || removedConfigFields(value).length === 0) return null;
   const deployments = [
     ...(value.discordConversation === undefined ? [] : [value.discordConversation]),
@@ -88,7 +83,6 @@ export function discordConfigWarning(
   }
   return {
     code: DISCORD_CONFIG_WARNING_CODE,
-    configPath,
     keys: WARNING_KEYS.filter((key) => present.has(key)),
     entryCount: Array.isArray(value.discordConversations) ? value.discordConversations.length : 0,
   };
@@ -104,11 +98,11 @@ export function discordConfigWarningLine(warning: DiscordConfigWarning): string 
 }
 
 /** ADR-0673: the removed fields a raw configuration sets and the one warning line they produce. */
-export function ignoredConfigFields(
-  value: unknown,
-  configPath: string,
-): { ignoredFields: string[]; warnings: string[] } {
-  const warning = discordConfigWarning(value, configPath);
+export function ignoredConfigFields(value: unknown): {
+  ignoredFields: string[];
+  warnings: string[];
+} {
+  const warning = discordConfigWarning(value);
   return {
     ignoredFields: removedConfigFields(value),
     warnings: warning === null ? [] : [discordConfigWarningLine(warning)],

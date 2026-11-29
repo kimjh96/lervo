@@ -26,7 +26,9 @@ Conversation data directories that a Node wrote under its data directory follow 
 Each start of a Node that still reads Discord keys writes one line to its service log:
 
 ```text
-Lervo Node warning: {"code":"node_config_discord_ignored","configPath":"<file>","keys":[...],"entryCount":N} These fields are ignored and have no effect. Remove them only while the Node is stopped. Cleaning up the token files is the operator's choice.
+Lervo Node warning: {"code":"node_config_discord_ignored","keys":[...],"entryCount":N} These fields are ignored and have no effect. Remove them only while the Node is stopped. Cleaning up the token files is the operator's choice.
 ```
 
-`configPath` names the file to clean up, and `keys` and `entryCount` name its shape. The line never holds a token, its file path, a webhook URL or ID, or a guild or channel ID.
+`keys` and `entryCount` name the shape of the configuration. The line names no path, so find the file from the Node service definition that wrote the log. The line never holds a token, its file path, a webhook URL or ID, or a guild or channel ID.
+
+"Only while the Node is stopped" excludes a `lervo upgrade` service transition in progress. Its frozen work scope refuses a changed configuration digest, so leave the file alone until the transition completes or is restored.

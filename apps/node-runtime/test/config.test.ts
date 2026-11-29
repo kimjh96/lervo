@@ -194,7 +194,6 @@ describe("Node runtime configuration", () => {
       expect(JSON.parse(line.slice("Lervo Node warning: ".length, line.indexOf("} ") + 1))).toEqual(
         {
           code: "node_config_discord_ignored",
-          configPath: fixture.configPath,
           keys,
           entryCount,
         },
@@ -202,6 +201,9 @@ describe("Node runtime configuration", () => {
       const output = [...stdout, ...stderr].join("");
       for (const secret of Object.values(secrets)) expect(output).not.toContain(secret);
       expect(output).not.toContain(tokenFile);
+      // The warning names no path: neither the configuration file nor its directory.
+      expect(stderr.join("")).not.toContain(fixture.configPath);
+      expect(stderr.join("")).not.toContain(root);
     }
   });
 
@@ -209,13 +211,12 @@ describe("Node runtime configuration", () => {
     const origin = { outcomeSupervision: { resultOrigin: { target: "secret-channel" }, kept: 1 } };
     expect(removedConfigFields(origin)).toEqual(["outcomeSupervision.resultOrigin"]);
     expect(omitRemovedConfigFields(origin)).toEqual({ outcomeSupervision: { kept: 1 } });
-    expect(discordConfigWarning(origin, "/config.json")).toEqual({
+    expect(discordConfigWarning(origin)).toEqual({
       code: "node_config_discord_ignored",
-      configPath: "/config.json",
       keys: ["outcomeSupervision.resultOrigin"],
       entryCount: 0,
     });
-    expect(discordConfigWarning({ schemaVersion: 1 }, "/config.json")).toBeNull();
+    expect(discordConfigWarning({ schemaVersion: 1 })).toBeNull();
   });
 
   it("parses scoped trust key files and requires explicit command execution ports", async () => {
