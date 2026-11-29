@@ -229,8 +229,14 @@ function usePlaceSpace(structure: string, axis: SpaceAxis) {
       return;
     }
     const layers = [...place.children] as HTMLElement[];
-    const shown = layers.find((layer) => !layer.hasAttribute("data-leaving"));
-    const old = layers.filter((layer) => layer.hasAttribute("data-leaving"));
+    // Content that came back keeps its leaving fade while it turns, so it is told apart by
+    // `data-returning`. Read as leaving, it left the place no content to size to: the place closed
+    // and held shut, as the start card's participants chip did after a project switch (owner,
+    // 2026-11-29).
+    const leaving = (layer: HTMLElement) =>
+      layer.hasAttribute("data-leaving") && !layer.hasAttribute("data-returning");
+    const shown = layers.find((layer) => !leaving(layer));
+    const old = layers.filter(leaving);
     const from = running
       ? sizeOf(place, axis)
       : step === "open"
