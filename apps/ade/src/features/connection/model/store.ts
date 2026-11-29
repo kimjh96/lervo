@@ -3,13 +3,20 @@ import { create } from "zustand";
 import type { ConnectionState, SessionHost } from "../../../ports";
 
 /**
- * Whether the session host is older than the application and can be replaced, and the
- * replacement's progress. Only a newer application offers it; an older one leaves a newer session
- * host alone.
+ * Why restarting the session host would bring something newer: the session host is older than
+ * the application (`host`), or its resident core still runs the `lervo` that was installed before
+ * a CLI upgrade (`core`).
+ */
+export type HostUpdateReason = "host" | "core";
+
+/**
+ * Whether the session host can be replaced for something newer, and the replacement's progress.
+ * Only a newer application offers it for the session host's age; an older one leaves a newer
+ * session host alone.
  */
 export type HostUpdate =
   | { readonly kind: "none" }
-  | { readonly kind: "available" }
+  | { readonly kind: "available"; readonly reason: HostUpdateReason }
   | { readonly kind: "restarting" }
   /** The new session host answered; the screen shows no other sign of it. */
   | { readonly kind: "restarted" }

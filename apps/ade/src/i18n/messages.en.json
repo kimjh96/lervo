@@ -183,6 +183,10 @@
     "defaultMessage": "Lervo was updated. Restart its session host to finish: working agents stop, and each conversation continues when you open it.",
     "description": "The session host that an older Lervo started is still running; restarting it ends its sessions."
   },
+  "connection.update.coreOutdated": {
+    "defaultMessage": "The Lervo CLI was updated. Restart its session host to use it: working agents' turns stop, and each conversation continues when you open it.",
+    "description": "The session host's resident core still runs the Lervo CLI from before an upgrade; restarting the session host ends its sessions and starts the installed CLI."
+  },
   "connection.update.failed": {
     "defaultMessage": "Lervo could not restart its session host ({code}).",
     "description": "Ending the older session host failed; code names why."

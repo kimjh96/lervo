@@ -95,10 +95,26 @@ impl Link {
     /// Whether `connection` runs an executable other than the installed one and may be replaced
     /// now: no request waits on it and no stream decoder holds it.
     fn outdated(&self, connection: &Connection) -> bool {
-        connection.is_alive()
-            && self.busy.load(Ordering::Acquire) == 0
+        self.busy.load(Ordering::Acquire) == 0
             && lock(&connection.pending).is_empty()
+            && self.runs_outdated(connection)
+    }
+
+    /// Whether `connection` is alive and started from an executable other than the one the
+    /// program names now. An executable that cannot be identified is never outdated.
+    fn runs_outdated(&self, connection: &Connection) -> bool {
+        connection.is_alive()
             && identify(&self.program).is_some_and(|now| connection.identity.as_ref() != Some(&now))
+    }
+
+    /// Whether the running resident process started from an executable other than the one
+    /// installed now, whatever holds it. Without a running process, nothing is outdated: the
+    /// next request starts the installed one.
+    pub async fn stale(&self) -> bool {
+        let guard = self.connection.lock().await;
+        guard
+            .as_ref()
+            .is_some_and(|connection| self.runs_outdated(connection))
     }
 
     /// The codec that validates the resident process's responses.

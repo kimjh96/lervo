@@ -4,16 +4,16 @@ use std::num::NonZeroU64;
 
 use lervo_session_core::status::{EndReason, SessionStatus};
 use lervo_session_protocol::{
-    ApplicationResultMessage, ApplicationResultMessageKind, ConversationAppendedMessage,
+    ApplicationResultMessage, ApplicationResultMessageKind, Code, ConversationAppendedMessage,
     ConversationAppendedMessageKind, ConversationDeltaMessage, ConversationDeltaMessageAppend,
     ConversationDeltaMessageKind, ConversationItem, ConversationMode as WireMode,
-    ConversationPageMessage, ConversationPageMessageKind, HostMessage, Identifier, Parameters,
-    ParametersKey, ParametersValue, ParametersValueString, RequestFailedMessage,
-    RequestFailedMessageCode, RequestFailedMessageKind, Sequence, SessionInterruptedMessage,
-    SessionInterruptedMessageKind, SessionOpenedMessage, SessionOpenedMessageKind,
-    SessionResyncRequiredMessage, SessionResyncRequiredMessageKind, SessionSentMessage,
-    SessionSentMessageKind, SessionStatusMessage, SessionStatusMessageEndReason,
-    SessionStatusMessageKind, SessionStatusMessageStatus,
+    ConversationPageMessage, ConversationPageMessageKind, HostMessage, Identifier, NoticeMessage,
+    NoticeMessageKind, Parameters, ParametersKey, ParametersValue, ParametersValueString,
+    RequestFailedMessage, RequestFailedMessageCode, RequestFailedMessageKind, Sequence,
+    SessionInterruptedMessage, SessionInterruptedMessageKind, SessionOpenedMessage,
+    SessionOpenedMessageKind, SessionResyncRequiredMessage, SessionResyncRequiredMessageKind,
+    SessionSentMessage, SessionSentMessageKind, SessionStatusMessage,
+    SessionStatusMessageEndReason, SessionStatusMessageKind, SessionStatusMessageStatus,
 };
 use serde_json::{Map, Value};
 
@@ -106,6 +106,20 @@ pub fn failed_with(
         parameters: Parameters(values),
         request_id: request.clone(),
     })
+}
+
+/// The `notice` `core_outdated`: whether the resident core runs an executable other than the
+/// `lervo` installed now, so the interface offers to restart the session host.
+pub fn core_outdated(outdated: bool) -> Option<HostMessage> {
+    let parameters = [(
+        ParametersKey::try_from("outdated").ok()?,
+        ParametersValue::Boolean(outdated),
+    )];
+    Some(HostMessage::from(NoticeMessage {
+        code: Code::try_from("core_outdated").ok()?,
+        kind: NoticeMessageKind::Notice,
+        parameters: Parameters(parameters.into_iter().collect()),
+    }))
 }
 
 /// The `reason` parameter of a `request.failed`, such as why a session could not start.

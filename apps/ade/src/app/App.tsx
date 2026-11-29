@@ -42,7 +42,7 @@ export function App(props: { adapters: Adapters; notifier: Notifier }) {
     } = adapters;
     const unbind = [
       bindConnection(host),
-      bindHostUpdate(replacement),
+      bindHostUpdate(replacement, host),
       // A newer bundle is installed while the window is open, so the check repeats while seen.
       bindAppUpdate(application, (check) => whileSeen(check, appUpdateCheckMs)),
       bindWorkspaces({

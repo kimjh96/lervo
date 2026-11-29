@@ -1,4 +1,11 @@
-import { failureCode, type HostIdentity, type HostReplacement } from "../../../ports";
+import type { HostMessage } from "@lervo/session-host-contract";
+
+import {
+  failureCode,
+  type HostIdentity,
+  type HostReplacement,
+  type SessionHost,
+} from "../../../ports";
 import { type HostUpdate, useConnectionStore } from "./store";
 
 /** Whether `version` is older than `than` by `major.minor.patch`; an unreadable one is not. */
@@ -19,34 +26,79 @@ export function hostIsCurrent(identity: HostIdentity | null): boolean {
   return identity !== null && !olderVersion(identity.hostVersion, identity.appVersion);
 }
 
-/** The update a session host with `identity` offers. */
-export function updateFor(identity: HostIdentity): HostUpdate {
-  return identity.replaceable && olderVersion(identity.hostVersion, identity.appVersion)
-    ? { kind: "available" }
-    : { kind: "none" };
+/**
+ * The update a session host with `identity` offers, when its resident core is `coreOutdated` or
+ * not. An older session host is named first: restarting it also starts a current core.
+ */
+export function updateFor(identity: HostIdentity, coreOutdated = false): HostUpdate {
+  if (!identity.replaceable) return { kind: "none" };
+  if (olderVersion(identity.hostVersion, identity.appVersion))
+    return { kind: "available", reason: "host" };
+  return coreOutdated ? { kind: "available", reason: "core" } : { kind: "none" };
 }
 
 /**
- * The update after a connection reaches a session host with `identity`. While a restart runs, an
- * older session host still shutting down keeps the restart going, and the first session host
- * that is not older ends it as `restarted`, because nothing else on screen shows the result.
+ * The update after a connection reaches a session host with `identity`, or after it says whether
+ * its core is outdated. While a restart runs, an older session host still shutting down keeps the
+ * restart going, and the first session host with nothing newer to offer ends it as `restarted`,
+ * because nothing else on screen shows the result.
  */
-export function nextUpdate(current: HostUpdate, identity: HostIdentity): HostUpdate {
-  const next = updateFor(identity);
+export function nextUpdate(
+  current: HostUpdate,
+  identity: HostIdentity,
+  coreOutdated = false,
+): HostUpdate {
+  const next = updateFor(identity, coreOutdated);
   if (current.kind !== "restarting") return next;
   return next.kind === "available" ? current : { kind: "restarted" };
 }
 
 /**
- * Offers to replace a session host older than the application, on each connection. Nothing is
- * replaced without the user: the session host's sessions end with it, and the interface cannot
- * tell when it has heard every running session's status. Returns the unsubscribe function.
+ * Whether the session host's `notice` says that its resident core runs an executable other than
+ * the installed `lervo`, or `undefined` for any other message.
  */
-export function bindHostUpdate(replacement: HostReplacement): () => void {
-  const apply = (identity: HostIdentity) =>
-    useConnectionStore.setState((store) => ({ update: nextUpdate(store.update, identity) }));
-  if (replacement.identity !== null) apply(replacement.identity);
-  return replacement.onIdentity(apply);
+export function coreOutdatedIn(message: HostMessage): boolean | undefined {
+  if (message.kind !== "notice" || message.code !== "core_outdated") return undefined;
+  return message.parameters["outdated"] === true;
+}
+
+/**
+ * Offers to replace a session host older than the application, or one whose resident core runs
+ * an outdated CLI, on each connection. Nothing is replaced without the user: the session host's
+ * sessions end with it, and the interface cannot tell when it has heard every running session's
+ * status. The core's state belongs to one connection, so it is forgotten when the connection
+ * ends; the next one's session host says it again. Returns the unsubscribe function.
+ */
+export function bindHostUpdate(
+  replacement: HostReplacement,
+  host: Pick<SessionHost, "onMessage" | "onState">,
+): () => void {
+  let coreOutdated = false;
+  const apply = () => {
+    const identity = replacement.identity;
+    if (identity === null) return;
+    useConnectionStore.setState((store) => ({
+      update: nextUpdate(store.update, identity, coreOutdated),
+    }));
+  };
+  apply();
+  const unbind = [
+    replacement.onIdentity(apply),
+    host.onMessage((message) => {
+      const outdated = coreOutdatedIn(message);
+      if (outdated === undefined || outdated === coreOutdated) return;
+      coreOutdated = outdated;
+      // A session host shutting down for a restart may still report its core; only the next
+      // connection's identity ends the restart.
+      if (useConnectionStore.getState().update.kind !== "restarting") apply();
+    }),
+    host.onState((state) => {
+      if (state !== "connected") coreOutdated = false;
+    }),
+  ];
+  return () => {
+    for (const each of unbind) each();
+  };
 }
 
 /**

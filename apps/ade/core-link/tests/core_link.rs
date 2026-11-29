@@ -476,6 +476,34 @@ async fn keeps_the_process_while_a_turn_is_decoded() {
 }
 
 #[tokio::test]
+async fn reports_a_resident_process_that_runs_an_older_executable_even_while_it_is_held() {
+    let (program, starts) = installed("stale");
+    let core = following(&program, &starts);
+    assert!(
+        !core.outdated().await,
+        "nothing runs yet, so the next start is current"
+    );
+    let launch = core
+        .command("workspace.start", arguments("go"))
+        .await
+        .unwrap()
+        .launch
+        .unwrap();
+    assert!(!core.outdated().await);
+    let mut decoder = core.decoder(&launch);
+    decoder.send("hi").await;
+    upgrade(&program);
+    assert!(core.outdated().await, "a held process is outdated too");
+    decoder.output(b"finish\n").await;
+    core.command("workspace.list", none()).await.unwrap();
+    assert_eq!(started(&starts), 2);
+    assert!(
+        !core.outdated().await,
+        "the replacement runs the installed executable"
+    );
+}
+
+#[tokio::test]
 async fn keeps_the_old_process_when_the_new_executable_cannot_start() {
     use std::os::unix::fs::PermissionsExt;
     let (program, starts) = installed("broken");

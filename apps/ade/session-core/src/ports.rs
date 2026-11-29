@@ -269,6 +269,13 @@ pub trait Core: Send + Sync + 'static {
     ) -> impl Future<Output = ()> + Send {
         async {}
     }
+
+    /// Whether the core runs from an executable other than the one installed now, as a resident
+    /// process started before a CLI upgrade does, so the interface can offer a restart. A core
+    /// that runs no such process never is.
+    fn outdated(&self) -> impl Future<Output = bool> + Send {
+        async { false }
+    }
 }
 
 /// The core is not connected.
