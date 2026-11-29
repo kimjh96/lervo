@@ -15,6 +15,20 @@ import {
 } from "@lervo/repository-knowledge";
 import { cycleScopedConvergenceDiscovery } from "./baseline.js";
 import { knowledgeProviderAdmissionState } from "./provider-admission.js";
+import { providerAdmissionHolds } from "./foreground-share.js";
+
+/** Provider resolution waits on these; they never prove the provider unusable. */
+const RESOLUTION_WAITS = new Set([
+  "provider_not_admitted",
+  "knowledge_capacity_unavailable",
+  "knowledge_foreground_yield",
+]);
+/** Host admission refused on these; the stage waits until admission would admit it (ADR-0672). */
+const ADMISSION_WAITS = new Set([
+  "knowledge_provider_paused",
+  "knowledge_capacity_unavailable",
+  "knowledge_foreground_yield",
+]);
 import { convergencePathConflictHolds } from "./convergence-path-hold.js";
 import type { ConvergenceSourceCapture } from "./source-capture.js";
 import {
@@ -229,12 +243,7 @@ export function createConvergenceRuntimeHost(
           await admittedBackgroundContext(context);
           return false;
         } catch (error) {
-          if (
-            ["provider_not_admitted", "knowledge_capacity_unavailable"].includes(
-              (error as { code: string }).code,
-            )
-          )
-            return true;
+          if (RESOLUTION_WAITS.has((error as { code: string }).code)) return true;
           throw error;
         }
       }
@@ -271,17 +280,14 @@ export function createConvergenceRuntimeHost(
         )
           return false;
       }
-      if (
-        dependency.code === "knowledge_provider_paused" ||
-        dependency.code === "knowledge_capacity_unavailable"
-      ) {
+      if (ADMISSION_WAITS.has(dependency.code ?? "")) {
         const admission = await knowledgeProviderAdmissionState({
           provider: context.provider,
           ...(context.admissionDirectory === undefined
             ? {}
             : { directory: context.admissionDirectory }),
         });
-        return admission.paused || admission.activeCalls >= 2 || (await context.liveWorkPending());
+        return providerAdmissionHolds(admission, await context.liveWorkPending());
       }
       if (
         [

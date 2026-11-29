@@ -144,6 +144,7 @@ export class NormalizationCandidatePreparer {
               [
                 "provider_not_admitted",
                 "knowledge_capacity_unavailable",
+                "knowledge_foreground_yield",
                 "knowledge_provider_paused",
                 "normalization_budget_exceeded",
                 "knowledge_authority_unavailable",

@@ -56,6 +56,7 @@ export type FreshnessGenerationResult =
       reason:
         | "knowledge_authority_unavailable"
         | "knowledge_capacity_unavailable"
+        | "knowledge_foreground_yield"
         | "knowledge_provider_paused"
         | "provider_not_admitted";
       /** True when the provider call was made and may have spent tokens before it failed. */
@@ -198,6 +199,7 @@ export async function generateFreshnessProposal(input: {
       code === "provider_not_admitted" ||
       code === "knowledge_provider_paused" ||
       code === "knowledge_capacity_unavailable" ||
+      code === "knowledge_foreground_yield" ||
       code === "knowledge_authority_unavailable"
     )
       return { status: "deferred", reason: code };
@@ -224,8 +226,9 @@ export async function generateFreshnessProposal(input: {
         : { directory: context.admissionDirectory }),
     });
   } catch (error) {
-    if ((error as { code?: unknown }).code === "knowledge_provider_paused")
-      return { status: "deferred", reason: "knowledge_provider_paused" };
+    const code = (error as { code?: unknown }).code;
+    if (code === "knowledge_provider_paused" || code === "knowledge_foreground_yield")
+      return { status: "deferred", reason: code };
     throw error;
   }
   if (admission === null) return { status: "deferred", reason: "knowledge_capacity_unavailable" };

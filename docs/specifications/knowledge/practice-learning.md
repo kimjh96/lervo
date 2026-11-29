@@ -40,7 +40,7 @@ Materialization and publication reuse existing knowledge materialization and pub
 | `assessment_expired`                 | Not resolved within 7 days.                                   | Closed; the evidence bundle is deleted.       |
 | `practice_budget_exhausted`          | The skill-learning reservation or attempt bound is exhausted. | Wait for the next budget window.              |
 | `assessment_failed`                  | A practice operation failed without an assessment result.     | Retry under the attempt and retention bounds. |
-| `foreground_pending`                 | Foreground work needs the provider.                           | Wait for idle admission.                      |
+| `foreground_pending`                 | A foreground turn runs now; practice takes no share.          | Wait for idle admission.                      |
 | `practice_reader_activation_pending` | Configured readers have not activated schema 8.               | Wait before creating workforce state.         |
 
 ## Privacy

@@ -33,6 +33,16 @@ import {
   settleKnowledgeConvergenceStage,
 } from "./knowledge-convergence-settlement.js";
 
+/** Failures that wait for authority, admission, or a path holder; none proves the stage wrong. */
+const WAITING_AUTHORITY_CODES = new Set([
+  "knowledge_authority_unavailable",
+  "knowledge_provider_paused",
+  "provider_not_admitted",
+  "knowledge_capacity_unavailable",
+  "knowledge_foreground_yield",
+  "assignment_path_conflict",
+]);
+
 async function loadInput(
   artifacts: ArtifactStore,
   hash: string,
@@ -280,13 +290,7 @@ export async function processKnowledgeConvergence(
                   "knowledge_rollback_failed",
                 ].includes(code)
               ? "recovery_required"
-              : [
-                    "knowledge_authority_unavailable",
-                    "knowledge_provider_paused",
-                    "provider_not_admitted",
-                    "knowledge_capacity_unavailable",
-                    "assignment_path_conflict",
-                  ].includes(code)
+              : WAITING_AUTHORITY_CODES.has(code)
                 ? "waiting_authority"
                 : "attention_required",
         input: state,
