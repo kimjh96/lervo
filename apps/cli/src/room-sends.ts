@@ -88,10 +88,15 @@ function isSend(value: unknown): value is PendingSend {
     typeof send.text === "string" &&
     typeof send.preparedAt === "string" &&
     (send.from === undefined ||
-      (typeof send.from?.workspaceId === "string" &&
-        typeof send.from.title === "string" &&
-        RELATIONS.includes(send.from.relation)))
+      (typeof send.from?.workspaceId === "string" && typeof send.from.title === "string"))
   );
+}
+
+/** A relation a later CLI may add reads as `own`, so its send is delivered, not dropped. */
+function knownRelation(send: PendingSend): PendingSend {
+  return send.from === undefined || RELATIONS.includes(send.from.relation)
+    ? send
+    : { ...send, from: { ...send.from, relation: "own" } };
 }
 
 const optionalString = (value: unknown) => value === undefined || typeof value === "string";
@@ -112,9 +117,9 @@ async function readSends(path: string, now: Date): Promise<SendsFile> {
   const file = await readPrivateJsonFile(path, MAX_FILE_BYTES);
   if (file.status !== "read") return { sends: [], sent: [] };
   const value = file.value as { sends?: unknown; sent?: unknown };
-  const sends = (Array.isArray(value.sends) ? value.sends.filter(isSend) : []).filter((send) =>
-    within(send.preparedAt, now, PENDING_SEND_MS),
-  );
+  const sends = (Array.isArray(value.sends) ? value.sends.filter(isSend) : [])
+    .filter((send) => within(send.preparedAt, now, PENDING_SEND_MS))
+    .map(knownRelation);
   const sent = (Array.isArray(value.sent) ? value.sent : []).filter(
     (entry): entry is SentEntry => isSentEntry(entry) && within(entry.at, now, HOUR_MS),
   );

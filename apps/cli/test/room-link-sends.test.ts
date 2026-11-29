@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -66,6 +66,24 @@ describe("work an agent sends to a teammate's conversation", () => {
     expect(
       await recordPendingSend(path, request, new Date(at.getTime() + 60 * 60_000 + 1)),
     ).not.toBeNull();
+  });
+
+  it("reads a relation a later CLI adds as own, so the send is still delivered", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "lervo-room-sends-"));
+    directories.push(directory);
+    const path = join(directory, "room-sends.json");
+    const at = new Date("2026-11-28T00:00:00.000Z");
+    const later = {
+      ...send,
+      preparedAt: at.toISOString(),
+      from: { workspaceId: "wsp_a", title: "A", relation: "cousin" },
+    };
+    await writeFile(path, JSON.stringify({ schemaVersion: 1, sends: [later], sent: [] }), {
+      mode: 0o600,
+    });
+    expect(await pendingSendsOf(path, "agt_bora", at)).toMatchObject([
+      { sendId: "snd_1", from: { relation: "own" } },
+    ]);
   });
 
   it("counts the sends in a row between two conversations one agent leads", async () => {
