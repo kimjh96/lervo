@@ -209,7 +209,7 @@ The core judges conflicts in one place, for every claim: a conversation's claim,
 - another conversation's generation in `ready`, `active`, or `paused` changed it since its base and has not sealed it (`path_changed_unsealed`). Changed bytes hold their paths whether or not the lease is live, so a conversation that stopped, or whose session the session host stopped while idle, never loses the work in its worktree; they stop holding a day after the lease expired, or once the worktree is gone (under "Reconciliation"). A lease's expiry frees only paths it claimed but never changed;
 - another conversation's sealed generation changed it and has not integrated: its state is `sealed`, `integration_pending`, `integrating`, or `integration_conflict` (`path_awaiting_integration`).
 
-The conversation's own generations never count, because its next generation starts from their head. Neither does the integrator's lease over the conversation's own sealed generations, so integrating a conversation's change never blocks the conversation's next generation.
+The conversation's own generations never count, because its next generation starts from their head. Neither does the integrator's lease over the conversation's own sealed generations, so integrating a conversation's change never blocks the conversation's next generation. An unsealed generation of the claimant's own agent whose lease has expired does not count either. It sits idle, and the agent continuing that work in another conversation, such as rebasing the pull request it opened there, is no conflict. On 2026-11-29 Noel's idle conversation held the 28 paths of its own pull request #704 and refused the rebase Noel started in another conversation. A same-agent generation whose lease is live still holds, because the agent may be writing in both at once. Another agent's idle generation keeps holding for the day after its lease expired.
 
 A claim is also refused when the path is outside the lead's responsibility paths (`outside_responsibility`), inside another checkout (`path_outside_workspace`), or past the lease bound (`lease_path_limit`). Read-only leases never conflict, as today.
 
@@ -293,7 +293,8 @@ How slice 1 reconciles:
 - **When they hold.** A generation's set holds its paths only while all of these are true:
   - the record is `ready`, `active`, or `paused`, with the same generation and base;
   - its worktree directory still exists;
-  - its assignment has a lease that expired less than 24 hours ago.
+  - its assignment has a lease that expired less than 24 hours ago;
+  - for a claim by the generation's own agent, its lease is still live (under "Conflicts").
 
   A retired conversation, whose worktree is gone, and an abandoned one, which renews nothing, therefore stop holding by themselves. Retiring also moves the records to `removed` and deletes their files (under "Lease lifetime").
 
