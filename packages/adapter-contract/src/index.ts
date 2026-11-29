@@ -26,3 +26,4 @@ export * from "./hosted-turn-usage.js";
 export * from "./hosted-turn-interrupt.js";
 export * from "./hosted-tool-detail.js";
 export * from "./no-capability-json-invocation.js";
+export * from "./transcript-activity.js";

@@ -12,11 +12,13 @@ import {
   openTurnMarkerName,
   type OpenTerminalTurn,
 } from "./terminal-open-turn-marker.js";
+import { latestTranscriptActivity } from "./transcript-activity.js";
 
 /**
- * ADR-0672: an open turn runs while its transcript moved within this window. A provider writes its
- * transcript at every message and tool result, and one tool call is bounded near ten minutes, so a
- * turn that wrote nothing for longer ended without a Stop or waits for its owner.
+ * ADR-0675: an open turn runs while its transcript, or a subagent transcript beside it, moved within
+ * this window. A provider writes them at every message and tool result, and one tool call is
+ * bounded near ten minutes, so a turn that wrote nothing for longer ended without a Stop or waits
+ * for its owner.
  */
 export const FOREGROUND_TURN_ACTIVITY_WINDOW_MS = 10 * 60_000;
 
@@ -56,13 +58,15 @@ async function readMarker(path: string): Promise<unknown> {
   }
 }
 
-/** The turn's latest observed activity: its prompt, or a later write to its transcript. */
+/**
+ * The turn's latest observed activity: its prompt, or a later write to its transcript or to a file
+ * its provider writes beside it, such as a subagent's transcript.
+ */
 async function lastActivity(marker: OpenTerminalTurn): Promise<number> {
   const opened = Date.parse(marker.openedAt);
   const transcript = marker.transcript?.path ?? marker.transcriptAbsent;
   if (transcript === undefined) return opened;
-  const stats = await lstat(transcript).catch(() => null);
-  return stats?.isFile() ? Math.max(opened, stats.mtimeMs) : opened;
+  return Math.max(opened, (await latestTranscriptActivity(marker.provider, transcript)) ?? opened);
 }
 
 /**
@@ -112,7 +116,7 @@ export async function observeForegroundTurns(
 /**
  * The default live-work probe of a resident's stages: a foreground turn that runs now. Markers
  * that cannot be read count as live work, and the foreground share still admits a bounded few
- * calls then (ADR-0672).
+ * calls then (ADR-0675).
  */
 export function foregroundWorkPending(
   repositoryRoot: string,

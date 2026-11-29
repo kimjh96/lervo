@@ -9,6 +9,7 @@ import {
   foregroundWorkPending,
   observeForegroundTurns,
 } from "../src/foreground-admission.js";
+import { MAXIMUM_ACTIVITY_DIRECTORY_ENTRIES } from "../src/transcript-activity.js";
 
 const now = new Date("2026-11-29T09:00:00.000Z");
 const minutes = (count: number) => new Date(now.getTime() - count * 60_000);
@@ -68,6 +69,49 @@ it("does not let an open turn whose transcript stopped moving block background w
     idle: 2,
   });
   await expect(foregroundWorkPending(input.root, () => now)()).resolves.toBe(false);
+});
+
+/** A subagent's transcript beside the session's, last written at `wroteAt` (Claude's layout). */
+async function sidechain(
+  root: string,
+  session: string,
+  wroteAt: Date,
+  name = "agent-a",
+): Promise<void> {
+  const directory = join(root, session, "subagents");
+  await mkdir(directory, { recursive: true });
+  const path = join(directory, `${name}.jsonl`);
+  await writeFile(path, "{}\n");
+  await utimes(path, wroteAt, wroteAt);
+}
+
+it("counts a turn whose subagent writes while its own transcript stays still as running", async () => {
+  const input = await repository();
+  const window = FOREGROUND_TURN_ACTIVITY_WINDOW_MS / 60_000;
+  await marker(input, "delegating", minutes(50), minutes(window + 20));
+  await sidechain(input.root, "delegating", minutes(1));
+  await expect(observeForegroundTurns(input.root, now)).resolves.toEqual({
+    coverage: "complete",
+    running: 1,
+    idle: 0,
+  });
+});
+
+it("lets a turn whose subagents also went still count as idle", async () => {
+  const input = await repository();
+  const window = FOREGROUND_TURN_ACTIVITY_WINDOW_MS / 60_000;
+  await marker(input, "finished", minutes(50), minutes(window + 20));
+  await sidechain(input.root, "finished", minutes(window + 5));
+  await expect(foregroundWorkPending(input.root, () => now)()).resolves.toBe(false);
+});
+
+it("counts a session with more subagent files than it reads as running", async () => {
+  const input = await repository();
+  const window = FOREGROUND_TURN_ACTIVITY_WINDOW_MS / 60_000;
+  await marker(input, "crowded", minutes(50), minutes(window + 20));
+  for (let index = 0; index <= MAXIMUM_ACTIVITY_DIRECTORY_ENTRIES; index++)
+    await sidechain(input.root, "crowded", minutes(window + 5), `agent-${index}`);
+  await expect(foregroundWorkPending(input.root, () => now)()).resolves.toBe(true);
 });
 
 it("dates a turn without a transcript by its prompt", async () => {

@@ -17,6 +17,9 @@
       "@lervo/adapter-claude/no-capability-json": [
         "packages/adapter-claude/src/no-capability-json-invocation.ts"
       ],
+      "@lervo/adapter-claude/transcript-activity": [
+        "packages/adapter-claude/src/transcript-activity.ts"
+      ],
       "@lervo/adapter-codex": ["packages/adapter-codex/src/index.ts"],
       "@lervo/adapter-discord": ["packages/adapter-discord/src/index.ts"],
       "@lervo/discord-gateway": ["packages/discord-gateway/src/index.ts"],
