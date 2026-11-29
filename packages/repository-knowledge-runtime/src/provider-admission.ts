@@ -103,7 +103,7 @@ function pauseBypassed(
  * One shared host authority admits at most two background calls, with oldest-waiter fairness.
  * While a foreground turn runs, it admits only the foreground share: one call at a time, at most
  * one per share interval. A call the share refuses throws `knowledge_foreground_yield`; null
- * stays host capacity (ADR-0672).
+ * stays host capacity (ADR-0675).
  */
 export async function acquireKnowledgeProviderAdmission(input: {
   repositoryRoot: string;

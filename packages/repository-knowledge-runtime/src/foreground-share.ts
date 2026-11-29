@@ -3,13 +3,13 @@ import type { DatabaseSync } from "node:sqlite";
 import { sqliteRow } from "./sqlite-row.js";
 
 /**
- * ADR-0672: while a foreground turn runs, the host admits one background provider call per this
+ * ADR-0675: while a foreground turn runs, the host admits one background provider call per this
  * interval, so at most four an hour, and only when no other background call is in flight.
  */
 export const FOREGROUND_SHARE_INTERVAL_MS = 15 * 60_000;
 
 /**
- * ADR-0672: a background provider call was not started because a foreground turn runs and the
+ * ADR-0675: a background provider call was not started because a foreground turn runs and the
  * foreground share is spent or in use. Nothing was spent; it never affects owner eligibility.
  */
 export const KNOWLEDGE_FOREGROUND_YIELD = "knowledge_foreground_yield";

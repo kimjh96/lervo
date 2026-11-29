@@ -30,7 +30,7 @@ export async function runKnowledgeConvergenceCommand(
     return 1;
   }
   try {
-    // ADR-0672: a linked worktree, such as an ADE workspace, reads its repository's resident.
+    // ADR-0675: a linked worktree, such as an ADE workspace, reads its repository's resident.
     const { evidenceRoot } = await resolveCommandRoots(io.cwd);
     if (args[0] === "status") {
       const paths = resolveProjectPaths(evidenceRoot);

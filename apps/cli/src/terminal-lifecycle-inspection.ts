@@ -33,7 +33,7 @@ import { verifiedCurrentWorkstream } from "./workstream-services.js";
  * A healthy background owner settles canonicalization and knowledge for every observed change, so
  * a direct turn then owes no synchronous declaration (the ADR-0433 activation condition). `root`
  * is the repository, never a linked worktree: only the repository's checkout runs a resident
- * (ADR-0672).
+ * (ADR-0675).
  */
 export async function terminalTurnDeclarationRequired(root: string): Promise<boolean> {
   return (await inspectKnowledgeResidentHealth(root)).status !== "healthy";

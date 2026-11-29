@@ -72,7 +72,7 @@ async function changeReviewDeferred(context: ConvergenceRuntimeContext): Promise
       return true;
     throw error;
   }
-  // ADR-0672: a running foreground turn defers the review only once its share is spent.
+  // ADR-0675: a running foreground turn defers the review only once its share is spent.
   return providerAdmissionHolds(
     await knowledgeProviderAdmissionState({
       provider: selected.provider,

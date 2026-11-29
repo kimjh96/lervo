@@ -23,7 +23,7 @@ const RESOLUTION_WAITS = new Set([
   "knowledge_capacity_unavailable",
   "knowledge_foreground_yield",
 ]);
-/** Host admission refused on these; the stage waits until admission would admit it (ADR-0672). */
+/** Host admission refused on these; the stage waits until admission would admit it (ADR-0675). */
 const ADMISSION_WAITS = new Set([
   "knowledge_provider_paused",
   "knowledge_capacity_unavailable",

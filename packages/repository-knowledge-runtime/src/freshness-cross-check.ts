@@ -208,7 +208,7 @@ async function runFreshnessCrossCheckRound(input: {
   });
   if (result.status === "deferred") {
     const reason = result.reason;
-    // ADR-0672: the foreground share opens within 15 minutes, so a yield never settles a check.
+    // ADR-0675: the foreground share opens within 15 minutes, so a yield never settles a check.
     if (reason === "knowledge_foreground_yield")
       return { candidate, tokensObserved: 0, status: "pending" };
     // A call that reached the provider and then failed may have spent tokens: charge the bound.

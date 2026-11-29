@@ -1,4 +1,4 @@
-# ADR-0672: Give background knowledge a bounded share while turns run
+# ADR-0675: Give background knowledge a bounded share while turns run
 
 Status: `accepted`
 Decision date: 2026-11-29
@@ -28,13 +28,15 @@ A second gap made the team see a stop that did not exist. Since ADR-0633, a link
 The resident reads the repository's open-turn markers without changing them. A marker counts as a running turn when both of these hold:
 
 - it is younger than the six-hour marker expiry of ADR-0669;
-- its transcript was written within the last 10 minutes. A marker without a transcript path is dated by its prompt.
+- its transcript, or a file its provider writes beside it while a turn runs, was written within the last 10 minutes. A marker without a transcript path is dated by its prompt.
+
+A Claude turn that delegates to a subagent writes the subagent's messages to `<session>/subagents/` beside the session's transcript, and the main transcript stays still for as long as the subagent works. Those turns use the most quota, so they must count as running. Each provider adapter names these directories through `TranscriptActivityStrategy` in `@lervo/adapter-contract`: Claude names the session's `subagents` directory, and Codex names none. The resident reads only modification times there, at most 256 entries per directory. More entries, or a directory it cannot read, count as activity.
 
 Ten minutes is the activity window because a provider writes its transcript at every message and tool result, and one tool call is bounded near ten minutes (Claude Code's longest shell timeout). A turn that wrote nothing for longer ended without a Stop or is waiting for its owner.
 
 - Assignment leases no longer defer anything. The three lease-based fallbacks (provider resolution, legacy normalization, and the explicit provider probe) use the same running-turn probe as the worker.
 - Unreadable markers count as foreground work: more than 128 entries, a malformed entry, or an unsafe directory cannot rule out a running turn. The share in point 2 still admits calls then, so a broken marker directory slows knowledge but cannot stop it.
-- Markers belong to the repository (ADR-0633), so a turn in any of its worktrees counts. A turn in another repository does not, as before.
+- Markers belong to the repository (ADR-0633), so a turn in any of its worktrees counts. A turn in another repository does not, as before. The share is therefore bounded per repository's turns, not per provider account: a team turn in one repository leaves another repository's resident in idle mode on the same account. That is no worse than the lease probe it replaces; see Consequences.
 - The marker contract (`OpenTerminalTurn`, its validator, directory, and bounds) now lives in the runtime package beside the reader. The CLI module that writes markers keeps an identical copy until it imports this one; see Consequences.
 
 ### 2. The foreground share
@@ -99,38 +101,21 @@ The share spends the same delegated budget as any background call. It adds no bu
 
 ## Evidence
 
-Both measurements ran on the Mac (Apple silicon, macOS 26) on 2026-11-29. A background call was the resident's own invocation: the installed Claude CLI with the no-capability flags, from the filesystem root, given about 37 KB of repository documentation and asked for a short JSON answer. Totals are the `total` stage of `execution.stages.observed`.
-
-**Controlled run.** A scratch clone of this repository at `main` ran the real `lervo terminal hook` for 64 turns, each a `UserPromptSubmit` and its `Stop`. Turns alternated between off, with no background call on the host, and on, where one call ran back to back for the whole turn and started three seconds before it. The first four turns warmed caches and were dropped. In every on turn, both hooks overlapped a running call.
-
-| Hook               | Arm | n   | p50 (ms) | p90 (ms) | Mean (ms) |
-| ------------------ | --- | --- | -------- | -------- | --------- |
-| `UserPromptSubmit` | off | 30  | 700      | 1,591    | 922       |
-| `UserPromptSubmit` | on  | 30  | 621      | 1,029    | 696       |
-| `Stop`             | off | 30  | 509      | 773      | 543       |
-| `Stop`             | on  | 30  | 455      | 672      | 479       |
-
-The on arm is not slower at the median or at p90. Its slightly lower numbers are within run-to-run noise and do not show a speed-up. The on arm kept a call in flight for the whole turn, which is a heavier load than the share allows: at most one call per 15 minutes.
-
-**Real team turns.** The same calls ran in interleaved five-minute on and off blocks on the team's checkout from 09:10 to 09:35 UTC, 98 calls in total. Team activity fell during the run, and only 2 `Stop` and 3 `UserPromptSubmit` observations overlapped a call (p50 5,407 and 3,854 ms), against 45 and 55 without a call earlier the same hour (p50 1,483 and 1,111 ms). That sample is too small to support a conclusion either way, so this decision rests on the controlled run. The installed acceptance gate in the [knowledge maintenance roadmap](../../../roadmap/knowledge/maintenance-recovery-and-speed.md) measures it again on a full working day.
-
-Limits:
-
-- The scratch clone has no resident, so its hooks ran in process rather than through the context socket. The comparison is between arms of the same path.
-- The calls hit the provider's prompt cache and took 5 to 10 seconds, shorter than an uncached background call. The local cost of a call, one CLI process and its stream, is the same either way.
-- The experiment spent about 130 cached calls of about 13,000 input tokens each from the owner's account.
+[Background knowledge beside running turns](../../../evidence/quality/background-knowledge-foreground-share.md) records the method, the numbers, and their limits. In 60 measured turns on the Mac, a background call running for the whole turn left `UserPromptSubmit` at p50 621 ms against 700 ms without one, and `Stop` at 455 ms against 509 ms. A sample of real team turns was too small to support a conclusion.
 
 ## Consequences
 
 - With conversations open but idle, background knowledge runs at the ordinary rate. During a long working stretch it still makes at least four calls an hour.
 - A tool call that runs longer than ten minutes without a transcript write makes its turn look idle, so up to two background calls may run beside it. They wait on the provider; the turn waits on its tool.
 - Stale open-turn markers stop deferring knowledge ten minutes after their last transcript write, not six hours after their prompt.
+- Follow-up: account-wide accounting. A host running residents for several repositories could read every registered repository's markers, so one team turn limits all of them. Verification: a turn in one registered repository makes another repository's admission take only the share.
 - Follow-up: the CLI's `terminal-open-turns.ts` keeps its own copy of the marker validator, because another conversation held that path when this landed. It should import the runtime contract, verified by the existing open-turn and settlement tests.
 
 ## Verification
 
-- `foreground-admission.test.ts`: a marker whose transcript moved within the window runs; one silent past the window, one without a transcript dated past the window, and an expired one do not; no marker directory means no foreground work; a malformed entry, a foreign file, and a symlinked directory count as foreground work; reading removes or rewrites no marker.
+- `foreground-admission.test.ts`: a marker whose transcript moved within the window runs, and so does one whose transcript is still while a subagent transcript beside it moves; a session with more subagent files than the bound runs; one silent past the window, one without a transcript dated past the window, and an expired one do not; no marker directory means no foreground work; a malformed entry, a foreign file, and a symlinked directory count as foreground work; reading removes or rewrites no marker.
 - `foreground-share.test.ts`: the share opens one interval after the latest grant, ignores a grant beyond one interval ahead, and the hold predicate refuses exactly what admission would refuse.
 - `provider-admission.test.ts`: a running turn gets one call, then `knowledge_foreground_yield` until 15 minutes pass and no other call is in flight; an idle repository still gets the ordinary second slot beside a share call; a paused provider refuses a share call with `knowledge_provider_paused` and leaves the share open; a full host without a running turn is capacity, not a yield.
 - `provider-cli-admission.test.ts`: a probe that yields to foreground work leaves no provider CLI projection, so owner eligibility cannot change; a probe that observes a quota failure records the provider as not admitted.
+- `transcript-activity.test.ts` in each adapter passes the common contract in `@lervo/adapter-contract`.
 - `terminal-linked-worktree.test.ts`: with a healthy resident in the repository, `lervo knowledge convergence status` run in the worktree reports `healthy`, and the worktree turn's Stop records `lifecycleStatus: current`. Without the fix, the same test reports `not_running` and `action_required`.

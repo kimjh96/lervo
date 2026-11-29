@@ -696,7 +696,7 @@ it("waits briefly for an admission holding the host cache lock, then reports ins
 });
 
 it("records a quota pause as no admitted provider, and a foreground yield as nothing at all", async () => {
-  // ADR-0672: owner eligibility reads only this projection. A yield writes none, so team work
+  // ADR-0675: owner eligibility reads only this projection. A yield writes none, so team work
   // can never make the host give up its lease; an observed quota pause can.
   const f = await fixture();
   const input = { ...f.input, preferred: "claude" as const, allowed: ["claude"] as const };

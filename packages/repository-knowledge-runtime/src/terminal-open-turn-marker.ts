@@ -9,7 +9,7 @@ import {
 
 /**
  * The open-turn marker a terminal prompt writes and its Stop removes (ADR-0669). Hooks own the
- * markers' lifecycle; the knowledge resident only reads them to see which turns run (ADR-0672).
+ * markers' lifecycle; the knowledge resident only reads them to see which turns run (ADR-0675).
  */
 export interface OpenTerminalTurn {
   provider: TerminalIntegrationProvider;

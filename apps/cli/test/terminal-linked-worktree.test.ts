@@ -344,7 +344,7 @@ describe("a linked worktree of a registered repository", () => {
       workerId: "linked-worktree-resident",
       state: "idle",
     });
-    // ADR-0672: only the repository's checkout runs a resident; the worktree has none of its own.
+    // ADR-0675: only the repository's checkout runs a resident; the worktree has none of its own.
     const status = JSON.parse(
       await cli(worktree, ["knowledge", "convergence", "status", "--json"]),
     ) as { worker: { status: string; reason: string | null } };
