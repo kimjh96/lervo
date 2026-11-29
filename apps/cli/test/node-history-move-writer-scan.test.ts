@@ -43,11 +43,18 @@ async function host() {
   const config = resolve(parent, "Application Support/Lervo/nodes/prj_argo/config.json");
   await mkdir(resolve(config, ".."), { recursive: true });
   await writeFile(config, JSON.stringify({ repositoryRoot: source }));
+  // Processes start after the fixture's files exist, to the second, as `ps` reports them.
+  startedAt = Math.floor(Date.now() / 1_000) * 1_000;
   return { parent, source, target, elsewhere, old, current, config };
 }
 
-const startedAt = Date.parse("2026-11-29T10:00:00Z");
-const proc = (pid: number, args: string, ppid = 1) => ({ pid, ppid, startedAt, args });
+let startedAt = 0;
+const proc = (pid: number, args: string, ppid = 1, started = startedAt) => ({
+  pid,
+  ppid,
+  startedAt: started,
+  args,
+});
 
 function ports(
   processes: ReturnType<typeof proc>[],
@@ -191,6 +198,29 @@ describe("scanning for writers that ignore the history-move marker (ADR-0680)", 
         { pid: 502, kind: "cli", markerSupport: "missing" },
       ],
     });
+  });
+
+  it("counts a bundle rebuilt in place after the process started as unknown", async () => {
+    const h = await host();
+    // The process started from this bundle, which a later build rewrote in the same directory.
+    await writeFile(
+      resolve(h.current, "../repository-runtime.js"),
+      'const MARKER = "store-move.json";\n',
+    );
+    const scan = await scanStaleEventWriters({
+      roots: [h.source, h.target],
+      ports: ports(
+        [proc(601, `node ${h.current} application serve --stdio`, 1, startedAt - 3_000)],
+        {},
+      ),
+    });
+    expect(scan).toEqual({
+      status: "read",
+      stale: [
+        { pid: 601, kind: "application_serve", cliVersion: "0.75.0", markerSupport: "unknown" },
+      ],
+    });
+    expect(staleWriterRefusal(scan)?.code).toBe("node_history_move_stale_writer_running");
   });
 
   it("reports the host's hook runtime and the lervo on PATH when they predate the marker", async () => {

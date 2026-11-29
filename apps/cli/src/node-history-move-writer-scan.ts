@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { lstat, readdir, readFile, readlink, realpath } from "node:fs/promises";
+import { lstat, readdir, readFile, readlink, realpath, stat } from "node:fs/promises";
 import { delimiter, dirname, isAbsolute, resolve } from "node:path";
 import { promisify } from "node:util";
 
@@ -102,25 +102,57 @@ async function loadedEntry(path: string, startedAt: number): Promise<string | nu
 }
 
 /**
- * Whether the code beside an entry names the ADR-0680 marker. Every Lervo bundle that writes
- * events includes the gate, and the gate names the marker file, so a bundle directory without that
- * name predates the gate. The terminal context supervisor detects its server mode the same way.
+ * The bundle beside an entry that names the ADR-0680 marker, or null when none does. Every Lervo
+ * bundle that writes events includes the gate, and the gate names the marker file, so a bundle
+ * directory without that name predates the gate. The terminal context supervisor detects its
+ * server mode the same way. The cache holds directory contents only; whether a process loaded
+ * them depends on when it started, which `loadedMarkerSupport` decides per process.
  */
-async function supportsMarker(entry: string, cache: Map<string, boolean>): Promise<boolean> {
+async function markerFile(
+  entry: string,
+  cache: Map<string, string | null>,
+): Promise<string | null> {
   const directory = dirname(entry);
-  const known = cache.get(directory);
-  if (known !== undefined) return known;
-  let found = false;
+  if (cache.has(directory)) return cache.get(directory)!;
+  let found: string | null = null;
   for (const name of await readdir(directory).catch(() => [] as string[])) {
-    if (!/\.(?:m?js|cjs)$/u.test(name) && resolve(directory, name) !== entry) continue;
-    const bytes = await readFile(resolve(directory, name), "utf8").catch(() => "");
+    const path = resolve(directory, name);
+    if (!/\.(?:m?js|cjs)$/u.test(name) && path !== entry) continue;
+    const bytes = await readFile(path, "utf8").catch(() => "");
     if (bytes.includes(STORE_MOVE_MARKER_NAME)) {
-      found = true;
+      found = path;
       break;
     }
   }
   cache.set(directory, found);
   return found;
+}
+
+/**
+ * Whether a file's inode changed in a later second than the process started, or cannot be read.
+ * A checkout's `dist/` is rebuilt in place, and packaging preserves mtimes, so the inode change
+ * time is the one that shows a file is not what the process loaded. It errs toward refusal: a
+ * hard link or a mode change also counts.
+ */
+async function rewrittenSince(path: string, startedAt: number): Promise<boolean> {
+  const metadata = await stat(path).catch(() => null);
+  return metadata === null || metadata.ctimeMs >= startedAt + 1_000;
+}
+
+async function loadedMarkerSupport(
+  writer: ClassifiedWriter,
+  cache: Map<string, string | null>,
+): Promise<{ entry: string | null; support: "present" | "missing" | "unknown" }> {
+  const entry = await firstLoaded(writer);
+  if (entry === null) return { entry, support: "unknown" };
+  const marker = await markerFile(entry, cache);
+  const { startedAt } = writer.process;
+  if (
+    (await rewrittenSince(entry, startedAt)) ||
+    (marker !== null && (await rewrittenSince(marker, startedAt)))
+  )
+    return { entry, support: "unknown" };
+  return { entry, support: marker === null ? "missing" : "present" };
 }
 
 async function firstLoaded(writer: ClassifiedWriter): Promise<string | null> {
@@ -186,7 +218,7 @@ export async function scanStaleEventWriters(input: {
         writer.scope.candidates[0] === input.exclude.nodeConfigPath
       )
         for (const pid of descendantsOf(processes, writer.process.pid)) excluded.add(pid);
-  const cache = new Map<string, boolean>();
+  const cache = new Map<string, string | null>();
   const stale: StaleEventWriter[] = [];
   for (const writer of writers) {
     if (excluded.has(writer.process.pid) || writer.process.pid === process.pid) continue;
@@ -194,14 +226,13 @@ export async function scanStaleEventWriters(input: {
       const root = await writerRoot(writer, ports);
       if (root !== null && !input.roots.some((candidate) => within(root, candidate))) continue;
     }
-    const entry = await firstLoaded(writer);
-    const supported = entry !== null && (await supportsMarker(entry, cache));
-    if (!supported)
+    const { entry, support } = await loadedMarkerSupport(writer, cache);
+    if (support !== "present")
       stale.push({
         pid: writer.process.pid,
         kind: writer.kind,
         cliVersion: cliVersionOf(entry ?? writer.entries.at(-1) ?? ""),
-        markerSupport: entry === null ? "unknown" : "missing",
+        markerSupport: support,
       });
   }
   for (const [kind, pointer] of [
@@ -210,7 +241,8 @@ export async function scanStaleEventWriters(input: {
   ] as const) {
     if (pointer === null) continue;
     const entry = await realpath(pointer).catch(() => null);
-    if (entry !== null && (await supportsMarker(entry, cache))) continue;
+    // A pointer has no start time: new processes load whatever it names now.
+    if (entry !== null && (await markerFile(entry, cache)) !== null) continue;
     stale.push({
       pid: null,
       kind,
