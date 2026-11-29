@@ -11,21 +11,16 @@ import {
   toolSubject,
 } from "@lervo/adapter-contract";
 
-type Fields = Record<string, unknown>;
-
-function fields(value: unknown): Fields | undefined {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Fields)
-    : undefined;
-}
-
-function text(value: unknown): string | undefined {
-  return typeof value === "string" ? value : undefined;
-}
-
-function count(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
-}
+import {
+  claudeGlobCounts,
+  claudeGrepCounts,
+  claudeReadCounts,
+  count,
+  type Fields,
+  fields,
+  resultLines,
+  text,
+} from "./hosted-tool-counts.js";
 
 /** Where a call's paths are shown from. */
 export interface ToolPlaces {
@@ -179,8 +174,10 @@ export function claudeToolDetail(
   switch (call.name) {
     case "Read": {
       const subject = path(input.file_path);
-      const lines = count(fields(structured?.file)?.numLines) ?? output.length;
-      return subject === undefined ? undefined : { subject, counts: { lines } };
+      const shown = counts(claudeReadCounts(structured, output));
+      return subject === undefined
+        ? undefined
+        : { subject, ...(shown === undefined ? {} : { counts: shown }) };
     }
     case "Write": {
       const content = textLines(text(input.content) ?? "");
@@ -204,29 +201,21 @@ export function claudeToolDetail(
     case "Bash":
       return withPreview(toolSubject("command", text(input.command)), output);
     case "Grep": {
-      const lines = relativeLines(
-        output.filter((line) => !/^Found \d+ (files?|lines?|matches?)/u.test(line)),
-        places,
-      );
-      const files = count(structured?.numFiles);
-      const matches = count(structured?.numLines) ?? count(structured?.numMatches);
+      const lines = relativeLines(resultLines(output), places);
       const mode = text(input.output_mode) ?? "files_with_matches";
       return withPreview(
         toolSubject("pattern", text(input.pattern)),
         lines,
-        mode === "files_with_matches"
-          ? { files: files ?? lines.length }
-          : { matches: matches ?? lines.length },
+        claudeGrepCounts(structured, mode, lines),
       );
     }
     case "Glob": {
-      const lines = relativeLines(
-        output.filter((line) => !line.startsWith("No files found")),
-        places,
+      const lines = relativeLines(resultLines(output), places);
+      return withPreview(
+        toolSubject("pattern", text(input.pattern)),
+        lines,
+        claudeGlobCounts(structured, lines),
       );
-      return withPreview(toolSubject("pattern", text(input.pattern)), lines, {
-        files: count(structured?.numFiles) ?? lines.length,
-      });
     }
     case "WebFetch":
       return withPreview(toolSubject("url", text(input.url)), []);

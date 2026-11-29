@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_0ed84a2ee62fe555f91fb706"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Report Claude Code Read, Grep, and Glob counts only as the provider's structured result states them."
