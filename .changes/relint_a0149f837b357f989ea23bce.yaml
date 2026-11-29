@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_a0149f837b357f989ea23bce"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The session host command list orders workspace done with the CLI usage catalog, as its contract test requires."
