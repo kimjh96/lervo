@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_a419b436d2859e4f28056ff9"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Hold knowledge publication merges while a CLI release is in flight on the base, read from the repository on every host: an open release candidate or release-labeled pull request, or a prepared release merge without its v tag. An unreadable signal waits instead of merging."

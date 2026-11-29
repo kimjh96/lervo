@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_2d45effd6f08433c268ba0d6"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Name the field that a refused workstream start draft failed, and document the fields a start draft carries."
