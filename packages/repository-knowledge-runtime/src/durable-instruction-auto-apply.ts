@@ -54,8 +54,10 @@ export async function applyStoredInstructionCandidates(input: {
         candidateId: candidate.candidateId,
         now: input.now(),
       });
+      capacity.attempted();
       result.applied += 1;
     } catch (error) {
+      capacity.attempted();
       result.deferred += 1;
       const code = instructionApplyFailureCode(error);
       failures.set(

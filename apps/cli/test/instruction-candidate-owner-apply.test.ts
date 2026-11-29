@@ -351,7 +351,7 @@ describe("owner-stated rules the document layout refuses (#762)", () => {
       firstFailedAt: "2026-11-30T00:00:00.000Z",
       lastFailedAt: "2026-11-30T00:00:00.000Z",
       attempts: 1,
-      layoutCapacityHash: expect.stringMatching(/^sha256:[a-f0-9]{64}$/u),
+      layoutCapacityKey: expect.stringMatching(/^sha256:[a-f0-9]{64}$/u),
     });
 
     // The same layout refuses it again, so the cycle does not attempt it.
@@ -363,7 +363,7 @@ describe("owner-stated rules the document layout refuses (#762)", () => {
     expect(await failure()).toMatchObject({
       attempts: 2,
       lastFailedAt: "2026-11-30T01:01:00.000Z",
-      layoutCapacityHash: refused!.layoutCapacityHash,
+      layoutCapacityKey: refused!.layoutCapacityKey,
     });
 
     // Freeing a slot changes the capacity hash, so the next cycle applies the rule.
@@ -373,6 +373,54 @@ describe("owner-stated rules the document layout refuses (#762)", () => {
     expect(await apply(62)).toEqual({ applied: 1, deferred: 0 });
     expect(await failure()).toBeUndefined();
     expect(await listDurableInstructionCandidates(wsl.root)).toEqual([]);
+  });
+
+  it("records the layout a refusal met after another rule applied in the same pass", async () => {
+    const wsl = await hubHost("owner");
+    await storeOwnerStatedCandidate(wsl.root, {
+      ...instruction,
+      title: "Implement directly",
+      statement: "Claude implements Lervo changes directly and uses Codex only for review.",
+    });
+    const generated = resolve(wsl.root, "docs/instructions/generated");
+    await mkdir(generated, { recursive: true });
+    for (let index = 0; index < 32; index += 1)
+      await writeFile(
+        resolve(generated, `note-${String(index).padStart(2, "0")}.md`),
+        `# Note ${index}\n\nKeep this note.\n`,
+      );
+    const commit = async (message: string) => {
+      await wsl.git("add", "-A");
+      await wsl.git("commit", "-q", "-m", message);
+    };
+    await commit("fill the generated rule directory");
+    const start = Date.parse("2026-11-30T00:00:00Z");
+    const apply = (minutes: number) =>
+      applyStoredInstructionCandidates({
+        repositoryRoot: wsl.root,
+        now: () => new Date(start + minutes * 60_000),
+      });
+
+    // Both are refused at 32 documents.
+    expect(await apply(0)).toEqual({ applied: 0, deferred: 2 });
+    const refused = await readInstructionApplyFailures(wsl.root);
+    expect([...refused.values()].map((failure) => failure.attempts)).toEqual([1, 1]);
+
+    // One slot frees: the first candidate applies and fills it, so the second meets 32 documents
+    // again, the layout it already recorded, and stays parked.
+    await rm(resolve(generated, "note-00.md"));
+    await commit("free one slot");
+    expect(await apply(5)).toEqual({ applied: 1, deferred: 1 });
+    const [waiting] = await listDurableInstructionCandidates(wsl.root);
+    const parked = (await readInstructionApplyFailures(wsl.root)).get(waiting!.candidateId);
+    expect(parked).toEqual(refused.get(waiting!.candidateId));
+
+    // A second freed slot is a layout it has not met, so the next pass applies it.
+    await rm(resolve(generated, "note-01.md"));
+    await commit("free another slot");
+    expect(await apply(10)).toEqual({ applied: 1, deferred: 0 });
+    expect(await listDurableInstructionCandidates(wsl.root)).toEqual([]);
+    expect(await readInstructionApplyFailures(wsl.root)).toEqual(new Map());
   });
 });
 
