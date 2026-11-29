@@ -2,6 +2,7 @@ import { listDurableInstructionCandidates } from "@lervo/repository-knowledge";
 
 import { checkoutOnBaseBranch } from "./checkout-base-branch.js";
 import { applyDurableInstructionCandidate } from "./durable-instruction-apply.js";
+import { instructionCapacityParking, layoutCapacityFailure } from "./instruction-apply-capacity.js";
 import { instructionCandidateApplyAuthority } from "./instruction-candidate-apply-authority.js";
 import {
   instructionApplyFailureCode,
@@ -22,7 +23,8 @@ export interface InstructionCandidateApplyResult {
  * candidate. A candidate exists only after its fidelity check or independent cross-check passed,
  * whatever the rule's risk or authority, so nothing here waits for the owner. Both the CLI host and
  * the node-runtime worker call this, so every host behaves the same (ADR-0594). A candidate that
- * fails stays for the next cycle, and its failure code is recorded for attention.
+ * fails stays for the next cycle, and its failure code is recorded for attention. A candidate the
+ * layout refused waits until the layout's capacity hash changes, or for an hour (#762).
  */
 export async function applyStoredInstructionCandidates(input: {
   repositoryRoot: string;
@@ -37,7 +39,15 @@ export async function applyStoredInstructionCandidates(input: {
     return { applied: 0, deferred: candidates.length };
   const previous = await readInstructionApplyFailures(input.repositoryRoot);
   const failures = new Map<string, InstructionApplyFailure>();
+  const capacity = instructionCapacityParking(input.repositoryRoot, input.now);
   for (const candidate of candidates) {
+    const prior = previous.get(candidate.candidateId);
+    // #762: the layout that refused it is unchanged, so another attempt would fail the same way.
+    if (await capacity.parked(prior).catch(() => false)) {
+      result.deferred += 1;
+      failures.set(candidate.candidateId, prior!);
+      continue;
+    }
     try {
       await applyDurableInstructionCandidate({
         repositoryRoot: input.repositoryRoot,
@@ -47,12 +57,14 @@ export async function applyStoredInstructionCandidates(input: {
       result.applied += 1;
     } catch (error) {
       result.deferred += 1;
+      const code = instructionApplyFailureCode(error);
       failures.set(
         candidate.candidateId,
         nextInstructionApplyFailure(
-          previous.get(candidate.candidateId),
-          instructionApplyFailureCode(error),
+          prior,
+          code,
           input.now().toISOString(),
+          layoutCapacityFailure(code) ? await capacity.current().catch(() => undefined) : undefined,
         ),
       );
     }

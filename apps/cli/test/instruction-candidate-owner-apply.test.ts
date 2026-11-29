@@ -14,7 +14,10 @@ import {
   storeDurableInstructionCandidate,
   type GroundedDurableInstruction,
 } from "@lervo/repository-knowledge";
-import { readInstructionCandidateExchangeState } from "@lervo/repository-knowledge-runtime";
+import {
+  readInstructionApplyFailures,
+  readInstructionCandidateExchangeState,
+} from "@lervo/repository-knowledge-runtime";
 import { openProjectStorage } from "@lervo/project-storage";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -314,6 +317,59 @@ describe("applying owner-stated rules without a review command (ADR-0545)", () =
         now: () => new Date(),
       }),
     ).toEqual({ applied: 1, deferred: 0 });
+    expect(await listDurableInstructionCandidates(wsl.root)).toEqual([]);
+  });
+});
+
+describe("owner-stated rules the document layout refuses (#762)", () => {
+  it("parks a capacity refusal until the layout changes or an hour passes", async () => {
+    const wsl = await hubHost("owner");
+    const generated = resolve(wsl.root, "docs/instructions/generated");
+    await mkdir(generated, { recursive: true });
+    for (let index = 0; index < 32; index += 1)
+      await writeFile(
+        resolve(generated, `note-${String(index).padStart(2, "0")}.md`),
+        `# Note ${index}\n\nKeep this note.\n`,
+      );
+    await wsl.git("add", "-A");
+    await wsl.git("commit", "-q", "-m", "fill the generated rule directory");
+    const start = Date.parse("2026-11-30T00:00:00Z");
+    const apply = (minutes: number) =>
+      applyStoredInstructionCandidates({
+        repositoryRoot: wsl.root,
+        now: () => new Date(start + minutes * 60_000),
+      });
+    const failure = async () =>
+      (await readInstructionApplyFailures(wsl.root)).get(wsl.candidate.candidateId);
+
+    expect(await apply(0)).toEqual({ applied: 0, deferred: 1 });
+    const refused = await failure();
+    expect(refused).toEqual({
+      code: "document_directory_file_capacity_exceeded",
+      firstFailedAt: "2026-11-30T00:00:00.000Z",
+      lastFailedAt: "2026-11-30T00:00:00.000Z",
+      attempts: 1,
+      layoutCapacityHash: expect.stringMatching(/^sha256:[a-f0-9]{64}$/u),
+    });
+
+    // The same layout refuses it again, so the cycle does not attempt it.
+    expect(await apply(5)).toEqual({ applied: 0, deferred: 1 });
+    expect(await failure()).toEqual(refused);
+
+    // The hourly bound still retries an unchanged layout once.
+    expect(await apply(61)).toEqual({ applied: 0, deferred: 1 });
+    expect(await failure()).toMatchObject({
+      attempts: 2,
+      lastFailedAt: "2026-11-30T01:01:00.000Z",
+      layoutCapacityHash: refused!.layoutCapacityHash,
+    });
+
+    // Freeing a slot changes the capacity hash, so the next cycle applies the rule.
+    await rm(resolve(generated, "note-00.md"));
+    await wsl.git("add", "-A");
+    await wsl.git("commit", "-q", "-m", "free a slot");
+    expect(await apply(62)).toEqual({ applied: 1, deferred: 0 });
+    expect(await failure()).toBeUndefined();
     expect(await listDurableInstructionCandidates(wsl.root)).toEqual([]);
   });
 });
