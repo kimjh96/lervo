@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
-import { listAgents } from "@lervo/agent-workforce";
+import { claimAssignment, createAssignment, listAgents } from "@lervo/agent-workforce";
 import { resolveRoleContract } from "@lervo/roles";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -210,5 +210,57 @@ describe("project roles in a linked worktree (ADR-0674)", () => {
     expect(refused.stderr).toContain("(role_checkout_unavailable)");
     expect(await exists(resolve(first, ".lervo/roles/learning-engineer.json"))).toBe(false);
     expect(await exists(resolve(main, ".lervo/roles/learning-engineer.json"))).toBe(false);
+  });
+
+  it("lists the whole team in a sibling worktree that holds another version of a role", async () => {
+    const { main, first, second } = await repositoryWithWorktrees();
+    await cli(main, learningEngineer);
+    // The role is committed, so each worktree made from the commit holds its own copy at 1.0.0.
+    await git(main, "add", "-A");
+    await git(main, "commit", "-q", "-m", "learning engineer");
+    await git(first, "merge", "-q", "--ff-only", "main");
+    await git(second, "merge", "-q", "--ff-only", "main");
+    // Worktree A moves the role to 1.1.0 and hires on it; worktree B's branch still holds 1.0.0.
+    await editProjectRole(first, "learning-engineer", { name: "ML Engineer" }, undefined);
+    const hire = (roleId: string, displayName: string) =>
+      hireAgent(first, { roleId, provider: "claude", displayName, responsibilityPaths: ["*"] });
+    const teammate = await hire("developer", "Haru");
+    const sena = await hire("learning-engineer", "Sena");
+    expect(sena.roleVersion).toBe("1.1.0");
+
+    const listed = JSON.parse(await cli(second, ["agent", "list", "--json"])) as {
+      agents: { agentId: string; roleResolution?: { status: string; code: string } }[];
+    };
+    expect(listed.agents.map((agent) => agent.agentId).sort()).toEqual(
+      [teammate.agentId, sena.agentId].sort(),
+    );
+    expect(listed.agents.find((agent) => agent.agentId === sena.agentId)?.roleResolution).toEqual({
+      status: "unresolved",
+      code: "role_contract_stale",
+    });
+    expect(listed.agents.find((agent) => agent.agentId === teammate.agentId)).not.toHaveProperty(
+      "roleResolution",
+    );
+    // Worktree A holds the version Sena is bound to, so she resolves there.
+    expect(
+      (await listAgents(first)).find((agent) => agent.agentId === sena.agentId),
+    ).not.toHaveProperty("roleResolution");
+
+    const work = await createAssignment({
+      repositoryRoot: second,
+      taskType: "review",
+      roleId: "developer",
+      acceptanceCriteria: ["Review the change."],
+      verificationSuiteIds: ["project.quick"],
+      expectedPaths: ["src/change.ts"],
+    });
+    await expect(
+      claimAssignment({
+        repositoryRoot: second,
+        assignmentId: work.assignmentId,
+        agentId: sena.agentId,
+        sessionId: "ses_stale_role_claim_01",
+      }),
+    ).rejects.toMatchObject({ code: "agent_role_unresolved" });
   });
 });
