@@ -107,6 +107,28 @@ describe("turn summaries from a session's records", () => {
     ]);
   });
 
+  it("says a settled turn's change was unobserved, not that nothing changed (ADR-0669)", () => {
+    const context = event("terminal.context.prepared", 1_000, { providerSessionDigest: digest });
+    const settled = event("terminal.turn.observed", 2_000, {
+      contextEventId: context.eventId,
+      completionResult: "not_checked",
+      ending: "next_prompt",
+      repositoryObservation: "unobserved",
+      repositoryUnobservedReason: "cached_base_boundary",
+    });
+    const [turn] = summarizeSessionTurns(
+      { session: [context, settled], usage: [], changes: [] },
+      digest,
+      [{ startedAtMs: 500 }],
+    ).turns;
+    expect(turn?.outcome).toEqual({
+      repositoryChanged: false,
+      completion: "not_checked",
+      ending: "next_prompt",
+      repositoryObservation: "unobserved",
+    });
+  });
+
   it("leaves out a cost any of the turn's results did not report", () => {
     const context = event("terminal.context.prepared", 1_000, { providerSessionDigest: digest });
     const [turn] = summarizeSessionTurns(

@@ -4,6 +4,7 @@ Status: `accepted`
 Decision date: 2026-11-26
 Amends: [ADR-0562](../../../foundation/0562-one-relation-web-one-context-assembler-and-a-stop-ledger.md) section 4, which names the unreachable-host record `host_unreachable`
 Related: [ADR-0531](0531-bound-terminal-hooks-and-retain-degraded-context.md), [ADR-0636](0636-answer-a-served-prompt-before-recording-it.md)
+Amended by: [ADR-0669](0669-keep-turn-evidence-for-cached-base-and-stop-less-turns.md) (from writer schema 17, a turn answered this way and the interrupted turn it ended get turn records)
 
 ## Context
 

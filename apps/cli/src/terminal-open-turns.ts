@@ -12,7 +12,13 @@ import {
 import type { UnmanagedTerminalCoordinates } from "./terminal-hook-contract.js";
 
 const MAXIMUM_MARKERS = 128;
-const MAXIMUM_AGE_MS = 6 * 60 * 60 * 1000;
+/** A turn open longer than this has expired: its session never returned (ADR-0669). */
+export const OPEN_TERMINAL_TURN_EXPIRY_MS = 6 * 60 * 60 * 1000;
+/**
+ * An expired marker stays hidden until a prepared prompt records its expiry, and is deleted by
+ * any read after this, so a repository without prompts does not keep it.
+ */
+const EXPIRED_MARKER_RETENTION_MS = 24 * 60 * 60 * 1000;
 const HASH = /^sha256:[a-f0-9]{64}$/u;
 const EVENT = /^evt_[A-Za-z0-9][A-Za-z0-9_-]{7,63}$/u;
 
@@ -74,10 +80,22 @@ function isMarker(value: unknown): value is OpenTerminalTurn {
 }
 
 async function readMarkers(root: string, now: Date): Promise<OpenTerminalTurn[] | null> {
+  return (await readAllMarkers(root, now))?.open ?? null;
+}
+
+/**
+ * Every marker, split into open and expired ones. Expired markers are hidden from every binding;
+ * one past the retention is deleted here.
+ */
+async function readAllMarkers(
+  root: string,
+  now: Date,
+): Promise<{ open: OpenTerminalTurn[]; expired: OpenTerminalTurn[] } | null> {
   try {
     const directory = await markerDirectory(root, false);
     const entries = await opendir(directory);
     const markers: OpenTerminalTurn[] = [];
+    const expired: OpenTerminalTurn[] = [];
     let count = 0;
     for await (const entry of entries) {
       if (++count > MAXIMUM_MARKERS) return null;
@@ -94,13 +112,45 @@ async function readMarkers(root: string, now: Date): Promise<OpenTerminalTurn[] 
         await handle.close();
       }
       if (!isMarker(value) || entry.name !== markerName(value.providerSessionDigest)) return null;
-      if (now.getTime() - Date.parse(value.openedAt) > MAXIMUM_AGE_MS) {
-        await rm(path, { force: true });
-      } else markers.push(value);
+      const age = now.getTime() - Date.parse(value.openedAt);
+      if (age > EXPIRED_MARKER_RETENTION_MS) await rm(path, { force: true });
+      else if (age > OPEN_TERMINAL_TURN_EXPIRY_MS) expired.push(value);
+      else markers.push(value);
     }
-    return markers;
+    return { open: markers, expired };
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "ENOENT" ? [] : null;
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? { open: [], expired: [] } : null;
+  }
+}
+
+/** The markers of turns that have expired, for the sweep that records them; none on failure. */
+export async function expiredOpenTerminalTurns(
+  root: string,
+  now = new Date(),
+): Promise<OpenTerminalTurn[]> {
+  return (await readAllMarkers(root, now))?.expired ?? [];
+}
+
+/**
+ * Removes the session's marker only while it still names `contextEventId`, whether or not the
+ * turn expired, so a prompt that replaced it meanwhile keeps its own.
+ */
+export async function removeOpenTerminalTurn(
+  root: string,
+  providerSessionDigest: string,
+  contextEventId: string,
+  now = new Date(),
+): Promise<void> {
+  try {
+    const markers = await readAllMarkers(root, now);
+    const current = [...(markers?.open ?? []), ...(markers?.expired ?? [])].find(
+      (item) => item.providerSessionDigest === providerSessionDigest,
+    );
+    if (current?.contextEventId !== contextEventId) return;
+    const directory = await markerDirectory(root, false);
+    await rm(resolve(directory, markerName(providerSessionDigest)), { force: true });
+  } catch {
+    // A marker that stays is hidden after its expiry and deleted after its retention.
   }
 }
 

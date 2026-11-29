@@ -12,7 +12,6 @@ import {
   enqueueTerminalSkillTurn,
   readRepositoryKnowledgeJobAdmission,
 } from "@lervo/repository-knowledge-runtime";
-import type { EventEnvelope } from "@lervo/schemas";
 
 import { terminalEventDraft } from "./terminal-event-coordinates.js";
 import { inspectTerminalLifecycle } from "./terminal-lifecycle-inspection.js";
@@ -34,29 +33,8 @@ import {
   recordTerminalTurnSettlementFailure,
 } from "./terminal-turn-settlement-lease.js";
 import { selectedTerminalDocuments } from "./terminal-turn-selection.js";
+import { terminalTurnAlreadyObserved } from "./terminal-unobserved-turn-end.js";
 import { verifiedCurrentWorkstream } from "./workstream-services.js";
-
-const OBSERVED_PAGE = 200;
-
-/** Whether a `terminal.turn.observed` after `context` already cites it, as a Stop's would. */
-function alreadyObserved(storage: ProjectStorage, context: EventEnvelope): boolean {
-  let afterSeq = context.seq;
-  for (;;) {
-    const page = storage.events.list({
-      types: ["terminal.turn.observed"],
-      afterSeq,
-      limit: OBSERVED_PAGE,
-    });
-    if (
-      page.some(
-        (event) => (event.payload as Record<string, unknown>).contextEventId === context.eventId,
-      )
-    )
-      return true;
-    if (page.length < OBSERVED_PAGE) return false;
-    afterSeq = page.at(-1)!.seq;
-  }
-}
 
 /**
  * Records the turn `request` names, unless it was recorded already or its context is gone. Returns
@@ -76,7 +54,7 @@ async function settleTurn(
     context === null ||
     context.type !== "terminal.context.prepared" ||
     storage.events.get(eventId) !== null ||
-    alreadyObserved(storage, context)
+    terminalTurnAlreadyObserved(storage, context)
   )
     return false;
   const payload = context.payload as Record<string, unknown>;

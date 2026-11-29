@@ -24,6 +24,7 @@ import {
   terminalSessionLaunchPreparedEventPayloadSchema,
 } from "./hosted-session-event.js";
 import { terminalContextBaseDeliveredEventPayloadSchema } from "./terminal-base-delivery-event.js";
+import { terminalTurnCachedBaseObservedEventPayloadSchema } from "./terminal-unobserved-turn-event.js";
 import {
   roomExchangePausedEventPayloadSchema,
   roomMentionDeliveredEventPayloadSchema,
@@ -335,6 +336,7 @@ export const schemaCatalog = {
   workExecutionReport: workExecutionReportSchema,
   executionStagesObservedEventPayload: executionStagesObservedEventPayloadSchema,
   terminalContextBaseDeliveredEventPayload: terminalContextBaseDeliveredEventPayloadSchema,
+  terminalTurnCachedBaseObservedEventPayload: terminalTurnCachedBaseObservedEventPayloadSchema,
   executionEnvironmentProfile: executionEnvironmentProfileSchema,
   projectRegistrationRequest: projectRegistrationRequestSchema,
   projectRegistrationResponse: projectRegistrationResponseSchema,

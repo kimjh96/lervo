@@ -63,6 +63,11 @@ export interface PreparedTerminalTurnExpectation {
   repositoryRevision: string;
   preparedAt: string;
   workspaceBinding: TerminalWorkspaceBinding | null;
+  /**
+   * ADR-0669: the turn's record, when it was already recorded as ended without a Stop or as
+   * expired. A Stop that arrives after it inspects and gates as usual but records no second turn.
+   */
+  settledTurnEventId?: string;
 }
 
 export interface TerminalActivationReceipt {

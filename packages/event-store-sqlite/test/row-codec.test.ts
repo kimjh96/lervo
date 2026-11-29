@@ -71,7 +71,7 @@ describe("SQLite event row compatibility", () => {
   });
 
   it("reports an unsupported stored version distinctly", () => {
-    expect(() => rowToEvent(row(17))).toThrowError(
+    expect(() => rowToEvent(row(18))).toThrowError(
       expect.objectContaining({ code: "event_schema_unsupported" }),
     );
   });

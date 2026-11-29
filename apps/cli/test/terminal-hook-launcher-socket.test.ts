@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { createServer, type Server, type Socket } from "node:net";
 import {
   chmod,
@@ -6,6 +7,7 @@ import {
   mkdtemp,
   readdir,
   readFile,
+  stat,
   realpath,
   rm,
   utimes,
@@ -19,7 +21,11 @@ import { TERMINAL_CONTEXT_ENVIRONMENT } from "../src/terminal-context-request.js
 import { TERMINAL_CONTEXT_SESSION_NAMES } from "../src/terminal-context-session.js";
 import { inProcessHookFallback } from "../src/terminal-hook-delivery.js";
 import { terminalCachedBaseKey } from "../src/terminal-cached-base.js";
-import { answeredFromCachedBaseSince } from "../src/terminal-cached-base-turn.js";
+import {
+  answeredFromCachedBaseSince,
+  readCachedBaseTurn,
+  terminalCachedBaseNameDigest,
+} from "../src/terminal-cached-base-turn.js";
 import {
   materializeHostTerminalRuntime,
   terminalHookRuntimeStorePath,
@@ -463,6 +469,16 @@ it.skipIf(process.platform === "win32")(
       expect(await answeredFromCachedBaseSince("session-1", Date.now() - 60_000, directory)).toBe(
         true,
       );
+      // ADR-0669: the session's turn file says what its Stop records, and holds no prompt text.
+      const turn = await readCachedBaseTurn("session-1", directory);
+      expect(turn?.delivery).toEqual({
+        reason,
+        ageMilliseconds: marker.age,
+        contentDigest: `sha256:${createHash("sha256").update(cachedAnswer).digest("hex")}`,
+      });
+      const turnFile = resolve(directory, `${terminalCachedBaseNameDigest("session-1")}.turn`);
+      expect(await readFile(turnFile, "utf8")).not.toContain("fix the form");
+      expect((await stat(turnFile)).mode & 0o077).toBe(0);
     }
   },
 );

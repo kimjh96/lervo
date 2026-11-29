@@ -4,6 +4,8 @@ import { resolve } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import {
   closeTerminalTurn,
+  expiredOpenTerminalTurns,
+  removeOpenTerminalTurn,
   openTerminalTurn,
   singleOpenTerminalTurn,
   type OpenTerminalTurn,
@@ -54,12 +56,22 @@ it("replaces an interrupted turn's marker when the same session opens a new turn
   ]);
 });
 
-it("expires markers older than six hours on the next hook and retains the exact boundary", async () => {
+it("hides markers older than six hours until their expiry is recorded, and retains the exact boundary", async () => {
   const path = await root();
   const stale = marker("a", new Date(now.getTime() - 6 * 60 * 60 * 1000 - 1).toISOString());
   await openTerminalTurn(path, stale);
   await openTerminalTurn(path, marker("b"));
   expect(await singleOpenTerminalTurn(path, now)).toEqual(marker("b"));
+  // ADR-0669: the expired marker waits for the sweep that records it, which removes it.
+  expect(await expiredOpenTerminalTurns(path, now)).toEqual([stale]);
+  await removeOpenTerminalTurn(path, stale.providerSessionDigest, stale.contextEventId, now);
+  expect(await readdir(resolve(path, ".lervo/state/terminal-integration/open-turns"))).toEqual([
+    `ses_${"b".repeat(64)}.json`,
+  ]);
+  // A marker past its 24-hour retention is deleted by any read.
+  const forgotten = marker("d", new Date(now.getTime() - 24 * 60 * 60 * 1000 - 1).toISOString());
+  await openTerminalTurn(path, forgotten);
+  expect(await expiredOpenTerminalTurns(path, now)).toEqual([]);
   expect(await readdir(resolve(path, ".lervo/state/terminal-integration/open-turns"))).toEqual([
     `ses_${"b".repeat(64)}.json`,
   ]);

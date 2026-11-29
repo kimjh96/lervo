@@ -153,6 +153,9 @@ function summary(
       ...(finalRevision === undefined ? {} : { workstreamRevision: finalRevision }),
       completion: text(outcome.completionResult) ?? "not_checked",
       ...(ending === undefined ? {} : { ending }),
+      ...(outcome.repositoryObservation === "unobserved"
+        ? { repositoryObservation: "unobserved" as const }
+        : {}),
     },
     ...(usage.length === 0
       ? {}

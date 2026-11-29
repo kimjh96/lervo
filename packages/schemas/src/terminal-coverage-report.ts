@@ -172,7 +172,14 @@ const terminalTurnCoverageSchema = {
       type: "object",
       properties: {
         result: { type: "string", enum: ["allowed", "blocked", "not_checked", "not_observed"] },
-        lifecycleStatus: { type: "string", enum: ["current", "action_required", "not_observed"] },
+        /**
+         * `not_inspected` (schema 17): a settled turn whose repository change was not observed;
+         * no hook inspected its lifecycle (ADR-0669).
+         */
+        lifecycleStatus: {
+          type: "string",
+          enum: ["current", "action_required", "not_inspected", "not_observed"],
+        },
       },
       required: ["result", "lifecycleStatus"],
       additionalProperties: false,
