@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_ceb96a2768f07618f3a6c5ac"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Members who joined a conversation before members wrote join again as members with their next turn, in-topic work goes to teammates in the conversation, and the room's loop backstops rise to 48 deliveries in 10 minutes and a depth of 24."
