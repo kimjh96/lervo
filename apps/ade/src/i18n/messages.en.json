@@ -576,7 +576,7 @@
     "description": "The turn advanced the workstream, on the turn summary line."
   },
   "conversation.heldElsewhere": {
-    "defaultMessage": "This conversation runs in another Lervo session host. It opens here once it stops there ({code}).",
+    "defaultMessage": "This conversation is already running in another Lervo app or session host. Stop it there, then open it here again ({code}).",
     "description": "A second session host refused to resume a session another session host runs; {code} is session_held_elsewhere."
   },
   "conversation.unavailable": {

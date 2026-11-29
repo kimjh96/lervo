@@ -1,6 +1,6 @@
 import type { TurnSummary } from "@lervo/session-host-contract";
 import { type ReactNode, useCallback, useLayoutEffect, useState } from "react";
-import { FormattedMessage, type MessageDescriptor, useIntl } from "react-intl";
+import { useIntl } from "react-intl";
 
 import type { PreparedImage } from "../../../ports";
 import { InlineAlert } from "../../../ui/InlineAlert";
@@ -14,16 +14,11 @@ import { Composer } from "./Composer";
 import { Conversation } from "./Conversation";
 import { ConversationImagesProvider } from "./ConversationImages";
 import styles from "./ConversationPane.module.css";
+import { OpenFailure } from "./OpenFailure";
 import { type AnswerQuestion, QuestionAnswers } from "./questions-context";
 import { ToolLinesProvider } from "./ToolLinesProvider";
 import { TurnSummariesProvider, type TurnWindow } from "./TurnSummariesProvider";
 import type { Mentionable } from "../model/mentionables";
-
-/** Why the conversation could not open, by code; any other code shows as itself. */
-const unavailable: MessageDescriptor = { id: "conversation.unavailable" };
-const failureMessages: Readonly<Record<string, MessageDescriptor>> = {
-  session_held_elsewhere: { id: "conversation.heldElsewhere" },
-};
 
 /**
  * The conversation with its dock: the working line while the agent works, and the reply card.
@@ -86,10 +81,7 @@ export function ConversationPane(props: {
       <Presence className={styles.error}>
         {error === null ? null : (
           <InlineAlert size="meta">
-            <FormattedMessage
-              {...(failureMessages[error] ?? unavailable)}
-              values={{ code: error }}
-            />
+            <OpenFailure code={error} />
           </InlineAlert>
         )}
       </Presence>
