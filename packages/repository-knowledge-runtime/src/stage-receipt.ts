@@ -13,6 +13,26 @@ import type { ArtifactStore } from "@lervo/storage-contract";
 import type { ConvergenceSourceObservation } from "./source-observation.js";
 import { convergenceEvaluationContract } from "./evaluation-contract.js";
 
+/**
+ * ADR-0667: a capture equal to the baseline's own capture is left out. Every reader of
+ * `sourceCapture` already falls back to the baseline's sources and commit, so the meaning is the
+ * same for this release and for every earlier one, and the input no longer carries a second copy
+ * of the source list.
+ */
+function withSourceCapture(
+  stageData: Record<string, unknown>,
+  capture: ReturnType<ConvergenceSourceObservation["current"]>,
+  baseline: KnowledgeConvergenceInput["baseline"],
+): Record<string, unknown> {
+  const { sourceCapture: _earlier, ...rest } = stageData;
+  return capture.snapshotHash === baseline.sourceSnapshotHash &&
+    capture.snapshotId === baseline.sourceSnapshotId &&
+    capture.head === baseline.sourceCommit &&
+    canonicalJson(capture.sources) === canonicalJson(baseline.sources)
+    ? rest
+    : { ...rest, sourceCapture: capture };
+}
+
 export async function completeConvergenceStage(input: {
   /** The receipt records a binding; settlement fences it exactly before the durable claim. */
   sources: ConvergenceSourceObservation;
@@ -53,7 +73,11 @@ export async function completeConvergenceStage(input: {
       ...input.state.receipts.filter((receipt) => receipt.stage !== input.stage),
       { stage: input.stage, artifactHash: proof.contentHash, snapshotHash: capture.snapshotHash },
     ],
-    stageData: { ...input.state.stageData, ...input.stageData, sourceCapture: capture },
+    stageData: withSourceCapture(
+      { ...input.state.stageData, ...input.stageData },
+      capture,
+      input.state.baseline,
+    ),
   };
   return {
     state: "current",

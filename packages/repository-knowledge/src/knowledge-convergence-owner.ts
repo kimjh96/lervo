@@ -26,6 +26,7 @@ import {
 } from "./knowledge-convergence-replay.js";
 import { discoverKnowledgeConvergenceObligation } from "./knowledge-convergence-discovery.js";
 import { costScopedConvergenceHost } from "./knowledge-convergence-cost-scope.js";
+import { putConvergenceInput, resolveConvergenceInput } from "./knowledge-convergence-artifact.js";
 import {
   convergenceEventId,
   queuedConvergenceStage,
@@ -43,9 +44,11 @@ async function loadInput(
   const bytes = await artifacts.get(`lervo-cas://sha256/${hash.slice(7)}`);
   if (bytes.byteLength > 16 * 1024 * 1024 || sha256(bytes) !== hash)
     throw new Error("The convergence input artifact is invalid.");
-  const value = JSON.parse(
-    new TextDecoder("utf8", { fatal: true }).decode(bytes),
-  ) as KnowledgeConvergenceInput;
+  // ADR-0667: a referenced input reads back with its baseline and large stage data entries.
+  const value = (await resolveConvergenceInput(
+    artifacts,
+    JSON.parse(new TextDecoder("utf8", { fatal: true }).decode(bytes)),
+  )) as KnowledgeConvergenceInput;
   if (
     value.schemaVersion !== 1 ||
     value.obligationId !== obligationId ||
@@ -118,6 +121,11 @@ interface OwnerInput {
    * already ran, so another repository waiting for the host's full-cycle admission takes its turn.
    */
   shouldYield?: () => boolean | Promise<boolean>;
+  /**
+   * ADR-0667: whether an obligation opened in this cycle uses the digest-referenced form.
+   * Absent means the reviewed `CONVERGENCE_DIGEST_REFERENCES_WRITABLE`.
+   */
+  digestReferences?: boolean;
 }
 
 /** Startup, event wakeups, and the idle timer use this same provider-neutral durable owner. */
@@ -226,7 +234,7 @@ export async function processKnowledgeConvergence(
         value: result.input,
         baseline: row.baseline,
         artifacts: input.artifacts,
-        expectedBaseline: state.baseline,
+        expected: state,
       });
       await input.host.assertCurrent(result.input);
       assertLease();
@@ -289,7 +297,7 @@ export async function processKnowledgeConvergence(
         nextStage: null,
       };
     }
-    const stored = await input.artifacts.put(canonicalJson(result.input));
+    const stored = await putConvergenceInput(input.artifacts, result.input);
     assertLease();
     // The settlement transaction asserts this settlement after taking its lock, right before the
     // append; an earlier observation here would guard no effect of its own.

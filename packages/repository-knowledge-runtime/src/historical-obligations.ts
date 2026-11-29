@@ -1,4 +1,5 @@
 import {
+  resolveConvergenceInput,
   sha256,
   type KnowledgeConvergenceBaseline,
   type KnowledgeConvergenceInput,
@@ -116,9 +117,11 @@ export async function historicalObligations(
         const bytes = await artifacts.get(`lervo-cas://sha256/${hash.slice(7)}`);
         if (sha256(bytes) !== hash)
           throw new KnowledgeConvergenceRuntimeError("knowledge_job_source_invalid");
-        const receipt = JSON.parse(
-          new TextDecoder("utf8", { fatal: true }).decode(bytes),
-        ) as KnowledgeConvergenceInput;
+        // ADR-0667: a referenced receipt reads back with its baseline.
+        const receipt = (await resolveConvergenceInput(
+          artifacts,
+          JSON.parse(new TextDecoder("utf8", { fatal: true }).decode(bytes)),
+        )) as KnowledgeConvergenceInput;
         if (
           receipt.obligationId !== event.payload.obligationId ||
           receipt.baseline.projectId !== event.projectId

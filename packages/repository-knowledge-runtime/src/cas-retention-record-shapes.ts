@@ -53,6 +53,23 @@ function shaped(
   return typeof binding === "string" && HASH.test(binding) ? { kind, assignmentId, binding } : null;
 }
 
+/**
+ * A stage result embeds its input, or, in ADR-0667's referenced form, names it by digest beside
+ * its obligation. The reference walk already keeps the named input alive.
+ */
+function stageResultObligation(record: Record<string, unknown>, input: unknown): string | null {
+  if (input !== null && typeof input === "object" && !Array.isArray(input)) {
+    const obligationId = (input as { obligationId?: unknown }).obligationId;
+    return typeof obligationId === "string" ? obligationId : null;
+  }
+  return input === undefined &&
+    typeof record.obligationId === "string" &&
+    typeof record.inputReference === "string" &&
+    HASH.test(record.inputReference)
+    ? record.obligationId
+    : null;
+}
+
 /** Classifies a body only when its digest matches and it has every expected field (ADR-0586). */
 export function convergenceRecordShape(
   hash: string,
@@ -84,17 +101,11 @@ export function convergenceRecordShape(
     HASH.test(record.leaseGeneration) &&
     (record.nextStage === null || typeof record.nextStage === "string") &&
     "failureCode" in record &&
-    "dependencyHash" in record &&
-    input !== null &&
-    typeof input === "object" &&
-    !Array.isArray(input) &&
-    typeof (input as { obligationId?: unknown }).obligationId === "string"
-  )
-    return {
-      kind: "stage_result",
-      assignmentId,
-      binding: (input as { obligationId: string }).obligationId,
-    };
+    "dependencyHash" in record
+  ) {
+    const obligationId = stageResultObligation(record, input);
+    if (obligationId !== null) return { kind: "stage_result", assignmentId, binding: obligationId };
+  }
   return null;
 }
 

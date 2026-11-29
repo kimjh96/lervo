@@ -7,6 +7,7 @@ import {
 } from "@lervo/agent-workforce";
 import {
   canonicalJson,
+  convergenceInputArtifactHash,
   recordSynchronousGitProcess,
   sha256,
   type KnowledgeConvergenceInput,
@@ -48,7 +49,7 @@ export async function inspectRetainedCanonicalIntegration(
   if (!state.stageData.canonicalSealed) {
     const writer = assignments.find(
       (item) =>
-        item.convergence?.inputArtifactHash === sha256(canonicalJson(state)) &&
+        item.convergence?.inputArtifactHash === convergenceInputArtifactHash(state) &&
         item.convergence.stage === "canonical_integration" &&
         item.taskType !== "repository.integration" &&
         item.status === "completed",
@@ -77,7 +78,7 @@ export async function inspectRetainedCanonicalIntegration(
   const integrator = assignments.find(
     (item) =>
       item.taskType === "repository.integration" &&
-      item.convergence?.inputArtifactHash === sha256(canonicalJson(sealedInput)) &&
+      item.convergence?.inputArtifactHash === convergenceInputArtifactHash(sealedInput) &&
       item.convergence.obligationId === state.obligationId,
   );
   if (!integrator) return null;

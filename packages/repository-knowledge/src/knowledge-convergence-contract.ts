@@ -50,6 +50,12 @@ export interface KnowledgeConvergenceInput {
   schemaVersion: 1;
   obligationId: string;
   baseline: KnowledgeConvergenceBaseline;
+  /**
+   * ADR-0667: present only on an obligation opened in the digest-referenced form. It is the
+   * content hash of `baseline`, and every input of the obligation stores the baseline and its
+   * large stage data entries once by digest instead of embedding them.
+   */
+  baselineArtifactHash?: string;
   snapshotHash: string;
   receipts: KnowledgeConvergenceReceipt[];
   /** Stage-owned private data, validated by its adapter before use. */

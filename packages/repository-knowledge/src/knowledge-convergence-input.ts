@@ -17,7 +17,11 @@ export async function assertKnowledgeConvergenceInput(input: {
   value: KnowledgeConvergenceInput;
   baseline: KnowledgeConvergenceProjection["baseline"];
   artifacts: ArtifactStore;
-  expectedBaseline?: KnowledgeConvergenceInput["baseline"];
+  /**
+   * The stage's own input. A result keeps its exact baseline and, under ADR-0667, the form the
+   * obligation was opened in.
+   */
+  expected?: Pick<KnowledgeConvergenceInput, "baseline" | "baselineArtifactHash">;
 }): Promise<void> {
   const value = input.value;
   const baseline = input.baseline.payload;
@@ -32,8 +36,11 @@ export async function assertKnowledgeConvergenceInput(input: {
     value.baseline.debtDigest !== baseline.debtDigest ||
     value.baseline.delegationHash !== baseline.delegationHash ||
     canonicalJson(value.baseline.debtCounts) !== canonicalJson(baseline.debtCounts) ||
-    (input.expectedBaseline !== undefined &&
-      canonicalJson(input.expectedBaseline) !== canonicalJson(value.baseline)) ||
+    (input.expected !== undefined &&
+      (canonicalJson(input.expected.baseline) !== canonicalJson(value.baseline) ||
+        input.expected.baselineArtifactHash !== value.baselineArtifactHash)) ||
+    (value.baselineArtifactHash !== undefined &&
+      value.baselineArtifactHash !== sha256(canonicalJson(value.baseline))) ||
     !HASH.test(value.snapshotHash) ||
     !Array.isArray(value.receipts) ||
     value.receipts.length > knowledgeConvergenceStages.length ||

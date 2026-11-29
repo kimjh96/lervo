@@ -1,6 +1,6 @@
 import type { ArtifactStore, OutboxStore } from "@lervo/storage-contract";
 
-import { canonicalJson, sha256, stableId } from "./integrity.js";
+import { sha256, stableId } from "./integrity.js";
 import {
   KNOWLEDGE_CONVERGENCE_DESTINATION,
   MAXIMUM_CONVERGENCE_OBLIGATIONS,
@@ -11,6 +11,11 @@ import {
 import type { KnowledgeConvergenceProjection } from "./knowledge-convergence-replay.js";
 import { reconcileUndoneObligation } from "./knowledge-convergence-rewind.js";
 import { convergenceEventId } from "./knowledge-convergence-settlement.js";
+import {
+  CONVERGENCE_DIGEST_REFERENCES_WRITABLE,
+  openedConvergenceInput,
+  putConvergenceInput,
+} from "./knowledge-convergence-artifact.js";
 
 /**
  * Opens at most one obligation for the observed baseline and supersedes every older open one in
@@ -23,6 +28,7 @@ export async function discoverKnowledgeConvergenceObligation(
     events: OutboxStore;
     artifacts: ArtifactStore;
     host: KnowledgeConvergenceHost;
+    digestReferences?: boolean;
   },
   now: Date,
   replay: () => KnowledgeConvergenceProjection[],
@@ -60,15 +66,19 @@ export async function discoverKnowledgeConvergenceObligation(
     await reconcileUndoneObligation({ ...input, rows, obligationId, baseline, now });
     return baseline;
   }
-  const state: KnowledgeConvergenceInput = {
-    schemaVersion: 1,
-    obligationId,
-    baseline,
-    snapshotHash: baseline.sourceSnapshotHash,
-    receipts: [],
-    stageData: {},
-  };
-  const artifact = await input.artifacts.put(canonicalJson(state));
+  // ADR-0667: the form is chosen once per obligation, so every input it records hashes alike.
+  const state: KnowledgeConvergenceInput = openedConvergenceInput(
+    {
+      schemaVersion: 1,
+      obligationId,
+      baseline,
+      snapshotHash: baseline.sourceSnapshotHash,
+      receipts: [],
+      stageData: {},
+    },
+    input.digestReferences ?? CONVERGENCE_DIGEST_REFERENCES_WRITABLE,
+  );
+  const artifact = await putConvergenceInput(input.artifacts, state);
   await input.host.assertCurrent(state);
   input.events.transact((transaction) => {
     input.host.assertSettlement(state);

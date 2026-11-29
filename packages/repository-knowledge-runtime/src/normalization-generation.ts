@@ -5,6 +5,7 @@ import {
   canonicalJson,
   sha256,
   compileConfiguredDocumentNormalizationCandidateObserved,
+  convergenceInputArtifactHash,
   inspectConfiguredDocumentNormalization,
   storeDocumentNormalizationCandidate,
   type DocumentNormalizationReviewFeedback,
@@ -344,7 +345,7 @@ async function generate(
     candidateId: compilation.candidate.candidateId,
     batchId,
     paths: selected,
-    generatedInputHash: sha256(canonicalJson(state)),
+    generatedInputHash: convergenceInputArtifactHash(state),
     maximumCalls: ceilings.maximumProviderCalls,
     costKey: regeneration.costKey,
   };

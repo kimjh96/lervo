@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-11-18
 Amends: [ADR-0585](0585-release-mirrored-backups-and-settled-assignment-inputs.md) (records that root settled inputs), [ADR-0534](0534-bound-installed-runtimes-and-convergence-artifacts.md) (reference roots and candidates)
+Amended by: [ADR-0667](0667-store-convergence-baselines-and-stage-data-once-by-digest.md) (a stage result may name its input by digest)
 
 ## Context
 
