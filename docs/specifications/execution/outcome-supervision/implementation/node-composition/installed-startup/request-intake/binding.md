@@ -1,6 +1,6 @@
 # Request binding contract
 
-Local stdin uses Node intake under the exclusive owner lease, binding one request to the active installed owner's current workstream. [ADR-0672](../../../../../../../decisions/execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md) removed the Discord speaker; Discord bindings that already exist stay readable under the rules below.
+Local stdin uses Node intake under the exclusive owner lease, binding one request to the active installed owner's current workstream. [ADR-0673](../../../../../../../decisions/execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md) removed the Discord speaker; Discord bindings that already exist stay readable under the rules below.
 
 ## Admission and artifacts
 

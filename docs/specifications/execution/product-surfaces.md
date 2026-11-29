@@ -3,7 +3,7 @@
 Status: `active`
 As of: 2026-11-29
 
-The Lervo ADE is Lervo's reference product surface ([ADR-0672](../../decisions/execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md)). It and the terminal entrypoints compose the same headless core and preserve local repository authority.
+The Lervo ADE is Lervo's reference product surface ([ADR-0673](../../decisions/execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md)). It and the terminal entrypoints compose the same headless core and preserve local repository authority.
 
 ## Contract topics
 
@@ -30,7 +30,7 @@ The ADE is the installed acceptance surface. A later surface may present the sam
 
 ## References
 
-- [ADR-0672](../../decisions/execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md)
+- [ADR-0673](../../decisions/execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md)
 - [ADR-0417](../../decisions/execution/applications/0417-own-discord-visible-reference-product.md) (superseded)
 - [ADR-0418](../../decisions/execution/applications/0418-retain-deliberation-as-bounded-decision-workflow.md)
 - [Product outcome convergence](../../roadmap/product-outcome-convergence.md)

@@ -107,7 +107,7 @@ export async function canonicalOwnerReasoningFacts(
   }
   const policy = await loadRepositoryKnowledgePolicy(storage.paths.repositoryRoot);
   const boundRequest = await readBoundSupervisionRequest(storage, source, binding);
-  // ADR-0672: a stored Discord request has no interaction store left to verify its requester.
+  // ADR-0673: a stored Discord request has no interaction store left to verify its requester.
   const verifiedBoundRequest =
     boundRequest?.source === "discord"
       ? { ...boundRequest, conversationContext: null }

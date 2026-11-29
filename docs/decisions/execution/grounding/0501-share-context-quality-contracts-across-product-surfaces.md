@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-10-09
 
-Partially superseded by [ADR-0672](../applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md) (Discord as a surface of context quality).
+Partially superseded by [ADR-0673](../applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md) (Discord as a surface of context quality).
 
 ## Context
 

@@ -6,7 +6,7 @@ Supersedes in part: [ADR-0391](../coordination/conversations/0391-deterministic-
 Amends: [ADR-0386](../coordination/conversations/0386-organization-teams-and-agent-identities.md), [ADR-0395](../coordination/conversations/0395-resumable-native-repository-work-turns.md), [ADR-0398](../execution/orchestration/governed-work/0398-outcome-supervision-and-autonomous-team-allocation.md), [ADR-0411](../coordination/conversations/agent-organization/0411-governed-agent-memory-and-autonomous-participation.md), [ADR-0417](../execution/applications/0417-own-discord-visible-reference-product.md), [ADR-0427](../knowledge/repository/canonicalization/0427-decouple-conversation-work-from-agent-owned-knowledge-convergence.md), [ADR-0434](../knowledge/repository/canonicalization/0434-converge-background-canonicalization-normalization-and-knowledge.md), [ADR-0220](../knowledge/repository/0220-evidence-bound-development-pattern-promotion.md), [ADR-0396](../coordination/sync/0396-conflict-safe-repository-replica-continuation.md), [ADR-0201](../coordination/sync/0201-repository-scoped-workstream-replication.md), [ADR-0451](../knowledge/repository/canonicalization/0451-keep-terminal-hooks-off-the-developer-critical-path.md)
 Amended by: [ADR-0561](0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (cross-check, reversible effect, and notice instead of an authority check)
 
-Partially superseded by [ADR-0672](../execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md) (Discord as a channel of the organization).
+Partially superseded by [ADR-0673](../execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md) (Discord as a channel of the organization).
 
 ## True Lervo
 

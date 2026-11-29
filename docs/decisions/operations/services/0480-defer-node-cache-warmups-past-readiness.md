@@ -67,5 +67,5 @@ Installed verification must show `lervo upgrade --apply` completing `repository_
 ## References
 
 - [Judge Node replacement readiness by regression](0475-judge-node-replacement-readiness-by-regression.md)
-- Managed read composition specification, removed by [ADR-0672](../../execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md)
+- Managed read composition specification, removed by [ADR-0673](../../execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md)
 - [Bounded offline replacement](../../../specifications/coordination/hub-and-node/runtime-lifecycle/bounded-offline-replacement.md)

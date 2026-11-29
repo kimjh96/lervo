@@ -220,7 +220,7 @@ it("retains the exact Discord result origin within the same canonical request co
       (await canonicalOwnerReasoningFacts(storage, f.binding, source, f.ports.now)).facts
         .requesterProvenance,
     ).toBeNull();
-    // ADR-0672: no Discord interaction store remains to verify the requester or its context.
+    // ADR-0673: no Discord interaction store remains to verify the requester or its context.
     expect(
       (await canonicalOwnerReasoningFacts(storage, f.binding, source, f.ports.now)).facts
         .boundRequest?.conversationContext,

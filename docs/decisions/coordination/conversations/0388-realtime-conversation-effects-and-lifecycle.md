@@ -5,7 +5,7 @@
 
 [ADR-0389](0389-single-managed-conversation-turn.md) replaced separate intent-then-response sequencing with a single managed turn. Effect authority, retry ownership, terminal failure, writing profiles, and privacy boundaries remain in force.
 
-Superseded by [ADR-0672](../../execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md). Lervo no longer ships this capability.
+Superseded by [ADR-0673](../../execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md). Lervo no longer ships this capability.
 
 ## Context
 

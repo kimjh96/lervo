@@ -5,7 +5,7 @@
 
 Partially superseded by [ADR-0560](../../foundation/0560-remove-unused-subsystems-to-harden-the-core.md): the product-host composition part is removed. Lervo no longer ships the protocol v11 deliberation composition or `lervo application deliberation`. The deliberation core and the Node runtime's thread projection stay.
 
-Partially superseded by [ADR-0672](0672-make-the-ade-the-reference-surface-and-remove-discord.md) (the Discord decision thread).
+Partially superseded by [ADR-0673](0673-make-the-ade-the-reference-surface-and-remove-discord.md) (the Discord decision thread).
 
 ## Context
 

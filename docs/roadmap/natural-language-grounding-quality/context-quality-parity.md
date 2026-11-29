@@ -95,7 +95,7 @@ Slices 2 and 3 may be prepared independently after the shared contract stabilize
 1. Characterize current terminal, direct query, managed run, and conversation paths before moving code. Bind selected and actually loaded results separately; preserve unavailable states.
 2. Extract provider-neutral decisions into their existing domain owners, then compose them through repository-context with explicit ports. Keep compatibility facades and run old/new differential fixtures on identical input.
 3. Move terminal and Node callers to the shared operations. Each adapter supplies normalized task, authority and capability coordinates, not copied rules or ranking parameters.
-4. Cover every new semantic scenario through the terminal and Lervo ADE paths ([ADR-0672](../../decisions/execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md) removed Discord). [ADR-0560](../../decisions/foundation/0560-remove-unused-subsystems-to-harden-the-core.md) removed the native-chat adapter and the product-host protocol, so neither is a target.
+4. Cover every new semantic scenario through the terminal and Lervo ADE paths ([ADR-0673](../../decisions/execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md) removed Discord). [ADR-0560](../../decisions/foundation/0560-remove-unused-subsystems-to-harden-the-core.md) removed the native-chat adapter and the product-host protocol, so neither is a target.
 5. Remove compatibility code only after the reader window, installed receipts, and rollback boundary permit it. Record any remaining independent concern with an exact owner and verification, not a generic refactoring note.
 
 ## Structural acceptance

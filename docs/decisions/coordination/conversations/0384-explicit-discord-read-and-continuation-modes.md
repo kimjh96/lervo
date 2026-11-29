@@ -3,7 +3,7 @@
 - Status: `superseded` (amended 2026-09-16)
 - Decision date: 2026-09-07
 
-Superseded by [ADR-0672](../../execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md). Lervo no longer ships this capability.
+Superseded by [ADR-0673](../../execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md). Lervo no longer ships this capability.
 
 ## Context
 

@@ -3,7 +3,7 @@
 Status: accepted
 Decision date: 2026-09-28
 
-Partially superseded by [ADR-0672](../../../execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md) (Node conversations).
+Partially superseded by [ADR-0673](../../../execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md) (Node conversations).
 
 ## Context
 

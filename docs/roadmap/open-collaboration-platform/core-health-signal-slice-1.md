@@ -11,7 +11,7 @@ Know and Find for the installed `lervo` repository. Terminal turns on Mac and
 WSL are required; Codex and Claude use the same provider-neutral projection.
 The Lervo ADE joins acceptance only if an existing attention or status path can
 consume the same application command. A real installed ADE journey is then
-required, independently of terminal evidence. [ADR-0672](../../decisions/execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md)
+required, independently of terminal evidence. [ADR-0673](../../decisions/execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md)
 removed Discord.
 
 The observation window is seven consecutive days, with at least 20 terminal

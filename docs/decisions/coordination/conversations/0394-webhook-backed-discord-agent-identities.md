@@ -5,7 +5,7 @@
 
 Partially superseded by [ADR-0560](../../foundation/0560-remove-unused-subsystems-to-harden-the-core.md): the executive adapter part is removed. Lervo no longer ships the Discord executive adapter or its `agent.deployment.prepare` effect. Webhook-backed identities and the Node runtime's automatic webhook preparation after a product-owner hire stay.
 
-Superseded by [ADR-0672](../../execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md). Lervo no longer ships this capability.
+Superseded by [ADR-0673](../../execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md). Lervo no longer ships this capability.
 
 ## Context
 
@@ -95,5 +95,5 @@ Native thread intake, thread delivery, reply addressing, automated webhook provi
 - [Distinct Discord identities for hired agents](0385-distinct-discord-agent-identities.md)
 - [Organization teams and durable hired-agent identities](0386-organization-teams-and-agent-identities.md)
 - [Named agent identity and installed organization effects](0393-named-agent-identity-and-installed-organization-effects.md)
-- Conversation deployment composition architecture, removed by [ADR-0672](../../execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md)
+- Conversation deployment composition architecture, removed by [ADR-0673](../../execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md)
 - [Discord Webhook Resource](https://docs.discord.com/developers/resources/webhook)

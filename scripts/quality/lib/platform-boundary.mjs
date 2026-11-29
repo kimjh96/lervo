@@ -6,7 +6,7 @@ export const platformBoundaryRules = [
   {
     platform: "discord",
     term: /discord/iu,
-    // No Discord adapter remains (ADR-0672). Only `discord-*` files, such as the list of removed
+    // No Discord adapter remains (ADR-0673). Only `discord-*` files, such as the list of removed
     // Node configuration fields, may name it; any other Discord vocabulary in source is a leak.
     adapterPackages: [],
     adapterFilePrefix: "discord-",

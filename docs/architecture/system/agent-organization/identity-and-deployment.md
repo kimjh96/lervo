@@ -2,13 +2,13 @@
 
 A role is a reusable contract, a hired agent is a durable named expert, and a provider executes one turn. An agent’s unique display name is identity metadata, separate from its role, authority, provider, and model. An executive may be named `Tarin` while holding the `ceo` role; `CEO` is not synthesized as the agent name.
 
-A platform participant speaks for the agent. [ADR-0672](../../../decisions/execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md) removed the Discord deployments that presented agents through bot users or webhook sets; recorded deployment events stay readable. Naming, role binding, channel membership, employment, provider choice, and execution authority are separate state transitions.
+A platform participant speaks for the agent. [ADR-0673](../../../decisions/execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md) removed the Discord deployments that presented agents through bot users or webhook sets; recorded deployment events stay readable. Naming, role binding, channel membership, employment, provider choice, and execution authority are separate state transitions.
 
 ## Ownership and runtime validation
 
 The `@lervo/agent-organization` domain projection replays repository events for team binding, explicit team-kind revision, exact hired-agent membership and display-name revisions, external-principal deployments, channel membership, and deliberation participation. It owns lifecycle invariants independently of surfaces, provider adapters, CLI parsing, and storage.
 
-The CLI owns explicit team binding and reclassification. ADR-0672 removed `lervo organization bind-runtime` and the Node runtime identity check that bound Discord bot or webhook coordinates. These boundaries separate domain policy, mutation coordination, and configuration parsing.
+The CLI owns explicit team binding and reclassification. ADR-0673 removed `lervo organization bind-runtime` and the Node runtime identity check that bound Discord bot or webhook coordinates. These boundaries separate domain policy, mutation coordination, and configuration parsing.
 
 Raw external IDs and credentials never enter organization history. Stable hashes bind deployments. Standalone local operation remains available when no organization binding is configured.
 

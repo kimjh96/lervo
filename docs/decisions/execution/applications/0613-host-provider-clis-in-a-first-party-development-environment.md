@@ -13,7 +13,7 @@ Amends: [ADR-0197](../providers/0197-unmanaged-terminal-context-observation.md) 
 Amended by: [ADR-0615](../../release/packaging/0615-version-the-ade-apart-from-the-cli.md) (the ADE keeps versions and release notes before S3 distributes it), [ADR-0617](0617-offer-only-claudes-native-conversation-in-the-ade-for-now.md), [ADR-0632](0632-build-the-ade-as-the-platform-where-the-core-works.md)
 Related: [ADR-0010](../providers/0010-claude-agent-sdk-managed-adapter.md), [ADR-0196](../providers/0196-fail-closed-provider-terminal-integration.md), [ADR-0501](../grounding/0501-share-context-quality-contracts-across-product-surfaces.md), [ADR-0536](../providers/admission/0536-admit-provider-clis-by-contract.md), [ADR-0560](../../foundation/0560-remove-unused-subsystems-to-harden-the-core.md)
 
-Partially superseded by [ADR-0672](0672-make-the-ade-the-reference-surface-and-remove-discord.md) (the future first-party surface).
+Partially superseded by [ADR-0673](0673-make-the-ade-the-reference-surface-and-remove-discord.md) (the future first-party surface).
 
 ## Context
 

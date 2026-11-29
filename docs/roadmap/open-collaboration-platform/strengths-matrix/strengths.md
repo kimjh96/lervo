@@ -140,7 +140,7 @@ Buzz and Paperclip have agents argue in rooms; Prime Agent provides subagent cro
 
 ### Evidence-grade context hits
 
-- Current: `wired` on managed channels and knowledge workers (selected and loaded only); compact terminal injects nothing. ADR-0672 removed Discord repository work.
+- Current: `wired` on managed channels and knowledge workers (selected and loaded only); compact terminal injects nothing. ADR-0673 removed Discord repository work.
 - Target: receipts on every channel, prepared retrieval without critical-path latency, and hit precision, miss, and stale-hit metrics.
 - Mechanism: ADR-0459.
 - Installed proof: J3; ADR-0459 items 1 to 3.

@@ -11,7 +11,7 @@ const SETTLED_A = `${INSTALLS}/settled-3bd3a1c6-r1/dist/bin.js`;
 const SETTLED_B = `${INSTALLS}/settled-6c787cf8-r1/dist/bin.js`;
 const RUNNING = `${INSTALLS}/open-collab-0.20.0-a2bd3c7b/node_modules/@lervo/cli`;
 
-/** The shape of the WSL incident, after ADR-0672: pins to a removed install and a settled build. */
+/** The shape of the WSL incident, after ADR-0673: pins to a removed install and a settled build. */
 function incidentConfig() {
   return {
     schemaVersion: 1,
@@ -71,7 +71,7 @@ describe("Node configuration executable migration (ADR-0488)", () => {
     expect(result.migratedHash).toMatch(/^sha256:[a-f0-9]{64}$/u);
   });
 
-  it("removes the Discord fields without an installed CLI (ADR-0672)", () => {
+  it("removes the Discord fields without an installed CLI (ADR-0673)", () => {
     const document = {
       schemaVersion: 1,
       discordConversation: { botTokenFile: "/secrets/discord.token" },

@@ -12,7 +12,7 @@ Platform-specific distribution that runs without an npm registry or Lervo source
 ## Deployment guides
 
 - [Installation, preflight, service activation, and readiness](node-runtime-distribution/installation-and-readiness.md)
-  [ADR-0672](../decisions/execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md) removed the Node-hosted Discord conversation service. A Node configuration that still has `discordConversation`, `discordConversations`, or `outcomeSupervision.resultOrigin` starts without them and warns with `node_config_discord_ignored`; `lervo upgrade` removes those keys and keeps a backup.
+  [ADR-0673](../decisions/execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md) removed the Node-hosted Discord conversation service. A Node configuration that still has `discordConversation`, `discordConversations`, or `outcomeSupervision.resultOrigin` starts without them and warns with `node_config_discord_ignored`; `lervo upgrade` removes those keys and keeps a backup.
 
 ## Release identity
 

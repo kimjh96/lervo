@@ -4,4 +4,4 @@ This specification records behavior visible in the assessed Node runtime sources
 
 - [Change-loop scheduling](conversation-runtime-composition/change-loop.md)
 
-[ADR-0672](../../decisions/execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md) removed the managed read responder, the repository-work responder, and the provider reply formatting that only the Discord conversation used.
+[ADR-0673](../../decisions/execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md) removed the managed read responder, the repository-work responder, and the provider reply formatting that only the Discord conversation used.

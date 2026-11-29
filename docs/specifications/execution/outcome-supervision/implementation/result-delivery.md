@@ -2,7 +2,7 @@
 
 The explicit Node supervision factory accepts a scoped result-delivery adapter and an exact origin containing source event, policy, target and actor. The accepted-result queue is independent of managed worker execution: it makes no model call and never restarts accepted work.
 
-[ADR-0672](../../../../decisions/execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md) removed `outcomeSupervision.resultOrigin` and the Discord speaker, so an installed Node configures no origin or delivery adapter. The contract below applies to a trusted integration that supplies both.
+[ADR-0673](../../../../decisions/execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md) removed `outcomeSupervision.resultOrigin` and the Discord speaker, so an installed Node configures no origin or delivery adapter. The contract below applies to a trusted integration that supplies both.
 
 ## Admission and queueing
 

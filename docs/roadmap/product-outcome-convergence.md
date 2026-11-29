@@ -36,7 +36,7 @@ Acceptance records and boundaries:
 - [Repository knowledge and Hermes-derived outcomes](product-outcome-convergence/repository-knowledge.md)
 - [Prime-Agent-derived execution outcomes](product-outcome-convergence/execution.md)
 - [Paperclip-, Buzz-, loop-, graph-, and host-product outcomes](product-outcome-convergence/host-products.md)
-- [Lervo ADE delivery](ade.md), the reference product surface under [ADR-0672](../decisions/execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md)
+- [Lervo ADE delivery](ade.md), the reference product surface under [ADR-0673](../decisions/execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md)
 - [Open foundation outcomes](product-outcome-convergence/foundation.md)
 - [Corrected claim boundaries](product-outcome-convergence/claim-boundaries.md)
 - [Delivery status and remaining boundaries](product-outcome-convergence/delivery-status.md)

@@ -51,7 +51,7 @@ The goal is that every turn carries these principles in compact form, so agents 
 
 ## Layers
 
-**Know → Find → Do → Connect → Collaborate → Surface** is the order of investment, not a start gate. A later layer's prerequisite is built when an earlier outcome needs it. For example, Find needs the rule-to-path links of Connect. Every capability is accepted through both terminal and Lervo ADE journeys ([ADR-0672](../../decisions/execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md)).
+**Know → Find → Do → Connect → Collaborate → Surface** is the order of investment, not a start gate. A later layer's prerequisite is built when an earlier outcome needs it. For example, Find needs the rule-to-path links of Connect. Every capability is accepted through both terminal and Lervo ADE journeys ([ADR-0673](../../decisions/execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md)).
 
 Strengths from the four reference products land where they serve an outcome. The [strengths matrix](../../roadmap/open-collaboration-platform/strengths-matrix.md) keeps each accepted capability's status and evidence. Every accepted capability is retained unless a decision explicitly supersedes it.
 

@@ -3,7 +3,7 @@
 Status: `active`
 As of: 2026-11-29
 
-This specification defines when a Lervo-owned capability is complete on the reference surface. [ADR-0672](../../../decisions/execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md) made the Lervo ADE that surface and retired the Discord acceptance this file held before.
+This specification defines when a Lervo-owned capability is complete on the reference surface. [ADR-0673](../../../decisions/execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md) made the Lervo ADE that surface and retired the Discord acceptance this file held before.
 
 ## Completion rule
 
@@ -43,4 +43,4 @@ Installed-runtime preflight accepts optional supervision health only when `ready
 
 ## Retired Discord acceptance
 
-Until ADR-0672, a capability also needed a real installed Discord journey and a host-neutral conformance scenario, and this file defined Discord publication failures, delivery reconciliation, requested-runtime control, and platform limits. Those meanings described the Node-hosted Discord conversation service, which ADR-0672 removed. Stored events that carry them stay readable as history.
+Until ADR-0673, a capability also needed a real installed Discord journey and a host-neutral conformance scenario, and this file defined Discord publication failures, delivery reconciliation, requested-runtime control, and platform limits. Those meanings described the Node-hosted Discord conversation service, which ADR-0673 removed. Stored events that carry them stay readable as history.

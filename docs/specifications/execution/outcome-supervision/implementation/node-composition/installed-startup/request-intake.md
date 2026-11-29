@@ -19,7 +19,7 @@ The origin check precedes the owner lease, peer refresh, pending result delivery
 - [Binding, evidence and refusal contract](request-intake/binding.md)
 - [Standing lineage and successor intake](request-intake/standing-lineage.md)
 
-[ADR-0672](../../../../../../decisions/execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md) removed the Discord intake that followed [ADR-0410](../../../../../../decisions/execution/orchestration/governed-work/0410-intent-routed-supervision-goal-intake.md). A stored request whose source is `discord` stays readable, but it carries no verified requester provenance, and supervision never treats it as a human request.
+[ADR-0673](../../../../../../decisions/execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md) removed the Discord intake that followed [ADR-0410](../../../../../../decisions/execution/orchestration/governed-work/0410-intent-routed-supervision-goal-intake.md). A stored request whose source is `discord` stays readable, but it carries no verified requester provenance, and supervision never treats it as a human request.
 
 Standing lineage selected by `outcomeSupervision.standing` follows [ADR-0405](../../../../../../decisions/execution/orchestration/governed-work/0405-standing-supervision-lineage.md).
 

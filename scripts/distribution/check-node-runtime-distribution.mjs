@@ -82,7 +82,7 @@ try {
   );
   assert.equal(preflight.stdout, "Lervo Node configuration preflight passed.\n");
 
-  // ADR-0672: a configuration that still names Discord starts and warns with a fixed code.
+  // ADR-0673: a configuration that still names Discord starts and warns with a fixed code.
   const discordConfig = resolve(fixtureRoot, "node-runtime-discord.json");
   await writeFile(
     discordConfig,

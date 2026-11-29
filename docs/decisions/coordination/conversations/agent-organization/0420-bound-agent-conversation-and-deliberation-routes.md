@@ -4,7 +4,7 @@
 - Decision date: 2026-09-18
 - Amended by: [ADR-0454](0454-open-multi-responder-rooms-and-natural-staffing.md)
 
-Superseded by [ADR-0672](../../../execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md). Lervo no longer ships this capability.
+Superseded by [ADR-0673](../../../execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md). Lervo no longer ships this capability.
 
 ## Context
 

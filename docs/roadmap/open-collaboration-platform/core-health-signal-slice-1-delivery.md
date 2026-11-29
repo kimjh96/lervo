@@ -209,7 +209,7 @@ operating attention and no general per-turn status footer. Specialized
 publication, not repository health. No natural existing operating-attention
 insertion point was found. This slice adds no Discord feature. A later surface
 must consume the existing application attention command, not a separate health
-path, and supply a real installed journey. [ADR-0672](../../decisions/execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md)
+path, and supply a real installed journey. [ADR-0673](../../decisions/execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md)
 later removed these Discord modules; the Lervo ADE is that surface.
 
 ## Remaining observations

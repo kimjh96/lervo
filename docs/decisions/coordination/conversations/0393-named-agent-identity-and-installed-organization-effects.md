@@ -6,7 +6,7 @@
 
 Partially superseded by [ADR-0560](../../foundation/0560-remove-unused-subsystems-to-harden-the-core.md): the organization effects part is removed. Lervo no longer ships the organization execution boundary, its replay store, or the Discord executive adapter. Named identity, team classification, deployment rotation, surface-neutral work, natural Discord channel and thread creation in the Node runtime, and uncertain-deliberation reconciliation stay.
 
-Partially superseded by [ADR-0672](../../execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md) (Discord effects).
+Partially superseded by [ADR-0673](../../execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md) (Discord effects).
 
 ## Context
 

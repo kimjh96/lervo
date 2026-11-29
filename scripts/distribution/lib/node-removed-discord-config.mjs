@@ -1,5 +1,5 @@
 /**
- * ADR-0672: the Node configuration fields of the removed Discord surface. This list must equal
+ * ADR-0673: the Node configuration fields of the removed Discord surface. This list must equal
  * `REMOVED_CONFIG_FIELDS` in `apps/node-runtime/src/discord-config-removal.ts`; a test
  * keeps them equal. The guarded service transition accepts their deletion as a reviewed change.
  */

@@ -1,6 +1,6 @@
 # Readiness
 
-Check service-manager stability separately from the owner-only health snapshot. [ADR-0672](../../../../decisions/execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md) removed the Discord Gateway and its readiness observation.
+Check service-manager stability separately from the owner-only health snapshot. [ADR-0673](../../../../decisions/execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md) removed the Discord Gateway and its readiness observation.
 
 Fleet readiness also requires the installed external SDK dependency graph to match its content-addressed runtime. Missing files plan `node_runtime_dependencies_missing`; different bytes or redirected links report `node_runtime_dependency_conflict`. Service health cannot substitute for this check.
 

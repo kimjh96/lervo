@@ -6,4 +6,4 @@ Guarded transitions also support this configuration change:
 
 - [Pinned deliberation CLI changes](guarded-upgrades-and-rollback/pinned-deliberation-cli.md).
 
-[ADR-0672](../../../../../decisions/execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md) removed the shared Discord channel change.
+[ADR-0673](../../../../../decisions/execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md) removed the shared Discord channel change.

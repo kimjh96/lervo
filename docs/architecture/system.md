@@ -39,7 +39,7 @@ The schemas package compiles its validators during the build and exposes the sam
 
 The application contract is a contract package, not an application implementation. The work controller may depend on provider-neutral contracts and workforce snapshots, but cannot import CLI, storage adapters, or provider adapters. Product applications depend inward on that boundary.
 
-The Lervo ADE and any later surface stay outside domain authority. [ADR-0455](../decisions/execution/applications/0455-ratchet-the-platform-adapter-boundary-on-neutral-seams.md) keeps a ratchet guard that fails a new platform import outside its adapter. [ADR-0672](../decisions/execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md) removed Discord. Activity, operating, observability, and search views are rebuildable projections. Surface actions enter typed application commands; no surface owns a parallel task, chat, workflow, memory, or truth store.
+The Lervo ADE and any later surface stay outside domain authority. [ADR-0455](../decisions/execution/applications/0455-ratchet-the-platform-adapter-boundary-on-neutral-seams.md) keeps a ratchet guard that fails a new platform import outside its adapter. [ADR-0673](../decisions/execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md) removed Discord. Activity, operating, observability, and search views are rebuildable projections. Surface actions enter typed application commands; no surface owns a parallel task, chat, workflow, memory, or truth store.
 
 ## References
 

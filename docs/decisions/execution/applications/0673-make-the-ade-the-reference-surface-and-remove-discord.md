@@ -1,4 +1,4 @@
-# ADR-0672: Make the ADE the reference surface and remove Discord
+# ADR-0673: Make the ADE the reference surface and remove Discord
 
 Status: `accepted`
 Decision date: 2026-11-29

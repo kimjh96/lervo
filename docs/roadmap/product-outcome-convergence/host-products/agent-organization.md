@@ -6,22 +6,22 @@ State: `delivery required`.
 
 ## Outcome
 
-One human owner operates a Lervo organization with central leadership and multiple repository-backed project teams. Each hired expert agent retains a durable unique name and identity, exact role history, provider-neutral context, explicit conversation membership, and scoped authority. One named central agent appointed to the CEO responsibility coordinates teams and performs reviewed organization administration within policy. Under [ADR-0672](../../../decisions/execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md), the owner works with the organization in the Lervo ADE.
+One human owner operates a Lervo organization with central leadership and multiple repository-backed project teams. Each hired expert agent retains a durable unique name and identity, exact role history, provider-neutral context, explicit conversation membership, and scoped authority. One named central agent appointed to the CEO responsibility coordinates teams and performs reviewed organization administration within policy. Under [ADR-0673](../../../decisions/execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md), the owner works with the organization in the Lervo ADE.
 
 ## Current foundations
 
 Implemented foundations include:
 
 - Workforce identity, roles, assignments, handoffs, workstreams, and approvals.
-- Assignment graphs and provider-neutral deliberation. ADR-0672 removed the bot- and webhook-backed Discord deployments.
+- Assignment graphs and provider-neutral deliberation. ADR-0673 removed the bot- and webhook-backed Discord deployments.
 - Exact agent and role hashes in conversation records, agent-bound managed read-run causality, and bounded agent-specific recent conversation input.
 - Repository-local append-only contracts for teams, agent membership, external deployment, channel membership, and deliberation participation.
 - Exact-summary-reviewed agent-context promotion, deterministic subject conflict handling, explicit successor handoff, verified-work accumulation, and bounded relevance/freshness/sensitivity-filtered Node injection.
 - Explicit central/project team-kind revision, distinct agent display identity, and an owner-proxy CEO role with separate approval-bound computer use. ADR-0560 removed the read-only multi-repository operating report and the executive policy evaluator.
-- Product-host v7 organization-inspection routes and the exact-effect executive boundary with its repository-team, Discord channel, and Discord thread adapters, both removed by ADR-0560. ADR-0672 removed the natural Discord channel and thread creation in the Node runtime.
+- Product-host v7 organization-inspection routes and the exact-effect executive boundary with its repository-team, Discord channel, and Discord thread adapters, both removed by ADR-0560. ADR-0673 removed the natural Discord channel and thread creation in the Node runtime.
 - Bounded authoritative reconciliation of uncertain managed deliberations with managed user-visible completion or attention signals.
 
-The CLI can bind current hired agents to organization teams. ADR-0672 removed `lervo organization bind-runtime`, which bound Discord deployments. These foundations do not complete the outcome.
+The CLI can bind current hired agents to organization teams. ADR-0673 removed `lervo organization bind-runtime`, which bound Discord deployments. These foundations do not complete the outcome.
 
 ## Completion criteria
 

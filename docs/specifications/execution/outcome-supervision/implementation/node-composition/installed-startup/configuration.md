@@ -16,4 +16,4 @@ Managed execution selects absolute Node and CLI bundle paths. Owner reasoning se
 
 Secrets are excluded; stored credentials remain behind the existing owner-only login boundary. Unknown fields, invalid coordinates, missing required provider material, or absent workspace configuration reject startup.
 
-[ADR-0672](../../../../../../decisions/execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md) removed `resultOrigin` and the Discord deployments that a product owner was resolved against. A Node ignores `resultOrigin`, `discordConversation`, or `discordConversations` when a configuration still sets them and warns with `node_config_discord_ignored`; `lervo upgrade` removes those keys and keeps a backup.
+[ADR-0673](../../../../../../decisions/execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md) removed `resultOrigin` and the Discord deployments that a product owner was resolved against. A Node ignores `resultOrigin`, `discordConversation`, or `discordConversations` when a configuration still sets them and warns with `node_config_discord_ignored`; `lervo upgrade` removes those keys and keeps a backup.

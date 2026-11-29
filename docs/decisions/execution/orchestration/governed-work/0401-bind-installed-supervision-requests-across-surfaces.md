@@ -3,7 +3,7 @@
 - Status: accepted
 - Decision date: 2026-09-13
 
-Partially superseded by [ADR-0672](../../applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md) (the Discord surface of supervision intake).
+Partially superseded by [ADR-0673](../../applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md) (the Discord surface of supervision intake).
 
 ## Context
 
@@ -26,4 +26,4 @@ Local and Discord can address one installed owner and assignment set without con
 ## References
 
 - [Installed request intake](../../../../specifications/execution/outcome-supervision/implementation/node-composition/installed-startup/request-intake.md)
-- Native repository work admission specification, removed by [ADR-0672](../../applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md)
+- Native repository work admission specification, removed by [ADR-0673](../../applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md)

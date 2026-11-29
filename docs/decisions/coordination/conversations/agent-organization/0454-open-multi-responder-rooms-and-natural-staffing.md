@@ -8,7 +8,7 @@ Amended by: [ADR-0512](0512-keep-convergence-workers-out-of-owner-headcount-and-
 Amended by: [ADR-0648](0648-attest-a-conversation-note-by-its-delivery-receipt.md)
 Part of: [ADR-0452 open collaboration platform](../../../foundation/0452-open-collaboration-by-default-with-authority-at-consequential-effects.md)
 
-Partially superseded by [ADR-0672](../../../execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md) (rooms of Discord responders).
+Partially superseded by [ADR-0673](../../../execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md) (rooms of Discord responders).
 
 ## Context
 

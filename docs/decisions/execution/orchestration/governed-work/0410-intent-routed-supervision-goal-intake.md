@@ -4,7 +4,7 @@
 - Decision date: 2026-09-16
 - Revised: 2026-09-22 to require an exact installed owner binding and managed outcome prose
 
-Partially superseded by [ADR-0672](../../applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md) (natural goal intake in a Discord conversation).
+Partially superseded by [ADR-0673](../../applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md) (natural goal intake in a Discord conversation).
 
 ## Context
 

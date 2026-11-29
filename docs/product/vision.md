@@ -22,7 +22,7 @@ Lervo supports developers, researchers, designers, product operators, marketers,
 
 One Lervo organization may coordinate multiple repository-backed project teams. Hired agents are durable expert identities rather than disposable provider sessions. A policy-bound central leadership agent may coordinate teams without replacing the human owner or weakening repository authority.
 
-The Lervo ADE is the reference product surface ([ADR-0672](../decisions/execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md)), not the organization runtime or source of truth. Lervo-owned capabilities must be usable and verifiable there. The ADE and the terminal entrypoints use the same headless Lervo core and preserve hired-agent identity, reviewed context, conversation coordinates, work state, authority decisions, evidence, source lifecycle, canonical knowledge, and observability.
+The Lervo ADE is the reference product surface ([ADR-0673](../decisions/execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md)), not the organization runtime or source of truth. Lervo-owned capabilities must be usable and verifiable there. The ADE and the terminal entrypoints use the same headless Lervo core and preserve hired-agent identity, reviewed context, conversation coordinates, work state, authority decisions, evidence, source lifecycle, canonical knowledge, and observability.
 
 ## Core concepts
 

@@ -5,7 +5,7 @@ Decision date: 2026-10-04
 Amends: [ADR-0417](0417-own-discord-visible-reference-product.md)
 Part of: [ADR-0452 open collaboration platform](../../foundation/0452-open-collaboration-by-default-with-authority-at-consequential-effects.md)
 
-Partially superseded by [ADR-0672](0672-make-the-ade-the-reference-surface-and-remove-discord.md) (the Discord runtime and its ratchet entries).
+Partially superseded by [ADR-0673](0673-make-the-ade-the-reference-surface-and-remove-discord.md) (the Discord runtime and its ratchet entries).
 
 ## Context
 

@@ -55,7 +55,7 @@ describe("agent organization CLI", () => {
     });
   });
 
-  it("no longer binds a Node configuration's Discord deployments (ADR-0672)", async () => {
+  it("no longer binds a Node configuration's Discord deployments (ADR-0673)", async () => {
     const root = await mkdtemp(resolve(tmpdir(), "lervo-bind-runtime-"));
     roots.push(root);
     expect(await runCli(["init", "--root", root, "--name", "bind-runtime"], io(root))).toBe(0);

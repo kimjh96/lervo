@@ -12,7 +12,7 @@
 - Under `outcomeSupervision.standing`, the request enters standing intake, which may start the next successor goal when the current goal is settled and the grant remains. A scoped service running on the same lineage follows that successor on its next cycle.
 - A typed intake refusal exits with `request_refused_<code>` using the shared intake's bounded codes; no event is written. For example, `request_refused_owner_busy` applies when a running service holds the owner fence past the 30-second local deadline.
 
-A Node ignores a `resultOrigin` that a configuration still sets and warns with `node_config_discord_ignored` ([ADR-0672](../../../../../../decisions/execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md)). Accepted results remain in canonical workstream and artifact records.
+A Node ignores a `resultOrigin` that a configuration still sets and warns with `node_config_discord_ignored` ([ADR-0673](../../../../../../decisions/execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md)). Accepted results remain in canonical workstream and artifact records.
 
 ## Process lifetime
 

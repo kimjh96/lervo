@@ -45,7 +45,7 @@ function httpsUrl(value: unknown): string {
   return url.href;
 }
 
-/** ADR-0672: fields Lervo removed are ignored, so the exact-key check below never sees them. */
+/** ADR-0673: fields Lervo removed are ignored, so the exact-key check below never sees them. */
 export function parseNodeRuntimeConfig(value: unknown, baseDirectory: string): NodeRuntimeConfig {
   const source = removed.omitRemovedConfigFields(configRecord(value, "Node runtime config"));
   exactConfigKeys(
@@ -208,7 +208,7 @@ export function parseNodeRuntimeConfig(value: unknown, baseDirectory: string): N
 export async function loadNodeRuntimeConfigSnapshot(path: string): Promise<{
   config: NodeRuntimeConfig;
   sourceDigest: string;
-  /** ADR-0672: removed fields the file still sets; the parsed configuration ignores them. */
+  /** ADR-0673: removed fields the file still sets; the parsed configuration ignores them. */
   ignoredFields: string[];
   /** One startup-diagnostic line when `ignoredFields` is not empty, for the service log. */
   warnings: string[];

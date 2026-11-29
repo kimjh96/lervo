@@ -4,7 +4,7 @@ State: `historical`
 
 Part of [Paperclip-, Buzz-, loop-, graph-, and host-product outcomes](../host-products.md); its product-convergence acceptance baseline and state definitions apply.
 
-Superseded by: [ADR-0672](../../../decisions/execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md). Lervo no longer ships the Discord adapter or the Node-hosted Discord conversation service. The entries below are historical; their states are the last recorded ones.
+Superseded by: [ADR-0673](../../../decisions/execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md). Lervo no longer ships the Discord adapter or the Node-hosted Discord conversation service. The entries below are historical; their states are the last recorded ones.
 
 - [Authenticated exact-workstream intake](discord/authenticated-intake.md): `installed-proven` for guild intake.
 - [Natural-language conversation routing](discord/read-only-conversation.md): `delivery required`. Realtime lifecycle and bounded nickname administration are implemented; post-deployment human-turn p95 acceptance remains open.

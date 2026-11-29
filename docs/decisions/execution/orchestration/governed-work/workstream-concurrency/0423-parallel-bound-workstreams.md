@@ -4,7 +4,7 @@
 - Decision date: 2026-09-19
 - Amended by: [ADR-0526](0526-bind-workstreams-to-branches.md) (the selected projection follows the checked-out branch)
 
-Partially superseded by [ADR-0672](../../../applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md) (the installed Discord speaker binding).
+Partially superseded by [ADR-0673](../../../applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md) (the installed Discord speaker binding).
 
 ## Context
 

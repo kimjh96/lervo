@@ -5,7 +5,7 @@ Decision date: 2026-08-20
 
 Partially superseded by [ADR-0560](../../foundation/0560-remove-unused-subsystems-to-harden-the-core.md): the Slack part is removed. Lervo no longer ships `@lervo/adapter-slack`, its request verification and delivery, or the native chat adapter. The common conversation platform ports and the Discord adapter stay.
 
-Partially superseded by [ADR-0672](../../execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md) (the Discord adapter).
+Partially superseded by [ADR-0673](../../execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md) (the Discord adapter).
 
 ## Context
 

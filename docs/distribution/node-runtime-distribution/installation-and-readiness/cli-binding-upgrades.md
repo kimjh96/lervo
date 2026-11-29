@@ -5,7 +5,7 @@ As of: 2026-11-29
 
 ## Exact configuration scope
 
-An explicitly supplied `--configuration-source` may replace configured deliberation `cliExecutable` references and the supervised `managedExecution.cliBundle` reference within the running Node's existing configuration path. [ADR-0672](../../../decisions/execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md) removed the second change, which added one channel binding to one Discord identity.
+An explicitly supplied `--configuration-source` may replace configured deliberation `cliExecutable` references and the supervised `managedExecution.cliBundle` reference within the running Node's existing configuration path. [ADR-0673](../../../decisions/execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md) removed the second change, which added one channel binding to one Discord identity.
 
 The candidate must be an owner-only, no-follow regular file no larger than 1 MiB. All other fields—including repository, provider, role, policy, supervision, and credential coordinates—must remain equal. Each replacement CLI must be an existing real owner-controlled executable. The transition grants no project delegation or writer authority.
 

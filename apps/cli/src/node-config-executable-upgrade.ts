@@ -31,7 +31,7 @@ export interface NodeConfigExecutablesStage {
   rewrittenFields: string[];
   overrideFields: string[];
   retainedFields: string[];
-  /** ADR-0672: removed configuration fields the migration deletes. */
+  /** ADR-0673: removed configuration fields the migration deletes. */
   removedFields: string[];
 }
 

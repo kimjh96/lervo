@@ -16,7 +16,7 @@ import { CLI_DIST_FILES } from "./cli-install-pointer.js";
  *   ADR-0483 pointer exists; until then it is retained and reported.
  * - Any other value in a CLI field is an explicit override: kept, and reported.
  *
- * ADR-0672: the same plan deletes the fields Lervo removed from the configuration and reports them.
+ * ADR-0673: the same plan deletes the fields Lervo removed from the configuration and reports them.
  */
 export interface NodeConfigExecutableRewrite {
   field: string;
@@ -35,7 +35,7 @@ export interface NodeConfigExecutableMigrationPlan {
   overrideFields: string[];
   /** Node runtime pins kept because the host has no `current` Node runtime pointer yet. */
   retainedFields: string[];
-  /** ADR-0672: removed configuration fields this plan deletes. */
+  /** ADR-0673: removed configuration fields this plan deletes. */
   removedFields: string[];
 }
 
