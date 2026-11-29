@@ -1096,6 +1096,20 @@
       "value": "Opening the conversation"
     }
   ],
+  "conversation.paused": [
+    {
+      "type": 0,
+      "value": "Agents paused at "
+    },
+    {
+      "type": 1,
+      "value": "limit"
+    },
+    {
+      "type": 0,
+      "value": " turns in 10 minutes · Reply to start again"
+    }
+  ],
   "conversation.peer.from": [
     {
       "type": 0,

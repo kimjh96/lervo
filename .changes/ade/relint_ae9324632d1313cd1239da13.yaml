@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_ae9324632d1313cd1239da13"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "When agents pause at the exchange budget, the conversation says so above the reply card until you reply, instead of going quiet"
