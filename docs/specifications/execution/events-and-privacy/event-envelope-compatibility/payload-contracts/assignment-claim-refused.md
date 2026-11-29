@@ -13,7 +13,7 @@ All ten fields are required, and no other key is kept: the payload screen drops 
 - `leaseGeneration`: the claiming lease's generation, an integer of at least 1.
 - `code`: why the claim was refused, one of:
   - `path_leased`: another assignment's live write lease overlaps the path.
-  - `path_changed_unsealed`: another conversation's worktree changed the path and has not sealed it.
+  - `path_changed_unsealed`: another conversation's worktree has the path uncommitted. Before [ADR-0679](../../../../../decisions/execution/orchestration/0679-hold-only-uncommitted-changes-and-narrow-the-lease-at-a-turns-end.md) a committed change that had not sealed held too; the code keeps its name, so readers need no change.
   - `path_awaiting_integration`: another conversation's sealed change touched the path and has not integrated.
   - `outside_responsibility`: the path is outside the lead's responsibility paths.
   - `path_outside_workspace`: the path is inside another checkout of the repository.
