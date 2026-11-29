@@ -1,7 +1,7 @@
 # Lervo ADE craft rules
 
 Status: `active`
-As of: 2026-11-26
+As of: 2026-11-29
 
 This chapter of the [design system](ade-design-system.md) turns the finish the owner expects into rules that a change either meets or fails. The owner asked for it on 2026-11-26, after a project dialog, a menu, and first-run cards shipped as opaque panels outlined in lines, with buttons of different sizes, a location shown as a cut-off path, and motion that played unseen. The rules apply to every surface of the ADE, not only to menus and dialogs. The [visual language](ade-visual-language.md) holds the values, and [ADE motion](ade-motion.md) holds the motion. This chapter says how to combine them.
 
@@ -35,15 +35,26 @@ This chapter of the [design system](ade-design-system.md) turns the finish the o
 
 ## Verification
 
-17. **Every visual change is checked in the real app.** The change runs in the ADE's real window and is captured state by state, in light and dark. A development build opens in either with `LERVO_ADE_APPEARANCE=light` or `dark`, which changes only its window, native material included; the system's appearance and compatibility settings are never changed for a check. Each motion is recorded and read frame by frame: an opening, closing, or arriving element shows its intermediate frames and never jumps in one frame.
+17. **Every visual change is checked in the real app.** The change runs in the ADE's real window and is captured state by state, in light and dark. A capture holds the ADE's window alone (`screencapture -l <window ID>` on macOS), never the whole screen, so no other app's window is recorded. A render in headless WebKit supports a check but never replaces it. A development build opens in either with `LERVO_ADE_APPEARANCE=light` or `dark`, which changes only its window, native material included; the system's appearance and compatibility settings are never changed for a check. Each motion is recorded and read frame by frame: an opening, closing, or arriving element shows its intermediate frames and never jumps in one frame.
 18. **A mockup uses the real tokens and components.** A mockup is built from the token file and the shared components. A direction that cannot be built from them is not approved until they can express it.
 19. **Mechanical rules are checked mechanically.** The motion check (`apps/ade/scripts/check-motion.mjs`) rejects an opening animation that fades an element with a backdrop blur, along with what it already rejects. The design value check rejects literal values.
 
+A pull request that changes what the ADE shows passes the [screen review](ade-screen-review.md) before it merges.
+
 ## Status and identity
 
-20. **A mark means its owner is named, speaks, or works.** A project's or agent's mark stands where the project or agent is named (the switcher, the agents list, a participants chip, the conversation's header) and where an agent speaks (the line that names a new speaker) or works (the working line). A row that is not the agent's own, such as a conversation or a record line, carries no mark, so a mark never needs explaining.
-21. **Status stays quiet until it needs the person.** Work in progress shows on the thing itself, never as an extra sign: a conversation's title rests one step quieter while the working highlight sweeps across it, and an agent's mark wears a thin breathing ring. Only what needs the person adds a sign, the still amber dot beside a conversation or project or an amber ring around an agent's mark. Finished work shows nothing.
+20. **A mark means its owner is named, speaks, or works.** A project's or agent's mark stands where the project or agent is named (the switcher, the agents list, a participants chip, the conversation's header) and where an agent speaks (the line that names a new speaker) or works (the working line, and the end of a working conversation's row). Any other row that is not the agent's own, such as a record line, carries no mark, so a mark never needs explaining.
+21. **Status stays quiet until it needs the person.** Work in progress shows on the thing itself: a working conversation's row ends with its working agents' marks as one overlapping group (`MarkStack`) in one breathing ring, as the conversation's header groups its participants, and its title stays in the primary color; an agent's own mark wears the same thin breathing ring. Only what needs the person adds a sign, the still amber dot beside a conversation or project or an amber ring around an agent's mark. Finished work shows nothing. The owner could not tell a working row by a quieter, sweeping title alone and asked for the header's group (2026-11-29).
 
 ## Changes
 
 22. **A change shows at once.** A rename, a choice, a pause, or a removal the person makes shows in the interface before the core answers, and never shows the old value again while the core works. The interface lists again once the core answers; a refusal lists again too, which shows the thing as it was, and says why. A change that waits on a real effect the person must watch, such as stopping a session before removing a workspace, names its wait in place instead ([ADE design patterns](ade-design-patterns.md), "Waiting").
+
+## Rows and parts
+
+The owner found these on 2026-11-29: a working row grew taller while its agents' marks showed, folding sub-conversations cut the marks' ring, the marks touched the pin and the fold, and a participants chip drew its names over its marks.
+
+23. **A row keeps one height.** A list row is as tall as its label line and its padding, whatever signs it carries. Its trailing signs and controls sit in one trailing cluster, centered on the label line and taken out of its line box, that fits inside the row's padding box with a ring's outer edge counted. A sign that comes or goes changes the cluster's width, never the row's height.
+24. **Trailing parts keep their distance.** The parts at a row's end, such as working marks, the needs-you dot, the pin, and the fold, sit `space.6` apart and keep `space.8` from the label. Distances are measured from what is drawn, so a status ring's outer edge counts, not the mark's box inside it.
+25. **Rings stay inside their row.** A status ring, like a focus ring in a row, fits inside the box of the part that wears it, so the part's size includes the ring's width and gap. Neither a resting row nor a row whose neighbors open or close their space clips it.
+26. **A compound chip changes as one.** A chip of marks and names, such as the participants chip, is one place: its marks and names change together, its width moves as "Space" says in [ADE motion](ade-motion.md), its name truncates at the end before any mark shrinks, and no part draws over another at any width or during a crossfade. The chip keeps the height of its control group.

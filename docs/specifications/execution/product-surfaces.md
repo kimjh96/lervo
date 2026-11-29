@@ -16,10 +16,11 @@ The Lervo ADE is Lervo's reference product surface ([ADR-0673](../../decisions/e
 - [Lervo ADE core link](product-surfaces/ade-core-link.md): proposed requests, decoded events, concurrency, and failure meaning between the session host and the resident Lervo process.
 - [Lervo ADE agents](product-surfaces/ade-agents.md): proposed S2c agents: the selected project's agents in the sidebar, hiring by role, participants, and sessions that carry their agent.
 - [Lervo ADE coordination](product-surfaces/ade-coordination.md): proposed S2h coordination: leases that grow as a conversation first writes each path, conflicts at claim time, sealing, and integration into one pull request.
-- [Lervo ADE design system](product-surfaces/ade-design-system.md): proposed design language, token tiers, and the usage of each foundation, the entry to the visual language and the motion principles.
-- [Lervo ADE visual language](product-surfaces/ade-visual-language.md): proposed glass, color, contrast, terminal, type, motion, and logo tokens for the first-party desktop surface of ADR-0613.
+- [Lervo ADE design system](product-surfaces/ade-design-system.md): active design language, token tiers, and the usage of each foundation, the entry to the visual language and the motion principles.
+- [Lervo ADE visual language](product-surfaces/ade-visual-language.md): active glass, color, contrast, terminal, type, motion, and logo tokens for the first-party desktop surface of ADR-0613.
 - [Lervo ADE motion](product-surfaces/ade-motion.md): active motion principles, tokens, and pattern catalog of the ADE.
 - [Lervo ADE craft rules](product-surfaces/ade-craft.md): active rules for glass, controls, placement, motion, and verification that every ADE surface meets.
+- [Lervo ADE screen review](product-surfaces/ade-screen-review.md): active checklist that a pull request changing what the ADE shows passes before it merges, with its real-window captures.
 - [Context quality](context-quality.md): shared policy, retrieval, section preparation and outcome contracts for terminals and the ADE. Source implementation retains capability limits; real-provider quality, resource qualification and installed parity remain open.
 
 ## Product boundary

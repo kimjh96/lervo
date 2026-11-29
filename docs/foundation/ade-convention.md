@@ -1,7 +1,7 @@
 # Lervo ADE convention
 
-Status: `proposed`
-As of: 2026-11-23
+Status: `active`
+As of: 2026-11-29
 
 This profile extends the [code convention](code-convention.md) for the Lervo ADE that [ADR-0613](../decisions/execution/applications/0613-host-provider-clis-in-a-first-party-development-environment.md) proposes: the Rust session host and the React user interface. The code convention stays authoritative. This profile adds the rules the owner set for the ADE: it runs on the Lervo core, keeps a strict structure, performs at its best at all times, is ready for cloud hosting and for more languages, and accepts new providers without rework.
 
@@ -67,7 +67,8 @@ Each side has four layers. Dependencies point inward only.
 - **Rust.** `rustfmt`, `clippy` with `-D warnings`, `#![forbid(unsafe_code)]` unless a reviewed module needs unsafe code, and `cargo deny` for licenses and advisories. Code outside tests never calls `unwrap` or `expect`.
 - **TypeScript.** Strict mode, the repository ESLint configuration, import-boundary rules, and a rule against string literals in JSX (see Localization).
 - **Motion of what comes and goes.** ESLint rejects an element that a view shows only sometimes unless it sits in `Presence` or a `motion:` comment names its row of the [motion catalog](../specifications/execution/product-surfaces/ade-motion.md). Every feature follows the same motion without anyone remembering it.
-- **Craft.** Every change to the interface meets the [craft rules](../specifications/execution/product-surfaces/ade-craft.md) and is checked in the real app, state by state in light and dark, with each motion read frame by frame. The motion check rejects a glass surface that fades in.
+- **Craft.** Every change to the interface meets the [craft rules](../specifications/execution/product-surfaces/ade-craft.md) and is checked in the real app, state by state in light and dark, with each motion read frame by frame. The motion check rejects a glass surface that fades in. A pull request that changes what the ADE shows passes the [screen review](../specifications/execution/product-surfaces/ade-screen-review.md) before it merges.
+- **Wrapping changes no layout.** `Presence` and every other motion wrapper take the layout role of what they wrap: in a flex or grid parent, the wrapper carries the item's sizing, such as `flex-basis` or `grid-column`, because the parent lays out the wrapper and not the child inside it. A change that adds a wrapper captures the layout before and after it. On 2026-11-28 a `Presence` around the input card's tray moved the tray beside the field, because its `flex-basis` stayed on the child.
 - **Design values.** The interface tests run the motion check and the design value check (`scripts/check-literals.mjs`), so no stylesheet or component holds a color, size, or type value outside the token file ([design system](../specifications/execution/product-surfaces/ade-design-system.md), "Rules for values").
 - **Repository gates.** `pnpm quality:check` lints and formats the ADE's TypeScript with the rest of the repository, and its 400-line review covers `.rs` files. `pnpm ade:check` builds the interface and runs `rustfmt`, `clippy`, the Rust tests, and `cargo deny`. Run it for every change under `apps/ade/`; the ADE workflow runs it in CI when ADE paths change. `apps/ade/rust-toolchain.toml` pins one Rust toolchain for the Mac, WSL, and CI.
 - **Boundaries.** The package boundary checker and an ESLint import rule keep `@lervo/ade` free of Lervo workspace packages except `@lervo/session-host-contract`. The interface reaches Lervo only through the session-host protocol.

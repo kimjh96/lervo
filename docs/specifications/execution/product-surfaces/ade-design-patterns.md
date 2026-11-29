@@ -1,7 +1,7 @@
 # Lervo ADE patterns and content
 
 Status: `active`
-As of: 2026-11-28
+As of: 2026-11-29
 
 This specification is the patterns and content chapter of the [design system](ade-design-system.md). A pattern says how the ADE handles one recurring situation, with the components, copy, and motion it uses. Content rules say how the ADE writes. Both follow the design language. Components and their rules are in the design system, colors and type in the [visual language](ade-visual-language.md), and timing in the [motion principles](ade-motion.md).
 
@@ -10,10 +10,10 @@ This specification is the patterns and content chapter of the [design system](ad
 ### Status
 
 - **Words.** A workspace or session is "Working", "Needs you", or "Done". The workspace list shows them for every workspace, and the working line names the activity in the open conversation, such as "Writing a reply".
-- **Not by color alone.** Every status carries text for assistive technology, and working differs from needs-you by more than color: a working conversation's title moves, and the needs-you dot stays still.
+- **Not by color alone.** Every status carries text for assistive technology, and working differs from needs-you by more than color: a working conversation's row shows its working agents in a breathing ring, and the needs-you dot stays still.
 - **Where.** Status lives in the sidebar and the working line, never in the header, so it never appears twice.
-- **Quiet until it needs the person.** Work in progress shows on the row itself: a conversation's title rests one step quieter while the working highlight sweeps across it (`WorkingLabel`), and an agent's mark wears a thin breathing ring (`StatusRing`). Only what needs the person adds a sign: the still amber dot beside a conversation or project, or an amber ring around an agent's mark.
-- **Changes.** The needs-you dot and an agent's ring fade in once; the dot and the amber ring then stay still. A finished status is removed, with no celebration.
+- **Quiet until it needs the person.** Work in progress shows on the row itself: a working conversation's row ends with its working agents' marks as one overlapping group (`MarkStack`) in one breathing ring (`StatusRing`), as the conversation's header groups its participants, and its title stays in the primary color; an agent's own mark wears the same ring. The owner asked for the header's group on 2026-11-29, after a quieter, sweeping title alone did not read as working. Only what needs the person adds a sign: the still amber dot beside a conversation or project, or an amber ring around an agent's mark.
+- **Changes.** The needs-you dot, a row's working group, and an agent's ring fade in once; the dot and the amber ring then stay still. A finished status is removed, with no celebration.
 - **Notifications.** A desktop notification fires only when a workspace the person is not watching starts needing them or finishes.
 
 ### Failures
@@ -107,7 +107,6 @@ These patterns are defined with the features that need them:
 
 - **Evidence and verification.** The states `selected`, `loaded`, `injected`, `referenced`, and `used` never look promoted, and missing telemetry reads as unknown.
 - **Undo and after-the-fact notices.** A consequential effect is reversible and reported after the fact, never gated by an approval dialog.
-- **Overlays:** the command palette, menus, and popovers.
 - **Settings, first run, and more than one host.**
 
 ## Content
@@ -121,6 +120,7 @@ These patterns are defined with the features that need them:
 - **A notice** states the condition and what continues.
 - **Another session's message** sits at the start of the line in a hairline frame, under _From lervo-b9_, so it never reads as the person's message or the agent's own.
 - **A compaction** is a thin divider across the column: _Context compacted_, or _You compacted the context_ after /compact. It claims nothing about what Lervo sent again, which the stream does not show.
+- **The person's message** sits at the column's end in its bubble. Inside the bubble, images, file chips, and text share one start line, the bubble's inline-start padding; nothing inside it aligns to the bubble's end edge. The owner found images pushed to the bubble's end on 2026-11-29.
 - **A reply sent while the agent works** says _Queued · the agent reads it at its next step_ under its bubble until the agent's next item arrives.
 - **A turn's summary** leads with how long the turn took and adds only what it did beyond the usual; its card shows only rows with something to say. "None", "Unchanged", and a passed check stay out.
 - **A run of tool lines** reads as one block. Its lines sit `space.4` apart, and the block keeps `space.20` from the message before it and from the message after it, so a message never hugs one run and leaves the other far away (2026-11-28). A speaker line keeps `space.12` more above it, so a change of agent reads as a larger break than any step within one agent's turn. A closed line keeps no room for its details; an opened line's details keep `space.6` above and below them.

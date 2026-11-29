@@ -1,7 +1,7 @@
 # Lervo ADE visual language
 
-Status: `proposed`
-As of: 2026-11-23
+Status: `active`
+As of: 2026-11-29
 
 The [design system](ade-design-system.md) is the entry to the ADE's design language, foundations, and usage rules; this document is its chapter on glass, color, type, space, elevation, icons, the logo, and copy. This document defines the design tokens and visual rules of the Lervo ADE that [ADR-0613](../../../decisions/execution/applications/0613-host-provider-clis-in-a-first-party-development-environment.md) proposes. The owner chose the direction from mockups: restrained glass, light and dark modes, essentials only, two status colors, and the stepped-bar logo. Since S1.5a the token file described at the end is canonical, and this document describes it.
 
@@ -105,6 +105,10 @@ The worst backgrounds are the black backdrop in light mode and the white backdro
 | `size.control.sm` / `md` / `lg`               | 24 / 28 / 34 px | Segments, chips, and icon buttons in input cards                                              |
 | `size.dot.default` / `attention`              | 6 / 7 px        | The working line's dot; the needs-you dot                                                     |
 | `size.ring.width` / `gap`                     | 1.5 / 3 px      | The status ring around an agent's mark, and how far it sits outside the mark                  |
+| `size.mark.sm` / `md` / `lg`                  | 18 / 22 / 56 px | A mark in a list row; the selected project's mark in the switcher; an agent's at its profile  |
+| `size.row.leading`                            | `size.mark.md`  | The leading column of a list row, which centers its icon or mark                              |
+| `radius.mark.sm` / `md` / `lg`                | 5 / 6 / 14 px   | A mark's corner, about a quarter of its size                                                  |
+| `size.thumbnail`                              | 56 px           | An image waiting in an input card's tray                                                      |
 | `size.icon.sm` / `md` / `lg`                  | 12 / 14 / 16 px | Icons beside captions, in rows, and in buttons                                                |
 | `size.logo.launch`                            | 96 px           | The mark in the launch view, two pixels per grid unit, so its edges stay sharp at every scale |
 | `size.logo.welcome`                           | 72 px           | The mark above the first run's welcome, one and a half pixels per grid unit                   |
@@ -114,15 +118,17 @@ The worst backgrounds are the black backdrop in light mode and the white backdro
 | `font.weight.regular` / `medium` / `semibold` | 400 / 500 / 600 | The only weights                                                                              |
 | `layout.startMaxWidth`                        | 640 px          | The start screen column                                                                       |
 | `layout.bubbleMaxWidth`                       | 80%             | The user's message bubbles                                                                    |
+| `layout.contentMaxWidth`                      | 720 px          | The conversation column and its input                                                         |
 
 The palette (`palette.*`) holds the solid colors that the semantic color tokens alias. It is a primitive tier: components never read it, and the stylesheet does not expose it.
 
 ## Elevation
 
-| Token           | Dark                           | Light                                                                     |
-| --------------- | ------------------------------ | ------------------------------------------------------------------------- |
-| `shadow.window` | `0 30px 80px rgba(0,0,0,0.45)` | `0 30px 70px rgba(40,52,80,0.18)`, with a 1 px `rgba(20,30,50,0.06)` ring |
-| `shadow.raised` | none; borders separate layers  | `0 8px 24px rgba(40,52,80,0.08)`                                          |
+| Token             | Dark                           | Light                                                                     |
+| ----------------- | ------------------------------ | ------------------------------------------------------------------------- |
+| `shadow.window`   | `0 30px 80px rgba(0,0,0,0.45)` | `0 30px 70px rgba(40,52,80,0.18)`, with a 1 px `rgba(20,30,50,0.06)` ring |
+| `shadow.raised`   | none; borders separate layers  | `0 8px 24px rgba(40,52,80,0.08)`                                          |
+| `shadow.selected` | none                           | `0 1px 2px rgba(20,30,50,0.08)`                                           |
 
 ## Motion
 
