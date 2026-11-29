@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_43fa2c36a82bb6f7926ed837"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Release a conversation's claimed paths at each turn's end once its changes no longer touch them. Read event schema 18 for that narrowing; writers wait for 18. Refusals no longer name a lease expiry."

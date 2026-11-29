@@ -86,6 +86,7 @@ export {
 } from "./conversation-path-holders.js";
 export {
   CHANGED_PATHS_HOLD_AFTER_LEASE_MS,
+  heldUncommittedPaths,
   listConversationChangedPaths,
   readConversationChangedPaths,
   READ_CHANGED_PATHS_LIMIT,

@@ -18,7 +18,7 @@ describe("the refusal's message", () => {
     expect(
       claimRefusalMessage({ code: "path_changed_unsealed", paths: ["src/a.ts"], holder: arin }),
     ).toBe(
-      'Lervo stopped this write. `src/a.ts` was changed by Arin (Developer), and that change is not sealed yet. Two agents changing one path in parallel conflict when their work integrates. Do not write this path another way. Mention @Arin with the change you need, continue with other paths, or try again after Arin\'s change is sealed. Arin works in the conversation "Log format".',
+      'Lervo stopped this write. `src/a.ts` was changed by Arin (Developer), and that change is not committed yet. Two agents changing one path in parallel conflict when their work integrates. Do not write this path another way. Mention @Arin with the change you need, continue with other paths, or try again after Arin commits that change. Arin works in the conversation "Log format".',
     );
     expect(
       claimRefusalMessage({

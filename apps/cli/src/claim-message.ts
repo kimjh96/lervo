@@ -100,14 +100,15 @@ function heldMessage(
   const guidance = `${CONFLICT_REASON} Do not write ${these} another way.`;
   if (holder.origin === "lervo")
     return `${subject} ${plural ? "are" : "is"} claimed by Lervo's knowledge maintenance. ${guidance} Continue with other paths, or try again once that maintenance finishes.`;
-  const sealed =
+  // Only an uncommitted change holds, so committing it frees the path (ADR-0679).
+  const committed =
     holder.origin === "team"
-      ? `try again after ${holder.displayName}'s change is sealed`
-      : "try again after that change is sealed";
+      ? `try again after ${holder.displayName} commits that change`
+      : "try again after that change is committed";
   if (code === "path_leased")
     return `${subject} ${plural ? "are" : "is"} claimed by ${holderLabel(holder)}. ${guidance} ${choices(holder, leaseWait(holder))}${where(holder)}`;
   if (code === "path_changed_unsealed")
-    return `${subject} ${plural ? "were" : "was"} changed by ${holderLabel(holder)}, and that change is not sealed yet. ${guidance} ${choices(holder, sealed)}${where(holder)}`;
+    return `${subject} ${plural ? "were" : "was"} changed by ${holderLabel(holder)}, and that change is not committed yet. ${guidance} ${choices(holder, committed)}${where(holder)}`;
   if (code === "path_awaiting_integration")
     return `${subject} ${plural ? "are" : "is"} part of a sealed change by ${holderLabel(holder)} that has not integrated yet. ${guidance} ${choices(holder, "try again once that change integrates")}${where(holder)}`;
   return null;

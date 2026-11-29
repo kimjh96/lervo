@@ -1,9 +1,11 @@
 // Reconciliation (Lervo ADE coordination, "Reconciliation"): the paths a conversation's
-// generation changed since its base are recorded as the generation's changed paths, which then
-// hold them for every other claim, and the conflict-free ones outside the lease are claimed in one
-// transition. Each conflict is reported with its holder.
+// generation changed since its base are recorded as the generation's changed paths, and those
+// still uncommitted hold them for every other claim (ADR-0679). The lease narrows to the
+// uncommitted ones, and their conflict-free part outside the lease is claimed in one transition.
+// Each conflict is reported with its holder.
 import {
   conversationLeaseHolderWorkspaceIds,
+  heldUncommittedPaths,
   listWorkspaces,
   newestConversationWorkspace,
   readAssignment,
@@ -36,13 +38,13 @@ export interface ReconciliationConflict {
 export type ConversationReconciliation =
   | {
       readonly status: "reconciled";
-      /** How many claimable paths the generation changed. */
+      /** How many claimable paths the generation changed, committed or not. */
       readonly changedPathCount: number;
       readonly claimedPaths: readonly string[];
       readonly conflicts: readonly ReconciliationConflict[];
       /**
-       * The changes fit no bound: the generation holds its top-level entries and claims nothing,
-       * so no path was judged and no pending claim settles.
+       * The changes, or their uncommitted part, fit no bound: the generation holds top-level
+       * entries and claims nothing, so no path was judged and no pending claim settles.
        */
       readonly overflow: boolean;
       /** The lead reacquired the lease under the next generation first. */
@@ -95,9 +97,10 @@ async function conflictsOf(
 
 /**
  * Reconciles the conversation's newest generation: lists what its checkout changed since the
- * generation's base, records it on the generation, narrows the lease to the entries those changes
- * overlap (`assignment.lease.narrowed`), and claims the conflict-free part under the scheduler
- * lock (`assignment.lease.widened` with `cause: reconcile`). A lead whose lease expired, or which
+ * generation's base and what of it is uncommitted, records both on the generation, narrows the
+ * lease to the entries the uncommitted paths overlap (`assignment.lease.narrowed`), and claims
+ * their conflict-free part under the scheduler lock (`assignment.lease.widened` with `cause:
+ * reconcile`). A committed path is neither judged nor claimed (ADR-0679). A lead whose lease expired, or which
  * another of its sessions holds, reacquires it first; a lease with less than 5 minutes left
  * renews even when nothing new is claimed. Each conflict records `assignment.claim.refused` once.
  * It never throws: a failure defers to the next reconciliation.
@@ -140,24 +143,26 @@ async function reconcile(
       repositoryRoot,
       workspace: generation,
       changedPaths: changed.paths,
+      uncommittedPaths: changed.uncommittedPaths,
       measuredFrom: changed.measuredFrom,
       workspaces,
       now,
     });
+    // Only uncommitted paths hold, so only they are claimed and kept in the lease (ADR-0679). A
+    // set past its bound holds only top-level entries and cannot tell what still changes.
+    const held = heldUncommittedPaths(recorded);
+    const judged = !recorded.overflow && !held.overflow;
     const result = await widenConversationLease({
       repositoryRoot,
       assignmentId: conversation.assignmentId,
       agentId: conversation.agentId,
       // The lead's live lease keeps its writer session; only an expired one is reacquired.
       sessionId: claimWriterSessionId(conversation, assignment.lease, now),
-      paths: recorded.overflow ? [] : recorded.paths,
+      paths: judged ? held.paths : [],
       mode: "reconcile",
       claimantWorkspaceId: conversation.workspaceId,
       regenerate: true,
-      // An overflowing set holds only its top-level entries, so it cannot tell what still changes.
-      ...(recorded.overflow
-        ? {}
-        : { narrowing: { changedPaths: recorded.paths, revision: assignment.revision } }),
+      ...(judged ? { narrowing: { changedPaths: held.paths, revision: assignment.revision } } : {}),
       leaseHolderWorkspaceIds: conversationLeaseHolderWorkspaceIds(workspaces),
       recordedRefusals: input.recordedRefusals,
       claimPathKey: await readOrCreateClaimPathKey(repositoryRoot),
@@ -172,7 +177,7 @@ async function reconcile(
       changedPathCount: recorded.changedPathCount,
       claimedPaths: result.addedPaths,
       conflicts: await conflictsOf(repositoryRoot, result.refusals, workspaces),
-      overflow: recorded.overflow,
+      overflow: !judged,
       leaseRegenerated: result.leaseRegenerated,
       releasedPaths: result.releasedPaths,
     };

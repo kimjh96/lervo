@@ -251,7 +251,7 @@ describe("a conversation's lease over time", () => {
       hookSpecificOutput: { permissionDecisionReason: string };
     };
     expect(refused.hookSpecificOutput.permissionDecisionReason).toContain(
-      "`src/c.ts` was changed by Arin (Developer), and that change is not sealed yet.",
+      "`src/c.ts` was changed by Arin (Developer), and that change is not committed yet.",
     );
 
     // The lead's next claim reacquires its lease under the next generation and keeps its paths.
@@ -384,7 +384,9 @@ describe("conflicts that persist, and changes that are not the conversation's", 
       workingDirectory: first.worktree,
       final: true,
       deadline: performance.now() + 3_000,
-      reconciliationPorts: { changedPaths: async () => ({ paths: flat, measuredFrom: head }) },
+      reconciliationPorts: {
+        changedPaths: async () => ({ paths: flat, uncommittedPaths: flat, measuredFrom: head }),
+      },
     });
     expect(turn.reconciliation).toMatchObject({
       status: "reconciled",

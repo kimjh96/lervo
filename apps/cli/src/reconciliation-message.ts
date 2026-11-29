@@ -21,7 +21,7 @@ function heldSentence(conflict: ReconciliationConflict, holder: ClaimHolder): st
   if (holder.origin === "lervo")
     return `${subject} ${plural ? "are" : "is"} claimed by Lervo's knowledge maintenance.`;
   if (conflict.code === "path_changed_unsealed")
-    return `${subject} ${plural ? "were" : "was"} changed by ${holderLabel(holder)}${inConversation(holder)}, and that change is not sealed yet.`;
+    return `${subject} ${plural ? "were" : "was"} changed by ${holderLabel(holder)}${inConversation(holder)}, and that change is not committed yet.`;
   if (conflict.code === "path_awaiting_integration")
     return `${subject} ${plural ? "are" : "is"} part of a sealed change by ${holderLabel(holder)}${inConversation(holder)} that has not integrated yet.`;
   return `${subject} ${plural ? "are" : "is"} claimed by ${holderLabel(holder)}${inConversation(holder)}.`;
