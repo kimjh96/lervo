@@ -73,6 +73,23 @@ async function conversationBindings(repository: string) {
 }
 
 describe("a conversation worktree's workstream", () => {
+  it("is bound when the workspace starts, so a switch before the first prompt keeps it", async () => {
+    const { first, repository } = app;
+    const startedOn = await git(first.worktree, "branch", "--show-current");
+    const startedWith = (await branchBindings(repository)).bindings[startedOn];
+    expect(startedWith).toBeDefined();
+    // Nothing has selected the workstream yet: the start itself bound the conversation.
+    expect((await conversationBindings(repository)).bindings).toContainEqual({
+      conversationId: first.workspaceId,
+      workstreamId: startedWith,
+    });
+
+    await git(first.worktree, "switch", "-q", "-c", "lervo/before-first-prompt");
+    expect(await current(first.worktree)).toMatchObject({ workstreamId: startedWith });
+    const updated = await update(first.worktree, "Continue before the first prompt.");
+    expect(updated.code, updated.stdout + updated.stderr).toBe(0);
+  }, 90_000);
+
   it("continues on every branch the worktree checks out", async () => {
     const { first, repository } = app;
     const started = (await current(first.worktree))!;

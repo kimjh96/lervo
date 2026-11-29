@@ -4,25 +4,23 @@ import { promisify } from "node:util";
 import { gitCheckedOutBranchFromFiles } from "@lervo/orchestrator";
 import type { WorkstreamSnapshot } from "@lervo/schemas";
 import {
-  MAXIMUM_WORKSTREAM_BRANCH_BINDINGS,
   readWorkstreamBranchBindings,
-  RepositoryKnowledgeError,
   writeWorkstreamBranchBindings,
   type WorkstreamBranchBindings,
+  type WorkstreamConversationBindings,
 } from "@lervo/repository-knowledge";
+import { isSqliteLockContention } from "@lervo/sqlite-connection";
 
-import { ConversationScope } from "./workstream-conversation-scope.js";
-
-const BRANCH_BINDINGS_FULL =
-  "The workstream branch bindings are full: every bound branch still exists. Delete merged local branches, then retry.";
+import { branchBindingRefusal, withBranchBinding } from "./workstream-branch-binding-bound.js";
+import { ConversationScope, withWorkstreamBindingsLock } from "./workstream-conversation-scope.js";
 
 const execute = promisify(execFile);
 
-async function git(root: string, args: string[], maxBuffer = 4096): Promise<string | null> {
+async function git(root: string, args: string[]): Promise<string | null> {
   try {
     const { stdout } = await execute("git", ["-C", root, ...args], {
       timeout: 5_000,
-      maxBuffer,
+      maxBuffer: 4096,
     });
     const value = stdout.trim();
     return value.length === 0 ? null : value;
@@ -73,38 +71,71 @@ export type WorkstreamBranchSelection =
   | { kind: "bound"; branch: string; workstreamId: string; bindings: WorkstreamBranchBindings }
   | { kind: "unbound"; branch: string; bindings: WorkstreamBranchBindings };
 
-/** The repository's local branch names, or null when Git cannot list them. */
-async function localBranches(root: string): Promise<Set<string> | null> {
-  const listing = await git(
-    root,
-    ["for-each-ref", "--format=%(refname)", "refs/heads"],
-    MAXIMUM_WORKSTREAM_BRANCH_BINDINGS * 1024,
-  );
-  if (listing === null) return null;
-  return new Set(listing.split("\n").map((ref) => ref.slice("refs/heads/".length)));
+/** A selection and the binding writes it needs, decided before anything is written. */
+interface SelectionPlan {
+  selection: WorkstreamBranchSelection;
+  branchBindings: WorkstreamBranchBindings | null;
+  conversation: { scope: ConversationScope; next: WorkstreamConversationBindings } | null;
 }
 
-/**
- * The bindings with `branch` bound to the workstream, kept within their bound: past it, the
- * bindings of branches Git no longer has go first, never the default branch's. Null when they
- * still do not fit.
- */
-async function withBranchBinding(
-  root: string,
-  bindings: WorkstreamBranchBindings,
-  branch: string,
-  workstreamId: string,
-): Promise<WorkstreamBranchBindings | null> {
-  const next = { ...bindings, bindings: { ...bindings.bindings, [branch]: workstreamId } };
-  if (Object.keys(next.bindings).length <= MAXIMUM_WORKSTREAM_BRANCH_BINDINGS) return next;
-  const existing = await localBranches(root);
-  if (existing === null) return null;
-  const kept = Object.entries(next.bindings).filter(
-    ([name]) => name === branch || name === bindings.defaultBranch || existing.has(name),
-  );
-  return kept.length <= MAXIMUM_WORKSTREAM_BRANCH_BINDINGS
-    ? { ...bindings, bindings: Object.fromEntries(kept) }
-    : null;
+interface SelectionInput {
+  root: string;
+  bindingsRoot: string;
+  branch: string;
+  conversationId?: string | null;
+  projected: Pick<WorkstreamSnapshot, "workstreamId" | "origin"> | null;
+}
+
+async function planSelection(input: SelectionInput): Promise<SelectionPlan> {
+  const { branch, projected } = input;
+  const conversation = await ConversationScope.open(input.bindingsRoot, input.conversationId);
+  let bindings = await readWorkstreamBranchBindings(input.bindingsRoot);
+  let branchBindings: WorkstreamBranchBindings | null = null;
+  if (bindings === null) {
+    if (projected === null && conversation?.workstreamId === undefined)
+      return { selection: { kind: "unscoped" }, branchBindings: null, conversation: null };
+    const defaultBranch = await resolveDefaultBranch(input.root, branch);
+    const carrier = (await isLinkedWorktree(input.root)) ? branch : defaultBranch;
+    bindings = {
+      schemaVersion: 1,
+      defaultBranch,
+      bindings: projected === null ? {} : { [carrier]: projected.workstreamId },
+    };
+    branchBindings = bindings;
+  }
+  // The default branch carries the repository-wide workstream that Hub replication publishes. A
+  // conversation that checks it out still continues its own workstream there, but never adopts the
+  // repository-wide one or moves its binding.
+  const onDefaultBranch = branch === bindings.defaultBranch;
+  const scope =
+    conversation !== null && (!onDefaultBranch || conversation.workstreamId !== undefined)
+      ? conversation
+      : null;
+  let workstreamId = scope?.workstreamId ?? bindings.bindings[branch];
+  if (
+    workstreamId !== undefined &&
+    projected !== null &&
+    projected.workstreamId !== workstreamId &&
+    projected.origin.kind === "successor" &&
+    projected.origin.predecessorWorkstreamId === workstreamId
+  )
+    // A successor started for this branch's or conversation's settled goal continues it.
+    workstreamId = projected.workstreamId;
+  if (workstreamId === undefined)
+    return { selection: { kind: "unbound", branch, bindings }, branchBindings, conversation: null };
+  const next = scope?.planBind(workstreamId) ?? null;
+  if ((scope === null || !onDefaultBranch) && bindings.bindings[branch] !== workstreamId) {
+    const outcome = await withBranchBinding(input.root, bindings, branch, workstreamId);
+    // A conversation still selects without the mirror, so a full file only skips it. A plain
+    // checkout's successor has no other binding and fails closed.
+    if (outcome.kind !== "bound" && scope === null) throw branchBindingRefusal(outcome);
+    if (outcome.kind === "bound") bindings = branchBindings = outcome.bindings;
+  }
+  return {
+    selection: { kind: "bound", branch, workstreamId, bindings },
+    branchBindings,
+    conversation: scope === null || next === null ? null : { scope, next },
+  };
 }
 
 /**
@@ -121,6 +152,10 @@ async function withBranchBinding(
  *
  * `root` is the checkout whose branch counts. The bindings belong to the repository, so a linked
  * worktree passes its registered repository as `bindingsRoot` and shares them with every checkout.
+ *
+ * Most calls write nothing and take no lock. One that writes decides again under the bindings
+ * lock, since another checkout may have written meanwhile; while that lock stays busy, it answers
+ * without writing and a later call writes.
  */
 export async function selectBranchWorkstream(input: {
   root: string;
@@ -131,53 +166,22 @@ export async function selectBranchWorkstream(input: {
   const bindingsRoot = input.bindingsRoot ?? input.root;
   const branch = await observeCheckedOutBranch(input.root);
   if (branch === null) return { kind: "unscoped" };
-  const conversation = await ConversationScope.open(bindingsRoot, input.conversationId);
-  let bindings = await readWorkstreamBranchBindings(bindingsRoot);
-  if (bindings === null) {
-    if (input.projected === null && conversation?.workstreamId === undefined)
-      return { kind: "unscoped" };
-    const defaultBranch = await resolveDefaultBranch(input.root, branch);
-    const carrier = (await isLinkedWorktree(input.root)) ? branch : defaultBranch;
-    bindings = {
-      schemaVersion: 1,
-      defaultBranch,
-      bindings: input.projected === null ? {} : { [carrier]: input.projected.workstreamId },
-    };
-    await writeWorkstreamBranchBindings(bindingsRoot, bindings);
+  const selection: SelectionInput = { ...input, bindingsRoot, branch };
+  const planned = await planSelection(selection);
+  if (planned.branchBindings === null && planned.conversation === null) return planned.selection;
+  try {
+    return await withWorkstreamBindingsLock(bindingsRoot, async () => {
+      const current = await planSelection(selection);
+      if (current.branchBindings !== null)
+        await writeWorkstreamBranchBindings(bindingsRoot, current.branchBindings);
+      if (current.conversation !== null)
+        await current.conversation.scope.write(current.conversation.next);
+      return current.selection;
+    });
+  } catch (error) {
+    if (isSqliteLockContention(error)) return planned.selection;
+    throw error;
   }
-  // The default branch carries the repository-wide workstream that Hub replication publishes. A
-  // conversation that checks it out still continues its own workstream there, but never adopts the
-  // repository-wide one or moves its binding.
-  const onDefaultBranch = branch === bindings.defaultBranch;
-  const scope =
-    conversation !== null && (!onDefaultBranch || conversation.workstreamId !== undefined)
-      ? conversation
-      : null;
-  let workstreamId = scope?.workstreamId ?? bindings.bindings[branch];
-  const projected = input.projected;
-  if (
-    workstreamId !== undefined &&
-    projected !== null &&
-    projected.workstreamId !== workstreamId &&
-    projected.origin.kind === "successor" &&
-    projected.origin.predecessorWorkstreamId === workstreamId
-  )
-    // A successor started for this branch's or conversation's settled goal continues it.
-    workstreamId = projected.workstreamId;
-  if (workstreamId === undefined) return { kind: "unbound", branch, bindings };
-  await scope?.bind(workstreamId);
-  if ((scope === null || !onDefaultBranch) && bindings.bindings[branch] !== workstreamId) {
-    const next = await withBranchBinding(input.root, bindings, branch, workstreamId);
-    // A conversation still selects without the mirror, so a full file only skips it. A plain
-    // checkout's successor has no other binding and fails closed.
-    if (next === null && scope === null)
-      throw new RepositoryKnowledgeError("knowledge_reconciliation_conflict", BRANCH_BINDINGS_FULL);
-    if (next !== null) {
-      bindings = next;
-      await writeWorkstreamBranchBindings(bindingsRoot, bindings);
-    }
-  }
-  return { kind: "bound", branch, workstreamId, bindings };
 }
 
 /**
@@ -192,15 +196,19 @@ export async function bindCheckedOutBranch(
 ): Promise<void> {
   const branch = await observeCheckedOutBranch(root);
   if (branch === null) return;
-  const conversation = await ConversationScope.open(bindingsRoot, conversationId);
-  await conversation?.bind(workstreamId);
-  const bindings = (await readWorkstreamBranchBindings(bindingsRoot)) ?? {
-    schemaVersion: 1 as const,
-    defaultBranch: await resolveDefaultBranch(root, branch),
-    bindings: {},
-  };
-  const next = await withBranchBinding(root, bindings, branch, workstreamId);
-  if (next !== null) await writeWorkstreamBranchBindings(bindingsRoot, next);
-  else if (conversation?.workstreamId !== workstreamId)
-    throw new RepositoryKnowledgeError("knowledge_reconciliation_conflict", BRANCH_BINDINGS_FULL);
+  await withWorkstreamBindingsLock(bindingsRoot, async () => {
+    const conversation = await ConversationScope.open(bindingsRoot, conversationId);
+    const next = conversation?.planBind(workstreamId) ?? null;
+    if (conversation !== null && next !== null) await conversation.write(next);
+    const bindings = (await readWorkstreamBranchBindings(bindingsRoot)) ?? {
+      schemaVersion: 1 as const,
+      defaultBranch: await resolveDefaultBranch(root, branch),
+      bindings: {},
+    };
+    const outcome = await withBranchBinding(root, bindings, branch, workstreamId);
+    if (outcome.kind === "bound")
+      await writeWorkstreamBranchBindings(bindingsRoot, outcome.bindings);
+    // A conversation's own binding still selects this workstream without the branch binding.
+    else if (conversation === null) throw branchBindingRefusal(outcome);
+  });
 }

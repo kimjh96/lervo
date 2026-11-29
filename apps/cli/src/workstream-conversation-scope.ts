@@ -4,6 +4,7 @@ import { isConversationWorkspace, readNewestCheckoutWorkspace } from "@lervo/age
 import {
   conversationWorkstream,
   readWorkstreamConversationBindings,
+  WORKSTREAM_BRANCH_BINDINGS_PATH,
   withConversationBinding,
   withConversationSelected,
   withoutConversationBindings,
@@ -12,6 +13,19 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { checkoutPathDigests } from "./checkout-path-digests.js";
+import { withPrivateFileLock } from "./private-file-lock.js";
+
+/**
+ * Runs a read, change, and write of the workstream selection files while holding their one lock,
+ * so two checkouts that select at once never lose each other's binding. The branch and the
+ * conversation bindings share it, because one selection may write both.
+ */
+export function withWorkstreamBindingsLock<T>(
+  bindingsRoot: string,
+  update: () => Promise<T>,
+): Promise<T> {
+  return withPrivateFileLock(resolve(bindingsRoot, WORKSTREAM_BRANCH_BINDINGS_PATH), update);
+}
 
 /**
  * The conversation whose worktree `checkoutRoot` is, found by the same workspace-record lookup each
@@ -45,7 +59,7 @@ export class ConversationScope {
   private constructor(
     private readonly bindingsRoot: string,
     readonly conversationId: string,
-    private bindings: WorkstreamConversationBindings | null,
+    private readonly bindings: WorkstreamConversationBindings | null,
   ) {}
 
   static async open(
@@ -65,22 +79,46 @@ export class ConversationScope {
     return conversationWorkstream(this.bindings, this.conversationId);
   }
 
-  /** Binds the conversation to the workstream, or records that it was selected again. */
-  async bind(workstreamId: string): Promise<void> {
-    const next =
-      this.workstreamId === workstreamId
-        ? withConversationSelected(this.bindings, this.conversationId)
-        : withConversationBinding(this.bindings, {
-            conversationId: this.conversationId,
-            workstreamId,
-          });
-    if (next === null) return;
+  /**
+   * The bindings after binding the conversation to the workstream, or after selecting it again;
+   * null when the file needs no write.
+   */
+  planBind(workstreamId: string): WorkstreamConversationBindings | null {
+    return this.workstreamId === workstreamId
+      ? withConversationSelected(this.bindings, this.conversationId)
+      : withConversationBinding(this.bindings, {
+          conversationId: this.conversationId,
+          workstreamId,
+        });
+  }
+
+  /** Writes planned bindings; call it while holding the bindings lock. */
+  async write(next: WorkstreamConversationBindings): Promise<void> {
     try {
       await writeWorkstreamConversationBindings(this.bindingsRoot, next);
-      this.bindings = next;
     } catch {
       // The branch binding still selects.
     }
+  }
+}
+
+/**
+ * Binds a conversation to the workstream its worktree started with, once its workspace record
+ * exists. Best effort: without it, the conversation binds from its branch on its first selection.
+ */
+export async function bindConversationWorkstream(
+  bindingsRoot: string,
+  conversationId: string,
+  workstreamId: string,
+): Promise<void> {
+  try {
+    await withWorkstreamBindingsLock(bindingsRoot, async () => {
+      const scope = await ConversationScope.open(bindingsRoot, conversationId);
+      const next = scope?.planBind(workstreamId) ?? null;
+      if (scope !== null && next !== null) await scope.write(next);
+    });
+  } catch {
+    // A lock that stays busy leaves the binding to the first selection.
   }
 }
 
@@ -95,11 +133,13 @@ export async function unbindRetiredConversations(
 ): Promise<void> {
   if (conversationIds.length === 0) return;
   try {
-    const next = withoutConversationBindings(
-      await readWorkstreamConversationBindings(bindingsRoot),
-      conversationIds,
-    );
-    if (next !== null) await writeWorkstreamConversationBindings(bindingsRoot, next);
+    await withWorkstreamBindingsLock(bindingsRoot, async () => {
+      const next = withoutConversationBindings(
+        await readWorkstreamConversationBindings(bindingsRoot),
+        conversationIds,
+      );
+      if (next !== null) await writeWorkstreamConversationBindings(bindingsRoot, next);
+    });
   } catch {
     // Retirement already succeeded; the bound evicts what stays.
   }

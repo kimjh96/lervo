@@ -52,6 +52,7 @@ import {
 } from "./workspace-start.js";
 import { restoreRetiredChanges } from "./retired-workspace-changes.js";
 import { coordinateConversationWorkspace } from "./workspace-coordination.js";
+import { bindConversationWorkstream } from "./workstream-conversation-scope.js";
 import { conversationCoordinationPorts } from "./workspace-coordination-effects.js";
 import { agentLaunchModel } from "./agent-launch-model.js";
 import { resolveParticipants } from "./workspace-participants.js";
@@ -235,8 +236,17 @@ export async function startWorkspaceFromInstruction(
           conversationCoordinationPorts(git.provisionedMarker),
         );
         // Every session in the worktree then claims its writes, hosted or the owner's terminal.
-        if (coordination.status === "active")
+        // Its workspace record exists only now, after the workstream started, so the conversation
+        // binds here; it then keeps its workstream even on a branch it switches to before the
+        // first prompt selects anything.
+        if (coordination.status === "active") {
           await writeClaimHandler(request.workspacePath, request.provider);
+          await bindConversationWorkstream(
+            request.repositoryRoot,
+            request.conversationId,
+            request.workstreamId,
+          );
+        }
         return coordination;
       },
       now: () => new Date(),

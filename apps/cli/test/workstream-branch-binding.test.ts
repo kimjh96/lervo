@@ -11,6 +11,10 @@ import {
   bindCheckedOutBranch,
   selectBranchWorkstream,
 } from "../src/workstream-branch-selection.js";
+import {
+  bindConversationWorkstream,
+  unbindRetiredConversations,
+} from "../src/workstream-conversation-scope.js";
 
 const execute = promisify(execFile);
 const roots: string[] = [];
@@ -304,5 +308,29 @@ describe("branch-bound workstream selection", () => {
     await expect(bindCheckedOutBranch(root, `wks_${"f".repeat(24)}`, root)).rejects.toMatchObject({
       code: "knowledge_reconciliation_conflict",
     });
+  }, 60_000);
+
+  it("loses no binding when many conversations bind and retire at once", async () => {
+    const root = await gitRepository();
+    await start(root, "Repository program");
+    const id = (prefix: string, index: number) =>
+      `${prefix}_${index.toString(16).padStart(24, "0")}`;
+    await Promise.all(
+      Array.from({ length: 16 }, (_, index) =>
+        bindConversationWorkstream(root, id("wsp", index), id("wks", index)),
+      ),
+    );
+    await Promise.all([
+      unbindRetiredConversations(root, [id("wsp", 0)]),
+      unbindRetiredConversations(root, [id("wsp", 1)]),
+      bindConversationWorkstream(root, id("wsp", 99), id("wks", 99)),
+    ]);
+
+    const stored = JSON.parse(await readFile(resolve(root, conversationBindingsPath), "utf8")) as {
+      bindings: Array<{ conversationId: string }>;
+    };
+    expect(stored.bindings.map((binding) => binding.conversationId).sort()).toEqual(
+      [...Array.from({ length: 14 }, (_, index) => id("wsp", index + 2)), id("wsp", 99)].sort(),
+    );
   }, 60_000);
 });
