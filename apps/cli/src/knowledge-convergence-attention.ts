@@ -268,7 +268,7 @@ const WAIT_INSTRUCTIONS: Record<string, string> = {
   release_in_flight:
     "A CLI release is in flight on the base branch: a lervo/release-cli or release-labeled pull request is open, or a prepared release merge has no v tag yet. Merging now would move the base under the release, so Lervo holds the merge. An open release pull request holds it until the pull request closes or loses the release label. A prepared merge already on the base holds it until a v tag contains it; closing a pull request does not end that hold. If release intent landed on the base before the tag, that version is never tagged, and the next release's tag ends the hold. To end it sooner, tag the prepared merge commit with its own version.",
   release_unreadable:
-    "Lervo could not read whether a CLI release is in flight on the base branch: a Git read of the base or the remote's tags failed, or GitHub failed without a recognizable cause or answered with a response Lervo could not read. It holds the merge rather than risk moving the base under a release, and reads the release signals again on the next cycle. Check that this host can reach the remote and GitHub. A refused gh login or a rate limit is not this wait: it appears as its own merge failure.",
+    "Lervo could not read whether a CLI release is in flight on the base branch: a Git read of the base or the remote's tags failed, or GitHub failed without a recognizable cause or answered with a response Lervo could not read. It holds the merge rather than risk moving the base under a release, and reads the release signals again on the next cycle. A refused gh login or a rate limit is not this wait: it appears as its own merge failure. Check access to the remote and what the gh CLI printed.",
 };
 
 /**
