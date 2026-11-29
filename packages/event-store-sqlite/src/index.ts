@@ -28,6 +28,12 @@ export {
 } from "./process-identity.js";
 export * from "./inspection.js";
 export {
+  readStoreMoveMarker,
+  STORE_MOVE_MARKER_NAME,
+  storeMoveMarkerPath,
+  type StoreMoveMarker,
+} from "./store-move-marker.js";
+export {
   computeEventHash,
   type EventDraft,
   type EventDraftV1,

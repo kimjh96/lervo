@@ -13,6 +13,8 @@ export type EventStoreErrorCode =
   | "outbox_lease_conflict"
   | "outbox_not_found"
   | "project_mismatch"
+  | "project_store_moved"
+  | "project_store_moving"
   | "transaction_async";
 
 export class EventStoreError extends Error {
