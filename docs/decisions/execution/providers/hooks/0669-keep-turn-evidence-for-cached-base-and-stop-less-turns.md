@@ -71,6 +71,7 @@ Event schema 17 adds the records below. This release ships the readers, and ever
 - Settled records of hosted ADE sessions still carry null workspace fields and `ses_unmanaged_` coordinates, while launches use `ses_hosted_`. This decision does not change that.
 - The launcher's version rises to 9 and stays within its 16 KiB bound.
 - Raising the writer target to 17 is a follow-up release step, after the Hub reports 17.
+- The receipt of a Stop that arrives after its turn was settled points at the settled record, whose `occurredAt` differs from the receipt's. `inspectTerminalRuntimeActivation` therefore shows that provider's Stop as `not_observed` until its next regular Stop. This happens only after an expired or already-settled turn and clears by itself.
 
 ## Verification
 

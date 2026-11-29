@@ -16,7 +16,7 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
-async function store(writableEventSchemaVersion = 1): Promise<SQLiteEventStore> {
+async function store(writableEventSchemaVersion: 1 | 2 | 17 = 1): Promise<SQLiteEventStore> {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-terminal-coverage-"));
   roots.push(root);
   return SQLiteEventStore.open({
