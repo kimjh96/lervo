@@ -40,7 +40,7 @@
     "apps/hub/src/command-handler.ts:createHubRemoteCommandHttpHandler": 192,
     "apps/hub/src/policy-handler.ts:createHubPolicyHttpHandler": 164,
     "apps/hub/src/sync-handler.ts:createHubSyncHttpHandler": 224,
-    "apps/node-runtime/src/config.ts:parseNodeRuntimeConfig": 166,
+    "apps/node-runtime/src/config.ts:parseNodeRuntimeConfig": 158,
     "apps/node-runtime/src/control-runtime.ts:openNodeRemoteControlRuntime": 228,
     "apps/node-runtime/src/deployment.ts:openNodeRuntime": 298,
     "apps/node-runtime/src/outcome-supervision-runtime.ts:openNodeOutcomeSupervisionRuntime": 370,

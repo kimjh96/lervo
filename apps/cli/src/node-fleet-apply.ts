@@ -52,9 +52,6 @@ export {
 } from "./node-fleet-readiness.js";
 export { assertNodeFleetExecutable } from "./node-fleet-runtime-material.js";
 
-/** ADR-0672: the fleet reads the configuration that `lervo upgrade` writes, without removed fields. */
-const UPGRADED_CONFIG = { removedFields: "omit" } as const;
-
 function safeAbsolute(value: string): boolean {
   return resolve(value) === value && !/[\0\r\n]/u.test(value);
 }
@@ -148,7 +145,7 @@ export async function applyNodeFleetOnboarding(input: {
   const configPath = resolve(input.configPath);
   if (!safeAbsolute(configPath))
     fail("node_fleet_config_invalid", "The Node runtime config path must be absolute and safe.");
-  const config = await loadNodeRuntimeConfig(configPath, UPGRADED_CONFIG).catch((error: unknown) =>
+  const config = await loadNodeRuntimeConfig(configPath).catch((error: unknown) =>
     fail("node_fleet_config_invalid", "The Node runtime config could not be verified.", error),
   );
   const configRoot = await realpath(config.repositoryRoot).catch((error: unknown) =>

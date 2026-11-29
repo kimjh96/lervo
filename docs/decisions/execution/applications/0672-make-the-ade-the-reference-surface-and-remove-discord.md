@@ -51,19 +51,19 @@ Kept, with reason:
 
 `lervo upgrade` migrates the configuration. Its Node stage already plans and applies Node configuration rewrites under ADR-0488. It now also removes `discordConversation`, `discordConversations`, and `outcomeSupervision.resultOrigin`, the supervision field that names a Discord result destination. The stage reports their key paths as `removedFields`, and a plan that only removes fields needs no installed CLI. The guarded service transition accepts that deletion as a reviewed change, alone or with the ADR-0488 path rewrites. It writes the migrated file while the Node is stopped and keeps the original bytes in the stage's owner-only backup, so the change is reversible. After the upgrade, the Node starts from a configuration without Discord.
 
-CLI readers that inspect a Node configuration during the upgrade (the fleet apply, the event-reader inventory, the service tool directories, and the executable status) parse it with the removed fields omitted, because they describe the configuration the upgrade writes. Only the Node itself refuses them.
+A Node that still reads any of these keys does not fail. It ignores them, starts without them, and writes one warning line to its service log. On 2026-11-29 the running WSL Nodes read configurations outside the registered Node fleet, so `lervo upgrade` does not migrate them, and a refusal would stop each one at its next restart. Every CLI reader of a Node configuration parses it the same way, so the upgrade never stops on the keys it is about to remove.
 
-A Node runtime that reads a configuration with any of these keys refuses to start with `config_field_removed`:
+| Field    | Meaning                                                                                                                                                                               |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Code     | `config_field_ignored`                                                                                                                                                                |
+| Line     | `Lervo Node warning (config_field_ignored): the configuration still sets <key paths>, which Lervo removed with Discord; the Node ignores them. Run \`lervo upgrade\` or delete them.` |
+| Fields   | The removed key paths that the file sets, in the fixed order `discordConversation`, `discordConversations`, `outcomeSupervision.resultOrigin`                                         |
+| When     | Each time the Node or `--check-config` loads such a file, on standard error before startup continues                                                                                  |
+| Privacy  | Key paths only. It never includes a value, token file path, guild, channel, webhook, or participant identifier                                                                        |
+| Failure  | None. The Node runs as if the keys were absent. It opens no Discord connection and reads no Discord token                                                                             |
+| Recovery | `lervo upgrade` for a registered Node, or a backed-up manual removal of the keys. The keys have no replacement, and the warning stops once they are gone                              |
 
-| Field    | Meaning                                                                                                                                                                                                  |
-| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Code     | `config_field_removed`, a `NodeRuntimeError` code                                                                                                                                                        |
-| Message  | Names the removed key paths and the recovery: run `lervo upgrade`, which removes them and keeps a backup, or delete the keys by hand                                                                     |
-| Privacy  | Key paths only. It never includes a value, token file path, guild, channel, or participant identifier                                                                                                    |
-| Failure  | The configuration names the removed Discord surface. The Node opened no store, started no service, and changed no state. It is not a damaged or unsafe configuration, so `invalid_config` does not apply |
-| Recovery | `lervo upgrade`, then start the Node again. The keys have no replacement                                                                                                                                 |
-
-The code exists so that an operator who skips the upgrade learns the exact step, and the generic exact-key check does not report the keys as unknown. It names no platform, so a later removal of a configuration field reuses it with its own entries in the same list (`apps/node-runtime/src/discord-config-removal.ts`).
+The code names no platform, so a later removal of a configuration field reuses it with its own entries in the same list (`apps/node-runtime/src/discord-config-removal.ts`).
 
 ## Consequences
 
@@ -78,4 +78,4 @@ The code exists so that an operator who skips the upgrade learns the exact step,
 
 - `pnpm typecheck`, `pnpm quality:check`, `pnpm architecture:check`, `pnpm docs:check`, the provider adapter contract tests, and the relevant package tests pass on the pull request.
 - An import scan finds no reference to a removed package or module.
-- A test parses a configuration with each Discord key and expects `config_field_removed` with key paths and no values. Another plans the `lervo upgrade` migration of such a configuration and expects the keys in `removedFields`. The guarded transition test applies and restores the deletion, and the Node distribution smoke refuses a configuration that still names Discord.
+- A test parses each shape of the Discord keys (a single deployment, an array, webhook speakers, and `resultOrigin`), expects the configuration without them, and expects a `config_field_ignored` line with key paths and no values. Another plans the `lervo upgrade` migration of such a configuration and expects the keys in `removedFields`. The guarded transition test applies and restores the deletion, and the Node distribution smoke starts a configuration that still names Discord and finds the warning.

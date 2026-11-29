@@ -1,4 +1,4 @@
-import { chmod } from "node:fs/promises";
+import { chmod, writeFile } from "node:fs/promises";
 
 import { createRemoteDeveloperRole } from "@lervo/managed-provider-host";
 import { afterEach, describe, expect, it } from "vitest";
@@ -7,8 +7,12 @@ import {
   createManagedProviderRemoteCommandPorts,
   loadNodeRuntimeConfig,
   openNodeRuntime,
+  loadNodeRuntimeConfigSnapshot,
   parseNodeRuntimeConfig,
+  omitRemovedConfigFields,
   REMOVED_CONFIG_FIELDS,
+  removedConfigFields,
+  removedConfigFieldsWarning,
 } from "../src/index.js";
 import {
   availablePort,
@@ -122,38 +126,45 @@ describe("Node runtime configuration", () => {
     );
   });
 
-  it("refuses the removed Discord fields with their paths and no values", async () => {
+  it("ignores every shape of the removed Discord fields and reports their paths", async () => {
     const root = await temporaryRoot();
     const fixture = await nodeRuntimeFixture(root, await availablePort());
-    const cases: Array<[Record<string, unknown>, string]> = [
-      [{ discordConversation: { botTokenFile: "secret-token-path" } }, "discordConversation"],
-      [{ discordConversations: [{ botTokenFile: "secret-token-path" }] }, "discordConversations"],
+    const webhooks = [{ channelId: "1", webhookId: "2", tokenFile: "secret-webhook" }];
+    const shapes: Array<[Record<string, unknown>, string[]]> = [
+      [{ discordConversation: { botTokenFile: "secret-token-path" } }, ["discordConversation"]],
       [
-        { outcomeSupervision: { resultOrigin: { target: "secret-channel" } } },
-        "outcomeSupervision.resultOrigin",
+        { discordConversations: [{ botTokenFile: "secret-token-path", allowedGuildIds: ["1"] }] },
+        ["discordConversations"],
+      ],
+      [
+        {
+          discordConversation: { speaker: { kind: "webhook", webhooks } },
+          discordConversations: [{ administration: { webhookCredentialDirectory: "secret-dir" } }],
+        },
+        ["discordConversation", "discordConversations"],
       ],
     ];
-    for (const [fields, path] of cases) {
-      let failure: unknown;
-      try {
-        parseNodeRuntimeConfig({ ...fixture.value, ...fields }, root);
-      } catch (error) {
-        failure = error;
-      }
-      expect(failure).toMatchObject({ code: "config_field_removed" });
-      expect((failure as Error).message).toContain(path);
-      expect((failure as Error).message).toContain("lervo upgrade");
-      expect((failure as Error).message).not.toContain("secret");
+    const expected = parseNodeRuntimeConfig(fixture.value, root);
+    for (const [fields, paths] of shapes) {
+      const legacy = { ...fixture.value, ...fields };
+      expect(parseNodeRuntimeConfig(legacy, root)).toEqual(expected);
+      expect(legacy).toHaveProperty(paths[0]!);
+      await writeFile(fixture.configPath, JSON.stringify(legacy), { mode: 0o600 });
+      const snapshot = await loadNodeRuntimeConfigSnapshot(fixture.configPath);
+      expect(snapshot.config).toEqual(expected);
+      expect(snapshot.ignoredFields).toEqual(paths);
+      expect(snapshot.warnings).toEqual([removedConfigFieldsWarning(paths)]);
     }
-  });
-
-  it("omits the removed Discord fields for a reader of the upgraded configuration", async () => {
-    const root = await temporaryRoot();
-    const fixture = await nodeRuntimeFixture(root, await availablePort());
-    const legacy = { ...fixture.value, discordConversation: {}, discordConversations: [] };
-    const parsed = parseNodeRuntimeConfig(legacy, root, { removedFields: "omit" });
-    expect(parsed).toEqual(parseNodeRuntimeConfig(fixture.value, root));
-    expect(legacy).toHaveProperty("discordConversation");
+    const origin = { outcomeSupervision: { resultOrigin: { target: "secret-channel" }, kept: 1 } };
+    expect(removedConfigFields(origin)).toEqual(["outcomeSupervision.resultOrigin"]);
+    expect(omitRemovedConfigFields(origin)).toEqual({ outcomeSupervision: { kept: 1 } });
+    const warning = removedConfigFieldsWarning([
+      "discordConversations",
+      ...removedConfigFields(origin),
+    ]);
+    expect(warning).toMatch(/^Lervo Node warning \(config_field_ignored\): /u);
+    expect(warning).toContain("outcomeSupervision.resultOrigin");
+    expect(warning).not.toContain("secret");
   });
 
   it("keeps the service transition's removed-field list equal to the Node's", async () => {

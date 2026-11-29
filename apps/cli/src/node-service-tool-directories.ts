@@ -17,7 +17,7 @@ export async function nodeServiceToolDirectories(input: {
   searchPath?: string | undefined;
 }): Promise<ServiceToolDirectories> {
   const providers: ServiceProvider[] = [];
-  const supervision = await loadNodeRuntimeConfig(input.configPath, { removedFields: "omit" }).then(
+  const supervision = await loadNodeRuntimeConfig(input.configPath).then(
     (config) => config.outcomeSupervision?.ownerReasoning.provider,
     () => undefined,
   );

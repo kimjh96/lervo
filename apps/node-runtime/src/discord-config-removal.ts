@@ -1,8 +1,7 @@
-import { NodeRuntimeError } from "./errors.js";
-
 /**
  * ADR-0672: Node configuration fields that Lervo removed with the Discord surface. `lervo upgrade`
- * deletes them, and a Node that still reads one refuses to start with `config_field_removed`.
+ * deletes them. A Node that still reads one ignores it, starts, and warns with
+ * `config_field_ignored`, so a configuration the upgrade did not migrate never stops a Node.
  */
 export const REMOVED_CONFIG_FIELDS = [
   "discordConversation",
@@ -46,12 +45,10 @@ export function omitRemovedConfigFields(value: Record<string, unknown>): Record<
   return copy;
 }
 
-/** Refuses a configuration that sets a removed field. The message carries key paths only. */
-export function refuseRemovedConfigFields(value: unknown): void {
-  const fields = removedConfigFields(value);
-  if (fields.length === 0) return;
-  throw new NodeRuntimeError(
-    "config_field_removed",
-    `The Node configuration still sets ${fields.join(", ")}, which Lervo removed with Discord. Run \`lervo upgrade\` to remove them and keep a backup, or delete them, then start the Node again.`,
-  );
+/** The removed-field warning code: stable, so an operator can search the service log for it. */
+export const REMOVED_CONFIG_FIELD_WARNING_CODE = "config_field_ignored";
+
+/** One bounded warning line that names key paths only, never their values. */
+export function removedConfigFieldsWarning(fields: readonly string[]): string {
+  return `Lervo Node warning (${REMOVED_CONFIG_FIELD_WARNING_CODE}): the configuration still sets ${fields.join(", ")}, which Lervo removed with Discord; the Node ignores them. Run \`lervo upgrade\` or delete them.\n`;
 }

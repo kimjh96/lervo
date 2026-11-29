@@ -82,7 +82,7 @@ try {
   );
   assert.equal(preflight.stdout, "Lervo Node configuration preflight passed.\n");
 
-  // ADR-0672: a configuration that still names Discord is refused with its own code.
+  // ADR-0672: a configuration that still names Discord starts and warns with a fixed code.
   const discordConfig = resolve(fixtureRoot, "node-runtime-discord.json");
   await writeFile(
     discordConfig,
@@ -90,17 +90,15 @@ try {
     { mode: 0o600 },
   );
   await chmod(discordConfig, 0o600);
-  await assert.rejects(
-    execFileAsync(
-      process.execPath,
-      [resolve(installed, "dist/bin.js"), "--check-config", discordConfig],
-      {
-        cwd: fixtureRoot,
-        encoding: "utf8",
-        timeout: 30_000,
-      },
-    ),
-    (error) => /Lervo Node error \(config_field_removed\)/u.test(error.stderr),
+  const ignored = await execFileAsync(
+    process.execPath,
+    [resolve(installed, "dist/bin.js"), "--check-config", discordConfig],
+    { cwd: fixtureRoot, encoding: "utf8", timeout: 30_000 },
+  );
+  assert.equal(ignored.stdout, "Lervo Node configuration preflight passed.\n");
+  assert.match(
+    ignored.stderr,
+    /Lervo Node warning \(config_field_ignored\): .*discordConversation/u,
   );
 
   await assert.rejects(

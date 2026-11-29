@@ -56,7 +56,7 @@ export async function inspectRegisteredNodeExecutables(input: {
     return unavailable;
   }
   const [config, content] = await Promise.all([
-    loadNodeRuntimeConfig(configPath, { removedFields: "omit" }).catch(() => null),
+    loadNodeRuntimeConfig(configPath).catch(() => null),
     readFile(configPath, "utf8").catch(() => null),
   ]);
   if (config === null || content === null) return unavailable;

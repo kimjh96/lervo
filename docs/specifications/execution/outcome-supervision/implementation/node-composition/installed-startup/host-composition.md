@@ -8,4 +8,4 @@ Stock Node startup opens the service with its existing transport and conversatio
 
 ## Result origin and delivery
 
-[ADR-0672](../../../../../../decisions/execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md) removed `outcomeSupervision.resultOrigin` and the Discord speaker that supplied a request-bound origin. A configuration that still names `resultOrigin` refuses to start with `config_field_removed`, and `lervo upgrade` removes the key. An installed Node therefore has no conversation delivery adapter: accepted results stay in canonical workstream and artifact records without external delivery.
+[ADR-0672](../../../../../../decisions/execution/applications/0672-make-the-ade-the-reference-surface-and-remove-discord.md) removed `outcomeSupervision.resultOrigin` and the Discord speaker that supplied a request-bound origin. A Node ignores a `resultOrigin` that a configuration still names and warns with `config_field_ignored`, and `lervo upgrade` removes the key. An installed Node therefore has no conversation delivery adapter: accepted results stay in canonical workstream and artifact records without external delivery.

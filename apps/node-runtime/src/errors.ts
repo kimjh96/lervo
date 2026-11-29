@@ -1,7 +1,6 @@
 export type NodeRuntimeErrorCode =
   | "invalid_arguments"
   | "invalid_config"
-  | "config_field_removed"
   | "configured_executable_unavailable"
   | "runtime_dependency_unavailable"
   | "health_snapshot_invalid"

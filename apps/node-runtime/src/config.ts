@@ -13,7 +13,7 @@ import {
 } from "./config-values.js";
 import { NodeRuntimeError } from "./errors.js";
 import { parseRemoteCommandConfig } from "./remote-command-config.js";
-import { omitRemovedConfigFields, refuseRemovedConfigFields } from "./discord-config-removal.js";
+import * as removed from "./discord-config-removal.js";
 
 const MAX_CONFIG_BYTES = 1_048_576;
 const DESTINATION_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/u;
@@ -45,24 +45,9 @@ function httpsUrl(value: unknown): string {
   return url.href;
 }
 
-/**
- * How a parse treats removed configuration fields (ADR-0672). A Node refuses them; a CLI reader
- * that inspects the configuration `lervo upgrade` will write omits them instead.
- */
-export interface NodeRuntimeConfigParseOptions {
-  removedFields?: "refuse" | "omit";
-}
-
-export function parseNodeRuntimeConfig(
-  value: unknown,
-  baseDirectory: string,
-  options: NodeRuntimeConfigParseOptions = {},
-): NodeRuntimeConfig {
-  const source =
-    options.removedFields === "omit"
-      ? omitRemovedConfigFields(configRecord(value, "Node runtime config"))
-      : configRecord(value, "Node runtime config");
-  refuseRemovedConfigFields(source);
+/** ADR-0672: fields Lervo removed are ignored, so the exact-key check below never sees them. */
+export function parseNodeRuntimeConfig(value: unknown, baseDirectory: string): NodeRuntimeConfig {
+  const source = removed.omitRemovedConfigFields(configRecord(value, "Node runtime config"));
   exactConfigKeys(
     source,
     [
@@ -220,12 +205,21 @@ export function parseNodeRuntimeConfig(
   };
 }
 
-export async function loadNodeRuntimeConfigSnapshot(
-  path: string,
-  options: NodeRuntimeConfigParseOptions = {},
-): Promise<{
+function ignoredConfigFields(value: unknown): { ignoredFields: string[]; warnings: string[] } {
+  const ignoredFields = removed.removedConfigFields(value);
+  return {
+    ignoredFields,
+    warnings: ignoredFields.length === 0 ? [] : [removed.removedConfigFieldsWarning(ignoredFields)],
+  };
+}
+
+export async function loadNodeRuntimeConfigSnapshot(path: string): Promise<{
   config: NodeRuntimeConfig;
   sourceDigest: string;
+  /** ADR-0672: removed fields the file still sets; the parsed configuration ignores them. */
+  ignoredFields: string[];
+  /** One `config_field_ignored` line when `ignoredFields` is not empty, for the service log. */
+  warnings: string[];
 }> {
   const absolutePath = resolve(path);
   let serialized: string;
@@ -249,14 +243,12 @@ export async function loadNodeRuntimeConfigSnapshot(
     });
   }
   return {
-    config: parseNodeRuntimeConfig(value, dirname(absolutePath), options),
+    config: parseNodeRuntimeConfig(value, dirname(absolutePath)),
+    ...ignoredConfigFields(value),
     sourceDigest: `sha256:${createHash("sha256").update(serialized).digest("hex")}`,
   };
 }
 
-export async function loadNodeRuntimeConfig(
-  path: string,
-  options: NodeRuntimeConfigParseOptions = {},
-): Promise<NodeRuntimeConfig> {
-  return (await loadNodeRuntimeConfigSnapshot(path, options)).config;
+export async function loadNodeRuntimeConfig(path: string): Promise<NodeRuntimeConfig> {
+  return (await loadNodeRuntimeConfigSnapshot(path)).config;
 }
