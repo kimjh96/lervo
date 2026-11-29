@@ -1,8 +1,8 @@
 {
   "name": "@lervo/ade",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "engines": {
-    "lervo": ">=0.70.0"
+    "lervo": ">=0.72.0"
   },
   "private": true,
   "type": "module",
