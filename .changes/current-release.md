@@ -1,8 +1,7 @@
-<!-- lervo-release package="@lervo/cli" version="0.72.0" schema="1" -->
+<!-- lervo-release package="@lervo/cli" version="0.73.0" schema="1" -->
 
 ## What's changed
 
-- A conversation an agent starts from another is its sub-conversation: reports to the agent that started it go up to the parent, answers come back down, and its lead closes it with lervo workspace done.
-- Let CAS retention resolve SQL report lookups in bulk, bounded by time per slice, and keep them across passes
-- Store each repository knowledge capture that matches its baseline only once, and read stage inputs that name their baseline and large stage data by digest, so a later release can stop copying them into every stage record
-- The session host command list orders workspace done with the CLI usage catalog, as its contract test requires.
+- An agent can send work to another conversation it leads from a different conversation's session, with a backstop on two sessions waking each other.
+- lervo upgrade moves a registered Node to another registered checkout of the same project. It freezes the running work at the old root, restarts the Node at the new one, restores registry, configuration, and service on any failure, and leaves the old checkout as it was.
+- Read event schema 17: a turn answered from the cached base and a turn whose change was unobserved or that expired. Launcher 9 records the base digest for the Stop. Writers wait for schema 17; activation stays at 16.
