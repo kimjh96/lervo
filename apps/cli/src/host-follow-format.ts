@@ -5,6 +5,17 @@ import type { HostFollowControl, HostFollowPass } from "./host-follow-state.js";
 import { formatFailureDetail } from "./host-follow-failure-detail.js";
 import { retentionLines } from "./host-retention-report.js";
 
+/** Why a repository waits: the stages its last plan or receipt left pending or blocked. */
+function repositoryWaits(repository: HostFollowPass["repositories"][number]): string {
+  const pending = repository.pendingStages;
+  const blocked = repository.blockedStages ?? [];
+  return `${pending.length === 0 ? "" : `, pending ${pending.join(", ")}`}${
+    blocked.length === 0
+      ? ""
+      : `, blocked ${blocked.map((item) => `${item.stage} (${item.reason})`).join(", ")}`
+  }`;
+}
+
 function passLines(pass: HostFollowPass | null): string[] {
   if (pass === null) return [];
   return [
@@ -13,7 +24,7 @@ function passLines(pass: HostFollowPass | null): string[] {
       (repository) =>
         `  ${repository.repositoryRoot}: ${repository.outcome}${
           repository.code === null ? "" : ` (${repository.code})`
-        }${repository.pendingStages.length === 0 ? "" : `, pending ${repository.pendingStages.join(", ")}`}`,
+        }${repositoryWaits(repository)}`,
     ),
     ...(pass.retention === undefined
       ? []

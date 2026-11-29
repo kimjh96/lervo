@@ -60,6 +60,11 @@ export interface HostFollowRepositoryResult {
   stageTimings?: HostFollowStageTiming[];
   /** Why the last failed command failed, when it reported a detail; absent otherwise. */
   failure?: RepositoryUpgradeFailureDetail;
+  /**
+   * The stages the last plan or receipt reported blocked, each with its reason code, such as a
+   * Node move refused with `node_root_move_store_diverged` (ADR-0676). Absent when none.
+   */
+  blockedStages?: Array<{ stage: string; reason: string }>;
 }
 
 export interface HostFollowStageTiming {
@@ -157,6 +162,15 @@ function validStageTimings(value: unknown): boolean {
   );
 }
 
+function validBlockedStages(value: unknown): boolean {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (item) => isRecord(item) && typeof item.stage === "string" && typeof item.reason === "string",
+    )
+  );
+}
+
 function validRepositoryResult(value: unknown): boolean {
   return (
     isRecord(value) &&
@@ -174,7 +188,8 @@ function validRepositoryResult(value: unknown): boolean {
     nullableNumber(value.applyMs) &&
     typeof value.elapsedMs === "number" &&
     (value.stageTimings === undefined || validStageTimings(value.stageTimings)) &&
-    (value.failure === undefined || validFailureDetail(value.failure, false))
+    (value.failure === undefined || validFailureDetail(value.failure, false)) &&
+    (value.blockedStages === undefined || validBlockedStages(value.blockedStages))
   );
 }
 
