@@ -1,7 +1,7 @@
 /**
- * ADR-0673: Node configuration fields that Lervo removed with the Discord surface. `lervo upgrade`
- * deletes them. A Node that still reads one ignores it, starts, and warns once per start with
- * `node_config_discord_ignored`, so a configuration the upgrade did not migrate never stops a Node.
+ * ADR-0673: Node configuration fields that Lervo removed with the Discord surface. A Node that still
+ * reads one ignores it, starts, and warns once per start with `node_config_discord_ignored`, so a
+ * stale configuration never stops a Node. Lervo never deletes or rewrites these fields on any path.
  */
 export const REMOVED_CONFIG_FIELDS = [
   "discordConversation",
@@ -94,9 +94,13 @@ export function discordConfigWarning(
   };
 }
 
-/** One startup-diagnostic line on standard error. It carries only the warning's fields. */
+/** The fixed guidance after the fields; it names no value, path, or command. */
+export const DISCORD_CONFIG_WARNING_GUIDANCE =
+  "These fields are ignored and have no effect. Remove them only while the Node is stopped. Cleaning up the token files is the operator's choice.";
+
+/** One startup-diagnostic line on standard error: the warning's fields, then the fixed guidance. */
 export function discordConfigWarningLine(warning: DiscordConfigWarning): string {
-  return `Lervo Node warning: ${JSON.stringify(warning)}\n`;
+  return `Lervo Node warning: ${JSON.stringify(warning)} ${DISCORD_CONFIG_WARNING_GUIDANCE}\n`;
 }
 
 /** ADR-0673: the removed fields a raw configuration sets and the one warning line they produce. */

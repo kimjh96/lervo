@@ -4,7 +4,6 @@ import { lstat, open, rename } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { readNodeUpgradeConfigSource } from "./node-upgrade-config-source.mjs";
-import { omitRemovedDiscordConfig } from "./node-removed-discord-config.mjs";
 import { assertOwnedRepositoryRoot, repositoryRootMove } from "./node-repository-root-move.mjs";
 import {
   assertOwnedRewrittenPaths,
@@ -86,8 +85,8 @@ async function prepare(input, admission) {
   const original = await ownedBytes(input.config);
   const replacement = await ownedBytes(input.configurationSource);
   const source = await readNodeUpgradeConfigSource(input.config);
-  // ADR-0672: deleting the removed Discord fields is reviewed, alone or with the changes below.
-  const { config: before, removed } = omitRemovedDiscordConfig(JSON.parse(original));
+  // ADR-0673: Lervo never edits the removed Discord fields, so they compare equal on both sides.
+  const before = JSON.parse(original);
   const after = JSON.parse(replacement);
   const expected = structuredClone(before);
   let cliChanged = false;
@@ -102,16 +101,10 @@ async function prepare(input, admission) {
   // ADR-0489: an ADR-0488 migration may also move CLI paths in argument lists and runtime pins.
   const pathRewrites = onlyCliChange ? null : executablePathRewrites(before, after);
   if (pathRewrites !== null) await assertOwnedRewrittenPaths(pathRewrites);
-  const onlyDiscordRemoval =
-    removed.length > 0 && !cliChanged && pathRewrites === null && isDeepStrictEqual(before, after);
-  // A checkout move may come with the Discord deletion, because `before` no longer holds Discord.
-  const rootMove =
-    cliChanged || pathRewrites !== null || onlyDiscordRemoval
-      ? null
-      : repositoryRootMove(before, after);
+  const rootMove = cliChanged || pathRewrites !== null ? null : repositoryRootMove(before, after);
   if (rootMove !== null) await assertOwnedRepositoryRoot(rootMove.to);
   if (
-    (!onlyCliChange && pathRewrites === null && !onlyDiscordRemoval && rootMove === null) ||
+    (!onlyCliChange && pathRewrites === null && rootMove === null) ||
     source.sourceDigest !== digest(original)
   )
     fail();

@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
-import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { createNodeCliConfigurationTransition } from "../lib/node-cli-configuration-transition.mjs";
+import { planNodeConfigExecutableMigration } from "../../../apps/cli/src/node-config-executable-migration.ts";
 
 const roots = [];
 afterEach(async () =>
@@ -89,20 +90,46 @@ it("rejects new repository or supervision authority before configuration effects
   expect(JSON.parse(await readFile(f.config, "utf8"))).toEqual(f.before);
 });
 
-it.each([
-  ["alone", false],
-  ["with a CLI reference", true],
-])("deletes the removed Discord fields %s and restores them", async (_label, withCli) => {
+it("keeps every Discord field byte for byte through an executable migration (ADR-0673)", async () => {
   const f = await fixture();
+  const home = resolve(f.root, "home");
+  const removedCli = `${home}/.local/lib/lervo-cli/old-0.1.0/node_modules/@lervo/cli/dist/bin.js`;
   const before = {
     ...f.before,
-    discordConversation: { integrationId: "itg_old" },
-    discordConversations: [{ integrationId: "itg_other" }],
-    outcomeSupervision: { ...f.before.outcomeSupervision, resultOrigin: { target: "old" } },
+    discordConversation: null,
+    discordConversations: [
+      {
+        botTokenFile: "/secrets/discord.token",
+        speaker: { kind: "webhook", webhooks: [{ channelId: "1", webhookId: "2" }] },
+        administration: { webhookCredentialDirectory: "/secrets/discord-webhooks" },
+        deliberation: { cliExecutable: removedCli },
+      },
+    ],
+    outcomeSupervision: {
+      ...f.before.outcomeSupervision,
+      resultOrigin: { target: "old" },
+      managedExecution: { cliBundle: removedCli },
+    },
   };
-  const after = structuredClone(withCli ? f.after : f.before);
-  await writeFile(f.config, JSON.stringify(before), { mode: 0o600 });
-  await writeFile(f.configurationSource, JSON.stringify(after), { mode: 0o600 });
+  const content = JSON.stringify(before);
+  const pointer = resolve(home, ".local/share/lervo/runtimes/cli/current");
+  const plan = planNodeConfigExecutableMigration({
+    content,
+    cliPointerRoot: pointer,
+    runningInstallRoot: `${home}/.local/lib/lervo-cli/new-0.2.0/node_modules/@lervo/cli`,
+    nodeRuntimesDirectory: resolve(home, ".local/share/lervo/runtimes/node"),
+    nodeRuntimePointerPresent: true,
+  });
+  expect(plan.status).toBe("migrate");
+  const after = JSON.parse(plan.migratedContent);
+  for (const key of ["discordConversation", "discordConversations"])
+    expect(JSON.stringify(after[key])).toBe(JSON.stringify(before[key]));
+  expect(after.outcomeSupervision.resultOrigin).toEqual(before.outcomeSupervision.resultOrigin);
+  // The candidate's CLI path must resolve to an owned file for the transition to accept it.
+  await mkdir(resolve(pointer, "dist"), { recursive: true });
+  await writeFile(resolve(pointer, "dist/bin.js"), "#!/bin/sh\n", { mode: 0o700 });
+  await writeFile(f.config, content, { mode: 0o600 });
+  await writeFile(f.configurationSource, plan.migratedContent, { mode: 0o600 });
   const original = await readFile(f.config);
   const transition = await createNodeCliConfigurationTransition(f, {
     replaceConfiguration: () => true,
@@ -113,15 +140,15 @@ it.each([
   expect(await readFile(f.config)).toEqual(original);
 });
 
-it("rejects a Discord deletion that also changes another field", async () => {
+it("rejects a candidate that deletes a Discord field (ADR-0673)", async () => {
   const f = await fixture();
   const before = { ...f.before, discordConversation: { integrationId: "itg_old" } };
-  const after = { ...structuredClone(f.before), userOwned: "new value" };
   await writeFile(f.config, JSON.stringify(before), { mode: 0o600 });
-  await writeFile(f.configurationSource, JSON.stringify(after), { mode: 0o600 });
+  await writeFile(f.configurationSource, JSON.stringify(f.after), { mode: 0o600 });
   await expect(createNodeCliConfigurationTransition(f, f.admission)).rejects.toMatchObject({
     code: "service_upgrade_unknown",
   });
+  expect(JSON.parse(await readFile(f.config, "utf8"))).toEqual(before);
 });
 
 it("retains interrupted binding replacement and refuses a replay", async () => {

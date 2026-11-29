@@ -57,12 +57,12 @@ describe("Node configuration executable migration (ADR-0488)", () => {
     expect(result.rewrites.map((item) => item.field)).toContain(
       "outcomeSupervision.managedExecution.cliBundle",
     );
-    expect(result.removedFields).toEqual(["discordConversations"]);
     expect(result.overrideFields).toEqual([]);
 
     const migrated = JSON.parse(result.migratedContent!);
-    expect(migrated).not.toHaveProperty("discordConversations");
-    expect(JSON.stringify(migrated)).not.toContain(INSTALLS);
+    // ADR-0673: the removed Discord fields keep their values, install paths included.
+    expect(migrated.discordConversations).toEqual(incidentConfig().discordConversations);
+    expect(JSON.stringify(migrated.outcomeSupervision)).not.toContain(INSTALLS);
     // Everything that is not a CLI install path keeps its bytes.
     expect(migrated.outcomeSupervision.managedExecution.nodeExecutable).toBe("/usr/bin/node");
     expect(migrated.outcomeSupervision.runtimeReadiness.verificationTools["repo.check"][0]).toEqual(
@@ -71,22 +71,36 @@ describe("Node configuration executable migration (ADR-0488)", () => {
     expect(result.migratedHash).toMatch(/^sha256:[a-f0-9]{64}$/u);
   });
 
-  it("removes the Discord fields without an installed CLI (ADR-0673)", () => {
+  it("never rewrites a value under a removed Discord field (ADR-0673)", () => {
     const document = {
       schemaVersion: 1,
-      discordConversation: { botTokenFile: "/secrets/discord.token" },
-      outcomeSupervision: { resultOrigin: { target: "old" }, kept: true },
+      discordConversation: null,
+      discordConversations: [
+        {
+          deliberation: { cliExecutable: SETTLED_A },
+          requestedRuntimes: [{ arguments: [CONVERGENCE] }],
+        },
+      ],
+      outcomeSupervision: {
+        resultOrigin: { target: "old" },
+        managedExecution: { cliBundle: SETTLED_B },
+      },
     };
-    const result = plan(document, { running: null });
-    expect(result).toMatchObject({
-      status: "migrate",
-      rewrites: [],
-      removedFields: ["discordConversation", "outcomeSupervision.resultOrigin"],
-    });
+    const result = plan(document);
+    expect(result.rewrites.map((item) => item.field)).toEqual([
+      "outcomeSupervision.managedExecution.cliBundle",
+    ]);
     expect(JSON.parse(result.migratedContent!)).toEqual({
-      schemaVersion: 1,
-      outcomeSupervision: { kept: true },
+      ...document,
+      outcomeSupervision: {
+        ...document.outcomeSupervision,
+        managedExecution: { cliBundle: `${POINTER}/dist/bin.js` },
+      },
     });
+    // Only Discord fields: nothing to migrate.
+    expect(plan({ schemaVersion: 1, discordConversation: { x: SETTLED_A } }).status).toBe(
+      "current",
+    );
   });
 
   it("recognizes a sibling install through the running CLI's install parent", () => {
@@ -109,7 +123,6 @@ describe("Node configuration executable migration (ADR-0488)", () => {
       migratedContent: null,
       rewrites: [],
       overrideFields: ["outcomeSupervision.managedExecution.cliBundle"],
-      removedFields: [],
     });
   });
 

@@ -10,7 +10,6 @@ import {
   loadNodeRuntimeConfigSnapshot,
   parseNodeRuntimeConfig,
   omitRemovedConfigFields,
-  REMOVED_CONFIG_FIELDS,
   removedConfigFields,
   discordConfigWarning,
   runNodeRuntimeCli,
@@ -156,6 +155,8 @@ describe("Node runtime configuration", () => {
     };
     const shapes: Array<[Record<string, unknown>, string[], number]> = [
       [{ discordConversation: deployment() }, ["discordConversation"], 0],
+      // Three WSL configurations hold an explicit null; a null value still counts as set.
+      [{ discordConversation: null }, ["discordConversation"], 0],
       [{ discordConversations: [deployment(), deployment()] }, ["discordConversations"], 2],
       [
         { discordConversation: deployment(webhookSpeaker) },
@@ -186,13 +187,18 @@ describe("Node runtime configuration", () => {
       expect(stdout).toEqual(["Lervo Node configuration preflight passed.\n"]);
       expect(stderr).toHaveLength(1);
       const line = stderr[0]!;
-      expect(line).toMatch(/^Lervo Node warning: \{.*\}\n$/u);
-      expect(JSON.parse(line.slice("Lervo Node warning: ".length))).toEqual({
-        code: "node_config_discord_ignored",
-        configPath: fixture.configPath,
-        keys,
-        entryCount,
-      });
+      expect(line).toMatch(
+        /^Lervo Node warning: \{.*\} These fields are ignored and have no effect\. Remove them only while the Node is stopped\. Cleaning up the token files is the operator's choice\.\n$/u,
+      );
+      expect(line).not.toContain("lervo upgrade");
+      expect(JSON.parse(line.slice("Lervo Node warning: ".length, line.indexOf("} ") + 1))).toEqual(
+        {
+          code: "node_config_discord_ignored",
+          configPath: fixture.configPath,
+          keys,
+          entryCount,
+        },
+      );
       const output = [...stdout, ...stderr].join("");
       for (const secret of Object.values(secrets)) expect(output).not.toContain(secret);
       expect(output).not.toContain(tokenFile);
@@ -210,14 +216,6 @@ describe("Node runtime configuration", () => {
       entryCount: 0,
     });
     expect(discordConfigWarning({ schemaVersion: 1 }, "/config.json")).toBeNull();
-  });
-
-  it("keeps the service transition's removed-field list equal to the Node's", async () => {
-    const script = (await import(
-      // @ts-expect-error The distribution scripts are plain ESM without declarations.
-      "../../../scripts/distribution/lib/node-removed-discord-config.mjs"
-    )) as { REMOVED_DISCORD_CONFIG_FIELDS: readonly string[] };
-    expect(script.REMOVED_DISCORD_CONFIG_FIELDS).toEqual([...REMOVED_CONFIG_FIELDS]);
   });
 
   it("parses scoped trust key files and requires explicit command execution ports", async () => {
