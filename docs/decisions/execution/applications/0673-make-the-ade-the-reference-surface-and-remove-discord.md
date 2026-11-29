@@ -42,27 +42,49 @@ The core stays headless. The ADE renders and collects intent; it owns no reposit
 Kept, with reason:
 
 - Event types and schema entries in `packages/schemas` and the event contract, including the conversation and Discord families. Hosts and the Hub keep reading stored events of every type, and older and newer peers stay compatible. No stored event is rewritten.
-- Stored supervision requests whose source is `discord`. They stay readable. Without the Discord interaction store, such a request carries no verified requester provenance and no conversation context. Supervision already handles that case fail-closed: it never treats a missing proof as a human request.
+- Stored supervision requests whose source is `discord`. They stay readable, but a supervision bound to one is held; see [Stored Discord requests](#stored-discord-requests).
 - Hired agents, roles, the workforce registry, organization teams, managed deliberation through `lervo deliberation`, outcome supervision through `lervo-node supervise`, remote commands, Hub sync, and repository replicas. Each has an invoker that is not Discord.
 - `packages/interaction-sqlite`, `packages/conversation-deliberation-sqlite`, the conversation deliberation adapters in `apps/cli/src/conversation-deliberation-*`, and the optional conversation delivery ports of outcome supervision. No production path reaches them after this removal, but supervision and managed-deliberation tests use them as fixtures. Removing them means rewriting those tests against `lervo deliberation` and the local supervision path, which is the one bounded follow-up of this decision.
-- Conversation data directories that a Node wrote under its data directory. Lervo stops reading them and does not delete them. Removing them and any Discord bot or webhook token from host secrets is a separate operator step after this removal ships.
+- Conversation data directories that a Node wrote under its data directory. Lervo stops reading them and does not delete them; see [Manual cleanup after release](#manual-cleanup-after-release).
 
 ### A Node configuration that still names Discord
 
-`lervo upgrade` migrates the configuration. Its Node stage already plans and applies Node configuration rewrites under ADR-0488. It now also removes `discordConversation`, `discordConversations`, and `outcomeSupervision.resultOrigin`, the supervision field that names a Discord result destination. The stage reports their key paths as `removedFields`, and a plan that only removes fields needs no installed CLI. The guarded service transition accepts that deletion as a reviewed change, alone or with the ADR-0488 path rewrites. It writes the migrated file while the Node is stopped and keeps the original bytes in the stage's owner-only backup, so the change is reversible. After the upgrade, the Node starts from a configuration without Discord.
+Two product decisions govern a configuration that still holds `discordConversation`, `discordConversations`, or `outcomeSupervision.resultOrigin`:
 
-A Node that still reads any of these keys is not refused. It ignores them, starts normally, and writes one warning per start. On 2026-11-29 the running WSL Nodes read configurations outside the registered Node fleet, under `~/.local/share/lervo/acceptance-canary/` and `~/.config/lervo/nodes/`. `lervo upgrade` does not migrate those files, and a refusal would stop each Node at its next restart. Every CLI reader of a Node configuration parses it the same way, so the upgrade never stops on the keys it is about to remove. This change never deletes or edits a stored configuration or token; the operator cleans them up after the release.
+- **The Node never refuses to start because of these fields.**
+- **`lervo upgrade` never deletes them.** No Lervo path deletes or rewrites a stored configuration or token file.
 
-| Field    | Meaning                                                                                                                                                                                                                                                                                                                                                               |
-| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Code     | `node_config_discord_ignored`                                                                                                                                                                                                                                                                                                                                         |
-| Where    | One line in the Node runtime's startup diagnostics on standard error, `Lervo Node warning: <JSON>`, each time the Node or `--check-config` loads the file. No event is written                                                                                                                                                                                        |
-| Fields   | `code`; `configPath`, the configuration file itself, which is not a secret; `keys`, whichever of `discordConversation`, `discordConversations`, `speaker.webhooks`, `administration.webhookCredentialDirectory`, and `outcomeSupervision.resultOrigin` are present, in that order; `entryCount`, the number of `discordConversations[]` entries, 0 without that array |
-| Privacy  | Never a bot token or its file path, a webhook URL or ID, a guild or channel ID, or any other secret value                                                                                                                                                                                                                                                             |
-| Failure  | None. It is a notice: Node status and exit code do not change. The Node runs as if the keys were absent, opens no Discord connection, and reads no Discord token                                                                                                                                                                                                      |
-| Recovery | `lervo upgrade` for a registered Node, or a backed-up manual removal of the keys. The keys have no replacement, and the warning stops once they are gone                                                                                                                                                                                                              |
+Leftover Discord keys stay in place with a warning. Neither Lervo nor an operator procedure edits a running Node's configuration. Editing a running Node's configuration breaks the work-admission configuration digest (ADR-0489), and the next `lervo upgrade` fence then fails with `service_upgrade_config_mismatch`. No stopped-Node edit path is built for this decision, and none is planned.
+
+The configuration parse that the Node and every CLI reader share drops the three keys before the exact-key check and supervision parsing run, and returns the names of the dropped keys. A key whose value is `null` counts as set; three WSL configurations hold `"discordConversation": null`. Because the parse drops the keys, fleet apply, status, service tool directories, and the event-reader inventory accept such a configuration. The parse itself writes nothing, so `lervo upgrade` and fleet commands print no Node warning.
+
+Every path that rewrites a Node configuration builds its candidate from the original JSON, never from the parse result: the ADR-0488 executable migration, the Node runtime path rewrite, and the checkout move of ADR-0672. The executable migration leaves every value under the three keys untouched, so the keys keep their bytes and the guarded service transition's deep-equality check passes.
+
+Only the Node start path, a run or `--check-config`, writes the warning, once per start:
+
+- **Code:** `node_config_discord_ignored`.
+- **Where:** one line in the Node runtime's startup diagnostics on standard error, `Lervo Node warning: <JSON>` followed by the guidance. No event is written.
+- **Fields:** `code`; `configPath`, the configuration file itself, which is not a secret; `keys`, whichever of `discordConversation`, `discordConversations`, `speaker.webhooks`, `administration.webhookCredentialDirectory`, and `outcomeSupervision.resultOrigin` are present, in that order; `entryCount`, the number of `discordConversations[]` entries, 0 without that array.
+- **Guidance:** "These fields are ignored and have no effect. Remove them only while the Node is stopped. Cleaning up the token files is the operator's choice." It names no command.
+- **Privacy:** never a bot token or its file path, a webhook URL or ID, a guild or channel ID, or any other secret value.
+- **Failure:** none. It is a notice: Node status and exit code do not change. The Node runs as if the keys were absent, opens no Discord connection, and reads no Discord token. The warning ends once the keys are gone from the file.
 
 The field list and the warning live in `apps/node-runtime/src/discord-config-removal.ts`.
+
+Considered and rejected: refusing to start with a dedicated error code. On 2026-11-29 six running WSL Nodes read configurations outside the registered Node fleet, under `~/.local/share/lervo/acceptance-canary/` and `~/.config/lervo/nodes/`, so a refusal would stop each one at its next restart. A stale configuration must never stop a Node. Deleting the keys during `lervo upgrade` was rejected for the same reason Lervo deletes nothing on its own.
+
+### Stored Discord requests
+
+A supervision whose bound request has `source: "discord"` is held. One live case existed on 2026-11-29: WSL axli `supervision.discord.axli.standing` (`wks_e11a82c6099d`, active). The gate runs at the same stage as the bound-request presence check: inside the owner lease before pending result delivery runs, and before a cycle reads its snapshot. A gate only in owner reasoning would still let an already-pending plan dispatch.
+
+- The gate throws `supervision_request_surface_removed`. Supervision health becomes `dormant` with `request_surface_removed`, which the Node aggregate and installed readiness accept, and the journal records `Lervo supervision held (supervision_request_surface_removed): <supervisionId> …` once per binding, not once per cycle.
+- The held owner makes no reasoning turn, no effect, no dispatch, and no result delivery. It does not escalate: escalation is an owner-reasoning operation that calls the provider and sends a request to another project.
+- A stored request origin no longer supplies a publication origin; only configuration could, and configuration no longer carries one.
+- Whether such a standing supervision continues through a successor binding with a `local` request or stops is a product decision outside this change.
+
+### Manual cleanup after release
+
+Lervo deletes nothing. After the release, an operator cleans up only configurations no running Node reads, by hand: whole-file backups with the same permissions kept for 7 days, the target list with backup paths and hashes sent to the adversarial reviewer before each removal, token files moved to quarantine rather than deleted, a final review before deletion, and the list of bot tokens the owner must revoke. [Discord key cleanup after removal](../../../distribution/node-runtime-distribution/discord-key-cleanup.md) holds the steps.
 
 ## Consequences
 
@@ -77,4 +99,7 @@ The field list and the warning live in `apps/node-runtime/src/discord-config-rem
 
 - `pnpm typecheck`, `pnpm quality:check`, `pnpm architecture:check`, `pnpm docs:check`, the provider adapter contract tests, and the relevant package tests pass on the pull request.
 - An import scan finds no reference to a removed package or module.
-- A test parses each shape of the Discord keys (a single deployment, an array, webhook speakers, and `resultOrigin`), expects the configuration without them, and runs `--check-config` on each: exit 0, exactly one `node_config_discord_ignored` line with the fields above, and none of the planted token, webhook URL, guild, channel, or token file path in any output. Another plans the `lervo upgrade` migration of such a configuration and expects the keys in `removedFields`. The guarded transition test applies and restores the deletion, and the Node distribution smoke starts a configuration that still names Discord and finds the warning.
+- A test runs `--check-config` on each shape of the Discord keys (a single deployment, a `null` value, an array, and either with webhook speakers): exit 0, exactly one `node_config_discord_ignored` line with the fields and guidance above, and none of the planted token, webhook URL, guild, channel, or token file path in any output.
+- A test runs the executable migration on a configuration that still holds every Discord shape, finds the keys byte for byte in the candidate, and applies and restores it through the guarded transition. A candidate that deletes a Discord key is rejected.
+- A test runs several owner cycles on a stored `discord` request and finds zero provider calls and no new decision, supersession, or effect event, while a `local` request in the same setup proposes. A startup test finds `dormant` with `request_surface_removed` and one journal line for the binding.
+- The Node distribution smoke starts a configuration that still names Discord and finds the warning.
