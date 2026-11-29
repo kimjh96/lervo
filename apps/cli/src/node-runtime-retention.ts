@@ -23,7 +23,7 @@ export interface RuntimeRetentionPlan {
     "runtime_retention_current" | "runtime_retention_ready" | "runtime_references_unavailable";
   candidates: RetainedRuntimeDirectory[];
   reclaimableBytes: number;
-  keepNewest: 2;
+  keepNewest: typeof RECENT_RUNTIMES_KEPT;
 }
 
 export interface RuntimeRetentionOptions {
@@ -32,6 +32,12 @@ export interface RuntimeRetentionOptions {
   processCommands?: () => Promise<string>;
   observeProcess?: (pid: number) => ProcessObservation;
 }
+
+/**
+ * ADR-0665: besides every independently protected consumer, only the newest other runtime stays,
+ * as the one before the current runtime.
+ */
+export const RECENT_RUNTIMES_KEPT = 1;
 
 /** Pure retention policy: recency is additional to every independently protected consumer. */
 export function runtimeRetirementCandidates(
@@ -43,7 +49,7 @@ export function runtimeRetirementCandidates(
     .sort(
       (left, right) => right.modifiedAt - left.modifiedAt || right.name.localeCompare(left.name),
     );
-  return others.slice(2);
+  return others.slice(RECENT_RUNTIMES_KEPT);
 }
 
 export async function planNodeRuntimeRetention(
@@ -57,7 +63,7 @@ export async function planNodeRuntimeRetention(
         reason: "runtime_retention_current",
         candidates: [],
         reclaimableBytes: 0,
-        keepNewest: 2,
+        keepNewest: RECENT_RUNTIMES_KEPT,
       };
     const current = await readCurrentNodeRuntime(input.homeDirectory, input.platform);
     if (current === null || !inventory.some((item) => item.name === current))
@@ -70,7 +76,7 @@ export async function planNodeRuntimeRetention(
       reason: candidates.length ? "runtime_retention_ready" : "runtime_retention_current",
       candidates,
       reclaimableBytes: candidates.reduce((sum, item) => sum + item.bytes, 0),
-      keepNewest: 2,
+      keepNewest: RECENT_RUNTIMES_KEPT,
     };
   } catch {
     return {
@@ -78,7 +84,7 @@ export async function planNodeRuntimeRetention(
       reason: "runtime_references_unavailable",
       candidates: [],
       reclaimableBytes: 0,
-      keepNewest: 2,
+      keepNewest: RECENT_RUNTIMES_KEPT,
     };
   }
 }
@@ -126,4 +132,16 @@ export async function applyNodeRuntimeRetention(
     }
     return removed;
   });
+}
+
+/**
+ * ADR-0665: plans and applies runtime retention as housekeeping after a host upgrade or a follower
+ * pass. It never fails its caller: an observation it cannot complete keeps every runtime.
+ */
+export async function retainNodeRuntimes(input: RuntimeRetentionOptions = {}): Promise<number> {
+  try {
+    return await applyNodeRuntimeRetention(await planNodeRuntimeRetention(input), input);
+  } catch {
+    return 0;
+  }
 }

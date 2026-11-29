@@ -30,6 +30,7 @@ import {
 } from "./host-upgrade-format.js";
 import { hostUpgradeLayout, type HostUpgradeLayout } from "./host-upgrade-layout.js";
 import { installedCliProbes } from "./host-link-activation.js";
+import { retainNodeRuntimes } from "./node-runtime-retention.js";
 import { rollbackActivation } from "./host-upgrade-rollback.js";
 import type { CliIo } from "./types.js";
 
@@ -137,6 +138,13 @@ function upgradeDependencies(
     now: overrides.now ?? (() => new Date()),
     newActivationId: overrides.newActivationId ?? newHostActivationId,
     readCliPointer: () => readCurrentCliInstall(overrides.homeDirectory, platform),
+    retainNodeRuntimes: () =>
+      retainNodeRuntimes({
+        platform,
+        ...(overrides.homeDirectory === undefined
+          ? {}
+          : { homeDirectory: overrides.homeDirectory }),
+      }),
   };
 }
 

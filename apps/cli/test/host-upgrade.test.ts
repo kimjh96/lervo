@@ -65,6 +65,7 @@ function dependencies(
     now: () => new Date("2026-11-16T00:00:00.000Z"),
     newActivationId: () => `hact_${String((counter += 1)).padStart(24, "0")}`,
     readCliPointer: async () => null,
+    retainNodeRuntimes: async () => 0,
     ...overrides,
   };
 }

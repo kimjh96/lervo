@@ -3,6 +3,7 @@
 Status: `proposed` (Stage 1 is implemented; ADR-0573, ADR-0574, and ADR-0575 implement parts of Stages 2 and 3)
 Decision date: 2026-11-16
 Amends: [ADR-0569](../release/packaging/0569-verify-the-release-matrix-before-merge-and-publish-its-exact-subjects.md) (hosts consume the release subjects), [ADR-0488](../operations/services/0488-point-node-configurations-at-one-current-cli.md) (host installs live beside the `current` pointer)
+Amended by: [ADR-0665](0665-keep-two-host-cli-installs-and-one-previous-node-runtime.md) (install retention)
 Related: [ADR-0164](../operations/services/0164-user-runtime-service-management-boundary.md), [ADR-0214](../operations/services/0214-bounded-repository-upgrade-orchestration.md), [ADR-0484](../operations/services/0484-keep-upgrades-exclusive-with-background-knowledge-work.md), [ADR-0466](../coordination/sync/0466-coordinate-cross-host-knowledge-convergence-with-a-hub-owner-lease.md)
 
 ## Context

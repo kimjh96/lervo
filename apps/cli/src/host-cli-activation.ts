@@ -11,7 +11,8 @@ import { HOST_CLI_LINKS, type HostUpgradeLayout } from "./host-upgrade-layout.js
  * is recorded under an activation id, so `--rollback <id>` can restore exactly the links it
  * replaced. The record is written as `pending` before any link moves, so a crash mid-switch still
  * leaves an id to roll back. The journal keeps the newest records only; it is a bounded
- * projection, not history.
+ * projection. ADR-0665: older records are history only, because retention keeps the installs of
+ * the newest activations alone (see host-release-retention.ts).
  */
 export const HOST_ACTIVATION_JOURNAL_LIMIT = 8;
 
