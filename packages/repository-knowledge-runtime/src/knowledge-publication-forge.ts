@@ -185,6 +185,11 @@ export interface KnowledgePublicationForge {
     title: string;
     body: string;
   }): Promise<KnowledgePublicationPullRequest>;
+  /**
+   * ADR-0686: the numbers of open pull requests from this repository into `base` that carry
+   * `label`, such as the label that prepares a CLI release in a pull request.
+   */
+  labeledPullRequests(input: { base: string; label: string }): Promise<number[]>;
   updatePullRequest(input: { number: number; title: string; body: string }): Promise<void>;
   viewPullRequest(number: number): Promise<KnowledgePublicationPullRequest>;
   /**

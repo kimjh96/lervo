@@ -32,6 +32,7 @@ import {
   withoutPullRequest,
 } from "./knowledge-publication-conflict.js";
 import { mergeKnowledgePublication } from "./knowledge-publication-merge.js";
+import { readKnowledgePublicationReleaseHold } from "./knowledge-publication-release-hold.js";
 import { observeBaseChange } from "./knowledge-publication-tracking.js";
 import {
   knowledgePublicationCarriedDigest,
@@ -279,29 +280,7 @@ async function publish(input: {
     cache: input.cache,
   });
   input.progress.refresh = refresh;
-  if (inventory.knowledge.length === 0) {
-    const number = input.previous?.pullRequestNumber ?? null;
-    if (number === null || !PULL_REQUEST_OPEN.has(input.previous?.status ?? "idle"))
-      return { ...base, status: "idle" };
-    // A pull request closed or removed outside the publisher leaves nothing to wait for.
-    const pullRequest = await forge
-      .viewPullRequest(number)
-      .catch(() =>
-        step("knowledge_publication_pull_request_failed", () =>
-          forge.findPullRequest({ head: settings.branch, base: settings.baseBranch }),
-        ),
-      );
-    if (pullRequest === null || pullRequest.state === "closed")
-      return { ...withoutPullRequest(base), status: "idle" };
-    if (pullRequest.state === "open")
-      return {
-        ...base,
-        status: input.previous!.status,
-        pullRequestNumber: pullRequest.number,
-        pullRequestUrl: pullRequest.url,
-      };
-    return afterMerge(root, settings, withoutWait(base), input.published);
-  }
+  if (inventory.knowledge.length === 0) return settleWithoutKnowledge(input);
   const violations = await knowledgePublicationViolations({
     repositoryRoot: root,
     commits: inventory.knowledge,
@@ -394,6 +373,7 @@ async function publish(input: {
     number: pullRequest.number,
     headSha: tip,
     method: plan.merge,
+    releaseHold: () => readKnowledgePublicationReleaseHold({ root, settings, forge }),
   });
   if (merged.status === "waiting") return waiting(merged.kind, merged.reason);
   // ADR-0603: the record in the body says the same; a merge commit not reported yet is read again.
@@ -406,6 +386,39 @@ async function publish(input: {
   );
   recordMerge({ pullRequestNumber: pullRequest.number, mergeCommit: merged.mergeCommit });
   return afterMerge(root, settings, done, input.published);
+}
+
+/** Nothing is left to publish: follow the previous pull request until it closes or merges. */
+async function settleWithoutKnowledge(input: {
+  root: string;
+  settings: KnowledgePublicationSettings;
+  forge: KnowledgePublicationForge;
+  previous: KnowledgePublicationState | null;
+  published: Set<string>;
+  base: KnowledgePublicationState;
+}): Promise<KnowledgePublicationState> {
+  const { root, settings, forge, base } = input;
+  const number = input.previous?.pullRequestNumber ?? null;
+  if (number === null || !PULL_REQUEST_OPEN.has(input.previous?.status ?? "idle"))
+    return { ...base, status: "idle" };
+  // A pull request closed or removed outside the publisher leaves nothing to wait for.
+  const pullRequest = await forge
+    .viewPullRequest(number)
+    .catch(() =>
+      step("knowledge_publication_pull_request_failed", () =>
+        forge.findPullRequest({ head: settings.branch, base: settings.baseBranch }),
+      ),
+    );
+  if (pullRequest === null || pullRequest.state === "closed")
+    return { ...withoutPullRequest(base), status: "idle" };
+  if (pullRequest.state === "open")
+    return {
+      ...base,
+      status: input.previous!.status,
+      pullRequestNumber: pullRequest.number,
+      pullRequestUrl: pullRequest.url,
+    };
+  return afterMerge(root, settings, withoutWait(base), input.published);
 }
 
 async function afterMerge(

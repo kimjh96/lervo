@@ -366,3 +366,60 @@ it("still reads missing gh credentials when GitHub's reason follows the class", 
   });
   expect(item).toMatchObject({ state: "credentials_missing", requiresUserAction: true });
 });
+
+it("names a release hold's own remedy once its wait is spent (ADR-0686)", () => {
+  const held = (reason: string) =>
+    knowledgeConvergenceAttentionItems({
+      owner: null,
+      publication: {
+        ...failedPublication,
+        status: "awaiting_checks",
+        failure: null,
+        wait: {
+          pullRequestNumber: 6,
+          carried: `sha256:${"d".repeat(64)}`,
+          head: "a".repeat(40),
+          kind: "gate",
+          reason,
+          attempts: 7,
+          since: new Date(0).toISOString(),
+        },
+      },
+    })[0] as { failureCode?: string; instruction?: string };
+  expect(held("release_in_flight")).toMatchObject({
+    failureCode: "knowledge_publication_waiting",
+    instruction: expect.stringContaining("closing a pull request does not end that hold"),
+  });
+  expect(held("release_unreadable").instruction).toContain("holds the merge");
+  expect(held("release_unreadable").instruction).not.toContain("gh auth status");
+  expect(held("release_unreadable").instruction).toContain(
+    "for example because the remote's tags were unreachable or gh failed without a class.",
+  );
+  expect(held("release_unreadable").instruction).not.toContain("GitHub or the remote");
+  expect(held("release_unreadable").instruction).toContain(
+    "it appears as its own merge failure. Check access to the remote and what the gh CLI printed.",
+  );
+  expect(held("release_train").instruction).toContain("release follower is paused");
+});
+
+it("names a release read's auth failure as credentials and its rate limit as a retry (ADR-0686)", () => {
+  const failed = (detail: string) =>
+    knowledgeConvergenceAttentionItems({
+      owner: null,
+      publication: {
+        ...failedPublication,
+        failure: {
+          ...failedPublication.failure!,
+          code: "knowledge_publication_merge_failed",
+          detail,
+        },
+      },
+    })[0] as { state?: string; requiresUserAction?: boolean; instruction?: string };
+  expect(failed("gh find exit 4 auth")).toMatchObject({
+    state: "credentials_missing",
+    requiresUserAction: true,
+  });
+  const limited = failed("gh find exit 1 rate_limited");
+  expect(limited.state).not.toBe("credentials_missing");
+  expect(limited.instruction).toContain("GitHub rate-limited the gh CLI");
+});
