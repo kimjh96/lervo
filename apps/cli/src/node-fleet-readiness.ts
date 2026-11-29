@@ -124,7 +124,7 @@ export async function observeNodeFleetReadiness(request: {
   ports: NodeFleetApplyPorts;
   allowHubUnavailable: boolean;
   baseline?: NodeReadinessBaseline;
-  /** ADR-0679: a shorter bound than 600 seconds, for a transition that holds writers off. */
+  /** ADR-0681: a shorter bound than 600 seconds, for a transition that holds writers off. */
   limitMs?: number;
 }): Promise<Readiness> {
   const read = request.ports.readHealth ?? readNodeFleetHealthSnapshot;

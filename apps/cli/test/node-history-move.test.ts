@@ -83,7 +83,7 @@ async function expectRolledBack(
   expect(await appendOutcome(f.previous)).toBe("appended");
 }
 
-describe("carrying a Node's event history into another checkout (ADR-0679)", () => {
+describe("carrying a Node's event history into another checkout (ADR-0681)", () => {
   it("carries the history, quarantines the new checkout's own store, and moves the Node", async () => {
     const f = await historyMoveNode(roots);
     try {
@@ -276,7 +276,7 @@ describe("carrying a Node's event history into another checkout (ADR-0679)", () 
   });
 });
 
-describe("planning a history move (ADR-0679)", () => {
+describe("planning a history move (ADR-0681)", () => {
   it("blocks a move whose stores already match, an unknown data entry, and an unready Node", async () => {
     const f = await historyMoveNode(roots);
     try {
@@ -398,7 +398,7 @@ describe("refusing writers that ignore the marker (ADR-0680)", () => {
   });
 });
 
-describe("restoring after a history move (ADR-0679)", () => {
+describe("restoring after a history move (ADR-0681)", () => {
   it("lets the old checkout write again once its moved marker is removed", async () => {
     const f = await historyMoveNode(roots);
     try {
@@ -451,7 +451,7 @@ describe("restoring after a history move (ADR-0679)", () => {
   });
 });
 
-describe("lervo repository node move-history (ADR-0679)", () => {
+describe("lervo repository node move-history (ADR-0681)", () => {
   it("requires --write to apply or restore and the exact plan ID to apply", async () => {
     const f = await historyMoveNode(roots);
     try {

@@ -256,9 +256,9 @@
     },
     {
       "path": "scripts/distribution/lib/runtime-service-management.mjs",
-      "contentHash": "sha256:e0823897b13849f948bb1ea47f6d61798be2969fd4a728e2947e9e1dc470cbbd",
+      "contentHash": "sha256:20a6fd970be422e5e36ded27d8d84e415c2c2915a2266ea6d54cefc9fd985ea0",
       "responsibility": "Runtime service lifecycle manager",
-      "rationale": "One coordinator owns exact predecessor validation, stable manager observations within the graceful stop bound, and transactional replacement for every runtime service, including Node config transitions (ADR-0672 move rollback, and the ADR-0679 restart of an unchanged predecessor after a refusal before replacement). Transition selection, recovery, and rewrite policy stay in adapters. Argument validation extraction remains the bounded roadmap follow-up.",
+      "rationale": "One coordinator owns exact predecessor validation, stable manager observations within the graceful stop bound, and transactional replacement for every runtime service, including Node config transitions (ADR-0672 move rollback, and the ADR-0681 restart of an unchanged predecessor after a refusal before replacement). Transition selection, recovery, and rewrite policy stay in adapters. Argument validation extraction remains the bounded roadmap follow-up.",
       "disposition": "cohesive"
     },
     {

@@ -2,11 +2,11 @@
 
 Status: `accepted`
 Decision date: 2026-11-29
-Related: [ADR-0679](0679-carry-a-nodes-event-history-into-another-checkout.md) (the history move that writes the marker), [ADR-0602](../../../knowledge/maintenance/0602-wait-on-change-tokens-and-guard-idle-timers.md) (commits notify under the same write lock)
+Related: [ADR-0681](0681-carry-a-nodes-event-history-into-another-checkout.md) (the history move that writes the marker), [ADR-0602](../../../knowledge/maintenance/0602-wait-on-change-tokens-and-guard-idle-timers.md) (commits notify under the same write lock)
 
 ## Context
 
-ADR-0679 copies a checkout's event store into another checkout while the old Node is stopped. The Node is not the only writer. Terminal hooks record every turn, and CLI commands record their work, in both checkouts. If any of them commits during the copy, the copy is stale, or a fresh store appears where the copy must land.
+ADR-0681 copies a checkout's event store into another checkout while the old Node is stopped. The Node is not the only writer. Terminal hooks record every turn, and CLI commands record their work, in both checkouts. If any of them commits during the copy, the copy is stale, or a fresh store appears where the copy must land.
 
 All of these writers open and commit through one class, `SQLiteEventStore`. The Node, the hooks, and the CLI share it.
 
@@ -60,7 +60,7 @@ Refusals report each writer by pid, kind, CLI version (`null` when its path name
 
 `lervo repository node move-history restore --root <checkout> --write` undoes a marker in one checkout:
 
-- `moved`: the marker is removed, and the checkout accepts writes again. Its history then diverges from the checkout the Node moved to. This is the undo that ADR-0679's effect notice names.
+- `moved`: the marker is removed, and the checkout accepts writes again. Its history then diverges from the checkout the Node moved to. This is the undo that ADR-0681's effect notice names.
 - `moving`, when the recorded mover no longer runs: a `source` marker is removed. A `target` gets its quarantined store back, and whatever was carried is kept beside it as `carried-data/`.
 - `moving`, while the mover may still run: refused with `node_history_move_in_progress`. A mover on another host or in another process namespace counts as possibly running.
 - No marker: nothing changes, and the result is `none`.
@@ -83,7 +83,7 @@ New move refusals, raised by plan, by apply's second plan, and inside the freeze
 
 ## Compatibility
 
-A CLI or Node runtime without this decision ignores the marker. The precondition above keeps a move from starting while one runs. As a last line, ADR-0679 rereads the source head before it records a move, so a write that still slips past undoes the move instead of being lost.
+A CLI or Node runtime without this decision ignores the marker. The precondition above keeps a move from starting while one runs. As a last line, ADR-0681 rereads the source head before it records a move, so a write that still slips past undoes the move instead of being lost.
 
 ## Verification
 
@@ -91,7 +91,7 @@ Focused tests with real SQLite stores show:
 
 - A `moving` marker, in either role, refuses appends, outbox writes, and writable opens, while reads and read-only opens still work.
 - A `moved` marker refuses with `project_store_moved`. An unreadable marker refuses as `moving`. Removing the marker lets the same handle append again.
-- During an ADR-0679 copy, a hook-style append in either checkout is refused with `project_store_moving`.
+- During an ADR-0681 copy, a hook-style append in either checkout is refused with `project_store_moving`.
 - The scan parses `ps` lines whose paths contain spaces. It reports old writers of either root and every host-wide one by pid, kind, and version only, and passes current code. It leaves out the moved Node and its children but not another Node of the same root. It counts a link changed after start, but not one set in the start second. It checks both pointers. An unreadable table refuses.
 - A stale writer blocks the plan and an unreadable table blocks it too. Either one found inside the freeze undoes the move and restarts the old Node unchanged.
 - Restore removes a moved marker, after which the old checkout appends again. It refuses an interrupted move while its mover runs, then undoes both checkouts once the mover is gone.

@@ -98,7 +98,7 @@ export async function applyNodeFleetOnboarding(input: {
   configurationSource?: string;
   /** ADR-0579: the caller's description of the bundled runtime; absent, it is read again. */
   describeLauncher?: DescribeInstalledNodeLauncher;
-  /** ADR-0679: a step that joins this upgrade's transition, such as a history move. */
+  /** ADR-0681: a step that joins this upgrade's transition, such as a history move. */
   participant?: NodeFleetTransitionParticipant;
 }): Promise<NodeFleetApplyReceipt> {
   const startedAt = performance.now();
@@ -300,7 +300,7 @@ export async function applyNodeFleetOnboarding(input: {
       baseline,
       ...(input.participant === undefined ? {} : { limitMs: input.participant.readinessLimitMs }),
     });
-    // ADR-0679: the participant's last check before the registry records the result; a refusal
+    // ADR-0681: the participant's last check before the registry records the result; a refusal
     // compensates like a readiness failure.
     await input.participant?.confirm();
     const completionStartedAt = performance.now();

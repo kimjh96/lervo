@@ -82,7 +82,7 @@ export interface NodeHistoryMoveTimings {
 }
 
 /**
- * ADR-0679: one carry of a Node's event history from `sourceRoot` to `targetRoot`. Its steps run
+ * ADR-0681: one carry of a Node's event history from `sourceRoot` to `targetRoot`. Its steps run
  * inside the ADR-0489 service transition, while the old Node is frozen, drained, and stopped.
  * Every step records what it changed, so `rollback` undoes exactly that, once.
  */

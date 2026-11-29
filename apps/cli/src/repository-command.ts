@@ -69,7 +69,7 @@ function parse(args: string[]) {
   });
 }
 
-/** Subcommands with their own small surfaces: the owner's hold (ADR-0561) and history moves (ADR-0679). */
+/** Subcommands with their own small surfaces: the owner's hold (ADR-0561) and history moves (ADR-0681). */
 function delegatedRepositoryCommand(args: string[], io: CliIo): Promise<number> | null {
   if (["hold", "release", "holds"].includes(args[0] ?? ""))
     return runRepositoryHoldCommand(args, io);

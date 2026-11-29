@@ -53,7 +53,7 @@ function parse(args: string[]) {
   });
 }
 
-/** ADR-0679: `lervo repository node move-history plan|apply|restore`; it never runs on its own. */
+/** ADR-0681: `lervo repository node move-history plan|apply|restore`; it never runs on its own. */
 export async function runNodeHistoryMoveCommand(args: string[], io: CliIo): Promise<number> {
   let parsed;
   try {

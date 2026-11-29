@@ -729,7 +729,7 @@ async function upgrade(input, expected, previous, context) {
   try {
     await context.configurationTransition?.apply();
   } catch (error) {
-    // ADR-0679: a transition that refused before changing anything restarts its predecessor.
+    // ADR-0681: a transition that refused before changing anything restarts its predecessor.
     if (error?.predecessorUnchanged !== true) throw error;
     await restartUnchangedPredecessor(input, context, wasOperational);
     throw error;

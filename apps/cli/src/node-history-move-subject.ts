@@ -11,7 +11,7 @@ import { readCliPackageVersion } from "./version-command.js";
 
 /**
  * The installed Node this checkout's project registers elsewhere, inspected as `lervo upgrade`
- * would, except that the ADR-0676 store comparison is replaced by the carry (ADR-0679).
+ * would, except that the ADR-0676 store comparison is replaced by the carry (ADR-0681).
  */
 export async function inspectNodeHistoryMoveSubject(
   root: string,

@@ -57,7 +57,7 @@ export interface PreparedNodeRepositoryRootMove {
 
 /**
  * `compare`: ADR-0676, the new root's store must already hold every record of the old one.
- * `carried`: ADR-0679, the history move carries the old store inside the same transition.
+ * `carried`: ADR-0681, the history move carries the old store inside the same transition.
  */
 export type NodeRootMoveStoreRule = "compare" | "carried";
 

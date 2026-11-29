@@ -1,4 +1,4 @@
-# ADR-0679: Carry a Node's event history into another checkout
+# ADR-0681: Carry a Node's event history into another checkout
 
 Status: `accepted`
 Decision date: 2026-11-29

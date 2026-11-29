@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-11-29
 Amends: [ADR-0202](../0202-repository-node-fleet-identity-and-registry.md) (a different root for the same project), [ADR-0203](../0203-read-only-repository-node-onboarding-reconciliation.md) (registry reconciliation), [ADR-0489](../0489-migrate-node-configurations-only-inside-the-service-transition.md) (accepted configuration changes and rollback)
-Amended by: [ADR-0676](0676-refuse-a-checkout-move-that-would-leave-event-records-behind.md) (a move is admitted only when the new root's event store holds every record of the old one), [ADR-0679](0679-carry-a-nodes-event-history-into-another-checkout.md) (an explicit command may carry the old store inside the move's transition)
+Amended by: [ADR-0676](0676-refuse-a-checkout-move-that-would-leave-event-records-behind.md) (a move is admitted only when the new root's event store holds every record of the old one), [ADR-0681](0681-carry-a-nodes-event-history-into-another-checkout.md) (an explicit command may carry the old store inside the move's transition)
 Related: [ADR-0207](../0207-transactional-repository-node-apply-and-readiness.md), [ADR-0475](../0475-judge-node-replacement-readiness-by-regression.md), [repository Node fleet roadmap](../../../../roadmap/coordination/repository-node-fleet/fleet.md)
 
 ## Context
