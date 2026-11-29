@@ -12,7 +12,7 @@ import {
 import { authorizeCurrentRepositoryDocumentLayout } from "./document-layout-enforcement.js";
 import { normalizationRecordRetirementOperations } from "./document-normalization-record-retirement.js";
 import { canonicalJson, sha256, stableId } from "./integrity.js";
-import { pendingCoordinatesValid, snapshotFromStartDraft } from "./workstream-snapshot.js";
+import { pendingCoordinatesValid, startDraftResult } from "./workstream-snapshot.js";
 import { workstreamIntentHash, type WorkstreamBookkeeping } from "./workstream-bookkeeping.js";
 import { scanConfiguredRepositoryKnowledge } from "./compiler.js";
 import {
@@ -658,11 +658,12 @@ export async function createWorkstreamStartPlan(input: {
         "The current workstream is not settled as completed or cancelled; record its next revision with workstream update.",
     });
   const bookkeeping = input.bookkeeping ?? null;
-  const snapshot = snapshotFromStartDraft(input.projectId, input.draft, predecessor, bookkeeping);
-  if (snapshot === null)
+  const draft = startDraftResult(input.projectId, input.draft, predecessor, bookkeeping);
+  const snapshot = "snapshot" in draft ? draft.snapshot : null;
+  if (!("snapshot" in draft))
     blockers.push({
       code: "invalid_draft",
-      message: "The workstream start draft does not satisfy the bounded v1 fields.",
+      message: `The workstream start draft does not satisfy the bounded v1 fields: ${draft.problem}.`,
     });
   if ((snapshot?.pendingApprovals?.length ?? 0) > 0)
     blockers.push({ code: "owner_approval_unsupported", message: OWNER_APPROVAL_UNSUPPORTED });
