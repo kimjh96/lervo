@@ -11,7 +11,13 @@ import {
   type Notifier,
   type SessionHost,
 } from "../../../ports";
-import { arrivals, type NotificationKind, notificationFor } from "./decisions";
+import {
+  arrivals,
+  type NotificationKind,
+  notificationFor,
+  sessionsOf,
+  visibleStatus,
+} from "./decisions";
 import { useWorkspaceStore } from "./store";
 
 /** Formats a notification from the catalog. */
@@ -133,6 +139,15 @@ function status(
       item.sessions?.some((member) => member.sessionId === message.sessionId),
   );
   if (!known && previous === undefined)
+    void reloadWorkspaces(input.commands, input.lists).catch(() => undefined);
+  // A sub-conversation's turn that ended may have declared its work done, which the next list
+  // names, so the sub-conversation can close (ADR-0666).
+  const sub = store.workspaces.find(
+    (item) =>
+      item.parentWorkspaceId !== undefined &&
+      sessionsOf(item).some((session) => session.sessionId === message.sessionId),
+  );
+  if (sub !== undefined && visibleStatus(previous) === "working" && visibleStatus(next) === null)
     void reloadWorkspaces(input.commands, input.lists).catch(() => undefined);
   const workspace = store.workspaces.find((item) => item.sessionId === message.sessionId);
   if (workspace === undefined) return;

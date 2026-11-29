@@ -179,7 +179,7 @@ export async function roomBlock(sessionId: string): Promise<string | null> {
     "Answer whoever asked you, here. Keep working until the request is done or you are blocked, then say what you did, what comes next, and what you need from whom. The conversation's lead keeps the owner informed and raises what only the owner can decide; anyone speaks to the owner directly when only the owner can answer.",
     context.readOnly === true
       ? "Your session in this conversation reads and answers; it cannot change files. When a request needs changes, say so in your answer and name who should make them. Never ask anyone for write permission here."
-      : "Commit your work in your own worktree, and seal a finished, committed change with `lervo workspace seal --write`. Read the other agents' worktrees when you need their work, but write only in yours.",
+      : "Commit your work in your own worktree, land finished, committed work the way this project's instructions say, and name the commits in your report. Read the other agents' worktrees when you need their work, but write only in yours.",
     worktrees.length === 0
       ? null
       : ["Where each agent of this conversation works:", ...worktrees].join("\n"),
