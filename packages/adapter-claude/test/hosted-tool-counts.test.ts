@@ -83,6 +83,13 @@ describe("Claude Code read counts", () => {
         },
       }),
     ).toEqual({ lines: 5, startLine: 37, totalLines: 68 });
+    // A read of one line, with a limit of 1.
+    expect(
+      read("/work/repo/a.ts", "37\ta\n", {
+        type: "text",
+        file: { content: "a", numLines: 1, startLine: 37, totalLines: 68 },
+      }),
+    ).toEqual({ lines: 1, startLine: 37, totalLines: 68 });
     // The size cap cut the read from its first line.
     expect(
       read("/work/repo/a.ts", "…", {
