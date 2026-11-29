@@ -32,7 +32,7 @@ export function describeStaleCliResident(resident: StaleCliResident): string {
 
 /** How to restart it when the owner chooses; Lervo never stops a resident itself. */
 export function staleCliResidentInstruction(resident: StaleCliResident): string {
-  return `${describeStaleCliResident(resident)}. It keeps the older code until it restarts. ${RESTART[resident.resident]}. Lervo never stops it.`;
+  return `${describeStaleCliResident(resident)}. It keeps the code it loaded until it restarts. ${RESTART[resident.resident]}. Lervo never stops it.`;
 }
 
 /** One owner item per stale resident; an unavailable or unknown observation adds none. */

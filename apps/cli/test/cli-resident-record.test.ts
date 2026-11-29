@@ -110,6 +110,19 @@ describe("CLI resident records", () => {
     ]);
   });
 
+  it("names a resident newer than the installed CLI after a rollback without calling it older", async () => {
+    await record("application_serve", 82551, "0.75.0");
+    const inspection = await inspect("0.74.0");
+    expect(inspection.stale).toEqual([
+      expect.objectContaining({ runningVersion: "0.75.0", installedVersion: "0.74.0" }),
+    ]);
+    const [item] = cliResidentAttentionItems(inspection);
+    expect(item?.instruction).toContain(
+      "lervo application serve (pid 82551) runs lervo 0.75.0; lervo 0.74.0 is installed. It keeps the code it loaded until it restarts.",
+    );
+    expect(item?.instruction).not.toMatch(/older/u);
+  });
+
   it("holds only the bounded identity fields, privately", async () => {
     await record("application_serve", 82551, "0.72.0");
     const path = join(directory, "82551.json");
