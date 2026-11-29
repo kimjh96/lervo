@@ -393,6 +393,10 @@ it("names a release hold's own remedy once its wait is spent (ADR-0686)", () => 
   expect(held("release_unreadable").instruction).toContain("holds the merge");
   expect(held("release_unreadable").instruction).not.toContain("gh auth status");
   expect(held("release_unreadable").instruction).toContain(
+    "for example because the remote's tags were unreachable or gh failed without a class.",
+  );
+  expect(held("release_unreadable").instruction).not.toContain("GitHub or the remote");
+  expect(held("release_unreadable").instruction).toContain(
     "it appears as its own merge failure. Check access to the remote and what the gh CLI printed.",
   );
   expect(held("release_train").instruction).toContain("release follower is paused");
