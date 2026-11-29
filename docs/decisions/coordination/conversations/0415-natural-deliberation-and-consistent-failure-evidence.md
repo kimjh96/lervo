@@ -1,8 +1,10 @@
 # ADR-0415: Natural deliberation and consistent failure evidence
 
-- Status: accepted
+- Status: `superseded`
 - Decision date: 2026-09-16
 - Amended by: [ADR-0460](../deliberation/0460-trigger-tiered-deliberation-at-decision-points.md)
+
+Superseded by [ADR-0673](../../execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md). Lervo no longer ships this capability.
 
 ## Context
 

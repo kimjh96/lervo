@@ -14,4 +14,4 @@ The application can use the concrete [automatic topology materializer](../automa
 - Interrupted assignment claims.
 - Abandoned-owner recovery.
 
-The background API does not establish installed Discord acceptance.
+The background API does not establish installed acceptance.

@@ -5,6 +5,7 @@ import {
   supervisionAttentionReasonCodes,
   supervisionCycleHealth,
   supervisionCycleFailureLine,
+  journalCycleFailure,
   supervisionEvidenceReadFailureLine,
   supervisionEffectFailureLine,
 } from "./supervision-attention-health.js";
@@ -186,7 +187,7 @@ export async function openNodeSupervisionService(input: {
       onFailure: (error) => {
         needsHealthRecovery = true;
         const health = supervisionCycleHealth(error);
-        if (health.status !== "dormant") log(supervisionCycleFailureLine(error));
+        journalCycleFailure(log, health, error, binding.supervisionId);
         // A settled goal whose successor another process started fails the old owner's cycle.
         void followLineage().catch((followError: unknown) => {
           log(supervisionCycleFailureLine(followError));

@@ -1,9 +1,11 @@
 # ADR-0391: Deterministic multi-agent conversation turn ownership
 
-- Status: accepted
+- Status: `superseded`
 - Decision date: 2026-09-09
 - Superseded in part by: [ADR-0452](../../foundation/0452-open-collaboration-by-default-with-authority-at-consequential-effects.md)
 - Superseded in part by: [ADR-0454](agent-organization/0454-open-multi-responder-rooms-and-natural-staffing.md) (single unaddressed owner)
+
+Superseded by [ADR-0673](../../execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md). Lervo no longer ships this capability.
 
 ## Context
 

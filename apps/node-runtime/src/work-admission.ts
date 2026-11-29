@@ -1,4 +1,4 @@
-import { ConversationOperationDrain } from "@lervo/conversation-app";
+import { OperationDrain } from "./operation-drain.js";
 import {
   SQLiteNodeWorkAdmission,
   nodeWorkAdmissionDatabasePath,
@@ -10,7 +10,7 @@ import {
 import { NodeRuntimeError } from "./errors.js";
 
 export interface NodeRuntimeWorkAdmission {
-  drain: ConversationOperationDrain;
+  drain: OperationDrain;
   close(): void;
 }
 
@@ -21,7 +21,7 @@ export async function openNodeRuntimeWorkAdmission(input: {
   configDigest?: string;
 }): Promise<NodeRuntimeWorkAdmission> {
   if (input.configPath === undefined) {
-    return { drain: new ConversationOperationDrain(), close: () => undefined };
+    return { drain: new OperationDrain(), close: () => undefined };
   }
   if (input.configDigest === undefined || !/^sha256:[a-f0-9]{64}$/u.test(input.configDigest)) {
     throw new NodeRuntimeError("invalid_config", "The Node config snapshot digest is absent.");
@@ -39,7 +39,7 @@ export async function openNodeRuntimeWorkAdmission(input: {
     store.close();
     throw error;
   }
-  const drain = new ConversationOperationDrain({
+  const drain = new OperationDrain({
     tryAcquire: () => store.tryAcquireWork(session),
     release: (claim) => store.releaseWork(claim as NodeWorkClaim),
   });

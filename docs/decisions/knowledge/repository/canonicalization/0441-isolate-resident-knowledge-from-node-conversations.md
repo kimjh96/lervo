@@ -3,6 +3,8 @@
 Status: accepted
 Decision date: 2026-09-28
 
+Partially superseded by [ADR-0673](../../../execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md) (Node conversations).
+
 ## Context
 
 The standalone Node runs the version-four resident knowledge owner in its conversation process. Asynchronous scheduling does not isolate synchronous event validation, canonical compilation, or filesystem work from that event loop. An installed conversation failed a repository snapshot at 30,165 ms; an independent capture of the same 6,512-file repository took 3,497 ms cold and 223–243 ms warm. This establishes installed contention without attributing every delay to a particular compiler operation.

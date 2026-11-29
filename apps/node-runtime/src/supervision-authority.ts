@@ -31,7 +31,8 @@ export class NodeSupervisionError extends Error {
       | "supervision_readiness_stale"
       | "supervision_owner_spend_exceeded"
       | "supervision_knowledge_snapshot_changed"
-      | "supervision_workstream_inactive",
+      | "supervision_workstream_inactive"
+      | "supervision_request_surface_removed",
   ) {
     super(`Node supervision failed: ${code}.`);
     this.name = "NodeSupervisionError";

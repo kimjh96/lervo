@@ -59,4 +59,4 @@ Paths and host observations remain in governed CAS artifacts; the event contains
 
 Before dispatch, the native owner rereads the current responsibility, lease, and actual Git workspace evidence, then proposes a separate `work.managed_execution.v1` effect. Existing context, tools, native login, verification, budget, and repository admission continue to apply. A missing or damaged workspace is never fabricated as ready.
 
-The native-protocol fixture covers one owner invocation followed by canonical allocation, responsibility acquisition, and real Git workspace creation. Separate host tests cover authority loss before creation and failure after host creation. These tests do not establish installed Discord acceptance or full automatic worker completion.
+The native-protocol fixture covers one owner invocation followed by canonical allocation, responsibility acquisition, and real Git workspace creation. Separate host tests cover authority loss before creation and failure after host creation. These tests do not establish installed acceptance or full automatic worker completion.

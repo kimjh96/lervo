@@ -31,7 +31,6 @@ The phase-zero audit found 104 workspace packages and 17 missing root aliases. A
 | `agent-organization`                 | Source; organization and deliberation contracts.                             |
 | `application-contract`               | Source; shared application types and runtime contracts.                      |
 | `conversation-deliberation-contract` | Source; deliberation identity and state contracts.                           |
-| `discord-gateway`                    | Source; gateway adapter and transport contracts.                             |
 | `filesystem-durability`              | Source; synchronization behavior and optional native fallback.               |
 | `hub-runtime`                        | Source; importable runtime API. Launcher subprocesses retain built binaries. |
 | `node-work-admission`                | Source; admission storage API.                                               |

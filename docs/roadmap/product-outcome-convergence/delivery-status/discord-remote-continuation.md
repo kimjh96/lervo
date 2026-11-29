@@ -1,6 +1,8 @@
 # Discord remote continuation
 
-State: `delivery required`.
+State: `historical`
+
+Superseded by: [ADR-0673](../../../decisions/execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md). Lervo no longer ships Discord. The record below is historical.
 
 ## Implemented behavior
 

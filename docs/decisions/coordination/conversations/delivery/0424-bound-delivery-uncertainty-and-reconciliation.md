@@ -1,7 +1,9 @@
 # ADR-0424: Bound uncertain conversation delivery and require verified reconciliation
 
-- Status: accepted
+- Status: `superseded`
 - Decision date: 2026-09-19
+
+Superseded by [ADR-0673](../../../execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md). Lervo no longer ships this capability.
 
 ## Context
 

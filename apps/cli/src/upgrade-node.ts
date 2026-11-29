@@ -24,7 +24,7 @@ import {
 } from "./node-fleet-runtime-material.js";
 import {
   inspectNodeRepositoryRootMove,
-  type NodeRepositoryRootMoveStage,
+  type NodeRepositoryRootMoveInspection,
 } from "./node-repository-root-move.js";
 import { readNodeServiceCoordinates } from "./node-service-coordinates.js";
 import { nodeServiceToolDirectories } from "./node-service-tool-directories.js";
@@ -87,20 +87,23 @@ function waitsOnlyForHub(status: NodeFleetInstanceStatus | undefined): boolean {
   );
 }
 
-/** A move is safe to apply only when the configuration still names the root it leaves. */
+/**
+ * A move is safe to apply only when the configuration still names the root it leaves and the new
+ * root's store already holds every event record of the old one. A refusal blocks this repository's
+ * Node stage only; the host pass goes on to the next repository.
+ */
 function rootMoveStage(
   fields: Omit<Parameters<typeof stage>[0], "disposition" | "reason">,
-  move: NodeRepositoryRootMoveStage | null,
+  move: NodeRepositoryRootMoveInspection,
 ): NodeUpgradeStage {
-  if (move === null)
-    return stage({
-      ...fields,
-      disposition: "blocked",
-      reason: "node_repository_root_move_blocked",
-    });
+  if (move.kind === "blocked")
+    return {
+      ...stage({ ...fields, disposition: "blocked", reason: move.reason }),
+      ...(move.blockers === undefined ? {} : { blockers: move.blockers }),
+    };
   return {
     ...stage({ ...fields, disposition: "safe_apply", reason: "node_repository_root_moved" }),
-    repositoryRootMove: move,
+    repositoryRootMove: move.stage,
   };
 }
 
@@ -307,10 +310,10 @@ export async function inspectRegisteredNodeUpgrade(
   }
   // ADR-0672: a move restarts the Node at the new checkout with only its root rewritten.
   if (plan.registry.reconciliation === "move") {
-    const move = transitionLegacy
-      ? null
+    const move: NodeRepositoryRootMoveInspection = transitionLegacy
+      ? { kind: "blocked", reason: "node_repository_root_move_blocked" }
       : await inspectNodeRepositoryRootMove(coordinates.config, plan);
-    return inspected(rootMoveStage(deploymentFields, move), move !== null);
+    return inspected(rootMoveStage(deploymentFields, move), move.kind === "ready");
   }
   const fleet = await inspectNodeFleetStatus({ registryPath });
   const status = fleet.instances.find((item) => item.projectId === projectId);

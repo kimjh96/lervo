@@ -30,7 +30,7 @@ import { createNodeSupervisionWakeSchedule } from "./supervision-wake-schedule.j
 import { prepareNodeSupervisionEffect } from "./supervision-execution-preflight.js";
 import { supersedeNodeSupervisionEffect } from "./supervision-supersession-routing.js";
 import { observeSupervisionResourceBudget } from "./supervision-resource-budget.js";
-import { BoundSupervisionRequestPresence } from "./supervision-request-presence.js";
+import { boundSupervisionRequestGate } from "./supervision-request-surface.js";
 import { assertSupervisionSourceBinding } from "./supervision-source-binding.js";
 
 import type {
@@ -104,15 +104,11 @@ export async function openNodeOutcomeSupervisionRuntime(input: NodeOutcomeSuperv
   let latestResourceBudget: SupervisionResourceBudgetV1 | null = null;
   let sourceBinding: { authorityDigest: string; taskDigest: string; combined: string } | null =
     null;
-  const requestPresence =
-    input.requireBoundRequest === true
-      ? new BoundSupervisionRequestPresence({
-          events: peerStorage.events,
-          projectId: peerStorage.manifest.projectId,
-          binding,
-        })
-      : null;
-  const assertRequestBound = () => requestPresence?.assert();
+  const assertRequestBound = boundSupervisionRequestGate({
+    required: input.requireBoundRequest === true,
+    storage: peerStorage,
+    binding,
+  });
   const session = () => {
     if (current === null) throw new NodeSupervisionError("supervision_session_closed");
     return current;
@@ -208,7 +204,7 @@ export async function openNodeOutcomeSupervisionRuntime(input: NodeOutcomeSuperv
     withOwnerLease: async (id, operation) => {
       if (id !== binding.supervisionId)
         throw new NodeSupervisionError("supervision_binding_invalid");
-      assertRequestBound();
+      await assertRequestBound();
       return store.withOwner(async (owner) => {
         current = owner;
         sourceBinding = null;
@@ -225,7 +221,7 @@ export async function openNodeOutcomeSupervisionRuntime(input: NodeOutcomeSuperv
     readSnapshot: async (id) => {
       knowledgeSnapshots.clear();
       latestResourceBudget = null;
-      assertRequestBound();
+      await assertRequestBound();
       const pending = await session().findPendingPlan();
       const snapshot =
         "readSnapshot" in ports

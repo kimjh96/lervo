@@ -118,10 +118,7 @@ describe("Node configuration executable upgrade (ADR-0488)", () => {
     expect(inspection.stage).toMatchObject({
       cliPointer: "create",
       config: "migrate",
-      rewrittenFields: [
-        "discordConversation.deliberation.cliExecutable",
-        "outcomeSupervision.managedExecution.cliBundle",
-      ],
+      rewrittenFields: ["outcomeSupervision.managedExecution.cliBundle"],
       overrideFields: [],
     });
     expect(JSON.stringify(inspection.stage)).not.toContain(home);
@@ -133,9 +130,8 @@ describe("Node configuration executable upgrade (ADR-0488)", () => {
     // ADR-0489: a running Node binds its admission to these bytes, so they stay untouched.
     expect(await readFile(config, "utf8")).toBe(original);
     const migrated = JSON.parse(await readFile(prepared.configurationSource!, "utf8"));
-    expect(migrated.discordConversation.deliberation.cliExecutable).toBe(
-      currentCliExecutable(home),
-    );
+    // ADR-0673: the removed Discord field keeps its value, the stale install path included.
+    expect(migrated.discordConversation).toEqual({ deliberation: { cliExecutable: removed } });
     expect(migrated.outcomeSupervision.managedExecution).toEqual({
       nodeExecutable: "/usr/bin/node",
       cliBundle: currentCliExecutable(home),

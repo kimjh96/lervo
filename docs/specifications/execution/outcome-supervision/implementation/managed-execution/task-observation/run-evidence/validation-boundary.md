@@ -8,4 +8,4 @@ Tests exercise the built CLI with a protocol fixture provider, real SQLite journ
 - Canonical result/verification loading.
 - An outstanding artifact-review decision.
 
-This evidence does not constitute production provider or installed Discord acceptance.
+This evidence does not constitute production provider or installed acceptance.

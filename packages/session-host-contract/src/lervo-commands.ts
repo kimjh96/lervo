@@ -84,7 +84,6 @@ export const lervoCommandIds = [
   "model set",
   "model show",
   "model unset",
-  "organization bind-runtime",
   "organization bind-team",
   "organization inspect",
   "organization set-team-kind",

@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { dirname } from "node:path";
 
+import { REMOVED_CONFIG_FIELDS } from "@lervo/node-runtime";
+
 import { CLI_DIST_FILES } from "./cli-install-pointer.js";
 
 /**
@@ -13,6 +15,9 @@ import { CLI_DIST_FILES } from "./cli-install-pointer.js";
  * - A Node runtime path is `<runtimes>/<hash16>/...` and becomes `<runtimes>/current/...` once the
  *   ADR-0483 pointer exists; until then it is retained and reported.
  * - Any other value in a CLI field is an explicit override: kept, and reported.
+ *
+ * ADR-0673: Lervo never edits the removed configuration fields. Their values keep their bytes, and
+ * the candidate is the original document with only the planned rewrites applied.
  */
 export interface NodeConfigExecutableRewrite {
   field: string;
@@ -43,9 +48,8 @@ export interface NodeConfigExecutableMigrationInput {
   nodeRuntimePointerPresent: boolean;
 }
 
-/** The fields that by contract name the Lervo CLI bundle, in any conversation deployment. */
-const CLI_FIELD =
-  /\.deliberation\.cliExecutable$|^outcomeSupervision\.managedExecution\.cliBundle$/u;
+/** The field that by contract names the Lervo CLI bundle. */
+const CLI_FIELD = /^outcomeSupervision\.managedExecution\.cliBundle$/u;
 const PACKAGE_SUFFIX = "/node_modules/@lervo/cli";
 const BIN_SUFFIX = "/dist/bin.js";
 const RUNTIME_DIRECTORY = /^([a-f0-9]{16})(\/.*)?$/u;
@@ -79,6 +83,14 @@ function stringLeaves(value: unknown, field: string, leaves: StringLeaf[]): void
   }
 }
 
+/** Whether a leaf lies under a field Lervo removed; the migration leaves such values untouched. */
+function underRemovedField(field: string): boolean {
+  return REMOVED_CONFIG_FIELDS.some(
+    (removed) =>
+      field === removed || field.startsWith(`${removed}.`) || field.startsWith(`${removed}[`),
+  );
+}
+
 function distFile(value: string): { root: string; file: string } | null {
   const marker = value.lastIndexOf("/dist/");
   if (marker <= 0) return null;
@@ -108,6 +120,7 @@ export function planNodeConfigExecutableMigration(
     return { status: "invalid", sourceHash, ...empty, overrideFields: [], retainedFields: [] };
   const leaves: StringLeaf[] = [];
   stringLeaves(document, "", leaves);
+  leaves.splice(0, leaves.length, ...leaves.filter((leaf) => !underRemovedField(leaf.field)));
 
   const roots = new Set<string>();
   const parents = new Set<string>();

@@ -1,5 +1,7 @@
 # Artifact projection and cursor
 
+[ADR-0673](../../../../../decisions/execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md) removed the Discord decision thread and its Node projector. The contract below describes records that stay readable; a later surface reuses it without a Discord thread.
+
 ## Projection
 
 Each new `deliberation.artifact.recorded` repository event passes through `readDeliberationArtifactEvents` in `@lervo/deliberation`. For a bound artifact, the Discord projector requires exactly one active real-participant binding, verifies its writing-gated Markdown byte count and content hash, and asks that participant runtime to publish through its existing deployment. It adds no policy-role heading, round number, role ID, claim count, or gate status.

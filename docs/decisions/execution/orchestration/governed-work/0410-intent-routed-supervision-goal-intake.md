@@ -4,6 +4,8 @@
 - Decision date: 2026-09-16
 - Revised: 2026-09-22 to require an exact installed owner binding and managed outcome prose
 
+Partially superseded by [ADR-0673](../../applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md) (natural goal intake in a Discord conversation).
+
 ## Context
 
 The installed owner accepted durable goals only through Discord `/goal` interactions. Ordinary messages classified as repository work entered one native provider turn, even when requesting owner governance of a multi-stage outcome through delegation, verification, and delivery. The command became the intake boundary, occupied one guild-wide name per Discord application, and coupled reusable supervision to one surface.

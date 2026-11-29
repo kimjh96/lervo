@@ -26,4 +26,4 @@ The application composes existing deliberation control, queue, runtime, artifact
 
 - [ADR-0418](../../../decisions/execution/applications/0418-retain-deliberation-as-bounded-decision-workflow.md)
 - [Surface observability](observability.md)
-- [Discord and host acceptance](discord-and-host-acceptance.md)
+- [ADE acceptance](ade-acceptance.md)

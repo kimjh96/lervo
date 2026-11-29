@@ -49,7 +49,11 @@ function supervisionComponent(value) {
   if (component(value)) return true;
   if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
   if (value.status === "dormant") {
-    return value.reasonCode === "workstream_inactive" && exactKeys(value, ["reasonCode", "status"]);
+    // ADR-0673: a request from a removed surface parks the owner the same way.
+    return (
+      ["workstream_inactive", "request_surface_removed"].includes(value.reasonCode) &&
+      exactKeys(value, ["reasonCode", "status"])
+    );
   }
   if (value.status === "attention") {
     const budget = value.resourceBudget;

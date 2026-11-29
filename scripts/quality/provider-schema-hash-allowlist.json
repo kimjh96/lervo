@@ -18,11 +18,6 @@
   "entries": [],
   "constructions": [
     {
-      "path": "packages/discord-gateway/src/driver.ts",
-      "symbol": "hello",
-      "reason": "The Discord gateway identify payload has a `properties` field (os, browser, device) that Discord defines; it is sent to Discord, never to a provider as an output schema."
-    },
-    {
       "path": "scripts/natural-language-evaluation/lexical-v2-provider-comparison-contract.mjs",
       "symbol": "lexicalV2ProviderOutputSchema",
       "reason": "An offline natural-language evaluation harness schema that names no hash; the Claude adapter checks it against each turn's data before the turn starts."

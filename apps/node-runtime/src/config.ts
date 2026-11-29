@@ -13,10 +13,7 @@ import {
 } from "./config-values.js";
 import { NodeRuntimeError } from "./errors.js";
 import { parseRemoteCommandConfig } from "./remote-command-config.js";
-import {
-  configuredDiscordConversations,
-  parseDiscordConversationDeployments,
-} from "./discord-conversation-deployments-config.js";
+import * as removed from "./discord-config-removal.js";
 
 const MAX_CONFIG_BYTES = 1_048_576;
 const DESTINATION_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/u;
@@ -48,8 +45,9 @@ function httpsUrl(value: unknown): string {
   return url.href;
 }
 
+/** ADR-0673: fields Lervo removed are ignored, so the exact-key check below never sees them. */
 export function parseNodeRuntimeConfig(value: unknown, baseDirectory: string): NodeRuntimeConfig {
-  const source = configRecord(value, "Node runtime config");
+  const source = removed.omitRemovedConfigFields(configRecord(value, "Node runtime config"));
   exactConfigKeys(
     source,
     [
@@ -61,8 +59,6 @@ export function parseNodeRuntimeConfig(value: unknown, baseDirectory: string): N
       "workspaceCoordination",
       "repositoryReplica",
       "remoteCommands",
-      "discordConversation",
-      "discordConversations",
     ],
     "Node runtime config",
   );
@@ -108,51 +104,10 @@ export function parseNodeRuntimeConfig(value: unknown, baseDirectory: string): N
     source.remoteCommands === undefined
       ? undefined
       : parseRemoteCommandConfig(source.remoteCommands, baseDirectory);
-  const discordDeployments = parseDiscordConversationDeployments({
-    legacy: source.discordConversation,
-    deployments: source.discordConversations,
-    baseDirectory,
-  });
   const outcomeSupervision =
     source.outcomeSupervision === undefined
       ? undefined
       : parseSupervisionStartupConfiguration(source.outcomeSupervision);
-  for (const discordConversation of configuredDiscordConversations(discordDeployments)) {
-    if (
-      discordConversation.policy?.acceptsSupervisionGoals === true &&
-      (outcomeSupervision === undefined ||
-        discordConversation.agentId !== outcomeSupervision.binding.ownerAgentId)
-    ) {
-      throw new NodeRuntimeError(
-        "invalid_config",
-        "Discord supervision goal intake requires a matching installed supervision owner binding.",
-      );
-    }
-    if (discordConversation.routing === undefined) continue;
-    const hosted = remoteCommands?.providerHost;
-    const conversationProviders = [
-      ...(discordConversation.routing.intent === undefined
-        ? []
-        : [discordConversation.routing.intent.provider]),
-      discordConversation.routing.response.provider,
-      ...(discordConversation.routing.evaluation === undefined
-        ? []
-        : [discordConversation.routing.evaluation.provider]),
-      ...(discordConversation.routing.resultEvaluation === undefined
-        ? []
-        : [discordConversation.routing.resultEvaluation.provider]),
-      discordConversation.command.provider,
-    ];
-    if (
-      hosted !== undefined &&
-      conversationProviders.some((provider) => !hosted.providers.includes(provider))
-    ) {
-      throw new NodeRuntimeError(
-        "invalid_config",
-        "Discord conversation providers must be allowlisted by the managed provider host.",
-      );
-    }
-  }
   const workspaceCoordination =
     source.workspaceCoordination === undefined
       ? undefined
@@ -247,13 +202,16 @@ export function parseNodeRuntimeConfig(value: unknown, baseDirectory: string): N
           },
         }),
     ...(remoteCommands === undefined ? {} : { remoteCommands }),
-    ...discordDeployments,
   };
 }
 
 export async function loadNodeRuntimeConfigSnapshot(path: string): Promise<{
   config: NodeRuntimeConfig;
   sourceDigest: string;
+  /** ADR-0673: removed fields the file still sets; the parsed configuration ignores them. */
+  ignoredFields: string[];
+  /** One startup-diagnostic line when `ignoredFields` is not empty, for the service log. */
+  warnings: string[];
 }> {
   const absolutePath = resolve(path);
   let serialized: string;
@@ -278,6 +236,7 @@ export async function loadNodeRuntimeConfigSnapshot(path: string): Promise<{
   }
   return {
     config: parseNodeRuntimeConfig(value, dirname(absolutePath)),
+    ...removed.ignoredConfigFields(value),
     sourceDigest: `sha256:${createHash("sha256").update(serialized).digest("hex")}`,
   };
 }

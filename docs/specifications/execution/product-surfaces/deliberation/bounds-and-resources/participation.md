@@ -6,4 +6,4 @@ Under [ADR-0460](../../../../../decisions/coordination/deliberation/0460-trigger
 
 Conversation replies pass the `provider_claim_unproven` check before writing evaluation. A reply attributing opinions to more than one provider must cite a `dlb_` identifier whose recorded artifacts are all verified and come from at least two providers. Otherwise the reply is repaired, not refused: opinion sentences naming another provider are removed, and a note in the reply language states that the reply reflects the one observed provider.
 
-The check covers Discord repository-work replies and managed conversation replies. Provider names include model family names such as Sol and Opus; the events carry only identifiers and verification states.
+The check covers managed conversation replies. Provider names include model family names such as Sol and Opus; the events carry only identifiers and verification states.

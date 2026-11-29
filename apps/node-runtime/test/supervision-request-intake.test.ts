@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import { mkdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { afterEach, expect, it } from "vitest";
 import {
   createConversationInboundEvent,
@@ -221,77 +220,17 @@ it("retains the exact Discord result origin within the same canonical request co
       (await canonicalOwnerReasoningFacts(storage, f.binding, source, f.ports.now)).facts
         .requesterProvenance,
     ).toBeNull();
-    const directory = resolve(storage.paths.data, "conversation", target.integrationId);
-    await mkdir(directory, { recursive: true });
-    const database = new DatabaseSync(resolve(directory, "interactions.sqlite"));
-    try {
-      database.exec(
-        "CREATE TABLE conversation_inbox (event_id TEXT, role_id TEXT, event_json TEXT, policy_id TEXT, integration_id TEXT, project_id TEXT, conversation_id TEXT, status TEXT)",
-      );
-      database
-        .prepare("INSERT INTO conversation_inbox VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-        .run(
-          ingress.eventId,
-          f.owner.roleId,
-          JSON.stringify(ingress),
-          origin.policyId,
-          target.integrationId,
-          target.projectId,
-          target.conversationId,
-          "completed",
-        );
-      expect(
-        (await canonicalOwnerReasoningFacts(storage, f.binding, source, f.ports.now)).facts
-          .requesterProvenance,
-      ).toBeNull();
-      const intentDatabase = new DatabaseSync(resolve(directory, "intent-resolutions.sqlite"));
-      try {
-        intentDatabase.exec(
-          "CREATE TABLE conversation_intent_resolutions (event_id TEXT PRIMARY KEY, message_hash TEXT, intent TEXT, confidence TEXT, participation TEXT, effect_json TEXT)",
-        );
-        intentDatabase
-          .prepare("INSERT INTO conversation_intent_resolutions VALUES (?, ?, ?, ?, ?, ?)")
-          .run(
-            ingress.eventId,
-            ingress.content.contentHash,
-            "continue_work",
-            "high",
-            "relevant",
-            JSON.stringify({ kind: "supervision_goal_request" }),
-          );
-      } finally {
-        intentDatabase.close();
-      }
-      expect(
-        (await canonicalOwnerReasoningFacts(storage, f.binding, source, f.ports.now)).facts
-          .requesterProvenance,
-      ).toEqual({
-        status: "verified",
-        ingressKind: "message.created",
-        requesterKind: "human",
-        sourceEventId: ingress.eventId,
-        sourceEventKeyHash: ingress.sourceEventKeyHash,
-        contentHash: hash(requestText),
-      });
-      database.prepare("UPDATE conversation_inbox SET event_json = ? WHERE event_id = ?").run(
-        JSON.stringify({
-          ...ingress,
-          actor: { kind: "agent", participantId: "ptc_requester01", roleId: f.owner.roleId },
-        }),
-        ingress.eventId,
-      );
-      await expect(
-        canonicalOwnerReasoningFacts(storage, f.binding, source, f.ports.now),
-      ).rejects.toThrow(/Discord ingress evidence is invalid/u);
-    } finally {
-      database.close();
-    }
+    // ADR-0673: no Discord interaction store remains to verify the requester or its context.
+    expect(
+      (await canonicalOwnerReasoningFacts(storage, f.binding, source, f.ports.now)).facts
+        .boundRequest?.conversationContext,
+    ).toBeNull();
   } finally {
     await storage.close();
   }
 });
 
-it("binds prior conversation evidence with a Discord goal and verifies it after reopening", async () => {
+it("stores prior conversation evidence with a Discord goal but never presents it as verified", async () => {
   const f = await supervisionFixture(roots, undefined, "developer", ["allocate_existing"]);
   const target = {
     integrationId: "itg_supervisionctx1",
@@ -422,8 +361,8 @@ it("binds prior conversation evidence with a Discord goal and verifies it after 
     ).toEqual(context);
     const facts = (await canonicalOwnerReasoningFacts(storage, f.binding, source, f.ports.now))
       .facts;
-    expect(facts.requesterProvenance?.status).toBe("verified");
-    expect(facts.boundRequest?.conversationContext?.[0]?.text).toBe(priorText);
+    expect(facts.requesterProvenance).toBeNull();
+    expect(facts.boundRequest?.conversationContext).toBeNull();
   } finally {
     await storage.close();
   }

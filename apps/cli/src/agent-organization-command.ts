@@ -1,11 +1,8 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import { loadNodeRuntimeConfig } from "@lervo/node-runtime";
-
 import {
   bindAgentOrganizationTeam,
-  bindAgentOrganizationRuntime,
   inspectAgentOrganization,
   changeAgentOrganizationTeamKind,
 } from "./agent-organization-runtime-binding.js";
@@ -15,7 +12,6 @@ export const agentOrganizationUsage = [
   "  lervo organization inspect [--root <path>] [--json]",
   "  lervo organization bind-team --organization <id> --team <id> --kind <central|project> --write [--root <path>] [--json]",
   "  lervo organization set-team-kind --organization <id> --team <id> --kind <central|project> --write [--root <path>] [--json]",
-  "  lervo organization bind-runtime --organization <id> --team <id> --config <node-config> --write [--root <path>] [--json]",
 ].join("\n");
 
 function identifier(value: string | undefined, kind: "organization" | "team"): string {
@@ -42,7 +38,6 @@ export async function runAgentOrganizationCommand(args: string[], io: CliIo): Pr
       organization: { type: "string" },
       team: { type: "string" },
       kind: { type: "string" },
-      config: { type: "string" },
     },
   });
   if (parsed.values.help) {
@@ -96,20 +91,5 @@ export async function runAgentOrganizationCommand(args: string[], io: CliIo): Pr
     );
     return 0;
   }
-  if (action !== "bind-runtime" || !parsed.values.write || parsed.values.config === undefined) {
-    throw new Error("Organization runtime binding requires exact IDs, --config, and --write.");
-  }
-  const organizationId = identifier(parsed.values.organization, "organization");
-  const teamId = identifier(parsed.values.team, "team");
-  const config = await loadNodeRuntimeConfig(resolve(io.cwd, parsed.values.config));
-  if (resolve(config.repositoryRoot) !== root) {
-    throw new Error("The Node configuration belongs to another repository root.");
-  }
-  const result = await bindAgentOrganizationRuntime({ root, organizationId, teamId, config });
-  io.stdout(
-    parsed.values.json
-      ? `${JSON.stringify(result, null, 2)}\n`
-      : `Bound ${result.deployments.length} external agent deployment(s) to ${organizationId}/${teamId}.\n`,
-  );
-  return 0;
+  throw new Error("The organization action is invalid.");
 }

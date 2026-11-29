@@ -1,6 +1,6 @@
 # Request binding contract
 
-Local stdin and the configured Discord speaker share Node intake under the exclusive owner lease, binding one request to the active installed owner's current workstream.
+Local stdin uses Node intake under the exclusive owner lease, binding one request to the active installed owner's current workstream. [ADR-0673](../../../../../../../decisions/execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md) removed the Discord speaker; Discord bindings that already exist stay readable under the rules below.
 
 ## Admission and artifacts
 
@@ -8,7 +8,7 @@ Before appending `work.supervision.bound`, the writer checks the current mandate
 
 The request artifact stores bounded text, source kind, source and requester digests, content hash and, for Discord, an exact result origin. Writer and reader verify the text digest; the reader also verifies the Discord source digest against the bound source event.
 
-New Discord bindings use version-two request artifacts with a snapshot of at most twelve prior conversation turns from the exact target and thread: the last eight eligible turns plus up to four earlier human anchors. Eligible inbound turns must be completed by intake and have an earlier platform event time; outbound replies must have been delivered before the new ingress time. Each source record and CAS excerpt has an exact hash. Owner reasoning verifies those source rows and bytes on every read. Text and participant identity remain private in local CAS and never enter the binding event. Legacy version-one artifacts remain readable without invented history; local stdin bindings remain version one.
+Discord bindings use version-two request artifacts with a snapshot of at most twelve prior conversation turns from the exact target and thread: the last eight eligible turns plus up to four earlier human anchors. Eligible inbound turns must be completed by intake and have an earlier platform event time; outbound replies must have been delivered before the new ingress time. Each source record and CAS excerpt has an exact hash. Owner reasoning verifies those source rows and bytes on every read. Text and participant identity remain private in local CAS and never enter the binding event. Legacy version-one artifacts remain readable without invented history; local stdin bindings remain version one.
 
 Version two requires `conversationContext`. Each turn requires:
 
@@ -28,9 +28,7 @@ Replay compares the authenticated request and origin, not a recomputed conversat
 
 A typed refusal supplies one bounded code and writes nothing: `request_invalid`, `identity_conflict`, `workstream_inactive`, `origin_conflict`, `authority_changed`, `evidence_changed`, or `owner_busy`. Any other failure is uncertain because the commit may have happened.
 
-The owner loop holds its fence for a whole cycle. Admission polls that fence until its deadline: 30 seconds for local stdin and 120 seconds for a Discord speaker, covering about two idle owner cycles. Expiry returns `owner_busy` without an event, artifact or provider effect.
-
-An installed journey observed the earlier 30-second Discord deadline expiring four seconds before the owner released its idle cycle. The request was refused although the goal had no request.
+The owner loop holds its fence for a whole cycle. Admission polls that fence until its 30-second deadline. Expiry returns `owner_busy` without an event, artifact or provider effect.
 
 ## Mandate and workstream continuity
 

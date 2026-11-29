@@ -13,7 +13,7 @@ import {
   removeTemporaryRoots,
   temporaryRoot,
 } from "./fixture.js";
-import { sqliteRows } from "../src/sqlite-row.js";
+import { sqliteRows } from "./sqlite-row.fixture.js";
 
 const stores: SQLiteEventStore[] = [];
 afterEach(async () => {

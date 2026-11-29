@@ -36,6 +36,15 @@ function failureCode(invocation: Failure): string {
     : "host_follow_repository_upgrade_unreadable";
 }
 
+/** The entry keeps the blocked stages and reasons of the last plan or receipt it read. */
+function recordBlockedStages(
+  entry: RepositoryPassEntry,
+  invocation: Extract<RepositoryUpgradeInvocation, { kind: "result" }>,
+): void {
+  if (invocation.blockedStages === undefined) delete entry.blockedStages;
+  else entry.blockedStages = invocation.blockedStages;
+}
+
 export interface RepositoryPassOptions {
   run: RepositoryUpgradeRunner;
   signal?: AbortSignal | undefined;
@@ -135,6 +144,7 @@ async function upgradeRepository(
     }
     entry.status = plan.status;
     entry.planId = plan.planId;
+    recordBlockedStages(entry, plan);
     if (plan.status === "current") return finish("current", null);
     // ADR-0561: Lervo holds these stages itself and retries them on its own backoff.
     if (plan.status === "lervo_debt") {
@@ -166,6 +176,7 @@ async function upgradeRepository(
     lastFailure = undefined;
     entry.status = applied.status;
     entry.planId = applied.planId;
+    recordBlockedStages(entry, applied);
     entry.appliedStages.push(...applied.appliedStages);
     for (const timing of applied.stageTimings ?? []) stageTimings.push({ round, ...timing });
     entry.pendingStages = applied.pendingStages;

@@ -1,4 +1,4 @@
-import { chmod } from "node:fs/promises";
+import { chmod, writeFile } from "node:fs/promises";
 
 import { createRemoteDeveloperRole } from "@lervo/managed-provider-host";
 import { afterEach, describe, expect, it } from "vitest";
@@ -7,7 +7,12 @@ import {
   createManagedProviderRemoteCommandPorts,
   loadNodeRuntimeConfig,
   openNodeRuntime,
+  loadNodeRuntimeConfigSnapshot,
   parseNodeRuntimeConfig,
+  omitRemovedConfigFields,
+  removedConfigFields,
+  discordConfigWarning,
+  runNodeRuntimeCli,
 } from "../src/index.js";
 import {
   availablePort,
@@ -15,8 +20,6 @@ import {
   removeTemporaryRoots,
   temporaryRoot,
 } from "./fixture.js";
-import { registerAgent } from "@lervo/agent-workforce";
-import { resolveDiscordAgentParticipation } from "../src/discord-agent-participation.js";
 
 afterEach(removeTemporaryRoots);
 
@@ -123,477 +126,97 @@ describe("Node runtime configuration", () => {
     );
   });
 
-  it("parses bounded Discord conversation scope and owner-only credential paths", async () => {
+  it("starts every Discord shape with one warning that holds no secret", async () => {
     const root = await temporaryRoot();
     const fixture = await nodeRuntimeFixture(root, await availablePort());
-    const configured = structuredClone(fixture.value);
-    configured.discordConversation = {
-      integrationId: "itg_discord01",
-      applicationId: "999999999999999999",
-      botTokenFile: "discord.token",
-      intents: 37_377,
-      allowedGuildIds: ["123456789012345678"],
-      allowDirectMessages: false,
-      workerId: "discord-operator",
-      agentParticipantId: "ptc_lervoagent",
-      agentId: undefined,
-      organization: {
-        organizationId: "org_lervoowner01",
-        teamId: "team_lervocore01",
+    const secrets = {
+      token: "SECRET-BOT-TOKEN-0123456789",
+      webhookUrl: "https://discord.com/api/webhooks/445566778899/SECRET-WEBHOOK-TOKEN",
+      guild: "998877665544332211",
+      channel: "112233445566778899",
+      webhook: "445566778899001122",
+    };
+    const tokenFile = `${root}/discord-bot.token`;
+    await writeFile(tokenFile, `${secrets.token}\n`, { mode: 0o600 });
+    const deployment = (extra: Record<string, unknown> = {}) => ({
+      botTokenFile: tokenFile,
+      allowedGuildIds: [secrets.guild],
+      conversations: [{ tenantKey: secrets.guild, conversationKey: secrets.channel }],
+      ...extra,
+    });
+    const webhookSpeaker = {
+      speaker: {
+        kind: "webhook",
+        webhooks: [
+          { channelId: secrets.channel, webhookId: secrets.webhook, url: secrets.webhookUrl },
+        ],
       },
-      conversations: [
-        {
-          tenantKey: "123456789012345678",
-          conversationKey: "223456789012345678",
-          conversationId: "cnv_operator01",
-        },
+      administration: { webhookCredentialDirectory: `${root}/discord-webhooks` },
+    };
+    const shapes: Array<[Record<string, unknown>, string[], number]> = [
+      [{ discordConversation: deployment() }, ["discordConversation"], 0],
+      // Three WSL configurations hold an explicit null; a null value still counts as set.
+      [{ discordConversation: null }, ["discordConversation"], 0],
+      [{ discordConversations: [deployment(), deployment()] }, ["discordConversations"], 2],
+      [
+        { discordConversation: deployment(webhookSpeaker) },
+        ["discordConversation", "speaker.webhooks", "administration.webhookCredentialDirectory"],
+        0,
       ],
-      participants: [
-        {
-          tenantKey: "123456789012345678",
-          userId: "323456789012345678",
-          participantId: "ptc_operator01",
-        },
+      [
+        { discordConversations: [deployment(webhookSpeaker)] },
+        ["discordConversations", "speaker.webhooks", "administration.webhookCredentialDirectory"],
+        1,
       ],
-      administration: { allowedActions: ["current_member.nickname.set"] },
-      routing: {
-        readOnlyRoleId: "conversation-reader",
-        intent: { provider: "codex", model: "gpt-5.6-sol", timeoutMs: 45_000 },
-        response: {
-          provider: "codex",
-          model: "gpt-5.6-sol",
-          reasoningEffort: "low",
-          timeoutMs: 60_000,
-        },
-        evaluation: { provider: "claude", model: "claude-haiku-4-5", reasoningEffort: "low" },
-        resultEvaluation: {
-          provider: "claude",
-          model: "claude-opus-5",
-          reasoningEffort: "high",
-        },
-      },
-      policy: {
-        mode: "proactive",
-        respondTo: ["human", "agent", "system"],
-        signalCodes: [
-          "work.completed",
-          "deliberation.completed",
-          "deliberation.attention",
-          "deliberation.artifact.recorded",
-        ],
-        maxResponseAttempts: 2,
-      },
-      repositorySignals: {
-        pollIntervalMs: 1_000,
-        mappings: [
-          {
-            eventType: "run.completed",
-            signalCode: "work.completed",
-            conversationIds: ["cnv_operator01"],
-          },
-        ],
-      },
-      deliberation: {
-        cliExecutable: "bin/lervo",
-        workerId: "discord-deliberation",
-        defaultPolicyId: "deliberation_architecture-review",
-        principals: [
-          {
-            participantId: "ptc_operator01",
-            principalId: "owner:jonghyeok",
-            permissions: ["deliberation.start", "deliberation.resume", "deliberation.read"],
-          },
-        ],
-        pollIntervalMs: 1_000,
-        leaseDurationMs: 300_000,
-        maxRecords: 1_000,
-        processTimeoutMs: 900_000,
-        notificationConversationIds: ["cnv_operator01"],
-        maximumReconciliationAttempts: 3,
-      },
-      command: {
-        roleId: "developer",
-        provider: "codex",
-        risk: "medium",
-        verificationSuiteIds: ["repo.check"],
-        lifetimeMs: 120_000,
-      },
-    };
-    expect(parseNodeRuntimeConfig(configured, root)).toMatchObject({
-      discordConversation: {
-        botTokenFile: `${root}/discord.token`,
-        organization: {
-          organizationId: "org_lervoowner01",
-          teamId: "team_lervocore01",
-        },
-        routing: {
-          readOnlyRoleId: "conversation-reader",
-          intent: { provider: "codex", model: "gpt-5.6-sol", timeoutMs: 45_000 },
-          response: {
-            provider: "codex",
-            model: "gpt-5.6-sol",
-            reasoningEffort: "low",
-            timeoutMs: 60_000,
-          },
-          evaluation: {
-            provider: "claude",
-            model: "claude-haiku-4-5",
-            reasoningEffort: "low",
-          },
-          resultEvaluation: {
-            provider: "claude",
-            model: "claude-opus-5",
-            reasoningEffort: "high",
-          },
-        },
-        participants: [{ actorKind: "human", roleId: null }],
-        administration: { allowedActions: ["current_member.nickname.set"] },
-        policy: {
-          mode: "proactive",
-          respondTo: ["agent", "human", "system"],
-          unaddressedHumanMessages: "evaluate",
-          signalCodes: [
-            "deliberation.artifact.recorded",
-            "deliberation.attention",
-            "deliberation.completed",
-            "work.completed",
-          ],
-          maxResponseAttempts: 2,
-        },
-        repositorySignals: {
-          pollIntervalMs: 1_000,
-          mappings: [
-            {
-              eventType: "run.completed",
-              signalCode: "work.completed",
-              conversationIds: ["cnv_operator01"],
-            },
-          ],
-        },
-        deliberation: {
-          cliExecutable: `${root}/bin/lervo`,
-          workerId: "discord-deliberation",
-          defaultPolicyId: "deliberation_architecture-review",
-          principals: [
-            {
-              participantId: "ptc_operator01",
-              principalId: "owner:jonghyeok",
-              permissions: ["deliberation.read", "deliberation.resume", "deliberation.start"],
-            },
-          ],
-          pollIntervalMs: 1_000,
-          leaseDurationMs: 300_000,
-          maxRecords: 1_000,
-          processTimeoutMs: 900_000,
-          notificationConversationIds: ["cnv_operator01"],
-          maximumReconciliationAttempts: 3,
-        },
-        command: { assignmentId: null, agentId: null },
-      },
-    });
-    const goalEnabled = structuredClone(configured);
-    const supervisionOwnerAgentId = `agt_${"1".repeat(24)}`;
-    const goalConversation = goalEnabled.discordConversation as Record<string, unknown> & {
-      policy: Record<string, unknown>;
-    };
-    goalConversation.agentId = supervisionOwnerAgentId;
-    goalConversation.policy.acceptsSupervisionGoals = true;
-    expect(() => parseNodeRuntimeConfig(goalEnabled, root)).toThrow(
-      "requires a matching installed supervision owner binding",
-    );
-    goalEnabled.outcomeSupervision = {
-      binding: {
-        supervisionId: "supervision.discord.fixture",
-        workstreamId: `wks_${"2".repeat(24)}`,
-        ownerAgentId: supervisionOwnerAgentId,
-        mandateHash: `sha256:${"3".repeat(64)}`,
-      },
-      runtimeReadiness: {
-        providerExecutables: { codex: process.execPath },
-        providerLoginContexts: {
-          codex: { homeDirectory: root, configurationDirectory: root },
-        },
-        verificationTools: {},
-        workerWorkspace: {
-          parentDirectory: `${root}/workers`,
-          baseCommit: "4".repeat(40),
-          integrationTargetDigest: `sha256:${"5".repeat(64)}`,
-        },
-      },
-      ownerReasoning: { provider: "codex", reservedTokens: 100 },
-      managedExecution: { nodeExecutable: process.execPath, cliBundle: `${root}/cli.js` },
-    };
-    expect(parseNodeRuntimeConfig(goalEnabled, root).outcomeSupervision?.binding).toMatchObject({
-      ownerAgentId: supervisionOwnerAgentId,
-    });
-    (
-      goalEnabled.outcomeSupervision as {
-        binding: { ownerAgentId: string };
-      }
-    ).binding.ownerAgentId = `agt_${"6".repeat(24)}`;
-    expect(() => parseNodeRuntimeConfig(goalEnabled, root)).toThrow(
-      "requires a matching installed supervision owner binding",
-    );
-    const managedTurnOnly = structuredClone(configured);
-    delete (managedTurnOnly.discordConversation as { routing: { intent?: unknown } }).routing
-      .intent;
-    expect(
-      parseNodeRuntimeConfig(managedTurnOnly, root).discordConversation?.routing,
-    ).toMatchObject({
-      response: { provider: "codex", timeoutMs: 60_000 },
-    });
-    const selectiveHumanParticipation = structuredClone(configured);
-    (
-      selectiveHumanParticipation.discordConversation as {
-        policy: { unaddressedHumanMessages?: string };
-      }
-    ).policy.unaddressedHumanMessages = "evaluate";
-    expect(
-      parseNodeRuntimeConfig(selectiveHumanParticipation, root).discordConversation?.policy,
-    ).toMatchObject({ unaddressedHumanMessages: "evaluate" });
-    const workforceHiring = structuredClone(configured);
-    const workforceConversation = workforceHiring.discordConversation as Record<string, unknown>;
-    workforceConversation.agentId = "agt_0123456789abcdef01234567";
-    workforceConversation.administration = {
-      allowedActions: ["workforce.agent.hire"],
-    };
-    expect(
-      parseNodeRuntimeConfig(workforceHiring, root).discordConversation?.administration,
-    ).toEqual({ allowedActions: ["workforce.agent.hire"] });
-    const requestedRuntime = structuredClone(configured);
-    const requestedRuntimeConversation = requestedRuntime.discordConversation as Record<
-      string,
-      unknown
-    >;
-    requestedRuntimeConversation.administration = {
-      allowedActions: ["requested_runtime.manage"],
-    };
-    requestedRuntimeConversation.requestedRuntimes = [
-      {
-        runtimeId: "preview",
-        displayName: "Development server",
-        executable: "/usr/bin/node",
-        arguments: ["server.js", "--port", "4317"],
-        workingDirectory: "app",
-        healthUrl: "http://127.0.0.1:4317/",
-        maximumLifetimeMs: 3_600_000,
-      },
     ];
-    expect(parseNodeRuntimeConfig(requestedRuntime, root).discordConversation).toMatchObject({
-      requestedRuntimes: [
-        {
-          runtimeId: "preview",
-          displayName: "Development server",
-          executable: "/usr/bin/node",
-          arguments: ["server.js", "--port", "4317"],
-          workingDirectory: `${root}/app`,
-          healthUrl: "http://127.0.0.1:4317/",
-          maximumLifetimeMs: 3_600_000,
-          startupTimeoutMs: 30_000,
-          stopTimeoutMs: 5_000,
-        },
-      ],
-    });
-    const unapprovedRequestedRuntime = structuredClone(requestedRuntime);
-    (
-      unapprovedRequestedRuntime.discordConversation as {
-        administration: { allowedActions: string[] };
-      }
-    ).administration.allowedActions = ["current_member.nickname.set"];
-    expect(() => parseNodeRuntimeConfig(unapprovedRequestedRuntime, root)).toThrow(
-      "require the requested_runtime.manage action",
-    );
-    const unboundWorkforceHiring = structuredClone(workforceHiring);
-    (unboundWorkforceHiring.discordConversation as Record<string, unknown>).organization =
-      undefined;
-    expect(() => parseNodeRuntimeConfig(unboundWorkforceHiring, root)).toThrow(
-      "requires an exact hired-agent and organization binding",
-    );
-    const trustedAgentInitiator = structuredClone(configured);
-    (
-      trustedAgentInitiator.discordConversation as {
-        participants: Array<Record<string, unknown>>;
-      }
-    ).participants.push({
-      tenantKey: "123456789012345678",
-      userId: "423456789012345678",
-      participantId: "ptc_ceoagent01",
-      actorKind: "agent",
-      roleId: "ceo",
-      startsAutomationChain: true,
-      mayRequestEffects: true,
-    });
-    expect(
-      parseNodeRuntimeConfig(trustedAgentInitiator, root).discordConversation?.participants,
-    ).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          actorKind: "agent",
-          roleId: "ceo",
-          startsAutomationChain: true,
-          mayRequestEffects: true,
+    const expected = parseNodeRuntimeConfig(fixture.value, root);
+    for (const [fields, keys, entryCount] of shapes) {
+      const legacy = { ...fixture.value, ...fields };
+      expect(parseNodeRuntimeConfig(legacy, root)).toEqual(expected);
+      await writeFile(fixture.configPath, JSON.stringify(legacy), { mode: 0o600 });
+      expect((await loadNodeRuntimeConfigSnapshot(fixture.configPath)).config).toEqual(expected);
+      const stdout: string[] = [];
+      const stderr: string[] = [];
+      await expect(
+        runNodeRuntimeCli(["--check-config", fixture.configPath], {
+          cwd: root,
+          stdout: (message) => stdout.push(message),
+          stderr: (message) => stderr.push(message),
         }),
-      ]),
-    );
-    const invalidHumanInitiator = structuredClone(configured);
-    (
-      invalidHumanInitiator.discordConversation as {
-        participants: Array<Record<string, unknown>>;
-      }
-    ).participants[0]!.startsAutomationChain = true;
-    expect(() => parseNodeRuntimeConfig(invalidHumanInitiator, root)).toThrow(
-      expect.objectContaining({ code: "invalid_config" }),
-    );
-    const invalidHumanEffectRequester = structuredClone(configured);
-    (
-      invalidHumanEffectRequester.discordConversation as {
-        participants: Array<Record<string, unknown>>;
-      }
-    ).participants[0]!.mayRequestEffects = true;
-    expect(() => parseNodeRuntimeConfig(invalidHumanEffectRequester, root)).toThrow(
-      expect.objectContaining({ code: "invalid_config" }),
-    );
-    const invalidHumanParticipation = structuredClone(configured);
-    (
-      invalidHumanParticipation.discordConversation as {
-        policy: Record<string, unknown>;
-      }
-    ).policy.unaddressedHumanMessages = "ignore";
-    expect(() => parseNodeRuntimeConfig(invalidHumanParticipation, root)).toThrow(
-      expect.objectContaining({ code: "invalid_config" }),
-    );
-    const invalidHourlyLimit = structuredClone(configured);
-    (
-      invalidHourlyLimit.discordConversation as {
-        policy: Record<string, unknown>;
-      }
-    ).policy.maxResponsesPerHour = 61;
-    expect(() => parseNodeRuntimeConfig(invalidHourlyLimit, root)).toThrow(
-      expect.objectContaining({ code: "invalid_config" }),
-    );
-    const unscoped = structuredClone(configured);
-    (unscoped.discordConversation as { allowedGuildIds: string[] }).allowedGuildIds = [];
-    expect(() => parseNodeRuntimeConfig(unscoped, root)).toThrow(
-      expect.objectContaining({ code: "invalid_config" }),
-    );
-    const invalidAgent = structuredClone(configured);
-    (
-      invalidAgent.discordConversation as { participants: Array<Record<string, unknown>> }
-    ).participants[0]!.actorKind = "agent";
-    expect(() => parseNodeRuntimeConfig(invalidAgent, root)).toThrow(
-      expect.objectContaining({ code: "invalid_config" }),
-    );
-    const invalidOrganization = structuredClone(configured);
-    (
-      invalidOrganization.discordConversation as { organization: Record<string, unknown> }
-    ).organization.teamId = "wrong";
-    expect(() => parseNodeRuntimeConfig(invalidOrganization, root)).toThrow(
-      expect.objectContaining({ code: "invalid_config" }),
-    );
-    const unsubscribedSignal = structuredClone(configured);
-    (
-      unsubscribedSignal.discordConversation as {
-        policy: { signalCodes: string[] };
-      }
-    ).policy.signalCodes = ["review.requested"];
-    expect(() => parseNodeRuntimeConfig(unsubscribedSignal, root)).toThrow(
-      expect.objectContaining({ code: "invalid_config" }),
-    );
+      ).resolves.toBe(0);
+      expect(stdout).toEqual(["Lervo Node configuration preflight passed.\n"]);
+      expect(stderr).toHaveLength(1);
+      const line = stderr[0]!;
+      expect(line).toMatch(
+        /^Lervo Node warning: \{.*\} These fields are ignored and have no effect\. Remove them only while the Node is stopped\. Cleaning up the token files is the operator's choice\.\n$/u,
+      );
+      expect(line).not.toContain("lervo upgrade");
+      expect(JSON.parse(line.slice("Lervo Node warning: ".length, line.indexOf("} ") + 1))).toEqual(
+        {
+          code: "node_config_discord_ignored",
+          keys,
+          entryCount,
+        },
+      );
+      const output = [...stdout, ...stderr].join("");
+      for (const secret of Object.values(secrets)) expect(output).not.toContain(secret);
+      expect(output).not.toContain(tokenFile);
+      // The warning names no path: neither the configuration file nor its directory.
+      expect(stderr.join("")).not.toContain(fixture.configPath);
+      expect(stderr.join("")).not.toContain(root);
+    }
   });
 
-  it("binds Discord participation to one current hired-agent role and provider policy", async () => {
-    const root = await temporaryRoot();
-    const fixture = await nodeRuntimeFixture(root, await availablePort());
-    const agent = await registerAgent({
-      repositoryRoot: fixture.repositoryRoot,
-      roleId: "researcher",
-      provider: "any",
-      responsibilityPaths: ["."],
-      recordEvent: () => undefined,
+  it("ignores a Discord result origin and names it in the warning", () => {
+    const origin = { outcomeSupervision: { resultOrigin: { target: "secret-channel" }, kept: 1 } };
+    expect(removedConfigFields(origin)).toEqual(["outcomeSupervision.resultOrigin"]);
+    expect(omitRemovedConfigFields(origin)).toEqual({ outcomeSupervision: { kept: 1 } });
+    expect(discordConfigWarning(origin)).toEqual({
+      code: "node_config_discord_ignored",
+      keys: ["outcomeSupervision.resultOrigin"],
+      entryCount: 0,
     });
-    const configured = structuredClone(fixture.value);
-    configured.discordConversation = {
-      integrationId: "itg_discord01",
-      applicationId: "999999999999999999",
-      botTokenFile: "discord.token",
-      intents: 37_377,
-      allowedGuildIds: ["123456789012345678"],
-      allowDirectMessages: false,
-      workerId: "discord-operator",
-      agentParticipantId: "ptc_lervoagent",
-      agentId: agent.agentId,
-      conversations: [
-        {
-          tenantKey: "123456789012345678",
-          conversationKey: "223456789012345678",
-          conversationId: "cnv_operator01",
-        },
-      ],
-      participants: [
-        {
-          tenantKey: "123456789012345678",
-          userId: "323456789012345678",
-          participantId: "ptc_operator01",
-        },
-      ],
-      routing: {
-        readOnlyRoleId: "conversation-reader",
-        intent: { provider: "claude", model: "claude-haiku-4-5" },
-        response: { provider: "codex", model: "gpt-5.6-sol" },
-      },
-      command: {
-        roleId: "developer",
-        provider: "claude",
-        risk: "medium",
-        verificationSuiteIds: ["repo.check"],
-        lifetimeMs: 120_000,
-      },
-    };
-    const parsed = parseNodeRuntimeConfig(configured, root).discordConversation!;
-    await expect(
-      resolveDiscordAgentParticipation({ repositoryRoot: fixture.repositoryRoot, config: parsed }),
-    ).resolves.toMatchObject({
-      agentId: agent.agentId,
-      roleId: "researcher",
-      agentBinding: {
-        agentId: agent.agentId,
-        roleVersion: agent.roleVersion,
-        roleContractHash: agent.roleContractHash,
-        roleProfileHash: agent.roleProfileHash,
-      },
-    });
-
-    const unboundOrganization = {
-      ...parsed,
-      organization: {
-        organizationId: "org_lervoowner01",
-        teamId: "team_lervocore01",
-      },
-    };
-    await expect(
-      resolveDiscordAgentParticipation({
-        repositoryRoot: fixture.repositoryRoot,
-        config: unboundOrganization,
-      }),
-    ).rejects.toMatchObject({ code: "invalid_config" });
-
-    const incompatible = structuredClone(parsed);
-    delete incompatible.routing;
-    incompatible.command.provider = "codex";
-    const fixedClaudeAgent = await registerAgent({
-      repositoryRoot: fixture.repositoryRoot,
-      roleId: "researcher",
-      provider: "claude",
-      responsibilityPaths: ["."],
-      recordEvent: () => undefined,
-    });
-    incompatible.agentId = fixedClaudeAgent.agentId;
-    await expect(
-      resolveDiscordAgentParticipation({
-        repositoryRoot: fixture.repositoryRoot,
-        config: incompatible,
-      }),
-    ).rejects.toMatchObject({ code: "invalid_config" });
+    expect(discordConfigWarning({ schemaVersion: 1 })).toBeNull();
   });
 
   it("parses scoped trust key files and requires explicit command execution ports", async () => {

@@ -48,7 +48,7 @@
 
 ### Operating board
 
-- Current: `wired`; CLI operating attention only; ADR-0560 removed the static board, combined liveness, and activity routes; nothing Discord-visible.
+- Current: `wired`; CLI operating attention only; ADR-0560 removed the static board, combined liveness, and activity routes; nothing ADE-visible.
 - Target: turn report on every surface; principal proxy acts on attention items rather than merely displaying them.
 - Mechanism: ADR-0459 turn report; ADR-0453 loop.
 - Installed proof: J1 footer; ADR-0453 item 3.
@@ -62,7 +62,7 @@
 
 ### Inbox and acknowledgements
 
-- Current: `wired`; CLI assignment inbox with acknowledgement states; not in Discord.
+- Current: `wired`; CLI assignment inbox with acknowledgement states; not in the ADE.
 - Target: delivery, acknowledgement, and action stay distinct and are projected into the conversation and proxy's attention loop.
 - Mechanism: ADR-0453; ADR-0452 retry policy.
 - Installed proof: J4.
@@ -118,7 +118,7 @@ Buzz and Paperclip have agents argue in rooms; Prime Agent provides subagent cro
 ### Progressive disclosure and tool search
 
 - Current: `wired`; managed-run path only, zero installed skills.
-- Target: disclosure on terminal, Discord, and managed runs, recorded in the receipt.
+- Target: disclosure on terminal, Lervo ADE, and managed runs, recorded in the receipt.
 - Mechanism: ADR-0458.
 - Installed proof: ADR-0458 item 1.
 
@@ -140,7 +140,7 @@ Buzz and Paperclip have agents argue in rooms; Prime Agent provides subagent cro
 
 ### Evidence-grade context hits
 
-- Current: `wired` on managed channels, Discord repository work, and knowledge workers (selected and loaded only); compact terminal injects nothing.
+- Current: `wired` on managed channels and knowledge workers (selected and loaded only); compact terminal injects nothing. ADR-0673 removed Discord repository work.
 - Target: receipts on every channel, prepared retrieval without critical-path latency, and hit precision, miss, and stale-hit metrics.
 - Mechanism: ADR-0459.
 - Installed proof: J3; ADR-0459 items 1 to 3.
