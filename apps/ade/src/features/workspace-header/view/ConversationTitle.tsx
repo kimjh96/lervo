@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useIntl } from "react-intl";
 
 import { useApplicationCommands, useListCache } from "../../../ports";
 import {
   changesConversations,
+  nearestListedAncestor,
   renameConversation,
   TitleField,
   type Workspace,
@@ -28,12 +29,19 @@ export function ConversationTitle(props: { workspace: Workspace }) {
 
 /**
  * A sub-conversation's parent, before its own title and quieter (ADR-0666): pressing it opens the
- * parent. A top-level conversation, or one whose parent is closed, shows none.
+ * parent. Once the parent is closed, the nearest listed conversation above it shows instead, as
+ * the sidebar nests it there. A top-level conversation, or one with nothing above it listed,
+ * shows none.
  */
 function ParentTitle(props: { workspace: Workspace }) {
-  const parentId = props.workspace.parentWorkspaceId;
-  const parent = useWorkspaceStore((store) =>
-    store.workspaces.find((workspace) => workspace.workspaceId === parentId),
+  const workspaces = useWorkspaceStore((store) => store.workspaces);
+  const parent = useMemo(
+    () =>
+      nearestListedAncestor(
+        props.workspace,
+        new Map(workspaces.map((workspace) => [workspace.workspaceId, workspace])),
+      ),
+    [props.workspace, workspaces],
   );
   const select = useWorkspaceStore((store) => store.select);
   if (parent === undefined) return null;
