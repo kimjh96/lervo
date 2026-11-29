@@ -121,13 +121,11 @@ function record(
   workspace: AgentWorkspace,
   changedPaths: readonly string[],
   workspaces: readonly AgentWorkspace[] = [workspace],
-  uncommittedPaths: readonly string[] = changedPaths,
 ) {
   return recordConversationChangedPaths({
     repositoryRoot: root,
     workspace,
     changedPaths,
-    uncommittedPaths,
     measuredFrom: workspace.baseCommit,
     workspaces,
     now: NOW,
@@ -288,53 +286,6 @@ describe("recording a generation's changed paths", () => {
     // A retired conversation's worktree is gone, and so is its hold.
     await rm(worktree, { recursive: true });
     expect(await read(null)).toEqual([]);
-  });
-
-  it("holds only uncommitted paths, and a record of an earlier release whole (ADR-0679)", async () => {
-    const fixture = await repository();
-    const { workspace, assignment } = await holderGeneration(fixture);
-    const workforceDirectory = (await RepositoryCoordinationRecords.open(fixture.root)).home
-      .workforce;
-    const held = async () =>
-      (
-        await readUnsealedChangedPathHolders({
-          repositoryRoot: fixture.root,
-          workforceDirectory,
-          claimantConversationId: CLAIMANT_CONVERSATION,
-          claimantAgentId: null,
-          assignments: [assignment],
-          now: NOW,
-        })
-      ).map((holder) => holder.path);
-    // `src/a.ts` is committed on the conversation's branch; only `src/b.ts` is still uncommitted.
-    const recorded = await record(
-      fixture.root,
-      workspace,
-      ["src/a.ts", "src/b.ts"],
-      [workspace],
-      ["src/b.ts"],
-    );
-    expect(recorded).toMatchObject({
-      paths: ["src/a.ts", "src/b.ts"],
-      uncommittedPaths: ["src/b.ts"],
-      uncommittedOverflow: false,
-    });
-    expect(await held()).toEqual(["src/b.ts"]);
-    // Everything committed holds nothing, though the change has not merged.
-    await record(fixture.root, workspace, ["src/a.ts", "src/b.ts"], [workspace], []);
-    expect(await held()).toEqual([]);
-    // A record written before the uncommitted set existed holds its whole changed set.
-    const file = resolve(
-      workforceDirectory,
-      "conversation-changes",
-      `${workspace.workspaceId}.json`,
-    );
-    const { uncommittedPaths: _paths, uncommittedOverflow: _overflow, ...earlier } = recorded;
-    await writeFile(file, `${JSON.stringify(earlier, null, 2)}\n`, { mode: 0o600 });
-    expect(await held()).toEqual(["src/a.ts", "src/b.ts"]);
-    // A record with one of the two fields is of no shape this release reads, and holds nothing.
-    await writeFile(file, `${JSON.stringify({ ...earlier, uncommittedPaths: [] }, null, 2)}\n`);
-    expect(await held()).toEqual([]);
   });
 
   it("lets its own agent continue an idle generation's work elsewhere, but not a live one's", async () => {

@@ -11,7 +11,7 @@ lervo event-contract --help
 lervo event-contract -h
 lervo event-contract status [--root <path>] [--json]
 lervo event-contract evidence [--root <path>] [--json]
-lervo event-contract activate (--from <path> | --stdin) [--schema-version <2-18>] [--apply <plan-id>] [--root <path>] [--json]
+lervo event-contract activate (--from <path> | --stdin) [--schema-version <2-17>] [--apply <plan-id>] [--root <path>] [--json]
 lervo event-contract rollback [--apply <plan-id>] [--root <path>] [--json]
 lervo event-contract recover [--root <path>] [--json]
 ```

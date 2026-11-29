@@ -50,8 +50,6 @@ Schema 17 also lets `terminal.turn.observed` record a turn whose repository chan
 
 Readers ship first. The automatic writer target stays at 16, so nothing writes 17 until a later release raises the target, under the same reader rule. That release must also raise the host's rollback floor to the first release that reads 17.
 
-Schema 18 adds [`assignment.lease.narrowed`](event-envelope-compatibility/payload-contracts/assignment-lease-narrowed.md) for [Lervo ADE coordination](../product-surfaces/ade-coordination.md) ("How the lease narrows"): a conversation's lease released, at its turn's end, the entries its generation no longer changes. Schemas 1 through 17 reject the type, because 17's readers already shipped. The payload holds identifiers, the assignment's revision, the narrowed set's digest and count, the count of released entries, `cause: reconcile`, and the time; it never holds a path. Readers ship first, and the automatic writer target stays at 16. Unlike the other coordination events, a narrowing does not wait for its schema: below 18 it commits without an event, and the next `assignment.lease.widened` carries the narrowed set's digest and count.
-
 Repository activation supports explicit `--schema-version 3` with fresh authoritative evidence that all required readers support versions 1, 2, and 3. Its coordinate uses schema version 2. Existing version 1 coordinates and version 2 activation identifiers retain their meaning.
 
 The default activation target remains version 2. Production Node supervision composition remains open. Existing lower-version drafts retain their established behavior; version 3 does not silently rewrite them.
