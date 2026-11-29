@@ -7,6 +7,41 @@ description: Deploy a published Lervo CLI release to the whole fleet in one pass
 
 A deployment is never partial. Unless the owner names an exception, one deployment updates every item below on every host. Do not ask which parts to include.
 
+## Run a release train
+
+Releases are batched (owner rule: batch releases, never one per change). A train is every merged pull request with a release intent since the last tag. This order held for trains 25 to 31:
+
+1. **Collect.** Ask teammates directly what they want in the train; the owner is not a router. Every change that deletes data, adds an automatic effect, or changes a stored format gets an adversarial review by an agent other than its author before it merges.
+2. **Hold.** Tell every teammate "Release train N: hold all merges", and pause the follower on every host with `lervo host upgrade --follow --pause`.
+3. **Main CI.** Wait for the full `Code quality` run on main's exact head. Pull request CI skips the full suite, and main has failed after green pull requests. Never cut from a red main: find the cause, fix it in a pull request, and wait again.
+4. **Candidate.** Run `scripts/wait-release.sh release-pr`, then confirm the candidate contains main: `git merge-base --is-ancestor <main-sha> <candidate-sha>`. A stale candidate passed the wait once (2026-11-28).
+5. **Merge and tag.** `gh pr merge <number> --merge --match-head-commit <sha>`, then `scripts/wait-release.sh tag <version>`.
+6. **Install** on every host with `lervo host upgrade --from-release v<version> --repository kimjh96/lervo --apply`, and keep the printed activation id for a rollback.
+7. **Upgrade repositories** from each host's registry with `scripts/upgrade-all.sh` (under "Order across hosts").
+8. **Verify.** Hub health on the always-on host (`curl http://127.0.0.1:8787/v1/health/live` and `/ready`), `systemctl --user --failed` empty there, and each `lervo_debt` reason read.
+9. **Resume.** `lervo host upgrade --follow --resume` on every host, then send teammates the tag line ("v<version> is tagged and installed; merges are open").
+
+Report to the owner in short status lines: what runs now and when it should finish. A check that could not finish, such as a timeout or an unreadable state, is reported as a failure, never as a pass.
+
+### Hosts and their limits
+
+- **Registries.** Each host's `repositories.json` lists its repositories: `~/Library/Application Support/Lervo/repositories.json` on macOS and `~/.local/state/lervo/repositories.json` on Linux.
+- **The owner's workstation** runs only focused tests, never the full suite. Its shell may be zsh, where an unquoted `$var` never splits words: run loops and file lists through `bash -c`. An empty vitest file list runs every test, so guard computed lists.
+- **The always-on host** runs the Hub, the Node services, and the follower, and may share memory with the owner's other work. Run only small inspection commands there: no tests, builds, large copies, host restarts, or touching processes that are not Lervo's.
+
+### Expected debt that is not a bug
+
+- `paths_uncommitted`: the team has uncommitted work, which Lervo never writes over.
+- `not_on_base`: a repository on a feature branch, where Lervo writes no effects ([ADR-0610](../../../docs/decisions/knowledge/maintenance/0610-write-lervo-effects-only-on-the-base-branch-as-commits.md)).
+- `provider_not_admitted`: Lervo paused that provider on the host, for example at the account's usage limit (`quota`). Check `claude auth status --json` and read the `provider_pauses` table in `~/.lervo/state/knowledge-provider-admission/admission.sqlite` read-only. Lervo probes again on its own, so report the pause and its reason. The limit is shared by every session and subagent on the account, so keep adversarial reviews to the changes that need them.
+
+### Pitfalls already paid for
+
+- Never run `git stash` in a lervo worktree: the stash is shared, and another session keeps its work in progress there. Create worktrees under your own scratch directory.
+- Create release intents only with `node scripts/release/commands/create-release-intent.mjs`, and never edit one after creating it. A summary has no double quotes. A comment-only source change still needs one.
+- Before taking an ADR number, check open pull requests (`gh pr list --state open --json files`): two sessions took the same number twice, and `docs:check` does not catch it.
+- Act on each wait's exit yourself; background wait-then-merge chains stalled before. GitHub Actions cost is watched: check locally first and avoid duplicate runs.
+
 ## Before a release pull request
 
 Verify every feature pull request before opening it, so CI is a confirmation rather than the first test:
