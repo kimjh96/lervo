@@ -10,7 +10,7 @@ import {
 /** Local selection only: which workstream each checked-out branch continues. Never canonical. */
 export const WORKSTREAM_BRANCH_BINDINGS_PATH = ".lervo/state/workstreams/bindings.json";
 const CURRENT_WORKSTREAM_PATH = ".lervo/state/workstreams/current.json";
-const MAXIMUM_BINDINGS = 256;
+export const MAXIMUM_WORKSTREAM_BRANCH_BINDINGS = 256;
 const WORKSTREAM_ID = /^wks_[a-f0-9]{24}$/u;
 // Git ref names: no control characters, spaces, `~^:?*[\`, `..`, or `@{`.
 const BRANCH_NAME = /^(?!.*\.\.)(?!.*@\{)[^\s~^:?*[\\\x00-\x1f\x7f]{1,255}$/u;
@@ -35,7 +35,7 @@ function validBindings(value: unknown): value is WorkstreamBranchBindings {
     return false;
   const entries = Object.entries(candidate.bindings);
   return (
-    entries.length <= MAXIMUM_BINDINGS &&
+    entries.length <= MAXIMUM_WORKSTREAM_BRANCH_BINDINGS &&
     entries.every(
       ([branch, workstreamId]) =>
         BRANCH_NAME.test(branch) &&

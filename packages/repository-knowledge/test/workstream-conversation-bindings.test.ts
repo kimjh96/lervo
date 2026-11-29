@@ -11,6 +11,8 @@ import {
   WORKSTREAM_BRANCH_BINDINGS_PATH,
   WORKSTREAM_CONVERSATION_BINDINGS_PATH,
   withConversationBinding,
+  withConversationSelected,
+  withoutConversationBindings,
   writeWorkstreamConversationBindings,
 } from "../src/index.js";
 
@@ -78,6 +80,50 @@ describe("workstream conversation bindings", () => {
     expect(bindings.bindings.at(-1)).toEqual({
       conversationId: conversation(MAXIMUM_CONVERSATION_BINDINGS),
       workstreamId: workstream(MAXIMUM_CONVERSATION_BINDINGS),
+    });
+  });
+
+  it("evicts the least recently used conversation, refreshing a selected one from the older half", () => {
+    let bindings = null;
+    for (let index = 0; index < MAXIMUM_CONVERSATION_BINDINGS; index += 1)
+      bindings = withConversationBinding(bindings, {
+        conversationId: conversation(index),
+        workstreamId: workstream(index),
+      });
+    // A selection in the newest half writes nothing; one in the older half moves to the end.
+    expect(
+      withConversationSelected(bindings, conversation(MAXIMUM_CONVERSATION_BINDINGS / 2)),
+    ).toBeNull();
+    expect(withConversationSelected(bindings, conversation(999))).toBeNull();
+    bindings = withConversationSelected(bindings, conversation(0))!;
+    expect(bindings.bindings.at(-1)).toEqual({
+      conversationId: conversation(0),
+      workstreamId: workstream(0),
+    });
+
+    // Conversation 0 was first recorded but most recently used, so conversation 1 goes.
+    bindings = withConversationBinding(bindings, {
+      conversationId: conversation(MAXIMUM_CONVERSATION_BINDINGS),
+      workstreamId: workstream(MAXIMUM_CONVERSATION_BINDINGS),
+    });
+    expect(bindings.bindings).toHaveLength(MAXIMUM_CONVERSATION_BINDINGS);
+    expect(conversationWorkstream(bindings, conversation(1))).toBeUndefined();
+    expect(conversationWorkstream(bindings, conversation(0))).toBe(workstream(0));
+  });
+
+  it("removes retired conversations and reports when none was bound", () => {
+    const bindings = withConversationBinding(
+      withConversationBinding(null, {
+        conversationId: conversation(1),
+        workstreamId: workstream(1),
+      }),
+      { conversationId: conversation(2), workstreamId: workstream(2) },
+    );
+    expect(withoutConversationBindings(bindings, [conversation(3)])).toBeNull();
+    expect(withoutConversationBindings(null, [conversation(1)])).toBeNull();
+    expect(withoutConversationBindings(bindings, [conversation(1), conversation(3)])).toEqual({
+      schemaVersion: 1,
+      bindings: [{ conversationId: conversation(2), workstreamId: workstream(2) }],
     });
   });
 

@@ -12,6 +12,11 @@ import {
 export const WORKSTREAM_CONVERSATION_BINDINGS_PATH =
   ".lervo/state/workstreams/conversation-bindings.json";
 const MAXIMUM_CONVERSATION_BINDINGS = 256;
+/**
+ * A selection moves its binding to the newest place only from the older half, so an active
+ * conversation rewrites the file at most once per this many other bindings, not on every prompt.
+ */
+const REFRESH_WINDOW = MAXIMUM_CONVERSATION_BINDINGS / 2;
 const WORKSTREAM_ID = /^wks_[a-f0-9]{24}$/u;
 const CONVERSATION_ID = /^wsp_[a-f0-9]{24}$/u;
 
@@ -22,7 +27,7 @@ export interface WorkstreamConversationBinding {
 
 export interface WorkstreamConversationBindings {
   schemaVersion: 1;
-  /** Oldest binding first; recording a binding moves it to the end. */
+  /** Least recently used first; binding, or selecting from the older half, moves it to the end. */
   bindings: WorkstreamConversationBinding[];
 }
 
@@ -85,7 +90,7 @@ export function conversationWorkstream(
 
 /**
  * The bindings with the conversation bound to the workstream as the newest entry. Past the bound,
- * the oldest bindings are dropped: a conversation that long idle re-binds from its branch.
+ * the least recently used bindings are dropped: such a conversation re-binds from its branch.
  */
 export function withConversationBinding(
   bindings: WorkstreamConversationBindings | null,
@@ -99,6 +104,32 @@ export function withConversationBinding(
     schemaVersion: 1,
     bindings: ordered.slice(Math.max(0, ordered.length - MAXIMUM_CONVERSATION_BINDINGS)),
   };
+}
+
+/**
+ * The bindings after a selection of the conversation, or null when the file needs no write: only a
+ * binding in the older half moves to the newest place. A binding is therefore dropped only after
+ * at least `REFRESH_WINDOW` other conversations were bound or refreshed since its last selection.
+ */
+export function withConversationSelected(
+  bindings: WorkstreamConversationBindings | null,
+  conversationId: string,
+): WorkstreamConversationBindings | null {
+  if (bindings === null) return null;
+  const index = bindings.bindings.findIndex((entry) => entry.conversationId === conversationId);
+  if (index < 0 || index >= bindings.bindings.length - REFRESH_WINDOW) return null;
+  return withConversationBinding(bindings, bindings.bindings[index]!);
+}
+
+/** The bindings without the retired conversations, or null when none of them was bound. */
+export function withoutConversationBindings(
+  bindings: WorkstreamConversationBindings | null,
+  conversationIds: readonly string[],
+): WorkstreamConversationBindings | null {
+  if (bindings === null) return null;
+  const retired = new Set(conversationIds);
+  const kept = bindings.bindings.filter((entry) => !retired.has(entry.conversationId));
+  return kept.length === bindings.bindings.length ? null : { schemaVersion: 1, bindings: kept };
 }
 
 export async function writeWorkstreamConversationBindings(
