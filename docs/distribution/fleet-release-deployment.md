@@ -78,6 +78,8 @@ Never commit generated outputs into the owner's working branch. Report repositor
 
 Confirm that each knowledge host service runs the new CLI without excessive CPU use. Keep delegation provider order identical across hosts. Reader compatibility must precede writer activation; service status alone does not prove runtime readiness.
 
+The ADE's resident `lervo application serve` and `lervo-session-host serve` keep the CLI they started with: installing a new CLI and restarting the Lervo window leave them running, so they can deliver room messages and record owner turns with an older build. On every host with the ADE, find the install each one loaded (`lsof -p <pid> | grep runtimes/cli/installs/`) and report any that still run an older version. They host the owner's working agents, so never stop them; ask the owner when to restart them.
+
 ## Report the observed result
 
 Report every host and repository with its final status, retained receipts, every receipt notice with its undo command, remaining blockers, any Lervo debt with its reason, and the actor responsible for resolving each blocker. Distinguish completed operations from pending verification. Tag creation and GitHub Release availability do not establish npm publication authority or publication success.
