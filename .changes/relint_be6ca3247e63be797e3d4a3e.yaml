@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_be6ca3247e63be797e3d4a3e"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "A conversation an agent starts from another is its sub-conversation: reports to the agent that started it go up to the parent, answers come back down, and its lead closes it with lervo workspace done."

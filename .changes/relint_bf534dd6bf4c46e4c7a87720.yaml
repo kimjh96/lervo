@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_bf534dd6bf4c46e4c7a87720"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Let CAS retention resolve SQL report lookups in bulk, bounded by time per slice, and keep them across passes"

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_d5582500ba34d97d0762f121"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Store each repository knowledge capture that matches its baseline only once, and read stage inputs that name their baseline and large stage data by digest, so a later release can stop copying them into every stage record"
