@@ -18,14 +18,11 @@ import { runTerminalHookCommand } from "../src/terminal-hook-command.js";
 import { parseTerminalHookIngress } from "../src/terminal-hook-input.js";
 import { createTerminalStageObservation } from "../src/terminal-stage-observation.js";
 import { answerClaimHook } from "../src/write-claims.js";
+import { claimFixture, eventsOf, git, type ClaimFixture } from "./conversation-claim-fixture.js";
 import {
   boundConversations,
-  claimFixture,
-  eventsOf,
-  git,
   selectWorkstreamIn,
-  type ClaimFixture,
-} from "./conversation-claim-fixture.js";
+} from "./conversation-workstream-binding-fixture.js";
 
 let app: ClaimFixture;
 

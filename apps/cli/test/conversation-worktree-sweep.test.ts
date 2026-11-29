@@ -21,13 +21,11 @@ import { parseTerminalHookIngress } from "../src/terminal-hook-input.js";
 import { createTerminalStageObservation } from "../src/terminal-stage-observation.js";
 import { applyWorkforceUpkeep } from "../src/upgrade-workforce-upkeep.js";
 import { answerClaimHook } from "../src/write-claims.js";
+import { claimFixture, git, type ClaimFixture } from "./conversation-claim-fixture.js";
 import {
   boundConversations,
-  claimFixture,
-  git,
   selectWorkstreamIn,
-  type ClaimFixture,
-} from "./conversation-claim-fixture.js";
+} from "./conversation-workstream-binding-fixture.js";
 
 const execute = promisify(execFile);
 let app: ClaimFixture | null = null;
