@@ -16,6 +16,8 @@ interface ConversationStore {
    */
   readonly grownAt: Readonly<Record<string, number>>;
   readonly error: string | null;
+  /** The process that holds the session, when `error` is `session_running_elsewhere`. */
+  readonly errorProcess: string | null;
 }
 
 export const useConversationStore = create<ConversationStore>(() => ({
@@ -26,4 +28,5 @@ export const useConversationStore = create<ConversationStore>(() => ({
   arrived: new Set(),
   grownAt: {},
   error: null,
+  errorProcess: null,
 }));

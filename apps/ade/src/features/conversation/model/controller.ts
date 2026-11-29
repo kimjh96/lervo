@@ -83,6 +83,7 @@ export class ConversationController implements ConversationSource {
       arrived: new Set(),
       grownAt: {},
       error: null,
+      errorProcess: null,
     });
     this.unsubscribe.push(this.client.onMessage((message) => this.receive(message)));
     this.unsubscribe.push(
@@ -181,7 +182,7 @@ export class ConversationController implements ConversationSource {
       await this.attachAndLoad();
     } catch (failure) {
       if (!(failure instanceof RequestFailure) || failure.code !== "session_not_found") {
-        useConversationStore.setState({ error: openFailureCode(failure) });
+        useConversationStore.setState(openFailure(failure));
         return;
       }
       try {
@@ -189,7 +190,7 @@ export class ConversationController implements ConversationSource {
         await this.openSession();
         await this.attachAndLoad();
       } catch (reopening) {
-        useConversationStore.setState({ error: openFailureCode(reopening) });
+        useConversationStore.setState(openFailure(reopening));
       }
     }
   }
@@ -227,6 +228,7 @@ export class ConversationController implements ConversationSource {
       sessionId: this.sessionId,
       window: waiting ? current : applyPage(emptyWindow, page, "latest"),
       error: null,
+      errorProcess: null,
     });
   }
 
@@ -302,14 +304,18 @@ export class ConversationController implements ConversationSource {
 }
 
 /**
- * The code a failed open shows. A session another session host or a terminal still runs reads
- * as `session_running_elsewhere`, which the pane explains (ADE sessions, "One process per
- * session"); any other failure keeps the session host's code.
+ * What a failed open shows. A session another session host or a terminal still runs reads as
+ * `session_running_elsewhere`, with the process that holds it, which the pane names (ADE
+ * sessions, "One process per session"); any other failure keeps the session host's code.
  */
-export function openFailureCode(failure: unknown): string {
-  if (!(failure instanceof RequestFailure)) return "session_open_failed";
-  return failure.code === "session_start_failed" &&
-    failure.parameters.reason === "running_elsewhere"
-    ? "session_running_elsewhere"
-    : failure.code;
+export function openFailure(failure: unknown): { error: string; errorProcess: string | null } {
+  if (!(failure instanceof RequestFailure))
+    return { error: "session_open_failed", errorProcess: null };
+  const { reason, process } = failure.parameters;
+  return failure.code === "session_start_failed" && reason === "running_elsewhere"
+    ? {
+        error: "session_running_elsewhere",
+        errorProcess: typeof process === "string" ? process : null,
+      }
+    : { error: failure.code, errorProcess: null };
 }

@@ -1151,7 +1151,15 @@
   "conversation.runningElsewhere": [
     {
       "type": 0,
-      "value": "This conversation is running in another Lervo window or a terminal. Close it there, then open it here again."
+      "value": "Process "
+    },
+    {
+      "type": 1,
+      "value": "process"
+    },
+    {
+      "type": 0,
+      "value": " is using this conversation's session, in another Lervo or a terminal. It opens here once that process ends."
     }
   ],
   "conversation.stop": [

@@ -137,13 +137,22 @@ impl<C: Core> Host<C> {
         // process would settle the turn the first still runs (ADE sessions, "One process per
         // session").
         let (program, provider_session) = (launch.program.clone(), launch.session_id.clone());
-        let held =
-            tokio::task::spawn_blocking(move || holders::holder(&program, &provider_session))
-                .await
-                .ok()
-                .flatten();
-        if held.is_some() {
-            return start_failed(request, "running_elsewhere");
+        let held = tokio::task::spawn_blocking(move || {
+            holders::lasting_holder(&program, &provider_session)
+        })
+        .await
+        .ok()
+        .flatten();
+        if let Some(process) = held {
+            let process = process.to_string();
+            return messages::failed_with(
+                request,
+                RequestFailedMessageCode::SessionStartFailed,
+                &[
+                    ("reason", Some("running_elsewhere")),
+                    ("process", Some(process.as_str())),
+                ],
+            );
         }
         let channel = self.next_channel.fetch_add(1, Ordering::Relaxed);
         let started = match launch.mode {

@@ -54,6 +54,7 @@ export function ConversationPane(props: {
   const intl = useIntl();
   const { source } = props;
   const error = useConversationStore((store) => store.error);
+  const errorProcess = useConversationStore((store) => store.errorProcess);
   const opening = useConversationStore(
     (store) => store.sessionId === null && store.window.items.length === 0 && store.error === null,
   );
@@ -82,7 +83,10 @@ export function ConversationPane(props: {
           <InlineAlert size="meta">
             {/* motion: Changing in place */}
             {error === "session_running_elsewhere" ? (
-              <FormattedMessage id="conversation.runningElsewhere" />
+              <FormattedMessage
+                id="conversation.runningElsewhere"
+                values={{ process: errorProcess ?? "?" }}
+              />
             ) : (
               <FormattedMessage id="conversation.unavailable" values={{ code: error }} />
             )}

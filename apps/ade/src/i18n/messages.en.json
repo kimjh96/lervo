@@ -576,8 +576,8 @@
     "description": "The turn advanced the workstream, on the turn summary line."
   },
   "conversation.runningElsewhere": {
-    "defaultMessage": "This conversation is running in another Lervo window or a terminal. Close it there, then open it here again.",
-    "description": "The session host refused to start the conversation's provider session because another process already runs it."
+    "defaultMessage": "Process {process} is using this conversation's session, in another Lervo or a terminal. It opens here once that process ends.",
+    "description": "The session host refused to start the conversation's provider session because another process already runs it; process is that process's ID."
   },
   "conversation.unavailable": {
     "defaultMessage": "The conversation could not open ({code}).",
