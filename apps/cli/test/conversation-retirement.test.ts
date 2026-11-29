@@ -76,6 +76,8 @@ describe("retiring a conversation's workspace", () => {
     const { first, second, repository } = app;
     // The first conversation claims, changes, and commits src/a.ts; its Stop records the change.
     expect(await write(first.sessionId, first.worktree, "src/a.ts")).toBe("{}\n");
+    // While the first conversation's turn runs, its live lease holds the path against the second.
+    expect(await write(second.sessionId, second.worktree, "src/a.ts")).toContain('"deny"');
     await writeFile(resolve(first.worktree, "src/a.ts"), "export const a = 2;\n");
     await git(first.worktree, "add", "-A");
     await git(first.worktree, "commit", "-m", "a");
@@ -84,8 +86,6 @@ describe("retiring a conversation's workspace", () => {
     const [generation] = await listConversationWorkspaceGenerations(repository, first.workspaceId);
     expect(changes.get(generation!.workspaceId)?.paths).toEqual(["src/a.ts"]);
     expect((await assignmentOf(first.leadAgentId)).lease).not.toBeNull();
-    // Meanwhile the second conversation cannot claim it.
-    expect(await write(second.sessionId, second.worktree, "src/a.ts")).toContain('"deny"');
     await selectWorkstreamIn(first.worktree);
     await selectWorkstreamIn(second.worktree);
     expect((await boundConversations(repository)).sort()).toEqual(
