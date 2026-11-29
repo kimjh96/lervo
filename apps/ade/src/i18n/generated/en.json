@@ -1148,6 +1148,12 @@
       "value": "), so only the conversation's lead received it."
     }
   ],
+  "conversation.runningElsewhere": [
+    {
+      "type": 0,
+      "value": "This conversation is running in another Lervo window or a terminal. Close it there, then open it here again."
+    }
+  ],
   "conversation.stop": [
     {
       "type": 0,

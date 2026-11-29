@@ -80,7 +80,12 @@ export function ConversationPane(props: {
       <Presence className={styles.error}>
         {error === null ? null : (
           <InlineAlert size="meta">
-            <FormattedMessage id="conversation.unavailable" values={{ code: error }} />
+            {/* motion: Changing in place */}
+            {error === "session_running_elsewhere" ? (
+              <FormattedMessage id="conversation.runningElsewhere" />
+            ) : (
+              <FormattedMessage id="conversation.unavailable" values={{ code: error }} />
+            )}
           </InlineAlert>
         )}
       </Presence>

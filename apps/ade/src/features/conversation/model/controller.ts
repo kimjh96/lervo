@@ -181,9 +181,7 @@ export class ConversationController implements ConversationSource {
       await this.attachAndLoad();
     } catch (failure) {
       if (!(failure instanceof RequestFailure) || failure.code !== "session_not_found") {
-        useConversationStore.setState({
-          error: failure instanceof RequestFailure ? failure.code : "session_open_failed",
-        });
+        useConversationStore.setState({ error: openFailureCode(failure) });
         return;
       }
       try {
@@ -191,9 +189,7 @@ export class ConversationController implements ConversationSource {
         await this.openSession();
         await this.attachAndLoad();
       } catch (reopening) {
-        useConversationStore.setState({
-          error: reopening instanceof RequestFailure ? reopening.code : "session_open_failed",
-        });
+        useConversationStore.setState({ error: openFailureCode(reopening) });
       }
     }
   }
@@ -303,4 +299,17 @@ export class ConversationController implements ConversationSource {
       })),
     );
   }
+}
+
+/**
+ * The code a failed open shows. A session another session host or a terminal still runs reads
+ * as `session_running_elsewhere`, which the pane explains (ADE sessions, "One process per
+ * session"); any other failure keeps the session host's code.
+ */
+export function openFailureCode(failure: unknown): string {
+  if (!(failure instanceof RequestFailure)) return "session_open_failed";
+  return failure.code === "session_start_failed" &&
+    failure.parameters.reason === "running_elsewhere"
+    ? "session_running_elsewhere"
+    : failure.code;
 }
