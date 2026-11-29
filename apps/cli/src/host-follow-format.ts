@@ -4,6 +4,8 @@ import type { FollowServiceDefinition, HostFollowServicePlan } from "./host-foll
 import type { HostFollowControl, HostFollowPass } from "./host-follow-state.js";
 import { formatFailureDetail } from "./host-follow-failure-detail.js";
 import { retentionLines } from "./host-retention-report.js";
+import { heldPassText } from "./host-follow-held-pass.js";
+import { REPOSITORY_OWNER_HOLD_CODE } from "./host-follow-policy.js";
 
 /** Why a repository waits: the stages its last plan or receipt left pending or blocked. */
 function repositoryWaits(repository: HostFollowPass["repositories"][number]): string {
@@ -24,7 +26,9 @@ function passLines(pass: HostFollowPass | null): string[] {
       (repository) =>
         `  ${repository.repositoryRoot}: ${repository.outcome}${
           repository.code === null ? "" : ` (${repository.code})`
-        }${repositoryWaits(repository)}`,
+        }${repositoryWaits(repository)}${
+          repository.code === REPOSITORY_OWNER_HOLD_CODE ? `; ${heldPassText(repository)}` : ""
+        }`,
     ),
     ...(pass.retention === undefined
       ? []

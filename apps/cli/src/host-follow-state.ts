@@ -65,6 +65,24 @@ export interface HostFollowRepositoryResult {
    * Node move refused with `node_root_move_store_diverged` (ADR-0676). Absent when none.
    */
   blockedStages?: Array<{ stage: string; reason: string }>;
+  /** When the pass that produced this entry finished; absent from passes of earlier CLIs. */
+  finishedAt?: string;
+  /**
+   * ADR-0561, on a `repository_owner_hold` entry only: the follower's own record of the last pass
+   * that ran this repository. Absent when it recorded none.
+   */
+  lastRunPass?: HostFollowRunPass;
+}
+
+/**
+ * What the last pass that ran a held repository recorded: reason codes and a time only, never a
+ * message or a path. It describes that past pass, not the repository now.
+ */
+export interface HostFollowRunPass {
+  finishedAt: string;
+  outcome: RepositoryUpgradeOutcome;
+  code: string | null;
+  blockedStages: Array<{ stage: string; reason: string }>;
 }
 
 export interface HostFollowStageTiming {
@@ -171,11 +189,23 @@ function validBlockedStages(value: unknown): boolean {
   );
 }
 
+const outcomes = ["current", "blocked", "failed", "host_failure"];
+
+function validRunPass(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    typeof value.finishedAt === "string" &&
+    outcomes.includes(value.outcome as string) &&
+    nullableString(value.code) &&
+    validBlockedStages(value.blockedStages)
+  );
+}
+
 function validRepositoryResult(value: unknown): boolean {
   return (
     isRecord(value) &&
     typeof value.repositoryRoot === "string" &&
-    ["current", "blocked", "failed", "host_failure"].includes(value.outcome as string) &&
+    outcomes.includes(value.outcome as string) &&
     nullableString(value.status) &&
     nullableString(value.code) &&
     Number.isSafeInteger(value.rounds) &&
@@ -189,7 +219,9 @@ function validRepositoryResult(value: unknown): boolean {
     typeof value.elapsedMs === "number" &&
     (value.stageTimings === undefined || validStageTimings(value.stageTimings)) &&
     (value.failure === undefined || validFailureDetail(value.failure, false)) &&
-    (value.blockedStages === undefined || validBlockedStages(value.blockedStages))
+    (value.blockedStages === undefined || validBlockedStages(value.blockedStages)) &&
+    (value.finishedAt === undefined || typeof value.finishedAt === "string") &&
+    (value.lastRunPass === undefined || validRunPass(value.lastRunPass))
   );
 }
 
@@ -235,7 +267,7 @@ function validState(value: unknown): value is HostFollowState {
         typeof lastPass.cliTarget === "string" &&
         nullableString(lastPass.version) &&
         typeof lastPass.finishedAt === "string" &&
-        ["current", "blocked", "failed", "host_failure"].includes(lastPass.outcome as string) &&
+        outcomes.includes(lastPass.outcome as string) &&
         Array.isArray(lastPass.repositories) &&
         lastPass.repositories.every(validRepositoryResult) &&
         (lastPass.retention === undefined || validFollowRetention(lastPass.retention))))
