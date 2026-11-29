@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_fa6b4fa0b5a3fe9853dc7a60"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Read sed -i '' and repeated -e scripts, perl -i code, and here-document bodies correctly when claiming a shell command's paths, and name the words read as paths in a refusal."

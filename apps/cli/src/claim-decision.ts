@@ -20,6 +20,7 @@ import { CLAIM_STORE_BUSY_MS, deferralCode, guardBeforeLock } from "./claim-defe
 import { resolveClaimHolder } from "./claim-holder.js";
 import { claimRefusalMessage } from "./claim-message.js";
 import { groupHeldPaths, groupPaths, refusalGroups } from "./claim-refusal-groups.js";
+import { shellWordsOf, withShellWords } from "./claim-shell-words.js";
 import {
   locateClaimTargets,
   unignoredClaimPaths,
@@ -60,6 +61,7 @@ async function denial(
   repositoryRoot: string,
   refusals: readonly AssignmentPathRefusal[],
   workspaces: readonly AgentWorkspace[],
+  shellWords: readonly string[],
 ): Promise<ClaimDecision> {
   const [named, ...others] = refusalGroups(refusals);
   const first = named![0]!;
@@ -72,7 +74,10 @@ async function denial(
     paths,
     ...held,
     holder,
-    message: claimRefusalMessage({ code: first.code, paths, ...held, holder }),
+    message: withShellWords(
+      claimRefusalMessage({ code: first.code, paths, ...held, holder }),
+      shellWords,
+    ),
     ...(others.length === 0
       ? {}
       : {
@@ -107,7 +112,7 @@ async function refuseOtherCheckout(
     holderWorkspaceId: null,
   }));
   await recordOtherCheckoutRefusals(request, refusals, now).catch(() => undefined);
-  return denial(request.session.repositoryRoot, refusals, []);
+  return denial(request.session.repositoryRoot, refusals, [], shellWordsOf(request.intent));
 }
 
 async function recordOtherCheckoutRefusals(
@@ -181,7 +186,12 @@ async function widen(
       now,
     });
     if (result.refusals.length !== 0)
-      return denial(session.repositoryRoot, result.refusals, workspaces);
+      return denial(
+        session.repositoryRoot,
+        result.refusals,
+        workspaces,
+        shellWordsOf(request.intent),
+      );
     return result.status === "deferred"
       ? {
           decision: "defer",

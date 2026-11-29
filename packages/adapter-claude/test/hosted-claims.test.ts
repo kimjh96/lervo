@@ -3,11 +3,17 @@ import { describe, expect, it } from "vitest";
 import { claudeClaimAnswer, claudeWriteIntent } from "../src/index.js";
 
 const cwd = "/work/repo";
-function bash(command: string) {
+function shell(command: string) {
   const intent = claudeWriteIntent("Bash", { command }, cwd);
   if (intent === null) throw new Error("A shell call always has an intent.");
   return intent;
 }
+/** A shell call's intent with each target's path and kind, leaving out the word it came from. */
+function bash(command: string) {
+  const intent = shell(command);
+  return { ...intent, targets: intent.targets.map(({ path, kind }) => ({ path, kind })) };
+}
+const files = (command: string) => bash(command).targets.map((target) => target.path);
 
 describe("what a Claude Code tool call writes", () => {
   it("reads a file tool's own path, never its content", () => {
@@ -110,5 +116,90 @@ describe("the pre-tool hook's answer", () => {
         permissionDecisionReason: "Ciel holds src/a.ts.",
       },
     });
+  });
+});
+
+describe("what an in-place sed or perl edits", () => {
+  it("reads BSD sed's separate backup suffix as the suffix, never as the script", () => {
+    // Refusals came from `1s/a/b/` read as a path (issue #746).
+    expect(files("sed -i '' '1s/a/b/' src/a.ts")).toEqual(["/work/repo/src/a.ts"]);
+    expect(files("sed -i .bak 's/x/y/' src/a.ts src/b.ts")).toEqual([
+      "/work/repo/src/a.ts",
+      "/work/repo/src/b.ts",
+    ]);
+    expect(files("sed -i.bak 's/x/y/' src/a.ts")).toEqual(["/work/repo/src/a.ts"]);
+    expect(files("sed -i 's/x/y/' src/a.ts")).toEqual(["/work/repo/src/a.ts"]);
+  });
+
+  it("reads every -e and -f value and long script option as a script", () => {
+    expect(files("sed -i '' -e 's/a/b/' -e 's/c/d/' src/a.ts")).toEqual(["/work/repo/src/a.ts"]);
+    expect(files("sed -i -f edits.sed src/a.ts")).toEqual(["/work/repo/src/a.ts"]);
+    expect(files("sed --in-place --expression='s/a/b/' src/a.ts")).toEqual(["/work/repo/src/a.ts"]);
+    expect(files("sed --in-place=.bak --expression 's/a/b/' -- src/a.ts")).toEqual([
+      "/work/repo/src/a.ts",
+    ]);
+    expect(files("sed -ne 's/a/b/p' src/a.ts")).toEqual([]);
+  });
+
+  it("reads perl's -e code and attached backup suffix the same way", () => {
+    expect(files("perl -pi -e 's/a/b/' -e 's/c/d/' src/a.ts")).toEqual(["/work/repo/src/a.ts"]);
+    expect(files("perl -i.bak -pe 's/a/b/' src/a.ts")).toEqual(["/work/repo/src/a.ts"]);
+    expect(files("perl -i fix.pl src/a.ts")).toEqual(["/work/repo/src/a.ts"]);
+    expect(files("perl -pe 's/a/b/' src/a.ts")).toEqual([]);
+  });
+});
+
+describe("what a here-document's body is", () => {
+  it("is text, so a conflict marker in it is never a redirection", () => {
+    // A `>>>>>>> main` line once became the claimed path `>>>>>` (pli_fb978098).
+    const command = [
+      "cat > notes/merge.md <<'EOF'",
+      "<<<<<<< HEAD",
+      "ours",
+      "=======",
+      "theirs",
+      ">>>>>>> main",
+      "rm -rf src",
+      "EOF",
+      "touch done.txt",
+    ].join("\n");
+    expect(bash(command)).toEqual({
+      toolClass: "shell",
+      targets: [
+        { path: "/work/repo/notes/merge.md", kind: "file" },
+        { path: "/work/repo/done.txt", kind: "file" },
+      ],
+      detection: "parsed",
+    });
+  });
+
+  it("ends at its delimiter, with tabs before it under <<-, and reads a here-string as input", () => {
+    expect(files("cat <<-END > a.txt\n\t>>>>>>> x\n\tEND\ntouch b.txt")).toEqual([
+      "/work/repo/a.txt",
+      "/work/repo/b.txt",
+    ]);
+    expect(files("cat << EOF > a.txt; tee c.txt <<< hi\n> not-a-file\nEOF")).toEqual([
+      "/work/repo/a.txt",
+      "/work/repo/c.txt",
+    ]);
+  });
+
+  it("leaves a redirection operand that looks like an operator to the turn's end", () => {
+    expect(bash("echo x >> '>>>>>'")).toEqual({
+      toolClass: "shell",
+      targets: [],
+      detection: "undetected",
+    });
+  });
+});
+
+describe("the word a shell target came from", () => {
+  it("is kept on the target, so a refusal can show what was read as a path", () => {
+    expect(shell("sed -i '' '1s/a/b/' src/a.ts").targets).toEqual([
+      { path: "/work/repo/src/a.ts", kind: "file", operand: "src/a.ts" },
+    ]);
+    expect(
+      claudeWriteIntent("Edit", { file_path: "src/a.ts" }, cwd)?.targets[0],
+    ).not.toHaveProperty("operand");
   });
 });
