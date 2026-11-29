@@ -384,6 +384,14 @@ describe("turn evidence for cached-base and Stop-less turns (schema 17, ADR-0669
   const stop = (cwd: string, session: string) =>
     hook(cwd, { hook_event_name: "Stop", session_id: session, last_assistant_message: "Done." });
 
+  /**
+   * A whole second `seconds` after `iso`. `utimes` passes a Date as fractional seconds, which
+   * cannot hold every millisecond exactly; the hook truncates the stored mtime, so a time such as
+   * `…23.020` could read back as `…23.019`. Whole seconds survive the round trip.
+   */
+  const secondsAfter = (iso: string, seconds: number) =>
+    new Date((Math.floor(Date.parse(iso) / 1000) + seconds) * 1000);
+
   /** What launcher version 9 leaves when it answers `session`'s prompt from the cache at `at`. */
   async function cachedPrompt(session: string, at: Date, content: string | null = base) {
     const directory = terminalCachedBaseDirectory();
@@ -420,7 +428,7 @@ describe("turn evidence for cached-base and Stop-less turns (schema 17, ADR-0669
     await writeFile(resolve(root, "login.ts"), "export const zebraQuartzContent = 1;\n");
     await stop(root, "cached-a");
     const [context] = await events(root, ["terminal.context.prepared"]);
-    const delivered = new Date(Date.parse(context!.occurredAt) + 2000);
+    const delivered = secondsAfter(context!.occurredAt, 2);
     const digest = await cachedPrompt("cached-a", delivered);
     await stop(root, "cached-a");
     // A retried Stop, or a served one followed by an in-process one, adds nothing.
@@ -468,7 +476,7 @@ describe("turn evidence for cached-base and Stop-less turns (schema 17, ADR-0669
     const [first] = await events(root, ["terminal.context.prepared"]);
     // The owner interrupts turn 1, which changed a file; the launcher answers turn 2 from the cache.
     await writeFile(resolve(root, "login.ts"), "export const maximum = 1024;\n");
-    const delivered = new Date(Date.parse(first!.occurredAt) + 1000);
+    const delivered = secondsAfter(first!.occurredAt, 1);
     await cachedPrompt("cached-b", delivered);
     await stop(root, "cached-b");
 
@@ -504,7 +512,7 @@ describe("turn evidence for cached-base and Stop-less turns (schema 17, ADR-0669
     await say(root, "cached-c", "Raise it.");
     const [first] = await events(root, ["terminal.context.prepared"]);
     // An older launcher's empty turn file still dates the cached-base prompt.
-    const delivered = new Date(Date.parse(first!.occurredAt) + 1000);
+    const delivered = secondsAfter(first!.occurredAt, 1);
     await cachedPrompt("cached-c", delivered, null);
     await say(root, "cached-c", "Go on.");
 
@@ -524,7 +532,7 @@ describe("turn evidence for cached-base and Stop-less turns (schema 17, ADR-0669
     const root = await sandbox(17);
     await say(root, "cached-torn", "Raise it.");
     const [first] = await events(root, ["terminal.context.prepared"]);
-    await cachedPrompt("cached-torn", new Date(Date.parse(first!.occurredAt) + 1000));
+    await cachedPrompt("cached-torn", secondsAfter(first!.occurredAt, 1));
     // The launcher writes the file in place; a hook can read it before the write completes.
     const file = resolve(
       terminalCachedBaseDirectory(),
@@ -618,7 +626,7 @@ describe("turn evidence for cached-base and Stop-less turns (schema 17, ADR-0669
     const root = await sandbox(16);
     await say(root, "older-writer", "Raise it.");
     const [first] = await events(root, ["terminal.context.prepared"]);
-    await cachedPrompt("older-writer", new Date(Date.parse(first!.occurredAt) + 1000));
+    await cachedPrompt("older-writer", secondsAfter(first!.occurredAt, 1));
     await stop(root, "older-writer");
     expect(
       await events(root, ["terminal.turn.observed", "terminal.turn.cached_base_observed"]),
