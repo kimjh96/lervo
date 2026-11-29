@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
+import { MAXIMUM_GENERATED_INSTRUCTIONS } from "@lervo/context";
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -148,5 +149,41 @@ describe("repository document layout enforcement", () => {
     ).rejects.toThrow(
       "blocked by document_directory_file_capacity_exceeded in notes (observed 33, projected 34, limit 32)",
     );
+  });
+
+  it("bounds the owner-rule folder by what context delivers, not the authored default", async () => {
+    const root = await repository();
+    const rules = resolve(root, "docs/instructions/generated");
+    await mkdir(rules, { recursive: true });
+    const rule = (index: number) =>
+      `docs/instructions/generated/rule_${String(index).padStart(24, "0")}.md`;
+    await Promise.all(
+      Array.from({ length: 32 }, (_, index) => writeFile(resolve(root, rule(index)), "# Rule\n")),
+    );
+    const create = (index: number) => ({
+      path: rule(index),
+      action: "create" as const,
+      desiredHash: sha256(`# Rule ${index}\n`),
+    });
+    // axli, 2026-11-30: eleven accepted owner rules were refused at the authored limit of 32.
+    const eleven = Array.from({ length: 11 }, (_, index) => create(32 + index));
+    await expect(
+      authorizeCurrentRepositoryDocumentLayout({ repositoryRoot: root, operations: eleven }),
+    ).resolves.toMatchObject({ schemaVersion: 1 });
+    const past = Array.from({ length: 33 }, (_, index) => create(32 + index));
+    await expect(
+      authorizeCurrentRepositoryDocumentLayout({ repositoryRoot: root, operations: past }),
+    ).rejects.toThrow(
+      `blocked by document_directory_file_capacity_exceeded in docs/instructions/generated (observed 32, projected 65, limit ${MAXIMUM_GENERATED_INSTRUCTIONS})`,
+    );
+    // A sibling authored folder keeps the ordinary bound.
+    const authored = Array.from({ length: 33 }, (_, index) => ({
+      path: `docs/instructions/guide-${index}.md`,
+      action: "create" as const,
+      desiredHash: sha256(`# Guide ${index}\n`),
+    }));
+    await expect(
+      authorizeCurrentRepositoryDocumentLayout({ repositoryRoot: root, operations: authored }),
+    ).rejects.toThrow("in docs/instructions (observed 0, projected 33, limit 32)");
   });
 });

@@ -19,6 +19,8 @@ export type { ContextQualitySourceBytes } from "./quality-sections.js";
 export * from "./quality-readiness.js";
 
 export {
+  GENERATED_INSTRUCTION_DIRECTORY,
+  MAXIMUM_GENERATED_INSTRUCTIONS,
   generatedInstructionPaths,
   readInstructionSource,
   type InstructionSource,

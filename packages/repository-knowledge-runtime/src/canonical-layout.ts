@@ -3,6 +3,7 @@ import {
   canonicalJson,
   evaluateCurrentRepositoryDocumentLayout,
   sha256,
+  withGeneratedInstructionCapacity,
 } from "@lervo/repository-knowledge";
 import type { CanonicalDraft } from "./canonical-assessment-contract.js";
 
@@ -26,7 +27,7 @@ export async function canonicalDocumentLayout(
     decisionRoot: taxonomy.decisionRoot,
     routes: taxonomy.routes,
     maxLeafDocuments: taxonomy.maxLeafDocuments,
-    capacity: taxonomy.documentPolicy.capacity,
+    capacity: withGeneratedInstructionCapacity(taxonomy.documentPolicy.capacity),
     roles: taxonomy.documentPolicy.roles,
     observed: evaluation.observed,
   };

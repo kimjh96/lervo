@@ -18,6 +18,7 @@ import {
   readInstructionApplyFailures,
   readInstructionCandidateExchangeState,
 } from "@lervo/repository-knowledge-runtime";
+import { MAXIMUM_GENERATED_INSTRUCTIONS } from "@lervo/context";
 import { openProjectStorage } from "@lervo/project-storage";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -326,7 +327,8 @@ describe("owner-stated rules the document layout refuses (#762)", () => {
     const wsl = await hubHost("owner");
     const generated = resolve(wsl.root, "docs/instructions/generated");
     await mkdir(generated, { recursive: true });
-    for (let index = 0; index < 32; index += 1)
+    // ADR-0684: the folder holds as many rules as context delivers.
+    for (let index = 0; index < MAXIMUM_GENERATED_INSTRUCTIONS; index += 1)
       await writeFile(
         resolve(generated, `note-${String(index).padStart(2, "0")}.md`),
         `# Note ${index}\n\nKeep this note.\n`,

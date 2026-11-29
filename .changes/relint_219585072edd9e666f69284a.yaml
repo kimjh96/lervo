@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_219585072edd9e666f69284a"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Owner rules fit up to the 64 that context delivers in docs/instructions/generated/, instead of being refused at the 32-document limit for authored folders."
