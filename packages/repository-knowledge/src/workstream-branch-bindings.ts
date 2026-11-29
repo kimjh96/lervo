@@ -1,14 +1,16 @@
-import { constants } from "node:fs";
-import { lstat, mkdir, open, readFile, rename, rm } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { rm } from "node:fs/promises";
+import { resolve } from "node:path";
 
 import { RepositoryKnowledgeError } from "./types.js";
+import {
+  readWorkstreamSelectionFile,
+  writeWorkstreamSelectionFile,
+} from "./workstream-selection-file.js";
 
 /** Local selection only: which workstream each checked-out branch continues. Never canonical. */
 export const WORKSTREAM_BRANCH_BINDINGS_PATH = ".lervo/state/workstreams/bindings.json";
 const CURRENT_WORKSTREAM_PATH = ".lervo/state/workstreams/current.json";
 const MAXIMUM_BINDINGS = 256;
-const MAXIMUM_BYTES = 64 * 1024;
 const WORKSTREAM_ID = /^wks_[a-f0-9]{24}$/u;
 // Git ref names: no control characters, spaces, `~^:?*[\`, `..`, or `@{`.
 const BRANCH_NAME = /^(?!.*\.\.)(?!.*@\{)[^\s~^:?*[\\\x00-\x1f\x7f]{1,255}$/u;
@@ -46,20 +48,12 @@ function validBindings(value: unknown): value is WorkstreamBranchBindings {
 export async function readWorkstreamBranchBindings(
   repositoryRoot: string,
 ): Promise<WorkstreamBranchBindings | null> {
-  let content: string;
-  try {
-    const path = resolve(repositoryRoot, WORKSTREAM_BRANCH_BINDINGS_PATH);
-    const stats = await lstat(path);
-    if (!stats.isFile() || stats.isSymbolicLink() || stats.size > MAXIMUM_BYTES)
-      throw new RepositoryKnowledgeError(
-        "knowledge_source_unsafe",
-        "The workstream branch bindings are not a safe regular file.",
-      );
-    content = await readFile(path, "utf8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw error;
-  }
+  const content = await readWorkstreamSelectionFile(
+    repositoryRoot,
+    WORKSTREAM_BRANCH_BINDINGS_PATH,
+    "workstream branch bindings",
+  );
+  if (content === null) return null;
   let value: unknown;
   try {
     value = JSON.parse(content);
@@ -72,32 +66,6 @@ export async function readWorkstreamBranchBindings(
       "The workstream branch bindings do not satisfy the v1 contract.",
     );
   return value;
-}
-
-async function writeAtomically(root: string, path: string, content: string): Promise<void> {
-  const target = resolve(root, path);
-  const directory = dirname(target);
-  await mkdir(directory, { recursive: true, mode: 0o700 });
-  const stats = await lstat(directory);
-  if (!stats.isDirectory() || stats.isSymbolicLink())
-    throw new RepositoryKnowledgeError(
-      "knowledge_source_unsafe",
-      "The workstream projection directory is unsafe.",
-    );
-  const temporary = `${target}.bind-${process.pid}`;
-  await rm(temporary, { force: true });
-  const handle = await open(
-    temporary,
-    constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0),
-    0o600,
-  );
-  try {
-    await handle.writeFile(content);
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
-  await rename(temporary, target);
 }
 
 export async function writeWorkstreamBranchBindings(
@@ -116,7 +84,7 @@ export async function writeWorkstreamBranchBindings(
       "knowledge_reconciliation_conflict",
       "The workstream branch bindings do not satisfy the v1 contract.",
     );
-  await writeAtomically(
+  await writeWorkstreamSelectionFile(
     repositoryRoot,
     WORKSTREAM_BRANCH_BINDINGS_PATH,
     `${JSON.stringify(sorted)}\n`,
