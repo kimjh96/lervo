@@ -129,7 +129,7 @@ describe("tool lines", () => {
     );
   });
 
-  it("names a line's other commands after what Lervo did, as the agent's own", () => {
+  it("shows a line's other commands after what Lervo did, without the tool's name", () => {
     const text =
       "lervo workstream current --context 2>&1 | head -80; echo ---; ls -la; ls docs; git log -5";
     const mixed = (status: "succeeded" | "failed") =>
@@ -143,7 +143,8 @@ describe("tool lines", () => {
         },
       });
     const closed = render(mixed("succeeded"));
-    expect(closed).toMatch(/Read the workstream.*Bash.*ls -la; ls docs; git log -5/su);
+    expect(closed).toMatch(/Read the workstream.*ls -la; ls docs; git log -5/su);
+    expect(closed).not.toContain("Bash");
     expect(closed).not.toContain("head -80");
     expect(closed).toContain("data-shared");
     // Opened, the line shows the exact command it ran.
