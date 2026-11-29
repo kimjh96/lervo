@@ -18,7 +18,14 @@ import { runTerminalHookCommand } from "../src/terminal-hook-command.js";
 import { parseTerminalHookIngress } from "../src/terminal-hook-input.js";
 import { createTerminalStageObservation } from "../src/terminal-stage-observation.js";
 import { answerClaimHook } from "../src/write-claims.js";
-import { claimFixture, eventsOf, git, type ClaimFixture } from "./conversation-claim-fixture.js";
+import {
+  boundConversations,
+  claimFixture,
+  eventsOf,
+  git,
+  selectWorkstreamIn,
+  type ClaimFixture,
+} from "./conversation-claim-fixture.js";
 
 let app: ClaimFixture;
 
@@ -82,6 +89,11 @@ describe("retiring a conversation's workspace", () => {
     expect((await assignmentOf(first.leadAgentId)).lease).not.toBeNull();
     // Meanwhile the second conversation cannot claim it.
     expect(await write(second.sessionId, second.worktree, "src/a.ts")).toContain('"deny"');
+    await selectWorkstreamIn(first.worktree);
+    await selectWorkstreamIn(second.worktree);
+    expect((await boundConversations(repository)).sort()).toEqual(
+      [first.workspaceId, second.workspaceId].sort(),
+    );
 
     await expect(
       retireHostedWorkspace(first.workspaceId, hostedWorkspaceRetireEffects()),
@@ -103,6 +115,8 @@ describe("retiring a conversation's workspace", () => {
     await expect(lstat(first.worktree)).rejects.toMatchObject({ code: "ENOENT" });
     // The second conversation now claims the path the retired one held.
     expect(await write(second.sessionId, second.worktree, "src/a.ts")).toBe("{}\n");
+    // Its workstream binding goes; a retired conversation never resumes.
+    expect(await boundConversations(repository)).toEqual([second.workspaceId]);
     // The second conversation's records stay.
     expect(
       (await listConversationWorkspaceGenerations(repository, second.workspaceId)).map(

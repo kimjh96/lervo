@@ -4,23 +4,25 @@ import { promisify } from "node:util";
 import { gitCheckedOutBranchFromFiles } from "@lervo/orchestrator";
 import type { WorkstreamSnapshot } from "@lervo/schemas";
 import {
-  conversationWorkstream,
+  MAXIMUM_WORKSTREAM_BRANCH_BINDINGS,
   readWorkstreamBranchBindings,
-  readWorkstreamConversationBindings,
-  withConversationBinding,
+  RepositoryKnowledgeError,
   writeWorkstreamBranchBindings,
-  writeWorkstreamConversationBindings,
   type WorkstreamBranchBindings,
-  type WorkstreamConversationBindings,
 } from "@lervo/repository-knowledge";
+
+import { ConversationScope } from "./workstream-conversation-scope.js";
+
+const BRANCH_BINDINGS_FULL =
+  "The workstream branch bindings are full: every bound branch still exists. Delete merged local branches, then retry.";
 
 const execute = promisify(execFile);
 
-async function git(root: string, args: string[]): Promise<string | null> {
+async function git(root: string, args: string[], maxBuffer = 4096): Promise<string | null> {
   try {
     const { stdout } = await execute("git", ["-C", root, ...args], {
       timeout: 5_000,
-      maxBuffer: 4096,
+      maxBuffer,
     });
     const value = stdout.trim();
     return value.length === 0 ? null : value;
@@ -71,55 +73,38 @@ export type WorkstreamBranchSelection =
   | { kind: "bound"; branch: string; workstreamId: string; bindings: WorkstreamBranchBindings }
   | { kind: "unbound"; branch: string; bindings: WorkstreamBranchBindings };
 
-/**
- * A conversation worktree's own binding, read so that any failure leaves selection to the branch:
- * the file is a local convenience, and an unreadable one is neither guessed at nor overwritten.
- */
-class ConversationScope {
-  private constructor(
-    private readonly bindingsRoot: string,
-    readonly conversationId: string,
-    private bindings: WorkstreamConversationBindings | null,
-  ) {}
-
-  static async open(
-    bindingsRoot: string,
-    conversationId: string | null | undefined,
-  ): Promise<ConversationScope | null> {
-    if (conversationId === null || conversationId === undefined) return null;
-    try {
-      const bindings = await readWorkstreamConversationBindings(bindingsRoot);
-      return new ConversationScope(bindingsRoot, conversationId, bindings);
-    } catch {
-      return null;
-    }
-  }
-
-  get workstreamId(): string | undefined {
-    return conversationWorkstream(this.bindings, this.conversationId);
-  }
-
-  async bind(workstreamId: string): Promise<void> {
-    if (this.workstreamId === workstreamId) return;
-    const next = withConversationBinding(this.bindings, {
-      conversationId: this.conversationId,
-      workstreamId,
-    });
-    try {
-      await writeWorkstreamConversationBindings(this.bindingsRoot, next);
-      this.bindings = next;
-    } catch {
-      // The branch binding still selects; the conversation re-binds from it on a later call.
-    }
-  }
+/** The repository's local branch names, or null when Git cannot list them. */
+async function localBranches(root: string): Promise<Set<string> | null> {
+  const listing = await git(
+    root,
+    ["for-each-ref", "--format=%(refname)", "refs/heads"],
+    MAXIMUM_WORKSTREAM_BRANCH_BINDINGS * 1024,
+  );
+  if (listing === null) return null;
+  return new Set(listing.split("\n").map((ref) => ref.slice("refs/heads/".length)));
 }
 
-function withBranchBinding(
+/**
+ * The bindings with `branch` bound to the workstream, kept within their bound: past it, the
+ * bindings of branches Git no longer has go first, never the default branch's. Null when they
+ * still do not fit.
+ */
+async function withBranchBinding(
+  root: string,
   bindings: WorkstreamBranchBindings,
   branch: string,
   workstreamId: string,
-): WorkstreamBranchBindings {
-  return { ...bindings, bindings: { ...bindings.bindings, [branch]: workstreamId } };
+): Promise<WorkstreamBranchBindings | null> {
+  const next = { ...bindings, bindings: { ...bindings.bindings, [branch]: workstreamId } };
+  if (Object.keys(next.bindings).length <= MAXIMUM_WORKSTREAM_BRANCH_BINDINGS) return next;
+  const existing = await localBranches(root);
+  if (existing === null) return null;
+  const kept = Object.entries(next.bindings).filter(
+    ([name]) => name === branch || name === bindings.defaultBranch || existing.has(name),
+  );
+  return kept.length <= MAXIMUM_WORKSTREAM_BRANCH_BINDINGS
+    ? { ...bindings, bindings: Object.fromEntries(kept) }
+    : null;
 }
 
 /**
@@ -182,8 +167,15 @@ export async function selectBranchWorkstream(input: {
   if (workstreamId === undefined) return { kind: "unbound", branch, bindings };
   await scope?.bind(workstreamId);
   if ((scope === null || !onDefaultBranch) && bindings.bindings[branch] !== workstreamId) {
-    bindings = withBranchBinding(bindings, branch, workstreamId);
-    await writeWorkstreamBranchBindings(bindingsRoot, bindings);
+    const next = await withBranchBinding(input.root, bindings, branch, workstreamId);
+    // A conversation still selects without the mirror, so a full file only skips it. A plain
+    // checkout's successor has no other binding and fails closed.
+    if (next === null && scope === null)
+      throw new RepositoryKnowledgeError("knowledge_reconciliation_conflict", BRANCH_BINDINGS_FULL);
+    if (next !== null) {
+      bindings = next;
+      await writeWorkstreamBranchBindings(bindingsRoot, bindings);
+    }
   }
   return { kind: "bound", branch, workstreamId, bindings };
 }
@@ -200,14 +192,15 @@ export async function bindCheckedOutBranch(
 ): Promise<void> {
   const branch = await observeCheckedOutBranch(root);
   if (branch === null) return;
+  const conversation = await ConversationScope.open(bindingsRoot, conversationId);
+  await conversation?.bind(workstreamId);
   const bindings = (await readWorkstreamBranchBindings(bindingsRoot)) ?? {
     schemaVersion: 1 as const,
     defaultBranch: await resolveDefaultBranch(root, branch),
     bindings: {},
   };
-  await writeWorkstreamBranchBindings(
-    bindingsRoot,
-    withBranchBinding(bindings, branch, workstreamId),
-  );
-  await (await ConversationScope.open(bindingsRoot, conversationId))?.bind(workstreamId);
+  const next = await withBranchBinding(root, bindings, branch, workstreamId);
+  if (next !== null) await writeWorkstreamBranchBindings(bindingsRoot, next);
+  else if (conversation?.workstreamId !== workstreamId)
+    throw new RepositoryKnowledgeError("knowledge_reconciliation_conflict", BRANCH_BINDINGS_FULL);
 }

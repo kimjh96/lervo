@@ -237,4 +237,72 @@ describe("branch-bound workstream selection", () => {
       feature: conversationWork,
     });
   }, 60_000);
+
+  it("keeps the branch bindings within their bound by dropping branches Git no longer has", async () => {
+    const root = await gitRepository();
+    const repositoryWide = await start(root, "Repository program");
+    const conversationWork = `wks_${"e".repeat(24)}`;
+    const gone = Object.fromEntries(
+      Array.from({ length: 255 }, (_, index) => [`gone-${index}`, conversationWork]),
+    );
+    const full = {
+      schemaVersion: 1,
+      defaultBranch: "main",
+      bindings: { main: repositoryWide, ...gone },
+    };
+    await writeFile(resolve(root, bindingsPath), JSON.stringify(full));
+    await writeFile(
+      resolve(root, conversationBindingsPath),
+      JSON.stringify({
+        schemaVersion: 1,
+        bindings: [{ conversationId, workstreamId: conversationWork }],
+      }),
+    );
+    await git(root, "switch", "-q", "-c", "next");
+
+    expect(await selectBranchWorkstream({ root, conversationId, projected: null })).toMatchObject({
+      kind: "bound",
+      workstreamId: conversationWork,
+    });
+    expect((await bindings(root)).bindings).toEqual({
+      main: repositoryWide,
+      next: conversationWork,
+    });
+  }, 60_000);
+
+  it("skips a conversation's mirror when every bound branch still exists", async () => {
+    const root = await gitRepository();
+    const repositoryWide = await start(root, "Repository program");
+    const conversationWork = `wks_${"e".repeat(24)}`;
+    const head = await git(root, "rev-parse", "HEAD");
+    const names = Array.from({ length: 255 }, (_, index) => `kept-${index}`);
+    for (const name of names) await git(root, "update-ref", `refs/heads/${name}`, head);
+    const full = {
+      schemaVersion: 1,
+      defaultBranch: "main",
+      bindings: {
+        main: repositoryWide,
+        ...Object.fromEntries(names.map((name) => [name, conversationWork])),
+      },
+    };
+    await writeFile(resolve(root, bindingsPath), JSON.stringify(full));
+    await mkdir(resolve(root, ".lervo/state/workstreams"), { recursive: true });
+    await writeFile(
+      resolve(root, conversationBindingsPath),
+      JSON.stringify({
+        schemaVersion: 1,
+        bindings: [{ conversationId, workstreamId: conversationWork }],
+      }),
+    );
+    await git(root, "switch", "-q", "-c", "one-more");
+
+    expect(await selectBranchWorkstream({ root, conversationId, projected: null })).toMatchObject({
+      kind: "bound",
+      workstreamId: conversationWork,
+    });
+    expect(Object.keys((await bindings(root)).bindings)).toHaveLength(256);
+    await expect(bindCheckedOutBranch(root, `wks_${"f".repeat(24)}`, root)).rejects.toMatchObject({
+      code: "knowledge_reconciliation_conflict",
+    });
+  }, 60_000);
 });

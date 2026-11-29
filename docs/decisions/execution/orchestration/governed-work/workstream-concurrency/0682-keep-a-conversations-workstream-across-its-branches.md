@@ -18,12 +18,26 @@ A checkout is a conversation worktree when its newest workspace record, found by
 
 `.lervo/state/workstreams/conversation-bindings.json`, in the registered repository, maps conversations to workstreams:
 
-| Field           | Meaning                                                                                             |
-| --------------- | --------------------------------------------------------------------------------------------------- |
-| `schemaVersion` | `1`.                                                                                                |
-| `bindings`      | At most 256 `{ conversationId, workstreamId }` entries, oldest binding first, one per conversation. |
+| Field           | Meaning                                                                                                  |
+| --------------- | -------------------------------------------------------------------------------------------------------- |
+| `schemaVersion` | `1`.                                                                                                     |
+| `bindings`      | At most 256 `{ conversationId, workstreamId }` entries, least recently used first, one per conversation. |
 
-Recording a binding moves it to the end. Past 256, the oldest entries are dropped; a dropped conversation binds again from its branch the next time it resolves. The file is mode `0600`, Git-ignored, local only, and never canonical. It holds only conversation and workstream IDs, with no paths, titles, or content.
+The file is mode `0600`, Git-ignored, local only, and never canonical. It holds only conversation and workstream IDs, with no paths, titles, or content.
+
+### Bound and eviction
+
+The bound evicts the least recently used conversation, not the first one recorded. Binding a conversation moves its entry to the end. Selecting a conversation also moves its entry to the end, but only when the entry sits in the older half, the first 128 places. A selection in the newer half writes nothing. Each prompt selects the workstream, so without this rule every prompt in every conversation would rewrite the file. Rewriting it that often would also make concurrent writers in different worktrees lose each other's updates more often.
+
+Past 256, the entries at the front are dropped. A conversation is therefore dropped only after at least 128 other conversations were bound or selected from the older half since its own last selection. A dropped conversation binds again from its checked-out branch on its next selection. Its branch still holds the mirrored binding, so the conversation loses nothing unless it also moved to a new branch in between.
+
+### Retirement
+
+`lervo workspace retire` and the upgrade's sweep of conversations whose worktree is gone remove the retired conversations' bindings. A retired conversation never resumes: `lervo workspace restore` opens a new workspace with its own conversation and workstream. Left in place, a retired conversation's binding would only take a place a live conversation needs, and at 256 it would push out a live one. Removal is best effort after retirement succeeds, and the bound evicts a binding that a failed removal leaves behind. The branch bindings the conversation mirrored stay, as every branch binding does under ADR-0526.
+
+### Branch bindings stay within their bound
+
+Mirroring adds a `bindings.json` entry for each branch a conversation uses, and that file rejects more than 256 entries. In this repository on 2026-11-30 it already held 89, and 23 of them named branches that no longer existed. When a write would pass the bound, it first drops the bindings of branches that Git no longer has, never the default branch's. If the file is still full, a conversation's mirror is skipped, because the conversation binding still selects. A plain checkout's start or successor still fails closed with `knowledge_reconciliation_conflict`, with a message that tells the owner to delete merged local branches.
 
 The conversation bindings use their own file. `bindings.json` validates every key as a Git branch name, which rejects `:` and other characters a conversation key could hold. An older CLI in the rollback window would then refuse the whole file with `knowledge_reconciliation_conflict`. No older CLI reads the new file.
 
@@ -51,7 +65,8 @@ No event type, event field, or Hub schema changes.
 ## Failure meaning
 
 - An unreadable, unsafe, or invalid conversation bindings file, or workspace records that cannot be read, leaves selection to the branch. Lervo neither guesses from the file nor overwrites it. A failed write of the file is ignored for the same reason, and the conversation binds again on a later call.
-- `bindings.json` still fails closed as ADR-0526 states.
+- An unsafe or invalid `bindings.json` still fails closed as ADR-0526 states.
+- A failed removal at retirement does not fail the retirement.
 
 ## Consequences
 
@@ -61,4 +76,6 @@ An agent can move its conversation worktree to a new branch per pull request and
 
 - CLI tests start a conversation worktree, switch it to two new branches, update the workstream between them, and keep the same workstream and revision. The new branch is bound to it in `bindings.json`.
 - A `bindings.json` written in the old format binds the conversation on first use and never gains a non-branch key. A second conversation keeps its own workstream. A plain checkout's new branch selects nothing, and its refused update names the branch and `lervo workstream start` without a path.
-- Unit tests round-trip the file with mode `0600`, drop the oldest entry past 256, fail closed on invalid, duplicated, or linked files, fall back to the branch on an unreadable file, apply the successor rule to a conversation, and leave the default branch's binding in place.
+- Unit tests round-trip the file with mode `0600` and fail closed on invalid, duplicated, or linked files. Another unit test fills 256 entries, selects the oldest so it moves to the end, and binds a new conversation, which drops the second-oldest. A selection in the newer half writes nothing.
+- Further tests fall back to the branch on an unreadable file, apply the successor rule to a conversation, and leave the default branch's binding in place. A full `bindings.json` drops bindings of branches that are gone. When every bound branch still exists, the mirror is skipped while the conversation stays bound.
+- Retirement and sweep tests bind two conversations, retire or sweep one, and keep only the other's binding.

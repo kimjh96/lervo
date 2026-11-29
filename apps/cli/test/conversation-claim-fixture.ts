@@ -10,6 +10,7 @@ import { expect, vi } from "vitest";
 
 import { registerAgent } from "@lervo/agent-workforce";
 import { openProjectStorage, resolveRepositoryCoordinationHome } from "@lervo/project-storage";
+import { readWorkstreamConversationBindings } from "@lervo/repository-knowledge";
 
 import { COORDINATION_GATE_FILE } from "../src/coordination-gate.js";
 
@@ -180,4 +181,19 @@ export async function closeGateByFile(repository: string): Promise<string> {
   const path = resolve(home.root, COORDINATION_GATE_FILE);
   await writeFile(path, "", { mode: 0o600 });
   return path;
+}
+
+/** Selects the worktree's workstream, as each prompt does, so its conversation is bound. */
+export async function selectWorkstreamIn(worktree: string): Promise<void> {
+  const observed = io(worktree);
+  expect(
+    await runCli(["workstream", "current", "--json"], observed.io),
+    observed.stderr.join(""),
+  ).toBe(0);
+}
+
+/** The conversations the repository binds to a workstream. */
+export async function boundConversations(repository: string): Promise<string[]> {
+  const bindings = await readWorkstreamConversationBindings(repository);
+  return (bindings?.bindings ?? []).map((binding) => binding.conversationId);
 }
