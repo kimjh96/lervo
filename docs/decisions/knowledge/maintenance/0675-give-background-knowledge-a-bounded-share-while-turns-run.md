@@ -108,6 +108,7 @@ The share spends the same delegated budget as any background call. It adds no bu
 - With conversations open but idle, background knowledge runs at the ordinary rate. During a long working stretch it still makes at least four calls an hour.
 - A tool call that runs longer than ten minutes without a transcript write makes its turn look idle, so up to two background calls may run beside it. They wait on the provider; the turn waits on its tool.
 - Stale open-turn markers stop deferring knowledge ten minutes after their last transcript write, not six hours after their prompt.
+- In a session whose `subagents/` directory holds more entries than the bound, the directory's modification time stands in for its files. An existing subagent that keeps writing its transcript does not move that time, so while only that subagent works, its turn looks idle after ten minutes. A new subagent file moves it again.
 - Follow-up: account-wide accounting. A host running residents for several repositories could read every registered repository's markers, so one team turn limits all of them. Verification: a turn in one registered repository makes another repository's admission take only the share.
 - Follow-up: the CLI's `terminal-open-turns.ts` keeps its own copy of the marker validator, because another conversation held that path when this landed. It should import the runtime contract, verified by the existing open-turn and settlement tests.
 
