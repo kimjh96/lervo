@@ -17,6 +17,7 @@ import {
 } from "./knowledge-convergence-ownership.js";
 import { knowledgeWorkerFailureLine } from "./knowledge-worker-failure.js";
 import { untilTerminated } from "./process-termination.js";
+import { asCliResident } from "./cli-resident-record.js";
 
 import { openProjectStorage } from "@lervo/project-storage";
 import type {
@@ -131,7 +132,7 @@ export async function runKnowledgeWorkerCommand(
           io.stderr(knowledgeWorkerFailureLine(error, storage.paths.repositoryRoot)),
       });
       try {
-        await untilTerminated();
+        await asCliResident("knowledge_worker", untilTerminated);
       } finally {
         await stop();
         await storage.close();

@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import { serveCoreLinkOverStandardStreams } from "./application-serve-command.js";
+import { asCliResident } from "./cli-resident-record.js";
 import { formatOperatingAttention } from "./operating-attention-format.js";
 import { inspectOperatingAttention } from "./operating-attention-inspection.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
@@ -35,7 +36,7 @@ export async function runApplicationCommand(
     }
     if (parsed.positionals.length === 1 && parsed.positionals[0] === "serve") {
       if (parsed.values.stdio !== true) throw new Error("lervo application serve needs --stdio.");
-      return await serveCoreLinkOverStandardStreams();
+      return await asCliResident("application_serve", serveCoreLinkOverStandardStreams);
     }
     if (parsed.positionals.length !== 1 || parsed.positionals[0] !== "attention") {
       throw new Error("The application action is invalid.");

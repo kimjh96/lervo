@@ -1,3 +1,4 @@
+import { asCliResident } from "./cli-resident-record.js";
 import { startHostKnowledgeResidents } from "./knowledge-host-residents.js";
 import {
   applyKnowledgeHostServiceEnvironment,
@@ -57,7 +58,7 @@ export async function runHostKnowledgeResidentsCommand(
     onFailure: (root, error) => io.stderr(knowledgeWorkerFailureLine(error, root)),
   });
   try {
-    await untilTerminated();
+    await asCliResident("knowledge_host_worker", untilTerminated);
   } finally {
     stopLogBound();
     await stop();

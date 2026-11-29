@@ -16,6 +16,7 @@ import type { InspectOperatingAttention } from "./operating-attention-inspection
 import type { KnowledgeMaterializationWaitTiming } from "./knowledge-materialization-wait.js";
 import type { UpgradeResidentExclusionOptions } from "./upgrade-resident-exclusion.js";
 import type { UpgradeHostOptions } from "./upgrade-host.js";
+import type { ObserveCliResidents } from "./upgrade-cli-residents.js";
 
 export interface CliIo {
   cwd: string;
@@ -57,6 +58,8 @@ export interface CliServices {
   knowledgeCycleAdmission?: UpgradeResidentExclusionOptions | undefined;
   /** Test seam: the home and process listing the upgrade's host-wide stages observe and change. */
   upgradeHost?: UpgradeHostOptions | undefined;
+  /** Test seam: the ADR-0685 resident observation `lervo upgrade` reports. */
+  observeCliResidents?: ObserveCliResidents | undefined;
 }
 
 export type CliServiceOverrides = Partial<CliServices>;

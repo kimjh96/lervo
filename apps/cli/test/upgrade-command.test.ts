@@ -246,6 +246,47 @@ describe("lervo upgrade", () => {
     await expect(access(resolve(root, "docs/knowledge/index.md"))).rejects.toThrow();
   });
 
+  it("names a resident that runs an older CLI without changing the plan ID (ADR-0685)", async () => {
+    const root = await repository();
+    const stale = {
+      resident: "application_serve" as const,
+      processId: 82551,
+      runningVersion: "0.72.0",
+      installedVersion: "0.74.0",
+      startedAt: "2026-11-29T10:33:00.000Z",
+      ageSeconds: 7200,
+    };
+    const observeCliResidents = async () => ({
+      status: "observed" as const,
+      installedVersion: "0.74.0",
+      stale: [stale],
+      unknownCount: 1,
+    });
+    const quiet: string[] = [];
+    expect(await runCli(["upgrade", "--json"], io(root, quiet, []))).toBe(0);
+    const json: string[] = [];
+    expect(await runCli(["upgrade", "--json"], io(root, json, []), { observeCliResidents })).toBe(
+      0,
+    );
+    const [before, after] = [quiet, json].map(
+      (output) =>
+        JSON.parse(output.join("")) as { planId: string; cliResidents: { stale: unknown[] } },
+    );
+    expect(after!.planId).toBe(before!.planId);
+    expect(before!.cliResidents.stale).toEqual([]);
+    expect(after!.cliResidents).toEqual({
+      status: "observed",
+      installedVersion: "0.74.0",
+      stale: [stale],
+      unknownCount: 1,
+    });
+    const text: string[] = [];
+    expect(await runCli(["upgrade"], io(root, text, []), { observeCliResidents })).toBe(0);
+    expect(text.join("")).toContain(
+      "resident: lervo application serve (pid 82551) runs lervo 0.72.0; lervo 0.74.0 is installed; restart it when you choose (lervo application attention)\nresidents: 1 unknown; their records could not be judged\n",
+    );
+  });
+
   it("refreshes stale built-in workforce role bindings before Node reconciliation", async () => {
     const root = await repository();
     const agent = await registerAgent({ repositoryRoot: root, roleId: "developer" });
