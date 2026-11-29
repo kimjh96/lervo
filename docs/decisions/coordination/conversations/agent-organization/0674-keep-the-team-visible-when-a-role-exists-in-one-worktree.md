@@ -29,21 +29,26 @@ Two defects combined. A role was written where only one checkout could read it. 
 
 ### An agent whose role does not resolve is listed as `role_unresolved`
 
-- `listAgents` verifies each agent against its role contract. If an agent's role does not resolve in the reading checkout, the read returns that agent with a `roleResolution` field instead of failing. Every other agent is listed as before.
+- `listAgents` verifies each agent against its role contract and capability binding. If the reading checkout cannot verify an agent, the read returns that agent with a `roleResolution` field instead of failing. Every other agent is listed as before.
 - **Name:** `role_unresolved`, carried as `roleResolution: { status: "unresolved", code }` on the listed agent and on the core link's `agents.list` summary.
-- **Required fields:** `status`, always `unresolved`, and `code`, the roles package's stable reason: `role_not_found`, `role_profile_invalid`, or `role_contract_stale`. The agent keeps its stored `roleId`, `roleVersion`, and `roleContractHash`.
+- **Required fields:** `status`, always `unresolved`, and `code`, a stable reason. The agent keeps its stored `roleId`, `roleVersion`, and `roleContractHash`. The codes are:
+  - `role_not_found`: the role is missing in this checkout.
+  - `role_profile_invalid`: the checkout's role sources are invalid.
+  - `role_contract_stale`: the role resolves, but the agent's binding names another version or contract hash, such as a sibling worktree whose commit holds an older copy.
+  - `capability_binding_stale`: the agent's capability binding no longer matches its role's permissions or the installed packages, or a package it names is missing here.
 - **Privacy:** the state names only the role ID already on the agent and a fixed code. It carries no file path and no error message. It is a read-time projection: the registry never stores it, and a read ignores one that was stored.
 - **Failure meaning:** the agent is shown and nothing more. The checkout cannot verify its binding, so it grants nothing under that role:
   - No work is assigned to it. Every assignment reaches an agent through a claim, and claiming, a managed run's execution authority, widening a conversation lease, and recording or acknowledging a handoff fail with `agent_role_unresolved`.
   - No session is launched for it. Starting a conversation with it, joining it to one, and reopening its session fail with `agent_role_unresolved` before any worktree or provider process is made.
   - Commands that resolve the role themselves, such as organization authority, fail with the role's own code.
   - Listing, display, pausing, resuming, retiring, renaming, marks, and moving the agent to a role that resolves need no contract and still work. A change to another agent writes the unresolved agent's record back unchanged.
-- A stale binding of a role that does resolve still fails the read with `agent_state_conflict`. The role-binding migration repairs that case. This decision does not change it.
+- A stale binding of a role that does resolve is a listed state, `role_contract_stale`, not a failed read. So is a drifted capability binding, `capability_binding_stale`. The role-binding migration still repairs both, and until it does, work under that agent fails with `agent_role_unresolved`.
+- A legacy record without a role version that the current built-in contract cannot bind still fails the read with `workforce_state_invalid`. It is invalid stored state that the upgrade repairs, not a checkout's view of a valid binding.
 
 ## Consequences
 
 - A role added in an ADE workspace resolves at once in the main checkout and every sibling worktree. A hire there is visible to the whole team.
 - If a role source goes missing, the ADE still lists the team. The affected agent shows the reason, and only work under its role stops.
 - A role added from a linked worktree is an uncommitted file in the main checkout until someone commits it. The main checkout already holds template roles the same way.
-- A sibling worktree whose commit holds an older copy of an edited role still resolves that copy until its branch catches up. Its agents' bindings fail there with `agent_state_conflict` until then.
+- A sibling worktree whose commit holds an older copy of an edited role still resolves that copy until its branch catches up. It lists the whole team, with the role's agents marked `role_contract_stale`, and work under them fails there until then.
 - `listAssignments` still fails as a whole when a live assignment's role does not resolve. Making assignments degrade the same way is a separate follow-up.
