@@ -96,12 +96,12 @@ export class RoomRouter {
     this.contexts.set(sessionId, context);
   }
 
-  /** The agent of a session whose conversation the core loaded, or null. */
   /** The conversation a session takes part in, as its room knows it. */
   conversationOf(sessionId: string): string | null {
     return this.contexts.get(sessionId)?.workspaceId ?? null;
   }
 
+  /** The agent of a session whose conversation the core loaded, or null. */
   agentOf(sessionId: string): string | null {
     return this.contexts.get(sessionId)?.agentId ?? null;
   }

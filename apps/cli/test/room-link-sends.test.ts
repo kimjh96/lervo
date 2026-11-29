@@ -128,6 +128,28 @@ describe("work an agent sends to a teammate's conversation", () => {
     expect(await selfSendChain(path, "agt_mach", pair, later)).toBe(0);
   });
 
+  it("loses no waiting send when sends, deliveries, and owner turns write at once", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "lervo-room-sends-"));
+    directories.push(directory);
+    const path = join(directory, "room-sends.json");
+    const at = new Date("2026-11-28T00:00:00.000Z");
+    const { sendId: _sendId, preparedAt: _preparedAt, ...request } = send;
+    const first = await recordPendingSend(path, request, at);
+    // Each writer reads the whole file and writes it back; overlapping, one would drop another's.
+    await Promise.all([
+      ...Array.from({ length: 8 }, (_, index) =>
+        recordPendingSend(path, { ...request, sentBy: `agt_${index}` }, at),
+      ),
+      ...Array.from({ length: 8 }, (_, index) => recordOwnerTurn(path, `wsp_${index}`, at)),
+      dropPendingSend(path, first?.sendId ?? "", at),
+    ]);
+    const waiting = await Promise.all(
+      Array.from({ length: 8 }, (_, index) => pendingSendsOf(path, `agt_${index}`, at)),
+    );
+    expect(waiting.map((sends) => sends.length)).toEqual(Array(8).fill(1));
+    expect(await pendingSendsOf(path, "agt_bora", at)).toEqual([]);
+  });
+
   it("delivers a send to the lead's session once, at the sender's turn end, and settles it", async () => {
     const tasks: Promise<void>[] = [];
     const settled: string[] = [];

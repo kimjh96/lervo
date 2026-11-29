@@ -7,6 +7,7 @@ import { dirname, resolve } from "node:path";
 import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-knowledge-runtime";
 
 import { hostedLaunchRecordsPath } from "./hosted-launch-records.js";
+import { withRoomSendsLock } from "./room-sends-lock.js";
 
 /** The sends kept at once; the oldest is dropped past it. */
 export const PENDING_SEND_LIMIT = 16;
@@ -132,12 +133,21 @@ async function writeSends(path: string, file: SendsFile): Promise<void> {
 
 /**
  * Adds a send, keeping the newest {@link PENDING_SEND_LIMIT}. It refuses past
- * {@link AGENT_SENDS_PER_HOUR} sends of one agent in an hour by returning null.
+ * {@link AGENT_SENDS_PER_HOUR} sends of one agent in an hour by returning null. Like every writer
+ * of the file, it reads and rewrites it under the lock.
  */
-export async function recordPendingSend(
+export function recordPendingSend(
   path: string,
   send: Omit<PendingSend, "sendId" | "preparedAt">,
   now = new Date(),
+): Promise<PendingSend | null> {
+  return withRoomSendsLock(path, () => appendPendingSend(path, send, now));
+}
+
+async function appendPendingSend(
+  path: string,
+  send: Omit<PendingSend, "sendId" | "preparedAt">,
+  now: Date,
 ): Promise<PendingSend | null> {
   const file = await readSends(path, now);
   if (file.sent.filter((entry) => entry.agentId === send.sentBy).length >= AGENT_SENDS_PER_HOUR)
@@ -190,18 +200,20 @@ export async function selfSendChain(
  * Records that the owner spoke in `workspaceId`, which ends any lead's run of sends that reaches
  * it. Only the newest such entry per conversation is kept, so the file stays bounded.
  */
-export async function recordOwnerTurn(
+export function recordOwnerTurn(
   path: string,
   workspaceId: string,
   now = new Date(),
 ): Promise<void> {
-  const file = await readSends(path, now);
-  const sent = file.sent.filter(
-    (entry) => !(entry.agentId === OWNER_TURN && entry.to === workspaceId),
-  );
-  await writeSends(path, {
-    ...file,
-    sent: [...sent, { agentId: OWNER_TURN, at: now.toISOString(), to: workspaceId }],
+  return withRoomSendsLock(path, async () => {
+    const file = await readSends(path, now);
+    const sent = file.sent.filter(
+      (entry) => !(entry.agentId === OWNER_TURN && entry.to === workspaceId),
+    );
+    await writeSends(path, {
+      ...file,
+      sent: [...sent, { agentId: OWNER_TURN, at: now.toISOString(), to: workspaceId }],
+    });
   });
 }
 
@@ -215,12 +227,10 @@ export async function pendingSendsOf(
 }
 
 /** Drops a send once the core delivered it. */
-export async function dropPendingSend(
-  path: string,
-  sendId: string,
-  now = new Date(),
-): Promise<void> {
-  const file = await readSends(path, now);
-  const sends = file.sends.filter((send) => send.sendId !== sendId);
-  if (sends.length !== file.sends.length) await writeSends(path, { ...file, sends });
+export function dropPendingSend(path: string, sendId: string, now = new Date()): Promise<void> {
+  return withRoomSendsLock(path, async () => {
+    const file = await readSends(path, now);
+    const sends = file.sends.filter((send) => send.sendId !== sendId);
+    if (sends.length !== file.sends.length) await writeSends(path, { ...file, sends });
+  });
 }
