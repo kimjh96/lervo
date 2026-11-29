@@ -40,7 +40,9 @@
   padding-inline: var(--space-16) var(--space-10);
 }
 
-/* What waits to go with the text takes the card's whole first line. */
+/* What waits to go with the text takes the card's whole first line, so it starts where the
+   field's text does. The place around it is the card's item: once that place came between them,
+   an inline card's tray sat on the field's line, left of the text (owner, 2026-11-29). */
 .attachments {
   flex-basis: 100%;
   min-width: 0;
