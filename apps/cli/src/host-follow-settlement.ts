@@ -1,4 +1,3 @@
-import { readRepositoryHold } from "@lervo/repository-registry";
 import { errorCode } from "./command-error-output.js";
 import {
   readActivationJournal,
@@ -9,11 +8,7 @@ import type {
   HostFollowCycleDependencies,
   HostFollowStepResult,
 } from "./host-follow-cycle-contract.js";
-import {
-  FOLLOW_INSTALL_FAILURE_LIMIT,
-  repositoryPassOrder,
-  scheduleRepositoryRetry,
-} from "./host-follow-policy.js";
+import { FOLLOW_INSTALL_FAILURE_LIMIT } from "./host-follow-policy.js";
 import { pointFollowRuntime, readActiveCli, type ActiveCli } from "./host-follow-runtime.js";
 import {
   withFailedTag,
@@ -24,11 +19,14 @@ import {
   type RepositoryUpgradeOutcome,
 } from "./host-follow-state.js";
 import { reconcilePendingActivations } from "./host-link-activation.js";
-import { runRepositoryPass } from "./host-repository-pass.js";
-import { followPassRetention } from "./host-follow-retention.js";
 import { rollbackActivation } from "./host-upgrade-rollback.js";
 import type { RepositoryUpgradeFailureDetail } from "./host-follow-failure-detail.js";
 import { mergeRepositoryResults } from "./host-follow-due.js";
+import {
+  passRepositories,
+  passWithActiveCli,
+  runPassWithActiveCli,
+} from "./host-follow-active-pass.js";
 
 /** Passes cut short by an outside signal, such as the OOM killer, before that counts as a host failure. */
 export const FOLLOW_INTERRUPTION_LIMIT = 3;
@@ -62,72 +60,6 @@ const outcomeRank: Record<RepositoryUpgradeOutcome, number> = {
   host_failure: 3,
 };
 
-/**
- * Runs `lervo upgrade` on the given repositories with the active CLI and schedules each retry.
- * Null when a stop or an outside signal cut the pass short; nothing is recorded then.
- * `yieldedRoots` names the repositories a newer release stopped the pass before (ADR-0589).
- */
-async function runPassWithActiveCli(
-  dependencies: HostFollowCycleDependencies,
-  roots: readonly string[],
-  active: ActiveCli,
-  previous: HostFollowPass | null,
-  yieldToRelease?: () => Promise<boolean>,
-): Promise<{ pass: HostFollowPass; yieldedRoots: string[] } | null> {
-  const blockedPlanIds = new Map(
-    (previous?.repositories ?? []).flatMap((repository) =>
-      repository.outcome === "blocked" && repository.planId !== null
-        ? [[repository.repositoryRoot, repository.planId] as const]
-        : [],
-    ),
-  );
-  const raw = await runRepositoryPass(roots, {
-    run: dependencies.runRepositoryUpgrade,
-    signal: dependencies.signal,
-    blockedPlanIds,
-    ...(yieldToRelease === undefined ? {} : { yieldToRelease }),
-    repositoryHeld:
-      dependencies.repositoryHeld ??
-      (async (repositoryRoot) => (await readRepositoryHold(repositoryRoot)) !== null),
-  });
-  if (raw.outcome === "interrupted") return null;
-  const retention = await followPassRetention(dependencies);
-  const finishedAt = dependencies.upgrade.now();
-  const pass: HostFollowPass = {
-    cliTarget: active.target ?? "",
-    version: active.version,
-    finishedAt: finishedAt.toISOString(),
-    outcome: raw.outcome,
-    repositories: raw.repositories.map((entry) =>
-      scheduleRepositoryRetry(
-        entry,
-        previous?.repositories.find((item) => item.repositoryRoot === entry.repositoryRoot),
-        finishedAt,
-      ),
-    ),
-    retention,
-  };
-  return { pass, yieldedRoots: raw.yieldedRoots ?? [] };
-}
-
-/** A pass over every given repository; a release pass and a converging pass never yield. */
-export async function passWithActiveCli(
-  dependencies: HostFollowCycleDependencies,
-  roots: readonly string[],
-  active: ActiveCli,
-  previous: HostFollowPass | null,
-): Promise<HostFollowPass | null> {
-  return (await runPassWithActiveCli(dependencies, roots, active, previous))?.pass ?? null;
-}
-
-/** ADR-0589: every registered repository, those left in Lervo debt last (ADR-0561). */
-export async function passRepositories(
-  dependencies: HostFollowCycleDependencies,
-  lastPass: HostFollowPass | null,
-): Promise<string[]> {
-  return repositoryPassOrder(await dependencies.listRepositories(), lastPass);
-}
-
 /** What a pass that installs no release did, and whether a newer release stopped it early. */
 export interface NonReleasePassResult extends HostFollowStepResult {
   yielded: boolean;
@@ -147,7 +79,11 @@ export async function retryRepositories(
   yieldToRelease?: () => Promise<boolean>,
 ): Promise<NonReleasePassResult> {
   const previous = state.lastPass as HostFollowPass;
-  const ran = await runPassWithActiveCli(dependencies, roots, active, previous, yieldToRelease);
+  const ran = await runPassWithActiveCli(dependencies, roots, active, {
+    recorded: previous,
+    retry: true,
+    yieldToRelease,
+  });
   if (ran === null) return { state, step: { outcome: "interrupted" }, yielded: false };
   const retried = ran.pass;
   const repositories = mergeRepositoryResults(
@@ -189,8 +125,7 @@ export async function upgradeRepositories(
     dependencies,
     await passRepositories(dependencies, state.lastPass),
     active,
-    null,
-    yieldToRelease,
+    { recorded: state.lastPass, yieldToRelease },
   );
   if (ran === null) return { state, step: { outcome: "interrupted" }, yielded: false };
   const yielded = ran.yieldedRoots.length > 0;
@@ -241,7 +176,7 @@ async function rollBack(
     dependencies,
     await passRepositories(dependencies, initial.lastPass),
     restored,
-    null,
+    initial.lastPass,
   );
   // An interrupted converging pass is simply due again: the link names another CLI than lastPass.
   if (converged !== null) state = { ...state, lastPass: converged };
@@ -329,7 +264,7 @@ export async function settleInFlight(
     dependencies,
     await passRepositories(dependencies, initial.lastPass),
     active,
-    null,
+    initial.lastPass,
   );
   let hostFailure: string | null = null;
   let failing:
