@@ -2,6 +2,8 @@ name: Commit convention
 
 on:
   pull_request:
+    # `edited` re-checks the title after a rename; the default types never see one.
+    types: [opened, synchronize, reopened, edited]
   push:
     branches: [main]
 
@@ -32,8 +34,14 @@ jobs:
         uses: pnpm/action-setup@d15e628ca66d93ee5f352c71671a7bc6a97af5c9 # v6.0.8
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-      - name: Validate pull request commits
+      - name: Validate pull request title
         if: github.event_name == 'pull_request'
+        env:
+          PULL_REQUEST_TITLE: ${{ github.event.pull_request.title }}
+        run: printf '%s\n' "$PULL_REQUEST_TITLE" | pnpm commit:lint --verbose
+      - name: Validate pull request commits
+        # Runs after a failed title check too, so one run reports both.
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}

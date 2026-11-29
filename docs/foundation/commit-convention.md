@@ -1,7 +1,7 @@
 # Commit convention
 
 Status: `active`
-As of: 2026-08-25
+As of: 2026-11-29
 
 Lervo follows [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/). Every commit header uses:
 
@@ -43,4 +43,6 @@ Check one message through stdin:
 printf '%s\n' 'feat(cli): add repository upgrade planning' | pnpm commit:lint
 ```
 
-CI validates every commit introduced by a pull request and every commit pushed to `main`. An invalid message fails the convention job without rewriting history. Validation uses `@commitlint/config-conventional` and the package-derived scope list.
+CI validates every commit introduced by a pull request and every commit pushed to `main`. An invalid message fails the convention job without rewriting history.
+
+A pull request title follows the same header form, because the merge commit carries it. The convention job checks the title with the same configuration when the pull request opens, receives commits, reopens, or is edited, so a renamed title is checked again. An edit to the body alone runs the job too, which keeps the check's result current for the latest title. Validation uses `@commitlint/config-conventional` and the package-derived scope list.
