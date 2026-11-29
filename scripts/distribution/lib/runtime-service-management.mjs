@@ -674,6 +674,19 @@ async function stopForUpgrade(input, context) {
   );
 }
 
+/** The predecessor definition was never replaced, so restarting it restores the service. */
+async function restartUnchangedPredecessor(input, context, wasOperational) {
+  if (!wasOperational) return;
+  const activated = await activate(input, context);
+  let restored = activated
+    ? await startedServiceStatus(input, context)
+    : await serviceStatus(input, context);
+  if (activated && isOperationalServiceStatus(restored))
+    restored = await stabilizedServiceStatus(input, context, restored);
+  if (!activated || !isOperationalServiceStatus(restored))
+    fail("service_upgrade_unknown", "The previous service could not be restarted after a refusal.");
+}
+
 async function upgrade(input, expected, previous, context) {
   const current = await currentTarget(context.target);
   // A configuration-only transition or an ADR-0573 restart replaces the same definition.
@@ -713,7 +726,14 @@ async function upgrade(input, expected, previous, context) {
       );
     }
   }
-  await context.configurationTransition?.apply();
+  try {
+    await context.configurationTransition?.apply();
+  } catch (error) {
+    // ADR-0681: a transition that refused before changing anything restarts its predecessor.
+    if (error?.predecessorUnchanged !== true) throw error;
+    await restartUnchangedPredecessor(input, context, wasOperational);
+    throw error;
+  }
   await replaceTarget(context.target, expected);
   let activated = await activate(input, context);
   let after = activated

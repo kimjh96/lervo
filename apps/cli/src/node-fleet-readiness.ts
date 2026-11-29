@@ -124,6 +124,8 @@ export async function observeNodeFleetReadiness(request: {
   ports: NodeFleetApplyPorts;
   allowHubUnavailable: boolean;
   baseline?: NodeReadinessBaseline;
+  /** ADR-0681: a shorter bound than 600 seconds, for a transition that holds writers off. */
+  limitMs?: number;
 }): Promise<Readiness> {
   const read = request.ports.readHealth ?? readNodeFleetHealthSnapshot;
   const wait =
@@ -141,8 +143,12 @@ export async function observeNodeFleetReadiness(request: {
     request.notBefore.getTime(),
   );
   let deadline = idleObservationLimit;
+  const limit =
+    request.limitMs === undefined
+      ? maximumObservationLimit
+      : Math.min(maximumObservationLimit, Math.ceil(request.limitMs / readyIntervalMs));
   let attempt = 0;
-  for (; attempt < Math.min(deadline, maximumObservationLimit); attempt += 1) {
+  for (; attempt < Math.min(deadline, limit); attempt += 1) {
     try {
       const current = await read(request.path);
       const currentIdentity = `${current.processId}\0${current.startedAt}`;

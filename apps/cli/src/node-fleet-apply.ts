@@ -11,7 +11,6 @@ import {
   registerRepository,
   repositoryRegistryPathBesideNodeFleet,
   type NodeFleetOnboardingPlan,
-  type NodeFleetServiceManager,
   type RegisterNodeFleetInstanceResult,
 } from "@lervo/repository-registry";
 
@@ -30,6 +29,7 @@ import {
   type NodeFleetApplyPorts,
   type NodeFleetApplyReceipt,
   type NodeFleetServiceResult,
+  type NodeFleetTransitionParticipant,
 } from "./node-fleet-apply-contract.js";
 import {
   captureNodeFleetReadinessBaseline,
@@ -40,6 +40,7 @@ import {
   verifyNodeFleetConfigBinding,
 } from "./node-fleet-config-binding.js";
 import { transitionLegacyNodeSingleton } from "./node-fleet-legacy-transition.js";
+import { nodeServiceArgs as serviceArgs } from "./node-fleet-service-args.js";
 import { pointCurrentNodeRuntimeAt } from "./node-runtime-pointer.js";
 import { nodeServiceToolDirectories } from "./node-service-tool-directories.js";
 import {
@@ -56,43 +57,26 @@ export {
 } from "./node-fleet-readiness.js";
 export { assertNodeFleetExecutable } from "./node-fleet-runtime-material.js";
 
-function serviceArgs(input: {
-  action: "install" | "upgrade" | "rollback" | "remove";
-  manager: NodeFleetServiceManager;
-  instance: string;
-  definition: string;
-  executable: string;
-  config: string;
-  pathDirectories: readonly string[];
-  previousDefinition?: string;
-  configurationSource?: string;
-}): string[] {
-  return [
-    "--action",
-    input.action,
-    "--manager",
-    input.manager,
-    "--runtime",
-    "node",
-    "--instance",
-    input.instance,
-    "--definition",
-    input.definition,
-    ...(input.previousDefinition === undefined
-      ? []
-      : ["--previous-definition", input.previousDefinition]),
-    "--executable",
-    input.executable,
-    ...(input.pathDirectories.length === 0
-      ? []
-      : ["--path-directories", input.pathDirectories.join(":")]),
-    "--config",
-    input.config,
-    ...(input.configurationSource === undefined
-      ? []
-      : ["--configuration-source", input.configurationSource]),
-    "--write",
-  ];
+/** The current plan must be the approved one, with a safe target and explicit legacy authority. */
+function assertApplicablePlan(
+  current: NodeFleetOnboardingPlan,
+  approvedPlanId: string,
+  transitionLegacy: boolean | undefined,
+): void {
+  if (current.planId !== approvedPlanId)
+    fail("node_fleet_plan_stale", "The Node fleet plan changed before apply.");
+  if (current.service.targetState === "conflict")
+    fail("node_fleet_service_conflict", "The repository service target is unsafe or conflicting.");
+  if (current.service.legacyTargetState !== "absent" && !transitionLegacy)
+    fail(
+      "node_fleet_legacy_transition_required",
+      "A legacy singleton service requires explicit transition authority.",
+    );
+  if (transitionLegacy && current.service.legacyTargetState !== "present_unverified")
+    fail(
+      "node_fleet_legacy_transition_required",
+      "The legacy singleton is absent or unsafe and cannot be transitioned.",
+    );
 }
 
 export async function applyNodeFleetOnboarding(input: {
@@ -114,6 +98,8 @@ export async function applyNodeFleetOnboarding(input: {
   configurationSource?: string;
   /** ADR-0579: the caller's description of the bundled runtime; absent, it is read again. */
   describeLauncher?: DescribeInstalledNodeLauncher;
+  /** ADR-0681: a step that joins this upgrade's transition, such as a history move. */
+  participant?: NodeFleetTransitionParticipant;
 }): Promise<NodeFleetApplyReceipt> {
   const startedAt = performance.now();
   const ports = input.ports ?? {};
@@ -127,20 +113,7 @@ export async function applyNodeFleetOnboarding(input: {
     ...(input.homeDirectory === undefined ? {} : { homeDirectory: input.homeDirectory }),
   };
   const current = await createNodeFleetOnboardingPlan(planInput);
-  if (current.planId !== input.plan.planId)
-    fail("node_fleet_plan_stale", "The Node fleet plan changed before apply.");
-  if (current.service.targetState === "conflict")
-    fail("node_fleet_service_conflict", "The repository service target is unsafe or conflicting.");
-  if (current.service.legacyTargetState !== "absent" && !input.transitionLegacy)
-    fail(
-      "node_fleet_legacy_transition_required",
-      "A legacy singleton service requires explicit transition authority.",
-    );
-  if (input.transitionLegacy && current.service.legacyTargetState !== "present_unverified")
-    fail(
-      "node_fleet_legacy_transition_required",
-      "The legacy singleton is absent or unsafe and cannot be transitioned.",
-    );
+  assertApplicablePlan(current, input.plan.planId, input.transitionLegacy);
 
   const configPath = await verifyNodeFleetConfigBinding({
     plan: current,
@@ -215,6 +188,7 @@ export async function applyNodeFleetOnboarding(input: {
         options,
       );
     } else if (service.change === "upgraded" && (rollbackDefinition || restoreConfiguration)) {
+      await input.participant?.beforeCompensation();
       // ADR-0672: undoing a move also carries the configuration back to the checkout it left.
       await manageRuntimeService(
         serviceArgs({
@@ -286,7 +260,12 @@ export async function applyNodeFleetOnboarding(input: {
             ? {}
             : { configurationSource: input.configurationSource }),
         }),
-        options,
+        input.participant === undefined
+          ? options
+          : {
+              ...options,
+              prepareConfigurationTransition: input.participant.prepareConfigurationTransition,
+            },
       )) as NodeFleetServiceResult;
     } else {
       service = (await manageRuntimeService(
@@ -319,7 +298,11 @@ export async function applyNodeFleetOnboarding(input: {
       ports,
       allowHubUnavailable: input.allowHubUnavailableReadiness === true,
       baseline,
+      ...(input.participant === undefined ? {} : { limitMs: input.participant.readinessLimitMs }),
     });
+    // ADR-0681: the participant's last check before the registry records the result; a refusal
+    // compensates like a readiness failure.
+    await input.participant?.confirm();
     const completionStartedAt = performance.now();
     let registry: RegisterNodeFleetInstanceResult;
     try {

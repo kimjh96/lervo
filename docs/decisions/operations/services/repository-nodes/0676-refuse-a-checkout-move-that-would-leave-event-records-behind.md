@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-11-29
 Amends: [ADR-0672](0672-move-a-registered-node-to-another-checkout.md) (when the upgrade stage admits a move)
+Amended by: [ADR-0681](0681-carry-a-nodes-event-history-into-another-checkout.md) (decides the carry this ADR left open)
 Related: [ADR-0575](../../../distribution/0575-follow-published-releases-on-every-host.md), [repository Node fleet roadmap](../../../../roadmap/coordination/repository-node-fleet/fleet.md)
 
 ## Context
@@ -38,7 +39,7 @@ The comparison writes no record, manifest, or file in either checkout. A running
 
 Planning and apply run before the ADR-0489 fence freezes the old root, and the old Node keeps running until then. A record it writes between the apply check and the freeze would be missing from the new root's store. Such a record is not deleted: it stays in the old root's store, which no Node reads after the move. The window matters only for an admitted move. Today a move is admitted when the old root has no records, or after the old store was carried into the new root.
 
-Carrying `.lervo/data` into the new root while the old root is frozen and drained is a separate decision. That transition compares the two stores once more after the freeze and drain and starts the new Node only when they still match. Until it lands, an operator does not copy a store while the old Node runs. A copy taken then goes stale as soon as the old Node writes one more record.
+Carrying `.lervo/data` into the new root while the old root is frozen and drained is a separate decision, now [ADR-0681](0681-carry-a-nodes-event-history-into-another-checkout.md). `lervo upgrade` still refuses a diverged move; only the explicit `lervo repository node move-history` command carries a store. That transition compares the two stores once more after the freeze and drain and starts the new Node only when they still match. Until it lands, an operator does not copy a store while the old Node runs. A copy taken then goes stale as soon as the old Node writes one more record.
 
 The comparison covers only the event store. It does not look at the CAS or the other stores under `.lervo/data`, so an admitted move does not prove that the whole `.lervo/data` was carried. Stores are therefore never reconciled by copying `events.sqlite` alone. Copying only that file would admit a move that leaves the old root's CAS artifacts and other stores behind. The only reconciliation is a copy of the whole `.lervo/data`, made while the old root is frozen and drained.
 

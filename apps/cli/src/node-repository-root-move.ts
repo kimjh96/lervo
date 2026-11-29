@@ -55,6 +55,12 @@ export interface PreparedNodeRepositoryRootMove {
   cleanup(): Promise<void>;
 }
 
+/**
+ * `compare`: ADR-0676, the new root's store must already hold every record of the old one.
+ * `carried`: ADR-0681, the history move carries the old store inside the same transition.
+ */
+export type NodeRootMoveStoreRule = "compare" | "carried";
+
 export const NODE_CONFIG_ROOT_MOVE_BACKUP_INFIX = ".pre-root-move";
 const MAXIMUM_CONFIG_BYTES = 1_048_576;
 
@@ -110,7 +116,11 @@ async function moveCandidate(
  * A move is refused unless the new checkout's store already holds every event record of the old
  * one, because the restarted Node reads only the new root's store and would leave them behind.
  */
-async function storeBlock(plan: NodeFleetOnboardingPlan): Promise<NodeRootMoveStoreBlock | null> {
+async function storeBlock(
+  plan: NodeFleetOnboardingPlan,
+  rule: NodeRootMoveStoreRule,
+): Promise<NodeRootMoveStoreBlock | null> {
+  if (rule === "carried") return null;
   const comparison = await compareNodeRootMoveStores({
     fromRoot: nodeFleetPredecessorRepositoryRoot(plan),
     toRoot: plan.desired.repositoryRoot,
@@ -126,10 +136,11 @@ async function storeBlock(plan: NodeFleetOnboardingPlan): Promise<NodeRootMoveSt
 export async function inspectNodeRepositoryRootMove(
   configPath: string,
   plan: NodeFleetOnboardingPlan,
+  rule: NodeRootMoveStoreRule = "compare",
 ): Promise<NodeRepositoryRootMoveInspection> {
   const candidate = await moveCandidate(configPath, plan);
   if (candidate === null) return { kind: "blocked", reason: "node_repository_root_move_blocked" };
-  const block = await storeBlock(plan);
+  const block = await storeBlock(plan, rule);
   return block === null
     ? { kind: "ready", stage: candidate.stage }
     : {
@@ -148,6 +159,7 @@ export async function prepareNodeRepositoryRootMove(
   configPath: string,
   plan: NodeFleetOnboardingPlan,
   approved: NodeRepositoryRootMoveStage,
+  rule: NodeRootMoveStoreRule = "compare",
 ): Promise<PreparedNodeRepositoryRootMove> {
   const candidate = await moveCandidate(configPath, plan);
   if (candidate === null || JSON.stringify(candidate.stage) !== JSON.stringify(approved))
@@ -156,7 +168,7 @@ export async function prepareNodeRepositoryRootMove(
       "The Node configuration changed after the checkout move was planned.",
     );
   // The stores are compared again before anything is written, since either root may have changed.
-  const block = await storeBlock(plan);
+  const block = await storeBlock(plan, rule);
   if (block !== null) failNodeFleetApply(block, STORE_BLOCK_MESSAGES[block]);
   const backupPath = await backUpNodeConfig(
     configPath,

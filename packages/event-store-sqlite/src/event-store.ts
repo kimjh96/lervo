@@ -49,6 +49,7 @@ import { SQLiteReportRepository } from "./report-repository.js";
 import { migrateReportStorage, readStorageFormat, verifyReportSchema } from "./report-schema.js";
 import { createReportWriter } from "./report-writer.js";
 import { sqliteRow } from "./sqlite-row.js";
+import { assertStoreAcceptsWrites } from "./store-move-marker.js";
 import { preparedStatement } from "./statement-cache.js";
 
 export interface OpenEventStoreOptions extends CheckpointOptions {
@@ -158,6 +159,8 @@ export class SQLiteEventStore implements OutboxStore {
         options.busyTimeoutMs > SQLITE_BUSY_TIMEOUT_MS)
     )
       throw new EventStoreError("invalid_outbox_request", "The busy timeout is out of range.");
+    // ADR-0680: opening may create or migrate the database, so a held store refuses it too.
+    assertStoreAcceptsWrites(options.path);
     const path = await ensureDatabasePath(options.path);
     const database = openSqliteDatabase(path, {
       busyTimeoutMs: options.busyTimeoutMs ?? SQLITE_BUSY_TIMEOUT_MS,
@@ -244,6 +247,9 @@ export class SQLiteEventStore implements OutboxStore {
     // ADR-0602: the head before the work, so the commit's own sequence range is known after it.
     const headBefore = this.events.latestSeq();
     try {
+      // ADR-0680: checked under the write lock, so a mover that takes the lock after writing its
+      // marker knows that every later commit sees the marker.
+      assertStoreAcceptsWrites(this.path);
       // Every write first confirms that this handle still owns the expected store.
       this.verifyBinding();
       const result = work({

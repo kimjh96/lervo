@@ -1,4 +1,5 @@
 import { RepositorySnapshotError } from "@lervo/orchestrator";
+import { EventStoreError } from "@lervo/project-storage";
 import type { ExecutionStageId } from "@lervo/execution-contract";
 import type { TerminalHookFailureReason } from "@lervo/schemas";
 
@@ -17,6 +18,12 @@ export class TerminalHookFailure extends Error {
 export function terminalHookFailureReason(error: unknown): TerminalHookFailureReason {
   if (error instanceof TerminalHookFailure || error instanceof RepositorySnapshotError)
     return error.code;
+  // ADR-0680: a history move refuses the write; the turn stays direct provider work, unmanaged.
+  if (
+    error instanceof EventStoreError &&
+    (error.code === "project_store_moving" || error.code === "project_store_moved")
+  )
+    return "event_persistence_failed";
   return "unexpected_error";
 }
 

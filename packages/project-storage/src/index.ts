@@ -7,6 +7,14 @@ export * from "./types.js";
 
 export { watchProjectEventChanges, type ProjectEventWatchOptions } from "./event-wakeup.js";
 /** ADR-0602: the visible state of the event-store wake channel, for health and attention. */
+/** ADR-0680: the history-move marker every event writer honors, and the refusal it raises. */
+export {
+  EventStoreError,
+  readStoreMoveMarker,
+  STORE_MOVE_MARKER_NAME,
+  storeMoveMarkerPath,
+  type StoreMoveMarker,
+} from "@lervo/event-store-sqlite";
 export {
   holdProcessPresence,
   ownedPresenceDirectory,
