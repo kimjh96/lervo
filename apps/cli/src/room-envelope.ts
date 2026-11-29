@@ -85,7 +85,7 @@ export function envelopeText(envelope: RoomEnvelope): string {
           : envelope.reason === "sent"
             ? `\n\n${MARK} ${envelope.from} sent you this work from another conversation. Do it here, in the conversation you lead; mention @${envelope.from} when you need it or when the work is done.`
             : envelope.reason === "sent_own"
-              ? `\n\n${MARK} You sent yourself this work from ${ownConversation(envelope.fromConversation)}. Do it here; to report back there, send it with \`lervo workspace send\`.`
+              ? `\n\n${MARK} This work comes from ${ownConversation(envelope.fromConversation)}. Do it here. When it is done, send the result back there once with \`lervo workspace send\`: a few sends in a row between your conversations stop until another agent sends into one of them.`
               : envelope.reason === "handed"
                 ? `\n\n${MARK} ${envelope.from} started this conversation for your work and handed it to you: you lead it and change the files here. Do the work yourself; mention @${envelope.from} when you need it or when the work is done, and @Name for another agent's role or knowledge.`
                 : `\n\n${MARK} Answer here; your answer returns to ${envelope.from}. Mention @Name only when your work needs that agent's role or knowledge.`;

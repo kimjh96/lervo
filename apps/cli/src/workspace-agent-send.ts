@@ -142,14 +142,15 @@ async function ownOtherConversation(
   const own = (await roomSessionRecords(target.records, caller)).find(
     (record) => record.agentId === agentId,
   );
-  if (own?.sessionId === target.lead.sessionId) throw refusedSelf();
+  // Without its own record the caller cannot show that the lead's session is another one.
+  if (own === undefined || own.sessionId === target.lead.sessionId) throw refusedSelf();
   if (
     (await selfSendChain(sends, agentId, { from: caller, to: target.workspaceId }, now)) >=
     SELF_SEND_CHAIN_LIMIT
   )
     throw new CommandFailure(
       "conversation_send_loop_limited",
-      `Your two conversations already sent each other work ${SELF_SEND_CHAIN_LIMIT} times in a row; do the next step here, or wait for a teammate or the owner.`,
+      `Your conversations already sent each other work ${SELF_SEND_CHAIN_LIMIT} times in a row; do the next step here. The run ends when another agent sends into one of them, or an hour after it began.`,
     );
   // Read from the sub-conversation links ADR-0666 already records, never stored anew.
   const relation: SendRelation =

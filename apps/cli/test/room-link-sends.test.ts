@@ -94,6 +94,10 @@ describe("work an agent sends to a teammate's conversation", () => {
     expect(await selfSendChain(path, "agt_mach", pair, at)).toBe(0);
     await recordPendingSend(path, own("wsp_b", "wsp_a"), at);
     expect(await selfSendChain(path, "agt_mach", pair, at)).toBe(1);
+    // A cycle through three conversations is one run, not three pairs.
+    await recordPendingSend(path, own("wsp_c", "wsp_b"), at);
+    await recordPendingSend(path, own("wsp_a", "wsp_c"), at);
+    expect(await selfSendChain(path, "agt_mach", pair, at)).toBe(3);
     // An hour later the run is forgotten.
     const later = new Date(at.getTime() + 60 * 60_000 + 1);
     expect(await selfSendChain(path, "agt_mach", pair, later)).toBe(0);
@@ -184,9 +188,8 @@ describe("work an agent sends to a teammate's conversation", () => {
     await Promise.all(tasks.splice(0));
     const handed = link.output("d1", "s-bora", [ended]);
     const text = handed.deliveries?.[0]?.text ?? "";
-    expect(text).toContain(
-      'You sent yourself this work from your parent conversation "Rebuild plan"',
-    );
+    expect(text).toContain('This work comes from your parent conversation "Rebuild plan"');
+    expect(text).not.toContain("yourself");
     expect(text).not.toContain("mention @Bora");
     // The sending conversation's line names the target as its sub-conversation, not a sender.
     expect(handed.events.at(-1)).toMatchObject({

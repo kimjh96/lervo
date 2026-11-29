@@ -153,9 +153,10 @@ export async function recordPendingSend(
 }
 
 /**
- * How many sends in a row, within the past hour, went between conversations `from` and `to` from
- * `agentId`, who leads both, counted back to the newest send another agent made into either.
- * Sends that touch neither conversation are passed over.
+ * How many sends in a row, within the past hour, `agentId` made between conversations it leads,
+ * across all of them, so a cycle through three or more counts as one run. The run grows from the
+ * conversations of the send at hand and ends at the newest send another agent made into any
+ * conversation in it. Other sends are passed over.
  */
 export async function selfSendChain(
   path: string,
@@ -163,13 +164,13 @@ export async function selfSendChain(
   conversations: { readonly from: string; readonly to: string },
   now = new Date(),
 ): Promise<number> {
-  const pair = new Set([conversations.from, conversations.to]);
+  const run = new Set([conversations.from, conversations.to]);
   let chain = 0;
   for (const entry of (await readSends(path, now)).sent.toReversed()) {
-    if (entry.to === undefined || !pair.has(entry.to)) continue;
-    if (entry.agentId !== agentId || entry.selfFrom === undefined || !pair.has(entry.selfFrom))
-      break;
-    chain += 1;
+    if (entry.agentId === agentId && entry.selfFrom !== undefined && entry.to !== undefined) {
+      chain += 1;
+      run.add(entry.to).add(entry.selfFrom);
+    } else if (entry.to !== undefined && run.has(entry.to)) break;
   }
   return chain;
 }

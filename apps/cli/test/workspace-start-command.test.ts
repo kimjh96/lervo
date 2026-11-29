@@ -744,70 +744,46 @@ describe("conversations an agent starts", () => {
     ]);
     // The lead sends to its own conversation only from another conversation's session (ADR-0670).
     const asMachining = { ...process.env, LERVO_AGENT_ID: machining.agentId };
-    for (const conversation of [undefined, "", started.workspaceId])
+    // No conversation, its own, or one it holds no session in cannot show another session.
+    for (const conversation of [undefined, "", started.workspaceId, "wsp_unknown"])
       await expect(
         sendToConversation(
           { workspaceId: started.workspaceId, from: machining.agentId, text: "Hi." },
           { ...asMachining, LERVO_CONVERSATION_ID: conversation },
         ),
       ).rejects.toMatchObject({ code: "send_target_self" });
-    const fromMain = { ...asMachining, LERVO_CONVERSATION_ID: "wsp_machining_main" };
-    for (let index = 0; index < SELF_SEND_CHAIN_LIMIT; index += 1)
-      expect(
-        await sendToConversation(
-          { workspaceId: started.workspaceId, from: machining.agentId, text: "Continue." },
-          fromMain,
-        ),
-      ).toMatchObject({ status: "queued", agentId: machining.agentId });
-    expect(await pendingSendsOf(pendingSendsPath(), machining.agentId)).toMatchObject([
-      {
-        workspaceId: started.workspaceId,
-        sentBy: machining.agentId,
-        from: { workspaceId: "wsp_machining_main", title: "wsp_machining_main", relation: "own" },
-      },
-      {},
-      {},
-    ]);
-    // Its two conversations waking each other stop at the backstop, observably.
-    await expect(
-      sendToConversation(
-        { workspaceId: started.workspaceId, from: machining.agentId, text: "Continue." },
-        fromMain,
-      ),
-    ).rejects.toMatchObject({ code: "conversation_send_loop_limited" });
-    // A teammate's send into either conversation starts a new run.
-    await sendToConversation(
-      { workspaceId: started.workspaceId, from: bora.agentId, text: "Then step 3." },
-      as,
-    );
-    expect(
-      await sendToConversation(
-        { workspaceId: started.workspaceId, from: machining.agentId, text: "Continue." },
-        fromMain,
-      ),
-    ).toMatchObject({ status: "queued" });
     // A sub-conversation Machining starts from there relates to it as ADR-0666 records.
     const inStarted = { ...asMachining, LERVO_CONVERSATION_ID: started.workspaceId };
     const sub = await startAgentConversation(
       { instruction, repository: app.projectId, startedBy: machining.agentId, title: "Verifier" },
       inStarted,
     );
-    await sendToConversation(
-      { workspaceId: sub.workspaceId, from: machining.agentId, text: "Start the geometry layer." },
-      inStarted,
-    );
-    await sendToConversation(
-      { workspaceId: started.workspaceId, from: machining.agentId, text: "Geometry is done." },
-      { ...asMachining, LERVO_CONVERSATION_ID: sub.workspaceId },
-    );
+    const inSub = { ...asMachining, LERVO_CONVERSATION_ID: sub.workspaceId };
+    const down = { workspaceId: sub.workspaceId, from: machining.agentId, text: "Go on." };
+    const up = { workspaceId: started.workspaceId, from: machining.agentId, text: "Done." };
+    expect(await sendToConversation(down, inStarted)).toMatchObject({ status: "queued" });
+    expect(await sendToConversation(up, inSub)).toMatchObject({ status: "queued" });
+    expect(await sendToConversation(down, inStarted)).toMatchObject({ status: "queued" });
     expect(
       (await pendingSendsOf(pendingSendsPath(), machining.agentId))
-        .slice(-2)
+        .slice(-3)
         .map((send) => [send.workspaceId, send.from?.relation]),
     ).toEqual([
       [sub.workspaceId, "parent"],
       [started.workspaceId, "sub"],
+      [sub.workspaceId, "parent"],
     ]);
+    // Its conversations waking each other stop at the backstop, observably.
+    expect(SELF_SEND_CHAIN_LIMIT).toBe(3);
+    await expect(sendToConversation(up, inSub)).rejects.toMatchObject({
+      code: "conversation_send_loop_limited",
+    });
+    // A teammate's send into one of them starts a new run.
+    await sendToConversation(
+      { workspaceId: started.workspaceId, from: bora.agentId, text: "Then step 3." },
+      as,
+    );
+    expect(await sendToConversation(up, inSub)).toMatchObject({ status: "queued" });
     await expect(
       sendToConversation(
         { workspaceId: started.workspaceId, from: bora.agentId, text: "Hi." },

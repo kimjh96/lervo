@@ -22,7 +22,7 @@ The product owner became a router for one agent's own sessions, which ADR-0641 r
 - **Refuse only the calling session's own conversation.** A send whose lead is the sender is allowed when it comes from another conversation's session. It is refused with `send_target_self` when:
   - the calling session names no conversation (`LERVO_CONVERSATION_ID` absent or empty), as a terminal session does, so it cannot show that it is a different session;
   - the target is the calling session's conversation; or
-  - the lead's recorded session is the sender's own session in its conversation.
+  - the caller holds no recorded session in its conversation, or the lead's recorded session is that session.
 
   A hosted session receives `LERVO_CONVERSATION_ID` at launch and keeps it, and a lead's session belongs to the conversation it launched for. A different conversation therefore means a different session; the session comparison is a second check, not the only one.
 
@@ -30,8 +30,8 @@ The product owner became a router for one agent's own sessions, which ADR-0641 r
   - The relation is read from the sub-conversation links ADR-0666 already records: `sub` when the sending conversation is a sub-conversation of the target, `parent` when it is the target's parent, and `own` otherwise.
   - The pending send records the sender's conversation, `from: { workspaceId, title, relation }`, for as long as the send waits. No durable record gains a field.
   - The `work_sent` and `work_sent_from` lines keep their codes and gain a `relation` parameter, seen from each conversation: the sending one names the target as its `sub` or `parent`, and the receiving one names the source. The ADE words them as "From the parent conversation <title>" or "From the sub-conversation <title>" and keeps the agent's name only for a send from another agent. An ADE that does not know the parameter shows the earlier wording.
-  - The delivered text tells the lead that it sent itself the work from its parent or sub-conversation, and to report back with `lervo workspace send`, instead of telling it to mention itself.
-- **A backstop on two sessions waking each other.** A send between two conversations one agent leads is refused with `conversation_send_loop_limited` once three such sends ran in a row within the past hour. Any other agent's send into either conversation starts a new run. The hourly limit of 24 sends per agent stays. Like ADR-0657's limits, this only catches a runaway loop and never gates handing work over.
+  - The delivered text says the work comes from the lead's parent or sub-conversation, without naming the lead to itself, and asks for one send back when the work is done. A mention cannot report back here: ADR-0666 reports cross only to a different agent that started the sub-conversation.
+- **A backstop on one lead's sessions waking each other.** A send between conversations one agent leads is refused with `conversation_send_loop_limited` once three such sends ran in a row within the past hour, across all the conversations the agent leads, so a cycle through three conversations is one run. Another agent's send into any conversation in the run starts a new one. The hourly limit of 24 sends per agent stays. Like ADR-0657's limits, this only catches a runaway loop and never gates handing work over.
 
 ## State, events, privacy, and failure meaning
 
@@ -40,7 +40,7 @@ The product owner became a router for one agent's own sessions, which ADR-0641 r
 - **Privacy.** The new fields hold conversation identifiers and a title the owner already sees. The request text stays where ADR-0657 keeps it.
 - **Failure codes:**
   - `send_target_self`: the calling session leads the target from this session, or names no conversation.
-  - `conversation_send_loop_limited`: the two conversations of one lead already sent each other work three times in a row; the caller does the next step where it is, or waits for a teammate or the owner.
+  - `conversation_send_loop_limited`: one lead's conversations already sent each other work three times in a row. The caller does the next step where it is; the run ends when another agent sends into one of them, or an hour after it began.
 
 ## Consequences
 
