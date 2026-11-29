@@ -14,6 +14,7 @@ use lervo_session_pty::PtyError;
 use lervo_session_stream::StreamError;
 
 use crate::claims::ClaimError;
+use crate::holders;
 use crate::host::Host;
 use crate::messages;
 use crate::native::{self, ExitReport, IndexPlace, StartError};
@@ -137,7 +138,10 @@ impl<C: Core> Host<C> {
                 .collect::<Vec<_>>()
         };
         let channel = self.next_channel.fetch_add(1, Ordering::Relaxed);
-        if let Err(refused) = self.claim(request, &session, channel).await {
+        if let Err(refused) = self
+            .claim(request, &session, channel, &launch.program)
+            .await
+        {
             return refused;
         }
         let started = match launch.mode {
@@ -216,13 +220,17 @@ impl<C: Core> Host<C> {
         request: &Identifier,
         session: &Identifier,
         channel: u32,
+        program: &str,
     ) -> Result<(), HostMessage> {
         let claims = Arc::clone(&self.claims);
         let claimed = session.as_str().to_owned();
         let outcome =
             tokio::task::spawn_blocking(move || claims.claim(&claimed, u64::from(channel))).await;
         match outcome {
-            Ok(Ok(())) => Ok(()),
+            Ok(Ok(())) => {
+                self.check_process_table(request, session, channel, program)
+                    .await
+            }
             Ok(Err(ClaimError::Held)) => {
                 self.diagnostics.record(
                     "session.refused",
@@ -241,6 +249,45 @@ impl<C: Core> Host<C> {
                 Ok(())
             }
         }
+    }
+
+    /// The second layer behind the claim: a process that holds the session without a claim, such
+    /// as a terminal's `claude --resume` or a session host from before claims, still refuses the
+    /// start with `session_held_elsewhere`, naming that process. This host's own children are
+    /// left out, and a holder gets the stop grace to end (ADE sessions, "One process per
+    /// session"). A process table that cannot be read refuses nothing.
+    async fn check_process_table(
+        &self,
+        request: &Identifier,
+        session: &Identifier,
+        channel: u32,
+        program: &str,
+    ) -> Result<(), HostMessage> {
+        let (program, held) = (program.to_owned(), session.as_str().to_owned());
+        let holder = tokio::task::spawn_blocking(move || holders::lasting_holder(&program, &held))
+            .await
+            .ok()
+            .flatten();
+        let Some(process) = holder else {
+            return Ok(());
+        };
+        self.claims.release(session.as_str(), u64::from(channel));
+        self.diagnostics.record(
+            "session.refused",
+            &[
+                ("session", Field::Code(session.as_str())),
+                ("reason", Field::Code(HELD_ELSEWHERE)),
+            ],
+        );
+        let process = process.to_string();
+        Err(messages::failed_with(
+            request,
+            RequestFailedMessageCode::SessionStartFailed,
+            &[
+                ("reason", Some(HELD_ELSEWHERE)),
+                ("process", Some(process.as_str())),
+            ],
+        ))
     }
 
     /// Releases the session's claim once the process `channel` started ends, unless a later

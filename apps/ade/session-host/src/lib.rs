@@ -6,6 +6,7 @@ mod claims;
 mod connection;
 mod diagnostics;
 mod dispatch;
+mod holders;
 mod host;
 mod images;
 mod index;
