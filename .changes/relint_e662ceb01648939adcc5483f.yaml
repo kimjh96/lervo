@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_e662ceb01648939adcc5483f"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "lervo host upgrade --follow keeps the blocked stages and their reason codes in each repository entry, so a repository blocked by a refused Node move shows node_root_move_store_diverged in --follow --status."

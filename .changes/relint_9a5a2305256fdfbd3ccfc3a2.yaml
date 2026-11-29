@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_9a5a2305256fdfbd3ccfc3a2"
-"package": "@lervo/cli"
-"impact": "major"
-"summary": "Remove Discord and the Node conversation service; the ADE is the reference surface. A Node with leftover Discord keys starts and warns node_config_discord_ignored, Lervo never deletes them, a stored Discord request holds its supervision, and bind-runtime is gone."
