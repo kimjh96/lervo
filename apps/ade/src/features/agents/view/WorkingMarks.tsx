@@ -5,16 +5,16 @@ import { StatusRing } from "../../../ui/StatusRing";
 import { useWorkspaceStore, type Workspace } from "../../workspaces";
 import { workingAgents } from "../model/decisions";
 import { useAgentStore } from "../model/store";
-import { AgentMark } from "./AgentMark";
-import styles from "./WorkingMarks.module.css";
+import { MarkStack } from "./MarkStack";
 
 /** The most marks a row shows; more working agents still show as the first three. */
 const SHOWN = 3;
 
 /**
- * The marks of the agents working in a conversation, each in the breathing working ring, at the
- * end of its row (ADE motion, "Working status"). The owner could not tell a working row by its
- * quieter, sweeping title alone (2026-11-29).
+ * The agents working in a conversation, at the end of its row: their marks in one overlapping
+ * group, as the conversation's header shows its participants, in one breathing working ring (ADE
+ * motion, "Working status"). The owner could not tell a working row by its quieter, sweeping title
+ * alone (2026-11-29), and separate marks read as a row of people rather than one group.
  */
 export function WorkingMarks(props: { workspace: Workspace }) {
   const intl = useIntl();
@@ -27,17 +27,15 @@ export function WorkingMarks(props: { workspace: Workspace }) {
     .filter((agent) => agent !== undefined)
     .slice(0, SHOWN);
   if (shown.length === 0) return null;
+  const names = new Intl.ListFormat(intl.locale, { type: "unit", style: "short" }).format(
+    shown.map((agent) => agent.displayName),
+  );
   return (
-    <span className={styles.marks}>
-      {shown.map((agent) => (
-        <StatusRing
-          key={agent.agentId}
-          tone="working"
-          label={intl.formatMessage({ id: "agents.working" }, { name: agent.displayName })}
-        >
-          <AgentMark agent={agent} size="sm" />
-        </StatusRing>
-      ))}
-    </span>
+    <StatusRing
+      tone="working"
+      label={intl.formatMessage({ id: "agents.working" }, { names, count: shown.length })}
+    >
+      <MarkStack agents={shown} />
+    </StatusRing>
   );
 }

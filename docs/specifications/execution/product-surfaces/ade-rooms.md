@@ -83,7 +83,7 @@ The resident core decodes every hosted session's output, so it sees each turn en
 
 ## The ADE
 
-- **One timeline.** The conversation opens every participant's session and shows their items in one timeline, ordered by `createdAtMs`. A `peer_message` that a delivery produced does not show, because the mentioning message it repeats already does. The owner's turn sent to several agents shows once.
+- **One timeline.** The conversation opens every participant's session and shows their items in one timeline, ordered by `createdAtMs`. A `peer_message` that a delivery produced does not show, because the mentioning message it repeats already does. The owner's turn sent to several agents shows once. Copies with the same text in different sessions count as one turn while each arrives within 120 s of the previous copy, because the mentioned agents join one after another, each within the core link's command deadline. A session's own repeat of the same words is a new turn.
 - **Speakers.** When the speaking agent changes, a line with its mark, name, and role precedes its turn. A conversation with one agent looks as it does today. Marks appear only where an agent is named, speaks, or works (ADE craft rules, 20).
 - **Mentions.** A mention of a team agent, in the owner's turn or an agent's, shows as a quiet pill: the name in the link color on a faint accent fill, a step heavier than the text, exactly where the core would deliver it. Other `@` text stays text. Room lines read as quiet lines without a mark: "Arin joined · mentioned by Ciel", "Agents paused after 12 turns in 10 minutes", and "Lervo could not deliver Ciel's mention to Tarin (agent_suspended)".
 - **The header** shows the participants' marks, the lead first, and gains a mark when an agent joins.
@@ -145,6 +145,7 @@ Work for a conversation a teammate already leads goes there rather than to a new
 5. **What the conversations show.**
    - The sender's conversation shows "Bora sent work to Port the verifier".
    - The lead's conversation opens the turn with "Sent by Bora from Rebuild plan", then the request as Bora's message.
+   - When the core names how the two conversations relate (`relation` `sub` or `parent` on `work_sent` and `work_sent_from`, ADR-0670), the lines name the relation instead of the agent: "Sent work to the sub-conversation Checker" and "From the parent conversation Rebuild plan". A request that this conversation's own lead sent from such a conversation shows without "From <name>", since the line above names where it came from. Each title opens its conversation.
    - Each title opens the other conversation.
 
 ## Memory from conversation (slice 3)

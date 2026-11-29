@@ -1,7 +1,0 @@
-/* The working agents' marks at the end of a conversation's row, overlapping a little as the room's
-   participant marks do. */
-.marks {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-4);
-}

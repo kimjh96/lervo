@@ -3,6 +3,7 @@ import { type ComponentType, lazy, type ReactNode, Suspense } from "react";
 import { FormattedMessage, type MessageDescriptor } from "react-intl";
 
 import { attachedFiles } from "../model/files";
+import { useRoomStore } from "../model/room-store";
 import { useConversationStore } from "../model/store";
 import { QuestionChoices } from "./ChoiceCard";
 import { ClaimLine, isClaimLine } from "./ClaimLine";
@@ -11,7 +12,7 @@ import { MessageImages } from "./MessageImages";
 import { usePacedText } from "./paced";
 import styles from "./renderers.module.css";
 import { ToolLine } from "./ToolLine";
-import { MentionText } from "../../agents";
+import { MentionText, useAgentStore } from "../../agents";
 import { useWorkspaceStore } from "../../workspaces";
 
 type Renderer<Kind extends ConversationItem["kind"]> = ComponentType<{
@@ -173,6 +174,7 @@ function StartedLine({ item }: { item: Extract<ConversationItem, { kind: "lervo_
           {...startedMessages[item.code]}
           values={{
             agent,
+            relation: String(item.parameters.relation ?? ""),
             title: <FormattedMessage id="room.closedConversation" />,
             link: (chunks: ReactNode) => chunks,
           }}
@@ -197,7 +199,10 @@ function StartedLine({ item }: { item: Extract<ConversationItem, { kind: "lervo_
   );
   return (
     <p className={styles.roomLine}>
-      <FormattedMessage {...startedMessages[item.code]} values={{ agent, title, link }} />
+      <FormattedMessage
+        {...startedMessages[item.code]}
+        values={{ agent, title, link, relation: String(item.parameters.relation ?? "") }}
+      />
     </p>
   );
 }
@@ -267,11 +272,21 @@ function LervoNotice({ item }: { item: Extract<ConversationItem, { kind: "lervo_
  * but framed and named, so it never reads as the person's message or the agent's own.
  */
 function PeerMessage({ item }: { item: Extract<ConversationItem, { kind: "peer_message" }> }) {
+  // Work this conversation's lead sent itself from another conversation it leads goes unnamed:
+  // the line above names that conversation, and "From Kian" read as Kian writing to Kian (owner,
+  // 2026-11-29).
+  const lead = useRoomStore((store) => store.leadAgentId);
+  const own = useAgentStore(
+    (store) => store.agents.find((agent) => agent.agentId === lead)?.displayName === item.from,
+  );
   return (
     <div className={styles.peer}>
-      <span className={styles.peerFrom}>
-        <FormattedMessage id="conversation.peer.from" values={{ name: item.from }} />
-      </span>
+      {/* motion: Fixed parts */}
+      {own ? null : (
+        <span className={styles.peerFrom}>
+          <FormattedMessage id="conversation.peer.from" values={{ name: item.from }} />
+        </span>
+      )}
       <p className={styles.peerText}>{item.text}</p>
     </div>
   );

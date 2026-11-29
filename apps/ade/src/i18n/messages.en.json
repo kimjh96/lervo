@@ -1444,12 +1444,12 @@
     "description": "A room line: a joined agent's session could not be resumed when the conversation opened; {code} is the protocol code."
   },
   "room.workSent": {
-    "defaultMessage": "{agent} sent work to <link>{title}</link>",
-    "description": "A room line: an agent sent work to a conversation a teammate already leads; the title opens it."
+    "defaultMessage": "{relation, select, sub {Sent work to the sub-conversation <link>{title}</link>} parent {Sent work to the parent conversation <link>{title}</link>} other {{agent} sent work to <link>{title}</link>}}",
+    "description": "A room line: an agent sent work to a conversation a teammate leads, or to its own sub-conversation or parent, named by that relation instead of by agent; the title opens it."
   },
   "room.workSentFrom": {
-    "defaultMessage": "Sent by {agent} from <link>{title}</link>",
-    "description": "A room line before work another agent sent to this conversation; the title opens the conversation it came from."
+    "defaultMessage": "{relation, select, sub {From the sub-conversation <link>{title}</link>} parent {From the parent conversation <link>{title}</link>} own {From <link>{title}</link>} other {Sent by {agent} from <link>{title}</link>}}",
+    "description": "A room line before work sent to this conversation: by a teammate, or by this conversation's lead from its sub-conversation, its parent, or another conversation it leads (own), named by that relation; the title opens the conversation it came from."
   },
   "start.error.application_unavailable": {
     "defaultMessage": "Lervo is not reachable on this computer.",
@@ -1820,8 +1820,8 @@
     "description": "Accessible name of the pin sign at the end of a pinned conversation's row."
   },
   "agents.working": {
-    "defaultMessage": "{name} is working",
-    "description": "Accessible name of a working agent's mark at the end of a conversation's row."
+    "defaultMessage": "{count, plural, one {{names} is working} other {{names} are working}}",
+    "description": "Accessible name of the working agents' marks at the end of a conversation's row; names lists them, count is how many."
   },
   "lervo.command.workspace.done": {
     "defaultMessage": "Finished this sub-conversation",
