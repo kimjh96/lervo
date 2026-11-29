@@ -5,9 +5,14 @@ import type { HostedConversationMode, HostedLaunch } from "@lervo/adapter-contra
 import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-knowledge-runtime";
 import { defaultRepositoryRegistryPath } from "@lervo/repository-registry";
 
+import { retainedRecords } from "./hosted-launch-retention.js";
+import { withPrivateFileLock } from "./private-file-lock.js";
 import type { WorkspaceBaseNotice } from "./workspace-base.js";
 
-/** Records kept per host. The oldest records leave first. */
+/**
+ * Records kept per host; `retainedRecords` chooses which. Lervo 0.73.0 and earlier keep the newest
+ * this many by appending, so the bound stays the same for a host that rolls back.
+ */
 export const HOSTED_LAUNCH_RECORD_LIMIT = 256;
 const MAX_FILE_BYTES = 1024 * 1024;
 
@@ -75,6 +80,11 @@ export interface HostedLaunchRecord {
    * sessions, "Questions"), so its native sessions ask through the provider's stream.
    */
   questions?: true;
+  /**
+   * When `lervo workspace retire` removed the record's workspace. A retired workspace's records
+   * leave first once the host keeps more than its bound; an open one's newest stay.
+   */
+  retiredAt?: string;
 }
 
 /**
@@ -120,7 +130,8 @@ function isRecord(value: unknown): value is HostedLaunchRecord {
     (record.access === undefined || record.access === "read") &&
     (record.room === undefined || typeof record.room === "string") &&
     (record.parent === undefined || typeof record.parent === "string") &&
-    (record.questions === undefined || record.questions === true)
+    (record.questions === undefined || record.questions === true) &&
+    (record.retiredAt === undefined || typeof record.retiredAt === "string")
   );
 }
 
@@ -164,10 +175,35 @@ export function listedTime(record: HostedLaunchRecord): string {
   return record.listedAt ?? record.preparedAt;
 }
 
-/** Adds `record` and keeps the newest `HOSTED_LAUNCH_RECORD_LIMIT` records. */
+/** Rewrites the records under the file's lock, keeping at most the bound (`retainedRecords`). */
+async function rewriteRecords(
+  path: string,
+  change: (records: HostedLaunchRecord[]) => HostedLaunchRecord[],
+): Promise<void> {
+  await withPrivateFileLock(path, async () => {
+    const records = retainedRecords(change(await readRecords(path)), HOSTED_LAUNCH_RECORD_LIMIT);
+    await writePrivateJsonFile(path, { schemaVersion: 1, records });
+  });
+}
+
+/** Adds `record`, keeping at most `HOSTED_LAUNCH_RECORD_LIMIT` records. */
 export async function recordHostedLaunch(path: string, record: HostedLaunchRecord): Promise<void> {
-  const records = [...(await readRecords(path)), record].slice(-HOSTED_LAUNCH_RECORD_LIMIT);
-  await writePrivateJsonFile(path, { schemaVersion: 1, records });
+  await rewriteRecords(path, (records) => [...records, record]);
+}
+
+/** Marks the records of a removed workspace retired, at `at`, so they leave first. */
+export async function markHostedWorkspaceRetired(
+  path: string,
+  workspaceId: string,
+  at: string,
+): Promise<void> {
+  await rewriteRecords(path, (records) =>
+    records.map((record) =>
+      record.workspaceId !== workspaceId || record.retiredAt !== undefined
+        ? record
+        : { ...record, retiredAt: at },
+    ),
+  );
 }
 
 /** The newest record of a provider's session, or null when Lervo did not prepare it. */

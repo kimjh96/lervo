@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_138f542cc5c30b123c2b8dbc"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Keep the launch records of an open conversation's agents when a busy host passes the bound of 256, and write the records one process at a time."
