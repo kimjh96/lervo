@@ -29,17 +29,31 @@ const COMMAND_QUEUE: usize = 64;
 pub(crate) type StatusSink = crate::watch::WatchSender;
 
 /// Where a request's answer goes: the requesting connection, within its reply budget.
-pub(crate) struct Reply(Output);
+pub(crate) struct Reply {
+    output: Output,
+    /// The application command the request ran, when it was one.
+    command: Option<String>,
+}
 
 impl Reply {
     pub(crate) fn new(output: &Output) -> Self {
-        Self(output.clone())
+        Self {
+            output: output.clone(),
+            command: None,
+        }
+    }
+
+    /// The same reply for the application command `command`, whose name a failure is recorded
+    /// with: the diagnostics log then says which command failed.
+    pub(crate) fn of_command(mut self, command: &str) -> Self {
+        self.command = Some(command.to_owned());
+        self
     }
 
     /// Queues the answer. A connection that is gone or too far behind has closed, and its client
     /// fails the request when it reconnects.
     pub(crate) fn send(&self, message: HostMessage) {
-        let _ = self.0.send(&message);
+        let _ = self.output.send_for(self.command.as_deref(), &message);
     }
 }
 

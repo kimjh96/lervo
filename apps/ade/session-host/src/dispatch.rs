@@ -35,6 +35,7 @@ impl<C: Core> Host<C> {
                 // An agent joining a conversation runs beside its lead, never as the workspace's
                 // session (Lervo ADE rooms).
                 let joins = command.command.as_str() == "room.join";
+                let reply = reply.of_command(command.command.as_str());
                 let host = Arc::clone(self);
                 tokio::spawn(async move {
                     let request = command.request_id;
