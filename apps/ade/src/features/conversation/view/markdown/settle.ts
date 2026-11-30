@@ -19,6 +19,8 @@ const DELIMITER_ROW = /^ {0,3}\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/u;
  * start of a rule or of a heading's underline.
  */
 const BARE_MARKS = /^ {0,3}[-+*=_|]+ *$/u;
+/** A list marker without its item, ordered ones included. */
+const BARE_MARKER = /^ {0,3}(?:[-+*]|\d{1,9}[.)]) *$/u;
 const SPACE = /\s/u;
 const PUNCTUATION = /[\p{P}\p{S}]/u;
 const WORD = /[\p{L}\p{N}]/u;
@@ -128,7 +130,7 @@ function readRun(open: Open[], text: string, sides: string, at: number, end: num
     const run = open[last];
     if (run === undefined || run.mark !== mark) break;
     // CommonMark's rule of three: a run that could also open closes no run whose length makes
-    // their sum a multiple of three, unless that length is one itself.
+    // their sum a multiple of three, unless both lengths are multiples of three.
     if (opens && run.length % 3 !== 0 && (run.length + end - at) % 3 === 0) break;
     open.length = last + 1;
     const used = Math.min(marks, run.count);
@@ -294,5 +296,11 @@ export function settleTail(tail: string): string {
   const lines = block.slice(leafLines).split("\n");
   const leaf = lastLeaf(lines);
   const kept = lines.slice(0, leaf).map((line) => `${line}\n`);
-  return before + block.slice(0, leafLines) + kept.join("") + closed(lines.slice(leaf).join("\n"));
+  const settled =
+    before + block.slice(0, leafLines) + kept.join("") + closed(lines.slice(leaf).join("\n"));
+  // Dropping a mark that marks nothing yet can leave a list marker alone, as in `- **`. The lexer
+  // reads such a line differently from one text to the next, so it goes too.
+  const lineAt = settled.lastIndexOf("\n") + 1;
+  const line = settled.slice(lineAt);
+  return BARE_MARKS.test(line) || BARE_MARKER.test(line) ? settled.slice(0, lineAt) : settled;
 }

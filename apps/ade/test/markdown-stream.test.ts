@@ -94,6 +94,10 @@ describe("the end of a streaming reply", () => {
     expect(settleTail("para\n- ")).toBe("para\n");
     expect(settleTail("text\n\n---")).toBe("text\n\n");
     expect(settleTail("- a\n- ")).toBe("- a\n");
+    // A marker that dropping its marks leaves alone goes with them.
+    expect(settleTail("text\n2. two\n- **")).toBe("text\n2. two\n");
+    expect(settleTail("- a\n- `")).toBe("- a\n");
+    expect(settleTail("1. one\n2. ")).toBe("1. one\n");
     // Marks that are not syntax stay as written.
     expect(settleTail("a * b")).toBe("a * b");
     expect(settleTail("see [the spec")).toBe("see [the spec");
