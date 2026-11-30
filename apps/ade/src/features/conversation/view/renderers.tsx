@@ -9,6 +9,7 @@ import { QuestionChoices } from "./ChoiceCard";
 import { ClaimLine, isClaimLine } from "./ClaimLine";
 import { MessageFiles } from "./MessageFiles";
 import { MessageImages } from "./MessageImages";
+import type { InlineMark } from "./markdown";
 import { usePacedText } from "./paced";
 import styles from "./renderers.module.css";
 import { ToolLine } from "./ToolLine";
@@ -19,10 +20,12 @@ type Renderer<Kind extends ConversationItem["kind"]> = ComponentType<{
   item: Extract<ConversationItem, { kind: Kind }>;
 }>;
 
-// The Markdown renderer loads as its own chunk as soon as the interface starts, so the start
-// screen's JavaScript stays within its budget and a conversation rarely waits for it.
-const loading = import("./markdown/Markdown");
-const Markdown = lazy(() => loading);
+// The Markdown renderers load as their own chunk as soon as the interface starts, so the start
+// screen's JavaScript stays within its budget and a conversation rarely waits for them.
+let markdown: typeof import("./markdown") | null = null;
+const loading = import("./markdown").then((module) => (markdown = module));
+const Markdown = lazy(() => loading.then((module) => ({ default: module.Markdown })));
+const InlineMarkdown = lazy(() => loading.then((module) => ({ default: module.InlineMarkdown })));
 
 /** Text split at blank lines, one paragraph each, while the Markdown renderer loads. */
 function Paragraphs(props: { text: string; className: string | undefined }) {
@@ -80,6 +83,18 @@ function AgentText(props: { text: string; className: string | undefined }) {
   );
 }
 
+/** One line of an agent's text with the marks its place shows, as written until the renderer loads. */
+function AgentLine(props: { text: string; marks: readonly InlineMark[] }) {
+  // A loaded chunk renders at once. React.lazy suspends on its first render even then, which
+  // would show the line's symbols for a moment.
+  if (markdown !== null) return <markdown.InlineMarkdown text={props.text} marks={props.marks} />;
+  return (
+    <Suspense fallback={props.text}>
+      <InlineMarkdown text={props.text} marks={props.marks} />
+    </Suspense>
+  );
+}
+
 function AgentMessage({ item }: { item: Extract<ConversationItem, { kind: "agent_message" }> }) {
   // A joined agent's items carry its session in their identifier, so only this conversation's
   // own streaming items find an arrival time here.
@@ -95,6 +110,7 @@ function Question({ item }: { item: Extract<ConversationItem, { kind: "question"
     <QuestionChoices
       item={{ ...item, choices }}
       text={(text) => <AgentText text={text} className={styles.agent} />}
+      line={(text, marks) => <AgentLine text={text} marks={marks} />}
     />
   );
 }
