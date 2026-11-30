@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   classifyCiTestHistoryRun,
+  downloadCiTestHistoryArtifacts,
   loadCiTestShadowHistory,
   mapBounded,
   retryCiTestHistory,
@@ -187,6 +188,34 @@ describe("history fetching", () => {
     await expect(
       retryCiTestHistory(failing(["HTTP 503", "HTTP 503"]), { delays: [1], wait }),
     ).rejects.toThrow("gh");
+  });
+
+  // `gh run download` refuses to overwrite, so a retry must not see a partial earlier attempt.
+  it("starts each download attempt from an empty directory", async () => {
+    const directory = await mkdtemp(resolve(tmpdir(), "lervo-ci-shadow-download-"));
+    const seen = [];
+    let attempts = 0;
+    const exec = async (_command, args) => {
+      attempts += 1;
+      const target = args[args.indexOf("-D") + 1];
+      await mkdir(target, { recursive: true });
+      seen.push((await readdir(target)).sort());
+      await writeFile(resolve(target, `partial-${attempts}`), "x");
+      if (attempts === 1) throw Object.assign(new Error("gh"), { stderr: "HTTP 502" });
+    };
+    try {
+      await downloadCiTestHistoryArtifacts({
+        repository,
+        runId: 8,
+        names: ["lervo-ci-test-ledger-1"],
+        directory,
+        exec,
+        retry: { delays: [1], wait: async () => {} },
+      });
+      expect(seen).toEqual([[], []]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 });
 

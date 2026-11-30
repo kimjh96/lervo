@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { readFile, readdir } from "node:fs/promises";
+import { readFile, readdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
@@ -69,10 +69,21 @@ export async function readCiTestHistoryApi(path) {
   return JSON.parse(stdout);
 }
 
-/** Downloads named artifacts of one run into `directory`. */
-export async function downloadCiTestHistoryArtifacts({ repository, runId, names, directory }) {
-  await retryCiTestHistory(() =>
-    execFileAsync("gh", [
+/**
+ * Downloads named artifacts of one run into `directory`. `gh` refuses to overwrite a file, so
+ * each attempt starts from an empty directory rather than a partial earlier download.
+ */
+export async function downloadCiTestHistoryArtifacts({
+  repository,
+  runId,
+  names,
+  directory,
+  exec = execFileAsync,
+  retry = {},
+}) {
+  await retryCiTestHistory(async () => {
+    await rm(directory, { recursive: true, force: true });
+    return exec("gh", [
       "run",
       "download",
       String(runId),
@@ -81,8 +92,8 @@ export async function downloadCiTestHistoryArtifacts({ repository, runId, names,
       "-D",
       directory,
       ...names.flatMap((name) => ["-n", name]),
-    ]),
-  );
+    ]);
+  }, retry);
 }
 
 /** Returns `{ use: false }` or `{ use: true, trusted }` for one run and its latest jobs. */
