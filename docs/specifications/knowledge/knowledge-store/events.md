@@ -41,6 +41,25 @@ Privacy for every event: events carry IDs, hashes, counts, and enumerated reason
 - **Required fields:** `projectId`, `fromHistories`, `resolvedItems`, `conflictItems`.
 - **Failure meaning:** none. Each conflict item also gets `knowledge.store.conflict.recorded`.
 
+## Rule lifecycle
+
+These events implement the rule lifecycle in [the rule lifecycle contract](rule-lifecycle.md) under [ADR-0687](../../../decisions/knowledge/store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md#rule-lifecycle). Each transition is also a `knowledge.version.published` write.
+
+### `knowledge.rule.state_changed`
+
+- **Required fields:** `projectId`, `ruleId`, `version`, `fromState` (`null` for a new rule), `toState` (`proposed`, `active`, `dormant`, `superseded`, or `retired`), `by` (`owner` or `lervo`), `reason` (`stated`, `answered`, `merged`, `kind_unclear`, `imported`, `weight_unclear`, `scope_unmatched`, `named_by_owner`, `conflict_check`, `retired_by_owner`, `unanswered`, or `restored`), `supersededBy` (a rule ID or `null`), and `evidenceRefs` (event IDs, or the conflict check's version).
+- **Failure meaning:** a rule whose state changed without this event did not change. A rule never leaves `active` without it. `by: lervo` is valid only for `proposed`, for `dormant`, for a return from `dormant`, and for `retired` with reason `unanswered`.
+
+### `knowledge.rule.weight_changed`
+
+- **Required fields:** `projectId`, `ruleId`, `version`, `fromWeight`, `toWeight` (`required`, `normal`, or `reference`), `by` (`owner`), and `reason` (`stated` or `violations`).
+- **Failure meaning:** none. Lervo only proposes a weight change, and only the owner's answer applies one.
+
+### `knowledge.rule.violation_observed`
+
+- **Required fields:** `projectId`, `ruleId`, `source` (`check_failed`, `review_finding`, or `owner_restated`), and `evidenceRef` (the check result ID, the review finding ID, or the owner turn's `turnDigest`).
+- **Failure meaning:** absence is no evidence that the rule was kept. Lervo counts only violations that it observed.
+
 ## Delivery
 
 ### `knowledge.delivery.recorded`

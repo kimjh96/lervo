@@ -75,7 +75,19 @@ Each repository has an authority in the store, `repository` or `store`, and that
 
 ### Events
 
-Thirteen events cover writes, conflicts, delivery, observed injection, acknowledgement, action checks, document proposals, dropped intake turns, and migration. [The events contract](../../../specifications/knowledge/knowledge-store/events.md) gives fields, privacy, and failure meaning. `injected` is recorded only from adapter evidence that the provider took the text into the model's context; otherwise it is `unknown`. `used` is recorded only when an acknowledgement or action rationale names the rule. Imported Git history keeps commit SHA and time and an identity hash, never an author name or email.
+Sixteen events cover writes, conflicts, rule lifecycle, delivery, observed injection, acknowledgement, action checks, document proposals, dropped intake turns, and migration. [The events contract](../../../specifications/knowledge/knowledge-store/events.md) gives fields, privacy, and failure meaning. `injected` is recorded only from adapter evidence that the provider took the text into the model's context; otherwise it is `unknown`. `used` is recorded only when an acknowledgement or action rationale names the rule. Imported Git history keeps commit SHA and time and an identity hash, never an author name or email.
+
+### Rule lifecycle
+
+Almost everything the owner says becomes a rule today. axli holds 64 generated rules, the most that context delivers. Duplicates and passing remarks bury the rules that matter, and on 2026-11-30 one rule deleted three unrelated rules without notice (issue #830). The product owner decided that day that rules have a lifecycle:
+
+- Capture sorts each statement as a standing rule, a task instruction (a completion criterion of its plan item), or a decision (a decision record). It merges a statement that repeats an active rule into that rule.
+- Each rule has a weight (`required`, enforced; `normal`, delivered by scope; `reference`, on request) and a scope of paths, roles, and phases.
+- Each rule records how often it was delivered, used, and broken.
+- A rule is `proposed`, `active`, `dormant`, `superseded`, or `retired`. No state deletes its text.
+- Only the owner, or a conflict check with evidence that the owner confirms, supersedes or retires an owner rule. A rule stays active until the owner answers, so no work waits.
+
+[The rule lifecycle contract](../../../specifications/knowledge/knowledge-store/rule-lifecycle.md) defines each state's fields, transitions, and what the owner sees. It also covers imports from other repositories and provider memory, and six findings from the 2026-11-30 review of what agents know.
 
 ## Migration and rollback
 
@@ -96,7 +108,14 @@ The move is complete for a repository when six checks pass there, including Code
 
 ## Implementation order
 
-Six pull requests, each reviewed by Orin with CLI release intent: the store and events; delivery and enforcement (with Juno); the Hub writer and held writes; writers made authority-aware; the `lervo upgrade` migration step; and publication code removed after all seven repositories migrate. They ship in the release after 0.75.3, not in 0.75.2. Then Sena runs the migration and the cleanup pull requests. [The migration contract](../../../specifications/knowledge/knowledge-store/rollout.md#implementation-order) lists each one's contents.
+Six pull requests, each reviewed by Orin with CLI release intent: the store and events; delivery and enforcement (with Juno); the Hub writer and held writes; writers made authority-aware; the `lervo upgrade` migration step; and publication code removed after all seven repositories migrate. They ship in the release after 0.75.3, not in 0.75.2. Then Sena runs the migration and the cleanup pull requests. The rule lifecycle follows in four steps, each its own pull request with Orin's review and CLI release intent:
+
+1. Rule delivery by scope and weight.
+2. Enforcement of `required` rules.
+3. The lifecycle states, measurement, and consolidation.
+4. Agent memory: the six review findings.
+
+Hub and Worker implementation starts after these steps. [The migration contract](../../../specifications/knowledge/knowledge-store/rollout.md#implementation-order) lists each one's contents.
 
 ## Consequences
 
@@ -104,3 +123,5 @@ Six pull requests, each reviewed by Orin with CLI release intent: the store and 
 - The repository no longer receives Lervo commits or publication pull requests.
 - Owner rules and learned skills are no longer readable on GitHub; agents read them through Lervo, and providers lose native lazy discovery of learned skills.
 - A host without a Hub and without a store has no owner rules until it imports a store or connects to a Hub.
+- The owner sees fewer, weightier rules. A rule leaves delivery only by going dormant, being superseded, or being retired. Each of those leaves a record, and each can be undone without retyping the rule.
+- A statement the owner meant as a rule but that capture sorts as a task instruction or decision is not delivered as a rule. When capture is unsure, it stores the statement as a proposal and asks the owner.
