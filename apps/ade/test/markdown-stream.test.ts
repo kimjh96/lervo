@@ -1,0 +1,160 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+
+import { pieces, reply } from "../harness/streaming/reply";
+import { BlockSplitter } from "../src/features/conversation/view/markdown/blocks";
+import Markdown from "../src/features/conversation/view/markdown/Markdown";
+import { settleTail } from "../src/features/conversation/view/markdown/settle";
+
+const render = (text: string, live: boolean) =>
+  renderToStaticMarkup(createElement(Markdown, { text, live })).replaceAll(/ class="[^"]*"/gu, "");
+
+describe("the end of a streaming reply", () => {
+  it("closes inline syntax that is still open, so no raw marks show", () => {
+    expect(settleTail("먼저 **도착한 글자")).toBe("먼저 **도착한 글자**");
+    expect(settleTail("**bold** and *it")).toBe("**bold** and *it*");
+    expect(settleTail("***both")).toBe("***both***");
+    expect(settleTail("~~gone")).toBe("~~gone~~");
+    expect(settleTail("use `co")).toBe("use `co`");
+    expect(settleTail("see [the spec](docs/spec")).toBe("see [the spec](docs/spec)");
+    expect(settleTail('지금은 **"글자"')).toBe('지금은 **"글자"**');
+    // The closing marks sit before trailing whitespace, where they still close.
+    expect(settleTail("**bold ")).toBe("**bold** ");
+    expect(render("먼저 **도착한 글자", true)).toBe(
+      "<div><p>먼저 <strong>도착한 글자</strong></p></div>",
+    );
+    expect(render("먼저 **도착한 글자", false)).toContain("**도착한");
+  });
+
+  it("drops marks that mark nothing yet and never drops a word", () => {
+    expect(settleTail("a **")).toBe("a ");
+    expect(settleTail("**bold*")).toBe("**bold**");
+    expect(settleTail("use `")).toBe("use ");
+    expect(settleTail("para\n- ")).toBe("para\n");
+    expect(settleTail("text\n\n---")).toBe("text\n\n");
+    expect(settleTail("- a\n- ")).toBe("- a\n");
+    // Marks that are not syntax stay as written.
+    expect(settleTail("a * b")).toBe("a * b");
+    expect(settleTail("see [the spec")).toBe("see [the spec");
+    expect(settleTail("2 * 3 = 6 and x*y")).toBe("2 * 3 = 6 and x*y");
+    expect(settleTail("every *.ts file")).toBe("every *.ts file");
+  });
+
+  it("draws a table from its header's first cell", () => {
+    expect(settleTail("| a | b")).toBe("| a | b\n| --- | --- |");
+    expect(settleTail("| a | b |\n")).toBe("| a | b |\n| --- | --- |\n");
+    expect(settleTail("| a | b |\n| --- | -")).toBe("| a | b |\n| --- | --- |");
+    expect(settleTail("| a | b |\n|")).toBe("| a | b |\n| --- | --- |\n");
+    expect(settleTail("| a | b |\n| --- | --- |\n| 1 | **x")).toBe(
+      "| a | b |\n| --- | --- |\n| 1 | **x**",
+    );
+    const html = render("| 항목 | 지금 |\n| --- | -", true);
+    expect(html).toContain("<th>항목</th><th>지금</th>");
+    expect(html).not.toContain("|");
+    // Two lines of bars that are no table stay text.
+    expect(settleTail("| a | b |\nnot a table")).toBe("| a | b |\nnot a table");
+  });
+
+  it("leaves code as written and hides a closing fence that is still arriving", () => {
+    expect(settleTail("```ts\nconst a = **b")).toBe("```ts\nconst a = **b");
+    expect(settleTail("1. step\n   ```bash\n   npm **i")).toBe("1. step\n   ```bash\n   npm **i");
+    expect(settleTail("```ts\nconst a = 1;\n``")).toBe("```ts\nconst a = 1;\n");
+    expect(render("```ts\nconst a = 1;\n``", true)).toBe(
+      '<div><pre data-language="ts"><code>const a = 1;</code></pre></div>',
+    );
+  });
+
+  it("reads only the last block, and only its last piece of inline text", () => {
+    // Blocks above the last one stay as written, whatever they left open.
+    expect(settleTail("**open above\n\nlast *one")).toBe("**open above\n\nlast *one*");
+    expect(settleTail("```ts\nconst a = 1;\n\nconst b = 2;\n```\nthen **bold")).toBe(
+      "```ts\nconst a = 1;\n\nconst b = 2;\n```\nthen **bold**",
+    );
+    // A paragraph's emphasis may run over its line breaks; a list item's ends with the item.
+    expect(settleTail("a **bold\nrun over lines")).toBe("a **bold\nrun over lines**");
+    expect(settleTail("- **open item\n- next `co")).toBe("- **open item\n- next `co`");
+    // A line of spaces is still arriving nothing.
+    expect(settleTail("text\n  ")).toBe("text\n  ");
+    expect(settleTail("")).toBe("");
+    // A long block costs its last lines: marks left open far above stay as written.
+    const long = `**far above\n${"line\n".repeat(20)}last *one`;
+    expect(settleTail(long)).toBe(`${long}*`);
+  });
+
+  it("changes nothing in a text whose syntax is closed", () => {
+    for (let end = 0; end < reply.length; end += 97) {
+      const cut = reply.lastIndexOf("\n\n", end);
+      if (cut > 0) expect(settleTail(reply.slice(0, cut + 2))).toBe(reply.slice(0, cut + 2));
+    }
+  });
+});
+
+describe("a message's blocks", () => {
+  const shape = (blocks: readonly { type: string; raw: string }[]) =>
+    blocks.map((block) => `${block.type}:${block.raw.trim()}`);
+
+  it("reads a streamed reply to the same blocks as the whole text read at once", () => {
+    const whole = shape(new BlockSplitter().split(reply, false).blocks);
+    for (const step of [1, 7, 23]) {
+      const splitter = new BlockSplitter();
+      for (let end = step; end < reply.length; end += step)
+        splitter.split(reply.slice(0, end), true);
+      expect(shape(splitter.split(reply, false).blocks)).toEqual(whole);
+    }
+    // And cut as a provider sends it.
+    const splitter = new BlockSplitter();
+    let text = "";
+    for (const piece of pieces(reply, 7)) {
+      text += piece.text;
+      splitter.split(text, true);
+    }
+    expect(shape(splitter.split(reply, false).blocks)).toEqual(whole);
+  });
+
+  it("keeps every closed block as it was and reads only the last one again", () => {
+    const splitter = new BlockSplitter();
+    let before = splitter.split("", true);
+    for (let end = 5; end <= reply.length; end += 5) {
+      const after = splitter.split(reply.slice(0, end), true);
+      expect(after.kept).toBeGreaterThanOrEqual(before.kept);
+      // Only the last block is still open.
+      expect(after.blocks.length - after.kept).toBeLessThanOrEqual(1);
+      for (let index = 0; index < before.kept; index += 1)
+        expect(after.blocks[index]).toBe(before.blocks[index]);
+      before = after;
+    }
+    expect(before.kept).toBeGreaterThan(40);
+  });
+
+  it("keeps a list open while a line may still become its next item", () => {
+    const splitter = new BlockSplitter();
+    splitter.split("1. one\n2. two\n\n3", true);
+    const whole = shape(new BlockSplitter().split("1. one\n2. two\n\n3. three\n", false).blocks);
+    expect(shape(splitter.split("1. one\n2. two\n\n3. three\n", false).blocks)).toEqual(whole);
+    expect(whole).toHaveLength(1);
+  });
+
+  it("starts over when the text is not the last one grown", () => {
+    const splitter = new BlockSplitter();
+    splitter.split("# One\n\nfirst\n\nsecond", true);
+    expect(shape(splitter.split("# Two\n\nother", false).blocks)).toEqual([
+      "heading:# Two",
+      "paragraph:other",
+    ]);
+  });
+
+  it("resolves a link defined in an earlier block", () => {
+    const splitter = new BlockSplitter();
+    const source = "[spec]: https://example.com/spec\n\nRead [the spec][spec] first.\n\nThen go.";
+    for (let end = 1; end < source.length; end += 1) splitter.split(source.slice(0, end), true);
+    const [paragraph] = splitter.split(source, false).blocks;
+    expect(JSON.stringify(paragraph)).toContain("https://example.com/spec");
+  });
+});
+
+describe("Markdown that streams", () => {
+  it("draws the final text the same whether it streamed or not", () => {
+    expect(render(reply, true)).toBe(render(reply, false));
+  });
+});
