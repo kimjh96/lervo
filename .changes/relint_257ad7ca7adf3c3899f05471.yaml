@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_257ad7ca7adf3c3899f05471"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The resident core tells the ADE's session host which list changed when a conversation, an agent, or a role changes outside the app, through the core link's changes.watch request and core.changed message."

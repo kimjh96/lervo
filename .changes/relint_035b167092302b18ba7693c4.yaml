@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_035b167092302b18ba7693c4"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A decoder the interface opens with room deliveries, also one opened again after the resident core restarts, is answered once its conversation is read, at most 2 seconds later, so a turn that ends at once still reaches the agents it mentions."

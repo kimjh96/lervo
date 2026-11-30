@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_6014b0d0e5c73f1cba8f9d4c"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A delivered turn a resident core claimed stays open until its routing is written, so another process routes it when the first one ends; a turn cut off by its session's exit is never routed, and the waiting agent is told once."
