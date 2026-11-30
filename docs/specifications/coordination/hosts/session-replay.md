@@ -63,16 +63,24 @@ Some records cause effects: a mention that reaches another agent, an answer owed
 When there is a gap, the session host asks the adapter's transcript reader for the missing items from the provider's session record, the same record a checkpoint carries.
 
 - **Only what is missing.** The decoder takes from the record only the items before the first item completed in the frames from `oldestSeq`. It matches the two by the provider's item ID. For Claude Code, the managed adapter already matches an input's echo by the `uuid` it gave (`sdk-stream.ts`) and reads each message's `uuid` as its item ID (`normalize.ts`). Whether the hosted stream and the transcript carry the same `uuid` for every item is the first check in roadmap increment H12.
-- **No overlap without IDs.** When the items cannot be matched by ID, the decoder takes nothing from the record. It leaves the gap, and the conversation gets one quiet line saying part of the agent's turn could not be shown.
-- **A late record.** The session record can be written later than the stream. When the record's last item and the frames' first item are not adjacent by ID, the decoder reads the record again when the turn ends. If they are still not adjacent, it leaves the gap with the same line.
+- **No overlap without IDs.** When the items cannot be matched by ID, the decoder takes nothing from the record. It leaves the gap, and the conversation gets [the gap line](#the-gap-line).
+- **A late record.** The session record can be written later than the stream. When the record's last item and the frames' first item are not adjacent by ID, the decoder reads the record again when the turn ends. If they are still not adjacent, it leaves the gap with the gap line.
 - **No effects from rebuilt items.** Until H12 confirms a provider's item IDs, items rebuilt from its record are shown but write nothing to the outbox. After that, a rebuilt item whose provider ID is new causes its effects through the outbox like any new record.
 - **The watermark never goes down.** The transaction that stores rebuilt items sets `lastRecordedSeq` to `max(lastRecordedSeq, oldestSeq - 1)`. A rebuild runs only when `oldestSeq > lastRecordedSeq + 1`, so frames the core already recorded are never recorded again.
+
+### The gap line
+
+Wherever the conversation cannot show part of a turn, it shows one line in the quiet color, in the place of the missing part, between the item before it and the item after it:
+
+> Part of Kian's turn could not be shown here · the turn itself was not affected
+
+The line says that only the view is incomplete: the agent's work and its effects are unchanged. It is used for an unmatched gap, a late or unreadable session record, a shim that was gone before its tail was read, and the output of a resumed incarnation before its first input that is not recorded. It is not yet in the mockup; Mira draws it in v8.
 
 A CLI session has no record of its screen, so after a gap the session host sends a terminal resize that makes the provider redraw.
 
 ## Resumed incarnations
 
-A provider resumed by session ID may print earlier items of the conversation again when it starts. Such items have the provider IDs the core already holds, and the decoder drops them by those IDs. Whether `claude --resume` and `codex exec resume` print earlier items, and whether those items keep their IDs, is checked in H12. Until then, the decoder records a resumed incarnation's output only from the first item after the resumed session's own first input.
+A provider resumed by session ID may print earlier items of the conversation again when it starts. Such items have the provider IDs the core already holds, and the decoder drops them by those IDs. Whether `claude --resume` and `codex exec resume` print earlier items, and whether those items keep their IDs, is checked in H12. Until then, the decoder records a resumed incarnation's output only from the first item after the resumed session's own first input, and the gap line marks the part it skipped.
 
 ## Input
 
@@ -85,6 +93,6 @@ The input side follows [session processes](session-processes.md#inputs). Every i
 | The cursor is missing or unreadable    | The session host uses the core's `incarnationId` and `lastRecordedSeq`.                                                                                   |
 | The core has no record of the session  | The session host reads the current incarnation from 0.                                                                                                    |
 | The ended incarnation's shim is gone   | Its tail after `lastRecordedSeq` is a gap, rebuilt from the session record under the rules above, and `session.process.attached` records `gapFrameCount`. |
-| Items cannot be matched by provider ID | The gap stays, and the conversation shows that part of the turn could not be shown.                                                                       |
+| Items cannot be matched by provider ID | The gap stays, and the conversation shows the gap line.                                                                                                   |
 | The session record cannot be read      | The same.                                                                                                                                                 |
 | The outbox cannot be written           | The record's transaction fails, and `lastRecordedSeq` does not move, so the frame is decoded again on the next read.                                      |
