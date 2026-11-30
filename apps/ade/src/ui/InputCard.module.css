@@ -69,11 +69,30 @@
   border-color: var(--color-accent);
 }
 
-/* The field and the placeholder drawn over it. */
+/* The field and the placeholder drawn over it. The field scrolls up to the card's edge: on an edge
+   it meets, the card's padding moves inside the field (`--field-bleed-*`), so its text scrolls to
+   the edge while the first and last lines keep the space they had. */
 .box {
+  --field-bleed-start: 0px;
+  --field-bleed-end: 0px;
+
   position: relative;
   display: flex;
   min-width: 0;
+  margin-block: calc(var(--field-bleed-start) * -1) calc(var(--field-bleed-end) * -1);
+}
+
+/* Over the tray, the field's top meets the tray and not the card's edge. */
+.card[data-layout="stacked"]:not(:has(> .attachments)) > .box {
+  --field-bleed-start: var(--space-14);
+}
+
+.card[data-layout="inline"] > .box {
+  --field-bleed-end: var(--space-10);
+}
+
+.card[data-layout="inline"]:not(:has(> .attachments)) > .box {
+  --field-bleed-start: var(--space-10);
 }
 
 .field {
@@ -133,7 +152,8 @@
 .field[data-size="input"],
 .backdrop[data-size="input"],
 .placeholder[data-size="input"] {
-  padding: 0;
+  padding-block: var(--field-bleed-start) var(--field-bleed-end);
+  padding-inline: 0;
   font-size: var(--type-input-size);
   line-height: var(--type-input-line-height);
 }
@@ -141,7 +161,8 @@
 .field[data-size="body"],
 .backdrop[data-size="body"],
 .placeholder[data-size="body"] {
-  padding-block: var(--space-6);
+  padding-block: calc(var(--space-6) + var(--field-bleed-start))
+    calc(var(--space-6) + var(--field-bleed-end));
   padding-inline: 0;
   font-size: var(--type-body-size);
   line-height: var(--type-input-line-height);

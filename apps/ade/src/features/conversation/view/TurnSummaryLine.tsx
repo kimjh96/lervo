@@ -3,6 +3,7 @@ import { type ReactNode, useEffect } from "react";
 import { FormattedMessage, FormattedNumber, type MessageDescriptor } from "react-intl";
 
 import { ChevronDownIcon } from "../../../ui/icons";
+import { elapsedOf } from "../model/elapsed";
 import { Presence } from "../../../ui/Presence";
 import styles from "./TurnSummaryLine.module.css";
 import { type TurnWindow, useTurnSummary } from "./TurnSummariesProvider";
@@ -14,13 +15,8 @@ import { type TurnWindow, useTurnSummary } from "./TurnSummariesProvider";
 function facts(summary: TurnSummary, elapsedMs: number | undefined): ReactNode[] {
   const shown: ReactNode[] = [];
   if (elapsedMs !== undefined && elapsedMs >= 1000) {
-    const seconds = Math.round(elapsedMs / 1000);
     shown.push(
-      <FormattedMessage
-        key="took"
-        id="conversation.turn.took"
-        values={{ minutes: Math.floor(seconds / 60), seconds: seconds % 60 }}
-      />,
+      <FormattedMessage key="took" id="conversation.turn.took" values={elapsedOf(elapsedMs)} />,
     );
   }
   const { given, searched, cited, outcome } = summary;
