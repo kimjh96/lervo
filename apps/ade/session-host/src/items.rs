@@ -91,6 +91,8 @@ fn convert(item: &Item, id: &str) -> Option<ConversationItem> {
                 state: PeerMessageItemState::Complete,
                 from: PeerMessageItemFrom::try_from(from.as_str()).ok()?,
                 text: PeerMessageItemText::try_from(text.as_str()).ok()?,
+                // The session host does not yet ask the core for `origin` (`peerOrigin`).
+                origin: None,
             })
         }
         Content::ToolActivity {

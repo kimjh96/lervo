@@ -1601,6 +1601,26 @@
         "text": {
           "type": "string",
           "maxLength": 262144
+        },
+        "origin": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "workspaceId"
+          ],
+          "properties": {
+            "workspaceId": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "relation": {
+              "type": "string",
+              "enum": [
+                "parent",
+                "sub",
+                "own"
+              ]
+            }
+          }
         }
       }
     }

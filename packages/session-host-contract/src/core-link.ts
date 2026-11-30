@@ -64,6 +64,12 @@ export const decoderOpenRequestSchema = request(
      * rooms). It sends it only to a core that advertised `decoder.deliveries`.
      */
     deliveries: { type: "boolean" },
+    /**
+     * Whether the session host reads a peer message's `origin`, so the core names the conversation a
+     * turn crossed from (ADR-0670). It sends it only to a core that advertised
+     * `decoder.peer_origin`.
+     */
+    peerOrigin: { type: "boolean" },
   },
   ["decoderId", "provider"],
 );
@@ -132,6 +138,8 @@ export const transcriptReadRequestSchema = request(
     workspaceId: identifierSchema,
     offset: { type: "integer", minimum: 0 },
     limit: { type: "integer", minimum: 1, maximum: 500 },
+    /** As `decoder.open`'s `peerOrigin`, for the items of the page. */
+    peerOrigin: { type: "boolean" },
   },
   ["workspaceId", "offset", "limit"],
 );
@@ -156,8 +164,9 @@ export const sessionExitedRequestSchema = request(
  * Core-link requests and request fields beyond the base ones that a core advertises in
  * `workspace.list`'s `commands`, beside its application commands, so a session host sends them
  * only to a core that answers them. `decoder.session` names `decoder.open`'s `sessionId`,
- * `decoder.images` names `decoder.send`'s `images`, and `workspace.participants` names
- * `workspace.start`'s `participants`.
+ * `decoder.images` names `decoder.send`'s `images`, `workspace.participants` names
+ * `workspace.start`'s `participants`, and `decoder.peer_origin` names the `peerOrigin` of
+ * `decoder.open` and `transcript.read`.
  */
 export const advertisedCoreRequestNames = [
   "session.exited",
@@ -167,6 +176,7 @@ export const advertisedCoreRequestNames = [
   "workspace.participants",
   "decoder.deliveries",
   "decoder.questions",
+  "decoder.peer_origin",
 ] as const;
 
 export const coreLinkRequestSchemas = [
