@@ -74,10 +74,12 @@ B1 and B2 must fail on a missing folder before any move.
 
 ## C. Questions answered by ADR-0687
 
-1. A fresh clone without a Hub: see "A fresh clone and a fresh host".
-2. The publication path (items 25 to 28): removed; see "No repository post-processing".
-3. Normalization and freshness edits to human documents: stored as proposals and applied by a working agent's own pull request.
-4. Files a provider finds by repository path: stay; see "What moves and what stays".
+1. A fresh clone without a Hub: see "A fresh host" in the ADR and [a host without a store](../../specifications/knowledge/knowledge-store.md#a-host-without-a-store).
+2. The publication path (items 25 to 28): writers keep publishing a repository until it reaches `store` authority, then the last implementation pull request removes publication.
+3. Normalization and freshness edits to repository documents: stored as proposals, offered when an agent's staged change includes the document, and measured by verification check 5.
+4. Files a provider finds by repository path: stay; see [the inventory](../../specifications/knowledge/knowledge-store/migration.md#inventory).
 5. Whether an agent can read the store: through the CLI and hook delivery only.
-6. Undo without Git commits: store versions and the restore command; see "Rollback".
-7. Old records with repository paths: the alias table; see "Repository checks and old records".
+6. Undo without Git commits: store versions and the restore command; see [rollback](../../specifications/knowledge/knowledge-store/migration.md#rollback).
+7. Old records with repository paths: the alias table; see [repository checks](../../specifications/knowledge/knowledge-store/migration.md#repository-checks).
+
+B1 to B5 each have a disposition in [repository checks](../../specifications/knowledge/knowledge-store/migration.md#repository-checks).

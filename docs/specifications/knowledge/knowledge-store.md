@@ -3,100 +3,73 @@
 Status: `proposed`
 As of: 2026-11-30
 
-This specification holds the events, repository checks, migration, rollback, and delivery order for [ADR-0687](../../decisions/knowledge/store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md), which moves Lervo knowledge out of the repository into the Lervo store. [The baseline](../../evidence/quality/knowledge-store-baseline.md) holds the numbers before the change and the checks that end it.
+This specification holds the mechanics of [ADR-0687](../../decisions/knowledge/store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md), which moves Lervo knowledge out of the repository into the Lervo store.
 
-## Events
+- This page: writes, versions, conflicts, the unreachable Hub, and multiple hosts.
+- [Delivery](knowledge-store/delivery.md): what reaches an agent, when, within which bound, and where consequential actions are held.
+- [Events](knowledge-store/events.md): every event's fields, privacy, and failure meaning.
+- [Migration](knowledge-store/migration.md): the inventory, migration phases, repository checks, rollback, implementation order, and documents to update.
+- [The baseline](../../evidence/quality/knowledge-store-baseline.md): the numbers before the change and the checks that end it.
 
-Every event carries IDs and hashes only. Rule text, prompt text, and command text never enter an event; rule text stays in CAS.
+## Stores and writers
 
-### `knowledge.version.published`
+A store is host-scoped, under the Lervo home and keyed by project ID, built on the existing SQLite event store and CAS adapters. Every checkout and worktree of the project on that host reads it. It is not a checkout's `.lervo/data`.
 
-- **Required fields:** `projectId`, `version`, `manifestDigest`, `baseVersion`, `writer` (`local` or `hub`), and `itemChanges`, each with item ID, kind, and `added`, `changed`, or `removed`.
-- **Failure meaning:** none. If a write request has no matching version, the write did not happen.
+| Setup                 | Writer                                       | Readers                       |
+| --------------------- | -------------------------------------------- | ----------------------------- |
+| One host, no Hub      | That host's store                            | Every session on that host    |
+| Hub connected         | The Hub                                      | Each host's read-only replica |
+| Several hosts, no Hub | Each host's own store, as separate histories | Sessions on the same host     |
 
-### `knowledge.write.held`
+"One writer" means one writer per store history. Two standalone hosts for one project hold two histories until they merge (see [Merging histories](#merging-histories)).
 
-- **Required fields:** `projectId`, `requestId`, `capturedAt`, `reason` (`hub_unreachable`, `writer_busy`, or `budget_exceeded`).
-- **Failure meaning:** the write is waiting, not lost. It is sent again in capture order when the reason clears.
+Each store also records, per repository, an authority of `repository` or `store`. Migration apply sets `store` ([migration window](knowledge-store/migration.md#migration-window)).
 
-### `knowledge.write.failed`
+## Writes and conflicts
 
-- **Required fields:** `projectId`, `requestId`, `failureCode`, `retryable`.
-- **Failure meaning:** the write did not apply. A retryable failure retries with backoff; any other failure becomes attention without owner action.
+A write request carries `requestId`, the item IDs it changes, each item's new content hash, and `baseVersion`, the version its author read. The writer handles requests one at a time in the order it receives them.
 
-### `knowledge.delivery.recorded`
+- **No conflict:** every changed item has the same hash at the current version as at `baseVersion`. The request becomes the next version.
+- **Conflict on a rebuildable item** (catalog, normalization and canonicalization results, claims, relations, citations, freshness proposals): the request still applies in receipt order. The previous content stays in history.
+- **Conflict on an owner rule or correction:** the request does not replace the published item. The writer records `knowledge.store.conflict.recorded`, keeps both texts, and raises `knowledge_store_conflict` attention.
 
-- **Required fields:** `sessionId`, `agentId`, `turnId`, `version`, `trigger` (`session_start`, `prompt`, `tool_call`, or `gate`), the rule IDs in each of `selected`, `loaded`, and `injected`, and `omittedRuleIds`, each with its reason.
-- **Failure meaning:** a turn without this record has an unknown delivery, never a delivered one.
+Capture time is kept for display and never orders writes, because Mac and WSL clocks can differ. A held write captured earlier but received later is handled by its `baseVersion` like any other request.
 
-### `knowledge.delivery.acknowledged`
+Retiring a rule is a change to that rule. A retire and an amend based on the same version therefore conflict, and a retired rule never comes back without the owner choosing it.
 
-- **Required fields:** `sessionId`, `agentId`, `version`, `appliedRuleIds`.
-- **Failure meaning:** none. An acknowledgement proves the agent saw the change. A rule counts as `used` only when this record or an action rationale names it.
+### While a conflict is open
 
-### `knowledge.action.held`
+- The published text stays in effect. Deliveries show the other text beside it as "pending owner choice, not in effect."
+- Work continues. The conflict blocks no action.
+- The owner resolves it in conversation. Intake records the choice as a write, and the writer records `knowledge.store.conflict.resolved`. The text not chosen stays in history.
+- Owner statements made one after another on the same host never conflict, because each one's `baseVersion` already includes the one before.
 
-- **Required fields:** `sessionId`, `action` (`commit`, `push`, `merge`, or `claim`), `acknowledgedVersion`, `latestVersion`.
-- **Failure meaning:** the action did not run. The agent acknowledges and runs it again.
+## Merging histories
 
-### `knowledge.intake.turn.dropped`
+When a project with a standalone history joins a Hub, or a host imports another host's export, the two histories merge item by item:
 
-- **Required fields:** `projectId`, `turnRef`, `reason` (`queue_full`, `budget_exceeded`, or `expired`), `queueDepth`.
-- **Failure meaning:** the turn was never evaluated for owner rules. Today this happens without a record.
+- An item changed on one side only takes that change.
+- A rebuildable item changed on both sides takes the side received last.
+- An owner rule or correction changed differently on both sides becomes an open conflict, as above.
 
-### `knowledge.store.merged`
+The writer records `knowledge.store.merged` with the resolved and conflicting item IDs, and tells the owner after the fact (ADR-0561).
 
-- **Required fields:** `projectId`, `fromHistories`, `resolvedItems` (rebuildable items settled by later capture), `conflictItems` (owner rules and corrections changed differently on both sides).
-- **Failure meaning:** none. It records how two histories became one when a standalone project joined a Hub that already had a history for it. Each conflict item stays open as `knowledge_store_conflict` attention, and both texts are delivered marked as conflicting, until the owner picks one.
+## Hub unreachable
 
-### `knowledge.store.conflict.resolved`
+A replica treats the Hub as unreachable when its last Hub heartbeat is older than three heartbeat intervals. No commit or tool call makes a synchronous Hub call to decide this.
 
-- **Required fields:** `projectId`, `itemId`, `chosenVersion`, `discardedVersion`, `resolvedBy` (`owner`).
-- **Failure meaning:** none. Only an owner statement resolves a conflict; the discarded text stays in history.
+While the Hub is unreachable:
 
-## Repository checks
+- The replica is read-only, and every delivery says `Hub unreachable since <time>; v<n> may be behind`.
+- A new owner rule or correction found by intake becomes a provisional local version `v<n>+local.<k>`. It is delivered at once on that host, marked provisional, and the host's gate compares acknowledgements against it.
+- The write waits in the host's outbox, recorded as `knowledge.write.held` with reason `hub_unreachable`, and the owner is told it is held, not lost.
+- When the Hub returns, provisional writes are sent in local order with their `baseVersion`. The normal conflict rule applies. The Hub version then replaces the provisional one.
+- Other hosts see a provisional rule only after the Hub accepts it.
 
-- `check-generated-instructions.mjs` and `format-ownership.mjs` treat a missing folder as zero today (Orin's regression list B1 and B2). Before migration, both fail when the folder is missing in repository mode. In store mode, `check-generated-instructions.mjs` fails when a generated rule file appears in the repository.
-- Prettier skips normalized documents by reading `.lervo/knowledge/document-normalizations/`. The cleanup pull request writes the skipped paths into `.prettierignore`, so no document byte changes. Later edits to those documents are ordinary agent changes that Prettier formats.
-- The CI step `lervo knowledge lint --json` runs in store mode. It checks repository policy, layout, links, and that no moved item reappears, and it needs no store.
-- `knowledge.authority: store` in `.lervo/knowledge/policy.yaml` tells the CLI, CI, and a fresh clone which mode the repository is in. The cleanup pull request sets it.
-- Old events and epochs name rules by repository path and byte hash. The store keeps an alias from each moved item's former path to its item ID, so `docs/instructions/generated/rule_<id>.md` in an old event resolves to the store item as it was at that time.
+The consequential-action gate does not wait for the Hub. It allows the action and records `versionVerification: unverified`, or `provisional` when it compared against a provisional version. Waiting for evidence that may never arrive would turn the gate into an indefinite admission gate.
 
-## Migration
+## A host without a store
 
-`lervo upgrade` gains a knowledge-store step, run per registered repository in this order: lervo, axli, argo, plen, flemo, digimon, shiflo. Each repository goes through four phases.
+A host without the project's store or replica starts empty. Structural knowledge rebuilds from the repository's documents. The ADE, the CLI, and session start say: "This host has no Lervo knowledge yet. Connect it to a Hub or import the store from another host."
 
-1. **Plan**, read only. Inventory every Lervo-managed item by its ownership record: generated rule frontmatter with `lervo.durableInstruction`, normalization and lineage sidecars, and catalog files. Anything without a Lervo ownership record is user-owned and stays out of the plan. List every repository document that links to a planned item. Sena shows the plan in the main room before apply.
-2. **Apply.** Write a backup archive of every planned file, with its bytes and hash, under the project's store directory as `backups/<planId>/`. Import each item into the store. Import each item's Git history (`git log --follow` over the file) as store history: one entry per commit, keeping commit SHA, time, and author. Import is keyed by item ID and content hash, so applying the same plan again changes nothing.
-3. **Verify.** Every planned item's store bytes equal its repository blob. Item counts match. Every inbound link resolves through the alias table. Then the five checks in [the baseline](../../evidence/quality/knowledge-store-baseline.md#verification).
-4. **Cleanup pull request**, one per repository. It deletes the moved files, sets `knowledge.authority: store`, writes the `.prettierignore` entries, and rewrites each inbound link to a moved item as `` `lervo:<kind>/<item-id>` `` with the item's title. In lervo it also changes AGENTS.md invariant 4 as ADR-0687 states.
-
-Until the cleanup pull request merges, readers prefer the store and fall back to repository files; writers already write only to the store. A link inside user-owned content is rewritten only in that reviewed pull request, never by a background writer, so AGENTS.md invariant 5 holds.
-
-## Rollback
-
-`lervo knowledge store restore --plan <planId>` restores every backed-up file byte for byte, sets `knowledge.authority: repository`, and records the store version it rolled back from. Reverting the cleanup pull request restores the files in Git as well. The store keeps its history, so a later apply starts from the same versions.
-
-Inside the store, history is never rewritten. Restoring an old version writes its manifest again as a new version.
-
-## Implementation order
-
-Each step is its own pull request, reviewed by Orin, with CLI release intent.
-
-1. The store, versions, the single writer in standalone mode, the events above, `lervo knowledge rules` and `lervo knowledge ack`, dual read, and the B1 and B2 check fixes.
-2. Delivery: the version on every delivery, the full set at session start, change injection at the next tool call, the consequential-action gate, and the adapter capability (with Juno).
-3. The Hub writer, read-only replicas, the write outbox, and the unreachable behavior.
-4. Writers redirected to the store: intake, canonicalization, normalization, freshness, and practice. Publication, its holds, and base catch-up removed.
-5. The `lervo upgrade` knowledge-store step, `lervo knowledge store export` and `import` for moving a store between hosts without a Hub, and the empty-store notice in the CLI and the ADE: plan, apply, verify, restore, history import, the alias table, and store-mode CI lint.
-
-Then the release (Sena) and one cleanup pull request per repository, lervo first.
-
-## Documents to update
-
-Each pull request updates what it makes true:
-
-- [Repository knowledge compilation](../../specs/repository-knowledge-compilation.md) and its [exchange section](../../specs/repository-knowledge-compilation/validation-and-exchange.md#exchange), including completion criterion 10.
-- [Cross-host ownership](../../specs/background-knowledge-convergence/runtime/ownership-and-activation/cross-host-ownership.md).
-- [The knowledge pipeline](../../architecture/repository-knowledge/knowledge-pipeline.md).
-- [Storage authority](../../architecture/system/project-and-storage/storage-authority.md).
-- AGENTS.md invariant 4 and its bootstrap line, in the lervo cleanup pull request.
+`lervo knowledge store export` writes the complete history as one content-addressed bundle. `lervo knowledge store import --from <bundle>` merges it as described in [Merging histories](#merging-histories).

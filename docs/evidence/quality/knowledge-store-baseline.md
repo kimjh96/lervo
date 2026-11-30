@@ -64,14 +64,15 @@ Every turn was `unmanaged`, so injection and use could not be observed. The comp
 2. Intake turns dropped before evaluation, because the queue drops its oldest turn without a record.
 3. Injected and used owner rules, because every turn was `unmanaged`.
 
-ADR-0687 closes each gap with an event; [the knowledge store contract](../../specifications/knowledge/knowledge-store.md#events) defines them.
+ADR-0687 closes each gap with an event; [the knowledge store contract](../../specifications/knowledge/knowledge-store/events.md) defines them.
 
 ## Verification
 
-The move is complete for a repository when all five checks pass there. Each result is posted in the main room and recorded in the plan item.
+The move is complete for a repository when all six checks pass there. Checks 1, 2, and 4 each include at least one Claude session and one Codex session. Each result is posted in the main room, recorded in the plan item, and recorded as a check in `knowledge.migration.recorded` with `phase: verified`.
 
-1. **Change to delivery.** For a rule change, measure the time from `knowledge.version.published` to `knowledge.delivery.recorded` with `trigger: tool_call` for every session working at that moment. Pass: every working session with `next_tool_call` capability receives the change at its next tool call. Report the median and maximum per agent.
-2. **Hit rate per turn.** For every turn, count `selected`, `loaded`, `injected`, and `used`, and name every omitted rule ID. Pass: every applicable owner rule is prepared or named as omitted. Report the delivery table above again beside the new numbers.
+1. **Change to delivery.** For a rule change, measure the time from `knowledge.version.published` to the first `knowledge.delivery.recorded` (trigger `tool_call` or `gate`) for every session working at that moment. Pass: every working session with `next_tool_call` receives the change at its next tool call, and every `consequential_action_only` session receives it at its next enforced action or prompt. Report the median and maximum per agent, and the pre-tool hook's 95th-percentile latency.
+2. **Hit rate per turn.** For every turn, count `selected`, `loaded`, `injected` (`observed` or `unknown`), and `used`, and name every omitted rule ID. Pass: every applicable owner rule is loaded or named as omitted, no hook output exceeds the adapter's `contextCharacterLimit`, and the delivery table above is reported again beside the new numbers.
 3. **Same version everywhere.** Agents on different branches and worktrees, on one host and across Mac and WSL, record the same `manifestDigest` at the same hook. Pass: zero skew on one host. Report cross-host skew; it must equal replication time.
-4. **Hub or network down.** Stop the Hub. Pass: deliveries say the Hub is unreachable and keep the last version; a new owner rule is held as `knowledge.write.held` and becomes a version when the Hub returns; consequential actions run with `version_unverified`.
-5. **Regression list.** Every item in [the regression list](knowledge-store-regression-list.md), re-checked in every repository with the check it names.
+4. **Hub or network down.** Stop the Hub. Pass: replicas report it unreachable from heartbeat age; deliveries say so and keep the last version; a new owner rule is delivered at once on its host as provisional and recorded as `knowledge.write.held`; consequential actions run with `versionVerification: unverified` or `provisional` in `knowledge.action.checked`; after the Hub returns, the rule becomes a Hub version, or an open conflict, and reaches the other host.
+5. **Freshness throughput.** Over the 7 days after apply, the stale document count does not grow above the baseline (128 in lervo), and every proposal older than 7 days has raised `knowledge_proposal_aged` attention. Report proposals offered, applied, and declined.
+6. **Regression list.** Every item in [the regression list](knowledge-store-regression-list.md), re-checked in every repository with the check it names.
