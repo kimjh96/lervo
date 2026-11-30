@@ -182,6 +182,64 @@ describe("the core link across a restart of the resident core", () => {
     expect(stillOpen()).toBe(0);
   });
 
+  it("returns the answer once when the turn's decoder opened without its session", async () => {
+    // On 2026-11-30 a session host that had not yet recorded a new process's commands opened
+    // decoders without their session and without deliveries, so their turns ended unrouted.
+    let reads = 0;
+    const { run, notes } = host(() => {
+      reads += 1;
+      return Promise.resolve(
+        reads === 1
+          ? { text: "Reading the code.", ended: false }
+          : { text: "Implemented.", ended: true },
+      );
+    });
+    const before = await run([
+      open(1, "dec_1", "agt_elio"),
+      open(2, "dec_2", "agt_ciel"),
+      { kind: "decoder.send", id: 3, decoderId: "dec_1", text: "Implement retries." },
+      {
+        kind: "decoder.output",
+        id: 4,
+        decoderId: "dec_1",
+        data: data(said("@Ciel please implement retries.")),
+      },
+      (written) => {
+        const [delivery] = deliveriesOf(written, 4);
+        return {
+          kind: "decoder.send",
+          id: 5,
+          decoderId: "dec_2",
+          text: delivery?.text ?? "",
+          deliveryId: delivery?.deliveryId ?? "",
+        };
+      },
+    ]);
+    expect(before.end).toBe("input_closed");
+    expect(reads).toBe(0);
+
+    const after = await run([
+      // Ciel's turn still runs when the process starts; its decoder opens without its session.
+      { kind: "decoder.open", id: 1, decoderId: "dec_2", provider: "claude" },
+      { kind: "decoder.output", id: 2, decoderId: "dec_2", data: data(said("Implemented.")) },
+      open(3, "dec_1", "agt_elio"),
+      { kind: "decoder.output", id: 4, decoderId: "dec_1", data: data([]) },
+      // The session host names the decoder before Ciel's next turn, which then begins and ends.
+      open(5, "dec_2", "agt_ciel"),
+      { kind: "decoder.send", id: 6, decoderId: "dec_2", text: "Thanks. Now the docs." },
+      { kind: "decoder.output", id: 7, decoderId: "dec_1", data: data([]) },
+      { kind: "decoder.output", id: 8, decoderId: "dec_2", data: data(said("Docs updated.")) },
+      { kind: "decoder.output", id: 9, decoderId: "dec_1", data: data([]) },
+    ]);
+    // The unrouted decoder's own answer carries nothing; the first routed answer carries it.
+    expect(deliveriesOf(after.written, 2)).toEqual([]);
+    const carried = [2, 4, 7, 8, 9].flatMap((id) => deliveriesOf(after.written, id));
+    expect(carried.map((item) => item.agentId)).toEqual(["agt_elio"]);
+    expect(deliveriesOf(after.written, 4)).toHaveLength(1);
+    expect(carried[0]?.text).toContain("Implemented.");
+    expect(notes.map((note) => note.text)).toEqual(["Implemented."]);
+  });
+
   it("never passes an item's turn-end mark to the session host", async () => {
     const { run } = host(() => Promise.resolve(null));
     const { written } = await run([

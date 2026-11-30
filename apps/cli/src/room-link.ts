@@ -276,7 +276,12 @@ export class RoomLink {
     sessionId: string | undefined,
     events: readonly HostedDecodedEvent[],
   ): { events: readonly HostedDecodedEvent[]; deliveries?: RoomDelivery[] } {
-    if (sessionId === undefined || !this.delivering.has(decoderId)) return { events };
+    if (sessionId === undefined || !this.delivering.has(decoderId)) {
+      // A decoder that names no session, or does not route, cannot say whose turn ended. That
+      // turn may be a delivered one still open, so every open turn's transcript is asked.
+      if (turnEnded(events)) this.track(this.look(undefined, false));
+      return { events };
+    }
     const routed = this.routed(sessionId, events);
     return { ...routed, deliveries: this.withRecovered(routed.deliveries ?? []) };
   }
@@ -294,9 +299,7 @@ export class RoomLink {
         this.router.nameOf(sessionId, id),
       ),
     };
-    const ended = events.some(
-      (event) => event.kind === "status" && event.event === "turn_finished",
-    );
+    const ended = turnEnded(events);
     // A turn that ended before its conversation loaded waits for it, so the load is tried again.
     // A delivered turn that ended without a message this process followed is read back.
     if (ended && this.router.hasLate(sessionId)) this.refresh(sessionId);
@@ -325,6 +328,9 @@ export class RoomLink {
     };
   }
 }
+
+const turnEnded = (events: readonly HostedDecodedEvent[]): boolean =>
+  events.some((event) => event.kind === "status" && event.event === "turn_finished");
 
 /**
  * A transcript item as a conversation shows it: a delivered turn reads as its sender's message,
