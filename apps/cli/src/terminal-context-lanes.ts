@@ -19,10 +19,9 @@ const FIRST_LANE_NUMBER = 2;
 export const TERMINAL_CONTEXT_LANE_IDLE_MILLISECONDS = 5 * 60_000;
 /** The runtime argument that starts a lane instead of a server: `context-server --lane <n>`. */
 export const TERMINAL_CONTEXT_LANE_FLAG = "--lane";
-const FIRST_RESTART_MILLISECONDS = 200;
-const LAST_RESTART_MILLISECONDS = 60_000;
-/** A lane that ran this long before exiting restarts at the first delay again. */
-const STABLE_MILLISECONDS = 60_000;
+/** How long a lane that died before it served anything waits before an overflow starts it again. */
+const FIRST_FAILURE_WAIT_MILLISECONDS = 200;
+const LAST_FAILURE_WAIT_MILLISECONDS = 60_000;
 
 /** What a lane sends the server that owns it. */
 export type TerminalContextLaneMessage =
@@ -57,15 +56,20 @@ function laneMessage(value: unknown): TerminalContextLaneMessage | null {
 interface Lane {
   readonly number: number;
   child: ChildProcess | null;
-  /** The lane should run: from the overflow that started it until it retires. */
+  /** The lane should run: from the overflow that started it until it retires or fails. */
   wanted: boolean;
   /** The lane loaded its runtime and listens for requests. */
   ready: boolean;
   /** The lane holds a request, from its handoff until the lane says it is idle. */
   busy: boolean;
-  startedAt: number;
-  delay: number;
-  restart: NodeJS.Timeout | null;
+  /** A request reached this process, so its exit follows work, not a failure to start. */
+  served: boolean;
+  /** An overflow started this process and it is still loading. */
+  overflowStart: boolean;
+  /** The wait after this lane's next failure; it doubles while the lane keeps failing. */
+  failureWait: number;
+  /** No overflow starts the lane before this time, after it failed. */
+  notBefore: number;
   /** Ends the lane once nothing reached it for the idle time. */
   retire: NodeJS.Timeout | null;
 }
@@ -120,10 +124,14 @@ function passConnection(
 
 /**
  * Starts lanes on demand. A request goes to the lowest-numbered free lane. A request that finds
- * every running lane busy, or none running, is not handed on, and starts the next lane for the
- * hooks after it, one lane at a time. A lane is told to finish once no request reached it for
- * `idleMilliseconds`. A lane that exits on its own restarts after 200 milliseconds, doubling up to
- * a minute while it keeps failing; one that never became ready waits for the next overflow instead.
+ * no lane free is not handed on, and starts the next lane for the hooks after it. A burst starts
+ * one process at a time: while a lane an overflow started is loading, further overflows start none.
+ * A lane is told to finish once no request reached it for `idleMilliseconds`.
+ *
+ * A lane that exits after it served a request did so by design, after work a deadline abandoned,
+ * so a fresh one takes its place at once, and a lane loading that way stops no overflow from
+ * starting another. A lane that exits before any request reached it failed: it waits for the next
+ * overflow, and for 200 milliseconds first, doubling up to a minute while it keeps failing.
  */
 export function startTerminalContextLanes(input: {
   /** Starts lane `number`'s process, with an IPC channel. */
@@ -147,9 +155,10 @@ export function startTerminalContextLanes(input: {
       wanted: false,
       ready: false,
       busy: false,
-      startedAt: 0,
-      delay: FIRST_RESTART_MILLISECONDS,
-      restart: null,
+      served: false,
+      overflowStart: false,
+      failureWait: FIRST_FAILURE_WAIT_MILLISECONDS,
+      notBefore: 0,
       retire: null,
     }),
   );
@@ -172,9 +181,9 @@ export function startTerminalContextLanes(input: {
     lane.retire.unref();
   };
 
-  const launch = (lane: Lane) => {
+  const launch = (lane: Lane, overflowStart: boolean) => {
     const child = input.start(lane.number);
-    Object.assign(lane, { child, ready: false, busy: false, startedAt: now() });
+    Object.assign(lane, { child, ready: false, busy: false, served: false, overflowStart });
     input.onStart?.(lane.number);
     child.on("error", () => undefined);
     child.on("message", (value: unknown) => {
@@ -182,7 +191,7 @@ export function startTerminalContextLanes(input: {
       if (lane.child !== child || message === null) return;
       if (message.type === "ready") {
         // A lane told to finish before it was ready stays out of service.
-        lane.ready = lane.wanted;
+        Object.assign(lane, { ready: lane.wanted, overflowStart: false });
         arm(lane);
       } else if (message.type === "idle") {
         lane.busy = false;
@@ -193,40 +202,44 @@ export function startTerminalContextLanes(input: {
     // `close` also follows a spawn that failed, which emits no `exit`.
     child.once("close", () => {
       if (lane.child !== child) return;
-      const served = lane.ready || lane.busy;
+      const served = lane.served;
       const retired = !lane.wanted;
       disarm(lane);
-      Object.assign(lane, { child: null, ready: false, busy: false });
+      Object.assign(lane, { child: null, ready: false, busy: false, overflowStart: false });
       // A lane the stopping server told to finish neither retired nor exited on its own.
       if (finishing) {
         if (allExited()) finished?.();
         return;
       }
       input.onExit?.(lane.number, retired ? "retired" : "exited");
-      // A lane that never served waits for the next overflow instead of looping.
-      if (!served) lane.wanted = false;
-      if (!lane.wanted) return;
-      lane.delay =
-        now() - lane.startedAt >= STABLE_MILLISECONDS
-          ? FIRST_RESTART_MILLISECONDS
-          : Math.min(lane.delay * 2, LAST_RESTART_MILLISECONDS);
-      lane.restart = setTimeout(() => {
-        lane.restart = null;
-        if (!finishing && lane.wanted) launch(lane);
-      }, lane.delay);
+      if (retired) return;
+      if (served) {
+        // It started and served, then exited to drop abandoned work: no reason to make hooks wait.
+        lane.failureWait = FIRST_FAILURE_WAIT_MILLISECONDS;
+        launch(lane, false);
+        return;
+      }
+      // It failed before any request reached it. Restarting it here could loop, so the next
+      // overflow starts it, and not before a wait that doubles while it keeps failing.
+      lane.wanted = false;
+      lane.notBefore = now() + lane.failureWait;
+      lane.failureWait = Math.min(lane.failureWait * 2, LAST_FAILURE_WAIT_MILLISECONDS);
     });
   };
 
   /**
-   * No lane is free: starts the next lane, unless one is already on its way up, so a burst starts
-   * one process, not one per declined hook.
+   * No lane is free: starts the next lane, unless an overflow already started one that is still
+   * loading, so a burst starts one process, not one per declined hook. A lane that is only waiting
+   * out a failure, or restarting after it served, is no reason to hold another lane back.
    */
   const overflow = () => {
-    if (lanes.some((lane) => lane.wanted && !lane.ready && !lane.busy)) return;
-    const next = lanes.find((lane) => !lane.wanted && lane.child === null);
+    if (lanes.some((lane) => lane.child !== null && lane.overflowStart)) return;
+    const next = lanes.find(
+      (lane) => !lane.wanted && lane.child === null && now() >= lane.notBefore,
+    );
     if (next === undefined) return;
-    Object.assign(next, { wanted: true, delay: FIRST_RESTART_MILLISECONDS });
-    launch(next);
+    next.wanted = true;
+    launch(next, true);
   };
 
   return {
@@ -237,7 +250,7 @@ export function startTerminalContextLanes(input: {
         overflow();
         return false;
       }
-      lane.busy = true;
+      Object.assign(lane, { busy: true, served: true });
       disarm(lane);
       const free = () => {
         lane.busy = false;
@@ -251,8 +264,6 @@ export function startTerminalContextLanes(input: {
     finish() {
       finishing = true;
       for (const lane of lanes) {
-        if (lane.restart !== null) clearTimeout(lane.restart);
-        lane.restart = null;
         disarm(lane);
         // A lane that cannot be told exits when its channel closes, which this process's exit does.
         tell(lane, { type: "finish" });

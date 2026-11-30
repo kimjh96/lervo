@@ -143,51 +143,146 @@ it("frees a lane whose handoff failed, so its client falls back and the lane ser
   expect(lanes.busy()).toBe(false);
 });
 
-it("restarts a lane that served and exits, alone, backing off while it keeps failing", async () => {
-  vi.useFakeTimers();
+it("replaces a lane that served and exited at once, and holds no other lane back meanwhile", () => {
   const { start, started } = fakeLanes();
-  let clock = 0;
   const exits: [number, string][] = [];
   const lanes = startTerminalContextLanes({
     start,
-    now: () => clock,
     onExit: (lane, exit) => exits.push([lane, exit]),
   });
   expect(hand(lanes)).toBe(false);
   ready(started[0]!);
   expect(hand(lanes)).toBe(true);
-  expect(hand(lanes)).toBe(false);
-  ready(started[1]!);
-  // The lane that held the request overran and exited: the other lane still serves.
+  // The lane overran and exited to drop its abandoned work: a fresh one starts with no delay.
   started[0]!.exit();
   expect(exits).toEqual([[2, "exited"]]);
+  expect(start.mock.calls.map(([lane]) => lane)).toEqual([2, 2]);
   expect(lanes.busy()).toBe(false);
+  // However often it exits after serving, its replacement never waits.
+  for (let round = 0; round < 6; round += 1) {
+    ready(started.at(-1)!);
+    expect(hand(lanes)).toBe(true);
+    started.at(-1)!.exit();
+  }
+  expect(start.mock.calls.map(([lane]) => lane)).toEqual([2, 2, 2, 2, 2, 2, 2, 2]);
+  // While the replacement loads, a hook that overflows starts lane 3 instead of waiting for it.
+  expect(hand(lanes)).toBe(false);
+  expect(start.mock.calls.at(-1)).toEqual([3]);
+  // Lane 3 is loading from that overflow, so the next one starts nothing more.
+  expect(hand(lanes)).toBe(false);
+  expect(start).toHaveBeenCalledTimes(9);
+  ready(started.at(-2)!);
   expect(hand(lanes)).toBe(true);
-  expect(started[1]!.sent).toHaveLength(1);
-  await vi.advanceTimersByTimeAsync(399);
-  expect(started).toHaveLength(2);
-  await vi.advanceTimersByTimeAsync(1);
-  expect(start.mock.calls.map(([lane]) => lane)).toEqual([2, 3, 2]);
-  // One that served for a while restarts at the first delay again.
-  ready(started[2]!);
-  clock += 120_000;
-  started[2]!.exit();
-  await vi.advanceTimersByTimeAsync(200);
-  expect(start.mock.calls.map(([lane]) => lane)).toEqual([2, 3, 2, 2]);
+  expect(started.at(-2)!.sent).toHaveLength(1);
 });
 
-it("leaves a lane that never became ready to the next overflow", async () => {
-  vi.useFakeTimers();
+it("makes a lane that failed before it served wait longer each time, for the next overflow", () => {
   const { start, started } = fakeLanes();
-  const lanes = startTerminalContextLanes({ start, count: 1 });
+  let clock = 0;
+  const lanes = startTerminalContextLanes({ start, count: 1, now: () => clock });
+  const starts = () => start.mock.calls.length;
   expect(hand(lanes)).toBe(false);
-  // The lane's process failed before it loaded its runtime: no restart loop.
+  expect(starts()).toBe(1);
+  // The lane's process failed before it loaded its runtime: nothing restarts it by itself,
   started[0]!.exit();
-  await vi.advanceTimersByTimeAsync(120_000);
-  expect(started).toHaveLength(1);
+  expect(starts()).toBe(1);
+  // and an overflow starts it again only after 200 ms,
+  clock += 199;
   expect(hand(lanes)).toBe(false);
-  expect(start.mock.calls.map(([lane]) => lane)).toEqual([2, 2]);
+  expect(starts()).toBe(1);
+  clock += 1;
+  expect(hand(lanes)).toBe(false);
+  expect(starts()).toBe(2);
+  // then 400 ms after it failed again, also when it was ready but no request had reached it.
+  ready(started[1]!);
+  started[1]!.exit();
+  clock += 399;
+  expect(hand(lanes)).toBe(false);
+  expect(starts()).toBe(2);
+  clock += 1;
+  expect(hand(lanes)).toBe(false);
+  expect(starts()).toBe(3);
+  // Once it serves, the wait starts over.
+  ready(started[2]!);
+  expect(hand(lanes)).toBe(true);
+  started[2]!.exit();
+  expect(starts()).toBe(4);
+  started[3]!.exit();
+  clock += 200;
+  expect(hand(lanes)).toBe(false);
+  expect(starts()).toBe(5);
 });
+
+/**
+ * Lane processes that behave: each loads for `loadMs`, serves a hook in `hookMs`, and exits after
+ * every `overrunEvery`-th hook the lanes served, as a lane does after work a deadline abandoned.
+ */
+function behavingLanes(options: { loadMs: number; hookMs: number; overrunEvery: number }) {
+  let handled = 0;
+  const { start } = fakeLanes();
+  const behaving = vi.fn((number: number) => {
+    const child = start(number);
+    const loading = setTimeout(() => ready(child), options.loadMs);
+    child.send = ((
+      message: { type: string },
+      _handle: unknown,
+      callback?: (error: null) => void,
+    ) => {
+      callback?.(null);
+      if (message.type === "finish") {
+        clearTimeout(loading);
+        child.exit();
+      } else {
+        handled += 1;
+        const overruns = handled % options.overrunEvery === 0;
+        setTimeout(
+          () => (overruns ? child.exit() : child.emit("message", { type: "idle" })),
+          options.hookMs,
+        );
+      }
+      return true;
+    }) as never;
+    return child;
+  });
+  return { start: behaving };
+}
+
+/** One session's hooks, 430 ms apart and never two at once, all of them overflowing to the lanes. */
+async function overflowingSession(lanes: ReturnType<typeof startTerminalContextLanes>) {
+  let declined = 0;
+  let longest = 0;
+  let stretch = 0;
+  for (let hook = 0; hook < 150; hook += 1) {
+    if (hand(lanes)) stretch = 0;
+    else {
+      declined += 1;
+      stretch += 1;
+      longest = Math.max(longest, stretch);
+    }
+    await vi.advanceTimersByTimeAsync(430);
+  }
+  return { declined, longest };
+}
+
+it.each([
+  // Only the hook that starts the lane is declined: its replacement is ready before the next hook.
+  { overrunEvery: 12, loadMs: 300, declines: 1, stretch: 1 },
+  { overrunEvery: 4, loadMs: 300, declines: 1, stretch: 1 },
+  // A lane that loads slower than hooks arrive: two hooks pass while the first lane loads, and
+  // one more starts the other lane, which then covers every restart.
+  { overrunEvery: 4, loadMs: 600, declines: 3, stretch: 2 },
+])(
+  "keeps serving one session when every $overrunEvery-th hook overruns and a lane loads in $loadMs ms",
+  async ({ overrunEvery, loadMs, declines, stretch }) => {
+    vi.useFakeTimers();
+    const { start } = behavingLanes({ loadMs, hookMs: 100, overrunEvery });
+    const lanes = startTerminalContextLanes({ start });
+    const { declined, longest } = await overflowingSession(lanes);
+    // 150 hooks: no stretch of declines follows an overrun, however many there are.
+    expect({ declined, longest }).toEqual({ declined: declines, longest: stretch });
+    await lanes.finish();
+  },
+);
 
 it("finishes by letting every lane finish its hook, and restarts none meanwhile", async () => {
   vi.useFakeTimers();
@@ -208,17 +303,19 @@ it("finishes by letting every lane finish its hook, and restarts none meanwhile"
   expect(hand(again)).toBe(true);
   expect(hand(again)).toBe(false);
   ready(started[1]!);
-  started[0]!.exit();
+  // Lane 3 failed before it served: it is not running when the server stops.
+  started[1]!.exit();
   let done = false;
   const finishing = again.finish().then(() => (done = true));
-  expect(started[1]!.sent).toEqual([{ type: "finish" }]);
+  expect(started[0]!.sent.at(-1)).toEqual({ type: "finish" });
   expect(hand(again)).toBe(false);
   await vi.advanceTimersByTimeAsync(600_000);
   expect(started).toHaveLength(2);
   expect(done).toBe(false);
-  started[1]!.exit();
+  // The lane that held a hook exits once it finished: no replacement starts for it now.
+  started[0]!.exit();
   await finishing;
   expect(started).toHaveLength(2);
   // Only the lane that exited on its own counts as an exit, not the one told to finish.
-  expect(exits).toEqual([[2, "exited"]]);
+  expect(exits).toEqual([[3, "exited"]]);
 });
