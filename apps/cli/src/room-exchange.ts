@@ -130,7 +130,8 @@ export class RoomExchange {
       if (crossing !== null) {
         const { code, workspace } = crossing.line;
         events.push(this.notice(code, { agent: agent.displayName, workspace }));
-        deliveries.push(this.cross(crossing, agent.agentId, self, text, depth + 1));
+        const crossed = crossingText(crossing, self, text);
+        deliveries.push(this.cross(crossing, agent.agentId, self, crossed, depth + 1));
         continue;
       }
       if (target.reason === "mention")
@@ -194,30 +195,32 @@ export class RoomExchange {
    * Tells the agent that waits for `self`'s answer that the answering turn was cut off, and
    * settles what `self` owed it: the notice stands in place of the answer, so no later turn of
    * `self` is taken for it. The waiting agent mentions again if it still needs the answer.
+   *
+   * `sender` is the agent whose delivery started the cut turn. It is told only when `self` owes
+   * it an answer: a turn that an answer, or a paused exchange's request, started has a sender
+   * that asked nothing and waits for nothing.
    */
-  interrupted(context: RoomContext, waiting: string, depth: number): Routed {
+  interrupted(context: RoomContext, sender: string, depth: number): Routed {
     const self = context.team.find((agent) => agent.agentId === context.agentId);
-    const agent = context.team.find((item) => item.agentId === waiting);
-    this.routing.settle(context.workspaceId, context.agentId, waiting);
-    if (self === undefined || agent === undefined) return { events: [], deliveries: [] };
-    const message = interruptedMessage(self.displayName);
+    const agent = context.team.find((item) => item.agentId === sender);
+    const waits = this.routing.owedBy(context.workspaceId, context.agentId).includes(sender);
+    if (!waits || self === undefined || agent === undefined) return { events: [], deliveries: [] };
+    this.routing.settle(context.workspaceId, context.agentId, sender);
+    // The line is Lervo's wherever it goes: across to another conversation too, it never reads
+    // as the agent's own report.
     const crossing = this.crossings.crossing(context, agent.agentId);
+    const text = envelopeText({
+      from: self.displayName,
+      role: self.roleName,
+      message: interruptedMessage(self.displayName),
+      recent: [],
+      reason: "interrupted",
+      ...(crossing === null ? {} : { source: crossing.origin.workspace }),
+    });
     const delivery =
-      crossing !== null
-        ? this.cross(crossing, agent.agentId, self, message, depth + 1)
-        : this.deliver(
-            context,
-            agent.agentId,
-            depth + 1,
-            self,
-            envelopeText({
-              from: self.displayName,
-              role: self.roleName,
-              message,
-              recent: [],
-              reason: "interrupted",
-            }),
-          );
+      crossing === null
+        ? this.deliver(context, agent.agentId, depth + 1, self, text)
+        : this.cross(crossing, agent.agentId, self, text, depth + 1);
     return { events: [], deliveries: [delivery] };
   }
 
@@ -226,12 +229,11 @@ export class RoomExchange {
     crossing: Crossing,
     agentId: string,
     from: TeamAgent,
-    message: string,
+    text: string,
     depth: number,
   ): RoomDelivery {
     const deliveryId = this.newId();
     this.routing.made({ deliveryId, depth, from: from.displayName, origin: crossing.origin });
-    const text = crossingText(crossing, from, message);
     return { deliveryId, workspaceId: crossing.workspaceId, agentId, sessionId: null, text };
   }
 }

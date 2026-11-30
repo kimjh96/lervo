@@ -166,7 +166,9 @@ export const sessionExitedRequestSchema = request(
  * only to a core that answers them. `decoder.session` names `decoder.open`'s `sessionId`,
  * `decoder.images` names `decoder.send`'s `images`, `workspace.participants` names
  * `workspace.start`'s `participants`, and `decoder.peer_origin` names the `peerOrigin` of
- * `decoder.open` and `transcript.read`.
+ * `decoder.open` and `transcript.read`. `room.interrupted` names no request: a core that
+ * advertises it closes a delivered turn that shows no end as interrupted and routes nothing the
+ * turn said, so a session host may close a decoder when its session's process ends.
  */
 export const advertisedCoreRequestNames = [
   "session.exited",
@@ -177,6 +179,7 @@ export const advertisedCoreRequestNames = [
   "decoder.deliveries",
   "decoder.questions",
   "decoder.peer_origin",
+  "room.interrupted",
 ] as const;
 
 export const coreLinkRequestSchemas = [

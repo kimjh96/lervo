@@ -481,6 +481,43 @@ describe("a room that recovers answers after its resident core restarted", () =>
     expect(await carriedBy(link.output("d3", "s-ciel", said("All done.")))).toEqual([]);
   });
 
+  it("tells no one when the cut turn was started by an answer, whose sender waits for nothing", async () => {
+    const { start, settle, notes, open } = host(() =>
+      Promise.resolve({ text: "Thanks, continuing.", ended: false }),
+    );
+    const link = await start();
+    link.opened("d1", "s-elio", true);
+    link.opened("d2", "s-ciel", true);
+    await settle();
+    link.sent("d1", "s-elio", undefined, owner("Implement retries."));
+    const [delivery] = await carriedBy(
+      link.output("d1", "s-elio", said("@Ciel please implement retries.")),
+    );
+    link.sent("d2", "s-ciel", delivery?.deliveryId, owner(delivery?.text ?? ""));
+    await settle();
+    // Ciel answers; its answer is delivered to Elio's session and starts a turn there.
+    const [answer] = await carriedBy(link.output("d2", "s-ciel", said("Implemented.")));
+    link.sent("d1", "s-elio", answer?.deliveryId, owner(answer?.text ?? ""));
+    await settle();
+    link.output("d1", "s-elio", [
+      {
+        kind: "item",
+        content: { kind: "agent_message", text: "Thanks, continuing." },
+        createdAtMs: 1,
+      },
+    ]);
+    expect(open()).toBe(1);
+    // Elio's process dies in the middle of that turn. A lead's turns are mostly started by
+    // answers: before, each agent whose answer the lead worked on was told its mention was cut.
+    link.closed("d1", "s-elio");
+    link.exited("s-elio");
+    await settle();
+    expect(await carriedBy(link.output("d2", "s-ciel", nothing))).toEqual([]);
+    // The turn is closed all the same, and nothing it said was routed or noted.
+    expect(open()).toBe(0);
+    expect(notes.map((note) => note.text)).toEqual(["Implemented."]);
+  });
+
   it("routes nothing either when the exit is reported before the decoder closes", async () => {
     const { start, settle, notes } = host(() =>
       Promise.resolve({ text: "Reading the code.", ended: false }),
