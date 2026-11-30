@@ -4,7 +4,7 @@
 // kept blocks. A long reply then costs a frame its last block, not the whole message.
 import type { Links, Token, Tokens } from "marked";
 
-import { lexBlocksAfter } from "./lexer";
+import { lexBlocks } from "./lexer";
 import { settleTail } from "./settle";
 
 /** A message's blocks: the kept ones, which never change again, and the ones still open. */
@@ -67,7 +67,7 @@ export class BlockSplitter {
     if (!live || !source.startsWith(this.kept.source)) this.kept = NOTHING;
     const kept = this.kept;
     const tail = source.slice(kept.source.length);
-    const tokens = lexBlocksAfter(live ? settleTail(tail) : tail, kept.links);
+    const tokens = lexBlocks(live ? settleTail(tail) : tail, kept.links);
     const closed = tokens.slice(0, closedCount(tokens));
     const read = closed.map((token) => token.raw).join("");
     // The lexer's tokens hold their own source; if they ever differ from it, nothing is kept.

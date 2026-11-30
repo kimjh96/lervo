@@ -27,6 +27,66 @@ describe("the end of a streaming reply", () => {
     expect(render("먼저 **도착한 글자", false)).toContain("**도착한");
   });
 
+  it("closes emphasis exactly where the final text closes it, beside Korean as beside English", () => {
+    // A closing run right before a particle closes under the CJK-friendly rule, so the bold
+    // holds through the stream and the rest of the paragraph stays plain.
+    const closes = [
+      '**"인용"**은 그대로이고 뒤에 글이 더 옵니다',
+      "**굵게(괄호)**를 쓰고 뒤에 글이 더 옵니다",
+    ];
+    for (const text of closes) {
+      expect(settleTail(text)).toBe(text);
+      expect(render(text, false)).toMatch(/<strong>[^<]+<\/strong>[은를]/u);
+      for (let end = 1; end <= text.length; end += 1) {
+        const frame = render(text.slice(0, end), true);
+        expect(frame).not.toContain("*");
+        expect(frame).not.toMatch(/<strong>[^<]*<strong>/u);
+        expect(frame).not.toMatch(/<strong>[^<]*뒤에/u);
+      }
+      expect(render(text, true)).toBe(render(text, false));
+    }
+    expect(render('**"인용"**은', true)).toBe(
+      "<div><p><strong>&quot;인용&quot;</strong>은</p></div>",
+    );
+    // A closing run the final text refuses, after punctuation and before a letter with no CJK
+    // text beside it, clears the mark open before it: the pair reads as written, as it will.
+    const refused = '**"quoted"**word and the rest';
+    expect(settleTail(refused)).toBe(refused);
+    expect(render(refused, false)).toContain("**&quot;quoted&quot;**word");
+    expect(render(refused, true)).toBe(render(refused, false));
+    expect(settleTail("~~(a)~~b and the rest")).toBe("~~(a)~~b and the rest");
+    expect(settleTail("**ok \u{1F44D}**word")).toBe("**ok \u{1F44D}**word");
+    // Emphasis that opens after it still closes.
+    expect(settleTail('**"quoted"**word and **real')).toBe('**"quoted"**word and **real**');
+    // A closing run after a letter closes in English too.
+    expect(settleTail("**foo**bar and more")).toBe("**foo**bar and more");
+    expect(render("**foo**bar and more", true)).toBe(
+      "<div><p><strong>foo</strong>bar and more</p></div>",
+    );
+  });
+
+  it("agrees with the final render on every closing run, since both read the lexer's mask", () => {
+    const cases = [
+      // Closes beside CJK text: bold in the stream and in the final render.
+      ['**"인용"**은 그대로이고 뒤에 글이 더 옵니다', true],
+      ["**굵게(괄호)**를 쓰고 뒤에 글이 더 옵니다", true],
+      ["~~(지움)~~을 쓰고 뒤에 글이 더 옵니다", true],
+      // Refused with no CJK text beside it: as written in both.
+      ['**"quoted"**word and the rest', false],
+      ["~~(a)~~b and the rest", false],
+      // Closes by plain CommonMark.
+      ["**foo**bar and the rest", true],
+    ] as const;
+    for (const [text, closes] of cases) {
+      const final = render(text, false);
+      expect(final.includes("<strong>") || final.includes("<del>"), text).toBe(closes);
+      expect(final.includes("**") || final.includes("~~"), text).toBe(!closes);
+      // The whole text, and the text as it streams past the closing run, draw as the final render does.
+      expect(render(text, true), text).toBe(final);
+      expect(settleTail(text), text).toBe(text);
+    }
+  });
+
   it("drops marks that mark nothing yet and never drops a word", () => {
     expect(settleTail("a **")).toBe("a ");
     expect(settleTail("**bold*")).toBe("**bold**");
@@ -60,6 +120,12 @@ describe("the end of a streaming reply", () => {
     expect(settleTail("```ts\nconst a = **b")).toBe("```ts\nconst a = **b");
     expect(settleTail("1. step\n   ```bash\n   npm **i")).toBe("1. step\n   ```bash\n   npm **i");
     expect(settleTail("```ts\nconst a = 1;\n``")).toBe("```ts\nconst a = 1;\n");
+    // A fence may open right after a list marker, and one in a quote closes in the quote.
+    expect(settleTail("- ```bash\n  npm **i")).toBe("- ```bash\n  npm **i");
+    expect(settleTail("* ~~~~text **x")).toBe("* ~~~~text **x");
+    expect(settleTail("> ```\n> code\n> ```\n> then **bold")).toBe(
+      "> ```\n> code\n> ```\n> then **bold**",
+    );
     expect(render("```ts\nconst a = 1;\n``", true)).toBe(
       '<div><pre data-language="ts"><code>const a = 1;</code></pre></div>',
     );

@@ -5,16 +5,11 @@ import { cjkFriendlyEmphasis } from "./cjk-emphasis";
 /** How the ADE reads Markdown: CommonMark with GitHub's tables and strikethrough, CJK-friendly. */
 const options: MarkedOptions = { gfm: true, ...cjkFriendlyEmphasis };
 
-/** A whole text's blocks. */
-export function lexBlocks(text: string): Token[] {
-  return Lexer.lex(text, options);
-}
-
 /**
- * The blocks of a text that continues one already read, whose link definitions were `links`, so
- * a reference in this part finds a definition made before it.
+ * A text's blocks. A text that continues one already read takes the link definitions the earlier
+ * part made as `links`, so a reference in this part finds a definition made before it.
  */
-export function lexBlocksAfter(text: string, links: Links): Token[] {
+export function lexBlocks(text: string, links: Links = {}): Token[] {
   const lexer = new Lexer(options);
   Object.assign(lexer.tokens.links, links);
   return lexer.lex(text);

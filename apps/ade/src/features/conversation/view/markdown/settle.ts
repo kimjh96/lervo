@@ -6,7 +6,10 @@
 // there from the first word. It never withholds a word: it adds closing marks, and it drops only
 // marks that have nothing to mark yet.
 
-const FENCE = /^[\s>]*(`{3,}|~{3,})/u;
+import { cjkFriendlyMask } from "./cjk-emphasis";
+
+/** A code fence's opening or closing line, which may sit in a quote or right after a list marker. */
+const FENCE = /^(?:[\s>]|[-+*]\s|\d{1,9}[.)]\s)*(`{3,}|~{3,})/u;
 const LEAF_START = /^\s*(?:[-+*]\s|\d{1,9}[.)]\s|#{1,6}\s|>|\|)/u;
 const TABLE_ROW = /^ {0,3}\|/u;
 const DELIMITER_SO_FAR = /^[\s|:-]*$/u;
@@ -27,7 +30,8 @@ function openFence(lines: readonly string[]): string | null {
     const fence = FENCE.exec(line)?.[1];
     if (fence === undefined) continue;
     if (open === null) open = fence;
-    else if (fence.startsWith(open) && line.trim() === fence) open = null;
+    else if (fence.startsWith(open) && line.replace(/^[\s>]*/u, "").trimEnd() === fence)
+      open = null;
   }
   return open;
 }
@@ -63,18 +67,81 @@ function codeSpanEnd(text: string, from: number, ticks: number): number {
 }
 
 /**
- * Whether a run of emphasis marks between `before` and `after` can open or close, by
- * CommonMark's flanking rule; the ends of the text count as whitespace.
+ * How the lexer reads a run of `mark` between `at` and `end`: whether it can open, whether it can
+ * close, and whether it is refused, which is a run that reads as a closing one, right after
+ * punctuation and right before a letter as in `**"x"**y`, and that CommonMark does not let close.
+ * `sides` is the text as the lexer's emphasis rule reads the characters beside its runs, so a run
+ * beside CJK text opens and closes here exactly where it does in the final text. The ends of the
+ * text count as whitespace. A run opens before punctuation unless a letter or a digit stands
+ * before it, which is how marked reads CommonMark's rule.
  */
-function flanking(before: string | undefined, after: string | undefined) {
+function flanking(sides: string, at: number, end: number, mark: string) {
+  const before = [...sides.slice(Math.max(0, at - 2), at)].at(-1);
+  const after =
+    end < sides.length ? String.fromCodePoint(sides.codePointAt(end) ?? 0x20) : undefined;
+  // marked reads `~` beside asterisks as a letter, so strikethrough nests inside emphasis.
+  const marks = (side: string) => PUNCTUATION.test(side) && !(mark === "*" && side === "~");
   const spaceBefore = before === undefined || SPACE.test(before);
   const spaceAfter = after === undefined || SPACE.test(after);
-  const punctuationBefore = before !== undefined && PUNCTUATION.test(before);
-  const punctuationAfter = after !== undefined && PUNCTUATION.test(after);
+  const punctuationBefore = before !== undefined && marks(before);
+  const punctuationAfter = after !== undefined && marks(after);
+  const closes = !spaceBefore && (!punctuationBefore || spaceAfter || punctuationAfter);
   return {
-    opens: !spaceAfter && (!punctuationAfter || spaceBefore || punctuationBefore),
-    closes: !spaceBefore && (!punctuationBefore || spaceAfter || punctuationAfter),
+    opens: !spaceAfter && (!punctuationAfter || before === undefined || !WORD.test(before)),
+    closes,
+    refused: !spaceBefore && !closes,
   };
+}
+
+/** Emphasis or strikethrough that is open: its mark and how many of it still wait to close. */
+interface Open {
+  readonly mark: string;
+  /** How long its run was when it opened. */
+  readonly length: number;
+  count: number;
+  /**
+   * Whether the stream draws it as closed. One asterisk is often no emphasis at all, as in
+   * `x*y` or `*.ts`, and closing it would slant the rest of the paragraph, so it is drawn closed
+   * only at a word's start, before a letter. It still closes when its closing mark arrives.
+   */
+  readonly drawn: boolean;
+}
+
+/**
+ * Reads the run of `mark` between `at` and `end` against what is `open`, as the lexer pairs
+ * runs: it closes the nearest open run of its mark, which ends everything opened inside that
+ * one, and what it has left may open. Returns how many of its marks did neither at the very end
+ * of the text, where they close nothing whole and have nothing to mark yet.
+ */
+function readRun(open: Open[], text: string, sides: string, at: number, end: number): number {
+  const mark = text.charAt(at);
+  let marks = end - at;
+  const { opens, closes, refused } = flanking(sides, at, end, mark);
+  const nearest = open.findLastIndex((run) => run.mark === mark);
+  // A run refused as the close of the run open before it closes nothing in the final text
+  // either, so the pair reads as written there; nothing is owed for it.
+  if (refused && nearest === open.length - 1 && open[nearest]?.count === marks) {
+    open.pop();
+    return 0;
+  }
+  for (let last = nearest; closes && marks > 0 && last >= 0; last = open.length - 1) {
+    const run = open[last];
+    if (run === undefined || run.mark !== mark) break;
+    // CommonMark's rule of three: a run that could also open closes no run whose length makes
+    // their sum a multiple of three, unless that length is one itself.
+    if (opens && run.length % 3 !== 0 && (run.length + end - at) % 3 === 0) break;
+    open.length = last + 1;
+    const used = Math.min(marks, run.count);
+    run.count -= used;
+    marks -= used;
+    if (run.count === 0) open.pop();
+  }
+  if (end === text.length) return marks;
+  const worded = !WORD.test(text[at - 1] ?? " ") && WORD.test(text[end] ?? " ");
+  if (opens && mark === "~" && marks >= 2) open.push({ mark, length: 2, count: 2, drawn: true });
+  if (opens && mark === "*" && marks > 0)
+    open.push({ mark, length: marks, count: marks, drawn: marks > 1 || worded });
+  return 0;
 }
 
 /**
@@ -101,8 +168,14 @@ function link(text: string, from: number): number | Inline | null {
  * at the very end that open nothing yet, or that are half of a closing run, are dropped.
  */
 function closeInline(text: string): Inline {
-  const open: string[] = [];
-  const owed = () => [...open].reverse().join("");
+  const sides = cjkFriendlyMask(text);
+  const open: Open[] = [];
+  const owed = () =>
+    open
+      .filter((run) => run.drawn)
+      .reverse()
+      .map((run) => run.mark.repeat(run.count))
+      .join("");
   for (let at = 0; at < text.length;) {
     const mark = text[at];
     if (mark === "\\") {
@@ -125,21 +198,8 @@ function closeInline(text: string): Inline {
       else return { text: found.text, closers: found.closers + owed() };
     } else if (mark === "*" || mark === "~") {
       const end = runEnd(text, at, mark);
-      let marks = end - at;
-      const { opens, closes } = flanking(text[at - 1], text[end]);
-      const strike = mark === "~";
-      if (closes)
-        while (marks > 0 && open.at(-1)?.[0] === mark && (open.at(-1)?.length ?? 0) <= marks)
-          marks -= open.pop()?.length ?? 0;
-      // What is left at the very end closes nothing whole and has nothing to mark yet.
-      if (end === text.length && marks > 0)
-        return { text: text.slice(0, end - marks), closers: owed() };
-      if (opens && strike && marks >= 2) open.push("~~");
-      if (opens && !strike && marks >= 2) open.push("**");
-      // One asterisk is often no emphasis at all, as in `x*y` or `*.ts`, and closing it would
-      // slant the rest of the paragraph; it counts only at a word's start, before a letter.
-      const worded = !WORD.test(text[at - 1] ?? " ") && WORD.test(text[end] ?? " ");
-      if (opens && !strike && marks % 2 === 1 && (marks > 1 || worded)) open.push("*");
+      const dangling = readRun(open, text, sides, at, end);
+      if (dangling > 0) return { text: text.slice(0, end - dangling), closers: owed() };
       at = end;
     } else {
       at += 1;
