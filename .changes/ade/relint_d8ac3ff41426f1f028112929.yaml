@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_d8ac3ff41426f1f028112929"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Close a native session's decoder in the resident core when the session ends, so ended sessions no longer count against the core's 256 open decoders, and name the ended run's decoder in the exit report"
