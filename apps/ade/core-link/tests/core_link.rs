@@ -455,52 +455,223 @@ async fn follows_an_upgraded_executable_at_the_next_base_command() {
     assert_eq!(started(&starts), 2);
 }
 
-#[tokio::test]
-async fn keeps_the_process_while_a_turn_is_decoded() {
-    let (program, starts) = installed("turn");
-    let core = following(&program, &starts);
-    let launch = core
-        .command("workspace.start", arguments("go"))
+/// A traced copy of the stand-in: the link, its program, its starts, and its trace.
+fn traced(
+    name: &str,
+) -> (
+    CoreLink,
+    std::path::PathBuf,
+    std::path::PathBuf,
+    std::path::PathBuf,
+) {
+    let (program, starts) = installed(name);
+    let trace = program.with_file_name("trace");
+    let _ = std::fs::remove_file(&trace);
+    let core = CoreLink::new(
+        program.display().to_string(),
+        vec![
+            "current".to_owned(),
+            String::new(),
+            starts.display().to_string(),
+            trace.display().to_string(),
+        ],
+    )
+    .unwrap();
+    (core, program, starts, trace)
+}
+
+/// The trace's lines as `(pid, kind, decoder)`; an exit names no decoder.
+fn trace_lines(trace: &std::path::Path) -> Vec<(String, String, String)> {
+    std::fs::read_to_string(trace)
+        .unwrap_or_default()
+        .lines()
+        .map(|line| {
+            let mut parts = line.split(' ').map(str::to_owned);
+            let pid = parts.next().unwrap_or_default();
+            let kind = parts.next().unwrap_or_default();
+            (pid, kind, parts.next().unwrap_or_default())
+        })
+        .collect()
+}
+
+/// Waits up to five seconds, the bound a swap must meet, until `count` processes have ended, and
+/// returns their pids.
+async fn exited(trace: &std::path::Path, count: usize) -> Vec<String> {
+    let ended = || -> Vec<String> {
+        trace_lines(trace)
+            .into_iter()
+            .filter(|(_, kind, _)| kind == "exit")
+            .map(|(pid, _, _)| pid)
+            .collect()
+    };
+    let wait = async {
+        while ended().len() < count {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    };
+    if tokio::time::timeout(std::time::Duration::from_secs(5), wait)
         .await
+        .is_err()
+    {
+        panic!("{count} processes did not end: {:?}", trace_lines(trace));
+    }
+    ended()
+}
+
+/// Checks that no decoder lost its state: no process was asked about a decoder it never opened,
+/// and every request inside a turn went to the process the turn started on.
+fn assert_turns_stayed(trace: &std::path::Path) {
+    let lines = trace_lines(trace);
+    assert!(
+        lines.iter().all(|(_, kind, _)| kind != "not_found"),
+        "{lines:?}"
+    );
+    let mut turns = std::collections::HashMap::new();
+    for (pid, kind, decoder) in &lines {
+        match kind.as_str() {
+            "decoder.send" => {
+                turns.insert(decoder.clone(), pid.clone());
+            }
+            "decoder.output" | "decoder.interrupt" | "decoder.answer" => {
+                if let Some(started) = turns.get(decoder) {
+                    assert_eq!(started, pid, "{decoder} left its turn's process: {lines:?}");
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The pid of the process `decoder` first opened on.
+fn opened_on(trace: &std::path::Path, decoder: &str) -> String {
+    trace_lines(trace)
+        .into_iter()
+        .find(|(_, kind, named)| kind == "decoder.open" && named == decoder)
+        .map(|(pid, _, _)| pid)
         .unwrap()
-        .launch
-        .unwrap();
-    let mut decoder = core.decoder(&launch);
-    decoder.send("hi").await;
-    upgrade(&program);
-    core.command("workspace.list", none()).await.unwrap();
-    assert_eq!(started(&starts), 1, "a turn in progress keeps the process");
-    decoder.output(b"finish\n").await;
-    core.command("workspace.list", none()).await.unwrap();
-    assert_eq!(started(&starts), 2, "a finished turn lets it go");
 }
 
 #[tokio::test]
-async fn reports_a_resident_process_that_runs_an_older_executable_even_while_it_is_held() {
-    let (program, starts) = installed("stale");
-    let core = following(&program, &starts);
-    assert!(
-        !core.outdated().await,
-        "nothing runs yet, so the next start is current"
-    );
+async fn swaps_at_once_and_lets_the_old_process_finish_the_turn_and_line_it_holds() {
+    let (core, program, starts, trace) = traced("drain");
     let launch = core
         .command("workspace.start", arguments("go"))
         .await
         .unwrap()
         .launch
         .unwrap();
-    assert!(!core.outdated().await);
+    let mut held = core.decoder(&launch);
+    held.send("hi").await;
+    held.output(b"par").await;
+    upgrade(&program);
+    assert!(!core.follow_install().await, "the installed CLI started");
+    assert_eq!(started(&starts), 2, "a held turn does not delay the swap");
+    // New work reaches the new process while the old one still holds a turn and a line.
+    let mut fresh = core.decoder(&launch);
+    fresh.send("hi").await;
+    // Stopping the held turn reaches the process that runs it, not the current one.
+    held.interrupt().await.unwrap();
+    held.output(b"tial\n").await;
+    held.output(b"finish\n").await;
+    let ended = exited(&trace, 1).await;
+    assert_eq!(
+        ended,
+        [opened_on(&trace, "dec_1")],
+        "the old process ended once settled"
+    );
+    assert_ne!(opened_on(&trace, "dec_1"), opened_on(&trace, "dec_2"));
+    // Between turns the held decoder moves to the current process.
+    held.send("again").await;
+    let opens = trace_lines(&trace)
+        .into_iter()
+        .filter(|(_, kind, decoder)| kind == "decoder.open" && decoder == "dec_1")
+        .count();
+    assert_eq!(opens, 2);
+    assert_turns_stayed(&trace);
+}
+
+#[tokio::test]
+async fn completes_each_swap_while_turns_overlap_without_pause() {
+    // On 2026-11-30 a resident process ran v0.72.0 for hours after v0.74.0 was installed: it was
+    // replaced only when no turn held it, and a working team always had one running.
+    const UPGRADES: usize = 4;
+    let (core, program, starts, trace) = traced("overlap");
+    let launch = core
+        .command("workspace.start", arguments("go"))
+        .await
+        .unwrap()
+        .launch
+        .unwrap();
+    let mut running = core.decoder(&launch);
+    let mut next = core.decoder(&launch);
+    running.send("hi").await;
+    for upgrades in 1..=UPGRADES {
+        upgrade(&program);
+        assert!(!core.follow_install().await);
+        assert_eq!(started(&starts), upgrades + 1, "no swap waits for a pause");
+        // The next turn starts on the new process before the running one finishes, so a turn
+        // always runs.
+        next.send("hi").await;
+        running.output(b"finish\n").await;
+        exited(&trace, upgrades).await;
+        std::mem::swap(&mut running, &mut next);
+    }
+    running.output(b"finish\n").await;
+    assert_turns_stayed(&trace);
+}
+
+#[tokio::test]
+async fn keeps_a_turn_that_opens_while_a_swap_happens_on_its_process() {
+    // Orin's review of #773: a decoder between turns asked its process to start one, a swap made
+    // another process current meanwhile, and the old one ended before the answer's turn held it.
+    let (core, program, _starts, trace) = traced("swap-mid-request");
+    let launch = core
+        .command("workspace.start", arguments("go"))
+        .await
+        .unwrap()
+        .launch
+        .unwrap();
     let mut decoder = core.decoder(&launch);
     decoder.send("hi").await;
-    upgrade(&program);
-    assert!(core.outdated().await, "a held process is outdated too");
     decoder.output(b"finish\n").await;
-    core.command("workspace.list", none()).await.unwrap();
-    assert_eq!(started(&starts), 2);
+    let swap = async {
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        upgrade(&program);
+        assert!(!core.follow_install().await, "the installed CLI started");
+    };
+    let ((_, decoded), ()) = tokio::join!(decoder.send("slow"), swap);
     assert!(
-        !core.outdated().await,
-        "the replacement runs the installed executable"
+        decoded
+            .iter()
+            .any(|event| matches!(event, Decoded::Status(SessionEvent::TurnStarted))),
+        "{decoded:?}"
     );
+    decoder.output(b"tail\n").await;
+    decoder.output(b"finish\n").await;
+    exited(&trace, 1).await;
+    assert_turns_stayed(&trace);
+}
+
+#[tokio::test]
+async fn keeps_the_old_process_when_the_new_executable_exits_at_once() {
+    // A check during `npm install -g` may find an executable that starts but cannot serve.
+    let (program, starts) = installed("unfinished");
+    let core = following(&program, &starts);
+    core.command("workspace.list", none()).await.unwrap();
+    let complete = std::fs::read_to_string(&program).unwrap();
+    std::fs::write(&program, "#!/bin/sh\nexit 1\n").unwrap();
+    assert!(
+        core.follow_install().await,
+        "the outdated process still takes new work"
+    );
+    assert!(core.command("provider.list", none()).await.is_ok());
+    assert_eq!(started(&starts), 1, "the outdated process kept serving");
+    std::fs::write(&program, format!("{complete}# upgraded\n")).unwrap();
+    assert!(
+        !core.follow_install().await,
+        "a later check starts the installed one"
+    );
+    assert_eq!(started(&starts), 2);
 }
 
 #[tokio::test]
@@ -513,6 +684,16 @@ async fn keeps_the_old_process_when_the_new_executable_cannot_start() {
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o644)).unwrap();
     assert!(core.command("workspace.list", none()).await.is_ok());
     assert_eq!(started(&starts), 1);
+    assert!(
+        core.follow_install().await,
+        "the outdated process still takes new work"
+    );
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(
+        !core.follow_install().await,
+        "a later check starts the installed one"
+    );
+    assert_eq!(started(&starts), 2);
 }
 
 /// The requests of `kind` a stand-in collected, in order.

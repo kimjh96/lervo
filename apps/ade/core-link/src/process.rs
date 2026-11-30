@@ -1,0 +1,207 @@
+//! One resident process: its pipes, the requests waiting on it, and the stream decoders that hold
+//! it (ADE core link, "Transport").
+
+use std::collections::HashMap;
+use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use lervo_session_protocol::core_link::{CoreLinkCodec, CoreLinkResponse};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::process::{Child, Command};
+use tokio::sync::{mpsc, oneshot};
+
+use crate::program::ProgramIdentity;
+
+/// Bytes in one response line. A response carries at most 4,096 events or 1 MiB of input.
+const MAX_RESPONSE_LINE_BYTES: usize = 16 * 1024 * 1024;
+const REQUEST_QUEUE: usize = 256;
+/// How long a process that lost its input may take to end on its own. It records the turn usage
+/// it still holds first, trying a failed batch up to three times a second apart.
+const EXIT_GRACE: Duration = Duration::from_secs(10);
+
+type Pending = Arc<Mutex<HashMap<u64, oneshot::Sender<CoreLinkResponse>>>>;
+
+/// One running resident process. Dropping it closes the process's input, so the process ends
+/// after recording what it holds; one that has not ended after `EXIT_GRACE` is killed.
+pub(crate) struct Process {
+    /// Which start of the resident process this is, counting from 1.
+    pub(crate) generation: u64,
+    /// The executable the process was started from.
+    pub(crate) identity: Option<ProgramIdentity>,
+    requests: mpsc::Sender<String>,
+    pending: Pending,
+    /// Cleared by the reader when the process ends, before it fails the waiting requests.
+    alive: Arc<AtomicBool>,
+    /// Stream decoders in the middle of a turn or a line on this process, whose state another
+    /// process would lack.
+    holders: AtomicUsize,
+    child: Option<Child>,
+}
+
+impl Process {
+    /// Starts `program` with `arguments` as generation `generation`, answering through `codec`.
+    pub(crate) fn start(
+        program: &str,
+        arguments: &[String],
+        codec: Arc<CoreLinkCodec>,
+        generation: u64,
+        identity: Option<ProgramIdentity>,
+    ) -> std::io::Result<Self> {
+        let mut child = Command::new(program)
+            .args(arguments)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .spawn()?;
+        let missing = || std::io::Error::other("resident_pipe_missing");
+        let stdin = child.stdin.take().ok_or_else(missing)?;
+        let stdout = child.stdout.take().ok_or_else(missing)?;
+        let (requests, queue) = mpsc::channel::<String>(REQUEST_QUEUE);
+        let pending: Pending = Arc::new(Mutex::new(HashMap::new()));
+        let alive = Arc::new(AtomicBool::new(true));
+        tokio::spawn(write(queue, stdin));
+        tokio::spawn(read(
+            stdout,
+            codec,
+            Arc::clone(&pending),
+            Arc::clone(&alive),
+        ));
+        Ok(Self {
+            generation,
+            identity,
+            requests,
+            pending,
+            alive,
+            holders: AtomicUsize::new(0),
+            child: Some(child),
+        })
+    }
+
+    pub(crate) fn is_alive(&self) -> bool {
+        self.alive.load(Ordering::Acquire)
+    }
+
+    /// Whether no request waits on the process and no stream decoder holds it.
+    pub(crate) fn is_idle(&self) -> bool {
+        self.holders.load(Ordering::Acquire) == 0 && lock(&self.pending).is_empty()
+    }
+
+    pub(crate) fn hold(&self) {
+        self.holders.fetch_add(1, Ordering::AcqRel);
+    }
+
+    pub(crate) fn release(&self) {
+        let _ = self
+            .holders
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |held| {
+                held.checked_sub(1)
+            });
+    }
+
+    /// Sends `line` as request `id` and returns where its answer arrives, or `None` when the
+    /// process has ended.
+    pub(crate) async fn send(
+        &self,
+        id: u64,
+        line: String,
+    ) -> Option<oneshot::Receiver<CoreLinkResponse>> {
+        let (sender, answer) = oneshot::channel();
+        lock(&self.pending).insert(id, sender);
+        // The reader may have ended between a caller's check and the insert.
+        if !self.is_alive() || self.requests.send(line).await.is_err() {
+            lock(&self.pending).remove(&id);
+            return None;
+        }
+        Some(answer)
+    }
+
+    /// Forgets request `id`, so a late answer finds no entry and is dropped.
+    pub(crate) fn forget(&self, id: u64) {
+        lock(&self.pending).remove(&id);
+    }
+}
+
+impl Drop for Process {
+    fn drop(&mut self) {
+        // The writer ends with `requests`, which drops after this, and closes the process's input.
+        let Some(mut child) = self.child.take() else {
+            return;
+        };
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            runtime.spawn(async move {
+                if tokio::time::timeout(EXIT_GRACE, child.wait())
+                    .await
+                    .is_err()
+                {
+                    let _ = child.kill().await;
+                }
+            });
+        }
+        // Without a runtime, dropping the child kills it.
+    }
+}
+
+async fn write(mut queue: mpsc::Receiver<String>, mut stdin: tokio::process::ChildStdin) {
+    while let Some(line) = queue.recv().await {
+        let written = async {
+            stdin.write_all(line.as_bytes()).await?;
+            stdin.write_all(b"\n").await?;
+            stdin.flush().await
+        };
+        if written.await.is_err() {
+            break;
+        }
+    }
+}
+
+async fn read(
+    stdout: tokio::process::ChildStdout,
+    codec: Arc<CoreLinkCodec>,
+    routes: Pending,
+    alive: Arc<AtomicBool>,
+) {
+    let mut reader = BufReader::new(stdout);
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        let read = (&mut reader)
+            .take(MAX_RESPONSE_LINE_BYTES as u64)
+            .read_until(b'\n', &mut line)
+            .await;
+        let Ok(read) = read else { break };
+        if read == 0 || line.last() != Some(&b'\n') {
+            break;
+        }
+        let Ok(text) = std::str::from_utf8(&line) else {
+            break;
+        };
+        let Ok(response) = codec.decode_response(text.trim_end()) else {
+            break;
+        };
+        if let Some(answer) = lock(&routes).remove(&response_id(&response)) {
+            let _ = answer.send(response);
+        }
+    }
+    // The process ended or broke the protocol: every waiting request fails, and the next request
+    // starts a new process.
+    alive.store(false, Ordering::Release);
+    lock(&routes).clear();
+}
+
+fn response_id(response: &CoreLinkResponse) -> u64 {
+    match response {
+        CoreLinkResponse::CoreResultResponse(response) => response.id.get(),
+        CoreLinkResponse::CoreFailedResponse(response) => response.id.get(),
+        CoreLinkResponse::DecoderDecodedResponse(response) => response.id.get(),
+        CoreLinkResponse::TranscriptPageResponse(response) => response.id.get(),
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
