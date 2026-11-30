@@ -8,6 +8,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   classifyCiTestHistoryRun,
   loadCiTestShadowHistory,
+  mapBounded,
+  retryCiTestHistory,
 } from "../lib/ci-test-shadow-history.mjs";
 import { createCiTestInputIndex } from "../lib/ci-test-shadow-index.mjs";
 import { createCiTestInputSnapshot } from "../lib/ci-test-shadow-inputs.mjs";
@@ -126,6 +128,65 @@ describe("history loading", () => {
       return { jobs: shardJobs() };
     };
     expect(await load(request)).toEqual({ complete: true, entries: [], problems: [] });
+  });
+
+  it("downloads nothing once any run of the window lacks a ledger", async () => {
+    const downloaded = [];
+    const request = (path) => {
+      if (path.includes("/workflows/")) return { workflow_runs: [runOf(5), runOf(4)] };
+      if (path.includes("/artifacts")) return { artifacts: [{ name: "lervo-ci-test-ledger-1" }] };
+      // Run 5 ran the tests of shard 2 but published no ledger for it.
+      return { jobs: shardJobs("success", path.includes("/runs/5/") ? [1, 2] : [1]) };
+    };
+    expect(await load(request, { download: ({ runId }) => downloaded.push(runId) })).toEqual({
+      complete: false,
+      entries: [],
+      problems: [{ run: "5", code: "ci_test_history_ledger_missing" }],
+    });
+    expect(downloaded).toEqual([]);
+  });
+});
+
+describe("history fetching", () => {
+  it("keeps input order with at most the limit in flight", async () => {
+    let running = 0;
+    let peak = 0;
+    const results = await mapBounded([5, 1, 4, 2, 3], 2, async (value) => {
+      running += 1;
+      peak = Math.max(peak, running);
+      await new Promise((done) => setTimeout(done, value));
+      running -= 1;
+      return value * 10;
+    });
+    expect(results).toEqual([50, 10, 40, 20, 30]);
+    expect(peak).toBe(2);
+  });
+
+  it("retries a server error or rate limit, but not other failures", async () => {
+    const waits = [];
+    const wait = async (milliseconds) => waits.push(milliseconds);
+    const failing = (messages) => {
+      let calls = 0;
+      return async () => {
+        calls += 1;
+        if (calls <= messages.length)
+          throw Object.assign(new Error("gh"), { stderr: messages[calls - 1] });
+        return calls;
+      };
+    };
+    expect(
+      await retryCiTestHistory(failing(["gh: Server Error (HTTP 502)", "HTTP 429"]), {
+        delays: [1, 2],
+        wait,
+      }),
+    ).toBe(3);
+    expect(waits).toEqual([1, 2]);
+    await expect(
+      retryCiTestHistory(failing(["gh: Not Found (HTTP 404)"]), { delays: [1], wait }),
+    ).rejects.toThrow("gh");
+    await expect(
+      retryCiTestHistory(failing(["HTTP 503", "HTTP 503"]), { delays: [1], wait }),
+    ).rejects.toThrow("gh");
   });
 });
 

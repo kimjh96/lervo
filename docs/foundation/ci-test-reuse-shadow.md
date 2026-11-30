@@ -74,6 +74,8 @@ Loading fails closed. Each of the following makes the history incomplete and eve
 - a shard whose `Run tests` step ran without a ledger artifact, which includes runs with the ledger switched off;
 - a download or a ledger that fails to read.
 
+Loading reads eight runs at a time and tries a GitHub server error or rate limit twice more, after 5 and 20 seconds. It first lists what every run published. When that already makes the history incomplete, it downloads nothing, because an incomplete history reruns every file whatever the other runs hold. On 2026-11-30, serial loading of 118 runs took 19 minutes of the 25-minute step deadline and ended incomplete; the same window now loads in about a minute.
+
 ## Rerun reasons
 
 `ci-test-shadow-prediction.mjs` applies the ADR's rules. It is pure; the head arrives as digest lookups and an environment scan. Candidates are tried newest first, and the first reusable one is the prediction. Otherwise the file reruns with its newest candidate's reason. Only a recent unpassed result, the ADR's rule 7, overrides a reusable candidate. The reasons are closed:
