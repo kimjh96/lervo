@@ -12,7 +12,7 @@ import type { RepositorySummary, WorkspaceSummary } from "./workspace-list-servi
 import type { WorkspaceStartResult } from "./workspace-start.js";
 import type { WorkspaceRestoreResult } from "./workspace-restore.js";
 import type { WorkspaceOpenResult } from "./workspace-launch-service.js";
-import type { RoomJoinResult } from "./workspace-room.js";
+import type { RoomJoinKnowledge, RoomJoinResult } from "./workspace-room.js";
 import type { RoomContext } from "./room-router.js";
 import type { RoomAnswersResult } from "@lervo/session-host-contract";
 
@@ -56,7 +56,7 @@ export interface CoreLinkHandlers {
   /** Answers an agent command (Lervo ADE agents, "Core link"). */
   runAgentCommand?(command: string, arguments_: Record<string, unknown>): Promise<object>;
   /** Prepares an agent's session in a conversation (Lervo ADE rooms). */
-  joinRoom?(arguments_: Record<string, unknown>): Promise<RoomJoinResult>;
+  joinRoom?(arguments_: Record<string, unknown>, room?: RoomJoinKnowledge): Promise<RoomJoinResult>;
   /** What the core knows of a session's conversation, for routing its mentions. */
   loadRoomContext?(sessionId: string): Promise<RoomContext | null>;
   /** The file that keeps a room's routing state across a restart (Lervo ADE rooms). */

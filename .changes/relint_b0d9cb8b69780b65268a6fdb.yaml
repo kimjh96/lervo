@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_b0d9cb8b69780b65268a6fdb"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "room.join continues the agent's session that runs, else the one that worked last, advertised as room.running; a running session is never replaced, even when its worktree cannot be found; and a session's worktree is found whatever branch it has checked out."

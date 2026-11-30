@@ -3,6 +3,7 @@ import { advertisedCoreRequestNames, applicationCommandNames } from "@lervo/sess
 
 import { CommandFailure } from "./command-error-output.js";
 import type { CoreLinkHandlers } from "./core-link-handlers.js";
+import type { RoomJoinKnowledge } from "./workspace-room.js";
 import type { WorkspaceOpenResult } from "./workspace-launch-service.js";
 import type { RoomJoinResult } from "./workspace-room.js";
 import type { WorkspaceRestoreResult } from "./workspace-restore.js";
@@ -50,6 +51,8 @@ export function commandAnswer(
   handlers: CoreLinkHandlers,
   command: string,
   arguments_: Arguments,
+  /** What the room knows of the sessions that work, for a join that chooses among several. */
+  room?: RoomJoinKnowledge,
 ): CommandAnswer {
   switch (command) {
     case "workspace.list":
@@ -118,7 +121,7 @@ export function commandAnswer(
         run: async () => {
           if (join === undefined)
             throw new CommandFailure("command_unsupported", "This core holds no rooms.");
-          return join(arguments_);
+          return join(arguments_, room);
         },
       };
     }

@@ -61,8 +61,8 @@ import {
   defaultBranchCommit,
   gitWorkspaceEffects,
   startWorkstreamIn,
-  worktreeOfBranch,
 } from "./workspace-start-effects.js";
+import { absentWorktree, foreignWorktreeFailure, worktreeOfRecord } from "./workspace-worktree.js";
 
 function hex(bytes: number): string {
   return randomBytes(bytes).toString("hex");
@@ -275,9 +275,13 @@ export async function locateWorkspaceSession(workspaceId: string) {
   if (previous === null)
     throw new CommandFailure("workspace_not_found", "No hosted launch exists for the workspace.");
   const repository = await registeredRepository(previous.projectId);
-  const workingDirectory = await worktreeOfBranch(repository.repositoryRoot, previous.branch);
-  if (workingDirectory === null)
+  const workingDirectory = await worktreeOfRecord(repository.repositoryRoot, previous);
+  if (workingDirectory === null) {
+    // A directory the repository does not list is not a worktree that is gone: say so.
+    if ((await absentWorktree(repository.repositoryRoot, previous)) === "foreign")
+      throw foreignWorktreeFailure(repository.repositoryRoot, previous);
     throw new CommandFailure("workspace_not_found", "The workspace's worktree no longer exists.");
+  }
   const adapter: HostedSessionAdapter = await resolveHostedSessionAdapter(previous.provider);
   return { path, previous, workingDirectory, adapter, repositoryRoot: repository.repositoryRoot };
 }
