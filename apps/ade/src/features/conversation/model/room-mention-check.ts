@@ -10,7 +10,9 @@ import { type ApplicationCommands, failureCode } from "../../../ports";
  * `room.route` and refused the check without sending it (ADE core link, "Failure meaning"). The
  * list starts the process and records its commands, so a session host from before it refreshed
  * that record itself answers the second check too. `room.route` only reads, so asking again is
- * safe. Any other failure, and a second one, is the caller's to show.
+ * safe. Any other failure is the caller's to show at once, and so is a second one. A check that
+ * timed out (`application_timeout`) is not asked again: the process runs and did not answer, and
+ * a second wait would hold the owner's turn for another deadline.
  */
 export async function mentionedAgents(
   commands: ApplicationCommands,
