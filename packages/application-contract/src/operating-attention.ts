@@ -243,7 +243,7 @@ export interface GitIndexLockStaleAttentionItemV1 extends OperatingAttentionItem
  * the routing state fails"). The core went on without it, so what a conversation's agents owed
  * each other before then may not return. The core set the file aside instead of writing over it,
  * and the item stands while that file does: it is the only record of what was lost, so only the
- * owner removes it. One item per host.
+ * owner removes it. One item per file set aside, at most five on a host.
  */
 export interface RoomRoutingUnreadableAttentionItemV1 extends OperatingAttentionItemBaseV1 {
   kind: "room_routing_unreadable";

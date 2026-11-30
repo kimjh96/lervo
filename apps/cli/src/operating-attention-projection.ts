@@ -232,8 +232,8 @@ export function createOperatingAttentionReport(input: {
   heldEffects?: readonly HeldEffect[];
   /** A Git index lock no Git command holds; every Lervo commit fails until the owner removes it. */
   staleGitIndexLock?: StaleGitIndexLock | null;
-  /** A room routing state file the resident core could not read and set aside. */
-  unreadableRoomRouting?: UnreadableRouting | null;
+  /** The room routing state files the resident core could not read and set aside. */
+  unreadableRoomRouting?: readonly UnreadableRouting[] | null;
   /** Hosted workspaces whose worktree path holds what the repository does not list. */
   foreignWorktrees?: readonly ForeignWorktree[] | null;
   /** ADR-0685: live residents that run another CLI version than the installed one. */

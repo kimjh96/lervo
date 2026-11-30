@@ -5,8 +5,10 @@
 // failed with `workspace_not_found`, and a member's next mention prepared a second workspace and
 // session beside the one that worked (GitHub issue 742).
 import { stat } from "node:fs/promises";
+import { resolve } from "node:path";
 
 import { CommandFailure } from "./command-error-output.js";
+import { hostedLaunchRecordsPath } from "./hosted-launch-records.js";
 import { workspacePathFor } from "./workspace-start.js";
 import { listWorktrees, type WorktreeListing } from "./workspace-start-effects.js";
 
@@ -55,6 +57,16 @@ export async function absentWorktree(
   ))
     ? "foreign"
     : "missing";
+}
+
+/**
+ * A working directory where no process can start and nothing can be made: a name below the
+ * launch records file, which is a file whenever a session has a record. A join that answers a
+ * running session whose worktree is foreign names it in its launch, so that a session host that
+ * finds the session stopped meanwhile starts nothing inside the directory that stands there.
+ */
+export function unstartableWorktreePath(): string {
+  return resolve(hostedLaunchRecordsPath(), "no-worktree");
 }
 
 /**

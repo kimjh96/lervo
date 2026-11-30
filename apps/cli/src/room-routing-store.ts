@@ -61,7 +61,7 @@ export function roomRoutingFile(path: string, now: () => number = Date.now): Rou
         const whole = file.status === "read" && isRoutingFile(file.value);
         // A file that is there and cannot be read as a whole is set aside, not overwritten
         // unseen: the operating attention report names it while it stands.
-        if (!whole && file.status !== "absent") await keepUnreadableRouting(path);
+        if (!whole && file.status !== "absent") await keepUnreadableRouting(path, now());
         const kept = readRoutingState(whole ? file.value : held, now());
         if (changes.length === 0) return kept;
         const next = changes.reduce(applyRoutingChange, kept);

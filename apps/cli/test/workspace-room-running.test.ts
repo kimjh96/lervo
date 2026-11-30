@@ -1,7 +1,7 @@
 // `room.join` continues the session of an agent that runs, when the session host names it
 // (Lervo ADE rooms, "Several sessions of one agent"), and what a repeated join does.
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -343,6 +343,13 @@ describe("a session the session host says runs", () => {
 
     const joined = await joinWorkspaceRoom({ ...turn, runningSessionIds });
     expect(joined).toMatchObject({ sessionId: working, resumed: true, worktree: "foreign" });
+    // Its launch names no directory: should the session stop before the session host reads the
+    // answer, nothing starts inside the directory that may hold the member's work.
+    expect(joined.launch.workingDirectory).not.toBe(found.launch.workingDirectory);
+    await expect(stat(joined.launch.workingDirectory)).rejects.toMatchObject({ code: "ENOTDIR" });
+    expect(await readFile(resolve(found.launch.workingDirectory, "notes.md"), "utf8")).toBe(
+      "unsaved\n",
+    );
 
     // Once it runs no more, nothing is prepared beside the directory, and the failure says why.
     await expect(joinWorkspaceRoom(turn)).rejects.toMatchObject({
