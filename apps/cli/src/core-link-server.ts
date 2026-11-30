@@ -153,19 +153,15 @@ export class CoreLinkServer {
 
   /** Commands that start work answer with a launch; list commands answer with their result. */
   private command(request: Request): void {
-    const answer = commandAnswer(
-      this.handlers,
-      request.command as string,
-      (request.arguments ?? {}) as Record<string, unknown>,
-      this.rooms,
-    );
+    const arguments_ = (request.arguments ?? {}) as Record<string, unknown>;
+    const answer = commandAnswer(this.handlers, request.command as string, arguments_, this.rooms);
     if (answer.kind === "result") {
       this.respond(request.id, answer.run);
       return;
     }
     // A joined agent's session is one more place its conversation's mentions reach.
     const joins = request.command === "room.join";
-    if (joins) this.rooms.joining((request.arguments ?? {}) as Record<string, unknown>);
+    if (joins) this.rooms.joining(arguments_);
     this.track(request.id, async () => {
       const started = await answer.run();
       if (joins) this.rooms.joined();

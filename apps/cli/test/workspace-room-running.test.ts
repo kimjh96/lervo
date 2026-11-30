@@ -363,7 +363,8 @@ describe("a session the session host says runs", () => {
     expect(again.sessionId).not.toBe(working);
     expect(again.resumed).toBe(false);
     expect(await memberWorkspacesOf(path, workspaceId)).toHaveLength(before.length + 1);
-  });
+    // Two member workspaces are prepared, with their Git work.
+  }, 30_000);
 
   it("is the answer when a directory the repository does not list stands at its worktree's path", async () => {
     const { root, projectId, workspaceId, agentId, working } = await twoSessions();
