@@ -93,10 +93,10 @@ export class DecoderTable {
   }
 
   /**
-   * The session's process ended. The report names no decoder, and a session may have opened a
-   * new one for its next run since, so no decoder is released here: releasing the newer one
-   * would cost a running session its decoder, and keeping one costs a slot until
-   * {@link spare}.
+   * The session's process ended. A session host may name the run's decoder in the report, but
+   * this table does not read it yet, and a session may have opened a new one for its next run
+   * since, so no decoder is released here: releasing the newer one would cost a running session
+   * its decoder, and keeping one costs a slot until {@link spare}.
    */
   sessionExited(sessionId: string): void {
     this.exited.delete(sessionId);

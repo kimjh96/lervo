@@ -33,7 +33,7 @@ impl LinkDecoder {
             // `open` turns false before the answer, so the session's end never waits twice. A
             // process that does not answer keeps the decoder, which no run uses again once its
             // session ended; the resident process releases it by its own rules, such as at its
-            // bound of 256, and later by the exit report's `decoderId`.
+            // bound of 256, and by the exit report's `decoderId` once a core reads it.
             let _ = self
                 .core
                 .ask_along(request, CLOSE_DEADLINE, route, false)
