@@ -15,16 +15,15 @@ import { DecoderTable } from "./core-link-decoder-table.js";
 import type { CoreLinkHandlers } from "./core-link-handlers.js";
 import { lines } from "./core-link-lines.js";
 import { ListChangeLink } from "./core-link-list-change-link.js";
+import { DECODER_ROOM_WAIT_MS, ROOM_RESTORE_WAIT_MS, within } from "./core-link-wait.js";
 import { failedResponse, startedResponse } from "./core-link-responses.js";
-import { RoomLink, type RoomOutput, roomTranscriptContent } from "./room-link.js";
+import { RoomLink, type RoomOutput, roomReads, roomTranscriptContent } from "./room-link.js";
 import type { RoomDelivery } from "./room-router.js";
 import { TurnUsageQueue } from "./core-link-usage-queue.js";
 import { withoutShellOutput } from "./lervo-command-detail.js";
 
 /** Decoders open at once. Each belongs to one native session of the session host. */
 export const MAX_OPEN_DECODERS = 256;
-/** How long the link waits for the room's routing state before it serves without it. */
-const ROOM_RESTORE_WAIT_MS = 2_000;
 /**
  * Usage records an unnamed decoder holds until the session host names its session. Past this,
  * the oldest are dropped and counted with the queue's drops, never lost silently.
@@ -41,8 +40,8 @@ export type CoreLinkEnd = "input_closed" | "message_invalid";
 /**
  * The resident Lervo process's side of the core link (core-link protocol). It reads one request
  * per line, validates it against the contract, and answers each by its `id`. Commands run
- * concurrently; decoder requests are answered at once, in order, so a decoder's state follows
- * the provider's stream exactly.
+ * concurrently; decoder requests are handled at once, in order, so a decoder's state follows
+ * the provider's stream exactly. A routed decoder's opening is answered once its room is read.
  */
 export class CoreLinkServer {
   private readonly decoders = new DecoderTable();
@@ -229,12 +228,16 @@ export class CoreLinkServer {
     this.rooms.closed(decoderId, this.decoders.close(decoderId));
   }
 
-  /** Names the session a decoder serves, and releases the decoders of the session's earlier runs. */
-  private name(decoderId: string, request: Request): void {
+  /**
+   * Names the session a decoder serves, and releases the decoders of the session's earlier runs.
+   * Settles once the session's conversation is known, or is null when the decoder routes nothing.
+   */
+  private name(decoderId: string, request: Request): Promise<void> | null {
     const sessionId = request.sessionId as string;
     const earlier = this.decoders.name(decoderId, sessionId);
-    this.rooms.opened(decoderId, sessionId, ...roomReads(request));
+    const known = this.rooms.opened(decoderId, sessionId, ...roomReads(request));
     for (const other of earlier) this.release(other);
+    return known;
   }
 
   private openDecoder(request: Request): void {
@@ -257,19 +260,30 @@ export class CoreLinkServer {
       ) {
         // The session host names a decoder it opened unnamed: keep it, and record the turns it
         // already decoded. Their coordinates are deterministic, so nothing counts twice.
-        this.name(decoderId, request);
+        const known = this.name(decoderId, request);
         const pending = this.decoders.takeUsage(decoderId);
         if (pending.length > 0 && reportsUsage(existing))
           this.usage.push(request.sessionId, existing.usageAccounting(), pending);
-        this.decoded(request.id, []);
+        this.openedOnce(request.id, known);
         return;
       }
       this.decoders.open(decoderId, this.handlers.createDecoder(request.provider as string));
-      if (typeof request.sessionId === "string") this.name(decoderId, request);
-      this.decoded(request.id, []);
+      const known = typeof request.sessionId === "string" ? this.name(decoderId, request) : null;
+      this.openedOnce(request.id, known);
     } catch (error) {
       this.fail(request.id, error);
     }
+  }
+
+  /**
+   * Answers a decoder's opening; a routed one once its conversation is known, at most
+   * {@link DECODER_ROOM_WAIT_MS} later. The session host sends the decoder's first request only
+   * after this answer, so a turn that ends at once is routed, as is one a restart's reopening
+   * sends again. Other requests are answered meanwhile.
+   */
+  private openedOnce(id: number, known: Promise<void> | null): void {
+    if (known === null) this.decoded(id, []);
+    else this.wait(within(known, DECODER_ROOM_WAIT_MS).then(() => this.decoded(id, [])));
   }
 
   private decode(request: Request): void {
@@ -378,20 +392,3 @@ export class CoreLinkServer {
     return withoutShellOutput(this.handlers.annotate?.(content) ?? content);
   }
 }
-
-/** Waits for `work`, at most `milliseconds`; it never rejects. */
-async function within(work: Promise<unknown>, milliseconds: number): Promise<void> {
-  let timer: NodeJS.Timeout | undefined;
-  const late = new Promise<void>((resolve) => {
-    timer = setTimeout(resolve, milliseconds);
-  });
-  try {
-    await Promise.race([work.catch(() => undefined), late]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-/** What a decoder's session host reads: deliveries (ADR-0657) and a peer's origin (ADR-0670). */
-const roomReads = (request: Request) =>
-  [request.deliveries === true, request.peerOrigin === true] as const;
