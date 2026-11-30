@@ -111,8 +111,10 @@ export class RoomExchange {
     this.remember(room, { speaker: self.displayName, text });
     const mentioned = mentionedAgents(text, context.team).filter((id) => id !== self.agentId);
     const owed = new Set(this.routing.owedBy(context.workspaceId, self.agentId));
-    const { targets, settled } = turnTargets(mentioned, owed);
+    const heard = new Set(this.routing.toldBy(context.workspaceId, self.agentId));
+    const { targets, settled, told } = turnTargets(mentioned, owed, heard);
     for (const id of settled) this.routing.settle(context.workspaceId, self.agentId, id);
+    for (const id of told) this.routing.tell(context.workspaceId, self.agentId, id);
     if (targets.length === 0) return { events, deliveries };
     const now = this.now();
     room.deliveredAt = room.deliveredAt.filter((at) => now - at < EXCHANGE_WINDOW_MS);

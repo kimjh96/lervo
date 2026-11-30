@@ -69,11 +69,15 @@ describe("routing between a conversation's agents", () => {
       },
     ]);
 
-    // Asking Arin first keeps the answer to Elio owed; Arin, without a session, joins.
+    // Asking Arin first keeps the answer to Elio owed, and tells Elio so once; Arin, without a
+    // session, joins.
     const ciel = room.observe("s-ciel", said("Before I start: @Arin is Retry-After in seconds?"));
     expect(ciel.deliveries.map((item) => [item.agentId, item.sessionId])).toEqual([
       ["agt_arin", null],
+      ["agt_elio", "s-elio"],
     ]);
+    expect(ciel.deliveries[1]?.text).toContain("[Lervo room] Answer from Ciel (Developer):");
+    expect(ciel.deliveries[1]?.text).toContain("Its answer to you is still owed");
     expect(ciel.events.at(-1)).toMatchObject({
       content: {
         kind: "lervo_notice",
@@ -91,9 +95,13 @@ describe("routing between a conversation's agents", () => {
     expect(arin.deliveries.map((item) => item.agentId)).toEqual(["agt_ciel"]);
     expect(arin.deliveries[0]?.text).toContain("[Lervo room] Answer from Arin (Researcher):");
 
-    room.sent("s-ciel", "dlv_3", owner(arin.deliveries[0]?.text ?? ""));
+    room.sent("s-ciel", arin.deliveries[0]?.deliveryId, owner(arin.deliveries[0]?.text ?? ""));
+    // A second turn that asks another agent tells Elio nothing again.
+    const again = room.observe("s-ciel", said("@Arin and on a 429 without the header?"));
+    expect(again.deliveries.map((item) => item.agentId)).toEqual(["agt_arin"]);
     const done = room.observe("s-ciel", said("Implemented with a 2 s default."));
     expect(done.deliveries.map((item) => item.agentId)).toEqual(["agt_elio"]);
+    expect(done.deliveries[0]?.text).toContain("Continue your work with this answer.");
   });
 
   it("takes naming the agent that asked as the answer, so the exchange ends there", () => {

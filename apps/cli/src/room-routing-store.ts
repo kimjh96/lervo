@@ -121,6 +121,20 @@ export class RoomRoutingStore {
       .map((owed) => owed.waiting);
   }
 
+  /** Of the agents waiting for `agentId`'s answer, those a turn already told as progress. */
+  toldBy(workspaceId: string, agentId: string): string[] {
+    return this.state.owed
+      .filter(
+        (owed) =>
+          owed.workspaceId === workspaceId && owed.agentId === agentId && owed.told === true,
+      )
+      .map((owed) => owed.waiting);
+  }
+
+  tell(workspaceId: string, agentId: string, waiting: string): void {
+    this.change({ kind: "told", workspaceId, agentId, waiting });
+  }
+
   owe(workspaceId: string, agentId: string, waiting: string): void {
     this.change({ kind: "owe", owed: { workspaceId, agentId, waiting, atMs: this.now() } });
   }

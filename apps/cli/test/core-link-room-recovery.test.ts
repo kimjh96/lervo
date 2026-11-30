@@ -240,6 +240,27 @@ describe("the core link across a restart of the resident core", () => {
     expect(notes.map((note) => note.text)).toEqual(["Implemented."]);
   });
 
+  it("routes a turn's mentions when its decoder opened again without its session", async () => {
+    // On 2026-11-30 a lead's decoder routed at 03:10 and, opened again without its session by a
+    // session host that had lost its record of the process's commands, routed nothing at 03:14.
+    const { run } = host(() => Promise.resolve(null));
+    const { written } = await run([
+      open(1, "dec_1", "agt_elio"),
+      open(2, "dec_2", "agt_ciel"),
+      { kind: "decoder.open", id: 3, decoderId: "dec_1", provider: "claude" },
+      { kind: "decoder.send", id: 4, decoderId: "dec_1", text: "Hold the merge." },
+      {
+        kind: "decoder.output",
+        id: 5,
+        decoderId: "dec_1",
+        data: data(said("@Ciel please hold the merge.")),
+      },
+      { kind: "decoder.output", id: 6, decoderId: "dec_1", data: data([]) },
+    ]);
+    expect(deliveriesOf(written, 5).map((item) => item.agentId)).toEqual(["agt_ciel"]);
+    expect(deliveriesOf(written, 6)).toEqual([]);
+  });
+
   it("never passes an item's turn-end mark to the session host", async () => {
     const { run } = host(() => Promise.resolve(null));
     const { written } = await run([
