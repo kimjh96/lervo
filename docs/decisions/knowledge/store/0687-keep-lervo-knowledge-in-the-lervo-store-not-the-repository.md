@@ -82,7 +82,7 @@ Sixteen events cover writes, conflicts, rule lifecycle, delivery, observed injec
 Almost everything the owner says becomes a rule today. axli holds 64 generated rules, the most that context delivers. Duplicates and passing remarks bury the rules that matter, and on 2026-11-30 one rule deleted three unrelated rules without notice (issue #830). The product owner decided that day that rules have a lifecycle:
 
 - Capture sorts each statement as a standing rule, a task instruction (a completion criterion of its plan item), or a decision (a decision record). It merges a statement that repeats an active rule into that rule.
-- Each rule has a weight (`required`, enforced; `normal`, delivered by scope; `reference`, on request) and a scope of paths, roles, and phases.
+- Each rule has a weight (`required`, enforced; `normal`, delivered by scope; `reference`, on request) and a scope of paths, roles, and phases. A rule starts `normal`; only the owner makes one `required`.
 - Each rule records how often it was delivered, used, and broken.
 - A rule is `proposed`, `active`, `dormant`, `superseded`, or `retired`. No state deletes its text.
 - Only the owner, or a conflict check with evidence that the owner confirms, supersedes or retires an owner rule. A rule stays active until the owner answers, so no work waits.

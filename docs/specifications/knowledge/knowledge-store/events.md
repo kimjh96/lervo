@@ -47,8 +47,8 @@ These events implement the rule lifecycle in [the rule lifecycle contract](rule-
 
 ### `knowledge.rule.state_changed`
 
-- **Required fields:** `projectId`, `ruleId`, `version`, `fromState` (`null` for a new rule), `toState` (`proposed`, `active`, `dormant`, `superseded`, or `retired`), `by` (`owner` or `lervo`), `reason` (`stated`, `answered`, `merged`, `kind_unclear`, `imported`, `weight_unclear`, `scope_unmatched`, `named_by_owner`, `conflict_check`, `retired_by_owner`, `unanswered`, or `restored`), `supersededBy` (a rule ID or `null`), and `evidenceRefs` (event IDs, or the conflict check's version).
-- **Failure meaning:** a rule whose state changed without this event did not change. A rule never leaves `active` without it. `by: lervo` is valid only for `proposed`, for `dormant`, for a return from `dormant`, and for `retired` with reason `unanswered`.
+- **Required fields:** `projectId`, `ruleId`, `version`, `fromState` (`null` for a new rule), `toState` (`proposed`, `active`, `dormant`, `superseded`, or `retired`), `by` (`owner` or `lervo`), `reason` (`stated`, `answered`, `merged`, `kind_unclear`, `imported`, `weight_unclear`, `scope_unmatched`, `named_by_owner`, `conflict_check`, `retired_by_owner`, or `restored`), `supersededBy` (a rule ID or `null`), and `evidenceRefs` (event IDs, or the conflict check's version).
+- **Failure meaning:** a rule whose state changed without this event did not change. A rule never leaves `active` without it. `by: lervo` is valid only for entering `proposed` or `dormant` and for a return from `dormant`. `merged` is the reason of a source rule that becomes `superseded` when the owner confirms a merge.
 
 ### `knowledge.rule.weight_changed`
 
