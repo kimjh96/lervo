@@ -70,12 +70,15 @@ This roadmap delivers [ADR-0688](../../decisions/coordination/hosts/0688-run-one
 - **Contents:** An organization recovery key created with the first Hub, which can sign a handover when the old Hub is lost, and an encrypted standby copy of the Hub's stores on a paired host.
 - **Done when:** With the Hub's disk erased, a new Hub takes over from the standby copy through a recovery-key handover, every host reconnects without pairing again, and the manifest digest matches the standby copy's.
 
-### H12 Session broker
+### H12 Session shims
 
-- **Contents:** `lervo-session-broker` as a LaunchAgent and a `systemd --user` unit, provider processes spawned and drained by it, attaching with replay and gaps rebuilt from the session record, input IDs written once, resuming in place, the descriptor handover on upgrade, and the events of [session processes](../../specifications/coordination/hosts/session-processes.md#events).
-- **Done when:** Restarting and then upgrading the session host while Claude Code and Codex agents are mid-turn on the Mac and on WSL stops no agent, and each turn's output arrives once: a session host killed between handing a frame to the decoder and writing its cursor produces no second message, and an evicted turn start is rebuilt from the session record. Which provider items carry their own IDs is checked and recorded in [session replay](../../specifications/coordination/hosts/session-replay.md). Killing a provider process resumes it in place with its session ID. Killing the broker resumes every session from its checkpoint and records `session_broker_restarted`. The terminal-mode rows of the provider table are run and marked confirmed or replaced.
-
-H12 needs no Hub and comes first, because it ends agent stops at every session host restart today. H1 follows. H2 and H3 come before any remote worker. H4 depends on ADR-0687's Hub writer. H5 comes before H6 and H7. H9 and H10 follow the core increments whose behavior they show. H11 is a bounded follow-up that ADR-0688 needs before it is accepted for a cloud or WSL Hub that holds the only copy of conversations.
+- **Contents:** `lervo-session-shim` per session, as each provider process's parent, in its own systemd scope or process group; `lervo-session-broker` as a LaunchAgent and a `systemd --user` unit with `KillMode=process`; attaching with writer generations; [session replay](../../specifications/coordination/hosts/session-replay.md); the input journal and the input check before resuming; resuming in place; the `user_linger` and `provider_model` readiness checks; and the [session events](../../specifications/coordination/hosts/session-events.md).
+- **Done when:**
+  - Restarting and upgrading the session host, the resident core, and the broker while Claude Code and Codex agents are mid-turn on the Mac and on WSL stops no agent.
+  - Each turn's output is recorded once, including when a session host dies between handing a frame to the decoder and writing its cursor, and when the core restarts.
+  - Killing a provider process ends its tool processes and resumes the session in place with its session ID. An input written during the cut-off turn is not sent twice.
+  - Killing a shim ends only its own session.
+  - Each item the provider table marks inferred, whether launchd leaves a shim alone on every job stop, and which provider items carry their own IDs are run and recorded as confirmed or replaced.
 
 ## Fleet checks
 

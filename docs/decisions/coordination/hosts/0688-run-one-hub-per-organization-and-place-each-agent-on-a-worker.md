@@ -66,12 +66,12 @@ Every host and device goes by the name the owner gives it, everywhere: the Hosts
 
 ### Agent processes outlive the session host
 
-1. A per-worker session broker, a small user service under launchd or systemd, owns every provider process and its pipes or terminal. The session host is only its client, so restarting or upgrading the session host, the ADE, or the resident core leaves agents running.
+1. Each session's provider process runs under its own small shim, which is its parent and holds its pipes or terminal, outside any service's control group. A per-worker broker only starts and lists shims. Restarting or upgrading the session host, the ADE, the resident core, or the broker leaves agents running.
 2. A new session host reads again from the current turn's start; a turn longer than the buffer is rebuilt from the session record. The core decoder skips frames up to the `lastRecordedSeq` it stores with its records, and the broker writes each input once ([session replay](../../../specifications/coordination/hosts/session-replay.md)).
 3. Only a process that really ended starts again, with the provider's resume option: in place, or on another worker from its checkpoint. Resume by ID is confirmed for Claude Code and `codex exec`.
-4. A new broker takes over its predecessor's descriptors; a failed handover resumes each session from its last checkpoint.
+4. A new writer needs a higher core-issued generation, and every input the ended incarnation may have received is checked against the session record before resuming.
 
-[Session processes](../../../specifications/coordination/hosts/session-processes.md) defines the broker, attaching, replay, provider support, failures, and their events.
+[Session processes](../../../specifications/coordination/hosts/session-processes.md) defines the shim and broker, inputs, provider support, and failures.
 
 ### Devices
 
@@ -86,13 +86,12 @@ Every host and device goes by the name the owner gives it, everywhere: the Hosts
 
 ### What the owner sees
 
-- An agent that works somewhere other than the host the owner is using shows a small mark beside its name on the speaker line: the environment icon and the worker's name. The mark opens a popover that says where and why. An agent on the owner's own host shows nothing.
-- The agent's detail shows the worker the agent works on and one line with the reason Lervo chose it, or that the owner kept it there (mockup case 15).
-- A move leaves one quiet line in the conversation.
-- **A failed move** leaves one quiet line in the conversation and nothing in the sidebar, with no needs-you mark. The agent stays where it was and continues from its checkpoint. What to fix shows only on that worker's row in the Hosts sheet.
-- An agent that no worker can take waits. One line names what is missing, and the conversation row gets the existing needs-you dot, because only the owner can fix it.
+- An agent that works somewhere other than the host the owner is using shows a small mark beside its name on the speaker line, which opens a popover that says where and why. The agent's detail shows its worker and the reason line (mockup case 15).
+- A move leaves one quiet line. **A failed move** leaves one quiet line and nothing in the sidebar, with no needs-you mark; the agent continues where it was, and the fix shows only on the worker's row in the Hosts sheet.
+- An agent that no worker can take waits. One line names what is missing, and the conversation row gets the existing needs-you dot.
 - A cut-off turn shows as one line in the attention color, and its resumption as one quiet line.
-- Several agents together follow the mockup's common rule "Several agents": [the hosts contract](../../../specifications/coordination/hosts.md#several-agents) restates it.
+
+[What the owner sees](../../../specifications/coordination/hosts/what-the-owner-sees.md) maps every mockup case and restates the rule for several agents.
 
 ### Hub unreachable
 
@@ -110,7 +109,7 @@ A second person and the Members tab come later and are out of scope. Mockup case
 
 ### States and events
 
-[The hosts events contract](../../../specifications/coordination/hosts/events.md) and [session processes](../../../specifications/coordination/hosts/session-processes.md#events) define each new state and event with its name, required fields, privacy handling, and failure meaning. Events carry IDs, hashes, counts, enumerated values, and times, never names, addresses, paths, or content. They take the next event schema version after ADR-0687's, with readers first (ADR-0332).
+[The hosts events contract](../../../specifications/coordination/hosts/events.md) and [session events](../../../specifications/coordination/hosts/session-events.md) define each new state and event with its name, required fields, privacy handling, and failure meaning. Events carry IDs, hashes, counts, enumerated values, and times, never names, addresses, paths, or content. They take the next event schema version after ADR-0687's, with readers first (ADR-0332).
 
 ## Limits
 
@@ -122,7 +121,7 @@ A second person and the Members tab come later and are out of scope. Mockup case
 - A Mac that is the Hub stops every remote worker while it sleeps, and the Hosts sheet says so.
 - A provider without a portable session record resumes in a new session with the conversation from the Hub, without its own earlier context.
 - A browser cannot check the code it runs. Whoever controls the code Lervo's static app origin serves can silently act as every paired phone, because a non-extractable key stops copying, not use. A paired phone trusts Lervo as a hosted service on every path ([the phone's trust limit](../../../specifications/coordination/hosts/devices-and-paths.md#the-phones-trust-limit)).
-- A broker crash ends every process on its worker. Each resumes in place from its last checkpoint, and a running turn is cut off. Resuming the terminal modes of both providers is inferred, not yet run.
+- A shim crash ends its one session, which resumes in place from its last checkpoint. Resuming the terminal modes of both providers is inferred, not yet run.
 
 ## Consequences
 

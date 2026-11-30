@@ -1,13 +1,13 @@
-# Session replay between the broker, the session host, and the decoder
+# Session replay between the shim, the session host, and the decoder
 
 Status: `proposed`
 As of: 2026-11-30
 
-This page belongs to [session processes](session-processes.md) for [ADR-0688](../../../decisions/coordination/hosts/0688-run-one-hub-per-organization-and-place-each-agent-on-a-worker.md). It is the contract between the session broker, the session host, and the core decoder for one question: where a new session host starts receiving a running process's output, and how a frame received twice still becomes one record.
+This page belongs to [session processes](session-processes.md) for [ADR-0688](../../../decisions/coordination/hosts/0688-run-one-hub-per-organization-and-place-each-agent-on-a-worker.md). It is the contract between the session's shim, the session host, and the core decoder for one question: where a new session host starts receiving a running process's output, and how a frame received twice still becomes one record.
 
 ## Frames
 
-The broker sends a process's output as frames. Each frame has:
+The shim sends a process's output as frames. Each frame has:
 
 - `incarnationId`: the random ID of the process run. A resumed process is a new incarnation.
 - `seq`: an integer that starts at 0 for each incarnation and increases by 1 with each frame, with no gaps.
@@ -17,7 +17,7 @@ The broker sends a process's output as frames. Each frame has:
 
 ### The turn's start
 
-The broker writes every input to the process, so it knows when a turn starts. Right after it writes an input, it records the `seq` that the next output frame will get as that turn's `turnStartSeq`. A repeated `inputId`, which the broker refuses as `duplicate`, starts no turn and changes nothing.
+The shim writes every input to the process, so it knows when a turn starts. Right after it writes an input, it records the `seq` that the next output frame will get as that turn's `turnStartSeq`. A repeated `inputId`, which the shim refuses as `duplicate`, starts no turn and changes nothing.
 
 ## Attaching
 
@@ -32,7 +32,7 @@ A client attaches with:
 
 ### The answer
 
-Before any frame, the broker answers with:
+Before any frame, the shim answers with:
 
 - `incarnationId`: the current incarnation.
 - `oldestSeq`: the oldest frame still in its buffer.
@@ -40,7 +40,7 @@ Before any frame, the broker answers with:
 - `turnStartSeq`: the current turn's start, or the last turn's when the process is between turns, or null.
 - `gapFrameCount`: the number of frames asked for that are no longer buffered.
 
-The broker then sends every buffered frame from the effective start, and live frames after it.
+The shim then sends every buffered frame from the effective start, and live frames after it.
 
 ## Where a new session host starts
 
@@ -57,7 +57,7 @@ After a restart, the session host receives at most about one second of frames ag
 
 ### The start
 
-- **Same incarnation.** When the cursor's `incarnationId` is the broker's current one, the session host asks for `fromSeq = min(deliveredSeq + 1, turnStartSeq)`. With no turn yet, it asks for `deliveredSeq + 1`.
+- **Same incarnation.** When the cursor's `incarnationId` is the shim's current one, the session host asks for `fromSeq = min(deliveredSeq + 1, turnStartSeq)`. With no turn yet, it asks for `deliveredSeq + 1`.
 - **New incarnation, or no cursor.** The session host asks for `fromSeq = 0` of the current incarnation.
 
 The decoder therefore always reads a turn from its beginning, which is what it needs to rebuild the turn's state. The decoder skips the part it already recorded.
@@ -82,13 +82,13 @@ Items rebuilt from the session record after a gap have no `seq`. The transaction
 
 ## Input
 
-The input side keeps the rule in [session processes](session-processes.md#input-arrives-once). Every input carries its `inputId`, and the broker writes it at most once per incarnation. A session host that lost its connection while sending sends again with the same `inputId`.
+The input side keeps the rule in [session processes](session-processes.md#inputs). Every input carries its `inputId`, and the shim writes it at most once per incarnation. A session host that lost its connection while sending sends again with the same `inputId`.
 
 ## Failure meaning
 
-| Condition                                | Meaning                                                                                                                                                                                                             |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The cursor is missing or unreadable      | The session host starts from frame 0 of the current incarnation, and the decoder skips what it already recorded.                                                                                                    |
-| `incarnationId` is unknown to the broker | The process the cursor named has ended. The session host starts from frame 0 of the current incarnation, or the session resumes as [session processes](session-processes.md#when-the-process-really-ended) defines. |
-| A gap                                    | The turn is rebuilt from the session record, and `session.process.attached` records `gapFrameCount`.                                                                                                                |
-| The session record cannot be read        | The rebuilt part is missing. The conversation shows one quiet line saying part of the agent's turn could not be shown, and the turn continues.                                                                      |
+| Condition                              | Meaning                                                                                                                                                                                                             |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The cursor is missing or unreadable    | The session host starts from frame 0 of the current incarnation, and the decoder skips what it already recorded.                                                                                                    |
+| `incarnationId` is unknown to the shim | The process the cursor named has ended. The session host starts from frame 0 of the current incarnation, or the session resumes as [session processes](session-processes.md#when-the-process-really-ended) defines. |
+| A gap                                  | The turn is rebuilt from the session record, and `session.process.attached` records `gapFrameCount`.                                                                                                                |
+| The session record cannot be read      | The rebuilt part is missing. The conversation shows one quiet line saying part of the agent's turn could not be shown, and the turn continues.                                                                      |

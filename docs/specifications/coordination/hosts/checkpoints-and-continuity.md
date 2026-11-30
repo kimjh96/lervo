@@ -19,7 +19,7 @@ A checkpoint has:
 - The provider session record, exported by the provider adapter.
 - The lease generation and revision at the turn's end.
 
-Lervo builds the three commits with plumbing, never with `git stash create`, which cannot include untracked files. Each tree comes from `git write-tree` with `GIT_INDEX_FILE` set to a temporary index:
+Lervo builds the three commits with plumbing, never with `git stash create`, which cannot include untracked files. Each tree comes from `git write-tree` with `GIT_INDEX_FILE` set to a temporary index under `$GIT_DIR`, never in the worktree, where Git would list it as untracked:
 
 - `i`: a copy of the real index.
 - `u`: an empty index, after `git add` of the untracked paths.
@@ -56,7 +56,8 @@ A checkpoint can hold anything the agent left uncommitted, including a secret in
 
 The worker lease fences a worker that loses the Hub, so an external effect happens on at most one worker.
 
-- **Renewal.** A worker renews its lease with each heartbeat, every 10 seconds. Each grant lasts 90 seconds.
+- **Renewal.** The worker's node runtime, a user service separate from the resident core and the session host, renews the lease with each heartbeat, every 10 seconds. Each grant lasts 90 seconds. A restart of the node runtime must finish within 60 seconds, so it never outlasts a grant; restarting the resident core or the session host does not touch the lease.
+- **Reading the lease.** The node runtime writes each grant's expiry, on the clock below, to an owner-only lease file by writing a temporary file and renaming it. The effect hooks read that file directly, without the resident core. A missing, unreadable, or expired lease refuses the effect.
 - **Measuring time.** The worker measures the lease from the moment it sent the request that was granted. It uses a clock that keeps counting while the host sleeps: `CLOCK_BOOTTIME` on Linux and `mach_continuous_time` on macOS. After a suspend, a WSL virtual machine pause, or a clock jump, the worker treats its lease as expired until the next grant.
 - **When the lease expires:**
   - Lervo's hooks refuse every external effect at its enforcement point: `git push`; creating, editing, merging, or commenting on a pull request; tags and releases; issue and review comments; and messages that leave the worker. The refusal says that the worker cannot reach the Hub and that the effect can run after reconnect.
@@ -65,7 +66,7 @@ The worker lease fences a worker that loses the Hub, so an external effect happe
 - **Resuming elsewhere.** The Hub resumes a session on another worker only after 120 seconds past its last grant: the 90-second lease plus 30 seconds for clock-rate difference and requests in flight. The worker becomes `dropped` at the same moment.
 - **Hub restarts.** After a Hub restart, every worker has 120 seconds to reconnect before the Hub declares any drop. A Hub outage alone never moves work.
 
-A turn can therefore run twice only as local computation. ADR-0687's knowledge gate allows an action when the Hub is unreachable, while the worker lease refuses external effects; both run, and the refusal wins. The lease is a fence, not an admission gate: it refuses and never holds, nothing waits on the owner, and it clears on reconnect. Effects through paths without an enforcement point are listed under ADR-0688's Limits.
+A turn can therefore run twice only as local computation. ADR-0687's knowledge gate allows an action when the Hub is unreachable, while the worker lease refuses external effects; both run, and the refusal wins. The lease is a fence, not an admission gate: it refuses and never holds, nothing waits on the owner, and it clears on reconnect. Effects through paths without an enforcement point are listed under ADR-0688's Limits. Binding Lervo's Git credential helper and `GH_TOKEN` to the lease, which would also fence Codex, is a follow-up.
 
 ## Session epochs
 

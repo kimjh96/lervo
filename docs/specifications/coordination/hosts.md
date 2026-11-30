@@ -8,8 +8,10 @@ This contract carries out [ADR-0688](../../decisions/coordination/hosts/0688-run
 - This page: roles, the host registry, readiness, placement, moving the Hub, and what the owner sees.
 - [Checkpoints and continuity](hosts/checkpoints-and-continuity.md): checkpoints, the worker lease, session epochs, sleep, drops, resumption, and the unreachable Hub.
 - [Devices and network paths](hosts/devices-and-paths.md): pairing, keys, the path order, the relay, and the phone PWA.
-- [Session processes](hosts/session-processes.md): the per-worker broker that owns provider processes, attaching and replay, provider support, and their failures and events.
+- [Session processes](hosts/session-processes.md): the per-session shim that owns a provider process, the broker that lists shims, inputs, provider support, and failures.
 - [Session replay](hosts/session-replay.md): where a new session host starts reading a running process's output, and how a repeated frame stays one record.
+- [Session events](hosts/session-events.md): the events of session processes.
+- [What the owner sees](hosts/what-the-owner-sees.md): each mockup case, and the rule for several agents.
 - [States and events](hosts/events.md): every new state and event with its fields, privacy, and failure meaning.
 
 ## Roles and the host registry
@@ -31,12 +33,14 @@ A host with no remote Hub holds the `hub` role itself, in its local store. Nothi
 
 A worker is ready for a project when each requirement is `ready` there:
 
-| Requirement      | Checked by                                                                      |
-| ---------------- | ------------------------------------------------------------------------------- |
-| `checkout`       | The project's repository is checked out and its identity hash matches.          |
-| `provider_login` | Each provider the project's agents use reports a signed-in CLI on that worker.  |
-| `git_push`       | A dry-run push to the project's remote succeeds without prompting.              |
-| `tool:<name>`    | Role requirements, such as `tool:screen` for captures. Only roles that need it. |
+| Requirement      | Checked by                                                                                                                                                                             |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `checkout`       | The project's repository is checked out and its identity hash matches.                                                                                                                 |
+| `provider_login` | Each provider the project's agents use reports a signed-in CLI on that worker.                                                                                                         |
+| `git_push`       | A dry-run push to the project's remote succeeds without prompting.                                                                                                                     |
+| `tool:<name>`    | Role requirements, such as `tool:screen` for captures. Only roles that need it.                                                                                                        |
+| `provider_model` | The model each provider is configured to use is accepted by its login, as the adapter's cheapest check shows. A provider with no such check is marked missing after its first refusal. |
+| `user_linger`    | On a Linux worker without a desktop session, `loginctl enable-linger` is set, so the user's services outlive a logout.                                                                 |
 
 Lervo checks each requirement on the worker, at attach, at each placement evaluation older than 10 minutes, and after a failed move. It never copies a login, a key, or a token from another host. A missing requirement is a credentials notice (AGENTS.md invariant 10): the Hosts sheet names it on the worker's row, and every stage that does not need it continues.
 
@@ -123,26 +127,3 @@ The owner starts a move from the suggestion or from the Hub row. The preview lis
 | 5    | Workers and devices accept the new Hub only with the signed handover record and reconnect by themselves. Held writes go to the new Hub.                                                                                                                             |
 
 The old Hub stays the Hub until step 4. A failure or a cancel before step 4 discards the copy, and nothing changes. A host that misses step 5 gets the handover record from either Hub when it next connects. The old Hub keeps its copy, read-only, for 7 days, so a move back is a second move with nothing lost. When the move ends, each conversation gets one quiet line.
-
-## What the owner sees, by mockup case
-
-| Case                              | Conversation                                           | Sidebar               | Hosts sheet                                 |
-| --------------------------------- | ------------------------------------------------------ | --------------------- | ------------------------------------------- |
-| 1 Mac only                        | Nothing new                                            | Nothing new           | The Mac as Hub and worker                   |
-| 2, 4, 6 Agents on several workers | A mark beside a remote agent's name; popover says why  | Nothing               | Each worker's agents and load               |
-| 3 Mac Hub about to sleep          | One warning line with the way to move the Hub          | Nothing               | The same warning and suggestion             |
-| 5 Mac closed                      | One line per moved agent                               | Nothing               | No agent on the Mac                         |
-| 7 Worker dropped                  | Attention line for the cut-off turn; quiet resume line | Nothing               | The worker in attention color               |
-| 8 Hub unreachable                 | Last-seen state; one line after reconnect              | One note, until back  | Hub in attention color; last-seen states    |
-| 9 No worker can take an agent     | One line naming what is missing                        | Needs-you dot         | The missing requirement on the worker's row |
-| 10 Pinned to an offline worker    | Lock mark, one line, popover reason                    | Nothing               | The agent waits there, kept by the owner    |
-| 15 Agent detail                   | One quiet line for a kept move or a failed one         | Lock on the agent row | Not changed                                 |
-| 11 First remote worker            | Nothing new                                            | Nothing               | Attach form, then the Hub move suggestion   |
-| 12 Hub move                       | One quiet line after                                   | Nothing               | Preview, progress, verification             |
-| 14 Move and failed move           | One quiet line each                                    | Nothing               | A failed move's fix on the worker's row     |
-
-Case 13, Members, is a placeholder and is not built.
-
-### Several agents
-
-Where several agents appear together, in the conversation header, a sidebar conversation row, and a Hosts sheet worker row, their marks form one overlapping group of at most three places: up to three marks, or two marks and `+N` past three. The names read the same way: up to three names, and past three the first two and "and N more" ("Kian, Haru 외 2명" on a Korean screen). In the sidebar, one working ring surrounds the group. Mira's mockup holds this as its common rule "Several agents".
