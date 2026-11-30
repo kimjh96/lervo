@@ -16,6 +16,7 @@ import {
 import { dueRepositories } from "./host-follow-due.js";
 import { readActiveCli, type ActiveCli } from "./host-follow-runtime.js";
 import { followHeldTag, followReleaseWatch } from "./host-follow-release-watch.js";
+import { wakeReleaseHeldRepositories } from "./host-follow-release-wake.js";
 import {
   activationOfIntent,
   handoverDue,
@@ -198,11 +199,13 @@ export async function runFollowCycle(
     state = { ...state, consecutiveSourceFailures: state.consecutiveSourceFailures + 1 };
     return stop({ outcome: "source_unavailable", code: errorCode(error) });
   }
+  const seenTag = publishedReleases(releases)[0]?.tag ?? null;
+  if (seenTag !== null && seenTag !== state.lastSeenTag) await wakeReleaseHeld(dependencies);
   state = {
     ...state,
     repository: dependencies.source.repository,
     lastCheckAt: now().toISOString(),
-    lastSeenTag: publishedReleases(releases)[0]?.tag ?? null,
+    lastSeenTag: seenTag,
     consecutiveSourceFailures: 0,
   };
   const target = chooseFollowTarget({
@@ -228,6 +231,17 @@ export async function runFollowCycle(
     return finish(await installAfterPass(dependencies, retried, watch));
   }
   return stop({ outcome: target.reason, tag: target.tag });
+}
+
+/**
+ * ADR-0686: a newer published release may end a knowledge merge held on `release_in_flight`, so
+ * those repositories are woken. It never fails or delays the cycle beyond one registry read.
+ */
+async function wakeReleaseHeld(dependencies: HostFollowCycleDependencies): Promise<void> {
+  const repositories = await dependencies.listRepositories().catch((): string[] => []);
+  await (dependencies.wakeReleaseHeld ?? wakeReleaseHeldRepositories)(repositories).catch(
+    () => undefined,
+  );
 }
 
 interface PassReleaseWatch {
