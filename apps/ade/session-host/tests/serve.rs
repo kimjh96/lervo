@@ -54,9 +54,15 @@ fn term_marker() -> PathBuf {
     std::env::temp_dir().join(format!("lervo-term-marker-{}", std::process::id()))
 }
 
+/// What each session's end told the fake core, in order: `close:<decoder>` when its decoder
+/// closed, then `exit:<session>:<decoder>` for its exit report.
+static ENDS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
 /// Answers each line `X` the fake provider prints as `reply:X` with one streamed agent turn.
 #[derive(Default)]
 struct LineDecoder {
+    /// The ID the core knows the decoder by: its session's, so a test can tell decoders apart.
+    id: String,
     partial: Vec<u8>,
 }
 
@@ -70,6 +76,11 @@ impl StreamDecoder for LineDecoder {
             created_at_ms: 1,
         });
         (format!("{text}\n").into_bytes(), vec![shown])
+    }
+
+    async fn close(&mut self) -> Option<String> {
+        ENDS.lock().unwrap().push(format!("close:{}", self.id));
+        Some(self.id.clone())
     }
 
     /// A delivered turn shows as its sender's message, as the core decodes it.
@@ -205,8 +216,11 @@ impl StreamDecoder for LineDecoder {
 impl Core for FakeCore {
     type Decoder = LineDecoder;
 
-    fn decoder(&self, _launch: &Launch) -> LineDecoder {
-        LineDecoder::default()
+    fn decoder(&self, launch: &Launch) -> LineDecoder {
+        LineDecoder {
+            id: format!("dec_{}", launch.session_id),
+            partial: Vec::new(),
+        }
     }
 
     async fn open(
@@ -448,7 +462,16 @@ impl Core for FakeCore {
         let _ = self.changes.set(sink);
     }
 
-    async fn session_exited(&self, session_id: &str, exit_code: Option<u8>) {
+    async fn session_exited(
+        &self,
+        session_id: &str,
+        exit_code: Option<u8>,
+        decoder_id: Option<&str>,
+    ) {
+        let decoder = decoder_id.unwrap_or("none");
+        ENDS.lock()
+            .unwrap()
+            .push(format!("exit:{session_id}:{decoder}"));
         EXITS
             .lock()
             .unwrap()
@@ -1186,6 +1209,15 @@ async fn stops_a_provider_with_sigterm_and_reports_its_exit() {
     .expect("the session reports its exit");
     // SIGTERM reached the provider, which ran its shutdown and chose its exit code.
     assert_eq!(reported, ("ses_term".to_owned(), Some(3)));
+    // The session's decoder closed before the exit was reported, and the report names it.
+    let ended: Vec<String> = ENDS
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|end| end.contains("ses_term"))
+        .cloned()
+        .collect();
+    assert_eq!(ended, ["close:dec_ses_term", "exit:ses_term:dec_ses_term"]);
     assert_eq!(
         std::fs::read_to_string(term_marker()).unwrap().trim(),
         "term"

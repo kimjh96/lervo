@@ -23,6 +23,7 @@ use crate::rooms::RoomWork;
 use crate::session::{Command, Fanout, Reply, linger, undelivered};
 use lervo_session_core::ports::{Decoded, Failure, SentImage, StreamDecoder};
 
+mod deliveries;
 mod prepare;
 mod range;
 
@@ -42,7 +43,7 @@ const STOP_GRACE: Duration = Duration::from_secs(8);
 const IDLE_STOP: Duration = Duration::from_secs(10 * 60);
 
 /// Called once with the provider's exit code, or none after a signal, when its process ended.
-pub(crate) type ExitReport = Box<dyn FnOnce(Option<u8>) + Send>;
+pub(crate) type ExitReport = Box<dyn FnOnce(Option<u8>, Option<String>) + Send>;
 
 struct Native<D> {
     fanout: Fanout,
@@ -183,10 +184,7 @@ impl<D: StreamDecoder> Native<D> {
             }
         }
         self.apply(vec![Decoded::Conversation(Input::Finish)]);
-        // The turns that waited for a running turn reach no provider now.
-        for (delivery_id, _) in std::mem::take(&mut self.waiting) {
-            self.unwritten(delivery_id);
-        }
+        self.drop_waiting();
         process.close_input();
         let exit = match tokio::time::timeout(EXIT_GRACE, process.wait()).await {
             Ok(exit) => exit,
@@ -200,8 +198,11 @@ impl<D: StreamDecoder> Native<D> {
             .ok()
             .and_then(|exit| exit.code)
             .and_then(|code| u8::try_from(code).ok());
+        // The core forgets the decoder before it hears of the exit, so the exit's report finds
+        // no turn that this run still follows.
+        let decoder = self.decoder.close().await;
         if let Some(report) = self.on_exit.take() {
-            report(code);
+            report(code, decoder);
         }
         let exited_cleanly = exit.ok().map(|exit| exit.success);
         self.fanout.change(SessionEvent::Exited(EndReason::of_exit(
@@ -210,13 +211,13 @@ impl<D: StreamDecoder> Native<D> {
         )));
         // A session that rested until it stopped does not linger: the next attach finds none, and
         // the interface opens it again, which resumes the provider's session.
-        if idled {
-            undelivered(&mut commands)
-                .into_iter()
-                .for_each(|delivery| self.unwritten(delivery));
-            return;
+        if !idled {
+            linger(&mut commands, |command| self.command(command)).await;
         }
-        linger(&mut commands, |command| self.command(command)).await;
+        // A delivery still queued when the actor ends reaches no session.
+        undelivered(&mut commands)
+            .into_iter()
+            .for_each(|delivery| self.unwritten(delivery));
     }
 
     fn command(&mut self, command: Command) {
@@ -285,32 +286,6 @@ impl<D: StreamDecoder> Native<D> {
         }
     }
 
-    /// Gives the session the oldest delivered turn once no turn runs. One at a time: the turn it
-    /// starts holds the rest until it finishes.
-    async fn deliver_waiting(&mut self, process: &mut StreamProcess) {
-        if self.in_turn {
-            return;
-        }
-        let Some((delivery_id, text)) = self.waiting.pop_front() else {
-            return;
-        };
-        let (bytes, decoded) = self.decoder.send_delivery(&text, &delivery_id).await;
-        if process.input(&bytes).await.is_ok() {
-            // The turn counts as running from now, so a second delivery waits for it.
-            self.in_turn = true;
-            self.apply(decoded);
-        } else {
-            self.unwritten(delivery_id);
-        }
-    }
-
-    /// Tells the delivery worker that this session took the delivery and did not write it, so
-    /// the worker performs it when the core offers it again.
-    fn unwritten(&self, delivery_id: String) {
-        // The worker outlives every session; a host shutting down drops the note.
-        let _ = self.deliveries.send(RoomWork::Unwritten(delivery_id));
-    }
-
     /// Applies decoded events in order. Conversation changes between two status changes merge
     /// their deltas, so text never moves past a status message.
     fn apply(&mut self, decoded: Vec<Decoded>) {
@@ -331,8 +306,7 @@ impl<D: StreamDecoder> Native<D> {
                     delivery
                         .source_session_id
                         .get_or_insert_with(|| self.fanout.session().as_str().to_owned());
-                    // The worker outlives every session; a host shutting down drops the turn.
-                    let _ = self.deliveries.send(RoomWork::Deliver(delivery));
+                    self.send_delivery(delivery);
                 }
             }
         }

@@ -10,6 +10,9 @@ pub(crate) const BASE_COMMANDS: [&str; 3] =
 /// The session host's exit report, a core-link request that a resident process advertises in
 /// `workspace.list` beside its application commands.
 pub(crate) const SESSION_EXITED: &str = "session.exited";
+/// `session.exited`'s `decoderId`, which a resident process advertises beside `session.exited`.
+/// It names the decoder of the run that ended; no other process hears the field.
+pub(crate) const SESSION_DECODER: &str = "session.decoder";
 /// `decoder.open`'s `sessionId`, which a resident process advertises the same way. With it, the
 /// process records the usage of the session's turns.
 pub(crate) const DECODER_SESSION: &str = "decoder.session";
@@ -19,6 +22,10 @@ pub(crate) const DECODER_DELIVERIES: &str = "decoder.deliveries";
 /// `decoder.interrupt`, which stops a native session's running turn. An older resident process
 /// ends the link on a request it cannot validate, so only one that advertised it hears it.
 pub(crate) const DECODER_INTERRUPT: &str = "decoder.interrupt";
+/// A core that advertises it closes a turn whose end it never saw as interrupted, without
+/// routing it. Every resident process answers `decoder.close`, but only such a core hears it
+/// when a session ends: any other would send the turn's last message as its answer.
+pub(crate) const ROOM_INTERRUPTED: &str = "room.interrupted";
 /// `decoder.send`'s `images`, which carry pictures in the user's message. An older resident
 /// process rejects the request, so only one that advertised it hears it.
 pub(crate) const DECODER_IMAGES: &str = "decoder.images";

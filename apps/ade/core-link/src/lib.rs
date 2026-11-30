@@ -19,6 +19,7 @@ mod names;
 mod process;
 mod program;
 mod reviving;
+mod session_exit;
 mod sinks;
 mod watching;
 
@@ -40,7 +41,7 @@ pub use link::LinkError;
 use link::{Followed, Link, Route};
 use names::{
     BASE_COMMANDS, DECODER_DELIVERIES, DECODER_IMAGES, DECODER_INTERRUPT, DECODER_QUESTIONS,
-    DECODER_SESSION, ROOM_RUNNING, SESSION_EXITED,
+    DECODER_SESSION, ROOM_RUNNING,
 };
 use reviving::Reviving;
 use sinks::Sinks;
@@ -49,6 +50,8 @@ use sinks::Sinks;
 const COMMAND_DEADLINE: Duration = Duration::from_secs(120);
 /// How long decoding one chunk may take.
 const DECODE_DEADLINE: Duration = Duration::from_secs(30);
+/// How long closing an ended session's decoder may take. The session's end waits on it.
+const CLOSE_DEADLINE: Duration = Duration::from_secs(5);
 /// Bytes of provider output in one `decoder.output` request.
 const OUTPUT_CHUNK_BYTES: usize = 1024 * 1024;
 /// The Lervo core through the resident process.
@@ -325,28 +328,14 @@ impl Core for CoreLink {
         self.sinks.errors_to(errors);
     }
 
-    /// Sends the report only to the resident process that advertised `session.exited`; an older
-    /// one ends the link on a request it cannot validate. When a swap replaced that process
-    /// before the new one's commands were recorded, it asks the current one once and sends the
-    /// report there. The answer only says what was recorded.
-    async fn session_exited(&self, session_id: &str, exit_code: Option<u8>) {
-        let request =
-            json!({"kind": SESSION_EXITED, "sessionId": session_id, "exitCode": exit_code});
-        for _ in 0..2 {
-            let Some(generation) = self.advertiser_of(SESSION_EXITED) else {
-                return;
-            };
-            let route = Route::Only(generation);
-            match self
-                .ask_along(request.clone(), COMMAND_DEADLINE, route, false)
-                .await
-            {
-                Err(LinkError::Replaced) => {
-                    let _ = self.refresh_advertised(None, COMMAND_DEADLINE).await;
-                }
-                _ => return,
-            }
-        }
+    async fn session_exited(
+        &self,
+        session_id: &str,
+        exit_code: Option<u8>,
+        decoder_id: Option<&str>,
+    ) {
+        self.report_session_exit(session_id, exit_code, decoder_id)
+            .await;
     }
 
     async fn transcript(

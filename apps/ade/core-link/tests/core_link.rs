@@ -199,10 +199,10 @@ async fn reports_an_exit_only_to_a_process_that_advertised_it() {
         let _ = std::fs::remove_file(&reports);
         let core = reporting(release, &reports);
         // Nothing is advertised before the first workspace list, so nothing is sent.
-        core.session_exited("0b5f7d8e-4a1c-4c2e-9f3a-1d2e3f4a5b6c", Some(137))
+        core.session_exited("0b5f7d8e-4a1c-4c2e-9f3a-1d2e3f4a5b6c", Some(137), None)
             .await;
         core.command("workspace.list", none()).await.unwrap();
-        core.session_exited("0b5f7d8e-4a1c-4c2e-9f3a-1d2e3f4a5b6c", Some(137))
+        core.session_exited("0b5f7d8e-4a1c-4c2e-9f3a-1d2e3f4a5b6c", Some(137), None)
             .await;
         let received = std::fs::read_to_string(&reports).unwrap_or_default();
         let lines: Vec<&str> = received.lines().collect();
@@ -212,6 +212,60 @@ async fn reports_an_exit_only_to_a_process_that_advertised_it() {
             assert_eq!(report["kind"], "session.exited");
             assert_eq!(report["exitCode"], 137);
         }
+        let _ = std::fs::remove_file(&reports);
+    }
+}
+
+#[tokio::test]
+async fn closes_an_ended_sessions_decoder_and_names_it_only_where_a_process_advertised_each() {
+    // Closing and naming are advertised apart: `room.interrupted` and `session.decoder`.
+    for (release, closes, named) in [
+        ("current", false, false),
+        ("naming", false, true),
+        ("closing", true, true),
+    ] {
+        let reports = std::env::temp_dir().join(format!(
+            "lervo-decoder-close-{release}-{}.log",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&reports);
+        let core = reporting(release, &reports);
+        core.command("workspace.list", none()).await.unwrap();
+        let launch = core
+            .command("workspace.start", arguments("go"))
+            .await
+            .unwrap()
+            .launch
+            .unwrap();
+        // A decoder the core never opened has nothing to close and no ID to report.
+        assert_eq!(core.decoder(&launch).close().await, None);
+        assert!(collected(&reports, "decoder.close").is_empty());
+
+        let mut decoder = core.decoder(&launch);
+        decoder.send("hi").await;
+        let opened = collected(&reports, "decoder.open");
+        let decoder_id = opened[0]["decoderId"].as_str().unwrap().to_owned();
+        // The decoder answers its ID whether or not its process hears the close. A process
+        // that did not advertise `room.interrupted` hears none: it would send an interrupted
+        // turn's last message as the turn's answer. Closing twice sends one request.
+        assert_eq!(decoder.close().await.as_deref(), Some(decoder_id.as_str()));
+        assert_eq!(decoder.close().await.as_deref(), Some(decoder_id.as_str()));
+        let closed = collected(&reports, "decoder.close");
+        assert_eq!(closed.len(), usize::from(closes), "{release}");
+        if let Some(close) = closed.first() {
+            assert_eq!(close["decoderId"], decoder_id.as_str());
+        }
+
+        core.session_exited(&launch.session_id, Some(0), Some(&decoder_id))
+            .await;
+        let exits = collected(&reports, "session.exited");
+        assert_eq!(exits.len(), 1, "{release}");
+        let expected = if named {
+            json!(decoder_id)
+        } else {
+            Value::Null
+        };
+        assert_eq!(exits[0]["decoderId"], expected, "{release}");
         let _ = std::fs::remove_file(&reports);
     }
 }

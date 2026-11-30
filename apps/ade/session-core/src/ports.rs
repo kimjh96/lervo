@@ -232,6 +232,13 @@ pub trait StreamDecoder: Send + 'static {
     fn take_replies(&mut self) -> Vec<u8> {
         Vec::new()
     }
+
+    /// Ends the decoder once its session's process has ended, so the core forgets it and the
+    /// turn it followed. Answers the ID the core knew the decoder by, which the session's exit
+    /// report names, or `None` when the core never opened it.
+    fn close(&mut self) -> impl Future<Output = Option<String>> + Send {
+        async { None }
+    }
 }
 
 /// A list the interface shows that may differ from the core's last answer, because the CLI,
@@ -284,11 +291,14 @@ pub trait Core: Send + Sync + 'static {
 
     /// Reports that a hosted session's process ended (`session.exited`), with its exit code or
     /// none after a signal, so the core can record an end the provider's own hook did not. A core
-    /// that does not take the report ignores it.
+    /// that does not take the report ignores it. `decoder_id` is the decoder of the run that
+    /// ended, as `StreamDecoder::close` answered it: one session runs again under a new decoder,
+    /// so the ID says which run the report is about.
     fn session_exited(
         &self,
         _session_id: &str,
         _exit_code: Option<u8>,
+        _decoder_id: Option<&str>,
     ) -> impl Future<Output = ()> + Send {
         async {}
     }
