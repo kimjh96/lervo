@@ -10,6 +10,7 @@ This contract carries out [ADR-0688](../../decisions/coordination/hosts/0688-run
 - [Devices and network paths](hosts/devices-and-paths.md): pairing, keys, the path order, the relay, and the phone PWA.
 - [Session processes](hosts/session-processes.md): the per-session shim that owns a provider process, the broker that lists shims, inputs, provider support, and failures.
 - [Session replay](hosts/session-replay.md): where a new session host starts reading a running process's output, and how a repeated frame stays one record.
+- [Provider support](hosts/provider-support.md): what was confirmed and what is inferred for each provider and mode.
 - [Session events](hosts/session-events.md): the events of session processes.
 - [What the owner sees](hosts/what-the-owner-sees.md): each mockup case, and the rule for several agents.
 - [States and events](hosts/events.md): every new state and event with its fields, privacy, and failure meaning.

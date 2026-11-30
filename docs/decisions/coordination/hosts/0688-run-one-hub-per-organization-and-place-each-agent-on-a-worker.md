@@ -114,7 +114,7 @@ A second person and the Members tab come later and are out of scope. Mockup case
 ## Limits
 
 - macOS lets an app hold idle sleep, but a lid close or a chosen Sleep waits only about 30 seconds for an acknowledgment. A long turn running at that moment is cut off and resumes elsewhere. It does not finish on the Mac.
-- The worker lease keeps external effects to one worker only where Lervo has an enforcement point. A Codex `gh pr merge`, `git push --no-verify`, a checkout whose `core.hooksPath` Lervo does not own, and an unclassified shell command or MCP tool can still act twice. Effect records carry `effectsObservation`.
+- The worker lease keeps external effects to one worker only where Lervo has an enforcement point. A Codex `gh pr merge`, `git push --no-verify`, a checkout whose `core.hooksPath` Lervo does not own, and an unclassified shell command or MCP tool can still act twice. Effect records carry `effectsObservation`. The lease is the agent user's own file: it prevents mistakes, not a hostile agent.
 - An external effect made between the last checkpoint and a drop, and not observed by the Hub, can run again in the resumed turn.
 - Files Git ignores, such as `.env.local`, do not travel with a checkpoint. After a move, a turn uses the new worker's own copies and can behave differently.
 - When the Hub's disk is lost, nothing restores it. Every host pairs again with a new Hub, and what lived only on the Hub is lost; worker replicas, event chains, and repositories remain. Hub recovery is the bounded follow-up H11.

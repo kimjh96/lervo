@@ -66,7 +66,7 @@ When there is a gap, the session host asks the adapter's transcript reader for t
 - **No overlap without IDs.** When the items cannot be matched by ID, the decoder takes nothing from the record. It leaves the gap, and the conversation gets one quiet line saying part of the agent's turn could not be shown.
 - **A late record.** The session record can be written later than the stream. When the record's last item and the frames' first item are not adjacent by ID, the decoder reads the record again when the turn ends. If they are still not adjacent, it leaves the gap with the same line.
 - **No effects from rebuilt items.** Until H12 confirms a provider's item IDs, items rebuilt from its record are shown but write nothing to the outbox. After that, a rebuilt item whose provider ID is new causes its effects through the outbox like any new record.
-- **The cursor after a gap.** The transaction that stores rebuilt items sets `lastRecordedSeq` to `oldestSeq - 1`.
+- **The watermark never goes down.** The transaction that stores rebuilt items sets `lastRecordedSeq` to `max(lastRecordedSeq, oldestSeq - 1)`. A rebuild runs only when `oldestSeq > lastRecordedSeq + 1`, so frames the core already recorded are never recorded again.
 
 A CLI session has no record of its screen, so after a gap the session host sends a terminal resize that makes the provider redraw.
 

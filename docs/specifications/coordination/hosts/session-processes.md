@@ -29,13 +29,23 @@ This page belongs to [the hosts contract](../hosts.md) for [ADR-0688](../../../d
 
 A shim must outlive the broker's service, so it never stays in the broker's process group or control group.
 
-- **Linux with systemd.** The broker starts each shim with `systemd-run --user --scope --unit lervo-session-<sessionId>`. Each session gets its own scope, which `KillMode=process` on the broker's unit leaves alone. A headless Linux worker also needs `user_linger` ([readiness](../hosts.md#readiness)); without it, logging out stops the user manager and every scope.
+- **Linux with systemd.** The broker starts each shim with `systemd-run --user --scope -p Delegate=yes --unit lervo-session-<sessionId>-<incarnationId>`. Each incarnation gets its own scope, so a resumed incarnation never collides with an ended one whose shim is still keeping its frames, which `KillMode=process` on the broker's unit leaves alone. A headless Linux worker also needs `user_linger` ([readiness](../hosts.md#readiness)); without it, logging out stops the user manager and every scope.
 - **macOS.** The broker starts each shim in a new session with `setsid`. With `AbandonProcessGroup`, launchd does not kill it when the broker's job ends. Whether launchd leaves such a process alone on every job stop is checked in roadmap increment H12.
 - **WSL without systemd.** The resident core starts the broker detached with `setsid`, and the broker starts each shim the same way. Shims survive session host, resident, and broker restarts, but not a shutdown of the WSL virtual machine.
 
 ### The session's process tree
 
-The provider process, and every process it starts, such as a test run or `git push`, belong to the session: its systemd scope on Linux, or its process group on macOS and on Linux without systemd. When the provider process ends, the shim ends the rest of the tree with SIGTERM, then SIGKILL after 5 seconds. It reports the process ended only after that. A leftover tool process therefore cannot repeat an external effect alongside the resumed turn. On macOS, a tool process that leaves its process group on purpose, as a daemon does, escapes this.
+The provider process, and every process it starts, such as a test run or `git push`, belong to the session. When the provider process ends, the shim ends the rest of the tree with SIGTERM, then SIGKILL after 5 seconds, and it reports the process ended only after that. A leftover tool process therefore cannot repeat an external effect alongside the resumed turn. The shim itself must survive this, because it keeps the exit status and the journal for 24 hours.
+
+- **Linux with systemd.** The scope is delegated. The shim moves itself into a `shim` child cgroup and starts the provider in a `provider` child cgroup. It ends the tree by writing `1` to `provider/cgroup.kill`, or, on a kernel without it, by signalling every PID in `provider/cgroup.procs` until it is empty. A process cannot leave its cgroup by starting a new session, so nothing escapes.
+- **Linux without systemd.** The shim makes itself a child subreaper (`PR_SET_CHILD_SUBREAPER`), so orphaned descendants are reparented to it. It ends every descendant by following parent PIDs, then the provider's process group.
+- **macOS.** macOS has neither cgroups nor a subreaper. A tool started with Node's `spawn(..., { detached: true })` calls `setsid` and leaves the provider's process group. The shim therefore also sets `LERVO_SESSION_TAG=<sessionId>:<incarnationId>` in the provider's environment. At cleanup it ends the process group, every descendant it finds by parent PID, and every process of the same user whose environment carries the tag, read with `sysctl` `KERN_PROCARGS2`. A process that clears its environment and leaves its group still escapes.
+
+Whether Claude Code's and Codex's tool runners start tools detached is checked in roadmap increment H12.
+
+### The shim's own streams
+
+The shim does not inherit the broker's stdin, stdout, or stderr. It points them at `/dev/null` and its own log, so writing after the broker ends never raises SIGPIPE.
 
 ### Memory
 
@@ -78,23 +88,11 @@ A new shim has no memory of the previous incarnation's inputs. When a session ho
 
 - **The session host, the resident core, and the ADE.** They restart freely. No session stops.
 - **The broker.** It restarts, and the new broker reattaches to the shims in its registry. No session stops.
-- **A shim.** A running shim keeps its version until its incarnation ends. New sessions and resumed incarnations use the new shim. Each broker and session host speaks the current shim protocol and the one before it. A shim that must be replaced sooner, such as for a security fix, is ended at its session's next turn end, and the session resumes in place.
+- **A shim.** A running shim keeps its version until its incarnation ends. New sessions and resumed incarnations use the new shim. Each broker and session host speaks the current shim protocol and the one before it. A shim two or more versions behind, such as a structured session that lived across several releases, is ended at its session's next turn end and resumed in place. So is a shim that must be replaced sooner, such as for a security fix.
 
 ## Provider support
 
-| Provider and mode                                      | Keeps running when the client goes away                                                           | Resumes by ID after the process ended                                                                                                                              |
-| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Claude Code, `--print` with `stream-json` in and out   | Confirmed on 2026-11-30 with Claude Code 2.1.330, under a minimal holder                          | Confirmed: `--resume <session-id>` kept the context and the session ID                                                                                             |
-| Claude Code, CLI (terminal)                            | Inferred: the shim holds the terminal master, as `tmux` and `dtach` do                            | Inferred from `claude --resume <session-id>` in the CLI's help; not run                                                                                            |
-| Codex, `codex exec --json`                             | Not run under a holder; inferred, because it reads and writes only its pipes                      | Confirmed on 2026-11-30 with codex-cli 0.172.0 and `-m gpt-6-luna`: `thread.started` names the thread ID, and `codex exec resume <id>` kept the context and the ID |
-| Codex, CLI (terminal), which hosted sessions use today | Inferred, as for the Claude Code CLI                                                              | Inferred from `codex resume [SESSION_ID]` in the CLI's help. The ID comes from the rollout file name; the adapter declares `resume: false` until it records the ID |
-| Codex, `app-server`                                    | Not run; a possible alternative, through `codex app-server daemon` and `proxy`, both experimental | Not run                                                                                                                                                            |
-
-The Codex check needed `-m gpt-6-luna`, because the login refused the configured default model, `gpt-6.1-sol`. The `provider_model` readiness requirement covers that gap.
-
-The Claude Code check ran outside any repository with a minimal holder. The holder owned the process's pipes and replayed numbered lines from a Unix socket. Client A sent "Reply with exactly one word: ALPHA" and died before the answer. Client B attached from frame 0 and received the whole turn, ending in `ALPHA`. When the holder was killed, the process ended at the end of its stdin. `claude -p --resume <id>` then answered the question about the earlier word with `ALPHA`, under the same session ID. The holder served one connection at a time and missed a client that closed while the process was quiet, which the shim must not do.
-
-This confirms only that a holder can replay from frame 0. Reattaching a real session host, and rebuilding a gap from the session record, are checked in H12.
+[Provider support](provider-support.md) records, for each provider and mode, what was confirmed on 2026-11-30 and what is inferred.
 
 ## What the owner sees
 
