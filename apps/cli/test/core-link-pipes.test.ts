@@ -1,11 +1,8 @@
 import { spawn } from "node:child_process";
 import { EventEmitter, once } from "node:events";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { dropWritesToClosedPipes } from "../src/core-link-pipes.js";
-
-const pipes = fileURLToPath(new URL("../src/core-link-pipes.ts", import.meta.url));
 
 /**
  * Runs a process that, like the resident core, writes to standard error after its reader went
@@ -15,7 +12,8 @@ async function writeAfterReaderEnded(handled: boolean) {
   const script = `
     ${
       handled
-        ? `const { dropWritesToClosedPipes } = await import(${JSON.stringify(pipes)});
+        ? // The function's compiled source: Node 22, which CI runs, cannot import a .ts file.
+          `const dropWritesToClosedPipes = ${dropWritesToClosedPipes.toString()};
     dropWritesToClosedPipes([process.stdout, process.stderr]);`
         : ""
     }
