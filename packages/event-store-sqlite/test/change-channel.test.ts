@@ -108,14 +108,21 @@ async function exited(process: ReturnType<typeof spawn>): Promise<number | null>
   return new Promise((settle) => process.on("exit", (code) => settle(code)));
 }
 
+/**
+ * Waits for `text` on the child's standard output. A child that exits first fails the wait at
+ * once, with its exit code; its standard error, inherited, already names the cause.
+ */
 async function line(process: ReturnType<typeof spawn>, text: string): Promise<void> {
   let output = "";
-  await new Promise<void>((settle) =>
+  await new Promise<void>((settle, fail) => {
     process.stdout!.on("data", (chunk: Buffer) => {
       output += chunk.toString();
       if (output.includes(text)) settle();
-    }),
-  );
+    });
+    process.on("exit", (code) =>
+      fail(new Error(`The child exited with ${code} before writing "${text}".`)),
+    );
+  });
 }
 
 describe.runIf(UNIX)("event store change channel on Unix (ADR-0602)", () => {
@@ -357,9 +364,14 @@ describe.runIf(UNIX)("event store change channel on Unix (ADR-0602)", () => {
         name,
         barrier,
       );
+    // The writers open one after the other. Opening migrates under `BEGIN IMMEDIATE`, and two
+    // opens at once on a loaded CI runner made the second wait past its 5-second busy timeout and
+    // die with "database is locked" before "ready" (run 46384214211). The race under test is the
+    // appends, which start together at the barrier.
     const first = writer("aaaa");
+    await line(first, "ready");
     const second = writer("bbbb");
-    await Promise.all([line(first, "ready"), line(second, "ready")]);
+    await line(second, "ready");
     writeFileSync(barrier, "");
     expect(await Promise.all([exited(first), exited(second)])).toEqual([0, 0]);
     // The commits did interleave. The property below needs some racing commits, not a count a
