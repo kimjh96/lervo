@@ -115,16 +115,11 @@ The resident core can end while agents still wait for each other: the installed 
 
 What is not recovered yet:
 
-- A delivery the core made whose `decoder.decoded` answer the session host never read, because the answer came after the 30 second deadline or the process ended first. The core cannot tell it from a delivery that waits behind a running turn, so it does not offer it again. The session host must first ignore a `deliveryId` it already accepted.
+- A delivery the core made whose `decoder.decoded` answer the session host never read, because the answer came after the 30 second deadline or the process ended first. The core cannot tell it from a delivery that waits behind a running turn, so it does not offer it again. The session host now ignores a `deliveryId` that a session already took ("The core link and the session host"), so the core can offer such a delivery again without the agent getting the turn twice; it does not do so yet.
 - A recovered delivery on a host where no session produces output. It waits, in memory, for the next decoder answer. A process that ends meanwhile loses it.
 - The conversation a report came from ("Sub-conversations"), which the core still keeps in memory. After a restart, the answer to a report joins the reporter in the parent conversation instead of going back down.
-- The owner's turn whose mention check failed. `room.route` fails with `application_unavailable` in two ways, and the core sees neither, so it can neither record the check nor repeat it:
-  - the resident process cannot start, or exits with the request waiting;
-  - the session host holds no record that the running process advertised `room.route`, and refuses the request with `reason: command_unsupported` without sending it ([core link](ade-core-link.md), "Failure meaning"). That lasts from a process's start until a base command or a decoder records its commands, so it happens while the core runs.
-
-  The turn then reaches the lead alone, and the reply card says so. `room.route` only reads, so asking again is safe. The fix is the ADE's: ask `workspace.list`, which starts the process and records its commands, then ask `room.route` again before giving the turn to the lead alone.
-
-- A delivery the session host could not perform because it refused `room.join` the same way. It shows as `room_delivery_failed` and is not tried again ("State, events, privacy, and failure meaning").
+- The owner's turn whose mention check failed. When `room.route` fails with `application_unavailable`, the ADE asks `workspace.list` and asks `room.route` once more, and the session host asks the running process what it advertises before it refuses a command ("The core link and the session host"; [core link](ade-core-link.md), "Failure meaning"). A check that fails both times leaves the turn with the lead alone, and the reply card says so. That happens when the resident process cannot start, or exits with the second request waiting. A check that gets no answer in time (`application_timeout`) fails once: the ADE does not ask it again, and the turn reaches the lead alone the same way. The core sees none of these failures, so it can neither record the check nor repeat it.
+- A delivery whose `room.join` was written and whose resident process then ended. It shows as `room_delivery_failed` ("State, events, privacy, and failure meaning"). The session host does not send the join again, because nothing establishes that a join is safe to run twice. It does not remember a failed delivery, so the delivery is tried when the core offers it again.
 
 ## The ADE
 
