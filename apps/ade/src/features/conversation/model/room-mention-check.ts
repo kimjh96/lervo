@@ -1,0 +1,30 @@
+// The core's mention check (Lervo ADE rooms, "The core link and the session host"): which agents
+// a turn of the owner's goes to. The start screen and an open conversation both ask it.
+import { type ApplicationCommands, failureCode } from "../../../ports";
+
+/**
+ * The agents the turn mentions, by the core's `room.route`.
+ *
+ * A check that fails with `application_unavailable` is asked once more, after `workspace.list`:
+ * the resident process ended, or the session host holds no record that the running one advertised
+ * `room.route` and refused the check without sending it (ADE core link, "Failure meaning"). The
+ * list starts the process and records its commands, so a session host from before it refreshed
+ * that record itself answers the second check too. `room.route` only reads, so asking again is
+ * safe. Any other failure is the caller's to show at once, and so is a second one. A check that
+ * timed out (`application_timeout`) is not asked again: the process runs and did not answer, and
+ * a second wait would hold the owner's turn for another deadline.
+ */
+export async function mentionedAgents(
+  commands: ApplicationCommands,
+  workspaceId: string,
+  text: string,
+): Promise<readonly string[]> {
+  try {
+    return (await commands.run("room.route", { workspaceId, text })).agents;
+  } catch (failure) {
+    if (failureCode(failure) !== "application_unavailable") throw failure;
+  }
+  // A list that fails too changes nothing: the second check then reports the failure.
+  await commands.run("workspace.list").catch(() => undefined);
+  return (await commands.run("room.route", { workspaceId, text })).agents;
+}
