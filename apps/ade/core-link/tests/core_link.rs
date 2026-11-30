@@ -156,12 +156,8 @@ async fn reports_a_missing_resident_process_without_failing_the_session() {
 
 #[tokio::test]
 async fn sends_a_newer_command_only_to_a_process_that_advertised_it() {
+    // Nothing asked for a workspace list yet, so the link asks the process itself first.
     let core = core("fake-resident.sh");
-    let early = core.command("provider.list", none()).await.unwrap_err();
-    assert_eq!(early.code, FailureCode::ApplicationUnavailable);
-    assert_eq!(early.reason, Some("command_unsupported"));
-
-    core.command("workspace.list", none()).await.unwrap();
     let providers = core.command("provider.list", none()).await.unwrap();
     assert_eq!(
         providers.result.get("defaultProvider"),
@@ -180,21 +176,6 @@ async fn keeps_newer_commands_from_an_older_process() {
     assert_eq!(refused.reason, Some("command_unsupported"));
     // The process never received the command, so it still answers.
     assert!(core.command("workspace.list", none()).await.is_ok());
-}
-
-#[tokio::test]
-async fn forgets_the_advertisement_when_the_process_ends() {
-    let core = core("fake-resident.sh");
-    core.command("workspace.list", none()).await.unwrap();
-    let crashed = core
-        .command("workspace.start", arguments("crash"))
-        .await
-        .unwrap_err();
-    assert_eq!(crashed.code, FailureCode::ApplicationUnavailable);
-    let refused = core.command("provider.list", none()).await.unwrap_err();
-    assert_eq!(refused.reason, Some("command_unsupported"));
-    core.command("workspace.list", none()).await.unwrap();
-    assert!(core.command("provider.list", none()).await.is_ok());
 }
 
 #[tokio::test]
@@ -356,48 +337,6 @@ async fn names_a_session_its_start_launched_before_any_workspace_list() {
     let opens = decoder_opens(&reports);
     assert_eq!(opens.len(), 1, "{opens:?}");
     assert_eq!(opens[0]["sessionId"], launch.session_id.as_str());
-    let _ = std::fs::remove_file(&reports);
-}
-
-#[tokio::test]
-async fn opens_an_unnamed_decoder_again_named_before_its_next_turn() {
-    let reports = std::env::temp_dir().join(format!("lervo-late-names-{}.log", std::process::id()));
-    let _ = std::fs::remove_file(&reports);
-    let core = reporting("current", &reports);
-    let launch = lervo_session_core::ports::Launch {
-        session_id: "0b5f7d8e-4a1c-4c2e-9f3a-1d2e3f4a5b6c".to_owned(),
-        workspace_id: "wsp_1".to_owned(),
-        mode: ConversationMode::Native,
-        provider: "claude".to_owned(),
-        program: "/opt/claude".to_owned(),
-        arguments: Vec::new(),
-        environment: Vec::new(),
-        working_directory: std::env::temp_dir(),
-        initial_input: None,
-        initial_images: Vec::new(),
-        environment_remove: Vec::new(),
-        transcript: false,
-    };
-    // The first turn starts before anything is advertised, so its decoder opens unnamed.
-    let mut decoder = core.decoder(&launch);
-    decoder.send("hi").await;
-    assert!(
-        decoder
-            .output(b"finish\n")
-            .await
-            .contains(&Decoded::Status(SessionEvent::TurnFinished))
-    );
-    core.command("workspace.list", none()).await.unwrap();
-    // The next turn opens it again, named, so the process records that turn's usage.
-    decoder.send("again").await;
-    let opens = decoder_opens(&reports);
-    assert_eq!(opens.len(), 2, "{opens:?}");
-    assert!(opens[0].get("sessionId").is_none());
-    assert_eq!(opens[1]["sessionId"], launch.session_id.as_str());
-    // A named decoder stays open across turns.
-    decoder.output(b"finish\n").await;
-    decoder.send("third").await;
-    assert_eq!(decoder_opens(&reports).len(), 2);
     let _ = std::fs::remove_file(&reports);
 }
 

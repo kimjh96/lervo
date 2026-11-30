@@ -1,83 +1,195 @@
-//! Opening a stream decoder on a resident process, named and routed as that process allows
-//! (ADE core link, "Requests and responses").
+//! Opening a stream decoder on a resident process, named and routed as that process allows, and
+//! naming one that opened unnamed (ADE core link, "Requests and responses" and "Failure
+//! meaning").
 
-use lervo_session_core::ports::Failure;
+use lervo_session_core::ports::{CoreReport, Failure, FailureCode};
 use lervo_session_protocol::core_link::CoreLinkResponse;
 use serde_json::{Value, json};
 
 use super::LinkDecoder;
-use crate::{DECODE_DEADLINE, DECODER_DELIVERIES, DECODER_SESSION};
+use crate::link::{LinkError, Route};
+use crate::{DECODE_DEADLINE, DECODER_DELIVERIES, DECODER_SESSION, failures};
 
 /// The answer to `decoder.open`, and how the decoder opened.
-pub(super) struct Opened {
-    pub(super) response: CoreLinkResponse,
+struct Opened {
+    response: CoreLinkResponse,
     /// Whether the process heard the session's ID.
-    pub(super) named: bool,
+    named: bool,
     /// Whether the process routes the session's mentions.
-    pub(super) routed: bool,
+    routed: bool,
     /// The generation of the process that answered.
-    pub(super) generation: u64,
+    generation: u64,
+    /// Why the decoder opened short of named and routed, for the diagnostics log.
+    unrouted: Option<&'static str>,
 }
 
 impl LinkDecoder {
+    /// Makes the decoder ready for a request: opens it when it is not open, and names an open one
+    /// that its process can name by now.
+    pub(super) async fn ready(&mut self) -> Result<(), Failure> {
+        if self.open {
+            self.name_in_place().await;
+            return Ok(());
+        }
+        let opened = self.open_decoder().await?;
+        match opened.response {
+            CoreLinkResponse::DecoderDecodedResponse(_) => {
+                self.open = true;
+                self.generation = opened.generation;
+                self.named = opened.named;
+                self.routed = opened.routed;
+                self.report_routing(opened.unrouted);
+                Ok(())
+            }
+            CoreLinkResponse::CoreFailedResponse(response) => {
+                Err(failures::from_core(&response.code, None))
+            }
+            CoreLinkResponse::CoreResultResponse(_)
+            | CoreLinkResponse::TranscriptPageResponse(_) => {
+                Err(Failure::new(FailureCode::ApplicationFailed))
+            }
+        }
+    }
+
     /// Opens the decoder in the current resident process. Only a process that advertised
     /// `decoder.session` hears the session's ID, because an older one ends the link on a field it
-    /// cannot validate; when another process became current meanwhile, the decoder opens without
-    /// it and the new process records no usage for it.
+    /// cannot validate. A process that also advertised `decoder.deliveries` routes the session's
+    /// mentions: the session host performs the deliveries its answers carry (Lervo ADE rooms).
     ///
-    /// A process that also advertised `decoder.deliveries` routes the session's mentions: the
-    /// session host performs the deliveries its answers carry (Lervo ADE rooms).
+    /// The process running now is asked what it advertises first whenever the record does not
+    /// describe it: after the process that advertised ended, and before a process has answered
+    /// any workspace list. A decoder that opens after a restart therefore stays named and routed.
+    /// Opened unrouted, its turns would deliver nothing, and a turn delivered to it would show as
+    /// the owner's message.
     ///
-    /// When the process that advertised them has ended, the one running now is asked what it
-    /// advertises first, so a decoder that opens again after a restart stays named and routed.
-    /// Opened unrouted, its deliveries would show as the owner's messages.
-    pub(super) async fn open_decoder(&self) -> Result<Opened, Failure> {
-        let opened = json!({
-            "kind": "decoder.open",
-            "decoderId": self.decoder_id,
-            "provider": self.provider,
-        });
-        if let Some(answer) = self.open_named(&opened).await {
-            return Ok(answer);
-        }
-        if self.core.advertiser_of(DECODER_SESSION).is_some() {
-            self.core.refresh_advertised(None, DECODE_DEADLINE).await;
-            if let Some(answer) = self.open_named(&opened).await {
-                return Ok(answer);
+    /// The decoder opens unnamed only when the process does not advertise `decoder.session`, or
+    /// when it could not be asked within the deadline; the diagnostics log then says which.
+    async fn open_decoder(&self) -> Result<Opened, Failure> {
+        // The process ended, or another became current, twice while this decoder opened.
+        let mut unrouted = "process_replaced";
+        for _ in 0..2 {
+            if self.core.learn_current(DECODE_DEADLINE).await.is_err() {
+                unrouted = "advertisement_unknown";
+                break;
+            }
+            let Some(generation) = self.core.advertiser_of(DECODER_SESSION) else {
+                unrouted = "session_unadvertised";
+                break;
+            };
+            let routed = self.core.advertiser_of(DECODER_DELIVERIES) == Some(generation);
+            let answer = self
+                .core
+                .ask_along(
+                    self.opening(true, routed),
+                    DECODE_DEADLINE,
+                    Route::Only(generation),
+                    false,
+                )
+                .await;
+            match answer {
+                Ok((response, _)) => {
+                    return Ok(Opened {
+                        response,
+                        named: true,
+                        routed,
+                        generation,
+                        unrouted: (!routed).then_some("deliveries_unadvertised"),
+                    });
+                }
+                // The process ended, or another became current, since the record was read: ask
+                // the one that runs now, starting it first when none does.
+                Err(LinkError::Replaced | LinkError::Unavailable) => {}
+                // A process that is only slow would open the decoder unrouted if asked again
+                // without the session's ID, so the request fails instead.
+                Err(error @ LinkError::Timeout) => return Err(failures::from_link(&error)),
             }
         }
         let (response, generation) = self
             .core
-            .ask_on(opened, DECODE_DEADLINE, None, false)
+            .ask_on(self.opening(false, false), DECODE_DEADLINE, None, false)
             .await?;
         Ok(Opened {
             response,
             named: false,
             routed: false,
             generation,
+            unrouted: Some(unrouted),
         })
     }
 
-    /// Opens the decoder with the session's ID on the process that advertised `decoder.session`,
-    /// or `None` when none did or that process no longer runs.
-    async fn open_named(&self, opened: &Value) -> Option<Opened> {
-        let generation = self.core.advertiser_of(DECODER_SESSION)?;
-        let mut named = opened.clone();
-        named["sessionId"] = Value::from(self.session_id.as_str());
-        let routed = self.core.advertiser_of(DECODER_DELIVERIES) == Some(generation);
-        if routed {
-            named["deliveries"] = Value::from(true);
+    /// The `decoder.open` request, with the session's ID when `named` and `deliveries` when
+    /// `routed`.
+    fn opening(&self, named: bool, routed: bool) -> Value {
+        let mut opening = json!({
+            "kind": "decoder.open",
+            "decoderId": self.decoder_id,
+            "provider": self.provider,
+        });
+        if named {
+            opening["sessionId"] = Value::from(self.session_id.as_str());
         }
-        let (response, _) = self
+        if routed {
+            opening["deliveries"] = Value::from(true);
+        }
+        opening
+    }
+
+    /// Names and routes an open, unnamed decoder on its own process, in the middle of a turn or
+    /// not, once that process is known to advertise `decoder.deliveries`.
+    ///
+    /// This is safe only there. Every release that advertises `decoder.deliveries` keeps a
+    /// decoder it knows unnamed when the session host names it, with its turn, its line, and the
+    /// usage it holds. Releases 0.50.0 and 0.51.0 advertise `decoder.session` alone and replace
+    /// the decoder instead, and every release replaces a decoder it already knows by a session's
+    /// ID. Either would lose the running turn's state, so a decoder on a process that advertises
+    /// `decoder.session` alone, and one that opened named but unrouted, wait for the next turn.
+    async fn name_in_place(&mut self) {
+        if self.named
+            || !self.core.advertised_by(self.generation, DECODER_SESSION)
+            || !self.core.advertised_by(self.generation, DECODER_DELIVERIES)
+        {
+            return;
+        }
+        let answer = self
             .core
-            .ask_on(named, DECODE_DEADLINE, Some(generation), false)
-            .await
-            .ok()?;
-        Some(Opened {
-            response,
-            named: true,
-            routed,
-            generation,
-        })
+            .ask_along(
+                self.opening(true, true),
+                DECODE_DEADLINE,
+                Route::Holder(self.generation),
+                false,
+            )
+            .await;
+        // A failure leaves the decoder as it was; the request that follows meets the same process.
+        if let Ok((CoreLinkResponse::DecoderDecodedResponse(_), _)) = answer {
+            self.named = true;
+            self.routed = true;
+            self.report_routing(None);
+        }
+    }
+
+    /// Reports a decoder that is open short of named and routed, with why, and one that was
+    /// reported so and is routed again.
+    fn report_routing(&mut self, unrouted: Option<&'static str>) {
+        let session_id = self.session_id.clone();
+        let generation = self.generation;
+        match unrouted {
+            Some(reason) => {
+                self.reported_unrouted = true;
+                self.core.report(CoreReport::DecoderUnrouted {
+                    session_id,
+                    generation,
+                    named: self.named,
+                    reason,
+                });
+            }
+            None if self.reported_unrouted => {
+                self.reported_unrouted = false;
+                self.core.report(CoreReport::DecoderRerouted {
+                    session_id,
+                    generation,
+                });
+            }
+            None => {}
+        }
     }
 }
