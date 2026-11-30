@@ -1,17 +1,18 @@
-import { Lexer, type Token, type Tokens } from "marked";
+import type { Token, Tokens } from "marked";
 import { type ReactNode, useMemo } from "react";
 
+import { inline } from "./inline";
+import { lexBlocks } from "./lexer";
 import styles from "./Markdown.module.css";
-import { MentionText } from "../../../agents";
 
 /**
- * An agent's text as Markdown (CommonMark with GitHub's tables and strikethrough). The lexer's
- * tokens become React elements directly, so no HTML string is ever injected: raw HTML in the text
- * shows as text. Links show their text in the link color with the address as a hint; they do not
- * navigate the window.
+ * An agent's text as Markdown (CommonMark with GitHub's tables and strikethrough, and emphasis
+ * that reads CJK text as its writers mean it). The lexer's tokens become React elements directly,
+ * so no HTML string is ever injected: raw HTML in the text shows as text. Links show their text
+ * in the link color with the address as a hint; they do not navigate the window.
  */
 export default function Markdown(props: { text: string }) {
-  const tokens = useMemo(() => Lexer.lex(props.text, { gfm: true }), [props.text]);
+  const tokens = useMemo(() => lexBlocks(props.text), [props.text]);
   return <div className={styles.markdown}>{blocks(tokens)}</div>;
 }
 
@@ -128,47 +129,4 @@ function listItem(item: Tokens.ListItem): ReactNode {
 
 function textTokens(token: Tokens.Text): Token[] {
   return token.tokens ?? [{ type: "text", raw: token.raw, text: token.text } as Tokens.Text];
-}
-
-function inline(tokens: readonly Token[] | undefined): ReactNode[] {
-  return (tokens ?? []).map((token, index) => span(token, index));
-}
-
-function span(token: Token, key: number): ReactNode {
-  switch (token.type) {
-    case "strong":
-      return <strong key={key}>{inline((token as Tokens.Strong).tokens)}</strong>;
-    case "em":
-      return <em key={key}>{inline((token as Tokens.Em).tokens)}</em>;
-    case "del":
-      return <del key={key}>{inline((token as Tokens.Del).tokens)}</del>;
-    case "codespan":
-      return (
-        <code key={key} className={styles.inlineCode}>
-          {(token as Tokens.Codespan).text}
-        </code>
-      );
-    case "link": {
-      const link = token as Tokens.Link;
-      return (
-        <span key={key} className={styles.link} title={link.href}>
-          {inline(link.tokens)}
-        </span>
-      );
-    }
-    case "image":
-      return <span key={key}>{(token as Tokens.Image).text}</span>;
-    case "br":
-      return <br key={key} />;
-    case "text": {
-      const text = token as Tokens.Text;
-      return text.tokens === undefined ? (
-        <MentionText key={key} text={text.text} />
-      ) : (
-        <span key={key}>{inline(text.tokens)}</span>
-      );
-    }
-    default:
-      return "text" in token ? String(token.text) : null;
-  }
 }
