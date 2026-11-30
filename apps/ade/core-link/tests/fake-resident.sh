@@ -1,6 +1,7 @@
 #!/bin/sh
 # A stand-in for `lervo application serve --stdio`: it answers each core-link request by its id
-# with a fixed response, and exits when a command's instruction is "crash". Its first argument
+# with a fixed response, and exits with status 1 when a command's instruction is "crash", after
+# writing "resident crashed" to standard error. Its first argument
 # picks a release: "older" advertises no commands and ends on `provider.list`, as a release from
 # before the provider list does, "invalid" answers `provider.list` with a malformed result, and
 # "rooms" also advertises `decoder.deliveries` and answers output "mention\n" (`bWVudGlvbgo=`)
@@ -10,7 +11,7 @@
 # Its second argument, when given, is a file that collects every `session.exited`,
 # `decoder.open`, `decoder.send`, and `decoder.interrupt` it receives (an "older" release ends on a
 # `decoder.open` that names a session and on any `decoder.interrupt`),
-# and its third, a file that gets one line each time the process starts. Output "finish\n"
+# and its third, a file that gets one line, the process's ID, each time the process starts. Output "finish\n"
 # (`ZmluaXNoCg==`) finishes the turn, and a `decoder.send` of "slow" answers a second late. Its fourth, when given, is a trace file: each decoder
 # request adds "<pid> <kind> <decoderId>", a request for a decoder this process never opened
 # fails with `decoder_not_found` and adds "<pid> not_found <decoderId>", and the end of its input
@@ -20,7 +21,7 @@ reports="${2:-}"
 starts="${3:-}"
 trace="${4:-}"
 opened=""
-[ -n "$starts" ] && printf 'started\n' >> "$starts"
+[ -n "$starts" ] && printf '%s\n' "$$" >> "$starts"
 launch='{"sessionId":"0b5f7d8e-4a1c-4c2e-9f3a-1d2e3f4a5b6c","workspaceId":"wsp_1","conversationMode":"native","provider":"claude","program":"/opt/claude","arguments":["--print"],"environment":{"LERVO_TEST":"1"},"workingDirectory":"/work/app-wt/fix","initialInput":"Fix it."}'
 while IFS= read -r line; do
   id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
@@ -41,7 +42,7 @@ while IFS= read -r line; do
     core.command)
       case "$release:$line" in questions:*'"workspace.start"'*) [ -n "$reports" ] && printf '%s\n' "$line" >> "$reports" ;; esac
       case "$release:$line" in
-        *crash*) exit 1 ;;
+        *crash*) printf 'resident crashed\n' >&2; exit 1 ;;
         *fail*) printf '{"kind":"core.failed","id":%s,"code":"workspace_start_failed","stage":"workstream"}\n' "$id" ;;
         *'"workspace.list"'*)
           case "$release" in

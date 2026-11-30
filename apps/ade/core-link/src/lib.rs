@@ -9,10 +9,12 @@
 
 mod decoder;
 mod events;
+mod exit;
 mod failures;
 mod link;
 mod process;
 mod program;
+mod sinks;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -20,7 +22,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use lervo_session_core::ports::{
-    CommandOutcome, ConversationMode, Core, Failure, FailureCode, Launch, TranscriptPage,
+    CommandOutcome, ConversationMode, Core, CoreErrors, CoreReports, Failure, FailureCode, Launch,
+    TranscriptPage,
 };
 use lervo_session_protocol::codec::CodecError;
 use lervo_session_protocol::core_link::{CoreLinkCodec, CoreLinkResponse};
@@ -29,6 +32,7 @@ use serde_json::{Map, Value, json};
 pub use decoder::LinkDecoder;
 pub use link::LinkError;
 use link::{Followed, Link, Route};
+use sinks::Sinks;
 
 /// How long a command such as `workspace.start` may take.
 const COMMAND_DEADLINE: Duration = Duration::from_secs(120);
@@ -68,15 +72,25 @@ pub struct CoreLink {
     link: Arc<Link>,
     next_decoder: Arc<AtomicU64>,
     advertised: Arc<Mutex<Advertised>>,
+    /// Where the link reports what the diagnostics log keeps, and where its processes' standard
+    /// error goes, once the session host said where.
+    sinks: Arc<Sinks>,
 }
 
 impl CoreLink {
     /// A core that runs `program` with `arguments`, normally `lervo application serve --stdio`.
     pub fn new(program: String, arguments: Vec<String>) -> Result<Self, CodecError> {
+        let sinks = Arc::new(Sinks::default());
         Ok(Self {
-            link: Arc::new(Link::new(program, arguments, CoreLinkCodec::new()?)),
+            link: Arc::new(Link::new(
+                program,
+                arguments,
+                CoreLinkCodec::new()?,
+                Arc::clone(&sinks),
+            )),
             next_decoder: Arc::new(AtomicU64::new(1)),
             advertised: Arc::new(Mutex::new(BTreeMap::new())),
+            sinks,
         })
     }
 
@@ -314,6 +328,16 @@ impl Core for CoreLink {
             }
             Followed::Outdated => true,
         }
+    }
+
+    fn report_to(&self, reports: CoreReports) {
+        self.sinks.report_to(reports);
+    }
+
+    /// A process that already runs keeps discarding its standard error; the session host names
+    /// the place before its first request starts one.
+    fn errors_to(&self, errors: CoreErrors) {
+        self.sinks.errors_to(errors);
     }
 
     /// Sends the report only to the resident process that advertised `session.exited`; an older

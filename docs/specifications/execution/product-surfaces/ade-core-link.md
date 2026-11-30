@@ -8,7 +8,7 @@ This specification defines the core link: the protocol between the ADE session h
 ## Transport
 
 - The session host runs `lervo application serve --stdio` as its child on the first request. It starts the process again on the first request after the process exits.
-- Requests travel on the child's standard input and responses on its standard output, one JSON message per line. Nothing else writes to the child's standard output. Its standard error is discarded.
+- Requests travel on the child's standard input and responses on its standard output, one JSON message per line. Nothing else writes to the child's standard output. Its standard error goes to `core-stderr.log` in the session host's state directory, and the session host records each child's end as `core.exited` in its diagnostics log (session-host protocol, "Privacy and failure").
 - The link needs no socket or token: only the session host holds the child's pipes, and the child ends with the session host or when its input closes.
 - The `--lervo` option of `lervo-session-host serve` names the `lervo` executable. Without it, the session host looks for `lervo` on its `PATH`.
 - **The resident process follows the installed CLI.** Hosts upgrade the CLI on their own, without restarting the session host, so the session host notes which executable each resident process started from: its path with links resolved, its size, and its modification time. It compares that with the executable `lervo` names now every 15 seconds and before each base command.
@@ -119,7 +119,7 @@ Every request carries a positive integer `id`, and the resident process answers 
 
 ## Privacy
 
-- Conversation text crosses only the pipes between the session host and its child. Neither side logs message bodies.
+- Conversation text crosses only the pipes between the session host and its child. Neither side logs message bodies. The child's standard error is the one exception that the session host cannot inspect: it is kept unchanged in an owner-only file, bounded at 512 KiB, and never shown.
 - Before the session host receives a decoded item or a transcript page, the core adds the Lervo command a shell call ran, from its own command catalog (session-host protocol, "Tool detail").
 - A shell call's output reaches the core within the resident process only, so it can read what a Lervo command printed. The core link removes it from every decoded item and transcript page, annotated or not.
 - Decoded tool activity carries the tool's name, status, and call count, and a bounded [tool detail](ade-session-host-protocol.md#tool-detail), never a full input or output. The session host drops a detail beyond 6 KiB and keeps the line. Lervo's event store receives no tool input or output from a decoder.

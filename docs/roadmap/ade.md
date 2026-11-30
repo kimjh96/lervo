@@ -161,6 +161,12 @@ The convention check found that the session host kept no log: its standard error
   - a unit test fills the log past its bound and finds the oldest entries gone;
   - a test against a served host finds a broken handshake and a failed request recorded by code only.
 
+On 2026-11-30 two resident core processes ended, one between 10:34 and 10:36 KST and one near 03:05Z, with no crash report and no trace: the session host discarded their standard error and recorded nothing about their end. It now keeps each resident process's standard error in `core-stderr.log`, owner-only and bounded at 512 KiB, and records `core.exited` with the process ID, the generation, the exit code or signal, the uptime, the requests in flight, and whether the process ended on its own.
+
+- **Its tests:**
+  - core-link tests end the stand-in resident process by a failing command, by a signal, and by an upgrade, and find the exit code, the signal, the requests in flight, and the cause reported, with what the process wrote to standard error;
+  - session-host unit tests find the `core.exited` entry written with numbers and codes only, and the standard error log owner-only and within its bound after it rotates.
+
 ### One session host per provider session
 
 On 2026-11-29, a session host serving from `/tmp` with its own lock ran a session. The owner then opened that conversation in the app, and the app's session host resumed it with a second `claude --resume`. The second provider's `SessionStart` ended the first one's running turn (`ending: session_start`). The app opens a conversation only when someone selects it, so the cause was two session hosts, not the app opening the conversation by itself. Session hosts now claim each provider session in one directory for the OS user, and a second session host refuses with `session_start_failed` and the reason `session_held_elsewhere` (session-host protocol, "Session claims").
