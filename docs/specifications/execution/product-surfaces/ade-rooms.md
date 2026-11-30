@@ -1,7 +1,7 @@
 # Lervo ADE rooms
 
 Status: `proposed`
-As of: 2026-11-28
+As of: 2026-11-30
 
 This specification defines S2g of [ADR-0637](../../../decisions/execution/applications/0637-build-projects-agents-and-conversations-in-the-ade-on-the-core.md): conversations where agents mention each other and the owner watches them work together. It implements [ADR-0641](../../../decisions/coordination/conversations/agent-organization/0641-let-agents-mention-each-other-in-core-rooms-and-keep-their-own-context.md) as amended by [ADR-0644](../../../decisions/coordination/conversations/agent-organization/0644-keep-agent-coordination-in-conversations.md). There is no team room; a mention stays in the conversation where it was made. The owner approved the interface on 2026-11-26 (mockup "Lervo ADE · 에이전트끼리 멘션하는 대화 (S2g)").
 
@@ -82,6 +82,31 @@ The resident core decodes every hosted session's output, so it sees each turn en
   - `room_paused`, with the turn count and limit;
   - `room_delivery_failed`, with the agent and a code.
 - **Advertising.** The core advertises `room.route`, `room.join`, and `decoder.deliveries`. The session host and the ADE use none of them with a core that does not, and an older ADE sees one-agent conversations as before.
+
+## Answers across a restart
+
+The resident core can end while agents still wait for each other: the installed CLI changed, the session host restarted it, or it exited on its own. The answer to a mention must still come back. On 2026-11-30 two answers to the product owner never returned, and a core that restarted 40 minutes later knew nothing of them, because what the room owed lived only in the process's memory.
+
+- **What is kept.** The core keeps the room's routing state in a host-local file ("State, events, privacy, and failure meaning"): the answers agents owe, the deliveries the session host has not sent yet, and each delivered turn whose end is not routed yet. A process that starts reads the file before it serves its first request, and waits at most 2 seconds for it.
+- **A turn that still runs.** A decoder that opens again in the middle of a delivered turn takes that turn up with its receipt and depth. Its end is routed as if the process had seen it start: the note is written and the answer goes back.
+- **A delivery sent after the restart.** A delivery the earlier process made and the session host sends only now, such as one that waited behind a running turn, is known to the new process. Its `room.mention.delivered` is recorded and its turn has a receipt.
+- **A turn that ended unseen.** A delivered turn can end where no process routes it: the core was not running, or the turn's last message was decoded before the decoder opened again. The core then reads the turn back from the session's own transcript through the provider's adapter, and routes the last message the agent published in it. It looks:
+  - when it starts, at every delivered turn the file holds;
+  - when a session's decoder opens;
+  - when a session's next turn begins while an earlier delivered turn of it is still open;
+  - when a turn ends with no message the process followed.
+- **When a turn counts as ended.** A turn the process follows is left to its own end. For any other, the transcript must show the end: the message the provider marks as the turn's last, or a later turn of the person or another agent. Claude Code's transcript marks it; a provider whose transcript marks nothing is read back only once the session's next turn begins. A turn that still runs is never routed from a message in its middle.
+- **Once.** A delivered turn is routed once, keyed by its `mentionId`. Routing closes the mention in the file, so the turn's end arriving twice, a turn's own end arriving after it was read back, and two processes that both saw the turn all deliver one answer and write one note.
+- **Two processes.** During a CLI upgrade the old process still ends the turns it holds while the new one takes new work ([core link](ade-core-link.md), "Transport"). Each change to the routing state is applied to the file under its lock, on top of what the file holds, so neither process undoes the other. A process reads the file again at each turn's start, and takes up a delivery the other one made.
+- **A conversation that loads late.** A turn that ends before the core loaded its session's conversation waits in memory and is routed when the conversation loads; the turn's end asks for the load again. Before, such a turn was dropped without a line.
+- **How a recovered turn reaches the session host.** The turns a recovered end sets off ride the next `decoder.decoded` answer of any session whose decoder routes, at most 16 in one answer. The room lines such an end would have added, such as "Arin joined", are not shown.
+
+What is not recovered yet:
+
+- A delivery the core made whose `decoder.decoded` answer the session host never read, because the answer came after the 30 second deadline or the process ended first. The core cannot tell it from a delivery that waits behind a running turn, so it does not offer it again. The session host must first ignore a `deliveryId` it already accepted.
+- A recovered delivery on a host where no session produces output. It waits, in memory, for the next decoder answer. A process that ends meanwhile loses it.
+- The conversation a report came from ("Sub-conversations"), which the core still keeps in memory. After a restart, the answer to a report joins the reporter in the parent conversation instead of going back down.
+- The owner's turn whose mentions the core could not route. `room.route` only reads, so asking again is safe, and the ADE may repeat it until the core answers.
 
 ## The ADE
 
@@ -165,7 +190,7 @@ Work for a conversation a teammate already leads goes there rather than to a new
 
 - A note is attested by its delivery's receipt rather than by a review of its words ([ADR-0648](../../../decisions/coordination/conversations/agent-organization/0648-attest-a-conversation-note-by-its-delivery-receipt.md)). In v1 only a turn delivered to the agent by another agent's mention writes a note. An owner's direct turn to the lead has no receipt and writes none. A note stays with its own agent and reads as its own.
 
-- **The writer.** When a delivered turn ends, the resident's room router hands the turn's last published message to the note writer, off the turn's answer path.
+- **The writer.** When a delivered turn ends, the resident's room router hands the turn's last published message to the note writer, off the turn's answer path. A turn read back from its transcript ("Answers across a restart") writes its note the same way, once.
   - The message is the agent's own final text, never tool output. The writer drops its fenced code blocks and quoted lines, so a note never repeats another agent's words verbatim. It then collapses the whitespace and cuts the text at a word within 512 characters. A message with nothing left writes no note.
   - It promotes the result as the agent's `conversation_note` through the same path `lervo agent context promote` takes.
   - The note's subject is `conversation/<conversation>/<mention>`, and its source and review are the delivery's `room.mention.delivered`. It expires after 30 days.
@@ -180,7 +205,21 @@ Work for a conversation a teammate already leads goes there rather than to a new
   - a mention log per conversation, at most 512 entries with the oldest dropped. Each entry holds `mentionId`, `deliveryId`, the mentioning agent or the owner, the mentioned agent, the depth, the state, and the times.
   - pending starts beside the launch records, mode 0600, at most 16, each with the new workspace ID, the starting agent, the title, the first turn, and the time. A pending start is dropped once its session opens or after an hour, so the first turn then lives only in the provider's transcript, as an owner's instruction does.
 
-  Message text stays in the providers' transcripts. The mention log holds no text.
+  - the routing state, `room-routing.json` beside the launch records, mode 0600, written whole and atomically under the file's lock. Entries older than 24 hours are dropped when the file is read, and each list drops its oldest entries past its bound. It holds:
+    - `owed`, at most 512: `workspaceId`, `agentId` (the agent that was asked), `waiting` (the agent that asked), and `atMs`;
+    - `deliveries`, at most 256, each a turn the session host has not sent yet: `deliveryId`, `depth`, `from` (the sender's display name), `atMs`, and, when it has them, `mention` and `origin`;
+    - `receipts`, at most 256, each a delivered turn whose end is not routed yet: `mentionId`, `sessionId`, `depth`, `eventId` (its `room.mention.delivered`), `mention`, and `deliveredAtMs`;
+    - `answered`, at most 1,024: `mentionId` and `atMs`, so no turn is routed twice.
+
+    A `mention` holds the repository's root, the provider, `workspaceId`, `fromAgentId`, `toAgentId`, and whether the delivery brings its agent into the conversation. An `origin` holds the code of the line a turn from another conversation opens with, that conversation's ID, and how the two relate.
+
+  Message text stays in the providers' transcripts. The mention log and the routing state hold no text. The routing state holds a session's ID, which never leaves the host, and no event carries it.
+
+- **When the routing state fails.**
+  - A file that is missing, unreadable, or malformed reads as empty: the room works as it did before the state was kept, and an entry that is malformed is skipped alone.
+  - A file that cannot be written keeps the process's changes in memory, at most 1,024, and the next change writes them. A process that ends first loses them.
+  - Changes reach the file off the decoder's path, so a process that is killed can lose the last change it made. The answer then returns only if its turn's end is seen.
+  - An entry dropped at its bound or after 24 hours gives up what it kept: an answer owed is no longer returned, and a delivered turn's end writes no note.
 
 - **Events.** Each carries identifiers, counts, and times only, never message text. A session appears only as `providerSessionDigest`, the digest the hosted session events carry, so its UUID stays on the host. They need event schema 15; readers ship first, and the [payload contracts](../events-and-privacy/event-envelope-compatibility.md) define each:
   - `room.participant.joined`: `workspaceId`, `agentId`, `providerSessionDigest`, `mentionedBy` (an agent ID or `owner`), `occurredAt`.
@@ -214,3 +253,5 @@ Channels may later group conversations by topic, as Discord channels group threa
 ## Open items
 
 - How long a joined agent's session stays open after its last turn before the session host stops it.
+- The four gaps "Answers across a restart" lists: deliveries whose answer the session host never read, recovered deliveries on a host with no decoder traffic, the conversation a report came from, and the owner's turn the core could not route. The first two and the last need the session host or the ADE.
+- Why the resident core routed nothing for delivered turns from 02:26 to 03:05 UTC on 2026-11-30 while it still ran. It recorded the usage of those turns, so it saw them end. The likeliest cause is a session whose conversation the core had not loaded, which now waits for the load instead of being dropped; the process's own output, once the session host keeps it, will say.
