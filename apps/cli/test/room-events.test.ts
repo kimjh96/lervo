@@ -112,6 +112,14 @@ describe("the room's records", () => {
           payload: expect.objectContaining({ fromAgentId: AGENT.ciel, toAgentId: AGENT.arin }),
         }),
       ],
+      // Ciel asked Arin before answering Elio, so its turn reaches Elio once as progress.
+      [
+        "/repo",
+        expect.objectContaining({
+          type: "room.mention.recorded",
+          payload: expect.objectContaining({ fromAgentId: AGENT.ciel, toAgentId: AGENT.elio }),
+        }),
+      ],
       [
         "/repo",
         {

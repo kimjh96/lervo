@@ -69,11 +69,15 @@ describe("routing between a conversation's agents", () => {
       },
     ]);
 
-    // Asking Arin first keeps the answer to Elio owed; Arin, without a session, joins.
+    // Asking Arin first keeps the answer to Elio owed, and tells Elio so once; Arin, without a
+    // session, joins.
     const ciel = room.observe("s-ciel", said("Before I start: @Arin is Retry-After in seconds?"));
     expect(ciel.deliveries.map((item) => [item.agentId, item.sessionId])).toEqual([
       ["agt_arin", null],
+      ["agt_elio", "s-elio"],
     ]);
+    expect(ciel.deliveries[1]?.text).toContain("[Lervo room] Answer from Ciel (Developer):");
+    expect(ciel.deliveries[1]?.text).toContain("Its answer to you is still owed");
     expect(ciel.events.at(-1)).toMatchObject({
       content: {
         kind: "lervo_notice",
@@ -91,9 +95,13 @@ describe("routing between a conversation's agents", () => {
     expect(arin.deliveries.map((item) => item.agentId)).toEqual(["agt_ciel"]);
     expect(arin.deliveries[0]?.text).toContain("[Lervo room] Answer from Arin (Researcher):");
 
-    room.sent("s-ciel", "dlv_3", owner(arin.deliveries[0]?.text ?? ""));
+    room.sent("s-ciel", arin.deliveries[0]?.deliveryId, owner(arin.deliveries[0]?.text ?? ""));
+    // A second turn that asks another agent tells Elio nothing again.
+    const again = room.observe("s-ciel", said("@Arin and on a 429 without the header?"));
+    expect(again.deliveries.map((item) => item.agentId)).toEqual(["agt_arin"]);
     const done = room.observe("s-ciel", said("Implemented with a 2 s default."));
     expect(done.deliveries.map((item) => item.agentId)).toEqual(["agt_elio"]);
+    expect(done.deliveries[0]?.text).toContain("Continue your work with this answer.");
   });
 
   it("takes naming the agent that asked as the answer, so the exchange ends there", () => {
@@ -267,6 +275,34 @@ describe("routing between a conversation's agents", () => {
     // A later mention of Ciel stays in Elio's conversation.
     const later = room.observe("s-elio", said("@Ciel one more thing."));
     expect(later.deliveries).toEqual([expect.objectContaining({ workspaceId: "wsp_1" })]);
+  });
+
+  it("keeps the progress of a turn that asks another agent out of the parent conversation", () => {
+    // A sub-conversation that Elio started from another conversation and takes part in.
+    const inSub = (agentId: string): RoomContext => ({
+      ...context(agentId, { agt_elio: "s-elio", agt_ciel: "s-ciel" }),
+      workspaceId: "wsp_sub",
+      parent: { workspaceId: "wsp_parent", startedBy: "agt_elio" },
+    });
+    let id = 0;
+    const room = new RoomRouter(
+      () => 1_000_000,
+      () => `dlv_${++id}`,
+    );
+    room.know("s-elio", inSub("agt_elio"));
+    room.know("s-ciel", inSub("agt_ciel"));
+    const [toCiel] = room.observe("s-elio", said("@Ciel please implement retries.")).deliveries;
+    room.sent("s-ciel", toCiel?.deliveryId, owner(toCiel?.text ?? ""));
+    // A turn that only asks Arin wakes no one in the parent conversation.
+    const asked = room.observe("s-ciel", said("@Arin is Retry-After in seconds?"));
+    expect(asked.deliveries.map((item) => [item.workspaceId, item.agentId])).toEqual([
+      ["wsp_sub", "agt_arin"],
+    ]);
+    // The turn that asks no one still reports to the agent that started the sub-conversation.
+    const done = room.observe("s-ciel", said("Implemented with a 2 s default."));
+    expect(done.deliveries.map((item) => [item.workspaceId, item.agentId])).toEqual([
+      ["wsp_parent", "agt_elio"],
+    ]);
   });
 
   it("leaves a session outside any conversation untouched", () => {

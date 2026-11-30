@@ -306,6 +306,24 @@ export async function roomSessionRecords(
   );
 }
 
+/**
+ * Every session each agent has in the conversation `workspaceId`, oldest first by the session's
+ * newest record, so an agent's last session is the one {@link roomSessionRecords} names. An agent
+ * gains a second session when it joins again, such as after its member worktree was removed.
+ */
+export async function roomSessionsByAgent(
+  path: string,
+  workspaceId: string,
+): Promise<Map<string, string[]>> {
+  const sessions = new Map<string, string[]>();
+  for (const record of await readRecords(path)) {
+    if (conversationOf(record) !== workspaceId || record.agentId === undefined) continue;
+    const others = (sessions.get(record.agentId) ?? []).filter((id) => id !== record.sessionId);
+    sessions.set(record.agentId, [...others, record.sessionId]);
+  }
+  return sessions;
+}
+
 /** The member workspaces of the conversation `workspaceId`, by their own workspace IDs. */
 export async function memberWorkspacesOf(path: string, workspaceId: string): Promise<string[]> {
   return [

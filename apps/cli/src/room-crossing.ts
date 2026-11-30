@@ -35,6 +35,14 @@ export class Crossings {
    * - In a conversation that took a report from `agentId`, the agent is reached in the
    *   sub-conversation the report came from: the turn is an answer.
    */
+  /** Whether a turn for `agentId` at the end of a turn in `context` would cross, changing nothing. */
+  crosses(context: RoomContext, agentId: string): boolean {
+    return (
+      context.parent?.startedBy === agentId ||
+      this.reported.get(context.workspaceId)?.has(agentId) === true
+    );
+  }
+
   crossing(context: RoomContext, agentId: string): Crossing | null {
     const parent = context.parent;
     if (parent !== undefined && parent.startedBy === agentId) {
