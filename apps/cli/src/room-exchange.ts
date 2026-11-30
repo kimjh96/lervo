@@ -7,8 +7,9 @@ import { type Crossing, Crossings, crossingText } from "./room-crossing.js";
 import type { NoticeOf } from "./room-delivered-turn.js";
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { deliveryDigest, envelopeText, PAUSED_SUMMARY, type RoomTurn } from "./room-envelope.js";
-import type { RoomLedger } from "./room-ledger.js";
+import type { RoomLedger, RoomMention, RoomReceipt } from "./room-ledger.js";
 import { mentionedAgents, turnTargets } from "./room-mentions.js";
+import type { PendingDelivery } from "./room-routing-state.js";
 import type { RoomRoutingStore } from "./room-routing-store.js";
 import type { EndedTurn } from "./room-turn.js";
 import type { TeamAgent } from "./workspace-participants.js";
@@ -108,7 +109,7 @@ export class RoomExchange {
     const mentioned = mentionedAgents(text, context.team).filter((id) => id !== self.agentId);
     const owed = new Set(this.routing.owedBy(context.workspaceId, self.agentId));
     const heard = new Set(this.routing.toldBy(context.workspaceId, self.agentId));
-    const turn = turnTargets(mentioned, owed, heard);
+    const turn = turnTargets(mentioned, owed, heard, ended.progress === true);
     // Progress stays in its conversation. A waiting agent that a turn here reaches in another
     // conversation, such as the agent that started this sub-conversation, would read a question
     // meant for someone else as a report; it hears when the turn that asks no one ends.
@@ -168,6 +169,7 @@ export class RoomExchange {
             recent: recalled,
             reason: target.reason,
           }),
+          target.reason === "progress",
         ),
       );
     }
@@ -180,6 +182,7 @@ export class RoomExchange {
     depth: number,
     from: TeamAgent,
     text: string,
+    progress = false,
   ): RoomDelivery {
     const deliveryId = this.newId();
     const mention = this.ledger.mentioned(
@@ -198,6 +201,7 @@ export class RoomExchange {
       from: from.displayName,
       digest: deliveryDigest(text),
       ...(mention === undefined ? {} : { mention }),
+      ...(progress ? { progress: true as const } : {}),
     });
     return {
       deliveryId,
@@ -222,6 +226,28 @@ export class RoomExchange {
       sessionId: this.sessionOf(context, agentId),
       text,
     };
+  }
+
+  /** Records a mention's delivered turn, and keeps it open until its end is routed. */
+  received(
+    sessionId: string,
+    deliveryId: string,
+    delivery: PendingDelivery,
+    mention: RoomMention,
+    deliveredAtMs = this.now(),
+  ): RoomReceipt {
+    const receipt = this.ledger.delivered(sessionId, deliveryId, mention);
+    this.routing.delivered({
+      mentionId: receipt.mentionId,
+      sessionId,
+      depth: delivery.depth,
+      eventId: receipt.eventId,
+      mention,
+      deliveredAtMs,
+      ...(delivery.digest === undefined ? {} : { digest: delivery.digest }),
+      ...(delivery.progress === true ? { progress: true as const } : {}),
+    });
+    return receipt;
   }
 
   /** A turn that crosses to another conversation; the session host joins its agent there. */

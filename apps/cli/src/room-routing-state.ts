@@ -41,6 +41,8 @@ export interface PendingDelivery {
   readonly digest?: string;
   /** The owner's own turn, which shows as the owner's message and needs no answer. */
   readonly owner?: true;
+  /** Progress: the turn of an agent that owes the receiver an answer and asked another first. */
+  readonly progress?: true;
   readonly atMs: number;
 }
 
@@ -55,6 +57,8 @@ export interface DeliveredTurn {
   readonly deliveredAtMs: number;
   /** A digest of the delivered text, when the process that made the delivery kept one. */
   readonly digest?: string;
+  /** Progress delivered the turn, so its end keeps the answers its agent owes. */
+  readonly progress?: true;
 }
 
 /** A mention whose delivered turn is routed or closed, and the claim that took it. */
@@ -250,6 +254,7 @@ function isDelivery(value: unknown): value is PendingDelivery {
     time(delivery.atMs) &&
     (delivery.digest === undefined || text(delivery.digest)) &&
     (delivery.owner === undefined || delivery.owner === true) &&
+    (delivery.progress === undefined || delivery.progress === true) &&
     (delivery.origin === undefined || isOrigin(delivery.origin)) &&
     (delivery.mention === undefined || isMention(delivery.mention))
   );
@@ -265,6 +270,7 @@ function isTurn(value: unknown): value is DeliveredTurn {
     text(turn.eventId) &&
     time(turn.deliveredAtMs) &&
     (turn.digest === undefined || text(turn.digest)) &&
+    (turn.progress === undefined || turn.progress === true) &&
     isMention(turn.mention)
   );
 }
