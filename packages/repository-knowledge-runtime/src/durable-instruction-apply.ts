@@ -24,6 +24,7 @@ import {
   commitAppliedInstructionCandidate,
   instructionCandidateApplyAuthority,
   type InstructionCandidateApplyAuthority,
+  restoreUncommittedRuleDeletions,
 } from "./instruction-candidate-apply-authority.js";
 import { recordInstructionCandidateResolution } from "./instruction-candidate-exchange-state.js";
 import { collectLocalKnowledgeSources } from "./knowledge-supplemental-sources.js";
@@ -83,6 +84,8 @@ export interface AppliedDurableInstruction {
   ruleId: string;
   targetPath: string;
   replacedPaths: string[];
+  /** Rules the candidate listed as replaced without naming them; they stay (issue #830). */
+  heldReplacementPaths: string[];
   appliedAt: string;
   commitHash: string | null;
 }
@@ -95,6 +98,7 @@ async function settleAppliedCandidate(input: {
   repositoryRoot: string;
   candidate: DurableInstructionCandidateInspection;
   replacedPaths: readonly string[];
+  heldPaths: readonly string[];
   authority: InstructionCandidateApplyAuthority;
   now: Date;
 }): Promise<string | null> {
@@ -110,6 +114,7 @@ async function settleAppliedCandidate(input: {
       repositoryRoot: input.repositoryRoot,
       targetPath: input.candidate.targetPath,
       replacedPaths: input.replacedPaths,
+      heldPaths: input.heldPaths,
       candidateId: input.candidate.candidateId,
     });
     if (
@@ -139,20 +144,34 @@ async function settleAppliedCandidate(input: {
 const GENERATED_RULE_PATH = /^docs\/instructions\/generated\/rule_[a-f0-9]{24}\.md$/u;
 
 /**
- * Generated rules the candidate replaced that a prior apply already deleted. Only a rule the
- * candidate declares it replaces and names counts, as when it was planned (issue #830).
+ * Whether the candidate may delete `path`: it declares the replace operation and its text names
+ * the rule, as when it was planned (issue #830).
  */
+function namesReplacement(candidate: DurableInstructionCandidateInspection, path: string): boolean {
+  const { instruction } = candidate;
+  if (instruction.operation !== "replace") return false;
+  const text = [instruction.title, instruction.statement, ...instruction.exceptions].join("\n");
+  return text.includes(path.slice(path.lastIndexOf("/") + 1, -".md".length));
+}
+
+/** The generated rules the candidate lists as replaced, split by whether it may delete each. */
+function listedReplacements(candidate: DurableInstructionCandidateInspection) {
+  const listed = (candidate.instruction.replaces ?? []).filter(
+    (path) => GENERATED_RULE_PATH.test(path) && path !== candidate.targetPath,
+  );
+  return {
+    named: listed.filter((path) => namesReplacement(candidate, path)),
+    unnamed: listed.filter((path) => !namesReplacement(candidate, path)),
+  };
+}
+
+/** Generated rules the candidate named as replaced that a prior apply already deleted. */
 async function deletedReplacements(
   root: string,
   candidate: DurableInstructionCandidateInspection,
 ): Promise<string[]> {
   const deleted: string[] = [];
-  const { instruction } = candidate;
-  if (instruction.operation !== "replace") return deleted;
-  const text = [instruction.title, instruction.statement, ...instruction.exceptions].join("\n");
-  for (const path of instruction.replaces ?? []) {
-    if (!GENERATED_RULE_PATH.test(path) || path === candidate.targetPath) continue;
-    if (!text.includes(path.slice(path.lastIndexOf("/") + 1, -".md".length))) continue;
+  for (const path of listedReplacements(candidate).named) {
     const present = await access(resolve(root, path)).then(
       () => true,
       () => false,
@@ -246,6 +265,7 @@ export async function applyDurableInstructionCandidate(input: {
       status: AppliedDurableInstruction["status"],
       planId: string,
       replacedPaths: string[],
+      heldReplacementPaths: string[],
       appliedAt: string,
       commitHash: string | null,
     ): AppliedDurableInstruction => ({
@@ -256,6 +276,7 @@ export async function applyDurableInstructionCandidate(input: {
       ruleId: candidate.ruleId,
       targetPath: candidate.targetPath,
       replacedPaths,
+      heldReplacementPaths,
       appliedAt,
       commitHash,
     });
@@ -280,10 +301,20 @@ export async function applyDurableInstructionCandidate(input: {
       // already stored: settle without writing again.
       const replacedPaths =
         priorEvent === undefined ? [] : await deletedReplacements(input.repositoryRoot, candidate);
+      // An apply from before issue #830 may have deleted a rule it did not name, uncommitted.
+      const restored =
+        priorEvent === undefined
+          ? []
+          : await restoreUncommittedRuleDeletions(
+              input.repositoryRoot,
+              listedReplacements(candidate).unnamed,
+            );
+      const heldPaths = [...new Set([...plan.heldReplacementPaths, ...restored])].sort();
       const commitHash = await settleAppliedCandidate({
         repositoryRoot: input.repositoryRoot,
         candidate,
         replacedPaths,
+        heldPaths,
         authority,
         now: input.now,
       });
@@ -291,6 +322,7 @@ export async function applyDurableInstructionCandidate(input: {
         "current",
         plan.planId,
         replacedPaths,
+        heldPaths,
         priorEvent?.occurredAt ?? input.now.toISOString(),
         commitHash,
       );
@@ -332,10 +364,18 @@ export async function applyDurableInstructionCandidate(input: {
       repositoryRoot: input.repositoryRoot,
       candidate,
       replacedPaths: plan.replacedPaths,
+      heldPaths: plan.heldReplacementPaths,
       authority,
       now: input.now,
     });
-    return result("applied", plan.planId, plan.replacedPaths, appliedAt, commitHash);
+    return result(
+      "applied",
+      plan.planId,
+      plan.replacedPaths,
+      plan.heldReplacementPaths,
+      appliedAt,
+      commitHash,
+    );
   } finally {
     await storage.close();
   }

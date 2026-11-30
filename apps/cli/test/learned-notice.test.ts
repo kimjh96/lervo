@@ -141,6 +141,25 @@ describe("learned notice", () => {
     expect(Buffer.byteLength(line)).toBeLessThanOrEqual(480);
   });
 
+  it("names the rules an owner rule kept though its classifier listed them (issue #830)", async () => {
+    const { root, base } = await repository();
+    const kept = `rule_${"d".repeat(24)}`;
+    const newer = `docs/instructions/generated/rule_${"e".repeat(24)}.md`;
+    await commit(
+      root,
+      { [newer]: "# Two lanes\n" },
+      `docs: apply an owner rule\n\nLervo-Held-Replacement: ${kept}`,
+      lervo,
+    );
+    const notice = await projectLearnedNotice({ root, shownThrough: base, now: new Date() });
+    expect(notice!.entries).toEqual([
+      { kind: "owner_rule", path: newer, title: "Two lanes", links: [], kept: [kept] },
+    ]);
+    expect(formatLearnedNotice(notice!)).toContain(
+      `stored owner rule "Two lanes" (${newer}) (kept ${kept}, not named as replaced;`,
+    );
+  });
+
   it("restarts from the first-run window when the cursor is no longer reachable", async () => {
     const { root } = await repository();
     const head = await commit(

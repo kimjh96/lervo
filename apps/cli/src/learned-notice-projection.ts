@@ -159,6 +159,14 @@ async function addedLinks(root: string, commit: string, path: string): Promise<s
   return [...links];
 }
 
+/** Issue #830: the rule IDs an owner rule's classifier listed as replaced that the rule kept. */
+function heldRuleIds(trailer: string): string[] {
+  return trailer
+    .split("\x1d")
+    .map((ruleId) => ruleId.trim())
+    .filter((ruleId) => /^rule_[a-f0-9]{24}$/u.test(ruleId));
+}
+
 /**
  * ADR-0549: what Lervo committed after `shownThrough`, from Git alone, so every host that pulls the
  * owner host's commits computes the same notice. A first run looks back 24 hours.
@@ -221,7 +229,7 @@ async function projectCommitNotice(input: {
       [
         "log",
         "--no-walk=unsorted",
-        "--format=%x1e%H%x1f%s%x1f%(trailers:key=Lervo-Freshness-Candidate,valueonly,separator=%x1d)%x1f%(trailers:key=Lervo-Freshness-Reason,valueonly,separator=%x1d)%x1f%(trailers:key=Lervo-Freshness-Cross-Check,valueonly,separator=%x1d)%x1f%(trailers:key=Lervo-Effect,valueonly,separator=%x1d)%x1f%(trailers:key=Lervo-Effect-Reason,valueonly,separator=%x1d)%x1f%(trailers:key=Lervo-Effect-Cross-Check,valueonly,separator=%x1d)",
+        "--format=%x1e%H%x1f%s%x1f%(trailers:key=Lervo-Freshness-Candidate,valueonly,separator=%x1d)%x1f%(trailers:key=Lervo-Freshness-Reason,valueonly,separator=%x1d)%x1f%(trailers:key=Lervo-Freshness-Cross-Check,valueonly,separator=%x1d)%x1f%(trailers:key=Lervo-Effect,valueonly,separator=%x1d)%x1f%(trailers:key=Lervo-Effect-Reason,valueonly,separator=%x1d)%x1f%(trailers:key=Lervo-Effect-Cross-Check,valueonly,separator=%x1d)%x1f%(trailers:key=Lervo-Held-Replacement,valueonly,separator=%x1d)",
         "--name-status",
         "--no-renames",
         ...batch,
@@ -245,6 +253,7 @@ async function projectCommitNotice(input: {
         effect = "",
         effectReason = "",
         effectCrossCheck = "",
+        heldReplacements = "",
       ] = header.split("\x1f");
       const changes = lines
         .map((line) => /^([A-Z])[0-9]*\t(.+)$/u.exec(line))
@@ -261,13 +270,14 @@ async function projectCommitNotice(input: {
         effectReason: effectReason.trim(),
         effectCrossCheck: effectCrossCheck.trim(),
       };
-      return { commit, subject, changes, ruleDeletions, trailers };
+      const kept = heldRuleIds(heldReplacements);
+      return { commit, subject, changes, ruleDeletions, kept, trailers };
     });
   const seen = new Set<string>();
   const entries: LearnedNoticeEntry[] = [];
   const counts = { owner_rule: 0, skill: 0, canonical: 0, freshness: 0, effect: 0, updated: 0 };
   // Newest first, so each path reports its latest reason.
-  for (const { commit, subject, changes, ruleDeletions, trailers } of commits) {
+  for (const { commit, subject, changes, ruleDeletions, kept, trailers } of commits) {
     const targets = changes.slice(0, MAXIMUM_TARGETS).map((change) => change.path);
     const freshness = freshnessEntry(subject, trailers, targets);
     if (freshness !== null) {
@@ -312,6 +322,7 @@ async function projectCommitNotice(input: {
               : await title(input.root, path),
         links: resolved === "canonical" ? await addedLinks(input.root, commit, path) : [],
         ...(replaced.length > 0 ? { replaced } : {}),
+        ...(resolved === "owner_rule" && !deleted && kept.length > 0 ? { kept } : {}),
         ...(deleted ? { retired: true as const } : {}),
       });
     }

@@ -218,6 +218,7 @@ export async function intakeDurableInstruction(input: {
         status: applied.status,
         planId: applied.planId,
         replacedPaths: applied.replacedPaths,
+        heldReplacementPaths: applied.heldReplacementPaths,
         commitHash: applied.commitHash,
       };
     } catch {

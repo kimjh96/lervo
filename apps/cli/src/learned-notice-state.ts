@@ -21,6 +21,8 @@ export interface LearnedNoticeEntry {
   links: string[];
   /** ADR-0561: generated owner rules this owner rule replaced in the same commit. */
   replaced?: string[];
+  /** Rule IDs this owner rule's classifier listed as replaced, which stayed (issue #830). */
+  kept?: string[];
   /** ADR-0561: the owner rule was retired (deleted) rather than stored. */
   retired?: true;
   /** ADR-0561 freshness notice; `effect` is `refresh` or `archive`. */
@@ -93,6 +95,8 @@ function validNotice(value: unknown): value is LearnedNotice {
         (entry.replaced === undefined ||
           (Array.isArray(entry.replaced) &&
             entry.replaced.every((path) => typeof path === "string"))) &&
+        (entry.kept === undefined ||
+          (Array.isArray(entry.kept) && entry.kept.every((id) => typeof id === "string"))) &&
         (entry.retired === undefined || entry.retired === true) &&
         (entry.freshness === undefined ||
           ((entry.freshness.effect === "refresh" || entry.freshness.effect === "archive") &&
