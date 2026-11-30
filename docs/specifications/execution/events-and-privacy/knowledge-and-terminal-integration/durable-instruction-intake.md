@@ -40,7 +40,7 @@ Intake results are `applied`, `current`, `stored`, `queued`, `ignored`, `workstr
 
 The [ADR-0549 learned notice](../../../../decisions/execution/applications/0549-tell-the-owner-what-lervo-learned-after-development.md) reports each stored rule after the fact, as `stored owner rule "<title>" (<path>) (replaced <rule-id>)`, with the undo command. The notice is information, not a task.
 
-`lervo knowledge instruction retire <rule-id>` deletes one generated rule. On a Hub-coordinated owner, it commits the deletion with the subject `docs: retire an owner rule`. Reverting the owner-rule commit restores a replaced rule. `lervo knowledge instruction review`, its `--reviewer`, and its `--approval` are removed.
+`lervo knowledge instruction retire <rule-id>` deletes one generated rule and commits the deletion as `Lervo Knowledge` with the subject `docs: retire an owner rule`, on a single host as on a Hub-coordinated owner. It never leaves a rule deleted in a working tree without a commit (issue #834): it refuses before deleting on a host that does not own convergence and on a checkout off its base branch, and puts the rule back if the commit does not land. Outside Git it only removes the file. Reverting the owner-rule commit restores a replaced rule. `lervo knowledge instruction review`, its `--reviewer`, and its `--approval` are removed.
 
 ## Owner-turn capture
 
