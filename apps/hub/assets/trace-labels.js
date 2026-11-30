@@ -80,6 +80,7 @@ const eventLabels = {
   "knowledge.rule.state_changed": "Owner rule state changed",
   "knowledge.rule.weight_changed": "Owner rule weight changed",
   "knowledge.rule.violation_observed": "Owner rule violation observed",
+  "knowledge.notice.recorded": "Knowledge notice recorded",
   "assignment.claim.refused": "Claim refused",
   "assignment.handoff.recorded": "Assignment handoff recorded",
   "assignment.handoff.acknowledged": "Assignment handoff acknowledged",

@@ -161,6 +161,14 @@ const payloads = {
     evidenceRef: digest("d"),
     occurredAt,
   },
+  "knowledge.notice.recorded": {
+    projectId,
+    noticeId: `kno_${"e".repeat(24)}`,
+    eventRefs: ["evt_knowledgemerge01"],
+    channel: "none",
+    state: "unseen",
+    occurredAt,
+  },
 } as const satisfies Record<(typeof knowledgeStoreEventTypes)[number], Record<string, unknown>>;
 type KnowledgeStoreEventType = keyof typeof payloads;
 const types = Object.keys(payloads) as KnowledgeStoreEventType[];
@@ -250,6 +258,7 @@ describe("the knowledge store (schema 19, ADR-0687)", () => {
         "knowledge.rule.state_changed",
         { ...payloads["knowledge.rule.state_changed"], toState: "proposed" },
       ],
+      ["knowledge.notice.recorded", { ...payloads["knowledge.notice.recorded"], eventRefs: [] }],
       [
         "knowledge.rule.violation_observed",
         { ...payloads["knowledge.rule.violation_observed"], evidenceRef: "Respond in Korean." },

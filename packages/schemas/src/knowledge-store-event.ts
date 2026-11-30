@@ -28,6 +28,7 @@ export const knowledgeStoreEventTypes = [
   "knowledge.rule.state_changed",
   "knowledge.rule.weight_changed",
   "knowledge.rule.violation_observed",
+  "knowledge.notice.recorded",
 ] as const;
 
 /** A store item: a kind prefix and a digest, so no item id carries a path or a name. */
@@ -336,3 +337,13 @@ export const knowledgeRuleViolationObservedEventPayloadSchema = payload(
     occurredAt,
   },
 );
+
+/** Whether the owner saw a lifecycle notice line, and where; `unseen` is recorded, not silent. */
+export const knowledgeNoticeRecordedEventPayloadSchema = payload("knowledge-notice-recorded", {
+  projectId: projectIdSchema,
+  noticeId: { type: "string", pattern: "^kno_[a-f0-9]{24}$" },
+  eventRefs: { type: "array", minItems: 1, maxItems: 16, uniqueItems: true, items: eventId },
+  channel: { enum: ["learned_notice", "ade_notice", "lead_delivery", "none"] },
+  state: { enum: ["shown", "unseen"] },
+  occurredAt,
+});

@@ -235,7 +235,7 @@
     },
     {
       "path": "packages/schemas/src/schema-catalog.ts",
-      "contentHash": "sha256:9dba08d29c3c925b329bff845c0d2db6ae8dbb0fe81b05a3cd797c515af8bbed",
+      "contentHash": "sha256:a59527fd4933b63b5b3212934b4a83831d9d47a996b7643bf8c72b29ca29384c",
       "responsibility": "Declarative schema registration catalog",
       "rationale": "The module is the declarative schema-name catalog used by validation and generation. Feature payloads, such as provider admission, context-selected, native-skill, practice, plan-ledger, hosted-session, terminal base-delivery, room, coordination, and knowledge store payloads, are catalog entries with the same mapping lifecycle; feature schemas are defined in their own contract modules. Parsing, redaction, provider behavior, query recording, and persistence remain outside the catalog.",
       "disposition": "cohesive"
