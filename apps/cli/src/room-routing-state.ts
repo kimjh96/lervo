@@ -51,6 +51,21 @@ export interface DeliveredTurn {
   readonly deliveredAtMs: number;
   /** A digest of the delivered text, when the process that made the delivery kept one. */
   readonly digest?: string;
+  /** The claim of the process that is routing the turn's end, until the mention closes. */
+  readonly claim?: TurnClaim;
+}
+
+/**
+ * A process's claim of a delivered turn: it routes the turn's end, and no other process does
+ * while it runs. The mention closes later, in the write that records what the turn set off, so
+ * a process that ends in between leaves the claim, and another process takes it over.
+ */
+export interface TurnClaim {
+  /** The claim's own name, apart from every other claim. */
+  readonly by: string;
+  /** The resident process that claimed, as `<pid>:<instance>`. */
+  readonly holder: string;
+  readonly atMs: number;
 }
 
 /** A mention whose delivered turn is routed or closed, and the claim that took it. */
@@ -88,13 +103,24 @@ export type RoutingChange =
   | { readonly kind: "made"; readonly delivery: PendingDelivery }
   | { readonly kind: "taken"; readonly deliveryId: string }
   | { readonly kind: "delivered"; readonly turn: DeliveredTurn }
-  | { readonly kind: "answered"; readonly mentionId: string; readonly atMs: number }
-  /** Takes a delivered turn for routing, unless another claim took it first. */
+  /** Closes a mention: by the claim `by` that routed its turn, or one no claim holds. */
+  | {
+      readonly kind: "answered";
+      readonly mentionId: string;
+      readonly atMs: number;
+      readonly by?: string;
+    }
+  /**
+   * Takes a delivered turn for routing, unless another claim holds it. `over` names the claim
+   * this one replaces, whose process no longer runs.
+   */
   | {
       readonly kind: "claim";
       readonly mentionId: string;
       readonly atMs: number;
       readonly by: string;
+      readonly holder: string;
+      readonly over?: string;
     };
 
 const newest = <T>(items: readonly T[], limit: number): T[] => items.slice(-limit);
@@ -144,26 +170,40 @@ export function applyRoutingChange(state: RoutingState, change: RoutingChange): 
       return { ...state, receipts: newest([...others, change.turn], ROUTING_RECEIPT_LIMIT) };
     }
     case "answered": {
-      // Closing a mention never takes it from the claim that already has it.
-      const taken = state.answered.find((answered) => answered.mentionId === change.mentionId);
-      const others = state.answered.filter((answered) => answered.mentionId !== change.mentionId);
+      const { mentionId, atMs, by } = change;
+      // A mention closes once. A turn another claim holds is that claim's to close.
+      if (state.answered.some((answered) => answered.mentionId === mentionId)) return state;
+      const held = state.receipts.find((turn) => turn.mentionId === mentionId)?.claim;
+      if (held !== undefined && held.by !== by) return state;
       return {
         ...state,
-        receipts: state.receipts.filter((turn) => turn.mentionId !== change.mentionId),
+        receipts: state.receipts.filter((turn) => turn.mentionId !== mentionId),
         answered: newest(
-          [...others, taken ?? { mentionId: change.mentionId, atMs: change.atMs }],
+          [...state.answered, { mentionId, atMs, ...(by === undefined ? {} : { by }) }],
           ROUTING_ANSWERED_LIMIT,
         ),
       };
     }
     case "claim": {
-      // The first claim stands. Under the file's lock this decides between two processes.
-      if (state.answered.some((answered) => answered.mentionId === change.mentionId)) return state;
-      const { mentionId, atMs, by } = change;
+      const { mentionId, atMs, by, holder } = change;
+      if (state.answered.some((answered) => answered.mentionId === mentionId)) return state;
+      const turn = state.receipts.find((kept) => kept.mentionId === mentionId);
+      // A mention whose turn the state no longer holds has nothing to keep open: the claim
+      // closes it at once, and the first claim stands.
+      if (turn === undefined)
+        return {
+          ...state,
+          answered: newest([...state.answered, { mentionId, atMs, by }], ROUTING_ANSWERED_LIMIT),
+        };
+      // The claim that holds the turn stands. Under the file's lock this decides between two
+      // processes; only the claim it names as over, whose process ended, gives way.
+      if (turn.claim !== undefined && turn.claim.by !== by && turn.claim.by !== change.over)
+        return state;
       return {
         ...state,
-        receipts: state.receipts.filter((turn) => turn.mentionId !== mentionId),
-        answered: newest([...state.answered, { mentionId, atMs, by }], ROUTING_ANSWERED_LIMIT),
+        receipts: state.receipts.map((kept) =>
+          kept === turn ? { ...turn, claim: { by, holder, atMs } } : kept,
+        ),
       };
     }
   }
@@ -232,6 +272,11 @@ function isDelivery(value: unknown): value is PendingDelivery {
   );
 }
 
+function isClaim(value: unknown): value is TurnClaim {
+  const claim = record(value);
+  return claim !== null && text(claim.by) && text(claim.holder) && time(claim.atMs);
+}
+
 function isTurn(value: unknown): value is DeliveredTurn {
   const turn = record(value);
   return (
@@ -242,6 +287,7 @@ function isTurn(value: unknown): value is DeliveredTurn {
     text(turn.eventId) &&
     time(turn.deliveredAtMs) &&
     (turn.digest === undefined || text(turn.digest)) &&
+    (turn.claim === undefined || isClaim(turn.claim)) &&
     isMention(turn.mention)
   );
 }

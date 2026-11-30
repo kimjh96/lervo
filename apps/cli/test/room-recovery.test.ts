@@ -176,8 +176,13 @@ async function carriedBy(output: RoomOutput): Promise<RoomDelivery[]> {
   return (await (output.settled ?? output)).deliveries ?? [];
 }
 
-/** A host whose resident process can end and start again over the same routing state file. */
+/**
+ * A host whose resident process can end and start again over the same routing state file. The
+ * processes of one test share this test's process ID, so the test says which still run: a
+ * process that `end` named has ended.
+ */
 function host(readTurn: () => Promise<DeliveredTurnEnd | null>) {
+  const ended = new Set<string>();
   let kept: RoutingState = EMPTY_ROUTING_STATE;
   const file: RoutingFile = {
     update: (changes) => Promise.resolve((kept = changes.reduce(applyRoutingChange, kept))),
@@ -209,7 +214,7 @@ function host(readTurn: () => Promise<DeliveredTurnEnd | null>) {
       () => Promise.resolve(),
       (note) => Promise.resolve(void notes.push(note)),
       undefined,
-      { file, readTurn },
+      { file, readTurn, alive: (holder) => !ended.has(holder) },
     );
     await link.restored;
     await settle();
@@ -229,7 +234,22 @@ function host(readTurn: () => Promise<DeliveredTurnEnd | null>) {
     link.sent("d2", "s-ciel", delivery.deliveryId, owner(delivery.text));
     await settle();
   };
-  return { start, deliverThenEnd, settle, notes, open: () => kept.receipts.length };
+  return {
+    start,
+    deliverThenEnd,
+    settle,
+    notes,
+    open: () => kept.receipts.length,
+    /** Leaves the open turn claimed by a process that then ended, before it answered. */
+    claimThenEnd: async () => {
+      const [turn] = kept.receipts;
+      if (turn === undefined) throw new Error("No delivered turn is open.");
+      const holder = "4242:ended";
+      const by = `${holder}:1`;
+      await file.update([{ kind: "claim", mentionId: turn.mentionId, atMs: 1, by, holder }], kept);
+      return { end: () => void ended.add(holder) };
+    },
+  };
 }
 
 const nothing: HostedDecodedEvent[] = [{ kind: "delta", text: "" }];
@@ -341,6 +361,42 @@ describe("a room that recovers answers after its resident core restarted", () =>
     // What Ciel owed Elio is still owed, so Ciel's next turn answers.
     const ended = await carriedBy(link.output("d7", "s-ciel", said("Test added.")));
     expect(ended.map((item) => item.agentId)).toEqual(["agt_elio"]);
+  });
+
+  it("routes once a turn that a process claimed and then ended before it answered", async () => {
+    const { start, deliverThenEnd, claimThenEnd, settle, notes, open } = host(() =>
+      Promise.resolve({ text: "Implemented.", ended: true }),
+    );
+    await deliverThenEnd();
+    const claimant = await claimThenEnd();
+
+    // While the claiming process runs, the turn is its to route: another process leaves it.
+    const beside = await start();
+    beside.opened("d6", "s-elio", true);
+    await settle();
+    expect(await carriedBy(beside.output("d6", "s-elio", nothing))).toEqual([]);
+    expect(open()).toBe(1);
+
+    // It ended between its claim and its answer: the next process takes the claim over.
+    claimant.end();
+    const link = await start();
+    link.opened("d7", "s-elio", true);
+    await settle();
+    const carried = await carriedBy(link.output("d7", "s-elio", nothing));
+    expect(carried.map((item) => item.agentId)).toEqual(["agt_elio"]);
+    expect(notes.map((note) => note.text)).toEqual(["Implemented."]);
+    await settle();
+    expect(open()).toBe(0);
+    // Once: neither process routes it again.
+    for (const [process, decoder] of [
+      [beside, "d6"],
+      [link, "d7"],
+    ] as const) {
+      process.exited("s-ciel");
+      await settle();
+      expect(await carriedBy(process.output(decoder, "s-elio", nothing))).toEqual([]);
+    }
+    expect(notes).toHaveLength(1);
   });
 
   it("reads a turn back when its session's process ended, whatever the transcript marks", async () => {

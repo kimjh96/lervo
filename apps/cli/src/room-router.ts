@@ -226,12 +226,19 @@ export class RoomRouter {
    * Routes an ended turn. A delivered turn is claimed first, in the routing state and under its
    * file's lock, so that this process's live path, its recovery, and another resident process
    * route it once between them: whoever claims second skips it. The answer waits for a claim
-   * the file has to confirm.
+   * the file has to confirm. The mention closes with the changes its routing made, in one
+   * write, so a process that ends before that leaves the claim for another to take over.
    */
   private settle(context: RoomContext, ended: EndedTurn): Routed | Promise<Routed> {
-    const route = (claimed: boolean) => (claimed ? this.exchange.route(context, ended) : NOTHING());
-    if (ended.receipt === undefined) return route(true);
-    const claimed = this.routing.claim(ended.receipt.mentionId);
+    const { receipt } = ended;
+    if (receipt === undefined) return this.exchange.route(context, ended);
+    const route = (claimed: boolean) => {
+      if (!claimed) return NOTHING();
+      const routed = this.exchange.route(context, ended);
+      this.routing.close(receipt.mentionId);
+      return routed;
+    };
+    const claimed = this.routing.claim(receipt.mentionId);
     return typeof claimed === "boolean" ? route(claimed) : claimed.then(route);
   }
 
@@ -283,12 +290,15 @@ export class RoomRouter {
 
   /**
    * The delivered turns whose end was not routed, every session's or one session's, oldest
-   * first, and whether the session's running turn still holds each: one it holds may yet end here.
+   * first, and whether each is held: by the session's running turn here, which may yet end
+   * here, or by the claim of a process that still runs and is routing it.
    */
   open(sessionId?: string): { turn: DeliveredTurn; held: boolean }[] {
     return this.routing.open(sessionId).map((turn) => ({
       turn,
-      held: this.turns.get(turn.sessionId)?.receipt?.mentionId === turn.mentionId,
+      held:
+        this.turns.get(turn.sessionId)?.receipt?.mentionId === turn.mentionId ||
+        this.routing.claimed(turn),
     }));
   }
 
@@ -304,9 +314,13 @@ export class RoomRouter {
     // A turn end that waited for the conversation is this same turn's: the transcript speaks for it.
     if (this.late.get(turn.sessionId)?.receipt?.mentionId === turn.mentionId)
       this.late.delete(turn.sessionId);
-    const claimed = await this.routing.claim(turn.mentionId);
-    if (!claimed || text === null) return NOTHING();
-    return this.exchange.route(context, { depth: turn.depth, receipt: receiptOf(turn), text });
+    if (!(await this.routing.claim(turn.mentionId))) return NOTHING();
+    const routed =
+      text === null
+        ? NOTHING()
+        : this.exchange.route(context, { depth: turn.depth, receipt: receiptOf(turn), text });
+    this.routing.close(turn.mentionId);
+    return routed;
   }
 
   private notice(code: string, parameters: Record<string, string | number>): HostedDecodedEvent {

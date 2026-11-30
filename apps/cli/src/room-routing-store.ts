@@ -61,6 +61,19 @@ export function roomRoutingFile(path: string, now: () => number = Date.now): Rou
   };
 }
 
+/** Whether the resident process of a holder `<pid>:<instance>` still runs, as the system says. */
+export function residentAlive(holder: string): boolean {
+  const pid = Number.parseInt(holder, 10);
+  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    // A process of another user exists too; only a missing one is gone.
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
 export class RoomRoutingStore {
   private state: RoutingState = EMPTY_ROUTING_STATE;
   private queued: RoutingChange[] = [];
@@ -68,8 +81,8 @@ export class RoomRoutingStore {
   private running: Promise<void> | null = null;
   /** Whether the last pump wrote what it was asked to. */
   private settled = true;
-  /** This store's claims, each named apart from every other process's. */
-  private readonly claimant = crypto.randomUUID();
+  /** This resident process, as the claims it makes name it: `<pid>:<instance>`. */
+  readonly holder = `${process.pid}:${crypto.randomUUID()}`;
   private claims = 0;
 
   constructor(
@@ -77,6 +90,8 @@ export class RoomRoutingStore {
     /** Absent, the state lives only as long as the process, as it did before it was kept. */
     private readonly file?: RoutingFile,
     private readonly track: (task: Promise<void>) => void = () => undefined,
+    /** Whether the resident process a claim names still runs. */
+    private readonly alive: (holder: string) => boolean = residentAlive,
   ) {}
 
   /**
@@ -159,30 +174,68 @@ export class RoomRoutingStore {
     this.change({ kind: "delivered", turn });
   }
 
-  /** Closes a mention's delivered turn: it was routed, or it ended with nothing to route. */
-  answered(mentionId: string): void {
-    this.change({ kind: "answered", mentionId, atMs: this.now() });
+  /** Whether a process that still runs holds a claim on the turn, this one or another. */
+  claimed(turn: DeliveredTurn): boolean {
+    const holder = turn.claim?.holder;
+    return holder !== undefined && (holder === this.holder || this.alive(holder));
   }
 
   /**
    * Claims a mention's delivered turn for routing, so that it is routed once whoever sees its
    * end: this process's live path, its recovery, or another resident process. The claim is
-   * written under the file's lock before the answer, and the first one stands. Without a file
-   * the claim is decided at once. With one, a file that cannot be written or takes longer than
-   * {@link CLAIM_WAIT_MS} leaves this process to decide alone, as before the state was kept.
+   * written under the file's lock before the answer, and the claim that holds the turn stands
+   * while its process runs. A claim whose process ended is taken over, so a turn claimed by a
+   * process that ended before it answered is still routed. The turn stays open until
+   * {@link close}.
+   *
+   * Without a file the claim is decided at once. With one, a file that cannot be written or
+   * takes longer than {@link CLAIM_WAIT_MS} leaves this process to decide alone, as before the
+   * state was kept.
    */
   claim(mentionId: string): boolean | Promise<boolean> {
     if (this.isAnswered(mentionId)) return false;
-    const by = `${this.claimant}:${++this.claims}`;
-    this.change({ kind: "claim", mentionId, atMs: this.now(), by });
-    if (this.file === undefined) return true;
-    const mine = () =>
-      this.state.answered.find((answered) => answered.mentionId === mentionId)?.by === by;
+    const turn = this.state.receipts.find((kept) => kept.mentionId === mentionId);
+    if (turn !== undefined && this.claimed(turn)) return false;
+    const by = `${this.holder}:${++this.claims}`;
+    const over = turn?.claim?.by;
+    this.change({
+      kind: "claim",
+      mentionId,
+      atMs: this.now(),
+      by,
+      holder: this.holder,
+      ...(over === undefined ? {} : { over }),
+    });
+    const mine = () => this.claimOf(mentionId) === by;
+    if (this.file === undefined) return mine();
     let timer: NodeJS.Timeout | undefined;
     const late = new Promise<boolean>((resolve) => {
       timer = setTimeout(() => resolve(true), CLAIM_WAIT_MS);
     });
     return Promise.race([this.sync().then(mine), late]).finally(() => clearTimeout(timer));
+  }
+
+  /** The claim that holds or closed the mention's turn, or undefined. */
+  private claimOf(mentionId: string): string | undefined {
+    return (
+      this.state.receipts.find((turn) => turn.mentionId === mentionId)?.claim?.by ??
+      this.state.answered.find((answered) => answered.mentionId === mentionId)?.by
+    );
+  }
+
+  /**
+   * Closes the mention whose turn this process claimed and routed. It is called in the same
+   * turn of the loop as the changes the routing made, so one write of the file records what
+   * the turn set off and that it is done.
+   */
+  close(mentionId: string): void {
+    const by = this.claimOf(mentionId);
+    this.change({
+      kind: "answered",
+      mentionId,
+      atMs: this.now(),
+      ...(by === undefined ? {} : { by }),
+    });
   }
 
   isAnswered(mentionId: string): boolean {

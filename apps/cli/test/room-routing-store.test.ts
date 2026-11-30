@@ -79,7 +79,7 @@ describe("the routing store", () => {
     const file = sharedFile();
     const store = new RoomRoutingStore(() => 5, file);
     file.fail(true);
-    store.answered("mnt_1");
+    store.close("mnt_1");
     await store.sync();
     expect(store.isAnswered("mnt_1")).toBe(true);
     expect(file.kept().answered).toEqual([]);
@@ -97,7 +97,7 @@ describe("the routing store", () => {
       (task) => void tasks.push(task),
     );
     // The change is made in the turn of the loop where the first write's pump has just ended.
-    const first = store.sync().then(() => store.answered("mnt_late"));
+    const first = store.sync().then(() => store.close("mnt_late"));
     await first;
     while (tasks.length > 0) await Promise.all(tasks.splice(0));
     expect(file.kept().answered.map((answered) => answered.mentionId)).toEqual(["mnt_late"]);
@@ -113,6 +113,34 @@ describe("the routing store", () => {
     expect(file.kept().answered).toHaveLength(1);
     // Whoever asks again is refused at once, from memory.
     expect(old.claim("mnt_1")).toBe(false);
+    expect(current.claim("mnt_1")).toBe(false);
+  });
+
+  it("keeps a claimed turn open until it is closed, and takes over a claim whose process ended", async () => {
+    const file = sharedFile();
+    const turn = { depth: 1, eventId: "evt_1", mention, deliveredAtMs: 5 };
+    const ended = new Set<string>();
+    const alive = (holder: string) => !ended.has(holder);
+    const old = new RoomRoutingStore(() => 5, file, undefined, alive);
+    const current = new RoomRoutingStore(() => 6, file, undefined, alive);
+    old.delivered({ ...turn, mentionId: "mnt_1", sessionId: "s-ciel" });
+    expect(await old.claim("mnt_1")).toBe(true);
+    // Claimed, not closed: the turn is still open, and held by a process that runs.
+    await current.sync();
+    const [open] = current.open("s-ciel");
+    expect(open?.claim?.holder).toBe(old.holder);
+    expect(open === undefined ? null : current.claimed(open)).toBe(true);
+    expect(current.claim("mnt_1")).toBe(false);
+    expect(old.claim("mnt_1")).toBe(false);
+
+    // The old process ends before it answers: the claim is taken over, and closed once.
+    ended.add(old.holder);
+    expect(open === undefined ? null : current.claimed(open)).toBe(false);
+    expect(await current.claim("mnt_1")).toBe(true);
+    current.close("mnt_1");
+    await current.sync();
+    expect(file.kept().receipts).toEqual([]);
+    expect(file.kept().answered.map((answered) => answered.mentionId)).toEqual(["mnt_1"]);
     expect(current.claim("mnt_1")).toBe(false);
   });
 
@@ -137,7 +165,7 @@ describe("the routing store", () => {
     store.delivered({ ...turn, mentionId: "mnt_1", sessionId: "s-ciel" });
     store.delivered({ ...turn, mentionId: "mnt_2", sessionId: "s-arin" });
     expect(store.open("s-ciel").map((item) => item.mentionId)).toEqual(["mnt_1"]);
-    store.answered("mnt_1");
+    store.close("mnt_1");
     expect(store.open().map((item) => item.mentionId)).toEqual(["mnt_2"]);
     await store.sync();
   });
