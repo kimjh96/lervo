@@ -74,7 +74,7 @@ function harness(answers: TurnReconciliation[], options: { delivers?: boolean } 
     timer.run();
     await new Promise((resolve) => setTimeout(resolve, 0));
   };
-  return { retries, timers, delivered, fire, waiting: () => waiting };
+  return { retries, ports, timers, delivered, fire, waiting: () => waiting };
 }
 
 describe("checking again after a turn that ended unchecked", () => {
@@ -126,6 +126,26 @@ describe("checking again after a turn that ended unchecked", () => {
     await unrouted.fire();
     expect(unrouted.delivered).toHaveLength(1);
     expect(unrouted.waiting()).toEqual(wait);
+  });
+
+  it("drops a check's result when the session's new turn started while it ran", async () => {
+    let finish: (answer: TurnReconciliation) => void = () => undefined;
+    const { retries, ports, timers, delivered, waiting } = harness([]);
+    ports.reconcile = () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      });
+    await retries.ended("s-ciel");
+    timers[0]!.run();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    retries.started("s-ciel");
+    finish(
+      reconciled(["src/a.ts"], "Lervo found changes in this turn that conflict with other work."),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // The new turn's own Stop blocks on the conflict, since the check recorded no entry for it.
+    expect(delivered).toEqual([]);
+    expect(waiting()).toEqual(wait);
   });
 
   it("leaves a session's new turn to its own Stop", async () => {

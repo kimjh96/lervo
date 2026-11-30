@@ -1,7 +1,7 @@
 // A path is held for another agent only while that agent's own worktree has an uncommitted change
 // on it that the integration target does not already have (#811, #819).
-import { readFile, writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { readFile, rm, writeFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -103,6 +103,22 @@ describe("a recorded change holds only while the holder's worktree still has it"
     const reason = await refusal(app.second.sessionId, app.second.worktree, "src/a.ts");
     expect(reason).toContain(
       `\`src/a.ts\` has an uncommitted change by Arin (Developer): Lervo sees \`src/a.ts\` modified in Arin's worktree \`${app.first.worktree}\`.`,
+    );
+  });
+
+  it("holds as recorded when Lervo cannot look at the holder's worktree, or Git answers for another", async () => {
+    await firstHoldsA();
+    const couldNotLook = `Lervo could not look at Arin's worktree \`${app.first.worktree}\` just now.`;
+    // The worktree's `.git` is gone, so Git cannot answer there.
+    await rm(resolve(app.first.worktree, ".git"));
+    const failed = await refusal(app.second.sessionId, app.second.worktree, "src/a.ts");
+    expect(failed).toContain("`src/a.ts` was changed by Arin (Developer)");
+    expect(failed).toContain(couldNotLook);
+
+    // A repository around the worktree answers for itself, which never releases the path.
+    await git(dirname(app.first.worktree), "init", "--quiet");
+    expect(await refusal(app.second.sessionId, app.second.worktree, "src/a.ts")).toContain(
+      couldNotLook,
     );
   });
 

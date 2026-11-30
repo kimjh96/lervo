@@ -402,7 +402,7 @@ describe("conflicts that persist, and changes that are not the conversation's", 
     expect(await turnCheckWaitOf(path, first.sessionId)).toBeNull();
   });
 
-  it("checks a waiting session for the resident without leaving its conflicts unresolved", async () => {
+  it("checks a waiting session for the resident and records no conflict its agent has not seen", async () => {
     const { first, second } = app;
     expect(await write(first.sessionId, first.worktree, "src/a.ts")).toBe("{}\n");
     await writeFile(resolve(second.worktree, "src/a.ts"), "export const a = 2;\n");
@@ -412,7 +412,24 @@ describe("conflicts that persist, and changes that are not the conversation's", 
       uncommittedPaths: ["src/a.ts"],
       conflicts: [{ code: "path_leased", paths: ["src/a.ts"] }],
     });
-    // The conflict comes back for the agent to handle when it resumes.
+    // The conflict comes back for the agent to handle when it resumes, and the claim log keeps
+    // no entry for it: if Lervo's turn never reaches the agent, its next Stop still blocks.
+    expect(checked.blockReason).toContain("`src/a.ts` is claimed by Arin (Developer)");
+    expect(claimLogStates(second.sessionId)).toEqual([]);
+    const next = await stop(second.sessionId, second.worktree);
+    expect(next.decision).toBe("block");
+    expect(next.reason).toContain("`src/a.ts` is claimed by Arin (Developer)");
+  });
+
+  it("names a conflict the turn's first Stop already blocked on when the resident checks", async () => {
+    const { first, second } = app;
+    expect(await write(first.sessionId, first.worktree, "src/a.ts")).toBe("{}\n");
+    await writeFile(resolve(second.worktree, "src/a.ts"), "export const a = 2;\n");
+    // The first Stop blocks on the conflict and records it; the final one could not check.
+    expect((await stop(second.sessionId, second.worktree)).decision).toBe("block");
+    expect(claimLogStates(second.sessionId)).toMatchObject([{ state: "refused" }]);
+    const checked = await reconcileWaitingSession(second.sessionId);
+    // Never "nothing conflicts" while a known conflict remains.
     expect(checked.blockReason).toContain("`src/a.ts` is claimed by Arin (Developer)");
     expect(claimLogStates(second.sessionId)).toMatchObject([{ state: "refused" }]);
   });

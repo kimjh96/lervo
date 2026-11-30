@@ -50,6 +50,12 @@ export interface TurnReconciliationInput {
    * check records the turn for the resident, and a run that checked drops the session's wait.
    */
   readonly waitsPath?: string;
+  /**
+   * The resident's check after an unchecked turn (#819): the block reason names every conflict,
+   * known or new, and the claim log records no new entry, so the agent's next `Stop` still blocks
+   * on a conflict this check found if Lervo's turn never reached the agent.
+   */
+  readonly resident?: boolean;
 }
 
 export interface TurnReconciliation {
@@ -129,10 +135,13 @@ export async function reconcileConversationTurn(
       workspaceId: conversation.workspaceId,
       conflicts: reconciliation.conflicts,
       final: input.final,
+      ...(input.resident === true ? { recordNew: false } : {}),
       now,
     }).catch(() => null);
-    // Only a conflict the claim log did not hold yet blocks, so one that persists blocks once.
-    const blocking = settled?.newConflicts ?? [];
+    // Only a conflict the claim log did not hold yet blocks, so one that persists blocks once. The
+    // resident's word names every conflict, since its agent may not have seen the earlier ones.
+    const blocking =
+      input.resident === true ? reconciliation.conflicts : (settled?.newConflicts ?? []);
     return {
       blockReason: input.final || blocking.length === 0 ? null : reconciliationMessage(blocking),
       reconciliation,
@@ -209,6 +218,7 @@ export async function reconcileWaitingSession(
     providerSessionId,
     workingDirectory: process.cwd(),
     final: false,
+    resident: true,
     deadline: performance.now() + WAITING_RECONCILIATION_MS,
     ports: { ...ports, launchOfSession: () => Promise.resolve(launch) },
   });

@@ -2,6 +2,8 @@
 // hold"): which of the entries its recorded changes hold still have an uncommitted change there
 // that the integration target does not already have. The judgment applies it under the lock, so
 // a stale record, or a patch that landed on the target under another commit, no longer blocks.
+import { realpath } from "node:fs/promises";
+
 import {
   readHeldChangeCandidates,
   type HeldChange,
@@ -78,9 +80,11 @@ async function landedFiles(
   if (tree === null) return null;
   const onTarget = new Map<string, string>();
   for (const entry of fields(tree)) {
-    const [meta, file] = entry.split("\t");
-    const [, type, object] = (meta ?? "").split(" ");
-    if (file !== undefined && type === "blob" && object !== undefined) onTarget.set(file, object);
+    // A file name may hold a tab; only the first one ends the mode, type, and object.
+    const tab = entry.indexOf("\t");
+    if (tab < 0) continue;
+    const [, type, object] = entry.slice(0, tab).split(" ");
+    if (type === "blob" && object !== undefined) onTarget.set(entry.slice(tab + 1), object);
   }
   const present = files.filter((item) => item.change !== "deleted");
   const hashed =
@@ -103,6 +107,23 @@ async function landedFiles(
   return landed;
 }
 
+/**
+ * Whether Git answers for the holder's worktree itself. A worktree whose `.git` is gone inside
+ * another repository would answer for that one, and release every entry it does not change.
+ */
+async function ownCheckout(
+  candidate: HeldChangeCandidate,
+  remaining: () => number,
+): Promise<boolean> {
+  const top = (await git(candidate.worktree, ["rev-parse", "--show-toplevel"], remaining))?.trim();
+  if (top === undefined || top === "") return false;
+  const [own, answered] = await Promise.all([
+    realpath(candidate.worktree).catch(() => null),
+    realpath(top).catch(() => null),
+  ]);
+  return own !== null && own === answered;
+}
+
 const under = (file: string, entry: string) => file === entry || file.startsWith(`${entry}/`);
 
 /**
@@ -113,6 +134,7 @@ export async function reviewHeldChange(
   candidate: HeldChangeCandidate,
   remaining: () => number,
 ): Promise<HeldChangeReview | null> {
+  if (!(await ownCheckout(candidate, remaining))) return null;
   const status = await git(
     candidate.worktree,
     [
