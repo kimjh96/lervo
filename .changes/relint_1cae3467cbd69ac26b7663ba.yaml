@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_1cae3467cbd69ac26b7663ba"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A turn that asks another agent first reaches each waiting agent once as progress; the owner's turn the interface could not check for mentions reaches the agents it mentions when the lead's turn ends; and a decoder that opens again without its session keeps it."

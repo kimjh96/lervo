@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_f278aece5cd92114efaec8bf"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Accept the decoder of the run that ended in the session host's exit report and advertise session.decoder"
