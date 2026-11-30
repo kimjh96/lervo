@@ -1,5 +1,7 @@
 // The sidebar row's working marks and the header's participant marks come and go with motion
 // (ADE motion, "Coming and going" and "Space"; owner, 2026-11-29).
+import { readFile } from "node:fs/promises";
+
 import type { AgentSummary } from "@lervo/session-host-contract";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -46,5 +48,31 @@ describe("motion of the row's and the header's marks", () => {
     // presence places then hold nothing, so their space is closed until an agent works or joins.
     expect(render(createElement(WorkingMarks, { workspace: row }))).toBe("");
     expect(render(createElement(ParticipantMarks, { participants: ["agt_arin"] }))).toBe("");
+  });
+
+  it("gives each mark's place its own share of the overlap, so the ring follows the marks that stay", async () => {
+    const css = (
+      await readFile(
+        new URL("../src/features/agents/view/MarkStack.module.css", import.meta.url),
+        "utf8",
+      )
+    ).replace(/\/\*[\s\S]*?\*\//gu, "");
+    const rule = (selector: string) =>
+      new RegExp(`(?:^|\\})\\s*${selector}\\s*\\{([^}]*)\\}`, "u").exec(css)?.[1] ?? "";
+    // Half of the overlap on each side of every place, and the two outer halves back on the group:
+    // a place that closes takes its whole share with it, and the group's box, which the working
+    // ring is drawn around, ends exactly on the marks that stay.
+    expect(rule("\\.mark")).toContain("margin-inline: calc(var(--space-4) / -2);");
+    expect(rule("\\.marks")).toContain("padding-inline: calc(var(--space-4) / 2);");
+    // No mark's margin depends on the marks beside it: such a margin stayed on a mark while the
+    // one before it left, and the ring ended narrower than the mark that stayed.
+    for (const [selector, body] of [...css.matchAll(/([^{}]+)\{([^}]*)\}/gu)].map((match) => [
+      match[1] ?? "",
+      match[2] ?? "",
+    ]))
+      if (/margin/u.test(body)) expect(selector.trim()).toBe(".mark");
+    // A mark keeps its cut while any mark after it stays, so the cut holds through a change in
+    // between; only a mark with nothing staying after it is whole.
+    expect(css).toContain(".mark:has(~ .mark:not([data-leaving]))");
   });
 });

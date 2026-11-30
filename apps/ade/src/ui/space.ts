@@ -59,6 +59,9 @@ export function marginsOf(element: Element, axis: SpaceAxis): Margins {
 
 const NO_MARGINS: Margins = [0, 0];
 
+/** Each element's latest move, which alone ends the clipping when it is cancelled. */
+const latestMove = new WeakMap<HTMLElement, Animation>();
+
 /**
  * Moves an element's space from one size to another on the fade easing, so the content around it
  * slides instead of jumping (ADE motion, "Space"). What overflows the moving space along its axis
@@ -99,7 +102,13 @@ export function moveSpace(
     [frame(move.from, move.margins?.from), frame(move.to, move.margins?.to)],
     { duration: move.duration, easing: motion.fadeEasing, fill: "forwards" },
   );
-  animation.addEventListener("cancel", () => element.style.removeProperty(clipped));
+  latestMove.set(element, animation);
+  // A cancelled move reports it later, after the move that replaced it has begun: only the
+  // element's latest move ends the clipping, so the content never shows outside a space that
+  // still moves, as a mark that came back did outside its row's working ring (2026-11-30).
+  animation.addEventListener("cancel", () => {
+    if (latestMove.get(element) === animation) element.style.removeProperty(clipped);
+  });
   animation.addEventListener("finish", () => {
     if (!move.hold) animation.cancel();
   });
@@ -107,9 +116,29 @@ export function moveSpace(
 }
 
 /**
+ * Fades an item that came back while it was leaving in from the strength its leaving fade had
+ * reached, so it turns around where it is instead of showing whole in one frame (ADE motion,
+ * principle 6). The fade ran with the closing move, over the same duration on the same easing, so
+ * the move's progress is how much of the item had faded: 1 once the move holds its end. Nothing
+ * fades without a closing move, as under reduced motion, where no fade ran.
+ */
+export function returnFade(element: HTMLElement, closing: Pick<Animation, "effect"> | null): void {
+  const faded = closing?.effect?.getComputedTiming().progress;
+  if (faded == null) return;
+  element.animate([{ opacity: 1 - faded }, { opacity: 1 }], {
+    duration: motion.enterMs,
+    easing: motion.fadeEasing,
+  });
+}
+
+/**
  * The space of one list item that arrives while the person watches or leaves the list: it opens
  * from nothing when the item mounts as an arrival and closes to nothing when it starts leaving,
- * with the item's own fade (ADE motion, "Space").
+ * with the item's own fade (ADE motion, "Space"). An item that comes back while it leaves opens
+ * again from the size it had closed to and fades back in from where its fade was. Its closed space
+ * was held until the item unmounted, so one that came back kept no width or height for as long as
+ * it stayed: a working agent's mark left its row's ring around the marks beside it, and a quick
+ * fold and unfold left the sub-conversations' rows shut (owner, 2026-11-30).
  */
 export function useItemSpace<T extends HTMLElement>(
   arrived: boolean,
@@ -119,35 +148,29 @@ export function useItemSpace<T extends HTMLElement>(
 ): RefObject<T | null> {
   const element = useRef<T>(null);
   const animation = useRef<Animation | null>(null);
-  // Only an item that mounts as an arrival opens; one that was already listed stays still.
-  const arrivedOnMount = useRef(arrived);
+  // Whether the item's space is open: null until an item that mounts as an arrival has opened it.
+  // Only such an item opens; one that was already listed stays still.
+  const open = useRef<boolean | null>(arrived ? null : true);
   useLayoutEffect(() => {
     const item = element.current;
-    if (item === null || !arrivedOnMount.current) return;
-    animation.current = moveSpace(item, {
-      axis,
-      from: 0,
-      to: sizeOf(item, axis),
-      duration: motion.enterMs,
-      hold: false,
-      margins: { from: NO_MARGINS, to: marginsOf(item, axis) },
-    });
-    // The axis is fixed for an item's life.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  useLayoutEffect(() => {
-    const item = element.current;
-    if (item === null || !leaving) return;
-    const from = sizeOf(item, axis);
-    const margins = marginsOf(item, axis);
+    const was = open.current;
+    if (item === null || was === !leaving) return;
+    open.current = !leaving;
+    // An arrival opens from nothing. Any later move reads the size and margins while the running
+    // move still applies, so it continues from where that one is.
+    const arriving = was === null && !leaving;
+    const from = arriving ? 0 : sizeOf(item, axis);
+    const margins = arriving ? NO_MARGINS : marginsOf(item, axis);
+    if (!leaving) returnFade(item, animation.current);
     animation.current?.cancel();
+    // With the closing move cancelled, an item that came back lays out at the size it opens to.
     animation.current = moveSpace(item, {
       axis,
       from,
-      to: 0,
-      duration: motion.leaveMs,
-      hold: true,
-      margins: { from: margins, to: NO_MARGINS },
+      to: leaving ? 0 : sizeOf(item, axis),
+      duration: leaving ? motion.leaveMs : motion.enterMs,
+      hold: leaving,
+      margins: { from: margins, to: leaving ? NO_MARGINS : marginsOf(item, axis) },
     });
   }, [leaving, axis]);
   return element;

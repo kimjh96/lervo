@@ -136,7 +136,17 @@ function contrastDeclarations(tokens, mode) {
   return lines.join("\n");
 }
 
-/** The motion durations in milliseconds, for motion that script drives, such as streamed text. */
+/**
+ * The easings script drives motion with: it moves space and turns fades on the fade easing alone.
+ * The other curves stay in the stylesheet, so the interface's bundle carries none it never reads
+ * (ADE performance, "Size").
+ */
+const SCRIPT_EASINGS = new Set(["fade"]);
+
+/**
+ * The motion durations in milliseconds and the script easings, for motion that script drives, such
+ * as streamed text and moving space.
+ */
 export function renderMotion(tokens) {
   const durations = Object.fromEntries(
     Object.entries(tokens.motion.duration).map(([name, token]) => [
@@ -146,7 +156,7 @@ export function renderMotion(tokens) {
   );
   const easings = Object.fromEntries(
     Object.entries(tokens.motion.easing)
-      .filter(([name]) => !name.startsWith("$"))
+      .filter(([name]) => SCRIPT_EASINGS.has(name))
       .map(([name, token]) => [
         `${name}Easing`,
         `cubic-bezier(${token.$value.map((value) => String(value)).join(", ")})`,
