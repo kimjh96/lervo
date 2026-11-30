@@ -26,7 +26,8 @@ jobs:
       tree: ${{ steps.plan.outputs.tree }}
       reuse: ${{ steps.plan.outputs.reuse }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # Planning reads GitHub through the rate-limit retry, which may wait 15 minutes in all.
+    timeout-minutes: 20
     permissions:
       contents: read
       # Reuse lookup reads earlier runs, jobs and release-subject artifacts of this repository.

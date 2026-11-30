@@ -8,8 +8,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use lervo_session_core::ports::{
-    CommandOutcome, ConversationMode, Core, Decoded, Failure, FailureCode, Launch, RoomDelivery,
-    StreamDecoder, TranscriptPage,
+    ChangeSink, CommandOutcome, ConversationMode, Core, Decoded, Failure, FailureCode, Launch,
+    ListChange, RoomDelivery, StreamDecoder, TranscriptPage,
 };
 use lervo_session_core::status::SessionEvent;
 use lervo_session_core::transcript::{Content, Input};
@@ -30,7 +30,11 @@ use tokio::net::UnixStream;
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::sync::oneshot;
 
-struct FakeCore;
+/// The fake core, with where its host listens for list changes.
+#[derive(Default)]
+struct FakeCore {
+    changes: std::sync::OnceLock<ChangeSink>,
+}
 
 /// The `room.join` arguments the fake core received: workspace, agent, and instruction.
 static JOINS: std::sync::Mutex<Vec<(String, String, String)>> = std::sync::Mutex::new(Vec::new());
@@ -340,9 +344,6 @@ impl Core for FakeCore {
         command: &str,
         arguments: Map<String, Value>,
     ) -> Result<CommandOutcome, Failure> {
-        if command != "room.join" {
-            return Err(Failure::new(FailureCode::ApplicationUnavailable));
-        }
         let text = |name: &str| {
             arguments
                 .get(name)
@@ -350,6 +351,19 @@ impl Core for FakeCore {
                 .unwrap_or_default()
                 .to_owned()
         };
+        if command != "room.join" {
+            // The core reports what a command outside this interface changed; here the command
+            // itself stands in for the CLI, and gets no answer.
+            let change = match command {
+                "agent.hire" => Some(ListChange::Agents(Some(text("projectId")))),
+                "workspace.retire" => Some(ListChange::Workspaces),
+                _ => None,
+            };
+            if let (Some(change), Some(report)) = (change, self.changes.get()) {
+                report(change);
+            }
+            return Err(Failure::new(FailureCode::ApplicationUnavailable));
+        }
         JOINS
             .lock()
             .unwrap()
@@ -428,6 +442,10 @@ impl Core for FakeCore {
                 transcript: false,
             }),
         })
+    }
+
+    fn report_changes(&self, sink: ChangeSink) {
+        let _ = self.changes.set(sink);
     }
 
     async fn session_exited(&self, session_id: &str, exit_code: Option<u8>) {
@@ -561,7 +579,7 @@ async fn started(
     let serving = {
         let layout = layout.clone();
         tokio::spawn(async move {
-            run(&layout, FakeCore, identity(), async {
+            run(&layout, FakeCore::default(), identity(), async {
                 let _ = stopped.await;
             })
             .await
@@ -665,7 +683,7 @@ async fn lets_only_one_session_host_run_per_state_directory() {
     let directory = tempfile::tempdir().unwrap();
     let state = directory.path().join("host");
     let (layout, stop, serving) = started(state.clone()).await;
-    let second = run(&layout, FakeCore, identity(), async {}).await;
+    let second = run(&layout, FakeCore::default(), identity(), async {}).await;
     assert!(matches!(second, Err(ServeError::AlreadyRunning)));
     stop.send(()).unwrap();
     serving.await.unwrap().unwrap();
@@ -949,6 +967,56 @@ async fn reports_every_session_status_to_a_watching_connection_without_output() 
         panic!("expected the current status")
     };
     assert_eq!(snapshot.status, SessionStatusMessageStatus::Ended);
+
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn tells_watching_connections_which_list_changed_outside_the_interface() {
+    let directory = tempfile::tempdir().unwrap();
+    let (layout, stop, serving) = started(directory.path().join("host")).await;
+    let mut watcher = Client::connect(&layout).await;
+    watcher.send(json!({"kind": "sessions.watch"})).await;
+    let mut other = Client::connect(&layout).await;
+
+    for (request, command, arguments) in [
+        (
+            "req_1",
+            "agent.hire",
+            json!({"projectId": "prj_1", "role": "engineer"}),
+        ),
+        ("req_2", "workspace.retire", json!({"workspaceId": "wks_1"})),
+    ] {
+        other
+            .send(json!({
+                "kind": "application.command",
+                "requestId": request,
+                "command": command,
+                "arguments": arguments,
+            }))
+            .await;
+        // Only the watching connection hears of the change; the other gets its own answer.
+        assert!(matches!(
+            other.next_message().await,
+            HostMessage::RequestFailedMessage(_)
+        ));
+    }
+    let mut seen = Vec::new();
+    for _ in 0..2 {
+        let HostMessage::NoticeMessage(notice) = watcher.next_message().await else {
+            panic!("expected a notice")
+        };
+        assert_eq!(notice.code.as_str(), "lists_changed");
+        seen.push(serde_json::to_value(&notice.parameters).unwrap());
+    }
+    assert_eq!(
+        seen,
+        [
+            json!({"list": "agents", "projectId": "prj_1"}),
+            json!({"list": "workspaces"}),
+        ]
+    );
 
     stop.send(()).unwrap();
     serving.await.unwrap().unwrap();

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_abd4dcc87a9ef80ee9413038"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The context server hands a hook that arrives while it serves one to a lane process instead of declining it. Up to two lanes start on overflow and stop after five unused minutes. A server or lane that exits after a served hook's abandoned work restarts without a growing delay."

@@ -5,7 +5,9 @@
 #![cfg(unix)]
 
 use lervo_core_link::CoreLink;
-use lervo_session_core::ports::{ConversationMode, Core, Decoded, FailureCode, StreamDecoder};
+use lervo_session_core::ports::{
+    ConversationMode, Core, Decoded, FailureCode, ListChange, StreamDecoder,
+};
 use lervo_session_core::status::SessionEvent;
 use lervo_session_core::transcript::{Content, Input};
 use serde_json::{Map, Value, json};
@@ -372,7 +374,27 @@ fn following(program: &std::path::Path, starts: &std::path::Path) -> CoreLink {
 fn upgrade(program: &std::path::Path) {
     let mut text = std::fs::read_to_string(program).unwrap();
     text.push_str("# upgraded\n");
-    std::fs::write(program, text).unwrap();
+    replace(program, &text);
+}
+
+/// Puts `text` in place of the executable at `program`, as an installer renames a new file over
+/// the old one. The text reaches the file through `cp`, so this process never holds the new file
+/// open for writing: on Linux, a process started from a file that a forked child of another test
+/// still holds open for writing fails with `ETXTBSY`, which made follow checks flaky in CI.
+fn replace(program: &std::path::Path, text: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let name = program.file_name().unwrap().to_string_lossy().into_owned();
+    let source = program.with_file_name(format!("{name}.source"));
+    let staged = program.with_file_name(format!("{name}.staged"));
+    std::fs::write(&source, text).unwrap();
+    let copied = std::process::Command::new("cp")
+        .arg(&source)
+        .arg(&staged)
+        .status()
+        .unwrap();
+    assert!(copied.success());
+    std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::rename(&staged, program).unwrap();
 }
 
 fn started(starts: &std::path::Path) -> usize {
@@ -598,14 +620,14 @@ async fn keeps_the_old_process_when_the_new_executable_exits_at_once() {
     let core = following(&program, &starts);
     core.command("workspace.list", none()).await.unwrap();
     let complete = std::fs::read_to_string(&program).unwrap();
-    std::fs::write(&program, "#!/bin/sh\nexit 1\n").unwrap();
+    replace(&program, "#!/bin/sh\nexit 1\n");
     assert!(
         core.follow_install().await,
         "the outdated process still takes new work"
     );
     assert!(core.command("provider.list", none()).await.is_ok());
     assert_eq!(started(&starts), 1, "the outdated process kept serving");
-    std::fs::write(&program, format!("{complete}# upgraded\n")).unwrap();
+    replace(&program, &format!("{complete}# upgraded\n"));
     assert!(
         !core.follow_install().await,
         "a later check starts the installed one"
@@ -974,5 +996,147 @@ async fn asks_for_questions_and_answers_them_only_through_a_process_that_adverti
         assert_eq!(bytes, b"Blue\n");
         assert_eq!(shown.len(), 1);
         let _ = std::fs::remove_file(&reports);
+    }
+}
+
+/// The list changes `core` reports from now on.
+fn changes(core: &CoreLink) -> tokio::sync::mpsc::UnboundedReceiver<ListChange> {
+    let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
+    core.report_changes(Box::new(move |change| {
+        let _ = sender.send(change);
+    }));
+    receiver
+}
+
+/// How often the stand-in was asked to watch, by the lines it collected.
+fn watch_asks(reports: &std::path::Path) -> usize {
+    std::fs::read_to_string(reports)
+        .unwrap_or_default()
+        .lines()
+        .filter(|line| line.contains("changes.watch"))
+        .count()
+}
+
+#[tokio::test]
+async fn asks_a_core_that_advertises_it_to_watch_once_and_passes_its_changes_on() {
+    let reports = std::env::temp_dir().join(format!("lervo-watch-asks-{}.log", std::process::id()));
+    let _ = std::fs::remove_file(&reports);
+    let core = reporting("watching", &reports);
+    let mut seen = changes(&core);
+    core.command("workspace.list", none()).await.unwrap();
+
+    // Once the watch runs, every list reloads, since a change before it went unseen; the
+    // core's own report arrives beside them, in either order.
+    let mut first = Vec::new();
+    for _ in 0..3 {
+        let change = tokio::time::timeout(std::time::Duration::from_secs(10), seen.recv());
+        first.push(change.await.unwrap().unwrap());
+    }
+    assert!(first.contains(&ListChange::Workspaces));
+    assert!(first.contains(&ListChange::Agents(None)));
+    assert!(first.contains(&ListChange::Agents(Some("prj_1".to_owned()))));
+
+    // The interface's next lists ask nothing more of the same process.
+    core.command("workspace.list", none()).await.unwrap();
+    core.command("workspace.list", none()).await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert_eq!(watch_asks(&reports), 1);
+    assert!(seen.try_recv().is_err(), "nothing changed since");
+    let _ = std::fs::remove_file(&reports);
+}
+
+#[tokio::test]
+async fn asks_no_core_to_watch_that_did_not_advertise_it_or_when_nothing_listens() {
+    for (release, listens) in [("current", true), ("older", true), ("watching", false)] {
+        let reports = std::env::temp_dir().join(format!(
+            "lervo-watch-none-{release}-{}.log",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&reports);
+        let core = reporting(release, &reports);
+        let mut seen = listens.then(|| changes(&core));
+        core.command("workspace.list", none()).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        assert_eq!(watch_asks(&reports), 0, "{release}");
+        if let Some(seen) = &mut seen {
+            assert!(seen.try_recv().is_err(), "{release}");
+        }
+        // The link still answers: an unasked process never saw a request it cannot validate.
+        core.command("workspace.list", none()).await.unwrap();
+        let _ = std::fs::remove_file(&reports);
+    }
+}
+
+#[tokio::test]
+async fn asks_again_at_the_next_list_after_a_core_refused_to_watch() {
+    let reports =
+        std::env::temp_dir().join(format!("lervo-watch-refused-{}.log", std::process::id()));
+    let _ = std::fs::remove_file(&reports);
+    let core = reporting("unwatching", &reports);
+    let mut seen = changes(&core);
+    for asked in 1..=2 {
+        core.command("workspace.list", none()).await.unwrap();
+        for _ in 0..100 {
+            if watch_asks(&reports) == asked {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        assert_eq!(watch_asks(&reports), asked);
+        // The refusal must be recorded before the next list, or that list would not ask.
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert!(
+        seen.try_recv().is_err(),
+        "a watch that never ran reloads nothing"
+    );
+    let _ = std::fs::remove_file(&reports);
+}
+
+#[tokio::test]
+async fn asks_an_unreachable_core_again_and_reports_every_list_once_it_answers() {
+    // On 2026-11-30 the first list after a session host restart failed while the resident
+    // process was starting, and nothing asked again.
+    for release in ["fragile", "brittle"] {
+        let directory = std::env::temp_dir().join(format!(
+            "lervo-core-link-revive-{release}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = format!("{}/tests/fake-resident.sh", env!("CARGO_MANIFEST_DIR"));
+        let arguments = [release, "reports", "starts"]
+            .map(|name| match name {
+                "reports" | "starts" => directory.join(name).display().to_string(),
+                release => release.to_owned(),
+            })
+            .to_vec();
+        let core = CoreLink::new(path, arguments).unwrap();
+        let mut seen = changes(&core);
+
+        let failure = core.command("workspace.list", none()).await.unwrap_err();
+        assert_eq!(
+            failure.code,
+            FailureCode::ApplicationUnavailable,
+            "{release}"
+        );
+        assert!(seen.try_recv().is_err(), "{release}: nothing answered yet");
+
+        // The session host asks again by itself; the interface is told when the core answers.
+        // A watching core's own report of one project may arrive between the two.
+        let mut told = Vec::new();
+        while !(told.contains(&ListChange::Workspaces) && told.contains(&ListChange::Agents(None)))
+        {
+            let change = tokio::time::timeout(std::time::Duration::from_secs(10), seen.recv());
+            told.push(change.await.expect(release).unwrap());
+        }
+        core.command("workspace.list", none()).await.unwrap();
+        let starts = std::fs::read_to_string(directory.join("starts")).unwrap();
+        assert_eq!(
+            starts.lines().count(),
+            2,
+            "{release}: one start failed, one answers"
+        );
+        let _ = std::fs::remove_dir_all(&directory);
     }
 }

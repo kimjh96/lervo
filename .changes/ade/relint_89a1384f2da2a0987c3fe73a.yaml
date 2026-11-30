@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_89a1384f2da2a0987c3fe73a"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Send a room command to a resident core that started after the one whose commands were recorded, give an agent a delivery once when the core offers it again, ask the mention check again before the lead gets the turn alone, and name the failed command in the diagnostics log"

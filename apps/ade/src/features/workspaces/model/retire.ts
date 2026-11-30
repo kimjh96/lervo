@@ -4,19 +4,10 @@ import {
   RequestFailure,
   type SessionHost,
 } from "../../../ports";
-import { create } from "zustand";
 
 import { reloadWorkspaces } from "./controller";
+import { useKeptChanges } from "./kept-changes";
 import { useWorkspaceStore } from "./store";
-
-/**
- * The changes the last removal kept, with the Git command that brings them back, which the start
- * screen shows until the person dismisses it or removes another workspace.
- */
-export const useKeptChanges = create<{
-  restore: string | null;
-  dismiss: () => void;
-}>((set) => ({ restore: null, dismiss: () => set({ restore: null }) }));
 
 /** How long a stopped session may take to end: the session host's 8 s grace, with room. */
 const STOP_WAIT_MS = 15_000;
@@ -95,7 +86,12 @@ export async function retireWorkspace(input: {
     workspaceId: input.workspaceId,
     ...(input.discardChanges === true ? { discardChanges: true } : {}),
   });
-  useKeptChanges.setState({ restore: result.keptChanges?.restore ?? null });
+  useKeptChanges.setState({
+    restore: result.keptChanges?.restore ?? null,
+    workspaceId: result.keptChanges === undefined ? null : input.workspaceId,
+    restoring: false,
+    failure: null,
+  });
   const store = useWorkspaceStore.getState();
   if (store.selected === input.workspaceId) store.select(null);
   await reloadWorkspaces(input.commands, input.lists).catch(() => undefined);

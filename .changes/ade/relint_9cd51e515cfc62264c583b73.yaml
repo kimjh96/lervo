@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_9cd51e515cfc62264c583b73"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Answer a base command from the current resident core while another request waits for an upgraded Lervo CLI to answer"
