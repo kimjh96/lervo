@@ -1,5 +1,5 @@
 "schemaVersion": 1
-"intentId": "relint_38a60ae9ccbbc1e0ed1c913c"
+"intentId": "relint_880e37cae9dfda9ea3cfef09"
 "package": "@lervo/ade"
 "impact": "patch"
 "summary": "A session whose working directory is missing or not a directory fails to start with working_directory_unavailable instead of starting a terminal in the home directory"
