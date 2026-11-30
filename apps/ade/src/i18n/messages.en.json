@@ -624,8 +624,8 @@
     "description": "A quiet line at a turn's end when the core could not read the turn's summary; {code} is the protocol code. Reopening the conversation asks again."
   },
   "conversation.turn.took": {
-    "defaultMessage": "{minutes, plural, =0 {{seconds}s} other {{minutes}m {seconds}s}}",
-    "description": "How long the turn took from the person's message to its last item, first on the turn summary line."
+    "defaultMessage": "{shape, select, h {{hours}h} hm {{hours}h {minutes}m} m {{minutes}m} ms {{minutes}m {seconds}s} other {{seconds}s}}",
+    "description": "How long the turn took from the person's message to its last item, first on the turn summary line. {shape} names the units shown: at most the two largest that are not zero, and no seconds past an hour, as in 45s, 1m, 1m 5s, 2h, 2h 3m, or 25h 1m; hours never turn into days, and nothing at all reads 0s."
   },
   "conversation.turn.unchecked": {
     "defaultMessage": "Not checked",

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_522d9db1251e2b917be0191d"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The resident core keeps serving when a write to its standard output or standard error fails because the session host has ended, so it still records the turn usage and room routing it holds before it exits."
