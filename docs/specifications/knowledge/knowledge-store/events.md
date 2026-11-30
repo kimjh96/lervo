@@ -47,7 +47,7 @@ These events implement the rule lifecycle in [the rule lifecycle contract](rule-
 
 ### `knowledge.rule.state_changed`
 
-- **Required fields:** `projectId`, `ruleId`, `version`, `fromState` (`null` for a new rule), `toState` (`active`, `dormant`, `superseded`, or `retired`), `by` (`owner` or `lervo`), `reason` (`stated`, `used_again`, `unused`, `scope_unmatched`, `imported`, `newer_statement`, `conflict_check`, `merged`, `owner_said`, `scope_gone`, or `restored`), `supersededBy` (a rule ID or `null`), and `evidenceRefs` (event IDs, or the conflict check's version; at least one when `by` is `lervo`).
+- **Required fields:** `projectId`, `ruleId`, `version`, `fromState` (`null` for a new rule), `toState` (`active`, `dormant`, `superseded`, or `retired`), `by` (`owner` or `lervo`), `reason` (`stated`, `used_again`, `unused`, `scope_unmatched`, `imported`, `newer_statement`, `conflict_check`, `merged`, `owner_said`, `scope_gone`, or `restored`), `supersededBy` (a rule ID or `null`), and `evidenceRefs` (event IDs, the conflict check's version, or the sha256 digests of the sentences it matched; at least one when `by` is `lervo`).
 - **Failure meaning:** a rule whose state changed without this event did not change. A rule never leaves `active` without it. Lervo makes every transition on evidence (`by: lervo`), and the schema refuses one with no `evidenceRefs`; it tells the owner after the fact; `by: owner` marks a transition the owner stated. `merged` is the reason of a source rule that a merge supersedes.
 
 ### `knowledge.rule.weight_changed`
@@ -57,7 +57,7 @@ These events implement the rule lifecycle in [the rule lifecycle contract](rule-
 
 ### `knowledge.notice.recorded`
 
-- **Required fields:** `projectId`, `noticeId`, `eventRefs` (the lifecycle events the line reports), `channel` (`learned_notice`, `ade_notice`, `lead_delivery`, or `none`), `state` (`shown` or `unseen`).
+- **Required fields:** `projectId`, `noticeId`, `eventRefs` (the lifecycle events the line reports), `channel` (`learned_notice`, `ade_notice`, `lead_delivery`, or `none`), `state` (`shown` or `unseen`; always `unseen` when `channel` is `none`).
 - **Failure meaning:** absence means it is unknown whether the owner saw the line. `unseen` means no channel showed it within 24 hours after the lead's delivery was tried.
 
 ### `knowledge.rule.violation_observed`
