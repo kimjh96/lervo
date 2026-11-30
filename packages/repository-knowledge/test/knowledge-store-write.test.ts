@@ -110,7 +110,7 @@ describe("knowledge write decisions", () => {
     });
   });
 
-  it("records owner against owner as a conflict and keeps the published text", () => {
+  it("publishes the later of two conflicting owner statements and reports the text it replaces", () => {
     const events: KnowledgeStoreEvent[] = [];
     const ledger = publish(
       events,
@@ -122,11 +122,16 @@ describe("knowledge write decisions", () => {
       request("req_c", 1, [["rule_a", "owner_rule", hash("c")]]),
       "hub",
     );
-    expect(decision).toEqual({ outcome: "conflict", itemIds: ["rule_a"] });
-    expect(ledger.items.get("rule_a")?.contentHash).toBe(hash("b"));
+    // The owner decided on 2026-11-30 that the later statement is in effect, without waiting.
+    expect(decision).toMatchObject({
+      outcome: "publish",
+      version: 3,
+      itemChanges: [{ itemId: "rule_a", change: "changed", contentHash: hash("c") }],
+      supersededOwnerItems: [{ itemId: "rule_a", discardedContentHash: hash("b") }],
+    });
   });
 
-  it("does not let an amend resurrect a rule retired from the same base", () => {
+  it("lets a later amend bring back a rule retired from the same base, and reports it", () => {
     const events: KnowledgeStoreEvent[] = [];
     const ledger = publish(
       events,
@@ -140,7 +145,10 @@ describe("knowledge write decisions", () => {
         request("req_amend", 1, [["rule_a", "owner_rule", hash("b")]]),
         "hub",
       ),
-    ).toEqual({ outcome: "conflict", itemIds: ["rule_a"] });
+    ).toMatchObject({
+      outcome: "publish",
+      supersededOwnerItems: [{ itemId: "rule_a", discardedContentHash: null }],
+    });
   });
 
   it("lets an owner's second correction follow its own unreplicated first", () => {
@@ -156,16 +164,17 @@ describe("knowledge write decisions", () => {
       version: 3,
       itemChanges: [{ itemId: "rule_a", change: "changed", contentHash: hash("c") }],
     });
-    expect(decideKnowledgeWrite(ledger, { ...second, afterRequestIds: [] }, "hub")).toEqual({
-      outcome: "conflict",
-      itemIds: ["rule_a"],
+    // Without the chain the first correction is replaced, and the owner is told.
+    expect(decideKnowledgeWrite(ledger, { ...second, afterRequestIds: [] }, "hub")).toMatchObject({
+      outcome: "publish",
+      supersededOwnerItems: [{ itemId: "rule_a", discardedContentHash: hash("b") }],
     });
   });
 
-  it("compares a request without a predecessor that was not applied, so it joins the same choice", () => {
+  it("compares a request without a predecessor that was not applied", () => {
     const events: KnowledgeStoreEvent[] = [];
     publish(events, request("req_a", 0, [["rule_a", "owner_rule", hash("a")]]));
-    // Another host's correction lands first; this host's first correction then conflicts.
+    // Another host's correction lands first; this host's later-received correction replaces it.
     const ledger = publish(events, request("req_other", 1, [["rule_a", "owner_rule", hash("o")]]));
     expect(
       decideKnowledgeWrite(
@@ -173,8 +182,11 @@ describe("knowledge write decisions", () => {
         request("req_first", 1, [["rule_a", "owner_rule", hash("b")]]),
         "hub",
       ),
-    ).toEqual({ outcome: "conflict", itemIds: ["rule_a"] });
-    // req_first was never applied, so it contributes nothing: the follow-up conflicts as well.
+    ).toMatchObject({
+      outcome: "publish",
+      supersededOwnerItems: [{ itemId: "rule_a", discardedContentHash: hash("o") }],
+    });
+    // req_first was never applied, so it contributes nothing: the follow-up replaces the same text.
     expect(
       decideKnowledgeWrite(
         ledger,
@@ -183,8 +195,11 @@ describe("knowledge write decisions", () => {
         }),
         "hub",
       ),
-    ).toEqual({ outcome: "conflict", itemIds: ["rule_a"] });
-    // A follow-up that touches another rule is unaffected by the open conflict.
+    ).toMatchObject({
+      outcome: "publish",
+      supersededOwnerItems: [{ itemId: "rule_a", discardedContentHash: hash("o") }],
+    });
+    // A follow-up that touches another rule replaces nothing.
     expect(
       decideKnowledgeWrite(
         ledger,
@@ -193,7 +208,7 @@ describe("knowledge write decisions", () => {
         }),
         "hub",
       ),
-    ).toMatchObject({ outcome: "publish", version: 3 });
+    ).toMatchObject({ outcome: "publish", version: 3, supersededOwnerItems: [] });
   });
 
   it("rejects a derived write whose owner text changed and never records it as a conflict", () => {

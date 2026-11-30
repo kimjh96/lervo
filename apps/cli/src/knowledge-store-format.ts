@@ -23,7 +23,7 @@ export function formatKnowledgeRules(listing: KnowledgeRuleListing): string {
     lines.push(EMPTY_KNOWLEDGE_STORE_NOTICE);
   for (const rule of listing.rules)
     lines.push(
-      `  ${rule.ruleId}  ${rule.title}${rule.pendingOwnerChoice ? "  (another owner text is pending your choice)" : ""}`,
+      `  ${rule.ruleId}  ${rule.title}${rule.pendingOwnerChoice ? "  (being replaced by a later owner statement)" : ""}`,
     );
   if (listing.unreadable.length > 0)
     lines.push(`Unreadable, not shown: ${listing.unreadable.join(", ")}`);

@@ -37,9 +37,12 @@ export type KnowledgeWriteDecision =
       ruleSetDigest: string;
       itemChanges: KnowledgeItemChange[];
       writer: KnowledgeWriter;
+      /**
+       * Owner against owner: this later statement replaces each of these items' published text,
+       * which stays in history (owner, 2026-11-30). Empty when nothing conflicted.
+       */
+      supersededOwnerItems: { itemId: string; discardedContentHash: string | null }[];
     }
-  /** Owner against owner: the published text stays; each item is recorded as an open conflict. */
-  | { outcome: "conflict"; itemIds: string[] }
   /** A derived write whose owner text changed since its base; the deriving stage runs again. */
   | { outcome: "rejected"; failureCode: "base_superseded"; itemIds: string[] }
   | { outcome: "rejected"; failureCode: "request_invalid"; detail: string }
@@ -88,8 +91,9 @@ function invalid(request: KnowledgeWriteRequest, ledger: KnowledgeStoreLedger): 
  * ADR-0687's conflict rule. A request conflicts on an item when the item's current hash differs
  * from its hash at the effective base. Rebuildable items apply in the order the writer receives
  * requests. A derived (`lervo`) write never overrides or conflicts with an owner statement: it is
- * rejected and derived again. Two owner requests that disagree become an open conflict, and the
- * published text stays in effect. Wall-clock time orders nothing.
+ * rejected and derived again. When two owner requests disagree, the later one in receipt order is
+ * in effect at once, and the text it replaces is reported so the owner can be told after the fact
+ * (owner, 2026-11-30). Wall-clock time orders nothing.
  */
 export function decideKnowledgeWrite(
   ledger: KnowledgeStoreLedger,
@@ -109,10 +113,8 @@ export function decideKnowledgeWrite(
     if (current !== effectiveBaseHash(ledger, request, change.itemId))
       ownerConflicts.push(change.itemId);
   }
-  if (ownerConflicts.length > 0)
-    return request.origin === "owner"
-      ? { outcome: "conflict", itemIds: ownerConflicts }
-      : { outcome: "rejected", failureCode: "base_superseded", itemIds: ownerConflicts };
+  if (ownerConflicts.length > 0 && request.origin !== "owner")
+    return { outcome: "rejected", failureCode: "base_superseded", itemIds: ownerConflicts };
 
   const itemChanges: KnowledgeItemChange[] = [];
   for (const change of request.changes) {
@@ -126,6 +128,12 @@ export function decideKnowledgeWrite(
     });
   }
   if (itemChanges.length === 0) return { outcome: "unchanged", version: ledger.version };
+  const supersededOwnerItems = itemChanges
+    .filter((change) => ownerConflicts.includes(change.itemId))
+    .map((change) => ({
+      itemId: change.itemId,
+      discardedContentHash: ledger.items.get(change.itemId)?.contentHash ?? null,
+    }));
   const next = applyKnowledgeItemChanges(ledger.items, itemChanges);
   return {
     outcome: "publish",
@@ -135,5 +143,6 @@ export function decideKnowledgeWrite(
     ruleSetDigest: knowledgeRuleSetDigest(next.values()),
     itemChanges,
     writer,
+    supersededOwnerItems,
   };
 }

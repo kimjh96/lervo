@@ -94,7 +94,7 @@ function append(
 /**
  * Applies one write to the store. Content goes to CAS first and is checked against the hash the
  * request names, so a version never points at bytes the store does not hold. Then the decision
- * is recorded: a new version, an owner-against-owner conflict per item, or a failed write.
+ * is recorded: a new version, with any owner text a later owner statement replaced, or a failed write.
  */
 export async function writeKnowledge(
   storage: KnowledgeStoreStorage,
@@ -126,6 +126,31 @@ export async function writeKnowledge(
   const occurredAt = (input.now ?? new Date()).toISOString();
   switch (decision.outcome) {
     case "publish":
+      // A later owner statement replacing another: recorded and resolved before it publishes, so
+      // a retry after a crash in between finds the same events and publishes the same version.
+      for (const superseded of decision.supersededOwnerItems) {
+        const chosen =
+          input.request.changes.find((change) => change.itemId === superseded.itemId)
+            ?.contentHash ?? null;
+        append(storage, "knowledge.store.conflict.recorded", {
+          projectId: storage.manifest.projectId,
+          itemId: superseded.itemId,
+          publishedVersion: ledger.version,
+          requestId: input.request.requestId,
+          baseVersion: input.request.baseVersion,
+          afterRequestIds: [...input.request.afterRequestIds],
+          proposedContentHash: chosen,
+          occurredAt,
+        });
+        append(storage, "knowledge.store.conflict.resolved", {
+          projectId: storage.manifest.projectId,
+          itemId: superseded.itemId,
+          chosenContentHash: chosen,
+          discardedContentHash: superseded.discardedContentHash,
+          version: decision.version,
+          occurredAt,
+        });
+      }
       append(storage, "knowledge.version.published", {
         projectId: storage.manifest.projectId,
         version: decision.version,
@@ -137,20 +162,6 @@ export async function writeKnowledge(
         itemChanges: decision.itemChanges,
         occurredAt,
       });
-      break;
-    case "conflict":
-      for (const itemId of decision.itemIds)
-        append(storage, "knowledge.store.conflict.recorded", {
-          projectId: storage.manifest.projectId,
-          itemId,
-          publishedVersion: ledger.version,
-          requestId: input.request.requestId,
-          baseVersion: input.request.baseVersion,
-          afterRequestIds: [...input.request.afterRequestIds],
-          proposedContentHash:
-            input.request.changes.find((change) => change.itemId === itemId)?.contentHash ?? null,
-          occurredAt,
-        });
       break;
     case "rejected":
       append(storage, "knowledge.write.failed", {

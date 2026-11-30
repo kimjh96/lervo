@@ -277,7 +277,7 @@ export const knowledgeMigrationRecordedEventPayloadSchema = payload(
 
 /** The rule lifecycle (ADR-0687, rule-lifecycle.md): states, weights, and observed violations. */
 const ruleId = { type: "string", pattern: "^rule_[a-f0-9]{24}$" } as const;
-const ruleState = { enum: ["proposed", "active", "dormant", "superseded", "retired"] } as const;
+const ruleState = { enum: ["active", "dormant", "superseded", "retired"] } as const;
 const ruleWeight = { enum: ["required", "normal", "reference"] } as const;
 const eventId = { type: "string", pattern: "^evt_[A-Za-z0-9_]{1,64}$" } as const;
 
@@ -291,15 +291,15 @@ export const knowledgeRuleStateChangedEventPayloadSchema = payload("knowledge-ru
   reason: {
     enum: [
       "stated",
-      "answered",
-      "merged",
-      "kind_unclear",
-      "imported",
-      "weight_unclear",
+      "used_again",
+      "unused",
       "scope_unmatched",
-      "named_by_owner",
+      "imported",
+      "newer_statement",
       "conflict_check",
-      "retired_by_owner",
+      "merged",
+      "owner_said",
+      "scope_gone",
       "restored",
     ],
   },
@@ -317,8 +317,8 @@ export const knowledgeRuleWeightChangedEventPayloadSchema = payload(
     version,
     fromWeight: ruleWeight,
     toWeight: ruleWeight,
-    by: { enum: ["owner"] },
-    reason: { enum: ["stated", "violations"] },
+    by: { enum: ["owner", "lervo"] },
+    reason: { enum: ["stated", "violations", "unused"] },
     occurredAt,
   },
 );

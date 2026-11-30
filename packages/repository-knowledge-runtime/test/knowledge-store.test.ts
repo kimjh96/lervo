@@ -100,7 +100,7 @@ describe("knowledge store over project storage (ADR-0687)", () => {
     );
   });
 
-  it("records owner against owner as an open conflict and keeps the published text", async () => {
+  it("publishes the later owner statement and records the conflict as resolved", async () => {
     const storage = await project();
     const first = rule("first");
     const second = rule("second");
@@ -126,12 +126,27 @@ describe("knowledge store over project storage (ADR-0687)", () => {
         contents,
         writer: "hub",
       }),
-    ).toEqual({ outcome: "conflict", itemIds: [ruleId] });
+    ).toMatchObject({
+      outcome: "publish",
+      version: 3,
+      supersededOwnerItems: [{ itemId: ruleId, discardedContentHash: second.contentHash }],
+    });
+    // The later statement is in effect at once; nothing stays open for the owner to choose.
     const ledger = readKnowledgeStore(storage);
-    expect(ledger.items.get(ruleId)?.contentHash).toBe(second.contentHash);
-    expect(ledger.conflicts.get(ruleId)).toMatchObject([
-      { requestId: requestId("c"), publishedVersion: 2, proposedContentHash: third.contentHash },
+    expect(ledger.items.get(ruleId)?.contentHash).toBe(third.contentHash);
+    expect(ledger.conflicts.has(ruleId)).toBe(false);
+    const types = storage.events
+      .list({ limit: 100 })
+      .map((event) => event.type)
+      .filter((type) => type.startsWith("knowledge.store.conflict"));
+    expect(types).toEqual([
+      "knowledge.store.conflict.recorded",
+      "knowledge.store.conflict.resolved",
     ]);
+    // The earlier text stays readable in history.
+    expect(new TextDecoder().decode(await readKnowledgeContent(storage, second.contentHash))).toBe(
+      new TextDecoder().decode(second.bytes),
+    );
   });
 
   it("refuses content that does not match the hash the request names", async () => {

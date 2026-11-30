@@ -138,7 +138,7 @@ const payloads = {
     version: 4,
     fromState: "active",
     toState: "superseded",
-    by: "owner",
+    by: "lervo",
     reason: "merged",
     supersededBy: `rule_${"b".repeat(24)}`,
     evidenceRefs: ["evt_knowledgemerge01", 3],
@@ -150,7 +150,7 @@ const payloads = {
     version: 5,
     fromWeight: "normal",
     toWeight: "required",
-    by: "owner",
+    by: "lervo",
     reason: "violations",
     occurredAt,
   },
@@ -236,15 +236,19 @@ describe("the knowledge store (schema 19, ADR-0687)", () => {
       ],
       ["knowledge.write.held", { ...payloads["knowledge.write.held"], reason: "offline" }],
       ["knowledge.write.failed", { ...payloads["knowledge.write.failed"], origin: "agent" }],
-      // The rule lifecycle: only the owner sets a weight, a proposal never expires unanswered,
-      // and a violation names its evidence only by ID or digest.
+      // The rule lifecycle: no proposed state or unanswered expiry, a weight changes only by the
+      // owner or Lervo, and a violation names its evidence only by ID or digest.
       [
         "knowledge.rule.weight_changed",
-        { ...payloads["knowledge.rule.weight_changed"], by: "lervo" },
+        { ...payloads["knowledge.rule.weight_changed"], by: "agent" },
       ],
       [
         "knowledge.rule.state_changed",
         { ...payloads["knowledge.rule.state_changed"], reason: "unanswered" },
+      ],
+      [
+        "knowledge.rule.state_changed",
+        { ...payloads["knowledge.rule.state_changed"], toState: "proposed" },
       ],
       [
         "knowledge.rule.violation_observed",
