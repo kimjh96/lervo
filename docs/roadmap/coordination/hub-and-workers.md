@@ -82,6 +82,12 @@ This roadmap delivers [ADR-0688](../../decisions/coordination/hosts/0688-run-one
   - Each item the provider table marks inferred, whether launchd leaves a shim alone on every job stop, which provider items carry their own IDs, whether the hosted Claude stream and its transcript share each item's `uuid`, whether a resumed session prints earlier items again, whether each provider's tool runner starts tools detached, and whether `cgroup.kill` is available on the Linux workers are run and recorded as confirmed or replaced.
   - A mention, answer, card, or notification is applied once by its receiver when its frame is received twice, the core restarts mid-turn, or the dispatcher crashes between sending and marking an entry sent, and a turn longer than 8 MiB survives a session host restart without a gap.
 
+## Order
+
+H12 needs no Hub and comes first, because it ends agent stops at every session host restart today. H1 follows. H2 and H3 come before any remote worker. H4 depends on ADR-0687's Hub writer. H5 comes before H6 and H7. H9 and H10 follow the core increments whose behavior they show.
+
+H11 is a bounded follow-up that ADR-0688 needs before a cloud or WSL Hub holds the only copy of conversations. H4 does not make a Hub the only copy of conversations, rooms, or agents until H11 is done.
+
 ## Fleet checks
 
 ADR-0688 is complete when every check passes on the owner's Mac, the always-on WSL host, and one cloud worker:
