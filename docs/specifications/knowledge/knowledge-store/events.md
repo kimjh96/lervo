@@ -29,12 +29,12 @@ Privacy for every event: events carry IDs, hashes, counts, and enumerated reason
 ### `knowledge.store.conflict.recorded`
 
 - **Required fields:** `projectId`, `itemId`, `publishedVersion`, `requestId`, `baseVersion`, `afterRequestIds`. Both sides are owner requests; a Lervo-derived write never conflicts.
-- **Failure meaning:** none. The published text stays in effect until the owner chooses.
+- **Failure meaning:** none. The writer resolves it at once with `knowledge.store.conflict.resolved`; the later owner statement is in effect.
 
 ### `knowledge.store.conflict.resolved`
 
 - **Required fields:** `projectId`, `itemId`, `chosenContentHash`, `discardedContentHash`, `version`.
-- **Failure meaning:** none. Only an owner statement resolves a conflict; the discarded text stays in history.
+- **Failure meaning:** none. The chosen text is the later owner statement in the writer's receipt order; the discarded text stays in history and can be restored.
 
 ### `knowledge.store.merged`
 
@@ -47,13 +47,13 @@ These events implement the rule lifecycle in [the rule lifecycle contract](rule-
 
 ### `knowledge.rule.state_changed`
 
-- **Required fields:** `projectId`, `ruleId`, `version`, `fromState` (`null` for a new rule), `toState` (`proposed`, `active`, `dormant`, `superseded`, or `retired`), `by` (`owner` or `lervo`), `reason` (`stated`, `answered`, `merged`, `kind_unclear`, `imported`, `weight_unclear`, `scope_unmatched`, `named_by_owner`, `conflict_check`, `retired_by_owner`, or `restored`), `supersededBy` (a rule ID or `null`), and `evidenceRefs` (event IDs, or the conflict check's version).
-- **Failure meaning:** a rule whose state changed without this event did not change. A rule never leaves `active` without it. `by: lervo` is valid only for entering `proposed` or `dormant` and for a return from `dormant`. `merged` is the reason of a source rule that becomes `superseded` when the owner confirms a merge.
+- **Required fields:** `projectId`, `ruleId`, `version`, `fromState` (`null` for a new rule), `toState` (`active`, `dormant`, `superseded`, or `retired`), `by` (`owner` or `lervo`), `reason` (`stated`, `used_again`, `unused`, `scope_unmatched`, `imported`, `newer_statement`, `conflict_check`, `merged`, `owner_said`, `scope_gone`, or `restored`), `supersededBy` (a rule ID or `null`), and `evidenceRefs` (event IDs, or the conflict check's version).
+- **Failure meaning:** a rule whose state changed without this event did not change. A rule never leaves `active` without it. Lervo makes every transition on evidence (`by: lervo`) and tells the owner after the fact; `by: owner` marks a transition the owner stated. `merged` is the reason of a source rule that a merge supersedes.
 
 ### `knowledge.rule.weight_changed`
 
-- **Required fields:** `projectId`, `ruleId`, `version`, `fromWeight`, `toWeight` (`required`, `normal`, or `reference`), `by` (`owner`), and `reason` (`stated` or `violations`).
-- **Failure meaning:** none. Lervo only proposes a weight change, and only the owner's answer applies one.
+- **Required fields:** `projectId`, `ruleId`, `version`, `fromWeight`, `toWeight` (`required`, `normal`, or `reference`), `by` (`owner` or `lervo`), and `reason` (`stated`, `violations`, or `unused`).
+- **Failure meaning:** none. Each change is told to the owner after the fact with its undo.
 
 ### `knowledge.rule.violation_observed`
 

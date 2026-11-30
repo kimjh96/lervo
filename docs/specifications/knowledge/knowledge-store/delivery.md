@@ -22,23 +22,42 @@ Change delivery is per session, not per provider, because the hook is not always
 
 Every delivery starts with `Lervo knowledge v<n> (sha256:<digest>)`, plus `Hub unreachable since <time>` when it applies. Between migration apply and the cleanup pull request merging, it also says: "The files under `docs/instructions/generated/` are stale; read rules with `lervo knowledge rules`."
 
+Delivery follows the owner's decision of 2026-11-30: rules and memories reach an agent where they are needed, not all at once. Each delivery has a small fixed budget, gives a rule to a session once, and fills by relevance. The [rule lifecycle](rule-lifecycle.md) decides weight and scope; this page decides when.
+
 ### Session start
 
-Delivery includes, in this order, while it fits within `contextCharacterLimit`:
+Within 2,000 characters, in this order:
 
-1. The version line and any open conflicts, by rule ID and title.
-2. Every applicable owner rule, in full.
-3. An index of learned skills: name and one-line description.
-4. The names and IDs of every rule and skill that did not fit, and the commands that read them: `lervo knowledge rules show <rule-id>` and `lervo knowledge skills show <name>`.
+1. The version line.
+2. The `required` rules with no narrower scope.
+3. Counts of the rules and memories that later actions may bring, and the commands that read any of them now: `lervo knowledge rules show <rule-id>` and `lervo knowledge skills show <name>`.
 
-Item 4 is reserved before items 2 and 3 are filled, so the omission list itself always fits. A learned skill can be up to 8,192 bytes, so skill bodies are never delivered at session start.
+No other rule is delivered at session start, and skill bodies never are.
+
+### Before an action
+
+The pre-tool hook delivers the rules and memories whose scope matches the action an agent is about to take, and that this session has not received yet:
+
+- before the first edit of a path, the rules for that path, role, and phase;
+- before a commit, push, merge, or claim, the rules for that action.
+
+For Claude and Codex, `PreToolUse` context reaches the model only with the result of the tool that triggered the hook, after that tool ran. So when an action brings rules the session has not seen, the hook denies that one call with the rules as its reason, and the agent repeats the call after reading them. This costs one extra tool call per new scope per session. A session without a pre-tool hook gets them in its next prompt.
+
+Each delivery fits within 1,500 characters. Candidates are ordered by relevance: weight, how narrowly the scope matches, then the rule's used share of earlier deliveries. Rules that do not fit are named by ID with the command that reads them. PR 2 records the measured hit rate for both budgets in the baseline and changes them only from those numbers.
+
+### Once per session
+
+A rule or memory delivered to a session is not delivered to it again, with two exceptions:
+
+- its text changed since (see the next section);
+- the provider compacted the session's context, which the adapter observes. The session's delivered set then empties, and the next actions deliver again.
 
 ### Next tool call after a change
 
-When the session's acknowledged rule-set digest differs from the current one, and the session is `next_tool_call`, the next pre-tool hook delivers:
+When the session's acknowledged rule-set digest differs from the current one, and the session is `next_tool_call`, the next pre-tool hook delivers the changes that concern this session: rules it already received, and rules whose scope matches the action it is taking.
 
 - Added, changed, and removed rule text, with the old text of a changed rule.
-- The paths this turn has already written or staged that fall in a changed rule's scope, plus every changed rule without a path scope. This is a candidate list, not a finding.
+- The paths this turn has already written or staged that fall in a changed rule's scope. This is a candidate list, not a finding.
 
 For Claude and Codex alike, `PreToolUse` context reaches the model together with the result of the tool that triggered the hook. That tool has already run on the old rules. The delivery says so.
 
@@ -46,7 +65,7 @@ The hook's fast path reads only the store's current rule-set digest and the sess
 
 ### Acknowledgement
 
-`lervo knowledge ack --version <n> [--applied <rule-id>...]` records that the session saw version `n` and its rule-set digest: the hash of the applicable owner rules' text. Every later comparison uses the digest, not the version number. A version that changes only rebuildable items, or a reconnect that republishes the same rule text under a new number, holds nothing. Acknowledging a version with an open conflict acknowledges the published text.
+`lervo knowledge ack --version <n> [--applied <rule-id>...]` records that the session saw version `n` and its rule-set digest: the hash of the applicable owner rules' text. Every later comparison uses the digest, not the version number. A version that changes only rebuildable items, or a reconnect that republishes the same rule text under a new number, holds nothing.
 
 ## Enforcement points
 
@@ -84,3 +103,4 @@ The owner delegated this decision to the product owner, who made it on 2026-11-3
 - `selected` and `loaded` are what Lervo chose and placed in the hook output.
 - `injected` is recorded per rule as `observed` or `unknown` in `knowledge.delivery.observed`. Its only evidence kind is `provider_transcript_match`: the delivered text appears in the provider's own session transcript as context the model received. Output that spilled to a file preview is not injected.
 - `used` is recorded only when an acknowledgement's `--applied` list or an action rationale names the rule.
+- The used share, `used` over `loaded`, is reported per repository and per adapter. A low share is the signal to change selection, never to add rules. A rule or memory delivered and not used for 30 days goes dormant ([rule lifecycle](rule-lifecycle.md#measurement)).

@@ -37,7 +37,7 @@ The same commit updates every AGENTS.md line that names a moved path or command;
 - **Hub connected:** only the Hub writes. Each host keeps a read-only replica.
 - **Two hosts, no Hub:** each host is its own writer with its own history. The histories merge when the hosts join a Hub or one imports the other's export.
 
-Every accepted write is a new immutable version: a per-store integer and a manifest digest. A write request names its `baseVersion` and the host's own earlier requests not yet replicated back, so an owner's second correction never conflicts with the first. When an item's hash at the current version differs from its hash at that base and that chain, the request conflicts. A conflicting rebuildable item is applied in the order the writer receives requests. A Lervo-derived write, such as canonicalization, never overrides or conflicts with an owner statement; it is derived again from the new text. Conflicts are owner against owner only, and such a conflicting owner rule or correction is never applied silently: the published text stays in effect, the other text is delivered as "pending owner choice, not in effect," and attention shows `knowledge_store_conflict` until the owner picks one in conversation. Wall-clock capture time orders nothing. [The store contract](../../../specifications/knowledge/knowledge-store.md#writes-and-conflicts) applies the same rule to merges at Hub join and to imports.
+Every accepted write is a new immutable version: a per-store integer and a manifest digest. A write request names its `baseVersion` and the host's own earlier requests not yet replicated back, so an owner's second correction never conflicts with the first. When an item's hash at the current version differs from its hash at that base and that chain, the request conflicts. A conflicting rebuildable item is applied in the order the writer receives requests. A Lervo-derived write, such as canonicalization, never overrides or conflicts with an owner statement; it is derived again from the new text. Conflicts are owner against owner only. The later owner statement, in the writer's receipt order, is in effect at once; the earlier text stays in history and the owner is told after the fact, with the undo (owner, 2026-11-30). Wall-clock capture time orders nothing. [The store contract](../../../specifications/knowledge/knowledge-store.md#writes-and-conflicts) applies the same rule to merges at Hub join and to imports.
 
 ### No repository post-processing
 
@@ -49,8 +49,8 @@ Freshness and normalization results about repository documents are stored as pro
 
 Every delivery names `Lervo knowledge v<n> (sha256:<digest>)`.
 
-- **Session start:** every applicable owner rule in full and an index of learned skills (name and description), within the adapter's `contextCharacterLimit`. For Claude that is 9,000 characters, under Claude Code's 10,000-character hook output cap, so nothing spills to a file preview. Every rule that does not fit is named. `lervo knowledge rules show` and `lervo knowledge skills show` read the rest.
-- **Next tool call after a change:** where the session's pre-tool hook has been observed, the next `PreToolUse` delivers only the change and the turn's possibly affected paths. That context reaches the model with the result of the tool that triggered it, so that tool already ran on the old rules.
+- **Where needed, once:** the owner decided on 2026-11-30 that knowledge is never pushed in bulk. Session start carries only the version and the `required` rules without a narrower scope. Before the first edit of a path, and before a commit, push, merge, or claim, the pre-tool hook delivers the rules and memories that action's scope selects, by relevance, within a small budget, and once per session unless their text changed or the provider compacted the context. Because pre-tool context arrives after its tool runs, a new scope's rules come as a one-time deny reason.
+- **Next tool call after a change:** where the session's pre-tool hook has been observed, the next `PreToolUse` delivers only the change that concerns the session. That tool already ran on the old rules.
 - **Consequential actions:** commit, push, merge, and claim are refused with the change as the reason until the session runs `lervo knowledge ack --version <n>`. An acknowledgement covers a rule-set digest, the hash of the applicable owner rules' text, so a version that changes only rebuildable items holds nothing. Refusal uses a deny decision, never context injection. [The delivery contract](../../../specifications/knowledge/knowledge-store/delivery.md#enforcement-points) names the enforcement point for each action and provider, including Lervo-installed Git hooks that chain existing ones. A commit with no agent session is allowed and recorded, and every hook fails open after a bounded timeout, so the gate never blocks a person or a broken install. A pair without an enforcement point is listed under Limits.
 
 Core decides what to deliver and hold. Adapters declare `contextCharacterLimit`, and each session gets `knowledgeChangeDelivery: next_tool_call` only after Lervo observes its pre-tool hook run. Adapters map hook events, so core stays provider-neutral. Agents read knowledge only through the CLI and hooks, because a provider session may read only its working tree.
@@ -79,13 +79,14 @@ Sixteen events cover writes, conflicts, rule lifecycle, delivery, observed injec
 
 ### Rule lifecycle
 
-Almost everything the owner says becomes a rule today. axli holds 64 generated rules, the most that context delivers. Duplicates and passing remarks bury the rules that matter, and on 2026-11-30 one rule deleted three unrelated rules without notice (issue #830). The product owner decided that day that rules have a lifecycle:
+Almost every owner statement becomes a rule today. axli holds 64, the most that context delivers, and duplicates bury the rules that matter. On 2026-11-30 one rule deleted three unrelated ones without notice (issue #830). Rules therefore have a lifecycle:
 
 - Capture sorts each statement as a standing rule, a task instruction (a completion criterion of its plan item), or a decision (a decision record). It merges a statement that repeats an active rule into that rule.
-- Each rule has a weight (`required`, enforced; `normal`, delivered by scope; `reference`, on request) and a scope of paths, roles, and phases. A rule starts `normal`; only the owner makes one `required`.
-- Each rule records how often it was delivered, used, and broken.
-- A rule is `proposed`, `active`, `dormant`, `superseded`, or `retired`. No state deletes its text.
-- Only the owner, or a conflict check with evidence that the owner confirms, supersedes or retires an owner rule. A rule stays active until the owner answers, so no work waits.
+- Each rule has a weight (`required`, enforced; `normal`, delivered before a matching action; `reference`, on request) and a scope of paths, roles, phases, and actions.
+- Each rule records how often it was delivered, used, and broken. A rule or memory not used for 30 days goes dormant.
+- A rule is `active`, `dormant`, `superseded`, or `retired`. No state deletes its text.
+- Lervo decides sorting, weight, merging, dormancy, superseding, and retiring on evidence, makes each reversible, and tells the owner after the fact (owner, 2026-11-30). Nothing waits for the owner.
+- Agent memory keeps results, decisions, and owner feedback, each once.
 
 [The rule lifecycle contract](../../../specifications/knowledge/knowledge-store/rule-lifecycle.md) defines each state's fields, transitions, and what the owner sees. It also covers imports from other repositories and provider memory, and six findings from the 2026-11-30 review of what agents know.
 
@@ -124,4 +125,5 @@ Hub and Worker implementation starts after these steps. [The migration contract]
 - Owner rules and learned skills are no longer readable on GitHub; agents read them through Lervo, and providers lose native lazy discovery of learned skills.
 - A host without a Hub and without a store has no owner rules until it imports a store or connects to a Hub.
 - The owner sees fewer, weightier rules. A rule leaves delivery only by going dormant, being superseded, or being retired. Each of those leaves a record, and each can be undone without retyping the rule.
-- A statement the owner meant as a rule but that capture sorts as a task instruction or decision is not delivered as a rule. When capture is unsure, it stores the statement as a proposal and asks the owner.
+- A statement the owner meant as a rule but that capture sorts as a task instruction or decision is not delivered as a rule; the notice shows how it was sorted, and the owner corrects it by saying so.
+- A new scope's rules cost one denied tool call per session.

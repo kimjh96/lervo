@@ -41,19 +41,18 @@ The writer handles requests one at a time in the order it receives them. The eff
 - **No conflict:** every changed item has the same hash at the current version as at the effective base. The request becomes the next version.
 - **Conflict on a rebuildable item** (catalog, normalization and canonicalization results, claims, relations, citations, freshness proposals): the request still applies in receipt order. The previous content stays in history.
 - **A Lervo-derived write to an owner rule:** it never overrides an owner statement and never conflicts with one. If the owner text changed since its base, the writer drops it with `knowledge.write.failed` (`failureCode: base_superseded`, retryable), and the deriving stage runs again on the new text.
-- **Conflict between two owner requests on an owner rule or correction:** the request does not replace the published item. The writer records `knowledge.store.conflict.recorded`, keeps both texts, and raises `knowledge_store_conflict` attention.
+- **Conflict between two owner requests on an owner rule or correction:** the later owner statement is in effect, as the owner decided on 2026-11-30. The writer publishes the request it receives later, records `knowledge.store.conflict.recorded` and `knowledge.store.conflict.resolved` with the earlier text as discarded, and tells the owner after the fact which text replaced which, with the undo. Nothing waits for the owner.
 
-Capture time is kept for display and never orders writes, because Mac and WSL clocks can differ. A held write captured earlier but received later is handled by its `baseVersion` like any other request.
+Capture time is kept for display and never orders writes, because Mac and WSL clocks can differ. "Later" therefore means later in the writer's receipt order. On one host that is the order the owner spoke, through `afterRequestIds`. Across hosts, a held write captured earlier but received later counts as later, and the notice shows both texts, so the owner can restate the one meant.
 
-Retiring a rule is a change to that rule. A retire and an amend based on the same version therefore conflict, and a retired rule never comes back without the owner choosing it.
+Retiring a rule is a change to that rule. A retire and an amend based on the same version therefore conflict and resolve the same way: the later request is in effect.
 
-### While a conflict is open
+### After a conflict
 
-- The published text stays in effect. Deliveries show the other text beside it as "pending owner choice, not in effect."
-- Work continues. The conflict blocks no action.
-- The owner resolves it in conversation. Intake records the choice as a write, and the writer records `knowledge.store.conflict.resolved`. The text not chosen stays in history.
+- Work never waits. The later text is in effect from the version that publishes it.
+- The earlier text stays in history. `lervo knowledge rules restore <rule-id> --version <n>` brings it back as a new write, which the owner can also do by restating it.
 - Owner statements made one after another on the same host never conflict, because each request's `afterRequestIds` names the one before, even before replication brings it back.
-- A predecessor in `afterRequestIds` that was not applied, because it is itself an open conflict or still held, contributes nothing to the effective base. The later request is compared against `baseVersion` and the predecessors that were applied. When it changes the same rule, it therefore conflicts too and joins the same open choice, so the owner sees every pending text together.
+- A predecessor in `afterRequestIds` that was not applied, because it is still held, contributes nothing to the effective base. The later request is compared against `baseVersion` and the predecessors that were applied.
 
 ## Merging histories
 
