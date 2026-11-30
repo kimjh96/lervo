@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_f9b2e7f9b210f622350feaa6"
-"package": "@lervo/ade"
-"impact": "minor"
-"summary": "The start screen's Restore brings a removed workspace's kept changes back as a new workspace and opens it, and the conversation names a restore it ran"

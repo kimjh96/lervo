@@ -23,6 +23,8 @@ export interface OwedAnswer {
   /** The agent that asked. */
   readonly waiting: string;
   readonly atMs: number;
+  /** A turn that asked another agent first already reached the waiting agent as progress. */
+  readonly told?: true;
 }
 
 /** A turn the router handed the session host, which has not sent it yet. */
@@ -37,6 +39,10 @@ export interface PendingDelivery {
   readonly mention?: RoomMention;
   /** A digest of the turn's text, which finds the turn's own line in the transcript. */
   readonly digest?: string;
+  /** The owner's own turn, which shows as the owner's message and needs no answer. */
+  readonly owner?: true;
+  /** Progress: the turn of an agent that owes the receiver an answer and asked another first. */
+  readonly progress?: true;
   readonly atMs: number;
 }
 
@@ -51,6 +57,8 @@ export interface DeliveredTurn {
   readonly deliveredAtMs: number;
   /** A digest of the delivered text, when the process that made the delivery kept one. */
   readonly digest?: string;
+  /** Progress delivered the turn, so its end keeps the answers its agent owes. */
+  readonly progress?: true;
 }
 
 /** A mention whose delivered turn is routed or closed, and the claim that took it. */
@@ -81,6 +89,12 @@ export type RoutingChange =
   | { readonly kind: "owe"; readonly owed: OwedAnswer }
   | {
       readonly kind: "settle";
+      readonly workspaceId: string;
+      readonly agentId: string;
+      readonly waiting: string;
+    }
+  | {
+      readonly kind: "told";
       readonly workspaceId: string;
       readonly agentId: string;
       readonly waiting: string;
@@ -118,6 +132,17 @@ export function applyRoutingChange(state: RoutingState, change: RoutingChange): 
             owed.workspaceId !== change.workspaceId ||
             owed.agentId !== change.agentId ||
             owed.waiting !== change.waiting,
+        ),
+      };
+    case "told":
+      return {
+        ...state,
+        owed: state.owed.map((owed) =>
+          owed.workspaceId === change.workspaceId &&
+          owed.agentId === change.agentId &&
+          owed.waiting === change.waiting
+            ? { ...owed, told: true as const }
+            : owed,
         ),
       };
     case "made": {
@@ -214,7 +239,8 @@ function isOwed(value: unknown): value is OwedAnswer {
     text(owed.workspaceId) &&
     text(owed.agentId) &&
     text(owed.waiting) &&
-    time(owed.atMs)
+    time(owed.atMs) &&
+    (owed.told === undefined || owed.told === true)
   );
 }
 
@@ -227,6 +253,8 @@ function isDelivery(value: unknown): value is PendingDelivery {
     text(delivery.from) &&
     time(delivery.atMs) &&
     (delivery.digest === undefined || text(delivery.digest)) &&
+    (delivery.owner === undefined || delivery.owner === true) &&
+    (delivery.progress === undefined || delivery.progress === true) &&
     (delivery.origin === undefined || isOrigin(delivery.origin)) &&
     (delivery.mention === undefined || isMention(delivery.mention))
   );
@@ -242,6 +270,7 @@ function isTurn(value: unknown): value is DeliveredTurn {
     text(turn.eventId) &&
     time(turn.deliveredAtMs) &&
     (turn.digest === undefined || text(turn.digest)) &&
+    (turn.progress === undefined || turn.progress === true) &&
     isMention(turn.mention)
   );
 }

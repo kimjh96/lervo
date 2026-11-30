@@ -14,6 +14,7 @@ import { validateCoreLinkRequest } from "@lervo/session-host-contract";
 import { commandAnswer, type Started } from "./core-link-commands.js";
 import type { CoreLinkHandlers } from "./core-link-handlers.js";
 import { lines } from "./core-link-lines.js";
+import { ListChangeLink } from "./core-link-list-change-link.js";
 import { failedResponse, startedResponse } from "./core-link-responses.js";
 import { RoomLink, type RoomOutput, roomTranscriptContent } from "./room-link.js";
 import type { RoomDelivery } from "./room-router.js";
@@ -51,6 +52,7 @@ export class CoreLinkServer {
   private readonly pendingUsage = new Map<string, HostedTurnUsage[]>();
   private readonly pending = new Set<Promise<void>>();
   private readonly rooms: RoomLink;
+  private readonly changes: ListChangeLink;
   readonly usage: TurnUsageQueue;
 
   constructor(
@@ -60,6 +62,7 @@ export class CoreLinkServer {
     this.usage = new TurnUsageQueue((sessionId, accounting, usage) =>
       this.handlers.recordTurnUsage(sessionId, accounting, usage),
     );
+    this.changes = new ListChangeLink(handlers.watchListChanges, write);
     this.rooms = new RoomLink(
       handlers.loadRoomContext,
       (task) => this.wait(task),
@@ -93,6 +96,7 @@ export class CoreLinkServer {
         break;
       }
     }
+    this.changes.stop();
     await Promise.allSettled([...this.pending]);
     await this.usage.idle();
     return end;
@@ -130,6 +134,9 @@ export class CoreLinkServer {
       case "transcript.read":
         this.page(request);
         return;
+      case "changes.watch":
+        this.respond(request.id, () => this.changes.watching());
+        return;
       case "session.exited":
         this.rooms.exited(request.sessionId as string);
         this.respond(request.id, () =>
@@ -157,6 +164,7 @@ export class CoreLinkServer {
     }
     // A joined agent's session is one more place its conversation's mentions reach.
     const joins = request.command === "room.join";
+    if (joins) this.rooms.joining((request.arguments ?? {}) as Record<string, unknown>);
     this.track(request.id, async () => {
       const started = await answer.run();
       if (joins) this.rooms.joined();
@@ -248,10 +256,13 @@ export class CoreLinkServer {
       }
       this.decoders.set(decoderId, this.handlers.createDecoder(request.provider as string));
       this.pendingUsage.delete(decoderId);
+      // A decoder that opens again without naming its session keeps the one it served: a
+      // session host that lost its record of this process's commands opens it so, and on
+      // 2026-11-30 a lead's mentions went unrouted for 25 minutes that way.
       if (typeof request.sessionId === "string") {
         this.decoderSessions.set(decoderId, request.sessionId);
         this.rooms.opened(decoderId, request.sessionId, ...roomReads(request));
-      } else this.decoderSessions.delete(decoderId);
+      }
       this.decoded(request.id, []);
     } catch (error) {
       this.fail(request.id, error);

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_45dd71f6763a88d89b9fa77b"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Conversations, agents, and roles changed with the Lervo CLI or by another session show in the sidebar at once, and a list that failed while Lervo was starting loads once it answers"

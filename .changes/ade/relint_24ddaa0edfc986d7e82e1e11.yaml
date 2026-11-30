@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_24ddaa0edfc986d7e82e1e11"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Show bold, italic, and strikethrough that a Korean, Japanese, or Chinese word follows directly, and render Markdown in a question's choices"
