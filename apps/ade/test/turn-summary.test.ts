@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { IntlProvider } from "react-intl";
 import { describe, expect, it, vi } from "vitest";
 
+import { elapsedOf } from "../src/features/conversation/model/elapsed";
 import { createTurnSummariesStore } from "../src/features/conversation/model/turn-summaries";
 import { TurnSummariesProvider } from "../src/features/conversation/view/TurnSummariesProvider";
 import { RequestFailure } from "../src/ports";
@@ -36,6 +37,27 @@ const render = (value: TurnSummary | null, opened: string[] = [], elapsedMs?: nu
     ),
   );
 
+describe("elapsed units", () => {
+  it("keeps at most the two largest units that are not zero, and no seconds past an hour", () => {
+    expect(elapsedOf(60_000)).toEqual({ shape: "m", hours: 0, minutes: 1, seconds: 0 });
+    expect(elapsedOf(3_600_000)).toEqual({ shape: "h", hours: 1, minutes: 0, seconds: 0 });
+    expect(elapsedOf(3_661_000)).toEqual({ shape: "hm", hours: 1, minutes: 1, seconds: 1 });
+  });
+
+  it("reads nothing at all as 0s, the one case where every unit is zero", () => {
+    expect(elapsedOf(0)).toEqual({ shape: "s", hours: 0, minutes: 0, seconds: 0 });
+    expect(elapsedOf(-5)).toEqual({ shape: "s", hours: 0, minutes: 0, seconds: 0 });
+  });
+
+  it("rounds down, so 59.6 seconds reads as 59s and never longer than it was", () => {
+    expect(elapsedOf(59_600)).toEqual({ shape: "s", hours: 0, minutes: 0, seconds: 59 });
+  });
+
+  it("counts past a day in hours, so 90060 seconds reads as 25h 1m", () => {
+    expect(elapsedOf(90_000_000)).toEqual({ shape: "h", hours: 25, minutes: 0, seconds: 0 });
+    expect(elapsedOf(90_060_000)).toEqual({ shape: "hm", hours: 25, minutes: 1, seconds: 0 });
+  });
+});
 describe("the Lervo turn summary", () => {
   it("shows what the turn did beyond the usual on one line, closed", () => {
     const closed = render(summary);
@@ -74,6 +96,19 @@ describe("the Lervo turn summary", () => {
     };
     expect(render(ordinary, [], 12_400)).toContain(">12s<");
     expect(render(ordinary, [], 185_000)).toContain(">3m 5s<");
+    // A unit that is zero stays out, and past an hour the seconds do too.
+    for (const [ms, shown] of [
+      [59_000, "59s"],
+      [60_000, "1m"],
+      [65_000, "1m 5s"],
+      [3_599_000, "59m 59s"],
+      [3_600_000, "1h"],
+      [3_661_000, "1h 1m"],
+      [7_380_000, "2h 3m"],
+      [59_600, "59s"],
+      [90_060_000, "25h 1m"],
+    ] as const)
+      expect(render(ordinary, [], ms)).toContain(`>${shown}<`);
     expect(render(summary, [], 48_000)).toMatch(/>48s<.*2 documents found/u);
     // Without a time, the line still opens to the card, which shows only what it has.
     expect(render(ordinary)).toContain("Details");
