@@ -38,7 +38,9 @@ const turn = Buffer.from(
 
 const missing = () => Promise.reject(new CommandFailure("workspace_not_found", "missing"));
 
-function handlers(loadRoomContext: CoreLinkHandlers["loadRoomContext"]): CoreLinkHandlers {
+function handlers(
+  loadRoomContext: NonNullable<CoreLinkHandlers["loadRoomContext"]>,
+): CoreLinkHandlers {
   return {
     startWorkspace: missing,
     openWorkspace: missing,
@@ -56,7 +58,7 @@ function handlers(loadRoomContext: CoreLinkHandlers["loadRoomContext"]): CoreLin
 }
 
 /** A resident process the test writes to line by line, as a session host does. */
-function link(loadRoomContext: CoreLinkHandlers["loadRoomContext"]) {
+function link(loadRoomContext: NonNullable<CoreLinkHandlers["loadRoomContext"]>) {
   const written: Record<string, unknown>[] = [];
   const queued: string[] = [];
   let wake: (() => void) | undefined;
