@@ -47,6 +47,12 @@ export interface ClaimHolder {
   readonly workspaceId: string | null;
   readonly conversationTitle: string | null;
   readonly kind: "lease" | "changed" | "sealed_change";
+  /**
+   * For `changed`: the holder's worktree, and the uncommitted change Lervo saw there just before
+   * judging, or null when it could not look in time. Absent for other kinds.
+   */
+  readonly worktree?: string | null;
+  readonly seen?: { readonly file: string; readonly change: string } | null;
 }
 
 /**

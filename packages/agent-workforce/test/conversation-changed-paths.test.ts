@@ -28,7 +28,10 @@ import {
   type WidenConversationLeaseInput,
 } from "../src/index.js";
 import { heldChangedPaths } from "../src/conversation-changed-path-bounds.js";
-import { readUnsealedChangedPathHolders } from "../src/conversation-changed-path-holds.js";
+import {
+  readHeldChangeCandidates,
+  readUnsealedChangedPathHolders,
+} from "../src/conversation-changed-path-holds.js";
 
 const execute = promisify(execFile);
 const roots: string[] = [];
@@ -288,6 +291,58 @@ describe("recording a generation's changed paths", () => {
     // A retired conversation's worktree is gone, and so is its hold.
     await rm(worktree, { recursive: true });
     expect(await read(null)).toEqual([]);
+  });
+
+  it("applies a look at the holder's worktree to the record version it checked (#811)", async () => {
+    const fixture = await repository();
+    const { workspace, assignment, worktree } = await holderGeneration(fixture);
+    const recorded = await record(fixture.root, workspace, ["src/a.ts", "src/b.ts", "src/c.ts"]);
+    const candidates = await readHeldChangeCandidates({
+      repositoryRoot: fixture.root,
+      claimantConversationId: CLAIMANT_CONVERSATION,
+      claimantAgentId: null,
+      paths: ["src/a.ts", "src/b.ts"],
+      now: NOW,
+    });
+    // Only the entries the claim meets are looked at, in the holder's own worktree.
+    expect(candidates).toEqual([
+      {
+        workspaceId: recorded.workspaceId,
+        recordedAt: recorded.recordedAt,
+        worktree,
+        integrationTargetDigest: workspace.integrationTargetDigest,
+        paths: ["src/a.ts", "src/b.ts"],
+      },
+    ]);
+    const change = { worktree, file: "src/b.ts", change: "modified" as const };
+    const held = async (recordedAt: string) =>
+      readUnsealedChangedPathHolders({
+        repositoryRoot: fixture.root,
+        workforceDirectory: (await RepositoryCoordinationRecords.open(fixture.root)).home.workforce,
+        claimantConversationId: CLAIMANT_CONVERSATION,
+        claimantAgentId: null,
+        assignments: [assignment],
+        now: NOW,
+        heldChangeReviews: [
+          {
+            workspaceId: recorded.workspaceId,
+            recordedAt,
+            released: ["src/a.ts"],
+            seen: [{ path: "src/b.ts", change }],
+          },
+        ],
+      });
+    const reviewed = await held(recorded.recordedAt);
+    expect(reviewed.map((holder) => [holder.path, holder.seen])).toEqual([
+      ["src/b.ts", change],
+      ["src/c.ts", undefined],
+    ]);
+    // A look at another version of the record applies to nothing.
+    expect((await held("2020-01-01T00:00:00.000Z")).map((holder) => holder.path)).toEqual([
+      "src/a.ts",
+      "src/b.ts",
+      "src/c.ts",
+    ]);
   });
 
   it("holds only uncommitted paths, and a record of an earlier release whole (ADR-0679)", async () => {

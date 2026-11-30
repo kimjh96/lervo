@@ -1,16 +1,18 @@
 // The core link's side of rooms: which decoders route, and what their answers carry.
-import type { HostedDecodedContent, HostedDecodedEvent } from "@lervo/adapter-contract";
+import type { HostedDecodedEvent } from "@lervo/adapter-contract";
 
 import { ClaimLines } from "./claim-lines.js";
-import { readEnvelope } from "./room-envelope.js";
 import type { ConversationNote } from "./conversation-notes.js";
 import type { RoomEvent } from "./room-events.js";
 import { type DeliveredTurnEnd, RoomRecovery, type TurnOver } from "./room-recovery.js";
+import { LERVO_SENDER, lervoTurn } from "./room-lervo-turn.js";
 import { RoomRouter, type RoomContext, type RoomDelivery } from "./room-router.js";
 import type { DeliveredTurn } from "./room-routing-state.js";
 import { RoomRoutingStore, type RoutingFile } from "./room-routing-store.js";
 import { PendingHandOffs, type RoomSends } from "./room-pending-handoffs.js";
 import type { PendingStart } from "./room-starts.js";
+import { withoutOrigin } from "./room-transcript-content.js";
+import { TurnCheckRetries, type TurnCheckRetryPorts } from "./turn-check-retry.js";
 
 export type { RoomSends } from "./room-pending-handoffs.js";
 
@@ -64,6 +66,8 @@ export class RoomLink {
   private readonly recovered: RoomDelivery[] = [];
   /** Settles once the routing state was read, and the turns left open were looked at. */
   readonly restored: Promise<void>;
+  /** Checks again after a turn that ended unchecked (#819); absent, nothing does. */
+  private readonly checks: TurnCheckRetries | undefined;
 
   constructor(
     private readonly load: ((sessionId: string) => Promise<RoomContext | null>) | undefined,
@@ -77,7 +81,12 @@ export class RoomLink {
     private readonly roomSends?: RoomSends,
     /** Absent, the room keeps nothing across a restart, as before. */
     kept?: RoomKept,
+    checks?: Omit<TurnCheckRetryPorts, "deliver">,
   ) {
+    this.checks =
+      checks === undefined
+        ? undefined
+        : new TurnCheckRetries({ ...checks, deliver: (id, text) => this.fromLervo(id, text) });
     // Records and notes go out off the decoder's path, and a failed one changes nothing here.
     const background = (work: Promise<unknown>) =>
       this.track(
@@ -117,6 +126,17 @@ export class RoomLink {
   /** Looks at the delivered turns still open, off the decoder's path. */
   private look(sessionId: string | undefined, over: TurnOver | null): Promise<void> {
     return this.recovery?.look(sessionId, over) ?? Promise.resolve();
+  }
+
+  /** Lervo's own turn for a session, carried by the next answer as a recovered one is. */
+  private fromLervo(sessionId: string, message: string): boolean {
+    const workspaceId = this.router.conversationOf(sessionId);
+    const agentId = this.router.agentOf(sessionId);
+    if (workspaceId === null || agentId === null) return false;
+    const deliveryId = crypto.randomUUID();
+    this.routing.made({ deliveryId, depth: 0, from: LERVO_SENDER });
+    this.keep([lervoTurn({ deliveryId, workspaceId, agentId, sessionId, message })]);
+    return true;
   }
 
   /** Keeps recovered deliveries until a decoder's answer carries them to the session host. */
@@ -228,6 +248,7 @@ export class RoomLink {
     // Each turn rereads its conversation, so an agent paused or retired since, by the interface
     // or the terminal, is no longer mentioned when this turn ends.
     void this.refresh(sessionId);
+    this.checks?.started(sessionId);
     if (deliveryId === undefined) this.noteOwnerTurn(sessionId, events);
     const shown = this.router.sent(sessionId, deliveryId, events);
     this.settle(sessionId, deliveryId);
@@ -320,6 +341,7 @@ export class RoomLink {
       ),
     };
     const ended = turnEnded(events);
+    if (ended && this.checks !== undefined) this.track(this.checks.ended(sessionId));
     // A turn that ended before its conversation loaded waits for it, so the load is tried again.
     // A delivered turn that ended without a message this process followed is read back.
     if (ended && this.router.hasLate(sessionId)) void this.refresh(sessionId);
@@ -342,30 +364,3 @@ export class RoomLink {
 
 const turnEnded = (events: readonly HostedDecodedEvent[]): boolean =>
   events.some((event) => event.kind === "status" && event.event === "turn_finished");
-
-/**
- * A transcript item as a conversation shows it: a delivered turn reads as its sender's message,
- * with the conversation it crossed from when the reader asked for `peerOrigin`.
- */
-export function roomTranscriptContent(
-  content: HostedDecodedContent,
-  peerOrigin = false,
-): HostedDecodedContent {
-  if (content.kind !== "user_message") return content;
-  const read = readEnvelope(content.text);
-  if (read === null) return content;
-  return {
-    kind: "peer_message",
-    from: read.from,
-    text: read.message,
-    ...(peerOrigin && read.origin !== undefined ? { origin: read.origin } : {}),
-  };
-}
-
-/** A decoded event without a peer message's `origin`, for a session host that does not read it. */
-function withoutOrigin(event: HostedDecodedEvent): HostedDecodedEvent {
-  if (event.kind !== "item" || event.content.kind !== "peer_message") return event;
-  if (event.content.origin === undefined) return event;
-  const { origin: _origin, ...content } = event.content;
-  return { ...event, content };
-}

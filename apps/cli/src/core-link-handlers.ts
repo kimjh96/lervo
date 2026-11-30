@@ -24,6 +24,7 @@ import type { DeliveredTurn } from "./room-routing-state.js";
 import type { RoutingFile } from "./room-routing-store.js";
 import type { PendingSend } from "./room-sends.js";
 import type { PendingStart } from "./room-starts.js";
+import type { TurnCheckRetryPorts } from "./turn-check-retry.js";
 
 /** What the core link asks of the Lervo core. Failures are thrown with a stable `code`. */
 export interface CoreLinkHandlers {
@@ -63,6 +64,8 @@ export interface CoreLinkHandlers {
   roomRouting?: RoutingFile;
   /** What a session's own transcript says of a turn delivered to it, or null when it cannot. */
   readDeliveredTurn?(turn: DeliveredTurn): Promise<DeliveredTurnEnd | null>;
+  /** Checks again after a turn that ended unchecked, and resumes its agent (#819). */
+  turnChecks?: Omit<TurnCheckRetryPorts, "deliver">;
   /** The conversations an agent started that have not opened (Lervo ADE rooms, slice 2). */
   pendingStarts?(agentId: string): Promise<readonly PendingStart[]>;
   /** The work an agent sent to teammates' conversations, not yet delivered (ADR-0657). */

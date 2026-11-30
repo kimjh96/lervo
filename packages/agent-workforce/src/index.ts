@@ -84,6 +84,12 @@ export {
   conversationChangedPathHolders,
   conversationLeaseHolderWorkspaceIds,
 } from "./conversation-path-holders.js";
+export { readHeldChangeCandidates } from "./conversation-changed-path-holds.js";
+export type {
+  HeldChange,
+  HeldChangeCandidate,
+  HeldChangeReview,
+} from "./conversation-held-change-review.js";
 export {
   CHANGED_PATHS_HOLD_AFTER_LEASE_MS,
   heldUncommittedPaths,

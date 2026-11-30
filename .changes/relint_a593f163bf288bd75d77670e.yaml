@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_a593f163bf288bd75d77670e"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A path holds another conversation's write only while the holder's own worktree has an uncommitted change on it that main lacks, and a refusal names that worktree. A turn that ended unchecked is checked again by Lervo, which resumes the agent."

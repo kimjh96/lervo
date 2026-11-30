@@ -4,7 +4,7 @@
 import { MAX_CLAIM_REASON_CHARACTERS } from "@lervo/adapter-contract";
 
 import type { ClaimHolder } from "./claim-contract.js";
-import { CONFLICT_REASON, holderLabel, listedPaths } from "./claim-message.js";
+import { changedSentence, CONFLICT_REASON, holderLabel, listedPaths } from "./claim-message.js";
 import type { ReconciliationConflict } from "./conversation-reconciliation.js";
 
 /** The most holders the message names; the rest are counted. */
@@ -21,7 +21,12 @@ function heldSentence(conflict: ReconciliationConflict, holder: ClaimHolder): st
   if (holder.origin === "lervo")
     return `${subject} ${plural ? "are" : "is"} claimed by Lervo's knowledge maintenance.`;
   if (conflict.code === "path_changed_unsealed")
-    return `${subject} ${plural ? "were" : "was"} changed by ${holderLabel(holder)}${inConversation(holder)}, and that change was not committed as of ${holder.origin === "team" ? `${holder.displayName}'s` : "that conversation's"} last turn end.`;
+    return changedSentence(
+      subject,
+      plural,
+      holder,
+      `${holderLabel(holder)}${inConversation(holder)}`,
+    );
   if (conflict.code === "path_awaiting_integration")
     return `${subject} ${plural ? "are" : "is"} part of a sealed change by ${holderLabel(holder)}${inConversation(holder)} that has not integrated yet.`;
   return `${subject} ${plural ? "are" : "is"} claimed by ${holderLabel(holder)}${inConversation(holder)}.`;
@@ -71,12 +76,15 @@ export function reconciliationMessage(conflicts: readonly ReconciliationConflict
 
 /**
  * The `Stop` block's reason when Lervo could not finish checking the turn's changes, with the
- * failure's `code`. The turn's next `Stop` checks again, so the agent ends its turn once more.
+ * failure's `code`. The turn's next `Stop` checks again, and when the turn still ends unchecked,
+ * the resident checks once more and resumes the agent, so the agent never waits on it (#819).
  */
 export function unverifiedReconciliationMessage(code: string): string {
   return (
     `Lervo could not finish checking this turn's changes against other conversations' work ` +
-    `(${code}), so they are unchecked. End your turn again so Lervo checks them once more. If ` +
-    `Lervo still cannot check them, tell the owner which files you changed.`
+    `(${code}), so they are unchecked. Do not stop to wait for it: Lervo checks again when this ` +
+    `turn ends, and after it, and tells you here what it finds. Commit the work that is finished ` +
+    `now, since a commit needs no check. If work stays uncommitted, end your turn saying that it ` +
+    `waits on Lervo's check, and name its files.`
   );
 }
