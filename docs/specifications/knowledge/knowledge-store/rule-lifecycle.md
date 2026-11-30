@@ -52,8 +52,8 @@ Every active rule has a weight and a scope.
 A rule starts as `normal`, or `required` when the owner's statement itself makes it mandatory, or `reference` when capture is unsure. Each weight change is told after the fact with its undo.
 
 - Lervo raises a `normal` rule to `required` only on violation evidence: three `knowledge.rule.violation_observed` events in 30 days, each naming its check result, review finding, or owner turn.
-- A `required` rule that Lervo raised returns to `normal` after 30 days without a violation, or when it is delivered and not used for 30 days. A `required` rule holds an agent only at the acknowledgement gate, which is a backstop under AGENTS.md invariant 10, not an admission gate. A raise that holds work by mistake is therefore bounded and undone.
-- A rule whose delivery is not used goes from `normal` to `reference` before it goes dormant (see [Measurement](#measurement)).
+- A `required` rule that Lervo raised returns to `normal` after 30 days without a violation (reason `violations_stopped`). A `required` rule holds an agent only at the acknowledgement gate, which is a backstop under AGENTS.md invariant 10, not an admission gate. A raise that holds work by mistake is therefore bounded and undone.
+- Lowering a weight because a rule is not used waits for the use measurement (see [Measurement](#measurement)).
 
 Scope names paths, roles, phases (`design`, `implementation`, `review`), and actions (`edit`, `commit`, `push`, `merge`, `claim`). Delivery selects by scope, so an action receives the rules for that action only. A rule with no narrower scope applies to every action and is delivered once per session.
 
@@ -62,7 +62,7 @@ Scope names paths, roles, phases (`design`, `implementation`, `review`), and act
 Each state is a field of the rule item in the store. A state change is a store write, so it gets a version, and a transition always leaves an event.
 
 - **`active`.** Required fields: `ruleId`, `text`, `sources`, `weight`, `scope`, `activatedAt`. It enters when the owner states it, when a dormant rule is needed again, or when a superseded or retired rule is restored. It leaves when it goes dormant, is superseded, or is retired. It is delivered by weight and scope and listed in `lervo knowledge rules show`.
-- **`dormant`.** Required fields: `ruleId`, `dormantSince`, `dormantBecause` (`unused`, `scope_unmatched`, or `imported`). It enters when it was delivered but not used for 30 days, matched no action for 60 days, or was imported from another repository or from provider memory. It returns to `active`, with its text unchanged, when an action's scope matches it and the agent uses it, or when the owner names it. It is not pushed into turns. The after-the-fact notice names it, and `lervo knowledge rules show --dormant` lists it.
+- **`dormant`.** Required fields: `ruleId`, `dormantSince`, `dormantBecause` (`scope_unmatched`, `imported`, or, once enabled, `unused`). It enters when it matched no action for 60 days, or was imported from another repository or from provider memory. It returns to `active`, with its text unchanged, when an action's scope matches it, the delivery offers its title line, and the agent reads or names it; or when the owner names it. It is not pushed into turns. The after-the-fact notice names it, and `lervo knowledge rules show --dormant` lists it.
 - **`superseded`.** Required fields: `ruleId`, `supersededBy`, and `evidence` (`newer_statement`, `conflict_check`, or `merged`, with the digests of the matched sentences). It enters when a newer owner statement contradicts it, when the conflict check matches it with evidence, or when a merge combines it into another rule. It returns to `active` when restored; the successor keeps its own state. The after-the-fact notice names it with its undo. It is never delivered.
 - **`retired`.** Required fields: `ruleId`, `retiredBecause` (`owner_said` or `scope_gone`), and `evidenceRefs`. It enters when the owner says to drop it, or when every path its scope names is gone from the repository. It returns, with its text unchanged, when restored. The after-the-fact notice names it with its undo, and `--retired` lists it.
 
@@ -76,7 +76,9 @@ Each rule records, per session and in total:
 - how often a session proved it was used, through an acknowledgement or an action rationale that names it;
 - how often it was broken: a check it backs failed, a review finding cites it, or the owner corrected work by restating it.
 
-These counts stay separate, as invariant 3 requires, and none is inferred from another. The used share is `used` over `loaded`, reported per rule, per repository, and per adapter; `used` counts only named evidence. A low share means delivery selects badly, and the next change fixes selection rather than adding rules. A rule delivered and never used for 30 days goes dormant.
+These counts stay separate, as invariant 3 requires, and none is inferred from another. The used share is `used` over `loaded`, reported per rule, per repository, and per adapter; `used` counts only named evidence. A low share means delivery selects badly, and the next change fixes selection rather than adding rules.
+
+Agents follow many rules without naming them, such as "answer in Korean", so a kept rule can count zero uses. Dormancy and lowered weight for an unused rule therefore stay off until Lervo measures how often a followed rule is also cited, per adapter, and the citation rate makes zero uses meaningful. Until then a rule goes dormant only when its scope stops matching.
 
 ## Consolidation
 
@@ -97,7 +99,7 @@ An agent's memory follows the same principle: it keeps what later work needs and
 - It keeps results (a merged pull request, a verified fix), decisions, and owner feedback, each once, keyed by subject. A repeat merges into the existing entry.
 - The per-turn conversation notes of ADR-0648, written after every delivered turn, are removed. In their place, owner-turn capture writes a memory entry only when a turn produced a result, a decision, or owner feedback. A turn that produced none writes nothing.
 - It is delivered like a rule: before an action its scope matches, once per session, within the same budget.
-- It is measured like a rule, and an entry not used for 30 days goes dormant.
+- It is measured like a rule. An entry whose scope stopped matching for 60 days goes dormant, and dormancy for an unused entry waits for the same citation measurement as for rules.
 
 ## The 2026-11-30 knowledge review
 

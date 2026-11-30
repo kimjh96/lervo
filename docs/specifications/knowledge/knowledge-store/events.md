@@ -47,13 +47,13 @@ These events implement the rule lifecycle in [the rule lifecycle contract](rule-
 
 ### `knowledge.rule.state_changed`
 
-- **Required fields:** `projectId`, `ruleId`, `version`, `fromState` (`null` for a new rule), `toState` (`active`, `dormant`, `superseded`, or `retired`), `by` (`owner` or `lervo`), `reason` (`stated`, `used_again`, `unused`, `scope_unmatched`, `imported`, `newer_statement`, `conflict_check`, `merged`, `owner_said`, `scope_gone`, or `restored`), `supersededBy` (a rule ID or `null`), and `evidenceRefs` (event IDs, or the conflict check's version).
-- **Failure meaning:** a rule whose state changed without this event did not change. A rule never leaves `active` without it. Lervo makes every transition on evidence (`by: lervo`) and tells the owner after the fact; `by: owner` marks a transition the owner stated. `merged` is the reason of a source rule that a merge supersedes.
+- **Required fields:** `projectId`, `ruleId`, `version`, `fromState` (`null` for a new rule), `toState` (`active`, `dormant`, `superseded`, or `retired`), `by` (`owner` or `lervo`), `reason` (`stated`, `used_again`, `unused`, `scope_unmatched`, `imported`, `newer_statement`, `conflict_check`, `merged`, `owner_said`, `scope_gone`, or `restored`), `supersededBy` (a rule ID or `null`), and `evidenceRefs` (event IDs, or the conflict check's version; at least one when `by` is `lervo`).
+- **Failure meaning:** a rule whose state changed without this event did not change. A rule never leaves `active` without it. Lervo makes every transition on evidence (`by: lervo`), and the schema refuses one with no `evidenceRefs`; it tells the owner after the fact; `by: owner` marks a transition the owner stated. `merged` is the reason of a source rule that a merge supersedes.
 
 ### `knowledge.rule.weight_changed`
 
-- **Required fields:** `projectId`, `ruleId`, `version`, `fromWeight`, `toWeight` (`required`, `normal`, or `reference`), `by` (`owner` or `lervo`), and `reason` (`stated`, `violations`, or `unused`).
-- **Failure meaning:** none. Each change is told to the owner after the fact with its undo.
+- **Required fields:** `projectId`, `ruleId`, `version`, `fromWeight`, `toWeight` (`required`, `normal`, or `reference`), `by` (`owner` or `lervo`), `reason` (`stated`, `violations`, `violations_stopped`, or `unused`), and `evidenceRefs` (the violation events, or the event of the owner statement; at least one when `by` is `lervo`).
+- **Failure meaning:** none. Each change is told to the owner after the fact with its undo. A Lervo change without evidence is refused by the schema. `unused` is reserved until use is measurable ([rule lifecycle](rule-lifecycle.md#measurement)).
 
 ### `knowledge.notice.recorded`
 

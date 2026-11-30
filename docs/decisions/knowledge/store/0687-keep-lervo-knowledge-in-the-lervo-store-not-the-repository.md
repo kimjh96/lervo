@@ -49,7 +49,7 @@ Freshness and normalization results about repository documents are stored as pro
 
 Every delivery names `Lervo knowledge v<n> (sha256:<digest>)`.
 
-- **Where needed, once:** the owner decided on 2026-11-30 that knowledge is never pushed in bulk. Session start carries only the version and the `required` rules without a narrower scope. Before the first edit of a path, and before a commit, push, merge, or claim, the pre-tool hook delivers the rules and memories that action's scope selects, by relevance, within a small budget, and once per session unless their text changed or the provider compacted the context. Because pre-tool context arrives after its tool runs, a new scope's rules come as a one-time deny reason.
+- **Where needed, once:** the owner decided on 2026-11-30 that knowledge is never pushed in bulk. Session start carries only the version and the `required` rules without a narrower scope. On the first read of a path, and before a commit, push, merge, or claim, the pre-tool hook delivers the rules and memories that scope selects, by relevance, within a small budget, and once per session unless their text changed or the provider compacted the context. Where no read precedes an action, its rules come as a one-time deny reason.
 - **Next tool call after a change:** where the session's pre-tool hook has been observed, the next `PreToolUse` delivers only the change that concerns the session. That tool already ran on the old rules.
 - **Consequential actions:** commit, push, merge, and claim are refused with the change as the reason until the session runs `lervo knowledge ack --version <n>`. An acknowledgement covers a rule-set digest, the hash of the applicable owner rules' text, so a version that changes only rebuildable items holds nothing. Refusal uses a deny decision, never context injection. [The delivery contract](../../../specifications/knowledge/knowledge-store/delivery.md#enforcement-points) names the enforcement point for each action and provider, including Lervo-installed Git hooks that chain existing ones. A commit with no agent session is allowed and recorded, and every hook fails open after a bounded timeout, so the gate never blocks a person or a broken install. A pair without an enforcement point is listed under Limits.
 
@@ -83,7 +83,7 @@ Almost every owner statement becomes a rule today. axli holds 64, the most that 
 
 - Capture sorts each statement as a standing rule, a task instruction (a completion criterion of its plan item), or a decision (a decision record). It merges a statement that repeats an active rule into that rule.
 - Each rule has a weight (`required`, enforced; `normal`, delivered before a matching action; `reference`, on request) and a scope of paths, roles, phases, and actions.
-- Each rule records how often it was delivered, used, and broken. A rule or memory not used for 30 days goes dormant.
+- Each rule records how often it was delivered, used, and broken. A rule goes dormant when its scope stops matching; dormancy for disuse waits for a citation measure.
 - A rule is `active`, `dormant`, `superseded`, or `retired`. No state deletes its text.
 - Lervo decides sorting, weight, merging, dormancy, superseding, and retiring on evidence, makes each reversible, and tells the owner after the fact (owner, 2026-11-30). Nothing waits for the owner.
 - Agent memory keeps results, decisions, and owner feedback, each once.
@@ -126,4 +126,4 @@ Hub and Worker implementation starts after these steps. [The migration contract]
 - A host without a Hub and without a store has no owner rules until it imports a store or connects to a Hub.
 - The owner sees fewer, weightier rules. A rule leaves delivery only by going dormant, being superseded, or being retired. Each of those leaves a record, and each can be undone without retyping the rule.
 - A statement the owner meant as a rule but that capture sorts as a task instruction or decision is not delivered as a rule; the notice shows how it was sorted, and the owner corrects it by saying so.
-- A new scope's rules cost one denied tool call per session.
+- A write with no earlier read costs one denied tool call per scope per session.

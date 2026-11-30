@@ -38,10 +38,12 @@ No other rule is delivered at session start, and skill bodies never are.
 
 The pre-tool hook delivers the rules and memories whose scope matches the action an agent is about to take, and that this session has not received yet:
 
-- before the first edit of a path: a file write, an edit, or a command the adapter classifies as writing that path. The rules for that path, role, and phase are delivered.
+- when a session first reads or searches a path (`Read`, `Grep`, or a command the adapter classifies as reading it): the rules for that path, role, and phase. Claude Code edits an existing file only after reading it, so these rules are in context before the edit.
 - before a commit, push, merge, or claim: the Git or `gh` command, or the `lervo` claim. The rules for that action are delivered.
 
-For Claude and Codex, `PreToolUse` context reaches the model only with the result of the tool that triggered the hook, after that tool ran. So when an action brings rules the session has not seen, the hook denies that one call with the rules as its reason, and the agent repeats the call after reading them. This costs one extra tool call per new scope per session. A session without a pre-tool hook gets them in its next prompt.
+For Claude and Codex, `PreToolUse` context reaches the model only with the result of the tool that triggered the hook, after that tool ran. That is why path rules ride on the first read. Where no read comes first, the hook denies the one call with the rules as its reason, and the agent repeats it after reading them: a `Write` of a new file, a shell command that changes a path it never read, and a commit, push, merge, or claim whose rules the session has not seen. That costs one extra tool call, once per scope per session. A session without a pre-tool hook gets the rules in its next prompt.
+
+A matching rule that is `dormant`, or `reference`, is not delivered in full: the delivery carries one line with its title, its state, and the command that reads it. When the agent reads it or names it in an acknowledgement, it is `used`, and a dormant rule returns to `active`. That is how dormant, imported, and unsure rules find their way back.
 
 Each delivery fits within 1,500 characters. Candidates are ordered by relevance: weight, how narrowly the scope matches, then the rule's used share of earlier deliveries. Rules that do not fit are named by ID with the command that reads them, and `knowledge.delivery.recorded` lists each one in `omittedRules` with reason `character_limit`. PR 2 records the measured hit rate for both budgets in the baseline and changes them only from those numbers.
 
