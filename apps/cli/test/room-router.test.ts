@@ -272,6 +272,6 @@ describe("routing between a conversation's agents", () => {
   it("leaves a session outside any conversation untouched", () => {
     const room = router();
     const events = said("@Ciel hello");
-    expect(room.observe("s-unknown", events)).toEqual({ events, deliveries: [] });
+    expect(room.observe("s-unknown", events)).toEqual({ events, deliveries: [], later: [] });
   });
 });

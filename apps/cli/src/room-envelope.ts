@@ -1,4 +1,6 @@
 // The turn a mention delivers to an agent (Lervo ADE rooms, "Routing"), and reading it back.
+import { createHash } from "node:crypto";
+
 import type { SendRelation } from "./room-sends.js";
 
 /** One earlier turn of the conversation, as the delivered turn recalls it. */
@@ -94,6 +96,14 @@ export function envelopeText(envelope: RoomEnvelope): string {
   const source =
     envelope.source === undefined ? "" : `\n\n${MARK} Sent from conversation ${envelope.source}.`;
   return `${head}\n${envelope.message.trim()}${recalled}${guide}${source}`;
+}
+
+/**
+ * The digest that finds a delivered turn's own line in a transcript, whatever its white space
+ * became there. The routing state keeps it in place of the text.
+ */
+export function deliveryDigest(text: string): string {
+  return createHash("sha256").update(text.replace(/\s+/gu, " ").trim()).digest("hex");
 }
 
 /** The conversation a delivered turn crossed from, as its closing lines name it (ADR-0670). */

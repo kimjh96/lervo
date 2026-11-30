@@ -18,6 +18,9 @@ import type { RoomAnswersResult } from "@lervo/session-host-contract";
 
 import type { ConversationNote } from "./conversation-notes.js";
 import type { RoomEvent } from "./room-events.js";
+import type { DeliveredTurnEnd } from "./room-recovery.js";
+import type { DeliveredTurn } from "./room-routing-state.js";
+import type { RoutingFile } from "./room-routing-store.js";
 import type { PendingSend } from "./room-sends.js";
 import type { PendingStart } from "./room-starts.js";
 
@@ -55,6 +58,10 @@ export interface CoreLinkHandlers {
   joinRoom?(arguments_: Record<string, unknown>): Promise<RoomJoinResult>;
   /** What the core knows of a session's conversation, for routing its mentions. */
   loadRoomContext?(sessionId: string): Promise<RoomContext | null>;
+  /** The file that keeps a room's routing state across a restart (Lervo ADE rooms). */
+  roomRouting?: RoutingFile;
+  /** What a session's own transcript says of a turn delivered to it, or null when it cannot. */
+  readDeliveredTurn?(turn: DeliveredTurn): Promise<DeliveredTurnEnd | null>;
   /** The conversations an agent started that have not opened (Lervo ADE rooms, slice 2). */
   pendingStarts?(agentId: string): Promise<readonly PendingStart[]>;
   /** The work an agent sent to teammates' conversations, not yet delivered (ADR-0657). */

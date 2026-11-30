@@ -1,0 +1,288 @@
+// What a room's routing must keep across a resident core's restart (Lervo ADE rooms, "State,
+// events, privacy, and failure meaning"): the answers agents owe, the deliveries the session host
+// has not sent yet, the delivered turns that have not ended, and the mentions already answered.
+// It holds identifiers, names, depths, and times only, never message text. Every change is a
+// small operation, so two resident processes that overlap during a CLI upgrade never overwrite
+// each other's state.
+import type { HandOffOrigin } from "./room-handoffs.js";
+import type { RoomMention } from "./room-ledger.js";
+
+/** The most entries of each kind kept; the oldest are dropped past it. */
+export const ROUTING_OWED_LIMIT = 512;
+export const ROUTING_DELIVERY_LIMIT = 256;
+export const ROUTING_RECEIPT_LIMIT = 256;
+export const ROUTING_ANSWERED_LIMIT = 1024;
+/** How long an entry is kept. Past it, an answer still owed or a turn still open is given up. */
+export const ROUTING_KEPT_MS = 24 * 60 * 60 * 1000;
+
+/** One agent that owes an answer in a conversation, and one agent waiting for it. */
+export interface OwedAnswer {
+  readonly workspaceId: string;
+  /** The agent that was asked. */
+  readonly agentId: string;
+  /** The agent that asked. */
+  readonly waiting: string;
+  readonly atMs: number;
+}
+
+/** A turn the router handed the session host, which has not sent it yet. */
+export interface PendingDelivery {
+  readonly deliveryId: string;
+  readonly depth: number;
+  /** The sender's display name. */
+  readonly from: string;
+  /** Where work handed out here came from, which its first line names (ADR-0657). */
+  readonly origin?: HandOffOrigin;
+  /** What a mention's delivery keeps for its records. */
+  readonly mention?: RoomMention;
+  /** A digest of the turn's text, which finds the turn's own line in the transcript. */
+  readonly digest?: string;
+  readonly atMs: number;
+}
+
+/** A delivered turn whose end the router has not routed: its receipt, and where it runs. */
+export interface DeliveredTurn {
+  readonly mentionId: string;
+  readonly sessionId: string;
+  readonly depth: number;
+  /** The receipt's event: the delivery's `room.mention.delivered`. */
+  readonly eventId: string;
+  readonly mention: RoomMention;
+  readonly deliveredAtMs: number;
+  /** A digest of the delivered text, when the process that made the delivery kept one. */
+  readonly digest?: string;
+}
+
+/** A mention whose delivered turn is routed or closed, and the claim that took it. */
+export interface AnsweredMention {
+  readonly mentionId: string;
+  readonly atMs: number;
+  /** The claim that took the turn; whoever asks again with another claim is refused. */
+  readonly by?: string;
+}
+
+export interface RoutingState {
+  readonly owed: readonly OwedAnswer[];
+  readonly deliveries: readonly PendingDelivery[];
+  readonly receipts: readonly DeliveredTurn[];
+  /** Mentions whose delivered turn was routed, so no turn is routed twice. */
+  readonly answered: readonly AnsweredMention[];
+}
+
+export const EMPTY_ROUTING_STATE: RoutingState = {
+  owed: [],
+  deliveries: [],
+  receipts: [],
+  answered: [],
+};
+
+/** One change to the state, small enough to apply again to a newer copy of it. */
+export type RoutingChange =
+  | { readonly kind: "owe"; readonly owed: OwedAnswer }
+  | {
+      readonly kind: "settle";
+      readonly workspaceId: string;
+      readonly agentId: string;
+      readonly waiting: string;
+    }
+  | { readonly kind: "made"; readonly delivery: PendingDelivery }
+  | { readonly kind: "taken"; readonly deliveryId: string }
+  | { readonly kind: "delivered"; readonly turn: DeliveredTurn }
+  | { readonly kind: "answered"; readonly mentionId: string; readonly atMs: number }
+  /** Takes a delivered turn for routing, unless another claim took it first. */
+  | {
+      readonly kind: "claim";
+      readonly mentionId: string;
+      readonly atMs: number;
+      readonly by: string;
+    };
+
+const newest = <T>(items: readonly T[], limit: number): T[] => items.slice(-limit);
+
+/** `state` after `change`. Applying a change twice leaves what applying it once leaves. */
+export function applyRoutingChange(state: RoutingState, change: RoutingChange): RoutingState {
+  switch (change.kind) {
+    case "owe": {
+      const { workspaceId, agentId, waiting } = change.owed;
+      const others = state.owed.filter(
+        (owed) =>
+          owed.workspaceId !== workspaceId || owed.agentId !== agentId || owed.waiting !== waiting,
+      );
+      return { ...state, owed: newest([...others, change.owed], ROUTING_OWED_LIMIT) };
+    }
+    case "settle":
+      return {
+        ...state,
+        owed: state.owed.filter(
+          (owed) =>
+            owed.workspaceId !== change.workspaceId ||
+            owed.agentId !== change.agentId ||
+            owed.waiting !== change.waiting,
+        ),
+      };
+    case "made": {
+      const others = state.deliveries.filter(
+        (delivery) => delivery.deliveryId !== change.delivery.deliveryId,
+      );
+      return {
+        ...state,
+        deliveries: newest([...others, change.delivery], ROUTING_DELIVERY_LIMIT),
+      };
+    }
+    case "taken":
+      return {
+        ...state,
+        deliveries: state.deliveries.filter(
+          (delivery) => delivery.deliveryId !== change.deliveryId,
+        ),
+      };
+    case "delivered": {
+      // A mention already answered never opens again, such as when two processes saw its turn.
+      if (state.answered.some((answered) => answered.mentionId === change.turn.mentionId))
+        return state;
+      const others = state.receipts.filter((turn) => turn.mentionId !== change.turn.mentionId);
+      return { ...state, receipts: newest([...others, change.turn], ROUTING_RECEIPT_LIMIT) };
+    }
+    case "answered": {
+      // Closing a mention never takes it from the claim that already has it.
+      const taken = state.answered.find((answered) => answered.mentionId === change.mentionId);
+      const others = state.answered.filter((answered) => answered.mentionId !== change.mentionId);
+      return {
+        ...state,
+        receipts: state.receipts.filter((turn) => turn.mentionId !== change.mentionId),
+        answered: newest(
+          [...others, taken ?? { mentionId: change.mentionId, atMs: change.atMs }],
+          ROUTING_ANSWERED_LIMIT,
+        ),
+      };
+    }
+    case "claim": {
+      // The first claim stands. Under the file's lock this decides between two processes.
+      if (state.answered.some((answered) => answered.mentionId === change.mentionId)) return state;
+      const { mentionId, atMs, by } = change;
+      return {
+        ...state,
+        receipts: state.receipts.filter((turn) => turn.mentionId !== mentionId),
+        answered: newest([...state.answered, { mentionId, atMs, by }], ROUTING_ANSWERED_LIMIT),
+      };
+    }
+  }
+}
+
+const text = (value: unknown): value is string => typeof value === "string" && value.length > 0;
+const time = (value: unknown): value is number => typeof value === "number" && value >= 0;
+const record = (value: unknown): Record<string, unknown> | null =>
+  value !== null && typeof value === "object" ? (value as Record<string, unknown>) : null;
+
+function isMention(value: unknown): value is RoomMention {
+  const mention = record(value);
+  return (
+    mention !== null &&
+    text(mention.repositoryRoot) &&
+    text(mention.provider) &&
+    text(mention.workspaceId) &&
+    text(mention.fromAgentId) &&
+    text(mention.toAgentId) &&
+    typeof mention.joins === "boolean"
+  );
+}
+
+const ORIGIN_CODES: readonly unknown[] = [
+  "conversation_started_by",
+  "work_sent_from",
+  "reported_from",
+  "answered_from",
+] satisfies HandOffOrigin["code"][];
+const ORIGIN_RELATIONS: readonly unknown[] = ["sub", "parent", "own"] satisfies NonNullable<
+  HandOffOrigin["relation"]
+>[];
+
+function isOrigin(value: unknown): value is HandOffOrigin {
+  const origin = record(value);
+  return (
+    origin !== null &&
+    ORIGIN_CODES.includes(origin.code) &&
+    text(origin.workspace) &&
+    (origin.relation === undefined || ORIGIN_RELATIONS.includes(origin.relation))
+  );
+}
+
+function isOwed(value: unknown): value is OwedAnswer {
+  const owed = record(value);
+  return (
+    owed !== null &&
+    text(owed.workspaceId) &&
+    text(owed.agentId) &&
+    text(owed.waiting) &&
+    time(owed.atMs)
+  );
+}
+
+function isDelivery(value: unknown): value is PendingDelivery {
+  const delivery = record(value);
+  return (
+    delivery !== null &&
+    text(delivery.deliveryId) &&
+    time(delivery.depth) &&
+    text(delivery.from) &&
+    time(delivery.atMs) &&
+    (delivery.digest === undefined || text(delivery.digest)) &&
+    (delivery.origin === undefined || isOrigin(delivery.origin)) &&
+    (delivery.mention === undefined || isMention(delivery.mention))
+  );
+}
+
+function isTurn(value: unknown): value is DeliveredTurn {
+  const turn = record(value);
+  return (
+    turn !== null &&
+    text(turn.mentionId) &&
+    text(turn.sessionId) &&
+    time(turn.depth) &&
+    text(turn.eventId) &&
+    time(turn.deliveredAtMs) &&
+    (turn.digest === undefined || text(turn.digest)) &&
+    isMention(turn.mention)
+  );
+}
+
+function isAnswered(value: unknown): value is AnsweredMention {
+  const answered = record(value);
+  return (
+    answered !== null &&
+    text(answered.mentionId) &&
+    time(answered.atMs) &&
+    (answered.by === undefined || text(answered.by))
+  );
+}
+
+const list = <T>(value: unknown, is: (item: unknown) => item is T): T[] =>
+  Array.isArray(value) ? value.filter(is) : [];
+
+/**
+ * The state a file holds, without the entries that are malformed or older than
+ * {@link ROUTING_KEPT_MS} at `nowMs`. Anything unreadable reads as an empty state.
+ */
+export function readRoutingState(value: unknown, nowMs: number): RoutingState {
+  const file = record(value);
+  if (file === null) return EMPTY_ROUTING_STATE;
+  const kept = (atMs: number) => nowMs - atMs < ROUTING_KEPT_MS;
+  return {
+    owed: newest(
+      list(file.owed, isOwed).filter((owed) => kept(owed.atMs)),
+      ROUTING_OWED_LIMIT,
+    ),
+    deliveries: newest(
+      list(file.deliveries, isDelivery).filter((delivery) => kept(delivery.atMs)),
+      ROUTING_DELIVERY_LIMIT,
+    ),
+    receipts: newest(
+      list(file.receipts, isTurn).filter((turn) => kept(turn.deliveredAtMs)),
+      ROUTING_RECEIPT_LIMIT,
+    ),
+    answered: newest(
+      list(file.answered, isAnswered).filter((answered) => kept(answered.atMs)),
+      ROUTING_ANSWERED_LIMIT,
+    ),
+  };
+}

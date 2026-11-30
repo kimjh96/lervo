@@ -125,6 +125,12 @@ export interface HostedStreamDecoding {
 export interface HostedTranscriptItem {
   readonly content: HostedDecodedContent;
   readonly createdAtMs: number;
+  /**
+   * The agent message its turn ended with, when the provider's transcript shows that the turn
+   * is over, not only that the model stopped: a hook may still send the agent on. A reader that
+   * cannot tell omits it, so its absence never means the turn still runs.
+   */
+  readonly endsTurn?: true;
 }
 
 /**
