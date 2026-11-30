@@ -156,12 +156,8 @@ async fn reports_a_missing_resident_process_without_failing_the_session() {
 
 #[tokio::test]
 async fn sends_a_newer_command_only_to_a_process_that_advertised_it() {
+    // Nothing asked for a workspace list yet, so the link asks the process itself first.
     let core = core("fake-resident.sh");
-    let early = core.command("provider.list", none()).await.unwrap_err();
-    assert_eq!(early.code, FailureCode::ApplicationUnavailable);
-    assert_eq!(early.reason, Some("command_unsupported"));
-
-    core.command("workspace.list", none()).await.unwrap();
     let providers = core.command("provider.list", none()).await.unwrap();
     assert_eq!(
         providers.result.get("defaultProvider"),
@@ -180,21 +176,6 @@ async fn keeps_newer_commands_from_an_older_process() {
     assert_eq!(refused.reason, Some("command_unsupported"));
     // The process never received the command, so it still answers.
     assert!(core.command("workspace.list", none()).await.is_ok());
-}
-
-#[tokio::test]
-async fn forgets_the_advertisement_when_the_process_ends() {
-    let core = core("fake-resident.sh");
-    core.command("workspace.list", none()).await.unwrap();
-    let crashed = core
-        .command("workspace.start", arguments("crash"))
-        .await
-        .unwrap_err();
-    assert_eq!(crashed.code, FailureCode::ApplicationUnavailable);
-    let refused = core.command("provider.list", none()).await.unwrap_err();
-    assert_eq!(refused.reason, Some("command_unsupported"));
-    core.command("workspace.list", none()).await.unwrap();
-    assert!(core.command("provider.list", none()).await.is_ok());
 }
 
 #[tokio::test]
@@ -359,48 +340,6 @@ async fn names_a_session_its_start_launched_before_any_workspace_list() {
     let _ = std::fs::remove_file(&reports);
 }
 
-#[tokio::test]
-async fn opens_an_unnamed_decoder_again_named_before_its_next_turn() {
-    let reports = std::env::temp_dir().join(format!("lervo-late-names-{}.log", std::process::id()));
-    let _ = std::fs::remove_file(&reports);
-    let core = reporting("current", &reports);
-    let launch = lervo_session_core::ports::Launch {
-        session_id: "0b5f7d8e-4a1c-4c2e-9f3a-1d2e3f4a5b6c".to_owned(),
-        workspace_id: "wsp_1".to_owned(),
-        mode: ConversationMode::Native,
-        provider: "claude".to_owned(),
-        program: "/opt/claude".to_owned(),
-        arguments: Vec::new(),
-        environment: Vec::new(),
-        working_directory: std::env::temp_dir(),
-        initial_input: None,
-        initial_images: Vec::new(),
-        environment_remove: Vec::new(),
-        transcript: false,
-    };
-    // The first turn starts before anything is advertised, so its decoder opens unnamed.
-    let mut decoder = core.decoder(&launch);
-    decoder.send("hi").await;
-    assert!(
-        decoder
-            .output(b"finish\n")
-            .await
-            .contains(&Decoded::Status(SessionEvent::TurnFinished))
-    );
-    core.command("workspace.list", none()).await.unwrap();
-    // The next turn opens it again, named, so the process records that turn's usage.
-    decoder.send("again").await;
-    let opens = decoder_opens(&reports);
-    assert_eq!(opens.len(), 2, "{opens:?}");
-    assert!(opens[0].get("sessionId").is_none());
-    assert_eq!(opens[1]["sessionId"], launch.session_id.as_str());
-    // A named decoder stays open across turns.
-    decoder.output(b"finish\n").await;
-    decoder.send("third").await;
-    assert_eq!(decoder_opens(&reports).len(), 2);
-    let _ = std::fs::remove_file(&reports);
-}
-
 /// A copy of the stand-in that a test may upgrade, and the file its starts are counted in.
 fn installed(name: &str) -> (std::path::PathBuf, std::path::PathBuf) {
     let directory =
@@ -433,7 +372,27 @@ fn following(program: &std::path::Path, starts: &std::path::Path) -> CoreLink {
 fn upgrade(program: &std::path::Path) {
     let mut text = std::fs::read_to_string(program).unwrap();
     text.push_str("# upgraded\n");
-    std::fs::write(program, text).unwrap();
+    replace(program, &text);
+}
+
+/// Puts `text` in place of the executable at `program`, as an installer renames a new file over
+/// the old one. The text reaches the file through `cp`, so this process never holds the new file
+/// open for writing: on Linux, a process started from a file that a forked child of another test
+/// still holds open for writing fails with `ETXTBSY`, which made follow checks flaky in CI.
+fn replace(program: &std::path::Path, text: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let name = program.file_name().unwrap().to_string_lossy().into_owned();
+    let source = program.with_file_name(format!("{name}.source"));
+    let staged = program.with_file_name(format!("{name}.staged"));
+    std::fs::write(&source, text).unwrap();
+    let copied = std::process::Command::new("cp")
+        .arg(&source)
+        .arg(&staged)
+        .status()
+        .unwrap();
+    assert!(copied.success());
+    std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::rename(&staged, program).unwrap();
 }
 
 fn started(starts: &std::path::Path) -> usize {
@@ -659,14 +618,14 @@ async fn keeps_the_old_process_when_the_new_executable_exits_at_once() {
     let core = following(&program, &starts);
     core.command("workspace.list", none()).await.unwrap();
     let complete = std::fs::read_to_string(&program).unwrap();
-    std::fs::write(&program, "#!/bin/sh\nexit 1\n").unwrap();
+    replace(&program, "#!/bin/sh\nexit 1\n");
     assert!(
         core.follow_install().await,
         "the outdated process still takes new work"
     );
     assert!(core.command("provider.list", none()).await.is_ok());
     assert_eq!(started(&starts), 1, "the outdated process kept serving");
-    std::fs::write(&program, format!("{complete}# upgraded\n")).unwrap();
+    replace(&program, &format!("{complete}# upgraded\n"));
     assert!(
         !core.follow_install().await,
         "a later check starts the installed one"

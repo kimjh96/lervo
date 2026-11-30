@@ -7,28 +7,33 @@
 //! is upgraded, new work moves to a process from the new executable while the old one finishes
 //! the turns it holds.
 
+mod advertised;
 mod decoder;
 mod events;
+mod exit;
 mod failures;
 mod link;
 mod process;
 mod program;
+mod sinks;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use lervo_session_core::ports::{
-    CommandOutcome, ConversationMode, Core, Failure, FailureCode, Launch, TranscriptPage,
+    CommandOutcome, ConversationMode, Core, CoreErrors, CoreReport, CoreReports, Failure,
+    FailureCode, Launch, TranscriptPage,
 };
 use lervo_session_protocol::codec::CodecError;
 use lervo_session_protocol::core_link::{CoreLinkCodec, CoreLinkResponse};
 use serde_json::{Map, Value, json};
 
+use advertised::{Advertisements, Ask};
 pub use decoder::LinkDecoder;
 pub use link::LinkError;
 use link::{Followed, Link, Route};
+use sinks::Sinks;
 
 /// How long a command such as `workspace.start` may take.
 const COMMAND_DEADLINE: Duration = Duration::from_secs(120);
@@ -59,24 +64,31 @@ const DECODER_IMAGES: &str = "decoder.images";
 /// `decoder.answer`, so this session host asks it to launch native sessions that ask that way.
 const DECODER_QUESTIONS: &str = "decoder.questions";
 
-/// The commands each running resident process named in its last workspace list, by generation.
-type Advertised = BTreeMap<u64, BTreeSet<String>>;
-
 /// The Lervo core through the resident process.
 #[derive(Clone)]
 pub struct CoreLink {
     link: Arc<Link>,
     next_decoder: Arc<AtomicU64>,
-    advertised: Arc<Mutex<Advertised>>,
+    advertised: Arc<Advertisements>,
+    /// Where the link reports what the diagnostics log keeps, and where its processes' standard
+    /// error goes, once the session host said where.
+    sinks: Arc<Sinks>,
 }
 
 impl CoreLink {
     /// A core that runs `program` with `arguments`, normally `lervo application serve --stdio`.
     pub fn new(program: String, arguments: Vec<String>) -> Result<Self, CodecError> {
+        let sinks = Arc::new(Sinks::default());
         Ok(Self {
-            link: Arc::new(Link::new(program, arguments, CoreLinkCodec::new()?)),
+            link: Arc::new(Link::new(
+                program,
+                arguments,
+                CoreLinkCodec::new()?,
+                Arc::clone(&sinks),
+            )),
             next_decoder: Arc::new(AtomicU64::new(1)),
-            advertised: Arc::new(Mutex::new(BTreeMap::new())),
+            advertised: Arc::new(Advertisements::default()),
+            sinks,
         })
     }
 
@@ -119,113 +131,81 @@ impl CoreLink {
     }
 
     async fn launch(&self, request: Value) -> Result<CommandOutcome, Failure> {
-        self.launch_on(request, None, false)
+        self.launch_current(request, false)
             .await
             .map(|(outcome, _)| outcome)
     }
 
-    async fn launch_on(
+    /// Sends `request` to the current resident process, started first when none runs, and
+    /// answers with the generation that answered.
+    async fn launch_current(
         &self,
         request: Value,
-        generation: Option<u64>,
         refresh: bool,
     ) -> Result<(CommandOutcome, u64), Failure> {
         let (response, answered_by) = self
-            .ask_on(request, COMMAND_DEADLINE, generation, refresh)
+            .ask_on(request, COMMAND_DEADLINE, None, refresh)
             .await?;
-        match response {
-            CoreLinkResponse::CoreResultResponse(response) => Ok((
-                CommandOutcome {
-                    result: response.result,
-                    launch: response.launch.map(events::launch),
-                },
-                answered_by,
-            )),
-            CoreLinkResponse::CoreFailedResponse(response) => Err(failures::from_core(
-                &response.code,
-                response.stage.map(|stage| stage.to_string()),
-            )),
-            CoreLinkResponse::DecoderDecodedResponse(_)
-            | CoreLinkResponse::TranscriptPageResponse(_) => {
-                Err(Failure::new(FailureCode::ApplicationFailed))
+        outcome(response).map(|outcome| (outcome, answered_by))
+    }
+
+    /// Sends a command outside the base three only to the process that advertised it. When the
+    /// record does not describe the process running now, as after the advertising one ended, that
+    /// process is asked what it advertises first, so a command sent right after a restart is
+    /// refused only when the new process does not name it.
+    ///
+    /// The advertising process can still end, or be replaced, between that asking and the
+    /// request. The link then answers `Replaced` before it writes anything, so the process
+    /// running now is asked once more and the command goes to it. Only that request, which was
+    /// never sent, is repeated: a command that writes runs at most once.
+    async fn launch_advertised(
+        &self,
+        command: &str,
+        request: &Value,
+    ) -> Result<(CommandOutcome, u64), Failure> {
+        let mut repeated = false;
+        loop {
+            self.learn_current(COMMAND_DEADLINE, Ask::Again).await?;
+            let generation = self
+                .advertiser_of(command)
+                .ok_or_else(failures::unsupported)?;
+            let route = Route::Only(generation);
+            match self
+                .ask_along(request.clone(), COMMAND_DEADLINE, route, false)
+                .await
+            {
+                Err(LinkError::Replaced) if !repeated => repeated = true,
+                Err(error) => return Err(failures::from_link(&error)),
+                Ok((response, answered_by)) => {
+                    return outcome(response).map(|outcome| (outcome, answered_by));
+                }
             }
         }
     }
 }
 
-impl CoreLink {
-    fn advertised(&self) -> std::sync::MutexGuard<'_, Advertised> {
-        self.advertised
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// The generation of the newest resident process that advertised anything, when it advertised
-    /// `command`. New work goes by it, so a command a newer process stopped advertising is never
-    /// sent on an older one's word.
-    fn advertiser_of(&self, command: &str) -> Option<u64> {
-        self.advertised()
-            .last_key_value()
-            .filter(|(_, commands)| commands.contains(command))
-            .map(|(generation, _)| *generation)
-    }
-
-    /// Whether the resident process of `generation` advertised `command`: a stream decoder asks
-    /// about its own process, which may be draining.
-    fn advertised_by(&self, generation: u64, command: &str) -> bool {
-        self.advertised()
-            .get(&generation)
-            .is_some_and(|commands| commands.contains(command))
-    }
-
-    /// The newest generation whose commands are recorded, if any.
-    fn advertised_generation(&self) -> Option<u64> {
-        self.advertised()
-            .last_key_value()
-            .map(|(generation, _)| *generation)
-    }
-
-    /// Asks the resident process of `generation`, or the one running now when `None`, for its
-    /// workspace list, only to record what it advertises. A failure leaves the record as it was;
-    /// the interface's next list retries.
-    async fn refresh_advertised(&self, generation: Option<u64>, deadline: Duration) {
-        let request = json!({
-            "kind": "core.command",
-            "command": "workspace.list",
-            "arguments": {},
-        });
-        let Ok((CoreLinkResponse::CoreResultResponse(response), answered_by)) =
-            self.ask_on(request, deadline, generation, false).await
-        else {
-            return;
-        };
-        if self
-            .link
-            .codec()
-            .validate_result("workspace.list", &response.result)
-            .is_ok()
-        {
-            self.record_advertised(answered_by, &response.result);
+/// What a command's response means: its result and launch, or the failure the core reported.
+fn outcome(response: CoreLinkResponse) -> Result<CommandOutcome, Failure> {
+    match response {
+        CoreLinkResponse::CoreResultResponse(response) => Ok(CommandOutcome {
+            result: response.result,
+            launch: response.launch.map(events::launch),
+        }),
+        CoreLinkResponse::CoreFailedResponse(response) => Err(failures::from_core(
+            &response.code,
+            response.stage.map(|stage| stage.to_string()),
+        )),
+        CoreLinkResponse::DecoderDecodedResponse(_)
+        | CoreLinkResponse::TranscriptPageResponse(_) => {
+            Err(Failure::new(FailureCode::ApplicationFailed))
         }
     }
+}
 
-    /// Records the commands a workspace list named. An older core names none.
-    fn record_advertised(&self, generation: u64, result: &Map<String, Value>) {
-        let commands = result
-            .get("commands")
-            .and_then(Value::as_array)
-            .map(|commands| {
-                commands
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_owned)
-                    .collect()
-            })
-            .unwrap_or_default();
-        let mut advertised = self.advertised();
-        // Only running processes' records stay, so the map is as small as the processes.
-        advertised.retain(|recorded, _| *recorded == generation || self.link.runs(*recorded));
-        advertised.insert(generation, commands);
+impl CoreLink {
+    /// Reports `report` to the session host's diagnostics log, when it said where.
+    fn report(&self, report: CoreReport) {
+        self.sinks.report(report);
     }
 }
 
@@ -258,7 +238,8 @@ impl Core for CoreLink {
     }
 
     /// Sends a base command to any resident process and any other command only to the process
-    /// that advertised it, and checks the result against the command's schema.
+    /// that advertised it (`launch_advertised`), and checks the result against the command's
+    /// schema.
     async fn command(
         &self,
         command: &str,
@@ -268,14 +249,7 @@ impl Core for CoreLink {
         if !codec.knows_command(command) {
             return Err(failures::unsupported());
         }
-        let generation = if BASE_COMMANDS.contains(&command) {
-            None
-        } else {
-            Some(
-                self.advertiser_of(command)
-                    .ok_or_else(failures::unsupported)?,
-            )
-        };
+        let base = BASE_COMMANDS.contains(&command);
         let mut arguments = arguments;
         if command == "workspace.start" && self.advertiser_of(DECODER_QUESTIONS).is_some() {
             // This session host shows the agents' questions with choices (Lervo ADE sessions,
@@ -283,19 +257,23 @@ impl Core for CoreLink {
             arguments.insert("questions".to_owned(), Value::Bool(true));
         }
         let request = json!({"kind": "core.command", "command": command, "arguments": arguments});
-        let (outcome, answered_by) = self
-            .launch_on(request, generation, generation.is_none())
-            .await?;
+        let (outcome, answered_by) = if base {
+            self.launch_current(request, true).await?
+        } else {
+            self.launch_advertised(command, &request).await?
+        };
         codec
             .validate_result(command, &outcome.result)
             .map_err(|_| failures::result_invalid())?;
         if command == "workspace.list" {
             self.record_advertised(answered_by, &outcome.result);
-        } else if generation.is_none() && self.advertised_generation() != Some(answered_by) {
+        } else if base && self.advertised_generation() != Some(answered_by) {
             // A base command started a new resident process, which has advertised nothing yet.
             // Ask it now, so a session this command launches names itself to that process at
-            // once instead of after the interface's next workspace list.
-            self.refresh_advertised(Some(answered_by), COMMAND_DEADLINE)
+            // once instead of after the interface's next workspace list. A failure leaves the
+            // record as it was, and the session's decoder asks again when it opens.
+            let _ = self
+                .refresh_advertised(Some(answered_by), COMMAND_DEADLINE)
                 .await;
         }
         Ok(outcome)
@@ -305,15 +283,39 @@ impl Core for CoreLink {
     /// process answered its workspace list, whose commands are recorded at once, so newer
     /// commands reach it before the interface's next list. Answers whether an outdated process
     /// still takes new work, because the installed one could not start or did not answer.
+    ///
+    /// A process that runs without a record, such as one a decoder started after the one before
+    /// it ended and that did not answer its workspace list in time, is asked again from here,
+    /// within the decoder deadline. A decoder that opened unnamed on it is then named at its next
+    /// request instead of after the interface's next list. The asking runs on its own, so the
+    /// answer about the installed executable never waits for it, and no process is started for
+    /// it.
     async fn follow_install(&self) -> bool {
-        match self.link.follow(COMMAND_DEADLINE).await {
+        let outdated = match self.link.follow(COMMAND_DEADLINE).await {
             Followed::Current => false,
             Followed::Swapped(generation, result) => {
                 self.record_advertised(generation, &result);
                 false
             }
             Followed::Outdated => true,
+        };
+        if self.link.runs(self.link.current_generation()) && !self.knows_current() {
+            let core = self.clone();
+            tokio::spawn(async move {
+                let _ = core.learn_current(DECODE_DEADLINE, Ask::Again).await;
+            });
         }
+        outdated
+    }
+
+    fn report_to(&self, reports: CoreReports) {
+        self.sinks.report_to(reports);
+    }
+
+    /// A process that already runs keeps discarding its standard error; the session host names
+    /// the place before its first request starts one.
+    fn errors_to(&self, errors: CoreErrors) {
+        self.sinks.errors_to(errors);
     }
 
     /// Sends the report only to the resident process that advertised `session.exited`; an older
@@ -333,7 +335,7 @@ impl Core for CoreLink {
                 .await
             {
                 Err(LinkError::Replaced) => {
-                    self.refresh_advertised(None, COMMAND_DEADLINE).await;
+                    let _ = self.refresh_advertised(None, COMMAND_DEADLINE).await;
                 }
                 _ => return,
             }

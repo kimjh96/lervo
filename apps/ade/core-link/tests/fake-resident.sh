@@ -1,6 +1,7 @@
 #!/bin/sh
 # A stand-in for `lervo application serve --stdio`: it answers each core-link request by its id
-# with a fixed response, and exits when a command's instruction is "crash". Its first argument
+# with a fixed response, and exits with status 1 when a command's instruction is "crash", after
+# writing "resident crashed" to standard error. Its first argument
 # picks a release: "older" advertises no commands and ends on `provider.list`, as a release from
 # before the provider list does, "invalid" answers `provider.list` with a malformed result, and
 # "rooms" also advertises `decoder.deliveries` and answers output "mention\n" (`bWVudGlvbgo=`)
@@ -10,17 +11,34 @@
 # Its second argument, when given, is a file that collects every `session.exited`,
 # `decoder.open`, `decoder.send`, and `decoder.interrupt` it receives (an "older" release ends on a
 # `decoder.open` that names a session and on any `decoder.interrupt`),
-# and its third, a file that gets one line each time the process starts. Output "finish\n"
+# and its third, a file that gets one line, the process's ID, each time the process starts. Output "finish\n"
 # (`ZmluaXNoCg==`) finishes the turn, and a `decoder.send` of "slow" answers a second late. Its fourth, when given, is a trace file: each decoder
 # request adds "<pid> <kind> <decoderId>", a request for a decoder this process never opened
 # fails with `decoder_not_found` and adds "<pid> not_found <decoderId>", and the end of its input
 # adds "<pid> exit".
+# A release written "@<file>" is read from that file at each start, so a test can change the
+# release between two starts. A release that starts with "late-" fails its first `workspace.list`
+# with `list_failed` and then behaves as the release named after the prefix. One that starts with
+# "mute-" never answers a `workspace.list`.
+# A decoder routes once a `decoder.open` named it with `"deliveries":true` in this process; only
+# then does output "mention\n" carry its delivery. A `decoder.send` with a `deliveryId` shows the
+# turn as its sender's message, a `peer_message`, as a core that routes does.
+# Its fifth argument, when given, is a file that gets one line for each `workspace.list`.
+# Output "die\n" (`ZGllCg==`) ends the process with status 1 without an answer, once for each
+# file of starts: the process that starts next answers it as any other output.
 release="${1:-current}"
 reports="${2:-}"
 starts="${3:-}"
 trace="${4:-}"
+lists="${5:-}"
+case "$release" in @*) release=$(cat "${release#@}") ;; esac
+late=""
+case "$release" in late-*) late=1; release="${release#late-}" ;; esac
+mute=""
+case "$release" in mute-*) mute=1; release="${release#mute-}" ;; esac
 opened=""
-[ -n "$starts" ] && printf 'started\n' >> "$starts"
+routed=""
+[ -n "$starts" ] && printf '%s\n' "$$" >> "$starts"
 launch='{"sessionId":"0b5f7d8e-4a1c-4c2e-9f3a-1d2e3f4a5b6c","workspaceId":"wsp_1","conversationMode":"native","provider":"claude","program":"/opt/claude","arguments":["--print"],"environment":{"LERVO_TEST":"1"},"workingDirectory":"/work/app-wt/fix","initialInput":"Fix it."}'
 while IFS= read -r line; do
   id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
@@ -41,9 +59,16 @@ while IFS= read -r line; do
     core.command)
       case "$release:$line" in questions:*'"workspace.start"'*) [ -n "$reports" ] && printf '%s\n' "$line" >> "$reports" ;; esac
       case "$release:$line" in
-        *crash*) exit 1 ;;
+        *crash*) printf 'resident crashed\n' >&2; exit 1 ;;
         *fail*) printf '{"kind":"core.failed","id":%s,"code":"workspace_start_failed","stage":"workstream"}\n' "$id" ;;
         *'"workspace.list"'*)
+          [ -n "$lists" ] && printf 'listed\n' >> "$lists"
+          [ -n "$mute" ] && continue
+          if [ -n "$late" ]; then
+            late=""
+            printf '{"kind":"core.failed","id":%s,"code":"list_failed"}\n' "$id"
+            continue
+          fi
           case "$release" in
             older) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[]}}\n' "$id" ;;
             rooms) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.deliveries"]}}\n' "$id" ;;
@@ -59,6 +84,7 @@ while IFS= read -r line; do
     decoder.open)
       [ -n "$reports" ] && printf '%s\n' "$line" >> "$reports"
       case "$release:$line" in older:*'"sessionId"'*) exit 1 ;; esac
+      case "$line" in *'"deliveries":true'*) routed="$routed|$decoder|" ;; esac
       printf '{"kind":"decoder.decoded","id":%s,"events":[]}\n' "$id" ;;
     session.exited)
       [ -n "$reports" ] && printf '%s\n' "$line" >> "$reports"
@@ -75,14 +101,23 @@ while IFS= read -r line; do
     decoder.send)
       [ -n "$reports" ] && printf '%s\n' "$line" >> "$reports"
       case "$line" in *'"text":"slow"'*) sleep 1 ;; esac
+      case "$line" in *'"deliveryId"'*)
+        printf '{"kind":"decoder.decoded","id":%s,"events":[{"kind":"item","content":{"kind":"peer_message","from":"Ciel","text":"hi"},"createdAtMs":1},{"kind":"status","event":"turn_started"}],"input":"aGkK"}\n' "$id"
+        continue ;;
+      esac
       printf '{"kind":"decoder.decoded","id":%s,"events":[{"kind":"item","content":{"kind":"user_message","text":"hi"},"createdAtMs":1},{"kind":"status","event":"turn_started"}],"input":"aGkK"}\n' "$id" ;;
     decoder.answer)
       printf '{"kind":"decoder.decoded","id":%s,"events":[{"kind":"item","content":{"kind":"user_message","text":"Blue"},"createdAtMs":4}],"input":"Qmx1ZQo="}\n' "$id" ;;
     decoder.output)
+      case "$line" in *ZGllCg==*)
+        if [ -n "$starts" ] && [ ! -e "$starts.died" ]; then : > "$starts.died"; exit 1; fi ;;
+      esac
       case "$line" in
         *YXNrCg==*) printf '{"kind":"decoder.decoded","id":%s,"events":[{"kind":"item","content":{"kind":"question","text":"Which color?","choices":{"requestId":"req_1","questions":[{"question":"Which color?","header":"Color","multiSelect":false,"options":[{"label":"Red","description":""},{"label":"Blue","description":""}]}]}},"createdAtMs":3},{"kind":"status","event":"question_asked"}],"input":"YWxsb3cK"}\n' "$id"; continue ;;
         *ZmluaXNoCg==*) printf '{"kind":"decoder.decoded","id":%s,"events":[{"kind":"status","event":"turn_finished"}]}\n' "$id"; continue ;;
-        *bWVudGlvbgo=*) printf '{"kind":"decoder.decoded","id":%s,"events":[{"kind":"status","event":"turn_finished"}],"deliveries":[{"deliveryId":"7c1e2d3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f","workspaceId":"wsp_1","agentId":"agt_arin","sessionId":null,"text":"[Lervo room] From Elio (Product Owner):\\n@Arin is it in seconds?"}]}\n' "$id"; continue ;;
+        *bWVudGlvbgo=*)
+          case "$routed" in *"|$decoder|"*) ;; *) printf '{"kind":"decoder.decoded","id":%s,"events":[{"kind":"status","event":"turn_finished"}]}\n' "$id"; continue ;; esac
+          printf '{"kind":"decoder.decoded","id":%s,"events":[{"kind":"status","event":"turn_finished"}],"deliveries":[{"deliveryId":"7c1e2d3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f","workspaceId":"wsp_1","agentId":"agt_arin","sessionId":null,"text":"[Lervo room] From Elio (Product Owner):\\n@Arin is it in seconds?"}]}\n' "$id"; continue ;;
       esac
       printf '{"kind":"decoder.decoded","id":%s,"events":[{"kind":"start","content":{"kind":"agent_message","text":""},"createdAtMs":2},{"kind":"delta","text":"ok"},{"kind":"finish"}]}\n' "$id" ;;
     *) printf '{"kind":"decoder.decoded","id":%s,"events":[]}\n' "$id" ;;

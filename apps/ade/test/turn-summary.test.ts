@@ -8,7 +8,7 @@ import { createTurnSummariesStore } from "../src/features/conversation/model/tur
 import { TurnSummariesProvider } from "../src/features/conversation/view/TurnSummariesProvider";
 import { RequestFailure } from "../src/ports";
 import { TurnSummaryLine } from "../src/features/conversation/view/TurnSummaryLine";
-import { messagesFor } from "../src/i18n/catalog";
+import { everyMessage } from "./every-message";
 
 const summary: TurnSummary = {
   given: { documents: 1, workstreamRevision: 5 },
@@ -27,7 +27,7 @@ const render = (value: TurnSummary | null, opened: string[] = [], elapsedMs?: nu
   renderToStaticMarkup(
     createElement(
       IntlProvider,
-      { locale: "en", messages: messagesFor("en") },
+      { locale: "en", messages: everyMessage },
       createElement(
         TurnSummariesProvider,
         { conversation: {}, summarize: async () => value, ready: { t1: value }, opened },

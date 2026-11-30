@@ -12,7 +12,7 @@ import { MarkStack } from "../src/features/agents/view/MarkStack";
 import { ParticipantMarks } from "../src/features/agents/view/ParticipantMarks";
 import { WorkingMarks } from "../src/features/agents/view/WorkingMarks";
 import type { Workspace } from "../src/features/workspaces/model/types";
-import { messagesFor } from "../src/i18n/catalog";
+import { everyMessage } from "./every-message";
 
 const agent = (agentId: string, displayName: string) =>
   ({ agentId, displayName, mark: null }) as unknown as AgentSummary;
@@ -21,7 +21,7 @@ const ciel = agent("agt_ciel", "Ciel");
 
 const render = (element: ReturnType<typeof createElement>) =>
   renderToStaticMarkup(
-    createElement(IntlProvider, { locale: "en", messages: messagesFor("en") }, element),
+    createElement(IntlProvider, { locale: "en", messages: everyMessage }, element),
   );
 
 const row = {

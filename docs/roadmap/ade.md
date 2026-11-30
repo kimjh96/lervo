@@ -161,6 +161,19 @@ The convention check found that the session host kept no log: its standard error
   - a unit test fills the log past its bound and finds the oldest entries gone;
   - a test against a served host finds a broken handshake and a failed request recorded by code only.
 
+On 2026-11-30 two resident core processes ended, one between 10:34 and 10:36 KST and one near 03:05Z, with no crash report and no trace: the session host discarded their standard error and recorded nothing about their end. It now keeps each resident process's standard error in `core-stderr.log`, owner-only and bounded at 512 KiB, and records `core.exited` with the process ID, the generation, the exit code or signal, the uptime, the requests in flight, and whether the process ended on its own.
+
+- **Its tests:**
+  - core-link tests end the stand-in resident process by a failing command, by a signal, and by an upgrade, and find the exit code, the signal, the requests in flight, and the cause reported, with what the process wrote to standard error;
+  - session-host unit tests find the `core.exited` entry written with numbers and codes only, and the standard error log owner-only and within its bound after it rotates.
+
+On the same day teammates' answers to mentions were lost while the resident process restarted, and the log could not say whether a decoder had opened unrouted. It now records `decoder.unrouted`, with the session, the resident process's generation, and the reason, and `decoder.rerouted` once the decoder is routed again. A decoder also asks for its name and its route when it opens on a process that has advertised nothing yet, and a command sent right after a restart asks the new process instead of failing with `command_unsupported` ([core link](../specifications/execution/product-surfaces/ade-core-link.md), "Failure meaning").
+
+- **Its tests:**
+  - core-link tests end the stand-in resident process before any workspace list and in the middle of a turn, and find the decoder open named and routed on the new process and the turn's delivery performed;
+  - a core-link test opens a decoder unnamed on a process that answers its list late and finds it named in place in the middle of its turn, with both entries reported;
+  - a session-host unit test finds both entries written with identifiers and codes only.
+
 ### One session host per provider session
 
 On 2026-11-29, a session host serving from `/tmp` with its own lock ran a session. The owner then opened that conversation in the app, and the app's session host resumed it with a second `claude --resume`. The second provider's `SessionStart` ended the first one's running turn (`ending: session_start`). The app opens a conversation only when someone selects it, so the cause was two session hosts, not the app opening the conversation by itself. Session hosts now claim each provider session in one directory for the OS user, and a second session host refuses with `session_start_failed` and the reason `session_held_elsewhere` (session-host protocol, "Session claims").
@@ -207,6 +220,8 @@ On 2026-11-23 the owner tried the app built from `main` and found two problems.
 `apps/ade/scripts/check-bundle-size.mjs` runs in `pnpm ade:check` on every pull request. On 2026-11-23, after the terminal left and the start screen read the provider registry, the start screen loads 99.5 KB of gzip JavaScript against a 120 KB budget. The largest lazy chunk, the Markdown renderer, is 16 KB against 160 KB.
 
 On 2026-11-26 the start screen had grown to 121.1 KB, and the project switcher would have taken it to 124.4 KB. The conversation became one lazy chunk instead (`features/conversation/view/LazyConversation.tsx`), 23.6 KB gzip, which the frame loads right after the first paint, so opening a workspace never waits for it. The project list, its menu, and its name field are a second lazy chunk of 1.6 KB, loaded when the switcher is first pointed at. The start screen now loads 104.7 KB, with space motion included. Several lazy entries that import one another made Rolldown split shared modules into extra preloaded chunks, which cost more than they saved; one entry per surface avoids that.
+
+On 2026-11-30 the start screen loaded 122,873 of its 122,880 gzip bytes, and the product owner kept the budget. The whole compiled message catalog was in the start screen's bundle, although the start screen names 132 of its 483 messages. The catalog now compiles into a start catalog and one catalog for each lazily loaded view: the conversation (286 messages, 5.1 KB gzip), the workspace header, the agent sheets, the project sheet, and the project switcher's list. Each loads with its view's chunk, before the view can render. The start screen now loads 116,728 gzip bytes, 6,145 fewer.
 
 **The harness.** `apps/ade/scripts/measure-webview.mjs` runs the webview scenarios against the release shell and the scripted core of `session-host/examples/interface`, one window per scenario. Its header lists the builds it needs.
 
