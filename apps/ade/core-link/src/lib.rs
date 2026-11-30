@@ -7,6 +7,7 @@
 //! is upgraded, new work moves to a process from the new executable while the old one finishes
 //! the turns it holds.
 
+mod advertised;
 mod decoder;
 mod events;
 mod exit;
@@ -16,19 +17,19 @@ mod process;
 mod program;
 mod sinks;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use lervo_session_core::ports::{
-    CommandOutcome, ConversationMode, Core, CoreErrors, CoreReports, Failure, FailureCode, Launch,
-    TranscriptPage,
+    CommandOutcome, ConversationMode, Core, CoreErrors, CoreReport, CoreReports, Failure,
+    FailureCode, Launch, TranscriptPage,
 };
 use lervo_session_protocol::codec::CodecError;
 use lervo_session_protocol::core_link::{CoreLinkCodec, CoreLinkResponse};
 use serde_json::{Map, Value, json};
 
+use advertised::{Advertisements, Ask};
 pub use decoder::LinkDecoder;
 pub use link::LinkError;
 use link::{Followed, Link, Route};
@@ -63,15 +64,12 @@ const DECODER_IMAGES: &str = "decoder.images";
 /// `decoder.answer`, so this session host asks it to launch native sessions that ask that way.
 const DECODER_QUESTIONS: &str = "decoder.questions";
 
-/// The commands each running resident process named in its last workspace list, by generation.
-type Advertised = BTreeMap<u64, BTreeSet<String>>;
-
 /// The Lervo core through the resident process.
 #[derive(Clone)]
 pub struct CoreLink {
     link: Arc<Link>,
     next_decoder: Arc<AtomicU64>,
-    advertised: Arc<Mutex<Advertised>>,
+    advertised: Arc<Advertisements>,
     /// Where the link reports what the diagnostics log keeps, and where its processes' standard
     /// error goes, once the session host said where.
     sinks: Arc<Sinks>,
@@ -89,7 +87,7 @@ impl CoreLink {
                 Arc::clone(&sinks),
             )),
             next_decoder: Arc::new(AtomicU64::new(1)),
-            advertised: Arc::new(Mutex::new(BTreeMap::new())),
+            advertised: Arc::new(Advertisements::default()),
             sinks,
         })
     }
@@ -168,78 +166,9 @@ impl CoreLink {
 }
 
 impl CoreLink {
-    fn advertised(&self) -> std::sync::MutexGuard<'_, Advertised> {
-        self.advertised
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// The generation of the newest resident process that advertised anything, when it advertised
-    /// `command`. New work goes by it, so a command a newer process stopped advertising is never
-    /// sent on an older one's word.
-    fn advertiser_of(&self, command: &str) -> Option<u64> {
-        self.advertised()
-            .last_key_value()
-            .filter(|(_, commands)| commands.contains(command))
-            .map(|(generation, _)| *generation)
-    }
-
-    /// Whether the resident process of `generation` advertised `command`: a stream decoder asks
-    /// about its own process, which may be draining.
-    fn advertised_by(&self, generation: u64, command: &str) -> bool {
-        self.advertised()
-            .get(&generation)
-            .is_some_and(|commands| commands.contains(command))
-    }
-
-    /// The newest generation whose commands are recorded, if any.
-    fn advertised_generation(&self) -> Option<u64> {
-        self.advertised()
-            .last_key_value()
-            .map(|(generation, _)| *generation)
-    }
-
-    /// Asks the resident process of `generation`, or the one running now when `None`, for its
-    /// workspace list, only to record what it advertises. A failure leaves the record as it was;
-    /// the interface's next list retries.
-    async fn refresh_advertised(&self, generation: Option<u64>, deadline: Duration) {
-        let request = json!({
-            "kind": "core.command",
-            "command": "workspace.list",
-            "arguments": {},
-        });
-        let Ok((CoreLinkResponse::CoreResultResponse(response), answered_by)) =
-            self.ask_on(request, deadline, generation, false).await
-        else {
-            return;
-        };
-        if self
-            .link
-            .codec()
-            .validate_result("workspace.list", &response.result)
-            .is_ok()
-        {
-            self.record_advertised(answered_by, &response.result);
-        }
-    }
-
-    /// Records the commands a workspace list named. An older core names none.
-    fn record_advertised(&self, generation: u64, result: &Map<String, Value>) {
-        let commands = result
-            .get("commands")
-            .and_then(Value::as_array)
-            .map(|commands| {
-                commands
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_owned)
-                    .collect()
-            })
-            .unwrap_or_default();
-        let mut advertised = self.advertised();
-        // Only running processes' records stay, so the map is as small as the processes.
-        advertised.retain(|recorded, _| *recorded == generation || self.link.runs(*recorded));
-        advertised.insert(generation, commands);
+    /// Reports `report` to the session host's diagnostics log, when it said where.
+    fn report(&self, report: CoreReport) {
+        self.sinks.report(report);
     }
 }
 
@@ -272,7 +201,10 @@ impl Core for CoreLink {
     }
 
     /// Sends a base command to any resident process and any other command only to the process
-    /// that advertised it, and checks the result against the command's schema.
+    /// that advertised it, and checks the result against the command's schema. When the record
+    /// does not describe the process running now, as after the advertising one ended, that
+    /// process is asked what it advertises first, so a command sent right after a restart is
+    /// refused only when the new process does not name it.
     async fn command(
         &self,
         command: &str,
@@ -285,6 +217,7 @@ impl Core for CoreLink {
         let generation = if BASE_COMMANDS.contains(&command) {
             None
         } else {
+            self.learn_current(COMMAND_DEADLINE, Ask::Again).await?;
             Some(
                 self.advertiser_of(command)
                     .ok_or_else(failures::unsupported)?,
@@ -308,8 +241,10 @@ impl Core for CoreLink {
         } else if generation.is_none() && self.advertised_generation() != Some(answered_by) {
             // A base command started a new resident process, which has advertised nothing yet.
             // Ask it now, so a session this command launches names itself to that process at
-            // once instead of after the interface's next workspace list.
-            self.refresh_advertised(Some(answered_by), COMMAND_DEADLINE)
+            // once instead of after the interface's next workspace list. A failure leaves the
+            // record as it was, and the session's decoder asks again when it opens.
+            let _ = self
+                .refresh_advertised(Some(answered_by), COMMAND_DEADLINE)
                 .await;
         }
         Ok(outcome)
@@ -319,15 +254,29 @@ impl Core for CoreLink {
     /// process answered its workspace list, whose commands are recorded at once, so newer
     /// commands reach it before the interface's next list. Answers whether an outdated process
     /// still takes new work, because the installed one could not start or did not answer.
+    ///
+    /// A process that runs without a record, such as one a decoder started after the one before
+    /// it ended and that did not answer its workspace list in time, is asked again from here,
+    /// within the decoder deadline. A decoder that opened unnamed on it is then named at its next
+    /// request instead of after the interface's next list. The asking runs on its own, so the
+    /// answer about the installed executable never waits for it, and no process is started for
+    /// it.
     async fn follow_install(&self) -> bool {
-        match self.link.follow(COMMAND_DEADLINE).await {
+        let outdated = match self.link.follow(COMMAND_DEADLINE).await {
             Followed::Current => false,
             Followed::Swapped(generation, result) => {
                 self.record_advertised(generation, &result);
                 false
             }
             Followed::Outdated => true,
+        };
+        if self.link.runs(self.link.current_generation()) && !self.knows_current() {
+            let core = self.clone();
+            tokio::spawn(async move {
+                let _ = core.learn_current(DECODE_DEADLINE, Ask::Again).await;
+            });
         }
+        outdated
     }
 
     fn report_to(&self, reports: CoreReports) {
@@ -357,7 +306,7 @@ impl Core for CoreLink {
                 .await
             {
                 Err(LinkError::Replaced) => {
-                    self.refresh_advertised(None, COMMAND_DEADLINE).await;
+                    let _ = self.refresh_advertised(None, COMMAND_DEADLINE).await;
                 }
                 _ => return,
             }

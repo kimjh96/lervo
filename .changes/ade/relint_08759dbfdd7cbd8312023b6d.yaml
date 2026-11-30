@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_08759dbfdd7cbd8312023b6d"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "After Lervo restarts underneath the app, a session asks for its mention route again when its decoder next opens, a mention sent right after the restart no longer fails as unsupported, and the diagnostics log says when a session opened without a route"
