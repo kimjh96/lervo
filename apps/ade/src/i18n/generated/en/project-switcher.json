@@ -1,0 +1,56 @@
+{
+  "projects.add": [
+    {
+      "type": 0,
+      "value": "Add Project"
+    }
+  ],
+  "projects.logo.title": [
+    {
+      "type": 0,
+      "value": "Choose a logo"
+    }
+  ],
+  "projects.menu.logo": [
+    {
+      "type": 0,
+      "value": "Change logo"
+    }
+  ],
+  "projects.menu.logo.clear": [
+    {
+      "type": 0,
+      "value": "Remove logo"
+    }
+  ],
+  "projects.menu.remove": [
+    {
+      "type": 0,
+      "value": "Remove from Lervo"
+    }
+  ],
+  "projects.menu.remove.note": [
+    {
+      "type": 0,
+      "value": "Files stay where they are."
+    }
+  ],
+  "projects.menu.rename": [
+    {
+      "type": 0,
+      "value": "Rename"
+    }
+  ],
+  "projects.menu.reveal": [
+    {
+      "type": 0,
+      "value": "Show in Finder"
+    }
+  ],
+  "projects.rename.label": [
+    {
+      "type": 0,
+      "value": "Project name"
+    }
+  ]
+}

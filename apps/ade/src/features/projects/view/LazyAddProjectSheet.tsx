@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 
+import { withMessages } from "../../../i18n/catalog";
 import { useProjectStore } from "../model/store";
 import type { AddProjectSheet as Sheet } from "./AddProjectSheet";
 
@@ -11,7 +12,9 @@ type SheetView = typeof Sheet;
 let loaded: SheetView | null = null;
 let loading: Promise<SheetView> | null = null;
 const load = (): Promise<SheetView> =>
-  (loading ??= import("./AddProjectSheet").then((module) => (loaded = module.AddProjectSheet)));
+  (loading ??= withMessages("project-sheet", () => import("./AddProjectSheet")).then(
+    (module) => (loaded = module.AddProjectSheet),
+  ));
 
 /** Loads the project sheet ahead of the first time the person adds a project. */
 export function preloadProjectSheet(): void {
