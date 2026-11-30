@@ -62,11 +62,43 @@ Load bands come from the worker's heartbeat. A worker is `high` when its 5-minut
 - A move for load needs the current worker `high` at two evaluations at least 5 minutes apart, and a candidate that is `light` at the moment of the move.
 - A move for cost, back from a cloud worker to the owner's own host, needs that host ready and `light` at two evaluations at least 10 minutes apart.
 - After a move for load or cost, the agent makes no other move for load or cost for 30 minutes.
-- After a failed move, Lervo does not try the same agent and target again for 30 minutes.
+- After a failed automatic move, Lervo does not try the same agent and target again for 30 minutes. A move to a kept worker is tried again at each turn end, because the owner chose that worker.
 
-### Pins
+### The placement record and its modes
 
-The owner pins an agent with "Keep <agent> on a device" in the agent's popover and removes the pin with "Let Lervo place <agent>". A pinned agent never moves. When its worker is not connected, the agent waits with `pinned_worker_offline`, and the conversation says so once.
+The Hub keeps one placement record per agent, owner-only:
+
+- `agentId` and `placementRevision`.
+- `mode`: one of the four modes below.
+- `hostId`: where the agent works now, and `fromHostId`: where it worked before the last move.
+- `pinnedHostId`: the worker the owner chose, or null.
+- `reason`: the enumerated reason of the last decision, as in `placement.decided`, with `reasonFacts`, an enumerated list such as `always_on`, `has_room`, `has_screen`, `previous_worker_asleep`, or `previous_worker_high_load`. The interface builds the reason line from these and from the registry's names.
+- `decidedAt`.
+
+| Mode                     | Meaning                                                                                                         | Failure meaning                                                                                                                                                       |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `automatic`              | Lervo places the agent by the criteria above. This is the default.                                              | When no worker passes, the agent waits with `no_worker` or `no_worker_ready` and stays `automatic`.                                                                   |
+| `pinned`                 | The owner kept the agent on `pinnedHostId`. Lervo never moves it elsewhere. A move there happens at a turn end. | A failed move to the kept worker leaves the agent where it was. One quiet line says so, once per failure code, and Lervo tries again when the agent's next turn ends. |
+| `pinned_waiting`         | The kept worker is not connected or not ready. The agent waits there with `pinned_worker_offline`.              | The agent does not work. Its conversations get one line, and nothing needs the owner, because the owner chose the worker.                                             |
+| `returning_to_automatic` | The owner chose "Return to automatic". Lervo evaluates the agent at once.                                       | When the Hub is unreachable, the request waits on the device and applies after reconnect. A running turn is never cut; a move happens at its end.                     |
+
+Transitions:
+
+- `automatic` to `pinned`: the owner chooses "Keep <agent> on a device" and a worker. When the agent already works there, nothing moves. Otherwise each session moves at its next turn end.
+- `pinned` to `pinned_waiting`: the kept worker becomes `asleep`, `dropped`, `offline`, `disabled`, or not ready. `pinned_waiting` to `pinned`: it is back and ready.
+- `pinned` or `pinned_waiting` to `returning_to_automatic`: the owner chooses "Return to automatic".
+- `returning_to_automatic` to `automatic`: the next `placement.decided` records the new placement. A waiting agent resumes from its last checkpoint on a ready worker.
+
+Each transition records `placement.mode.changed` ([events](hosts/events.md#placementmodechanged)).
+
+### The agent's detail
+
+The agent's detail shows where the agent works: the worker's name, its environment line, and its state. Under them is one reason line, such as "Automatic · Lervo moved Kian here when 노트북 Mac went to sleep", or for a kept agent "Kian stays here until you return it to automatic".
+
+- "Keep <agent> on a device" is a quiet secondary action. Its menu lists the workers with their state, and a worker that cannot work is shown but cannot be chosen.
+- Keeping an agent never cuts its running turn. The detail says the agent moves when the turn ends.
+- While the agent is kept, the detail shows a tag, the sidebar's agent row and the speaker line show a lock, and "Return to automatic" is offered in the detail and the popover.
+- When the kept worker is off, the detail says why the agent waits and offers "Return to automatic", which places it on a ready worker from its last checkpoint.
 
 ### Waiting
 
@@ -92,18 +124,23 @@ The old Hub stays the Hub until step 4. A failure or a cancel before step 4 disc
 
 ## What the owner sees, by mockup case
 
-| Case                              | Conversation                                           | Sidebar              | Hosts sheet                                 |
-| --------------------------------- | ------------------------------------------------------ | -------------------- | ------------------------------------------- |
-| 1 Mac only                        | Nothing new                                            | Nothing new          | The Mac as Hub and worker                   |
-| 2, 4, 6 Agents on several workers | A mark beside a remote agent's name; popover says why  | Nothing              | Each worker's agents and load               |
-| 3 Mac Hub about to sleep          | One warning line with the way to move the Hub          | Nothing              | The same warning and suggestion             |
-| 5 Mac closed                      | One line per moved agent                               | Nothing              | No agent on the Mac                         |
-| 7 Worker dropped                  | Attention line for the cut-off turn; quiet resume line | Nothing              | The worker in attention color               |
-| 8 Hub unreachable                 | Last-seen state; one line after reconnect              | One note, until back | Hub in attention color; last-seen states    |
-| 9 No worker can take an agent     | One line naming what is missing                        | Needs-you dot        | The missing requirement on the worker's row |
-| 10 Pinned to an offline worker    | Lock mark, one line, popover reason                    | Nothing              | The agent waits there, kept by the owner    |
-| 11 First remote worker            | Nothing new                                            | Nothing              | Attach form, then the Hub move suggestion   |
-| 12 Hub move                       | One quiet line after                                   | Nothing              | Preview, progress, verification             |
-| 14 Move and failed move           | One quiet line each                                    | Nothing              | A failed move's fix on the worker's row     |
+| Case                              | Conversation                                           | Sidebar               | Hosts sheet                                 |
+| --------------------------------- | ------------------------------------------------------ | --------------------- | ------------------------------------------- |
+| 1 Mac only                        | Nothing new                                            | Nothing new           | The Mac as Hub and worker                   |
+| 2, 4, 6 Agents on several workers | A mark beside a remote agent's name; popover says why  | Nothing               | Each worker's agents and load               |
+| 3 Mac Hub about to sleep          | One warning line with the way to move the Hub          | Nothing               | The same warning and suggestion             |
+| 5 Mac closed                      | One line per moved agent                               | Nothing               | No agent on the Mac                         |
+| 7 Worker dropped                  | Attention line for the cut-off turn; quiet resume line | Nothing               | The worker in attention color               |
+| 8 Hub unreachable                 | Last-seen state; one line after reconnect              | One note, until back  | Hub in attention color; last-seen states    |
+| 9 No worker can take an agent     | One line naming what is missing                        | Needs-you dot         | The missing requirement on the worker's row |
+| 10 Pinned to an offline worker    | Lock mark, one line, popover reason                    | Nothing               | The agent waits there, kept by the owner    |
+| 15 Agent detail                   | One quiet line for a kept move or a failed one         | Lock on the agent row | Not changed                                 |
+| 11 First remote worker            | Nothing new                                            | Nothing               | Attach form, then the Hub move suggestion   |
+| 12 Hub move                       | One quiet line after                                   | Nothing               | Preview, progress, verification             |
+| 14 Move and failed move           | One quiet line each                                    | Nothing               | A failed move's fix on the worker's row     |
 
 Case 13, Members, is a placeholder and is not built.
+
+### Several agents
+
+Where several agents appear together, in the conversation header, a sidebar conversation row, and a Hosts sheet worker row, their marks form one overlapping group of at most three places: up to three marks, or two marks and `+N` past three. The names read the same way: up to three names, and past three the first two and "and N more" ("Kian, Haru 외 2명" on a Korean screen). In the sidebar, one working ring surrounds the group. Mira's mockup holds this as its common rule "Several agents".

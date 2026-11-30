@@ -4,7 +4,7 @@ Status: `proposed`
 Decision date: 2026-11-30
 Amends: [ADR-0638](../../foundation/0638-keep-lervo-local-first-and-open-to-the-cloud.md) (what a Hub holds, and the node role, which becomes the worker role)
 Applies: [ADR-0687](https://github.com/kimjh96/lervo/pull/808) (proposed; the Lervo store, its single writer, and behavior while the Hub is unreachable), [ADR-0679](../../execution/orchestration/0679-hold-only-uncommitted-changes-and-narrow-the-lease-at-a-turns-end.md) (leases at a turn's end), [ADR-0561](../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (cross-check, reversible effect, notice)
-UI reference: Mira's hosts mockup v5 (14 cases), kept outside the repository at `~/.lervo/mockups/ade-hosts/`
+UI reference: Mira's hosts mockup v6 (15 cases and the common rules), kept outside the repository at `~/.lervo/mockups/ade-hosts/`, with v5 under `v5/`
 
 ## Context
 
@@ -47,8 +47,9 @@ Every host and device goes by the name the owner gives it, everywhere: the Hosts
 2. Placement is re-evaluated at each turn boundary of the agent, and when a worker's state changes. An agent moves only between turns, after its checkpoint is saved. A move never interrupts a running turn.
 3. The criteria apply in this order: the worker can work; it has what the agent's role needs; the agent stays where it is; load; cost (the owner's own hosts before cloud). Going over budget is reported, never blocked.
 4. Moves for load or cost use hysteresis, so an agent does not move back and forth. A failed criterion 1 or 2 moves the agent at its next turn boundary. [The hosts contract](../../../specifications/coordination/hosts.md#placement) gives the thresholds.
-5. A manual pin is the exception. "Keep <agent> on a device" pins the agent to one worker, and Lervo never moves a pinned agent. When that worker is offline, the agent waits and says so. "Let Lervo place <agent>" removes the pin.
-6. An agent's placement applies to each of its sessions at that session's next turn boundary, so an agent in several conversations can briefly work on two workers. Each session has its own epoch, which increases only when that session moves.
+5. A manual pin is the exception. "Keep <agent> on a device" in the agent's detail pins the agent to one worker, and Lervo never moves a pinned agent elsewhere. The move to that worker happens at the next turn boundary. When that worker is off, the agent waits and says why. "Return to automatic" removes the pin.
+6. Every placement decision leaves a placement record: the host, the reason, and whether the placement is automatic or pinned. Its four modes are `automatic`, `pinned`, `pinned_waiting` (the pinned host is off), and `returning_to_automatic`. [The hosts contract](../../../specifications/coordination/hosts.md#the-placement-record-and-its-modes) defines the record, each mode's meaning and failure meaning, and the transitions; [the events contract](../../../specifications/coordination/hosts/events.md#placementmodechanged) defines `placement.mode.changed`.
+7. An agent's placement applies to each of its sessions at that session's next turn boundary, so an agent in several conversations can briefly work on two workers. Each session has its own epoch, which increases only when that session moves.
 
 ### Checkpoints
 
@@ -77,10 +78,12 @@ Every host and device goes by the name the owner gives it, everywhere: the Hosts
 ### What the owner sees
 
 - An agent that works somewhere other than the host the owner is using shows a small mark beside its name on the speaker line: the environment icon and the worker's name. The mark opens a popover that says where and why. An agent on the owner's own host shows nothing.
+- The agent's detail shows the worker the agent works on and one line with the reason Lervo chose it, or that the owner kept it there (mockup case 15).
 - A move leaves one quiet line in the conversation.
 - **A failed move** leaves one quiet line in the conversation and nothing in the sidebar, with no needs-you mark. The agent stays where it was and continues from its checkpoint. What to fix shows only on that worker's row in the Hosts sheet.
 - An agent that no worker can take waits. The conversation gets one line that names what is missing and says Lervo starts the agent when a worker is ready. The conversation row gets the existing needs-you dot, because only the owner can fix it. Other agents keep working.
 - A cut-off turn shows as one line in the attention color, and its resumption as one quiet line.
+- Several agents together follow the mockup's common rule "Several agents": [the hosts contract](../../../specifications/coordination/hosts.md#several-agents) restates it.
 
 ### Hub unreachable
 
@@ -123,4 +126,4 @@ A second person and the Members tab come later and are out of scope. Mockup case
 
 ## Verification
 
-[The Hub and worker roadmap](../../../roadmap/coordination/hub-and-workers.md) holds the increments and their completion criteria. The decision is complete when its fleet checks pass on the owner's Mac, the WSL host, and one cloud worker, and Mira confirms that mockup cases 1 to 12 and 14 match the shipped screens.
+[The Hub and worker roadmap](../../../roadmap/coordination/hub-and-workers.md) holds the increments and their completion criteria. The decision is complete when its fleet checks pass on the owner's Mac, the WSL host, and one cloud worker, and Mira confirms that mockup cases 1 to 12, 14, and 15 and the common rule "Several agents" match the shipped screens.

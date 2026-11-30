@@ -11,19 +11,20 @@ These are the states and events of [the hosts contract](../hosts.md) for [ADR-06
 
 ## States
 
-| State             | Values                                                                                        | Kept by                                          |
-| ----------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| Worker connection | `connected`, `unreachable`, `dropped`, `asleep`, `offline`, `disabled`                        | The Hub, from heartbeats and notices             |
-| Worker readiness  | Per project and requirement: `ready`, `missing`, `unchecked`                                  | The Hub, from the worker's checks                |
-| Worker load       | `light`, `moderate`, `high`                                                                   | The Hub, from heartbeats                         |
-| Hub reachability  | `reachable`, `unreachable`, with `lastSeenAt`                                                 | Each host, for itself                            |
-| Agent placement   | `placed`, `moving`, `waiting`, `resuming`, with `workerId`, `placementRevision`, and `pinned` | The Hub                                          |
-| Session epoch     | An integer per `agentId` and `sessionId`                                                      | The Hub                                          |
-| Worker lease      | `valid`, `expired`, with the last grant's time                                                | Each worker, for itself; the Hub, for its grants |
-| Turn continuity   | `running`, `checkpointed`, `cut_off`, `resumed`, `superseded`                                 | The Hub                                          |
-| Device            | `pairing`, `paired`, `revoked`                                                                | The Hub                                          |
-| Network path      | `tailscale`, `direct`, `relay`, `none`                                                        | Each host, for its own connection                |
-| Hub move          | `previewed`, `in_progress` with `step`, `completed`, `failed` with `step`, `cancelled`        | The old Hub, then the new Hub                    |
+| State             | Values                                                                                 | Kept by                                          |
+| ----------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| Worker connection | `connected`, `unreachable`, `dropped`, `asleep`, `offline`, `disabled`                 | The Hub, from heartbeats and notices             |
+| Worker readiness  | Per project and requirement: `ready`, `missing`, `unchecked`                           | The Hub, from the worker's checks                |
+| Worker load       | `light`, `moderate`, `high`                                                            | The Hub, from heartbeats                         |
+| Hub reachability  | `reachable`, `unreachable`, with `lastSeenAt`                                          | Each host, for itself                            |
+| Agent placement   | `placed`, `moving`, `waiting`, `resuming`, with `workerId` and `placementRevision`     |
+| Placement mode    | `automatic`, `pinned`, `pinned_waiting`, `returning_to_automatic`, with `pinnedHostId` | The Hub                                          |
+| Session epoch     | An integer per `agentId` and `sessionId`                                               | The Hub                                          |
+| Worker lease      | `valid`, `expired`, with the last grant's time                                         | Each worker, for itself; the Hub, for its grants |
+| Turn continuity   | `running`, `checkpointed`, `cut_off`, `resumed`, `superseded`                          | The Hub                                          |
+| Device            | `pairing`, `paired`, `revoked`                                                         | The Hub                                          |
+| Network path      | `tailscale`, `direct`, `relay`, `none`                                                 | Each host, for its own connection                |
+| Hub move          | `previewed`, `in_progress` with `step`, `completed`, `failed` with `step`, `cancelled` | The old Hub, then the new Hub                    |
 
 `offline` is a worker the owner shut down or detached on purpose. `dropped` is one that stopped sending heartbeats without notice. `disabled` is a worker the owner turned off.
 
@@ -48,7 +49,7 @@ These are the states and events of [the hosts contract](../hosts.md) for [ADR-06
 
 ### `placement.decided`
 
-- **Required fields:** `agentId`, `fromHostId` (null at first placement), `toHostId`, `placementRevision`, `reason` (`initial`, `current_not_ready`, `role_requirement`, `load`, `cost`, `worker_asleep`, `worker_dropped`, `worker_disabled`, `pinned`, `unpinned`), `pinned`, `occurredAt`.
+- **Required fields:** `agentId`, `fromHostId` (null at first placement), `toHostId`, `placementRevision`, `reason` (`initial`, `current_not_ready`, `role_requirement`, `load`, `cost`, `worker_asleep`, `worker_dropped`, `worker_disabled`, `pinned`, `returned_to_automatic`), `mode`, `reasonFacts`, `occurredAt`.
 - **Failure meaning:** none. No session's epoch changes here. A decision is a record of intent; `placement.move.completed` or `placement.move.failed` follows for each session that moves.
 
 ### `placement.move.completed`
@@ -66,10 +67,11 @@ These are the states and events of [the hosts contract](../hosts.md) for [ADR-06
 - **Required fields:** `agentId`, `sessionId` when the wait is for one session, `reason` (`no_worker`, `no_worker_ready`, `pinned_worker_offline`, `checkpoint_on_unreachable_worker`), `missingRequirements` (the requirement names no worker meets), `candidateCount`, `occurredAt`.
 - **Failure meaning:** the agent does not work until a later `placement.decided`. Other agents are unaffected. `pinned_worker_offline` needs no owner action. `checkpoint_on_unreachable_worker` lasts at most 30 minutes, then the session continues from the earlier checkpoint on the Hub. `no_worker` and `no_worker_ready` set the conversation's needs-you dot.
 
-### `placement.pin.changed`
+### `placement.mode.changed`
 
-- **Required fields:** `agentId`, `pinned`, `hostId`, `occurredAt`.
-- **Failure meaning:** none. Only the owner changes a pin.
+- **Required fields:** `agentId`, `from`, `to` (each a placement mode), `pinnedHostId` (null when `to` is `automatic`), `cause` (`owner_kept`, `owner_returned_to_automatic`, `pinned_host_unavailable`, `pinned_host_available`, `placement_decided`), `placementRevision`, `occurredAt`.
+- **Privacy:** IDs and enumerated values only. The reason line the detail shows is built in the interface from the placement record and the registry's names.
+- **Failure meaning:** none for the record. Only the owner causes `owner_kept` and `owner_returned_to_automatic`. A request the Hub has not received has changed nothing; the device keeps it and sends it after reconnect.
 
 ## Checkpoints and turns
 
