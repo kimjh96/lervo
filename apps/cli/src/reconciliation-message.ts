@@ -76,12 +76,15 @@ export function reconciliationMessage(conflicts: readonly ReconciliationConflict
 
 /**
  * The `Stop` block's reason when Lervo could not finish checking the turn's changes, with the
- * failure's `code`. The turn's next `Stop` checks again, so the agent ends its turn once more.
+ * failure's `code`. The turn's next `Stop` checks again, and when the turn still ends unchecked,
+ * the resident checks once more and resumes the agent, so the agent never waits on it (#819).
  */
 export function unverifiedReconciliationMessage(code: string): string {
   return (
     `Lervo could not finish checking this turn's changes against other conversations' work ` +
-    `(${code}), so they are unchecked. End your turn again so Lervo checks them once more. If ` +
-    `Lervo still cannot check them, tell the owner which files you changed.`
+    `(${code}), so they are unchecked. Do not stop to wait for it: Lervo checks again when this ` +
+    `turn ends, and after it, and tells you here what it finds. Commit the work that is finished ` +
+    `now, since a commit needs no check. If work stays uncommitted, end your turn saying that it ` +
+    `waits on Lervo's check, and name its files.`
   );
 }

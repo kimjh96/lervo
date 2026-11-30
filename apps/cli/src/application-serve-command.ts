@@ -14,6 +14,8 @@ import {
 import { WorkspaceTranscripts } from "./workspace-transcript-service.js";
 import { recordHostedTurnUsage } from "./hosted-turn-usage-events.js";
 import { reconcileExitedSession } from "./conversation-turn-reconciliation.js";
+import { residentTurnChecks } from "./turn-check-resident.js";
+import { turnCheckWaitsPath } from "./turn-check-waits.js";
 import { recordHostedSessionExit } from "./hosted-session-exit.js";
 import { retireHostedWorkspace } from "./hosted-workspace-retire.js";
 import { hostedWorkspaceRetireEffects } from "./hosted-workspace-retire-effects.js";
@@ -121,6 +123,7 @@ export async function serveCoreLinkOverStandardStreams(): Promise<number> {
     // Only the resident process keeps routing state: the handlers alone, as tests use them, do not.
     roomRouting: roomRoutingFile(roomRoutingPath()),
     readDeliveredTurn,
+    turnChecks: residentTurnChecks(turnCheckWaitsPath()),
   };
   const server = new CoreLinkServer(handlers, (line) => {
     process.stdout.write(`${line}\n`);

@@ -4,6 +4,7 @@ Status: `accepted`
 Decision date: 2026-11-29
 Amends: [ADR-0640](0640-coordinate-agents-in-the-workstream-and-let-git-store-and-publish.md) (conflicts surface at claim time), [Lervo ADE coordination](../../../specifications/execution/product-surfaces/ade-coordination.md) ("Conflicts", "How the lease narrows", "Reconciliation", "The message")
 Related: [ADR-0205](0205-conflict-safe-repository-agent-workforce.md), [ADR-0222](0222-isolated-agent-workspace-lifecycle.md)
+Amended by: [ADR-0689](0689-look-at-the-holders-worktree-and-check-an-unchecked-turn-again.md) (a claim looks at the holder's worktree before an uncommitted change holds, and a refusal names what it saw)
 Supersedes the work item `pli_2773943e`, which this decision absorbs.
 
 ## Context

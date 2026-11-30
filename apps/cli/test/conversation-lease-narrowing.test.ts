@@ -127,14 +127,12 @@ describe("a conversation's lease at its turn's end", () => {
       denialReason(await write(second.sessionId, second.worktree, "src/citations.toml")),
     ).toContain("or try again after Arin commits that change and Arin's current turn ends.");
 
-    // Committed mid-turn: the changes file still says uncommitted until Arin's turn ends, and the
-    // refusal says so rather than claiming the change is uncommitted now (Orin, #747).
+    // Committed mid-turn: the changes file still says uncommitted until Arin's turn ends, but
+    // Lervo looks at Arin's worktree first, so only Arin's live lease still holds it (#811).
     await commitAll(first.worktree, "citations");
     expect(
       denialReason(await write(second.sessionId, second.worktree, "src/citations.toml")),
-    ).toContain(
-      "`src/citations.toml` was changed by Arin (Developer), and that change was not committed as of Arin's last turn end.",
-    );
+    ).toContain("`src/citations.toml` is claimed by Arin (Developer).");
 
     // Committed, with nothing uncommitted left: the turn's end releases it, merged or not.
     expect(await stop(first.sessionId, first.worktree)).toBe("{}\n");
@@ -152,7 +150,7 @@ describe("a conversation's lease at its turn's end", () => {
     expect(
       denialReason(await write(first.sessionId, first.worktree, "src/citations.toml")),
     ).toContain(
-      "`src/citations.toml` was changed by Ciel (Developer), and that change was not committed as of Ciel's last turn end.",
+      "`src/citations.toml` has an uncommitted change by Ciel (Developer): Lervo sees `src/citations.toml` untracked in Ciel's worktree",
     );
   }, 60_000);
 
@@ -245,7 +243,7 @@ describe("a conversation's lease at its turn's end", () => {
     ]);
     expect(await write(second.sessionId, second.worktree, "src/b.ts")).toBe("{}\n");
     expect(denialReason(await write(second.sessionId, second.worktree, "src/a.ts"))).toContain(
-      "`src/a.ts` was changed by Arin (Developer)",
+      "`src/a.ts` has an uncommitted change by Arin (Developer): Lervo sees `src/a.ts` modified",
     );
   }, 60_000);
 });

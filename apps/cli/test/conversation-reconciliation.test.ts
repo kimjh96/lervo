@@ -19,10 +19,16 @@ import { claimWriterSessionId } from "../src/claim-conversation.js";
 import {
   reconcileConversationTurn,
   reconcileExitedSession,
+  reconcileWaitingSession,
 } from "../src/conversation-turn-reconciliation.js";
 import { runTerminalHookCommand } from "../src/terminal-hook-command.js";
 import { parseTerminalHookIngress } from "../src/terminal-hook-input.js";
 import { createTerminalStageObservation } from "../src/terminal-stage-observation.js";
+import {
+  clearTurnCheckWait,
+  turnCheckWaitOf,
+  turnCheckWaitsPath,
+} from "../src/turn-check-waits.js";
 import { answerClaimHook } from "../src/write-claims.js";
 import { claimFixture, eventsOf, git, type ClaimFixture } from "./conversation-claim-fixture.js";
 
@@ -364,7 +370,51 @@ describe("conflicts that persist, and changes that are not the conversation's", 
     expect(blocked.blockReason).toContain(
       "Lervo could not finish checking this turn's changes against other conversations' work (reconcile_unavailable)",
     );
+    // The agent is told to commit what is finished, never to wait on the owner (#819).
+    expect(blocked.blockReason).toContain("Commit the work that is finished now");
+    expect(blocked.blockReason).not.toContain("tell the owner");
     expect((await turn(true)).blockReason).toBeNull();
+  });
+
+  it("records a turn that ends unchecked for the resident, and drops it once a Stop checks (#819)", async () => {
+    const { first } = app;
+    await writeFile(resolve(first.worktree, "src/f.ts"), "export const f = 1;\n");
+    const path = turnCheckWaitsPath();
+    // The listing finished and the claim failed: the wait names what is uncommitted.
+    widening.failure = new AgentWorkforceError("workforce_busy", "busy");
+    expect(await stop(first.sessionId, first.worktree, true)).toEqual({});
+    expect(await turnCheckWaitOf(path, first.sessionId)).toMatchObject({
+      workspaceId: first.workspaceId,
+      code: "workforce_busy",
+      uncommittedPaths: ["src/f.ts"],
+      uncommittedCount: 1,
+    });
+    // A first Stop that blocks records nothing: the turn goes on, and its next Stop checks.
+    await clearTurnCheckWait(path, first.sessionId);
+    widening.failure = new AgentWorkforceError("workforce_busy", "busy");
+    expect((await stop(first.sessionId, first.worktree)).decision).toBe("block");
+    expect(await turnCheckWaitOf(path, first.sessionId)).toBeNull();
+    // A turn that ends checked drops an earlier wait.
+    widening.failure = new AgentWorkforceError("workforce_busy", "busy");
+    expect(await stop(first.sessionId, first.worktree, true)).toEqual({});
+    expect(await turnCheckWaitOf(path, first.sessionId)).not.toBeNull();
+    expect(await stop(first.sessionId, first.worktree, true)).toEqual({});
+    expect(await turnCheckWaitOf(path, first.sessionId)).toBeNull();
+  });
+
+  it("checks a waiting session for the resident without leaving its conflicts unresolved", async () => {
+    const { first, second } = app;
+    expect(await write(first.sessionId, first.worktree, "src/a.ts")).toBe("{}\n");
+    await writeFile(resolve(second.worktree, "src/a.ts"), "export const a = 2;\n");
+    const checked = await reconcileWaitingSession(second.sessionId);
+    expect(checked.reconciliation).toMatchObject({
+      status: "reconciled",
+      uncommittedPaths: ["src/a.ts"],
+      conflicts: [{ code: "path_leased", paths: ["src/a.ts"] }],
+    });
+    // The conflict comes back for the agent to handle when it resumes.
+    expect(checked.blockReason).toContain("`src/a.ts` is claimed by Arin (Developer)");
+    expect(claimLogStates(second.sessionId)).toMatchObject([{ state: "refused" }]);
   });
 
   it("settles nothing against a reconciliation that overflowed, and reports the overflow", async () => {

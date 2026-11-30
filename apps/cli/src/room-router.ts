@@ -3,7 +3,8 @@ import type { HostedDecodedEvent } from "@lervo/adapter-contract";
 
 import type { ConversationNote } from "./conversation-notes.js";
 import { deliveredTurnEvents } from "./room-delivered-turn.js";
-import type { RoomContext } from "./room-delivery.js";
+import type { RoomContext, RoomDelivery } from "./room-delivery.js";
+import { envelopeText } from "./room-envelope.js";
 import type { RoomEvent } from "./room-events.js";
 import { RoomExchange, type Routed } from "./room-exchange.js";
 import { type HandOff, handOffOutput, sendHandOffs, startHandOffs } from "./room-handoffs.js";
@@ -31,6 +32,8 @@ export {
 } from "./room-exchange.js";
 
 const NOTHING = (): Routed => ({ events: [], deliveries: [] });
+/** The sender a turn from Lervo itself names. */
+const LERVO = "Lervo";
 
 /**
  * Follows every room session's turns and hands each finished turn to the exchange, which decides
@@ -116,6 +119,31 @@ export class RoomRouter {
         origin: handOff.origin,
       });
     return handOffOutput(made, (code, parameters) => this.notice(code, parameters));
+  }
+
+  /**
+   * A turn from Lervo itself for the session's own agent, such as the result of a check its last
+   * turn ended without (#819), or null while the session's conversation is not loaded. It answers
+   * to nobody: no receipt waits on it.
+   */
+  lervoTurn(sessionId: string, message: string): RoomDelivery | null {
+    const context = this.contexts.get(sessionId);
+    if (context === undefined) return null;
+    const deliveryId = this.newId();
+    this.routing.made({ deliveryId, depth: 0, from: LERVO });
+    return {
+      deliveryId,
+      workspaceId: context.workspaceId,
+      agentId: context.agentId,
+      sessionId,
+      text: envelopeText({
+        from: LERVO,
+        role: "Coordination",
+        message,
+        recent: [],
+        reason: "lervo",
+      }),
+    };
   }
 
   /** Forgets a session whose decoder closed. */

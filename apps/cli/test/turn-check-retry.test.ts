@@ -1,0 +1,191 @@
+// A turn that ended before Lervo could check its changes: the resident checks again itself and
+// resumes the agent, or says the work waits on Lervo and names its files (#819).
+import type { HostedDecodedEvent } from "@lervo/adapter-contract";
+import { describe, expect, it } from "vitest";
+
+import type { TurnReconciliation } from "../src/conversation-turn-reconciliation.js";
+import { readEnvelope } from "../src/room-envelope.js";
+import { RoomLink } from "../src/room-link.js";
+import {
+  TURN_CHECK_DELAYS_MS,
+  TurnCheckRetries,
+  type TurnCheckRetryPorts,
+} from "../src/turn-check-retry.js";
+import type { TurnCheckWait } from "../src/turn-check-waits.js";
+
+const wait: TurnCheckWait = {
+  sessionId: "s-ciel",
+  workspaceId: "wsp_1",
+  code: "workforce_busy",
+  uncommittedPaths: ["src/a.ts", "src/b.ts"],
+  uncommittedCount: 2,
+  recordedAt: "2026-11-30T00:00:00.000Z",
+};
+
+const deferred: TurnReconciliation = {
+  blockReason: null,
+  reconciliation: { status: "deferred", code: "reconcile_unavailable" },
+};
+
+function reconciled(uncommittedPaths: readonly string[], blockReason: string | null = null) {
+  return {
+    blockReason,
+    reconciliation: {
+      status: "reconciled",
+      changedPathCount: uncommittedPaths.length,
+      claimedPaths: [],
+      conflicts: [],
+      overflow: false,
+      leaseRegenerated: false,
+      releasedPaths: [],
+      uncommittedPaths,
+    },
+  } satisfies TurnReconciliation;
+}
+
+/** Ports whose timers run only when the test says so, and whose checks answer in order. */
+function harness(answers: TurnReconciliation[], options: { delivers?: boolean } = {}) {
+  let waiting: TurnCheckWait | null = wait;
+  const timers: { run: () => void; delayMs: number; cancelled: boolean }[] = [];
+  const delivered: string[] = [];
+  const ports: TurnCheckRetryPorts = {
+    wait: async () => waiting,
+    clear: async () => {
+      waiting = null;
+    },
+    reconcile: async () => answers.shift() ?? deferred,
+    deliver: (_sessionId, message) => {
+      delivered.push(message);
+      return options.delivers ?? true;
+    },
+    schedule: (run, delayMs) => {
+      const timer = { run, delayMs, cancelled: false };
+      timers.push(timer);
+      return () => {
+        timer.cancelled = true;
+      };
+    },
+  };
+  const retries = new TurnCheckRetries(ports);
+  /** Runs the newest timer, then lets its check settle. */
+  const fire = async () => {
+    const timer = timers.at(-1)!;
+    expect(timer.cancelled).toBe(false);
+    timer.run();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+  return { retries, timers, delivered, fire, waiting: () => waiting };
+}
+
+describe("checking again after a turn that ended unchecked", () => {
+  it("checks after the turn's end and resumes the agent with its uncommitted work", async () => {
+    const { retries, timers, delivered, fire, waiting } = harness([reconciled(["src/a.ts"])]);
+    await retries.ended("s-ciel");
+    expect(timers.map((timer) => timer.delayMs)).toEqual([TURN_CHECK_DELAYS_MS[0]]);
+    await fire();
+    expect(delivered).toEqual([
+      "Lervo has now checked the changes your last turn left unchecked: nothing conflicts with other conversations' work, and `src/a.ts` is still uncommitted. If that work is finished, commit and land it now; otherwise end your turn saying what it waits on.",
+    ]);
+    expect(waiting()).toBeNull();
+  });
+
+  it("resumes the agent with the conflicts the check found", async () => {
+    const { retries, delivered, fire } = harness([
+      deferred,
+      reconciled(["src/a.ts"], "Lervo found changes in this turn that conflict with other work."),
+    ]);
+    await retries.ended("s-ciel");
+    await fire();
+    expect(delivered).toEqual([]);
+    await fire();
+    expect(delivered).toEqual([
+      "Lervo has now checked the changes your last turn left unchecked. Lervo found changes in this turn that conflict with other work.",
+    ]);
+  });
+
+  it("says the work waits on Lervo and names its files when the check still cannot run", async () => {
+    const { retries, timers, delivered, fire, waiting } = harness([]);
+    await retries.ended("s-ciel");
+    for (let index = 0; index < TURN_CHECK_DELAYS_MS.length; index++) await fire();
+    expect(timers.map((timer) => timer.delayMs)).toEqual(TURN_CHECK_DELAYS_MS);
+    expect(delivered).toEqual([
+      `Lervo still could not check the changes your last turn left unchecked (reconcile_unavailable), after ${TURN_CHECK_DELAYS_MS.length} tries. Your uncommitted work waits on Lervo, not on you. They are \`src/a.ts\` and \`src/b.ts\`. Commit the work that is finished, since a commit needs no check, and say in this conversation that the rest waits on Lervo's check.`,
+    ]);
+    expect(waiting()).toBeNull();
+  });
+
+  it("stays quiet when the check finds nothing uncommitted, and keeps a wait it could not deliver", async () => {
+    const quiet = harness([reconciled([])]);
+    await quiet.retries.ended("s-ciel");
+    await quiet.fire();
+    expect(quiet.delivered).toEqual([]);
+    expect(quiet.waiting()).toBeNull();
+
+    const unrouted = harness([reconciled(["src/a.ts"])], { delivers: false });
+    await unrouted.retries.ended("s-ciel");
+    await unrouted.fire();
+    expect(unrouted.delivered).toHaveLength(1);
+    expect(unrouted.waiting()).toEqual(wait);
+  });
+
+  it("leaves a session's new turn to its own Stop", async () => {
+    const { retries, timers, delivered } = harness([reconciled(["src/a.ts"])]);
+    await retries.ended("s-ciel");
+    retries.started("s-ciel");
+    expect(timers[0]!.cancelled).toBe(true);
+    expect(delivered).toEqual([]);
+  });
+});
+
+describe("Lervo's own turn in the room", () => {
+  it("rides the next answer as a turn from Lervo to the session's agent", async () => {
+    const tasks: Promise<void>[] = [];
+    const timers: (() => void)[] = [];
+    let waiting: TurnCheckWait | null = wait;
+    const link = new RoomLink(
+      () =>
+        Promise.resolve({
+          workspaceId: "wsp_1",
+          projectId: "prj_1",
+          agentId: "agt_ciel",
+          team: [{ agentId: "agt_ciel", displayName: "Ciel", roleName: "Developer" }],
+          sessions: new Map([["agt_ciel", "s-ciel"]]),
+        }),
+      (task) => void tasks.push(task),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      {
+        wait: async () => waiting,
+        clear: async () => {
+          waiting = null;
+        },
+        reconcile: async () => reconciled(["src/a.ts"]),
+        schedule: (run) => {
+          timers.push(run);
+          return () => undefined;
+        },
+      },
+    );
+    link.opened("d1", "s-ciel", true);
+    await Promise.all(tasks.splice(0));
+    const ended: HostedDecodedEvent = { kind: "status", event: "turn_finished" };
+    expect(link.output("d1", "s-ciel", [ended]).deliveries ?? []).toEqual([]);
+    await Promise.all(tasks.splice(0));
+    timers[0]!();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const [delivery] = link.output("d1", "s-ciel", []).deliveries ?? [];
+    expect(delivery).toMatchObject({
+      workspaceId: "wsp_1",
+      agentId: "agt_ciel",
+      sessionId: "s-ciel",
+    });
+    expect(readEnvelope(delivery!.text)).toMatchObject({ from: "Lervo" });
+    expect(delivery!.text).toContain("`src/a.ts` is still uncommitted");
+    expect(waiting).toBeNull();
+  });
+});
