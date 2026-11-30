@@ -8,7 +8,11 @@
 import type { ChildProcess } from "node:child_process";
 import type { Socket } from "node:net";
 
-import type { TerminalContextKind, TerminalContextRequest } from "./terminal-context-request.js";
+import {
+  TERMINAL_CONTEXT_OVERRUN_EXIT_CODE,
+  type TerminalContextKind,
+  type TerminalContextRequest,
+} from "./terminal-context-request.js";
 import type { TerminalContextLanes } from "./terminal-context-server.js";
 
 /** The most lanes a host runs at once. Each one is a Node process with the hook runtime loaded. */
@@ -193,16 +197,39 @@ function releaseConnection(lane: Lane): number {
 }
 
 /**
+ * The lane died before it held the connection it was being passed: this process's copy is the
+ * last, and closing it lets the client fall back before committing.
+ */
+function abandonConnection(lane: Lane): void {
+  const passing = lane.passing;
+  lane.passing = null;
+  passing?.stopWatching();
+  passing?.socket.destroy();
+}
+
+/**
+ * The lane failed: before any request reached it, or by crashing on the hook it ran. Replacing it
+ * at once would hand it the next hook to lose, so the next overflow starts it, and not before a
+ * wait that doubles while it keeps failing.
+ */
+function failLane(lane: Lane, now: number): void {
+  lane.wanted = false;
+  lane.notBefore = now + lane.failureWait;
+  lane.failureWait = Math.min(lane.failureWait * 2, LAST_FAILURE_WAIT_MILLISECONDS);
+}
+
+/**
  * Starts lanes on demand. A request goes to the lowest-numbered free lane. A request that finds
  * no lane free is not handed on, and starts the next lane for the hooks after it. A burst starts
  * one process at a time: while a lane an overflow started is loading, further overflows start none.
  * A lane is told to finish once no request reached it for `idleMilliseconds`.
  *
- * A lane that exits with code 0 after a request reached it did so by design, after work a deadline
- * abandoned, so a fresh one takes its place at once, and a lane loading that way stops no overflow
- * from starting another. Any other exit is a failure: before any request reached the lane, or with
- * another code, as after a crash on the hook it ran. A lane that failed waits for the next
- * overflow, and for 200 milliseconds first, doubling up to a minute while it keeps failing.
+ * A lane that exits with the overrun code after a request reached it did so by design, after work
+ * a deadline abandoned, so a fresh one takes its place at once, and a lane loading that way stops
+ * no overflow from starting another. Any other exit is a failure: before any request reached the
+ * lane, or with another code, as after a crash on the hook it ran. A lane that failed waits for
+ * the next overflow, and for 200 milliseconds first, doubling up to a minute while it keeps
+ * failing. The wait starts over once the lane serves a request to its end or retires unused.
  */
 export function startTerminalContextLanes(input: {
   /** Starts lane `number`'s process, with an IPC channel. */
@@ -272,15 +299,10 @@ export function startTerminalContextLanes(input: {
     // `close` also follows a spawn that failed, which emits no `exit`.
     child.once("close", (code: number | null) => {
       if (lane.child !== child) return;
-      const byDesign = lane.served && code === 0;
+      const byDesign = lane.served && code === TERMINAL_CONTEXT_OVERRUN_EXIT_CODE;
       const retired = !lane.wanted;
       disarm(lane);
-      // It died before it held the connection: this copy is the last, and closing it lets the
-      // client fall back before committing.
-      const passing = lane.passing;
-      lane.passing = null;
-      passing?.stopWatching();
-      passing?.socket.destroy();
+      abandonConnection(lane);
       Object.assign(lane, { child: null, ready: false, busy: false, overflowStart: false });
       // A lane the stopping server told to finish neither retired nor exited on its own.
       if (finishing) {
@@ -288,18 +310,17 @@ export function startTerminalContextLanes(input: {
         return;
       }
       input.onExit?.(lane.number, retired ? "retired" : "exited");
-      if (retired) return;
+      if (retired) {
+        // It loaded, ran, and went unused: an earlier failure of this lane is behind it.
+        lane.failureWait = FIRST_FAILURE_WAIT_MILLISECONDS;
+        return;
+      }
       if (byDesign) {
-        // It started and served, then exited to drop abandoned work: no reason to make hooks wait.
+        // It loaded and served, then exited to drop abandoned work: no reason to make hooks wait.
         launch(lane, false);
         return;
       }
-      // It failed: before any request reached it, or by crashing on the hook it ran. Replacing it
-      // at once would hand it the next hook to lose, so the next overflow starts it, and not before
-      // a wait that doubles while it keeps failing.
-      lane.wanted = false;
-      lane.notBefore = now() + lane.failureWait;
-      lane.failureWait = Math.min(lane.failureWait * 2, LAST_FAILURE_WAIT_MILLISECONDS);
+      failLane(lane, now());
     });
   };
 

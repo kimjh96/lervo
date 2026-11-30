@@ -41,8 +41,8 @@ So preparation itself holds the server, not only the records after an answer. On
   - That request is still declined `busy`, because the client waits only 500 ms for `A`. The new lane serves the hooks after it.
   - While a lane that an overflow started is loading, further declines start no other, so a burst starts one process.
   - The server tells a lane to finish once no request reached it for five minutes.
-  - A lane that exits with code 0 after a request reached it did so by design. The server starts a fresh one at once, and a lane loading that way stops no overflow from starting the other lane.
-  - Any other exit is a failure: before a request reached the lane, or with another code, as after a crash on the hook it ran. Nothing restarts a failed lane. The next overflow starts it again, and not before 200 ms, doubling up to a minute until the lane serves a request to its end.
+  - A lane exits with code 75 after an overrun. One that does so after a request reached it exited by design: the server starts a fresh one at once, and a lane loading that way stops no overflow from starting the other lane.
+  - Any other exit is a failure: before a request reached the lane, or with another code, as after a crash on the hook it ran. Nothing restarts a failed lane. The next overflow starts it again, and not before 200 ms, doubling up to a minute until the lane serves a request to its end or retires unused.
   - A lane starts with the server's own environment, not with the values of a session the server is serving at that moment.
 - **One process per concurrent hook keeps the invariants.** Inside one process, the session's `PATH`, `GIT_` variables, and umask apply to the whole process. Launch hand-off is also process-wide, and exiting is the only way to drop abandoned work. The server and each lane run one hook at a time, so each rule holds per process without change. ADR-0636's records after an answer hold that process only.
 - **Shared files.**
@@ -50,7 +50,7 @@ So preparation itself holds the server, not only the records after an answer. On
   - Only the server reads and writes `context-warmth.json`. A lane warms only the checkouts it served.
   - Only the server writes `context-stats.json`. Lanes report each served hook and its answer time over IPC. The file adds `lanes`, `servedLanes`, `laneStarts`, `laneExits`, and `laneRetirements`, and counts the server as lane 1. The server waits for its last write before it stops on a signal, and removes stats temporaries older than a minute when it starts.
 - **Stopping.** On SIGTERM, SIGINT, or its follower's disconnect, the server stops accepting and removes its socket at once. It tells every lane to finish, and exits once its own hook and every lane's finished and every lane exited. A lane also finishes and exits on its own signal, and when its server's channel disconnects, as it does when the server exits after its own overrun.
-- **An exit by design does not grow the restart delay.** The follower doubled its restart delay after every server exit that followed less than a minute of life, up to a minute. The server now tells the follower once it listens. A server that said so and then exits with code 0 exited to drop a served hook's abandoned work, and the follower restarts it after the first delay, 200 ms, however often. A server that exits before it listened, or with another code, still backs off, so one that exits at once never restarts every 200 ms. An older follower ignores the message, and an older runtime sends none and backs off, as before.
+- **An exit by design does not grow the restart delay.** The follower doubled its restart delay after every server exit that followed less than a minute of life, up to a minute. The server now tells the follower once it listens, and exits with code 75 after an overrun. A server that listened and then exits with that code exited to drop a served hook's abandoned work, and the follower restarts it after the first delay, 200 ms, however often. A server that exits before it listened, or with another code, still backs off, so one that exits at once never restarts every 200 ms. An older follower ignores the message, and an older runtime backs off, as before.
 - **Lane count.** At most two lanes beside the server. If one server's declines are a loss system, the observed 27% of hooks declined `busy` means an offered load of about 0.37. Three processes would decline about 0.6% at that load, and about 6% at a load of 1. A fourth would remove little, and each costs a loaded runtime.
 
 ### Rejected alternatives
@@ -77,7 +77,7 @@ Measured on the Mac on 2026-11-30 at a load average of 6 to 18. Both sides ran a
 
 - **What the footprint is.** Five minutes idle, each server held 21 MB of JavaScript heap after a forced collection, in a heap of 91–101 MB. A heap snapshot of each held 38 MB, and the two differed by 0.1 MB. The rest was pages V8 had freed and not returned, malloc memory, and page tables. The lane modules add nothing measurable.
 - **Memory under overflow.** Three sessions at once, 90 hooks, started both lanes. Right after them the server held 359 MB of footprint and the lanes 349 MB and 332 MB, against 348 MB for the single server. Five minutes later both lanes had stopped, and the server held 198 MB, against 197 MB.
-- **What overflow buys.** In that run the single server served 54 hooks and declined 36 as `busy`. This decision served 87 and declined 3, each of which started a lane or met one loading. A claim's p95 fell from 556–792 ms to 60–95 ms, and a Stop's from 466–1,398 ms to 309–339 ms.
+- **What overflow buys.** There the single server served 54 hooks and declined 36 as `busy`. This decision served 87 and declined 3, each of which started a lane or met one loading. A claim's p95 fell from 556–792 ms to 60–95 ms, and a Stop's from 466–1,398 ms to 309–339 ms.
 - **The cost of starting on demand.** The hook that finds every process busy is declined, as before: a prompt gets the cached base, and a Stop or a claim runs in its own process. A lane process reported ready 201–205 ms after it was spawned. A pattern that overflows less often than every five minutes pays one decline each time.
 - **The server's event loop still runs its own hook.** A Stop's synchronous `ps` and `sysctl` calls delay accepting the next connection, as before. In the two runs above, this server answered every probe connection within 85 ms, and the single server within 125 ms.
 - **The server still exits after its own overrun**, about 8% of served hooks on 2026-11-29, and the socket is gone until the follower restarts it. Its lanes finish and exit with it, so the next overflow starts a lane again. Bounded follow-up: record each exit by cause (overrun, undrained work, or abandoned cached-base preparation), then decide whether a hook that drained completely past half the budget still needs to exit. Verify against `laneExits`, the server's restarts, and the stage observations on the Mac.
@@ -89,11 +89,11 @@ Measured on the Mac on 2026-11-30 at a load average of 6 to 18. Both sides ran a
   | Leaves the loop free     | p50 0.7 ms, p95 3.3 ms             | p50 0.7 ms, p95 2.6 ms                 |
   | Holds it in 85 ms blocks | p50 160 ms, p95 226 ms, max 236 ms | p50 245 ms, p95 312 ms, max 370 ms     |
 
-  85 ms is the longest delay measured on a real hook, and the second row holds the loop that long back to back, which a real hook does not. The client waits 500 ms, and one that gives up falls back before committing.
+  85 ms is the longest delay measured on a real hook, and the second row holds the loop that long back to back. The client waits 500 ms, and one that gives up falls back before committing.
 
 - **Known limit, a recorded follow-up.** Two processes that meet one stale cached-base hold in the same millisecond can both take it over, and then record one delivery twice.
 - The launcher does not change.
-- `context-stats.json` keeps schema version 1. Its new fields are additive.
+- `context-stats.json` keeps schema version 1.
 
 ## Verification
 
@@ -106,9 +106,9 @@ Measured on the Mac on 2026-11-30 at a load average of 6 to 18. Both sides ran a
 - `terminal-context-lanes.test.ts`:
   - no lane starts with the server, and an overflow starts one lane at a time;
   - an unused lane is told to finish, and starts again on the next overflow;
-  - a lane that served and exits with code 0 is replaced at once, and one that failed, or crashed on its hook, waits longer each time;
+  - a lane that served and exits with code 75 is replaced at once, and one that failed, or crashed on its hook, waits longer each time;
   - one session's 150 hooks, 430 ms apart, with every 12th or every 4th overrunning, are declined once, where the lane starts;
   - the server keeps its copy of a passed connection until the lane received its own, then closes it and passes on what it read;
   - a lane that died first leaves no copy open, and a client that left first has its connection cancelled.
-- `terminal-context-supervisor.test.ts`: a server that listened and exits with code 0 restarts after 200 ms eight times in a row, and one that fails, or exits before it listened, backs off.
+- `terminal-context-supervisor.test.ts`: a server that listened and exits with code 75 restarts after 200 ms eight times in a row, and one that exits with another code, or before it listened, backs off.
 - `terminal-cached-base.test.ts`: two processes keeping one checkout record one delivery. With the hold removed, the test fails.

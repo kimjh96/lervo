@@ -6,7 +6,10 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 
-import type { TerminalContextRequest } from "../src/terminal-context-request.js";
+import {
+  TERMINAL_CONTEXT_OVERRUN_EXIT_CODE,
+  type TerminalContextRequest,
+} from "../src/terminal-context-request.js";
 import { startTerminalContextLanes } from "../src/terminal-context-lanes.js";
 
 afterEach(() => {
@@ -14,6 +17,7 @@ afterEach(() => {
 });
 
 const request = { kind: "prompt" } as TerminalContextRequest;
+const OVERRUN = TERMINAL_CONTEXT_OVERRUN_EXIT_CODE;
 
 /** Lane process stand-ins: each records what it was sent and exits when told to. */
 function fakeLanes() {
@@ -274,7 +278,7 @@ it("replaces a lane that served and exited at once, and holds no other lane back
   ready(started[0]!);
   expect(hand(lanes)).toBe(true);
   // The lane overran and exited to drop its abandoned work: a fresh one starts with no delay.
-  started[0]!.exit();
+  started[0]!.exit(OVERRUN);
   expect(exits).toEqual([[2, "exited"]]);
   expect(start.mock.calls.map(([lane]) => lane)).toEqual([2, 2]);
   expect(lanes.busy()).toBe(false);
@@ -282,7 +286,7 @@ it("replaces a lane that served and exited at once, and holds no other lane back
   for (let round = 0; round < 6; round += 1) {
     ready(started.at(-1)!);
     expect(hand(lanes)).toBe(true);
-    started.at(-1)!.exit();
+    started.at(-1)!.exit(OVERRUN);
   }
   expect(start.mock.calls.map(([lane]) => lane)).toEqual([2, 2, 2, 2, 2, 2, 2, 2]);
   // While the replacement loads, a hook that overflows starts lane 3 instead of waiting for it.
@@ -334,10 +338,51 @@ it("makes a lane that failed before it served wait longer each time, for the nex
   clock += 1;
   expect(hand(lanes)).toBe(false);
   expect(starts()).toBe(4);
-  // Once it serves a request to its end, the wait starts over.
+  // A lane that exits with code 0 while it holds a request was stopped, not overrun: no replacement.
   ready(started[3]!);
   expect(hand(lanes)).toBe(true);
-  started[3]!.emit("message", { type: "idle" });
+  started[3]!.exit(0);
+  expect(starts()).toBe(4);
+  clock += 1600;
+  expect(hand(lanes)).toBe(false);
+  expect(starts()).toBe(5);
+  // Once it serves a request to its end, the wait starts over.
+  ready(started[4]!);
+  expect(hand(lanes)).toBe(true);
+  started[4]!.emit("message", { type: "idle" });
+  started[4]!.exit(1);
+  clock += 200;
+  expect(hand(lanes)).toBe(false);
+  expect(starts()).toBe(6);
+});
+
+it("starts the wait over for a lane that failed once, then ran and retired unused", async () => {
+  vi.useFakeTimers();
+  const { start, started } = fakeLanes();
+  let clock = 0;
+  const lanes = startTerminalContextLanes({
+    start,
+    count: 1,
+    idleMilliseconds: 1000,
+    now: () => clock,
+  });
+  const starts = () => start.mock.calls.length;
+  // It failed twice at start: the next failure would wait 800 ms.
+  for (const wait of [200, 400]) {
+    expect(hand(lanes)).toBe(false);
+    started.at(-1)!.exit(1);
+    clock += wait;
+  }
+  expect(hand(lanes)).toBe(false);
+  expect(starts()).toBe(3);
+  // This time it loads, goes unused for the idle time, and retires.
+  ready(started[2]!);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(started[2]!.sent.at(-1)).toEqual({ type: "finish" });
+  started[2]!.exit(0);
+  // Days later it fails at start once more: it waits 200 ms again, not 800.
+  expect(hand(lanes)).toBe(false);
+  expect(starts()).toBe(4);
   started[3]!.exit(1);
   clock += 200;
   expect(hand(lanes)).toBe(false);
@@ -364,7 +409,7 @@ function behavingLanes(options: { loadMs: number; hookMs: number; overrunEvery: 
         handled += 1;
         const overruns = handled % options.overrunEvery === 0;
         setTimeout(
-          () => (overruns ? child.exit() : child.emit("message", { type: "idle" })),
+          () => (overruns ? child.exit(OVERRUN) : child.emit("message", { type: "idle" })),
           options.hookMs,
         );
       }

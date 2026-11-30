@@ -5,7 +5,10 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import { TERMINAL_CONTEXT_SERVER_READY } from "./terminal-context-request.js";
+import {
+  TERMINAL_CONTEXT_OVERRUN_EXIT_CODE,
+  TERMINAL_CONTEXT_SERVER_READY,
+} from "./terminal-context-request.js";
 
 const HASH = /^sha256:[a-f0-9]{64}$/u;
 const FIRST_RESTART_MILLISECONDS = 200;
@@ -110,12 +113,13 @@ export function superviseTerminalContextServer(input: {
       child = null;
       if (stopped) return;
       // A server that keeps failing backs off. One that served for a while restarts at the first
-      // delay, and so does one that listened and then exited with code 0 (ADR-0677): it exited to
-      // drop a served hook's abandoned work, by design, and backing off after that left hooks
-      // without a server for longer each time. A server that exits before it listened failed,
-      // whatever its code, so one that exits at once never restarts every 200 milliseconds.
+      // delay, and so does one that listened and then exited with the overrun code (ADR-0677): it
+      // exited to drop a served hook's abandoned work, by design, and backing off after that left
+      // hooks without a server for longer each time. A server that exits before it listened, or
+      // with any other code, failed, so one that exits at once never restarts every 200 milliseconds.
       delay =
-        (ready && code === 0) || now() - current.startedAt >= STABLE_MILLISECONDS
+        (ready && code === TERMINAL_CONTEXT_OVERRUN_EXIT_CODE) ||
+        now() - current.startedAt >= STABLE_MILLISECONDS
           ? FIRST_RESTART_MILLISECONDS
           : Math.min(delay * 2, LAST_RESTART_MILLISECONDS);
       restart = setTimeout(() => {
