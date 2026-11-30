@@ -94,8 +94,6 @@ function host(readTurn: () => Promise<DeliveredTurnEnd | null>) {
     writeConversationNote: (note) => Promise.resolve(void notes.push(note)),
     roomRouting,
     readDeliveredTurn: readTurn,
-    // The processes of one test share this test's process; an earlier one has ended.
-    residentAlive: () => false,
   };
   /**
    * Runs one resident process over `requests`, each written once the one before it settled, as a

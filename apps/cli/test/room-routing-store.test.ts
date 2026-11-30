@@ -103,6 +103,34 @@ describe("the routing store", () => {
     expect(file.kept().answered.map((answered) => answered.mentionId)).toEqual(["mnt_late"]);
   });
 
+  it("gives a mention's claim to one of two processes, under the file", async () => {
+    const file = sharedFile();
+    const old = new RoomRoutingStore(() => 5, file);
+    const current = new RoomRoutingStore(() => 6, file);
+    // Both saw the turn end before either read what the other wrote.
+    const claims = await Promise.all([old.claim("mnt_1"), current.claim("mnt_1")]);
+    expect(claims.filter(Boolean)).toHaveLength(1);
+    expect(file.kept().answered).toHaveLength(1);
+    // Whoever asks again is refused at once, from memory.
+    expect(old.claim("mnt_1")).toBe(false);
+    expect(current.claim("mnt_1")).toBe(false);
+  });
+
+  it("decides a claim at once without a file, and alone when the file cannot be written", async () => {
+    const memory = new RoomRoutingStore(() => 5);
+    expect(memory.claim("mnt_1")).toBe(true);
+    expect(memory.claim("mnt_1")).toBe(false);
+
+    const file = sharedFile();
+    const store = new RoomRoutingStore(() => 5, file);
+    file.fail(true);
+    expect(await store.claim("mnt_2")).toBe(true);
+    expect(await store.claim("mnt_2")).toBe(false);
+    file.fail(false);
+    await store.sync();
+    expect(file.kept().answered.map((answered) => answered.mentionId)).toEqual(["mnt_2"]);
+  });
+
   it("lists the delivered turns still open, by session", async () => {
     const store = new RoomRoutingStore(() => 5);
     const turn = { depth: 1, eventId: "evt_1", mention, deliveredAtMs: 5 };

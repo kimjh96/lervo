@@ -254,49 +254,66 @@ describe("Claude Code transcripts", () => {
     }
   });
 
-  it("marks the message a turn ended with, and no message before it", async () => {
+  it("marks the message a turn ended with once its Stop hooks let it end", async () => {
     const configuration = await mkdtemp(join(tmpdir(), "lervo-claude-transcript-"));
     try {
       const path = claudeTranscriptPath(session, { CLAUDE_CONFIG_DIR: configuration });
       await mkdir(join(path, ".."), { recursive: true });
-      const text = (value: string) => [{ type: "text", text: value }];
-      const turn = [
+      const said = (second: number, stop: string, value: string) => ({
+        type: "assistant",
+        timestamp: at(second),
+        message: { stop_reason: stop, content: [{ type: "text", text: value }] },
+      });
+      const hooks = (second: number, hookErrors: string[]) => ({
+        type: "system",
+        subtype: "stop_hook_summary",
+        timestamp: at(second),
+        hookErrors,
+        preventedContinuation: false,
+      });
+      const turns = [
         { type: "user", timestamp: at(1), message: { role: "user", content: "Run the tests." } },
         // Claude Code writes a message's stop reason on each of its lines.
-        {
-          type: "assistant",
-          timestamp: at(2),
-          message: { stop_reason: "tool_use", content: text("Running them now.") },
-        },
+        said(2, "tool_use", "Running them now."),
         {
           type: "assistant",
           timestamp: at(3),
           message: { stop_reason: "end_turn", content: [{ type: "thinking", thinking: "…" }] },
         },
+        said(4, "end_turn", "All 12 tests pass."),
+        // A Stop hook sends the agent on: the message did not end the turn.
         {
-          type: "assistant",
-          timestamp: at(4),
-          message: { stop_reason: "end_turn", content: text("All 12 tests pass.") },
+          type: "user",
+          timestamp: at(5),
+          isMeta: true,
+          message: { content: "Stop hook feedback" },
         },
+        hooks(5, ["Record the workstream first."]),
+        said(6, "end_turn", "Recorded. All 12 tests pass."),
+        { type: "attachment", timestamp: at(7), attachment: { type: "hook_success" } },
+        hooks(7, []),
+        { type: "user", timestamp: at(8), message: { role: "user", content: "Thanks." } },
+        // The model stopped, and the transcript ends before the hooks' line.
+        said(9, "end_turn", "You are welcome."),
       ];
-      await writeFile(path, turn.map((line) => JSON.stringify(line)).join("\n"));
+      await writeFile(path, turns.map((line) => JSON.stringify(line)).join("\n"));
       const items = [];
       for await (const item of readClaudeTranscript(session, { CLAUDE_CONFIG_DIR: configuration }))
         items.push(item);
+      const agent = (second: number, text: string) => ({
+        content: { kind: "agent_message", text },
+        createdAtMs: Date.parse(at(second)),
+      });
       expect(items).toEqual([
         {
           content: { kind: "user_message", text: "Run the tests." },
           createdAtMs: Date.parse(at(1)),
         },
-        {
-          content: { kind: "agent_message", text: "Running them now." },
-          createdAtMs: Date.parse(at(2)),
-        },
-        {
-          content: { kind: "agent_message", text: "All 12 tests pass." },
-          createdAtMs: Date.parse(at(4)),
-          endsTurn: true,
-        },
+        agent(2, "Running them now."),
+        agent(4, "All 12 tests pass."),
+        { ...agent(6, "Recorded. All 12 tests pass."), endsTurn: true },
+        { content: { kind: "user_message", text: "Thanks." }, createdAtMs: Date.parse(at(8)) },
+        agent(9, "You are welcome."),
       ]);
     } finally {
       await rm(configuration, { recursive: true, force: true });

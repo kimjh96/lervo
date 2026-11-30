@@ -28,21 +28,25 @@ export interface DeliveredTurnEnd {
 }
 
 /**
- * Reads the turn delivered at `deliveredAtMs` out of a session's transcript: the delivered turn
- * stamped right then, up to the message its provider marks as the turn's end or to the next
- * turn. The turn's own line is a delivered turn's or the paused exchange's summary request,
- * and, when the delivery's `digest` is known, the line with that digest. Null when the
- * transcript holds no such line, so one delivery is never read as another.
+ * Reads the turn delivered at `deliveredAtMs` out of a session's transcript. The turn's own
+ * line is the first line written to the session from then on: a delivered turn or the paused
+ * exchange's summary request, stamped right then, and the line with the delivery's `digest`
+ * when that is known. When the first line is another, the provider never received this
+ * delivery and the answer is null, so one delivery is never read as another.
+ *
+ * The turn has ended when the provider marks a message as the end of its turn, or when another
+ * delivered line follows: the session host writes a delivery only while no turn runs. The
+ * owner's own words do not end it, because the session host writes them into a running turn.
  */
 export async function deliveredTurnEnd(
   items: AsyncIterable<HostedTranscriptItem>,
   deliveredAtMs: number,
   digest?: string,
 ): Promise<DeliveredTurnEnd | null> {
+  const delivered = (line: string) => readEnvelope(line) !== null || line.trim() === PAUSED_SUMMARY;
   const own = (item: HostedTranscriptItem, line: string): boolean =>
-    item.createdAtMs >= deliveredAtMs - DELIVERY_MARGIN_MS &&
     item.createdAtMs <= deliveredAtMs + DELIVERY_LATEST_MS &&
-    (readEnvelope(line) !== null || line.trim() === PAUSED_SUMMARY) &&
+    delivered(line) &&
     (digest === undefined || deliveryDigest(line) === digest);
   let found = false;
   let asked = false;
@@ -53,8 +57,12 @@ export async function deliveredTurnEnd(
     else if (content.kind === "user_message") {
       // The person's answer to the agent's question continues the turn that asked.
       if (asked) asked = false;
-      else if (found) return { text, ended: true };
-      else found = own(item, content.text);
+      else if (found) {
+        if (delivered(content.text)) return { text, ended: true };
+      } else if (item.createdAtMs >= deliveredAtMs - DELIVERY_MARGIN_MS) {
+        if (!own(item, content.text)) return null;
+        found = true;
+      }
     } else if (found && content.kind === "agent_message") {
       text = content.text;
       if (item.endsTurn === true) return { text, ended: true };
@@ -67,27 +75,8 @@ export interface RecoveryPorts {
   readonly load: (sessionId: string) => Promise<RoomContext | null>;
   /** What the session's transcript says of the turn; null when it cannot say. */
   readonly readTurn: (turn: DeliveredTurn) => Promise<DeliveredTurnEnd | null>;
-  /** Reads the routing state again, so a turn another process routed meanwhile is known. */
-  readonly sync: () => Promise<void>;
   /** Takes the turns a recovered turn's end sets off, for the session host. */
   readonly deliver: (deliveries: readonly RoomDelivery[]) => void;
-  /** This resident process, as a delivered turn names the process that follows it. */
-  readonly holder: string;
-  /** Whether the resident process a turn names still runs. */
-  readonly alive: (holder: string) => boolean;
-}
-
-/** Whether the process of a holder `<pid>:<instance>` still runs, as the system says. */
-export function residentAlive(holder: string): boolean {
-  const pid = Number.parseInt(holder, 10);
-  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    // A process of another user exists too; only a missing one is gone.
-    return (error as NodeJS.ErrnoException).code === "EPERM";
-  }
 }
 
 export class RoomRecovery {
@@ -102,11 +91,9 @@ export class RoomRecovery {
   /**
    * Looks at the delivered turns still open, every session's or one session's, and routes those
    * that ended. A turn this process follows is left alone: its end arrives here. For the others,
-   * `over` says the caller knows they ended, as when the session host wrote the session's next
-   * delivery, which it does only while no turn runs. Otherwise the transcript's own mark of the
-   * end must show it, and a turn that another resident process still follows is left to that
-   * process: during a CLI upgrade the old process sees the end a moment after the transcript
-   * shows it, and both would route it.
+   * `over` says the caller knows they ended: the session host wrote the session's next delivery,
+   * which it does only while no turn runs, or the session's process ended. Otherwise the
+   * transcript must show that the turn is over, not only that the model stopped.
    *
    * It never throws. A turn whose conversation or transcript cannot be read stays open for the
    * next look, except one known to be over whose transcript cannot say what it ended with: that
@@ -115,7 +102,6 @@ export class RoomRecovery {
   async look(sessionId: string | undefined, over: boolean): Promise<void> {
     for (const { turn, held } of this.router.open(sessionId)) {
       if (held || this.reading.has(turn.mentionId)) continue;
-      if (!over && this.followedElsewhere(turn)) continue;
       this.reading.add(turn.mentionId);
       try {
         await this.read(turn, over);
@@ -127,18 +113,11 @@ export class RoomRecovery {
     }
   }
 
-  private followedElsewhere(turn: DeliveredTurn): boolean {
-    const { holder } = turn;
-    return holder !== undefined && holder !== this.ports.holder && this.ports.alive(holder);
-  }
-
   private async read(turn: DeliveredTurn, over: boolean): Promise<void> {
     const end = await this.ports.readTurn(turn);
     if (end === null ? !over : !end.ended && !over) return;
     const context = await this.ports.load(turn.sessionId);
     if (context === null) return;
-    // Reading took a while: the process that held the turn may have routed its end since.
-    await this.ports.sync();
-    this.ports.deliver(this.router.recover(context, turn, end?.text ?? null).deliveries);
+    this.ports.deliver((await this.router.recover(context, turn, end?.text ?? null)).deliveries);
   }
 }

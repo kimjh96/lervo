@@ -3,7 +3,12 @@ import { describe, expect, it } from "vitest";
 
 import type { ConversationNote } from "../src/conversation-notes.js";
 import type { RoomEvent } from "../src/room-events.js";
-import { RoomRouter, type RoomContext } from "../src/room-router.js";
+import {
+  RoomRouter,
+  type RoomContext,
+  type RoomDelivery,
+  type Routed,
+} from "../src/room-router.js";
 import {
   applyRoutingChange,
   EMPTY_ROUTING_STATE,
@@ -41,6 +46,12 @@ function said(text: string): HostedDecodedEvent[] {
 
 function owner(text: string): HostedDecodedEvent[] {
   return [{ kind: "item", content: { kind: "user_message", text }, createdAtMs: 1 }];
+}
+
+/** What a turn's end set off, once the claims the routing state's file confirms are written. */
+async function ended(routed: Routed & { later: Promise<Routed>[] }): Promise<RoomDelivery[]> {
+  const later = await Promise.all(routed.later);
+  return [...routed.deliveries, ...later.flatMap((item) => item.deliveries)];
 }
 
 /** A host whose resident process can end and start again over the same routing state file. */
@@ -86,9 +97,11 @@ describe("a room across a restart of the resident core", () => {
     await before.routing.sync();
 
     const after = await start();
-    const answered = after.room.observe("s-ciel", said("Implemented with a 2 s default."));
-    expect(answered.deliveries.map((item) => item.agentId)).toEqual(["agt_elio"]);
-    expect(answered.deliveries[0]?.text).toContain("[Lervo room] Answer from Ciel (Developer):");
+    const answered = await ended(
+      after.room.observe("s-ciel", said("Implemented with a 2 s default.")),
+    );
+    expect(answered.map((item) => item.agentId)).toEqual(["agt_elio"]);
+    expect(answered[0]?.text).toContain("[Lervo room] Answer from Ciel (Developer):");
     expect(notes).toEqual([
       expect.objectContaining({ agentId: "agt_ciel", text: "Implemented with a 2 s default." }),
     ]);
@@ -96,7 +109,7 @@ describe("a room across a restart of the resident core", () => {
 
     // The answer settled what Ciel owed, and that too outlives the process.
     const later = await start();
-    expect(later.room.observe("s-ciel", said("One more thing.")).deliveries).toEqual([]);
+    expect(await ended(later.room.observe("s-ciel", said("One more thing.")))).toEqual([]);
     expect(notes).toHaveLength(1);
   });
 
@@ -113,8 +126,8 @@ describe("a room across a restart of the resident core", () => {
       "room.mention.recorded",
       "room.mention.delivered",
     ]);
-    const answered = after.room.observe("s-ciel", said("Implemented."));
-    expect(answered.deliveries.map((item) => item.agentId)).toEqual(["agt_elio"]);
+    const answered = await ended(after.room.observe("s-ciel", said("Implemented.")));
+    expect(answered.map((item) => item.agentId)).toEqual(["agt_elio"]);
     expect(notes).toHaveLength(1);
   });
 
@@ -127,9 +140,9 @@ describe("a room across a restart of the resident core", () => {
 
     const after = await start();
     const finished: HostedDecodedEvent = { kind: "status", event: "turn_finished" };
-    const first = after.room.observe("s-ciel", [...said("Implemented."), finished]);
-    expect(first.deliveries).toHaveLength(1);
-    expect(after.room.observe("s-ciel", [finished]).deliveries).toEqual([]);
+    const first = await ended(after.room.observe("s-ciel", [...said("Implemented."), finished]));
+    expect(first).toHaveLength(1);
+    expect(await ended(after.room.observe("s-ciel", [finished]))).toEqual([]);
     expect(notes).toHaveLength(1);
   });
 
@@ -144,13 +157,13 @@ describe("a room across a restart of the resident core", () => {
     const [open] = after.room.open();
     expect(open).toMatchObject({ held: false, turn: { sessionId: "s-ciel", depth: 1 } });
     if (open === undefined) return;
-    const recovered = after.room.recover(context("agt_ciel"), open.turn, "Implemented.");
+    const recovered = await after.room.recover(context("agt_ciel"), open.turn, "Implemented.");
     expect(recovered.deliveries.map((item) => item.agentId)).toEqual(["agt_elio"]);
-    expect(after.room.recover(context("agt_ciel"), open.turn, "Implemented.").deliveries).toEqual(
-      [],
-    );
+    expect(
+      (await after.room.recover(context("agt_ciel"), open.turn, "Implemented.")).deliveries,
+    ).toEqual([]);
     // The turn's own end, arriving after all, repeats nothing.
-    expect(after.room.observe("s-ciel", said("Implemented.")).deliveries).toEqual([]);
+    expect(await ended(after.room.observe("s-ciel", said("Implemented.")))).toEqual([]);
     expect(after.room.open()).toEqual([]);
     expect(notes).toHaveLength(1);
   });
@@ -168,9 +181,9 @@ describe("a room across a restart of the resident core", () => {
       { kind: "item", content: { kind: "agent_message", text: "Working on it." }, createdAtMs: 1 },
     ]);
     expect(after.room.open().map((open) => open.held)).toEqual([true]);
-    const [finished] = after.room.observe("s-ciel", [
-      { kind: "status", event: "turn_finished" },
-    ]).deliveries;
+    const [finished] = await ended(
+      after.room.observe("s-ciel", [{ kind: "status", event: "turn_finished" }]),
+    );
     expect(finished?.text).toContain("Working on it.");
   });
 
@@ -179,15 +192,15 @@ describe("a room across a restart of the resident core", () => {
     const { room } = await start();
     const delivery = mentionCiel(room);
     room.sent("s-ciel", delivery.deliveryId, owner(delivery.text));
-    expect(room.observe("s-ciel", [{ kind: "status", event: "turn_finished" }]).deliveries).toEqual(
-      [],
-    );
+    expect(
+      await ended(room.observe("s-ciel", [{ kind: "status", event: "turn_finished" }])),
+    ).toEqual([]);
     const [open] = room.open();
     expect(open?.held).toBe(false);
     if (open === undefined) return;
-    expect(room.recover(context("agt_ciel"), open.turn, null).deliveries).toEqual([]);
+    expect((await room.recover(context("agt_ciel"), open.turn, null)).deliveries).toEqual([]);
     expect(room.open()).toEqual([]);
-    expect(room.observe("s-ciel", said("Implemented.")).deliveries).toHaveLength(1);
+    expect(await ended(room.observe("s-ciel", said("Implemented.")))).toHaveLength(1);
     expect(notes).toEqual([]);
   });
 
@@ -196,13 +209,15 @@ describe("a room across a restart of the resident core", () => {
     const { room } = await start(["agt_elio"]);
     const delivery = mentionCiel(room);
     room.sent("s-ciel", delivery.deliveryId, owner(delivery.text));
-    expect(room.observe("s-ciel", said("Implemented.")).deliveries).toEqual([]);
+    expect(await ended(room.observe("s-ciel", said("Implemented.")))).toEqual([]);
     expect(room.hasLate("s-ciel")).toBe(true);
-    expect(room.routeLate("s-ciel").deliveries).toEqual([]);
+    expect((await room.routeLate("s-ciel")).deliveries).toEqual([]);
 
     room.know("s-ciel", context("agt_ciel"));
-    expect(room.routeLate("s-ciel").deliveries.map((item) => item.agentId)).toEqual(["agt_elio"]);
-    expect(room.routeLate("s-ciel").deliveries).toEqual([]);
+    expect((await room.routeLate("s-ciel")).deliveries.map((item) => item.agentId)).toEqual([
+      "agt_elio",
+    ]);
+    expect((await room.routeLate("s-ciel")).deliveries).toEqual([]);
     expect(notes).toHaveLength(1);
   });
 
@@ -221,8 +236,8 @@ describe("a room across a restart of the resident core", () => {
     expect(current.room.awaiting("s-ciel")).toBeNull();
     expect(recorded.map((event) => event.type)).toContain("room.mention.delivered");
 
-    const answered = current.room.observe("s-ciel", said("Implemented."));
-    expect(answered.deliveries.map((item) => item.agentId)).toEqual(["agt_elio"]);
+    const answered = await ended(current.room.observe("s-ciel", said("Implemented.")));
+    expect(answered.map((item) => item.agentId)).toEqual(["agt_elio"]);
     expect(notes).toHaveLength(1);
   });
 });

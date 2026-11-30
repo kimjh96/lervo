@@ -15,7 +15,7 @@ import { commandAnswer, type Started } from "./core-link-commands.js";
 import type { CoreLinkHandlers } from "./core-link-handlers.js";
 import { lines } from "./core-link-lines.js";
 import { failedResponse, startedResponse } from "./core-link-responses.js";
-import { RoomLink, roomTranscriptContent } from "./room-link.js";
+import { RoomLink, type RoomOutput, roomTranscriptContent } from "./room-link.js";
 import type { RoomDelivery } from "./room-router.js";
 import { TurnUsageQueue } from "./core-link-usage-queue.js";
 import { withoutShellOutput } from "./lervo-command-detail.js";
@@ -62,10 +62,7 @@ export class CoreLinkServer {
     );
     this.rooms = new RoomLink(
       handlers.loadRoomContext,
-      (task) => {
-        this.pending.add(task);
-        void task.finally(() => this.pending.delete(task));
-      },
+      (task) => this.wait(task),
       handlers.pendingStarts,
       undefined,
       handlers.recordRoomEvents,
@@ -79,11 +76,7 @@ export class CoreLinkServer {
           },
       handlers.roomRouting === undefined || handlers.readDeliveredTurn === undefined
         ? undefined
-        : {
-            file: handlers.roomRouting,
-            readTurn: handlers.readDeliveredTurn,
-            ...(handlers.residentAlive === undefined ? {} : { alive: handlers.residentAlive }),
-          },
+        : { file: handlers.roomRouting, readTurn: handlers.readDeliveredTurn },
     );
   }
 
@@ -138,6 +131,7 @@ export class CoreLinkServer {
         this.page(request);
         return;
       case "session.exited":
+        this.rooms.exited(request.sessionId as string);
         this.respond(request.id, () =>
           this.handlers.recordSessionExit(
             request.sessionId as string,
@@ -195,6 +189,11 @@ export class CoreLinkServer {
           ),
         (error: unknown) => this.fail(request.id, error),
       );
+    this.wait(task);
+  }
+
+  /** Keeps `task` among the work the link lets finish before it ends. */
+  private wait(task: Promise<void>): void {
     this.pending.add(task);
     void task.finally(() => this.pending.delete(task));
   }
@@ -204,8 +203,7 @@ export class CoreLinkServer {
       (result) => this.write(JSON.stringify({ kind: "core.result", id, result })),
       (error: unknown) => this.fail(id, error),
     );
-    this.pending.add(task);
-    void task.finally(() => this.pending.delete(task));
+    this.wait(task);
   }
 
   private track(id: number, run: () => Promise<Started>): void {
@@ -213,8 +211,7 @@ export class CoreLinkServer {
       (started) => this.answer(started, id),
       (error: unknown) => this.fail(id, error),
     );
-    this.pending.add(task);
-    void task.finally(() => this.pending.delete(task));
+    this.wait(task);
   }
 
   private answer(started: Started, id: number): void {
@@ -320,18 +317,16 @@ export class CoreLinkServer {
       this.decoded(request.id, stopping.events, Buffer.from(stopping.input).toString("base64"));
       return;
     }
-    const routed = this.rooms.output(
-      decoderId,
-      this.decoderSessions.get(decoderId),
-      decoder.output(Buffer.from(request.data as string, "base64")),
-    );
+    const output = decoder.output(Buffer.from(request.data as string, "base64"));
+    const routed = this.rooms.output(decoderId, this.decoderSessions.get(decoderId), output);
     const replies = answersQuestions(decoder) ? decoder.takeReplies() : new Uint8Array();
-    this.decoded(
-      request.id,
-      routed.events,
-      replies.length === 0 ? undefined : Buffer.from(replies).toString("base64"),
-      routed.deliveries,
-    );
+    const input = replies.length === 0 ? undefined : Buffer.from(replies).toString("base64");
+    const answer = (room: RoomOutput) =>
+      this.decoded(request.id, room.events, input, room.deliveries);
+    // The end of a delivered turn is answered once its claim is written. The session host
+    // sends a decoder's next request only after this answer, so the decoder's order holds.
+    if (routed.settled === undefined) answer(routed);
+    else this.wait(routed.settled.then(answer, () => answer({ events: output })));
     // Usage leaves the decoder after the events are answered: to the queue for a named session,
     // and held, bounded, for one the session host has not named yet.
     if (!reportsUsage(decoder)) return;

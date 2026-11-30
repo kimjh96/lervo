@@ -5,7 +5,7 @@ import { ClaimLines } from "./claim-lines.js";
 import { readEnvelope } from "./room-envelope.js";
 import type { ConversationNote } from "./conversation-notes.js";
 import type { RoomEvent } from "./room-events.js";
-import { type DeliveredTurnEnd, residentAlive, RoomRecovery } from "./room-recovery.js";
+import { type DeliveredTurnEnd, RoomRecovery } from "./room-recovery.js";
 import { RoomRouter, type RoomContext, type RoomDelivery } from "./room-router.js";
 import type { DeliveredTurn } from "./room-routing-state.js";
 import { RoomRoutingStore, type RoutingFile } from "./room-routing-store.js";
@@ -28,8 +28,17 @@ export interface RoomSends {
 export interface RoomKept {
   readonly file: RoutingFile;
   readonly readTurn: (turn: DeliveredTurn) => Promise<DeliveredTurnEnd | null>;
-  /** Whether the resident process a delivered turn names still runs; the system's word by default. */
-  readonly alive?: (holder: string) => boolean;
+}
+
+/** What a decoder's answer carries for the room: the events to show, and turns for other agents. */
+export interface RoomOutput {
+  events: readonly HostedDecodedEvent[];
+  deliveries?: RoomDelivery[];
+  /**
+   * The whole answer, when the output ends a delivered turn whose claim the routing state's
+   * file has to confirm: the answer waits for it and then carries what the turn sets off.
+   */
+  settled?: Promise<RoomOutput>;
 }
 
 /** Opened conversations remembered so a start opens once; far more than starts can wait. */
@@ -103,9 +112,6 @@ export class RoomLink {
         : new RoomRecovery(this.router, {
             load: this.load,
             readTurn: kept.readTurn,
-            sync: () => this.routing.sync(),
-            holder: this.router.holder,
-            alive: kept.alive ?? residentAlive,
             deliver: (deliveries) => this.keep(deliveries),
           });
     // A process that starts reads what the one before it left, then looks at the delivered turns
@@ -153,6 +159,14 @@ export class RoomLink {
     this.claims.forget(sessionId);
   }
 
+  /**
+   * A session's process ended, as the session host reported: whatever turn it ran is over, so a
+   * delivered turn of it that is still open is read back from its transcript.
+   */
+  exited(sessionId: string): void {
+    this.track(this.look(sessionId, true));
+  }
+
   /** Reloads every routed session's conversation after an agent joined it. */
   joined(): void {
     for (const sessionId of this.sessions.keys()) this.refresh(sessionId);
@@ -168,7 +182,12 @@ export class RoomLink {
           if (context !== null && this.sessions.has(sessionId)) {
             this.router.know(sessionId, context);
             // A turn that ended before its conversation loaded is routed now.
-            this.keep(this.router.routeLate(sessionId).deliveries);
+            this.track(
+              Promise.resolve(this.router.routeLate(sessionId)).then(
+                (late) => this.keep(late.deliveries),
+                () => undefined,
+              ),
+            );
             this.refreshStarts(context.agentId);
           }
         },
@@ -277,25 +296,38 @@ export class RoomLink {
     );
   }
 
+  /** What a decoder's output sets off; `settled` when the answer has to wait for a claim. */
   output(
     decoderId: string,
     sessionId: string | undefined,
     events: readonly HostedDecodedEvent[],
-  ): { events: readonly HostedDecodedEvent[]; deliveries?: RoomDelivery[] } {
+  ): RoomOutput {
     if (sessionId === undefined || !this.delivering.has(decoderId)) {
       // A decoder that names no session, or does not route, cannot say whose turn ended. That
       // turn may be a delivered one still open, so every open turn's transcript is asked.
       if (turnEnded(events)) this.track(this.look(undefined, false));
       return { events };
     }
-    const routed = this.routed(sessionId, events);
-    return { ...routed, deliveries: this.withRecovered(routed.deliveries ?? []) };
+    const { later, ...routed } = this.routed(sessionId, events);
+    const carried = (more: readonly RoomOutput[]): RoomOutput => ({
+      events: [...routed.events, ...more.flatMap((item) => item.events)],
+      deliveries: this.withRecovered([
+        ...routed.deliveries,
+        ...more.flatMap((item) => item.deliveries ?? []),
+      ]),
+    });
+    if (later.length === 0) return carried([]);
+    return { events: routed.events, settled: Promise.all(later).then(carried) };
   }
 
   private routed(
     sessionId: string,
     events: readonly HostedDecodedEvent[],
-  ): { events: readonly HostedDecodedEvent[]; deliveries?: RoomDelivery[] } {
+  ): {
+    events: readonly HostedDecodedEvent[];
+    deliveries: RoomDelivery[];
+    later: Promise<RoomOutput>[];
+  } {
     const observed = this.router.observe(sessionId, events);
     const agentId = this.router.agentOf(sessionId);
     // The lines of the claims Lervo stopped or deferred follow the calls they concern.
@@ -331,6 +363,7 @@ export class RoomLink {
     return {
       events: [...routed.events, ...started.events, ...sent.events],
       deliveries: [...routed.deliveries, ...started.deliveries, ...sent.deliveries],
+      later: routed.later,
     };
   }
 }

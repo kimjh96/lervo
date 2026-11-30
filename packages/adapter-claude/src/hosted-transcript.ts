@@ -89,9 +89,21 @@ export function claudeTranscriptPath(
 export class ClaudeTranscriptDecoder {
   /** Calls whose result has not been read, by tool use ID. */
   private readonly tools = new Map<string, ClaudeToolCall>();
+  /**
+   * The last message of a model answer that stopped with `end_turn`, held until the next lines
+   * say whether the turn ended there. Claude Code then runs its Stop hooks, and a hook may send
+   * the agent on, so the message alone does not end the turn.
+   */
+  private closing: HostedTranscriptItem | undefined;
 
   constructor(private readonly home: string | undefined = homedir()) {}
 
+  /**
+   * The items of one transcript line, oldest first. A message that may have ended its turn is
+   * held back until a later line decides: it leaves marked as the turn's end once Claude Code
+   * records that its Stop hooks ran and none sent the agent on, and unmarked before anything
+   * else the conversation shows. {@link end} releases one still held when the transcript ends.
+   */
   line(source: string): HostedTranscriptItem[] {
     if (source.length > MAX_LINE_CHARACTERS) return [];
     let line: Line | undefined;
@@ -100,6 +112,33 @@ export class ClaudeTranscriptDecoder {
     } catch {
       return [];
     }
+    const held = this.closing;
+    if (held !== undefined && line?.isSidechain !== true && line?.subtype === "stop_hook_summary") {
+      this.closing = undefined;
+      // A hook that sent the agent on leaves its error here, and the turn goes on.
+      const stopped = Array.isArray(line.hookErrors) && line.hookErrors.length === 0;
+      return [stopped && line.type === "system" ? { ...held, endsTurn: true } : held];
+    }
+    const items = this.items(line);
+    if (items.length === 0) return [];
+    this.closing = undefined;
+    const last = items.at(-1);
+    const closes =
+      line?.type === "assistant" &&
+      asRecord(line.message)?.stop_reason === "end_turn" &&
+      last?.content.kind === "agent_message";
+    if (closes) this.closing = items.pop();
+    return held === undefined ? items : [held, ...items];
+  }
+
+  /** The item still held when the transcript ends: its turn has not ended, or no hook said so. */
+  end(): HostedTranscriptItem[] {
+    const held = this.closing;
+    this.closing = undefined;
+    return held === undefined ? [] : [held];
+  }
+
+  private items(line: Line | undefined): HostedTranscriptItem[] {
     // A message another session sent is a meta line with the sender in its origin.
     const peer = line === undefined ? undefined : peerMessage(asRecord(line.origin));
     if (peer !== undefined) {
@@ -127,8 +166,7 @@ export class ClaudeTranscriptDecoder {
         workingDirectory: text(line.cwd),
         structured: line.toolUseResult,
       });
-    if (line.type === "assistant")
-      return this.assistant(content, createdAtMs, message?.stop_reason === "end_turn");
+    if (line.type === "assistant") return this.assistant(content, createdAtMs);
     if (line.type === "system" && line.subtype === "compact_boundary")
       return [item(compacted(asRecord(line.compactMetadata)?.trigger), createdAtMs)];
     return [];
@@ -210,16 +248,7 @@ export class ClaudeTranscriptDecoder {
     return items;
   }
 
-  /**
-   * The agent's items of one transcript line. Claude Code writes a message's stop reason on each
-   * of its lines, so the text of a message that stopped with `end_turn` is what its turn ended
-   * with.
-   */
-  private assistant(
-    content: unknown,
-    createdAtMs: number,
-    endsTurn: boolean,
-  ): HostedTranscriptItem[] {
+  private assistant(content: unknown, createdAtMs: number): HostedTranscriptItem[] {
     if (!Array.isArray(content)) return [];
     const items: HostedTranscriptItem[] = [];
     for (const block of content.map(asRecord)) {
@@ -236,10 +265,7 @@ export class ClaudeTranscriptDecoder {
       }
       const value = text(block.text);
       if (block.type === "text" && value !== undefined && value.trim().length > 0)
-        items.push({
-          ...item({ kind: "agent_message", text: value }, createdAtMs),
-          ...(endsTurn ? { endsTurn: true as const } : {}),
-        });
+        items.push(item({ kind: "agent_message", text: value }, createdAtMs));
     }
     return items;
   }
@@ -263,4 +289,5 @@ export async function* readClaudeTranscript(
   const decoder = new ClaudeTranscriptDecoder();
   for await (const line of createInterface({ input: stream, crlfDelay: Infinity }))
     yield* decoder.line(line);
+  yield* decoder.end();
 }

@@ -55,8 +55,6 @@ export class RoomRouter {
     note: (note: ConversationNote) => void = () => undefined,
     /** Keeps what routing must not lose when the process ends; in memory alone by default. */
     private readonly routing: RoomRoutingStore = new RoomRoutingStore(now),
-    /** This resident process, as the delivered turns it follows name it: `<pid>:<instance>`. */
-    readonly holder: string = `${process.pid}:${crypto.randomUUID()}`,
   ) {
     this.ledger = new RoomLedger(now, record, note);
     this.exchange = new RoomExchange(now, newId, this.ledger, routing, (code, parameters) =>
@@ -172,16 +170,12 @@ export class RoomRouter {
 
   /**
    * The session's turn as this process follows it. A process that did not see the turn start
-   * takes up the delivered turn still open for the session, and says so in the routing state,
-   * so no other process reads that turn back while this one follows it.
+   * takes up the delivered turn still open for the session, so its end is routed as its own.
    */
   private taken(sessionId: string): SessionTurn {
     const known = this.turns.get(sessionId);
     if (known !== undefined) return known;
-    const open = this.routing.open(sessionId).at(-1);
-    if (open !== undefined && open.holder !== this.holder)
-      this.routing.delivered({ ...open, holder: this.holder });
-    const turn = resumedTurn(open);
+    const turn = resumedTurn(this.routing.open(sessionId).at(-1));
     this.turns.set(sessionId, turn);
     return turn;
   }
@@ -202,7 +196,6 @@ export class RoomRouter {
       eventId: receipt.eventId,
       mention,
       deliveredAtMs,
-      holder: this.holder,
       ...(delivery.digest === undefined ? {} : { digest: delivery.digest }),
     });
     return receipt;
@@ -230,13 +223,30 @@ export class RoomRouter {
   }
 
   /**
-   * Follows a session's decoded output, and answers what its finished turn sets off. A turn that
-   * ends before the session's conversation loaded waits for it; {@link routeLate} routes it.
+   * Routes an ended turn. A delivered turn is claimed first, in the routing state and under its
+   * file's lock, so that this process's live path, its recovery, and another resident process
+   * route it once between them: whoever claims second skips it. The answer waits for a claim
+   * the file has to confirm.
    */
-  observe(sessionId: string, events: readonly HostedDecodedEvent[]): Routed {
+  private settle(context: RoomContext, ended: EndedTurn): Routed | Promise<Routed> {
+    const route = (claimed: boolean) => (claimed ? this.exchange.route(context, ended) : NOTHING());
+    if (ended.receipt === undefined) return route(true);
+    const claimed = this.routing.claim(ended.receipt.mentionId);
+    return typeof claimed === "boolean" ? route(claimed) : claimed.then(route);
+  }
+
+  /**
+   * Follows a session's decoded output, and answers what its finished turn sets off. `later`
+   * holds what a delivered turn's end sets off once its claim is confirmed. A turn that ends
+   * before the session's conversation loaded waits for it; {@link routeLate} routes it.
+   */
+  observe(
+    sessionId: string,
+    events: readonly HostedDecodedEvent[],
+  ): Routed & { later: Promise<Routed>[] } {
     const context = this.contexts.get(sessionId);
     const turn = this.taken(sessionId);
-    const routed: Routed = { events: [], deliveries: [] };
+    const routed: Routed & { later: Promise<Routed>[] } = { events: [], deliveries: [], later: [] };
     for (const event of events) {
       routed.events.push(event);
       followTurn(turn, event);
@@ -247,9 +257,12 @@ export class RoomRouter {
         this.late.set(sessionId, ended);
         continue;
       }
-      const finished = this.exchange.route(context, ended);
-      routed.events.push(...finished.events);
-      routed.deliveries.push(...finished.deliveries);
+      const finished = this.settle(context, ended);
+      if (finished instanceof Promise) routed.later.push(finished);
+      else {
+        routed.events.push(...finished.events);
+        routed.deliveries.push(...finished.deliveries);
+      }
     }
     return routed;
   }
@@ -260,12 +273,12 @@ export class RoomRouter {
   }
 
   /** Routes the turn end that waited for the session's conversation, once it is known. */
-  routeLate(sessionId: string): Routed {
+  routeLate(sessionId: string): Routed | Promise<Routed> {
     const context = this.contexts.get(sessionId);
     const ended = this.late.get(sessionId);
     if (context === undefined || ended === undefined) return NOTHING();
     this.late.delete(sessionId);
-    return this.exchange.route(context, ended);
+    return this.settle(context, ended);
   }
 
   /**
@@ -281,19 +294,18 @@ export class RoomRouter {
 
   /**
    * Routes a delivered turn whose end the router never saw, from the message its transcript says
-   * it ended with, or closes it when it ended with none. A mention is routed once, however often
-   * this is asked and whether or not its turn's end arrives later.
+   * it ended with, or closes it when it ended with none. The turn is claimed like one that ends
+   * here, so it is routed once however often this is asked, whether or not its own end arrives
+   * later, and whichever process asks.
    */
-  recover(context: RoomContext, turn: DeliveredTurn, text: string | null): Routed {
+  async recover(context: RoomContext, turn: DeliveredTurn, text: string | null): Promise<Routed> {
     const running = this.turns.get(turn.sessionId);
     if (running?.receipt?.mentionId === turn.mentionId) delete running.receipt;
     // A turn end that waited for the conversation is this same turn's: the transcript speaks for it.
     if (this.late.get(turn.sessionId)?.receipt?.mentionId === turn.mentionId)
       this.late.delete(turn.sessionId);
-    if (text === null) {
-      this.routing.answered(turn.mentionId);
-      return NOTHING();
-    }
+    const claimed = await this.routing.claim(turn.mentionId);
+    if (!claimed || text === null) return NOTHING();
     return this.exchange.route(context, { depth: turn.depth, receipt: receiptOf(turn), text });
   }
 

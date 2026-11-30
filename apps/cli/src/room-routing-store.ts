@@ -22,6 +22,11 @@ import {
 const MAX_FILE_BYTES = 4 * 1024 * 1024;
 /** Changes kept while the file cannot be written; the oldest are dropped past it. */
 const QUEUED_CHANGES = 1024;
+/**
+ * How long a claim waits for the file before this process decides alone. A decoder's answer
+ * waits on the claim of the turn it ends, and the session host drops an answer after 30 seconds.
+ */
+const CLAIM_WAIT_MS = 2_000;
 
 /**
  * The file's side of the store: applies changes to what the file holds and answers the result.
@@ -63,6 +68,9 @@ export class RoomRoutingStore {
   private running: Promise<void> | null = null;
   /** Whether the last pump wrote what it was asked to. */
   private settled = true;
+  /** This store's claims, each named apart from every other process's. */
+  private readonly claimant = crypto.randomUUID();
+  private claims = 0;
 
   constructor(
     private readonly now: () => number = Date.now,
@@ -154,6 +162,27 @@ export class RoomRoutingStore {
   /** Closes a mention's delivered turn: it was routed, or it ended with nothing to route. */
   answered(mentionId: string): void {
     this.change({ kind: "answered", mentionId, atMs: this.now() });
+  }
+
+  /**
+   * Claims a mention's delivered turn for routing, so that it is routed once whoever sees its
+   * end: this process's live path, its recovery, or another resident process. The claim is
+   * written under the file's lock before the answer, and the first one stands. Without a file
+   * the claim is decided at once. With one, a file that cannot be written or takes longer than
+   * {@link CLAIM_WAIT_MS} leaves this process to decide alone, as before the state was kept.
+   */
+  claim(mentionId: string): boolean | Promise<boolean> {
+    if (this.isAnswered(mentionId)) return false;
+    const by = `${this.claimant}:${++this.claims}`;
+    this.change({ kind: "claim", mentionId, atMs: this.now(), by });
+    if (this.file === undefined) return true;
+    const mine = () =>
+      this.state.answered.find((answered) => answered.mentionId === mentionId)?.by === by;
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => resolve(true), CLAIM_WAIT_MS);
+    });
+    return Promise.race([this.sync().then(mine), late]).finally(() => clearTimeout(timer));
   }
 
   isAnswered(mentionId: string): boolean {

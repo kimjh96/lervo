@@ -63,6 +63,23 @@ describe("a room's routing state", () => {
     expect(apply([{ kind: "delivered", turn: turn("mnt_1") }], answered)).toEqual(answered);
   });
 
+  it("lets the first claim of a mention stand, whoever claims or closes it after", () => {
+    const open = apply([{ kind: "delivered", turn: turn("mnt_1") }]);
+    const first = apply([{ kind: "claim", mentionId: "mnt_1", atMs: 20, by: "old:1" }], open);
+    expect(first.receipts).toEqual([]);
+    expect(first.answered).toEqual([{ mentionId: "mnt_1", atMs: 20, by: "old:1" }]);
+    const second = apply(
+      [
+        { kind: "claim", mentionId: "mnt_1", atMs: 21, by: "new:1" },
+        { kind: "answered", mentionId: "mnt_1", atMs: 22 },
+        { kind: "claim", mentionId: "mnt_1", atMs: 20, by: "old:1" },
+      ],
+      first,
+    );
+    expect(second).toEqual(first);
+    expect(readRoutingState(second, 30)).toEqual(first);
+  });
+
   it("leaves the same state when a change is applied twice", () => {
     const changes: RoutingChange[] = [
       { kind: "delivered", turn: turn("mnt_1") },
