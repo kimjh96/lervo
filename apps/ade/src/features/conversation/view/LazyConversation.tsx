@@ -1,5 +1,6 @@
 import { type ComponentProps, useEffect, useState } from "react";
 
+import { withMessages } from "../../../i18n/catalog";
 import type { WorkspaceConversation as Conversation } from "./WorkspaceConversation";
 
 type ConversationView = typeof Conversation;
@@ -10,7 +11,7 @@ type ConversationView = typeof Conversation;
 let loaded: ConversationView | null = null;
 let loading: Promise<ConversationView> | null = null;
 const load = (): Promise<ConversationView> =>
-  (loading ??= import("./WorkspaceConversation").then(
+  (loading ??= withMessages("conversation", () => import("./WorkspaceConversation")).then(
     (module) => (loaded = module.WorkspaceConversation),
   ));
 
