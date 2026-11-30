@@ -5,7 +5,7 @@ import { ClaimLines } from "./claim-lines.js";
 import { readEnvelope } from "./room-envelope.js";
 import type { ConversationNote } from "./conversation-notes.js";
 import type { RoomEvent } from "./room-events.js";
-import { type DeliveredTurnEnd, RoomRecovery } from "./room-recovery.js";
+import { type DeliveredTurnEnd, RoomRecovery, type TurnOver } from "./room-recovery.js";
 import { RoomRouter, type RoomContext, type RoomDelivery } from "./room-router.js";
 import type { DeliveredTurn } from "./room-routing-state.js";
 import { RoomRoutingStore, type RoutingFile } from "./room-routing-store.js";
@@ -107,11 +107,11 @@ export class RoomLink {
     // still open: those whose transcripts show they ended are routed now.
     const read = this.routing.sync();
     this.restored = read;
-    this.track(read.then(() => this.look(undefined, false)));
+    this.track(read.then(() => this.look(undefined, null)));
   }
 
   /** Looks at the delivered turns still open, off the decoder's path. */
-  private look(sessionId: string | undefined, over: boolean): Promise<void> {
+  private look(sessionId: string | undefined, over: TurnOver | null): Promise<void> {
     return this.recovery?.look(sessionId, over) ?? Promise.resolve();
   }
 
@@ -136,7 +136,7 @@ export class RoomLink {
     this.sessions.set(sessionId, decoderId);
     this.refresh(sessionId);
     // A decoder that opens again, as after a restart, may find its delivered turn already over.
-    this.track(this.look(sessionId, false));
+    this.track(this.look(sessionId, null));
   }
 
   closed(decoderId: string, sessionId: string | undefined): void {
@@ -153,7 +153,7 @@ export class RoomLink {
    * delivered turn of it that is still open is read back from its transcript.
    */
   exited(sessionId: string): void {
-    this.track(this.look(sessionId, true));
+    this.track(this.look(sessionId, "exit"));
   }
 
   /** Reloads every routed session's conversation after an agent joined it. */
@@ -214,7 +214,7 @@ export class RoomLink {
       read.then(() => {
         if (deliveryId !== undefined && this.router.awaiting(sessionId) === deliveryId)
           this.router.adopt(sessionId, deliveryId);
-        return this.look(sessionId, deliveryId !== undefined);
+        return this.look(sessionId, deliveryId === undefined ? null : "delivery");
       }),
     );
   }
@@ -249,7 +249,7 @@ export class RoomLink {
     if (sessionId === undefined || !this.delivering.has(decoderId)) {
       // A decoder that names no session, or does not route, cannot say whose turn ended. That
       // turn may be a delivered one still open, so every open turn's transcript is asked.
-      if (turnEnded(events)) this.track(this.look(undefined, false));
+      if (turnEnded(events)) this.track(this.look(undefined, null));
       return { events };
     }
     const { later, ...routed } = this.routed(sessionId, events);
@@ -263,7 +263,7 @@ export class RoomLink {
     if (later.length === 0) return carried([]);
     // A claim another process held stays open when that process ended: the turn is read back.
     const settled = Promise.all(later).then((more) => {
-      this.track(this.look(sessionId, true));
+      this.track(this.look(sessionId, "finished"));
       return carried(more);
     });
     return { events: routed.events, settled };
@@ -291,7 +291,7 @@ export class RoomLink {
     // A delivered turn that ended without a message this process followed is read back.
     if (ended && this.router.hasLate(sessionId)) this.refresh(sessionId);
     else if (ended && this.router.open(sessionId).some((open) => !open.held))
-      this.track(this.look(sessionId, true));
+      this.track(this.look(sessionId, "finished"));
     if (agentId === null) return routed;
     // A start is recorded by a command the agent runs, so its tool line is the cue to reread.
     if (events.some((event) => event.kind === "item" && event.content.kind === "tool_activity"))

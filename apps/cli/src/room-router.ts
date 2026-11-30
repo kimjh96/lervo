@@ -323,6 +323,22 @@ export class RoomRouter {
     return routed;
   }
 
+  /**
+   * Closes a delivered turn that was cut off, without routing anything it said, and tells the
+   * agent that waits for its answer once. The turn is claimed like any other, so two processes
+   * tell it once between them.
+   */
+  async interrupt(context: RoomContext, turn: DeliveredTurn): Promise<Routed> {
+    const running = this.turns.get(turn.sessionId);
+    if (running?.receipt?.mentionId === turn.mentionId) delete running.receipt;
+    if (this.late.get(turn.sessionId)?.receipt?.mentionId === turn.mentionId)
+      this.late.delete(turn.sessionId);
+    if (!(await this.routing.claim(turn.mentionId))) return NOTHING();
+    const told = this.exchange.interrupted(context, turn.mention.fromAgentId, turn.depth);
+    this.routing.close(turn.mentionId);
+    return told;
+  }
+
   private notice(code: string, parameters: Record<string, string | number>): HostedDecodedEvent {
     return {
       kind: "item",

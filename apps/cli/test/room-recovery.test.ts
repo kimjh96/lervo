@@ -73,6 +73,28 @@ describe("reading a delivered turn back from its transcript", () => {
     expect(end).toEqual({ text: "Implemented.", ended: true });
   });
 
+  it("says a turn was cut off when another delivery follows it without its own end mark", async () => {
+    const turn = [
+      [user(delivered), 10_000],
+      [agent("Reading the code."), 10_100],
+      // The provider's process ended here; the session resumed for its next delivery.
+      [user(delivered), 900_000],
+      [agent("Another turn."), 900_100, true],
+    ] as const;
+    // The transcript marks other turns' ends, so the missing mark means the turn never ended.
+    const marked = [[user("An earlier turn."), 100] as const, [agent("Done."), 200, true] as const];
+    expect(await deliveredTurnEnd(transcript([...marked, ...turn]), 10_000)).toEqual({
+      text: "Reading the code.",
+      ended: true,
+      cut: true,
+    });
+    // A transcript that marks nothing cannot tell, and the later delivery is the turn's end.
+    expect(await deliveredTurnEnd(transcript(turn), 10_000)).toEqual({
+      text: "Reading the code.",
+      ended: true,
+    });
+  });
+
   it("goes on past the owner's words, which the session host writes into a running turn", async () => {
     const spoken = [
       [user(delivered), 10_000],
@@ -332,14 +354,15 @@ describe("a room that recovers answers after its resident core restarted", () =>
   };
 
   it("takes the session's next delivery as the end of a turn whose provider marks none", async () => {
-    const { start, deliverThenEnd, settle, notes } = host(() =>
-      Promise.resolve({ text: "Implemented.", ended: false }),
-    );
+    let shown: DeliveredTurnEnd = { text: "Implemented.", ended: false };
+    const { start, deliverThenEnd, settle, notes } = host(() => Promise.resolve(shown));
     await deliverThenEnd();
     const link = await start();
     link.opened("d7", "s-ciel", true);
     await settle();
-    // The session host writes a delivery only while no turn runs, so the earlier turn is over.
+    // The session host writes a delivery only while no turn runs, so the earlier turn is over,
+    // and the transcript then shows the later delivered line.
+    shown = { text: "Implemented.", ended: true };
     await deliverAgain(link, settle);
     const carried = await carriedBy(link.output("d6", "s-elio", nothing));
     expect(carried.map((item) => item.agentId)).toEqual(["agt_elio"]);
@@ -399,20 +422,95 @@ describe("a room that recovers answers after its resident core restarted", () =>
     expect(notes).toHaveLength(1);
   });
 
-  it("reads a turn back when its session's process ended, whatever the transcript marks", async () => {
+  /** Elio mentions Ciel, the delivery is written, and Ciel says something in the middle of its turn. */
+  const midTurn = async (link: RoomLink, settle: () => Promise<void>) => {
+    link.opened("d1", "s-elio", true);
+    link.opened("d2", "s-ciel", true);
+    await settle();
+    link.sent("d1", "s-elio", undefined, owner("Implement retries."));
+    const [delivery] = await carriedBy(
+      link.output("d1", "s-elio", said("@Ciel please implement retries.")),
+    );
+    link.sent("d2", "s-ciel", delivery?.deliveryId, owner(delivery?.text ?? ""));
+    await settle();
+    link.output("d2", "s-ciel", [
+      {
+        kind: "item",
+        content: { kind: "agent_message", text: "Reading the code." },
+        createdAtMs: 1,
+      },
+    ]);
+  };
+  const notice = "Ciel's session ended in the middle of the turn your mention started";
+
+  it("never routes a message from the middle of a turn whose session's process ended", async () => {
+    const { start, settle, notes, open } = host(() =>
+      Promise.resolve({ text: "Reading the code.", ended: false }),
+    );
+    const link = await start();
+    await midTurn(link, settle);
+    // Ciel's provider process dies: the session host closes its decoder and reports the exit.
+    link.closed("d2", "s-ciel");
+    link.exited("s-ciel");
+    await settle();
+    const carried = await carriedBy(link.output("d1", "s-elio", nothing));
+    // Elio is told once that the turn was cut off, in Lervo's words, and reads nothing of it.
+    expect(carried.map((item) => item.agentId)).toEqual(["agt_elio"]);
+    expect(carried[0]?.text).toContain(notice);
+    expect(carried[0]?.text).toContain("gave no answer and owes you none now");
+    expect(JSON.stringify(carried)).not.toContain("Reading the code.");
+    expect(notes).toEqual([]);
+    expect(open()).toBe(0);
+
+    // The notice stands in place of the answer: no later turn of Ciel's is taken for it.
+    link.exited("s-ciel");
+    await settle();
+    expect(await carriedBy(link.output("d1", "s-elio", nothing))).toEqual([]);
+    link.opened("d3", "s-ciel", true);
+    await settle();
+    link.sent("d3", "s-ciel", undefined, owner("Carry on."));
+    expect(await carriedBy(link.output("d3", "s-ciel", said("All done.")))).toEqual([]);
+  });
+
+  it("routes nothing either when the exit is reported before the decoder closes", async () => {
+    let shown: DeliveredTurnEnd = { text: "Reading the code.", ended: false };
+    const { start, settle, notes } = host(() => Promise.resolve(shown));
+    const link = await start();
+    await midTurn(link, settle);
+    // The process that follows the turn still holds it when the exit arrives.
+    link.exited("s-ciel");
+    await settle();
+    link.closed("d2", "s-ciel");
+    await settle();
+    expect(await carriedBy(link.output("d1", "s-elio", nothing))).toEqual([]);
+    // The session's next delivery finds the turn cut off in its transcript: no end mark of
+    // its own, where the transcript marks other turns' ends.
+    shown = { text: "Reading the code.", ended: true, cut: true };
+    const [again] = await carriedBy(link.output("d1", "s-elio", said("@Ciel are you there?")));
+    link.opened("d3", "s-ciel", true);
+    await settle();
+    link.sent("d3", "s-ciel", again?.deliveryId, owner(again?.text ?? ""));
+    await settle();
+    const carried = await carriedBy(link.output("d1", "s-elio", nothing));
+    expect(carried.map((item) => item.agentId)).toEqual(["agt_elio"]);
+    expect(carried[0]?.text).toContain(notice);
+    expect(JSON.stringify(carried)).not.toContain("Reading the code.");
+    expect(notes).toEqual([]);
+  });
+
+  it("routes a turn its transcript shows ended, though its session's process ended since", async () => {
     const { start, deliverThenEnd, settle, notes } = host(() =>
-      Promise.resolve({ text: "Implemented.", ended: false }),
+      Promise.resolve({ text: "Implemented.", ended: true }),
     );
     await deliverThenEnd();
     const link = await start();
     link.opened("d6", "s-elio", true);
     await settle();
-    expect(await carriedBy(link.output("d6", "s-elio", nothing))).toEqual([]);
-    // The session host reports the exit: no turn of that session runs any more.
+    const carried = await carriedBy(link.output("d6", "s-elio", nothing));
+    expect(carried[0]?.text).toContain("Implemented.");
     link.exited("s-ciel");
     await settle();
-    const carried = await carriedBy(link.output("d6", "s-elio", nothing));
-    expect(carried.map((item) => item.agentId)).toEqual(["agt_elio"]);
+    expect(await carriedBy(link.output("d6", "s-elio", nothing))).toEqual([]);
     expect(notes.map((note) => note.text)).toEqual(["Implemented."]);
   });
 

@@ -6,7 +6,13 @@ import type { HostedDecodedEvent } from "@lervo/adapter-contract";
 import { type Crossing, Crossings, crossingText } from "./room-crossing.js";
 import type { NoticeOf } from "./room-delivered-turn.js";
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
-import { deliveryDigest, envelopeText, PAUSED_SUMMARY, type RoomTurn } from "./room-envelope.js";
+import {
+  deliveryDigest,
+  envelopeText,
+  interruptedMessage,
+  PAUSED_SUMMARY,
+  type RoomTurn,
+} from "./room-envelope.js";
 import type { RoomLedger } from "./room-ledger.js";
 import { mentionedAgents, turnTargets } from "./room-mentions.js";
 import type { RoomRoutingStore } from "./room-routing-store.js";
@@ -184,6 +190,37 @@ export class RoomExchange {
       sessionId: context.sessions.get(agentId) ?? null,
       text,
     };
+  }
+
+  /**
+   * Tells the agent that waits for `self`'s answer that the answering turn was cut off, and
+   * settles what `self` owed it: the notice stands in place of the answer, so no later turn of
+   * `self` is taken for it. The waiting agent mentions again if it still needs the answer.
+   */
+  interrupted(context: RoomContext, waiting: string, depth: number): Routed {
+    const self = context.team.find((agent) => agent.agentId === context.agentId);
+    const agent = context.team.find((item) => item.agentId === waiting);
+    this.routing.settle(context.workspaceId, context.agentId, waiting);
+    if (self === undefined || agent === undefined) return { events: [], deliveries: [] };
+    const message = interruptedMessage(self.displayName);
+    const crossing = this.crossings.crossing(context, agent.agentId);
+    const delivery =
+      crossing !== null
+        ? this.cross(crossing, agent.agentId, self, message, depth + 1)
+        : this.deliver(
+            context,
+            agent.agentId,
+            depth + 1,
+            self,
+            envelopeText({
+              from: self.displayName,
+              role: self.roleName,
+              message,
+              recent: [],
+              reason: "interrupted",
+            }),
+          );
+    return { events: [], deliveries: [delivery] };
   }
 
   /** A turn that crosses to another conversation; the session host joins its agent there. */
