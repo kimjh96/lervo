@@ -1,6 +1,6 @@
 # Knowledge delivery
 
-Status: `proposed`
+Status: `active`
 As of: 2026-11-30
 
 This page defines how [the knowledge store](../knowledge-store.md) reaches a working agent for [ADR-0687](../../../decisions/knowledge/store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md).
@@ -14,7 +14,7 @@ Core reads two values and never names a provider.
 
 Change delivery is per session, not per provider, because the hook is not always there:
 
-- Codex supports `PreToolUse` with `deny`, but only with a `.codex/hooks.json` entry and Codex's per-path hook trust. No `~/.lervo/workspaces/...` path is trusted today. PR 2 adds the entry; Juno decides with the owner's existing Codex trust flow how a workspace becomes trusted.
+- Codex supports `PreToolUse` with `deny`, but only with a `.codex/hooks.json` entry and Codex's per-path hook trust. No `~/.lervo/workspaces/...` path is trusted today. PR 2 adds the entry. Lervo worktrees are new paths each time, so if trust needs the owner's approval per path, Lervo does not ask: those sessions stay `consequential_action_only`, because asking for every worktree would interrupt the owner's work (`rule_304aa2496fe08f7935fb1c8c`).
 - The hosted and managed Codex adapters run with `hooks: false`, so their sessions are `consequential_action_only`.
 - The hosted Claude matcher covers `Edit`, `Write`, `MultiEdit`, `NotebookEdit`, and `Bash`. A change waits for the next of those tools. `Bash` covers `git` and `gh`.
 
@@ -66,7 +66,7 @@ The gate compares the session's acknowledged rule-set digest with the current on
 - When `core.hooksPath` points somewhere Lervo does not own, such as a husky directory, Lervo installs nothing there and the checkout relies on the provider hook alone.
 - A hook finds the agent session through the Lervo workspace binding of the worktree it runs in.
 - **No agent session:** a commit or push with no bound agent session, a person's included, is allowed. It is recorded as `knowledge.action.checked` with `actor: unmanaged` and `outcome: allowed`. A person never has to run `lervo knowledge ack`.
-- **Fail open:** the hook gives its Lervo call 2 seconds. If `lervo` is missing, fails, or times out, the hook lets the action run and records `outcome: failed_open` when it can. A broken install never blocks a commit. The gate is a backstop, never an admission gate on a person.
+- **Fail open:** the hook gives its Lervo call 2 seconds. If `lervo` is missing, fails, or times out, the hook lets the action run and records `outcome: failed_open` when it can. When it cannot write the event, it leaves a marker file under the checkout's Git directory (`git rev-parse --git-path lervo/failed-open`) with the action kind and time. The next Lervo call in that checkout reads the marker, records the missing `knowledge.action.checked` with `outcome: failed_open`, and removes the marker. A broken install never blocks a commit. The gate is a backstop, never an admission gate on a person.
 
 Each pair marked "none," `git commit --no-verify`, an unbound agent session, a failed-open hook, and a checkout whose `core.hooksPath` Lervo does not own run on a possibly stale version. ADR-0687 lists these under Limits.
 

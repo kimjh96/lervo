@@ -1,6 +1,6 @@
 # Knowledge store contract
 
-Status: `proposed`
+Status: `active`
 As of: 2026-11-30
 
 This specification holds the mechanics of [ADR-0687](../../decisions/knowledge/store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md), which moves Lervo knowledge out of the repository into the Lervo store.
@@ -52,6 +52,7 @@ Retiring a rule is a change to that rule. A retire and an amend based on the sam
 - Work continues. The conflict blocks no action.
 - The owner resolves it in conversation. Intake records the choice as a write, and the writer records `knowledge.store.conflict.resolved`. The text not chosen stays in history.
 - Owner statements made one after another on the same host never conflict, because each request's `afterRequestIds` names the one before, even before replication brings it back.
+- A predecessor in `afterRequestIds` that was not applied, because it is itself an open conflict or still held, contributes nothing to the effective base. The later request is compared against `baseVersion` and the predecessors that were applied. When it changes the same rule, it therefore conflicts too and joins the same open choice, so the owner sees every pending text together.
 
 ## Merging histories
 
@@ -74,7 +75,7 @@ The owner delegated this behavior to the product owner, who decided it on 2026-1
 - No agent receives a held rule before reconnect, on that host included.
 - When the Hub returns, held writes are sent in local order with their `baseVersion` and `afterRequestIds`, under the normal conflict rule. The resulting version reaches every working agent by change delivery at its next tool call, like any other rule change.
 
-The consequential-action gate does not wait for the Hub. It allows the action and records `versionVerification: unverified`. Waiting for evidence that may never arrive would turn the gate into an indefinite admission gate.
+The consequential-action gate does not wait for the Hub, and it does not skip its comparison either. It compares the session's acknowledged rule-set digest with the replica's last one, which it reads locally without waiting, and holds a session that has not acknowledged it. Only the question of whether the Hub holds something newer stays open, recorded as `versionVerification: unverified`. Waiting for evidence that may never arrive would turn the gate into an indefinite admission gate.
 
 ## A host without a store
 

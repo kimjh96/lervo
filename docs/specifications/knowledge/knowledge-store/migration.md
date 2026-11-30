@@ -1,6 +1,6 @@
 # Knowledge store migration
 
-Status: `proposed`
+Status: `active`
 As of: 2026-11-30
 
 This page defines how each registered repository moves to [the knowledge store](../knowledge-store.md) under [ADR-0687](../../../decisions/knowledge/store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md), and how the move is undone.

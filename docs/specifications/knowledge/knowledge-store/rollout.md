@@ -1,6 +1,6 @@
 # Knowledge store rollout
 
-Status: `proposed`
+Status: `active`
 As of: 2026-11-30
 
 This page lists the implementation pull requests for [ADR-0687](../../../decisions/knowledge/store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md) and the documents each one updates. [Migration](migration.md) defines what the last steps do.
@@ -31,3 +31,12 @@ Each pull request updates what it makes true:
   - The change-contract line "run `lervo migrate knowledge`, then `lervo knowledge lint`": `lervo knowledge lint` keeps working in store mode; `migrate knowledge` stops writing repository knowledge files.
   - The bootstrap line on `lervo knowledge instruction intake`: intake writes to the store.
   - "Follow every applied rule under `docs/instructions/generated/`" becomes "Follow every owner rule Lervo delivers; read the current set with `lervo knowledge rules`."
+
+## Review conditions
+
+Orin approved ADR-0687 on 2026-11-30 with four conditions that the implementation pull requests must meet and test:
+
+1. **PR 2 and PR 3:** while the Hub is unreachable, the gate still compares the session's acknowledgement with the replica's last rule-set digest and holds a session that has not acknowledged it; only the Hub's newer state is `unverified`.
+2. **PR 2:** a Codex worktree whose hook trust would need the owner's approval per path stays `consequential_action_only`; Lervo does not ask.
+3. **PR 1 and PR 3:** a request whose predecessor in `afterRequestIds` was not applied is compared without that predecessor.
+4. **PR 2:** a failed-open hook that cannot write its event leaves a marker under the Git directory, and the next Lervo call records it.

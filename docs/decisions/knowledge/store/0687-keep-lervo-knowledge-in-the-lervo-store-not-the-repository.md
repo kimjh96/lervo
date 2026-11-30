@@ -1,6 +1,6 @@
 # ADR-0687: Keep Lervo knowledge in the Lervo store, not the repository
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-11-30
 Changes: [AGENTS.md invariant 4](../../../../AGENTS.md#invariants) (what is canonical and where it lives)
 Supersedes on migration: [ADR-0610](../maintenance/0610-write-lervo-effects-only-on-the-base-branch-as-commits.md), [ADR-0603](../maintenance/0603-derive-knowledge-publication-from-repository-policy-and-judge-it-by-content.md), [ADR-0686](../maintenance/publication/0686-hold-knowledge-publication-merges-while-a-cli-release-is-in-flight.md), [ADR-0684](../documents/capture/0684-bound-the-owner-rule-folder-by-what-context-delivers.md) (effects as commits, the publication pull request and its holds, the rule folder bound)
@@ -61,7 +61,7 @@ The Hub is unreachable when the replica's last Hub heartbeat is more than 45 sec
 
 - The current turn runs to completion against the read-only versioned copy. Every delivery says the Hub is unreachable and names the version.
 - New owner rules and messages are held and delivered after reconnect, by the same change delivery at the next tool call as any rule change. This includes the host where the owner stated the rule. The owner is told the rule is held, not lost.
-- The gate never waits for the Hub. It allows the action and records `versionVerification: unverified`, because a hold that waits for evidence that may never arrive would become an indefinite admission gate.
+- The gate never waits for the Hub. It still compares the session's acknowledgement with the replica's last rule-set digest, which it reads locally, and holds a session that has not acknowledged it. Only whether the Hub has something newer is unknown, recorded as `versionVerification: unverified`. A hold that waited for the Hub's evidence, which may never arrive, would become an indefinite admission gate.
 
 The owner delegated this decision to the product owner, who made it on 2026-11-30.
 
