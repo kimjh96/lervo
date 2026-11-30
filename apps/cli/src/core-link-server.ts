@@ -160,6 +160,7 @@ export class CoreLinkServer {
     }
     // A joined agent's session is one more place its conversation's mentions reach.
     const joins = request.command === "room.join";
+    if (joins) this.rooms.joining((request.arguments ?? {}) as Record<string, unknown>);
     this.track(request.id, async () => {
       const started = await answer.run();
       if (joins) this.rooms.joined();

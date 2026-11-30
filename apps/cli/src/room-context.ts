@@ -61,6 +61,7 @@ export async function loadRoomContext(sessionId: string): Promise<SessionRoom | 
     repositoryRoot: repository.repositoryRoot,
     provider: record.provider,
     agentId: record.agentId,
+    ...(lead?.agentId === undefined ? {} : { leadAgentId: lead.agentId }),
     team: await teamAgents(repository.repositoryRoot),
     sessions,
     agentSessions: await roomSessionsByAgent(path, workspaceId),

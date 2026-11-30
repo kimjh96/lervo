@@ -13,6 +13,8 @@ export interface RoomContext {
   readonly provider?: string;
   /** The session's own agent. */
   readonly agentId: string;
+  /** The conversation's lead, which receives an owner's turn the interface could not check. */
+  readonly leadAgentId?: string;
   readonly team: readonly TeamAgent[];
   /** Each agent's session in the conversation; an agent without one joins on delivery. */
   readonly sessions: ReadonlyMap<string, string>;

@@ -4,11 +4,14 @@ import type { HostedDecodedEvent } from "@lervo/adapter-contract";
 import type { ConversationNote } from "./conversation-notes.js";
 import { SessionActivity } from "./room-activity.js";
 import { deliveredTurnEvents } from "./room-delivered-turn.js";
-import type { RoomContext } from "./room-delivery.js";
+import type { RoomContext, RoomDelivery } from "./room-delivery.js";
+import { readEnvelope } from "./room-envelope.js";
 import type { RoomEvent } from "./room-events.js";
 import { RoomExchange, type Routed } from "./room-exchange.js";
 import { type HandOff, handOffOutput, sendHandOffs, startHandOffs } from "./room-handoffs.js";
 import { RoomLedger, type RoomMention, type RoomReceipt } from "./room-ledger.js";
+import { mentionedAgents } from "./room-mentions.js";
+import { OwnerTurns } from "./room-owner-turns.js";
 import type { DeliveredTurn } from "./room-routing-state.js";
 import { RoomRoutingStore } from "./room-routing-store.js";
 import type { PendingSend } from "./room-sends.js";
@@ -48,6 +51,8 @@ export class RoomRouter {
   private readonly exchange: RoomExchange;
   /** Which sessions work now, so a turn reaches the one of an agent's several that does. */
   private readonly activity: SessionActivity;
+  /** Which agents each owner's turn reached, so one the interface could not check is routed. */
+  private readonly ownerTurns: OwnerTurns;
 
   constructor(
     private readonly now: () => number = Date.now,
@@ -61,6 +66,7 @@ export class RoomRouter {
   ) {
     this.ledger = new RoomLedger(now, record, note);
     this.activity = new SessionActivity(now);
+    this.ownerTurns = new OwnerTurns(now);
     this.exchange = new RoomExchange(
       now,
       newId,
@@ -156,18 +162,26 @@ export class RoomRouter {
       deliveryId !== undefined && delivery?.mention !== undefined
         ? this.receive(sessionId, deliveryId, delivery.mention, delivery.depth)
         : undefined;
+    const owned = deliveryId === undefined || delivery?.owner === true;
     this.turns.set(sessionId, {
       depth: delivery?.depth ?? 0,
       last: null,
       streaming: null,
       receipt,
+      // The owner's turns of a session that had not ended its turn stay to be checked.
+      ...(owned ? { owner: [...(this.turns.get(sessionId)?.owner ?? [])] } : {}),
       ...(deliveryId !== undefined && delivery === undefined
         ? { awaiting: { deliveryId, atMs: this.now() } }
         : {}),
     });
     return events.flatMap((event): HostedDecodedEvent[] => {
       if (event.kind !== "item" || event.content.kind !== "user_message") return [event];
-      if (deliveryId !== undefined)
+      // A delivered turn a decoder took for the owner's is another agent's, never checked here.
+      if (owned && context !== undefined && readEnvelope(event.content.text) === null) {
+        this.ownerTurns.reach(context.workspaceId, event.content.text, context.agentId);
+        this.turns.get(sessionId)?.owner?.push(event.content.text);
+      }
+      if (deliveryId !== undefined && !owned)
         return deliveredTurnEvents(
           event,
           event.content.text,
@@ -242,6 +256,10 @@ export class RoomRouter {
       followTurn(turn, event);
       if (event.kind !== "status" || event.event !== "turn_finished") continue;
       const ended = endTurn(turn);
+      const owner = turn.owner ?? [];
+      delete turn.owner;
+      if (context !== undefined)
+        routed.deliveries.push(...this.unchecked(context, owner, ended?.text ?? null));
       if (ended === null) continue;
       if (context === undefined) {
         this.late.set(sessionId, ended);
@@ -252,6 +270,35 @@ export class RoomRouter {
       routed.deliveries.push(...finished.deliveries);
     }
     return routed;
+  }
+
+  /** The owner's turn was given to `agentId` with its join, as the interface routes it. */
+  ownerReached(workspaceId: string, text: string, agentId: string): void {
+    this.ownerTurns.reach(workspaceId, text, agentId);
+  }
+
+  /**
+   * The owner's turns the lead received whose mentions the interface did not route, as its turn
+   * ends: each mentioned agent the turn never reached receives it now, once. An agent the lead's
+   * own turn mentions hears of it from the lead, with the owner's turn recalled.
+   */
+  private unchecked(
+    context: RoomContext,
+    owner: readonly string[],
+    said: string | null,
+  ): RoomDelivery[] {
+    if (context.leadAgentId !== context.agentId) return [];
+    const { workspaceId, team } = context;
+    const asked = said === null ? [] : mentionedAgents(said, team);
+    const deliveries: RoomDelivery[] = [];
+    for (const text of owner)
+      for (const agentId of mentionedAgents(text, team)) {
+        if (agentId === context.agentId || asked.includes(agentId)) continue;
+        if (this.ownerTurns.reachedAgent(workspaceId, text, agentId)) continue;
+        this.ownerTurns.reach(workspaceId, text, agentId);
+        deliveries.push(this.exchange.ownerTurn(context, agentId, text));
+      }
+    return deliveries;
   }
 
   /** Whether a turn of the session ended before its conversation loaded, and still waits. */

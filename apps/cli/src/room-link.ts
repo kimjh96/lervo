@@ -154,6 +154,14 @@ export class RoomLink {
     this.router.exited(sessionId);
   }
 
+  /** The interface asked an agent to join with the owner's turn: the turn reaches that agent. */
+  joining(arguments_: Record<string, unknown>): void {
+    const { workspaceId, agentId, instruction } = arguments_;
+    if (typeof workspaceId === "string" && typeof agentId === "string")
+      if (typeof instruction === "string")
+        this.router.ownerReached(workspaceId, instruction, agentId);
+  }
+
   /** Reloads every routed session's conversation after an agent joined it. */
   joined(): void {
     for (const sessionId of this.sessions.keys()) this.refresh(sessionId);

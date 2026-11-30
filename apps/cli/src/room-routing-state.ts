@@ -37,6 +37,8 @@ export interface PendingDelivery {
   readonly origin?: HandOffOrigin;
   /** What a mention's delivery keeps for its records. */
   readonly mention?: RoomMention;
+  /** The owner's own turn, which shows as the owner's message and needs no answer. */
+  readonly owner?: true;
   readonly atMs: number;
 }
 
@@ -215,6 +217,7 @@ function isDelivery(value: unknown): value is PendingDelivery {
     time(delivery.depth) &&
     text(delivery.from) &&
     time(delivery.atMs) &&
+    (delivery.owner === undefined || delivery.owner === true) &&
     (delivery.origin === undefined || isOrigin(delivery.origin)) &&
     (delivery.mention === undefined || isMention(delivery.mention))
   );
