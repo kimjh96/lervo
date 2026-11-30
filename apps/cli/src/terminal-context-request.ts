@@ -14,10 +14,11 @@ import {
 export const TERMINAL_CONTEXT_SOCKET_NAME = "context.s";
 
 /**
- * The server's exit code after it served a hook whose work a deadline abandoned (`EX_TEMPFAIL`).
- * It exits by design then, so its supervisor restarts it without a growing delay (ADR-0677).
+ * What the server tells its supervisor once it listens. A server that exits with code 0 after it
+ * said so exited by design, to drop a served hook's abandoned work, and its supervisor restarts
+ * it without a growing delay (ADR-0677).
  */
-export const TERMINAL_CONTEXT_OVERRUN_EXIT_CODE = 75;
+export const TERMINAL_CONTEXT_SERVER_READY = "context-server-ready";
 
 /**
  * Every variable the hook path reads that can change what it prints or records. The server serves

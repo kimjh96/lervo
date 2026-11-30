@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { TERMINAL_CONTEXT_OVERRUN_EXIT_CODE } from "../src/terminal-context-request.js";
+import { TERMINAL_CONTEXT_SERVER_READY } from "../src/terminal-context-request.js";
 import {
   superviseTerminalContextServer,
   type TerminalContextRuntime,
@@ -132,26 +132,48 @@ it("restarts a server that exits, backing off while it keeps failing", async () 
   await supervisor.stop();
 });
 
-it("restarts a server that exited after an overrun at the first delay, however often", async () => {
+it("restarts a server that listened and exited with code 0 at the first delay, however often", async () => {
   vi.useFakeTimers();
   const store = await storeWith("a");
   const { start, started } = fakeStart();
   const supervisor = superviseTerminalContextServer({ store, start, supports: async () => true });
   await supervisor.ensure();
-  // Every exit follows a served hook's abandoned work, seconds after the start: by design.
+  // Each server listens, serves, and exits to drop a served hook's abandoned work: by design.
   for (let exit = 0; exit < 8; exit += 1) {
-    started.at(-1)!.child.emit("close", TERMINAL_CONTEXT_OVERRUN_EXIT_CODE);
+    started.at(-1)!.child.emit("message", { type: TERMINAL_CONTEXT_SERVER_READY });
+    started.at(-1)!.child.emit("close", 0);
     await vi.advanceTimersByTimeAsync(199);
     expect(started).toHaveLength(exit + 1);
     await vi.advanceTimersByTimeAsync(1);
     await vi.waitFor(() => expect(started).toHaveLength(exit + 2));
   }
-  // A server that fails still backs off, from the first delay.
+  // A server that listened and then failed still backs off, from the first delay.
+  started.at(-1)!.child.emit("message", { type: TERMINAL_CONTEXT_SERVER_READY });
   started.at(-1)!.child.emit("close", 1);
   await vi.advanceTimersByTimeAsync(399);
   expect(started).toHaveLength(9);
   await vi.advanceTimersByTimeAsync(1);
   await vi.waitFor(() => expect(started).toHaveLength(10));
+  await supervisor.stop();
+});
+
+it("backs off for a server that exits with code 0 before it listened", async () => {
+  vi.useFakeTimers();
+  const store = await storeWith("a");
+  const { start, started } = fakeStart();
+  const supervisor = superviseTerminalContextServer({ store, start, supports: async () => true });
+  await supervisor.ensure();
+  // It exits at once, as a runtime that does not know the server mode would: 400, then 800 ms.
+  started[0]!.child.emit("close", 0);
+  await vi.advanceTimersByTimeAsync(399);
+  expect(started).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(1);
+  await vi.waitFor(() => expect(started).toHaveLength(2));
+  started[1]!.child.emit("close", 0);
+  await vi.advanceTimersByTimeAsync(799);
+  expect(started).toHaveLength(2);
+  await vi.advanceTimersByTimeAsync(1);
+  await vi.waitFor(() => expect(started).toHaveLength(3));
   await supervisor.stop();
 });
 

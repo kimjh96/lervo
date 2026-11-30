@@ -9,7 +9,7 @@ import { handOffDetachedLaunches, type DetachedLaunch } from "./detached-knowled
 import { TERMINAL_HOOK_BUDGET_MS } from "./terminal-hook-budget.js";
 import { runTerminalHookCommand } from "./terminal-hook-command.js";
 import {
-  TERMINAL_CONTEXT_OVERRUN_EXIT_CODE,
+  TERMINAL_CONTEXT_SERVER_READY,
   TERMINAL_CONTEXT_SOCKET_NAME,
   type TerminalContextAnswer,
   type TerminalContextRequest,
@@ -316,17 +316,20 @@ export async function serveTerminalContext(entry: string): Promise<void> {
     onAnswered: stats.answered,
     run: servedTerminalContextRun(store, warmth),
     // Exit so the host starts a fresh server: abandoned work must not reach the next request. Its
-    // lanes finish the hooks they hold and exit when their channel closes. The code tells the
-    // supervisor that this exit followed served work, so it restarts the server without backing off.
+    // lanes finish the hooks they hold and exit when their channel closes.
     onOverrun: () => {
       release();
-      process.exit(TERMINAL_CONTEXT_OVERRUN_EXIT_CODE);
+      process.exit(0);
     },
     runLimitMs: TERMINAL_HOOK_BUDGET_MS + 5000,
   });
   await server.ready;
   release = () => server.releaseSocket();
   busy = () => server.busy();
+  // The supervisor counts an exit with code 0 as by design only after this: a server that exits
+  // before it listens failed, whatever its code. Sent with a callback, so a supervisor that is
+  // gone cannot end this process through an `error` event.
+  process.send?.({ type: TERMINAL_CONTEXT_SERVER_READY }, () => undefined);
   void warmth.start();
   // Stop accepting at once, and exit once the hook in flight here and in every lane answered and
   // drained; each process's own watchdog still bounds a hook that never settles.

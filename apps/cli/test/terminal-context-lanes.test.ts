@@ -17,9 +17,10 @@ const request = { kind: "prompt" } as TerminalContextRequest;
 
 /** Lane process stand-ins: each records what it was sent and exits when told to. */
 function fakeLanes() {
-  const started: (ChildProcess & { sent: unknown[]; exit: () => void })[] = [];
+  type Lane = ChildProcess & { sent: unknown[]; exit: (code?: number) => void };
+  const started: Lane[] = [];
   const start = vi.fn((_number: number) => {
-    const child = new EventEmitter() as ChildProcess & { sent: unknown[]; exit: () => void };
+    const child = new EventEmitter() as Lane;
     Object.assign(child, {
       sent: [],
       connected: true,
@@ -31,9 +32,9 @@ function fakeLanes() {
         if (typeof callback === "function") (callback as (error: null) => void)(null);
         return true;
       },
-      exit: () => {
-        Object.assign(child, { connected: false, exitCode: 0 });
-        child.emit("close", 0);
+      exit: (code = 0) => {
+        Object.assign(child, { connected: false, exitCode: code });
+        child.emit("close", code);
       },
     });
     started.push(child);
@@ -77,7 +78,7 @@ it("runs no lane until a hook overflows, then starts one lane at a time", () => 
   ready(started[0]!);
   expect(lanes.busy()).toBe(false);
   expect(lanes.hand(socket(), request, Buffer.from("G"))).toBe(true);
-  expect(started[0]!.sent).toEqual([{ type: "request", request, rest: "Rw==" }]);
+  expect(started[0]!.sent).toEqual([{ type: "request", id: 1, request, rest: "Rw==" }]);
   expect(lanes.busy()).toBe(true);
   // Lane 2 busy: the next overflow starts lane 3, and no hook starts another after it.
   expect(hand(lanes)).toBe(false);
@@ -186,12 +187,15 @@ it("keeps its copy of a passed connection until the lane holds it, then closes i
   // The copy stays open until the lane says it received its own.
   expect(waiting.server.destroyed).toBe(false);
   expect(started[0]!.sent).toHaveLength(1);
-  started[0]!.emit("message", { type: "received" });
+  // An answer that names another connection releases nothing.
+  started[0]!.emit("message", { type: "received", id: 7 });
+  expect(waiting.server.destroyed).toBe(false);
+  started[0]!.emit("message", { type: "received", id: 1 });
   expect(waiting.server.destroyed).toBe(true);
-  expect(started[0]!.sent.at(-1)).toEqual({ type: "released", rest: "" });
+  expect(started[0]!.sent.at(-1)).toEqual({ type: "released", id: 1, rest: "" });
   expect(releases).toEqual([[2, 0]]);
   // A second `received` releases nothing twice.
-  started[0]!.emit("message", { type: "received" });
+  started[0]!.emit("message", { type: "received", id: 1 });
   expect(started[0]!.sent).toHaveLength(2);
   started[0]!.emit("message", { type: "idle" });
   // A client that commits without waiting: what this process read meanwhile goes to the lane.
@@ -199,8 +203,8 @@ it("keeps its copy of a passed connection until the lane holds it, then closes i
   expect(lanes.hand(early.server, request, Buffer.alloc(0))).toBe(true);
   early.client.write("G");
   await vi.waitFor(() => expect(early.server.readableLength).toBe(1));
-  started[0]!.emit("message", { type: "received" });
-  expect(started[0]!.sent.at(-1)).toEqual({ type: "released", rest: "Rw==" });
+  started[0]!.emit("message", { type: "received", id: 2 });
+  expect(started[0]!.sent.at(-1)).toEqual({ type: "released", id: 2, rest: "Rw==" });
   expect(releases).toEqual([
     [2, 0],
     [2, 1],
@@ -215,9 +219,32 @@ it("releases a passed connection whether or not anything watches the release", (
   ready(started[0]!);
   const passed = socket();
   expect(lanes.hand(passed, request, Buffer.alloc(0))).toBe(true);
-  started[0]!.emit("message", { type: "received" });
+  started[0]!.emit("message", { type: "received", id: 1 });
   expect(passed.destroyed).toBe(true);
-  expect(started[0]!.sent.at(-1)).toEqual({ type: "released", rest: "" });
+  expect(started[0]!.sent.at(-1)).toEqual({ type: "released", id: 1, rest: "" });
+});
+
+it("gives up a connection whose client left before the lane held it, and tells the lane", async () => {
+  const { start, started } = fakeLanes();
+  const lanes = startTerminalContextLanes({ start, count: 1 });
+  expect(hand(lanes)).toBe(false);
+  ready(started[0]!);
+  const { client, server } = await connectedPair();
+  expect(lanes.hand(server, request, Buffer.alloc(0))).toBe(true);
+  expect(lanes.busy()).toBe(true);
+  // The client gave up waiting for `A` and left before the lane said it holds the connection.
+  client.destroy();
+  await vi.waitFor(() => expect(server.destroyed).toBe(true));
+  expect(started[0]!.sent.at(-1)).toEqual({ type: "cancel", id: 1 });
+  expect(lanes.busy()).toBe(false);
+  // The lane takes the next request, and its late word about the first one releases nothing.
+  const next = await connectedPair();
+  expect(lanes.hand(next.server, request, Buffer.alloc(0))).toBe(true);
+  started[0]!.emit("message", { type: "received", id: 1 });
+  expect(next.server.destroyed).toBe(false);
+  started[0]!.emit("message", { type: "received", id: 2 });
+  expect(next.server.destroyed).toBe(true);
+  expect(started[0]!.sent.at(-1)).toEqual({ type: "released", id: 2, rest: "" });
 });
 
 it("closes the connection it passed to a lane that died before it held it", () => {
@@ -228,11 +255,12 @@ it("closes the connection it passed to a lane that died before it held it", () =
   const passed = socket();
   expect(lanes.hand(passed, request, Buffer.alloc(0))).toBe(true);
   // The lane died without saying it received the connection: no copy is left open here, so the
-  // client sees the close and falls back before committing, and a fresh lane starts.
-  started[0]!.exit();
+  // client sees the close and falls back before committing.
+  started[0]!.exit(1);
   expect(passed.destroyed).toBe(true);
   expect(lanes.busy()).toBe(false);
-  expect(start).toHaveBeenCalledTimes(2);
+  // It crashed, so nothing replaces it at once.
+  expect(start).toHaveBeenCalledTimes(1);
 });
 
 it("replaces a lane that served and exited at once, and holds no other lane back meanwhile", () => {
@@ -294,12 +322,23 @@ it("makes a lane that failed before it served wait longer each time, for the nex
   clock += 1;
   expect(hand(lanes)).toBe(false);
   expect(starts()).toBe(3);
-  // Once it serves, the wait starts over.
+  // A lane that crashes on the hook it runs failed too: nothing replaces it at once, so the next
+  // hooks are declined before they commit instead of being handed to a lane that loses them.
   ready(started[2]!);
   expect(hand(lanes)).toBe(true);
-  started[2]!.exit();
+  started[2]!.exit(1);
+  expect(starts()).toBe(3);
+  clock += 799;
+  expect(hand(lanes)).toBe(false);
+  expect(starts()).toBe(3);
+  clock += 1;
+  expect(hand(lanes)).toBe(false);
   expect(starts()).toBe(4);
-  started[3]!.exit();
+  // Once it serves a request to its end, the wait starts over.
+  ready(started[3]!);
+  expect(hand(lanes)).toBe(true);
+  started[3]!.emit("message", { type: "idle" });
+  started[3]!.exit(1);
   clock += 200;
   expect(hand(lanes)).toBe(false);
   expect(starts()).toBe(5);
