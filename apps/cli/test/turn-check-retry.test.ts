@@ -1,9 +1,15 @@
 // A turn that ended before Lervo could check its changes: the resident checks again itself and
 // resumes the agent, or says the work waits on Lervo and names its files (#819).
-import type { HostedDecodedEvent } from "@lervo/adapter-contract";
-import { describe, expect, it } from "vitest";
+import { writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
 
-import type { TurnReconciliation } from "../src/conversation-turn-reconciliation.js";
+import type { HostedDecodedEvent } from "@lervo/adapter-contract";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import {
+  reconcileWaitingSession,
+  type TurnReconciliation,
+} from "../src/conversation-turn-reconciliation.js";
 import { readEnvelope } from "../src/room-envelope.js";
 import { RoomLink } from "../src/room-link.js";
 import {
@@ -12,6 +18,11 @@ import {
   type TurnCheckRetryPorts,
 } from "../src/turn-check-retry.js";
 import type { TurnCheckWait } from "../src/turn-check-waits.js";
+import { runTerminalHookCommand } from "../src/terminal-hook-command.js";
+import { parseTerminalHookIngress } from "../src/terminal-hook-input.js";
+import { createTerminalStageObservation } from "../src/terminal-stage-observation.js";
+import { answerClaimHook } from "../src/write-claims.js";
+import { claimFixture, type ClaimFixture } from "./conversation-claim-fixture.js";
 
 const wait: TurnCheckWait = {
   sessionId: "s-ciel",
@@ -207,5 +218,122 @@ describe("Lervo's own turn in the room", () => {
     expect(readEnvelope(delivery!.text)).toMatchObject({ from: "Lervo" });
     expect(delivery!.text).toContain("`src/a.ts` is still uncommitted");
     expect(waiting).toBeNull();
+  });
+});
+
+/** The `Stop` hook's answer for `sessionId` in `worktree`. */
+async function stopAt(sessionId: string, worktree: string, stopHookActive = false) {
+  const stdout: string[] = [];
+  await runTerminalHookCommand(
+    ["--provider", "claude", "--contract", "2"],
+    {
+      cwd: worktree,
+      stdout: (message) => stdout.push(message),
+      stderr: () => undefined,
+      stdin: async () =>
+        JSON.stringify({
+          hook_event_name: "Stop",
+          session_id: sessionId,
+          stop_hook_active: stopHookActive,
+        }),
+    },
+    { createTerminalStageObservation },
+  );
+  return JSON.parse(stdout.join("")) as { decision?: string; reason?: string };
+}
+
+/** A `Write` of `path` in the session's worktree, as the claim hook answers it. */
+function writeAt(sessionId: string, worktree: string, path: string) {
+  const parsed = parseTerminalHookIngress(
+    JSON.stringify({
+      hook_event_name: "PreToolUse",
+      session_id: sessionId,
+      tool_name: "Write",
+      tool_input: { file_path: resolve(worktree, path), content: "x" },
+      tool_use_id: "toolu_1",
+      cwd: worktree,
+    }),
+  );
+  if (parsed.event !== "PreToolUse") throw new Error("not a pre-tool input");
+  return answerClaimHook(parsed, "claude", worktree);
+}
+
+describe("a resident check against the real claim log (Orin, #823)", () => {
+  let app: ClaimFixture;
+  beforeEach(async () => {
+    app = await claimFixture();
+    // Arin's lease holds `src/a.ts`; Ciel changes it without a claim, and its turn ends unchecked.
+    expect(await writeAt(app.first.sessionId, app.first.worktree, "src/a.ts")).toBe("{}\n");
+    await writeFile(resolve(app.second.worktree, "src/a.ts"), "export const a = 2;\n");
+  }, 60_000);
+  afterEach(async () => {
+    await app.cleanup();
+  });
+
+  /** Retries whose check is the resident's real one, with `deliver` and timers under test. */
+  function realRetries(delivers: boolean) {
+    const delivered: string[] = [];
+    const timers: (() => void)[] = [];
+    let during: (() => void) | undefined;
+    let checked: (value: unknown) => void = () => undefined;
+    const retries = new TurnCheckRetries({
+      wait: async () => wait,
+      clear: async () => undefined,
+      reconcile: async (sessionId) => {
+        // What happens while the check runs, such as the session's next turn starting.
+        during?.();
+        const result = await reconcileWaitingSession(sessionId);
+        setTimeout(() => checked(result), 0);
+        return result;
+      },
+      deliver: (_sessionId, message) => {
+        delivered.push(message);
+        return delivers;
+      },
+      schedule: (run) => {
+        timers.push(run);
+        return () => undefined;
+      },
+    });
+    /** Runs the scheduled check and waits until it settled. */
+    const fire = async (whileChecking?: () => void) => {
+      during = whileChecking;
+      const settled = new Promise((resolve) => {
+        checked = resolve;
+      });
+      timers.shift()!();
+      await settled;
+    };
+    return { retries, delivered, fire };
+  }
+
+  it("leaves the conflict to the next Stop when a new turn starts during the check", async () => {
+    const { retries, delivered, fire } = realRetries(true);
+    await retries.ended(app.second.sessionId);
+    await fire(() => retries.started(app.second.sessionId));
+    expect(delivered).toEqual([]);
+    const next = await stopAt(app.second.sessionId, app.second.worktree);
+    expect(next.decision).toBe("block");
+    expect(next.reason).toContain("`src/a.ts` is claimed by Arin (Developer)");
+  });
+
+  it("leaves the conflict to the next Stop when the room cannot route Lervo's turn", async () => {
+    const { retries, delivered, fire } = realRetries(false);
+    await retries.ended(app.second.sessionId);
+    await fire();
+    expect(delivered).toHaveLength(1);
+    const next = await stopAt(app.second.sessionId, app.second.worktree);
+    expect(next.decision).toBe("block");
+    expect(next.reason).toContain("`src/a.ts` is claimed by Arin (Developer)");
+  });
+
+  it("names a conflict the first Stop already blocked on, never saying nothing conflicts", async () => {
+    expect((await stopAt(app.second.sessionId, app.second.worktree)).decision).toBe("block");
+    const { retries, delivered, fire } = realRetries(true);
+    await retries.ended(app.second.sessionId);
+    await fire();
+    expect(delivered).toHaveLength(1);
+    expect(delivered[0]).toContain("`src/a.ts` is claimed by Arin (Developer)");
+    expect(delivered[0]).not.toContain("nothing conflicts");
   });
 });
