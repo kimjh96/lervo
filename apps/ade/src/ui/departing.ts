@@ -90,6 +90,20 @@ export function placeDeparted<T>(
 }
 
 /**
+ * Names what a list shows: its items, then those still leaving, and how many of them are items.
+ * The count tells the two apart, so a list whose last items leave reads as changed. Named by its keys alone it read as the list before they
+ * left: they stayed whole for `motion.duration.leave` and then dropped out in one frame, as the
+ * last working mark of a sidebar row did (2026-11-30).
+ */
+export function shownSignature<T>(
+  items: readonly T[],
+  departed: readonly T[],
+  keyOf: (item: T) => string,
+): string {
+  return [...items, ...departed].map(keyOf).join("\n") + items.length;
+}
+
+/**
  * The list as shown: its items, with those that left still fading out where they were (ADE motion,
  * "Coming and going"). Rows pair it with `useItemSpace` so their space closes as they fade.
  */
@@ -98,7 +112,7 @@ export function useDepartingInPlace<T>(
   keyOf: (item: T) => string,
 ): readonly ShownItem<T>[] {
   const departed = useDeparting(items, keyOf);
-  const signature = [...items, ...departed].map(keyOf).join("\n");
+  const signature = shownSignature(items, departed, keyOf);
   const [state, setState] = useState(() => ({
     signature,
     order: placeDeparted([], items, departed, keyOf),
