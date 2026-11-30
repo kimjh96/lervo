@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_4092dffb6aaf1624e3fd7942"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A turn's time drops units that are zero, such as 1m instead of 1m 0s, and long text in the reply card scrolls to the card's edges"
