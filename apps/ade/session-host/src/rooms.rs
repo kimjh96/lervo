@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::sync::Arc;
 
-use lervo_session_core::ports::{CommandOutcome, Core, RoomDelivery};
+use lervo_session_core::ports::{CommandOutcome, ConversationMode, Core, RoomDelivery};
 use lervo_session_core::transcript::NoticeValue;
 use serde_json::{Map, Value};
 use tokio::sync::mpsc;
@@ -19,9 +19,20 @@ use crate::session::{Command, SessionHandle};
 /// Performed deliveries the worker remembers, the oldest forgotten first.
 const REMEMBERED_DELIVERIES: usize = 1024;
 
-/// The deliveries the worker performed, by `deliveryId`. The core cannot always tell whether the
+/// What a native session sends the delivery worker.
+pub(crate) enum RoomWork {
+    /// A turn one of the session's mentions set off, for another agent's session.
+    Deliver(RoomDelivery),
+    /// A delivery the session took and did not write to its provider, by `deliveryId`: the
+    /// session ended first, or the write failed. The worker forgets it, so it is performed when
+    /// it is offered again.
+    Unwritten(String),
+}
+
+/// The deliveries a session took, by `deliveryId`. The core cannot always tell whether the
 /// session host read a delivery, so it may offer one again; the agent still gets the turn once.
-/// The memory lasts as long as the session host runs.
+/// A delivery no session took, or one its session reports as unwritten, is not remembered. The
+/// memory lasts as long as the session host runs.
 #[derive(Default)]
 struct Performed {
     order: VecDeque<String>,
@@ -44,18 +55,42 @@ impl Performed {
             self.known.remove(&oldest);
         }
     }
+
+    fn forget(&mut self, delivery_id: &str) {
+        if self.known.remove(delivery_id) {
+            self.order.retain(|known| known != delivery_id);
+        }
+    }
+}
+
+/// Gives the delivered turn to the session. False when the session cannot take it: its actor is
+/// gone, or it is a terminal session, which writes no delivered turn.
+async fn hand(handle: &SessionHandle, delivery: &RoomDelivery) -> bool {
+    let turn = Command::Deliver {
+        delivery_id: delivery.delivery_id.clone(),
+        text: delivery.text.clone(),
+    };
+    handle.mode == ConversationMode::Native && handle.send(turn).await
 }
 
 impl<C: Core> Host<C> {
     /// Performs the deliveries native sessions send, one at a time and in order, for as long as
-    /// the host serves. A delivery already performed is ignored when it arrives again; one that
-    /// failed is tried again, because its agent never got the turn.
+    /// the host serves. A delivery a session took is ignored when it arrives again. One that
+    /// failed, or that its session did not write, is tried again, because its agent never got
+    /// the turn.
     pub(crate) async fn deliver_all(
         self: Arc<Self>,
-        mut delivered: mpsc::UnboundedReceiver<RoomDelivery>,
+        mut delivered: mpsc::UnboundedReceiver<RoomWork>,
     ) {
         let mut performed = Performed::default();
-        while let Some(delivery) = delivered.recv().await {
+        while let Some(work) = delivered.recv().await {
+            let delivery = match work {
+                RoomWork::Deliver(delivery) => delivery,
+                RoomWork::Unwritten(delivery_id) => {
+                    performed.forget(&delivery_id);
+                    continue;
+                }
+            };
             if performed.contains(&delivery.delivery_id) {
                 self.diagnostics.record(
                     "room.delivery_repeated",
@@ -83,16 +118,13 @@ impl<C: Core> Host<C> {
     /// Gives the delivered turn to the agent's running session, or joins the agent first. A
     /// delivery that fails answers the code that names the cause best.
     async fn deliver(&self, delivery: &RoomDelivery) -> Result<(), String> {
-        let deliver = |delivery: &RoomDelivery| Command::Deliver {
-            delivery_id: delivery.delivery_id.clone(),
-            text: delivery.text.clone(),
-        };
+        // A named session that ends before it takes the turn joins again below.
         if let Some(handle) = delivery
             .session_id
             .as_deref()
             .and_then(|id| self.running_session(id))
+            && hand(&handle, delivery).await
         {
-            handle.send(deliver(delivery)).await;
             return Ok(());
         }
         let mut arguments = Map::new();
@@ -120,8 +152,10 @@ impl<C: Core> Host<C> {
         };
         // The agent's session may already run, such as when it joined meanwhile.
         if let Some(handle) = self.running_session(&launch.session_id) {
-            handle.send(deliver(delivery)).await;
-            return Ok(());
+            return hand(&handle, delivery)
+                .await
+                .then_some(())
+                .ok_or_else(unavailable);
         }
         // A new session starts from the delivered turn; a resumed one receives it.
         let initial = launch
@@ -154,8 +188,8 @@ impl<C: Core> Host<C> {
             "room.joined",
             &[("session", Field::Code(&launch.session_id))],
         );
-        if resumed {
-            handle.send(deliver(delivery)).await;
+        if resumed && !hand(&handle, delivery).await {
+            return Err(unavailable());
         }
         Ok(())
     }
@@ -197,5 +231,17 @@ mod tests {
         assert!(performed.contains(&format!("dlv_{REMEMBERED_DELIVERIES}")));
         assert_eq!(performed.order.len(), REMEMBERED_DELIVERIES);
         assert_eq!(performed.known.len(), REMEMBERED_DELIVERIES);
+    }
+
+    #[test]
+    fn forgets_a_delivery_its_session_did_not_write() {
+        let mut performed = Performed::default();
+        performed.remember("dlv_written");
+        performed.remember("dlv_waiting");
+        performed.forget("dlv_waiting");
+        performed.forget("dlv_unknown");
+        assert!(performed.contains("dlv_written"));
+        assert!(!performed.contains("dlv_waiting"));
+        assert_eq!(performed.order, ["dlv_written"]);
     }
 }
