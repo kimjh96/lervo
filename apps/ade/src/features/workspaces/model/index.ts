@@ -5,8 +5,9 @@
 export { changesConversations, renameConversation } from "./changes";
 export { bindWorkspaces, reloadWorkspaces, restoreWorkspaces } from "./controller";
 export { isRunning, sessionsOf, visibleStatus, workspaceStatus } from "./decisions";
+export { restoreKeptChanges, restoreRetryable, useKeptChanges } from "./kept-changes";
 export { coalescedReload } from "./reloading";
-export { type RetireStep, retireWorkspace, useKeptChanges } from "./retire";
+export { type RetireStep, retireWorkspace } from "./retire";
 export { finishedSubConversations, useClosesFinishedSubConversations } from "./finished";
 export { type NestedRow, nearestListedAncestor, nestedRows, revealedRows } from "./nesting";
 export { useWorkspaceStore } from "./store";

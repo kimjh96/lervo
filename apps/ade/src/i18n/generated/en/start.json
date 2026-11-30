@@ -969,6 +969,60 @@
       "value": "Dismiss"
     }
   ],
+  "start.keptChanges.failed": [
+    {
+      "type": 0,
+      "value": "Lervo could not restore the changes ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": "). Try again."
+    }
+  ],
+  "start.keptChanges.missing": [
+    {
+      "type": 0,
+      "value": "Lervo no longer has these changes ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "start.keptChanges.notRetired": [
+    {
+      "type": 0,
+      "value": "This workspace still exists, so there is nothing to restore ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "start.keptChanges.restore": [
+    {
+      "type": 0,
+      "value": "Restore"
+    }
+  ],
+  "start.keptChanges.restoring": [
+    {
+      "type": 0,
+      "value": "Restoring the changes"
+    }
+  ],
   "start.provider.label": [
     {
       "type": 0,
