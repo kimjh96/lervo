@@ -30,7 +30,8 @@ The author-run local check that was supposed to stand in for the skipped shards 
 
 ## Consequences
 
-- **Cost:** each push to a pull request that adds an intent runs the four test shards again. The last two full main runs spent 1,713 and 2,381 shard-seconds, about 29 and 40 job-minutes. About four such pull requests merged a day in the observed week, and each of their pushes now adds that time. ADR-0592 had estimated 55 job-minutes per skipped run, build included.
+- **Spend:** ADR-0592 answered the owner's ruling of 2026-11-19 that GitHub Actions spend was too high, and saved about 55 job-minutes per push to such a pull request. This decision spends most of that saving again: each such push now builds and runs the four test shards. Distribution stays skipped while an intent is pending on `main`. The last two full main runs spent 1,713 and 2,381 shard-seconds, about 29 and 40 job-minutes of runner time, before the build. About four such pull requests merged a day in the observed week, and each of their pushes now adds that time.
+- **Latency:** shards run in parallel, so a pull request waits for its longest shard. In those two runs that was 465 and 716 seconds, about 8 and 12 minutes.
 - **Earlier failures:** a test that the change breaks fails on its own pull request, before the merge, instead of on `main`, where it blocks every later merge and release.
 - **No bypass:** adding or removing an intent no longer changes which jobs run, so leaving an intent out to get tests, as #840 first did, is no longer needed.
 - **Rollback:** revert this change; pull requests with intent then skip tests again under ADR-0592.
