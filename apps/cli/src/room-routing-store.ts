@@ -74,16 +74,23 @@ export class RoomRoutingStore {
   sync(): Promise<void> {
     if (this.file === undefined) return Promise.resolve();
     this.wanted = true;
-    if (this.running !== null) return this.running;
-    const running = this.pump(this.file).finally(() => {
+    this.running ??= this.start(this.file);
+    return this.running;
+  }
+
+  private start(file: RoutingFile): Promise<void> {
+    const running = this.pump(file).then((written) => {
       this.running = null;
+      // A change that arrived just as the pump ended is written by a pump of its own. After a
+      // failed write the next change tries again, so a file that stays unwritable never spins.
+      if (written && this.wanted) void this.sync();
     });
-    this.running = running;
     this.track(running);
     return running;
   }
 
-  private async pump(file: RoutingFile): Promise<void> {
+  /** Writes until nothing waits; false when the file could not be read or written. */
+  private async pump(file: RoutingFile): Promise<boolean> {
     while (this.wanted) {
       this.wanted = false;
       const sent = this.queued;
@@ -94,9 +101,10 @@ export class RoomRoutingStore {
         this.state = this.queued.reduce(applyRoutingChange, kept);
       } catch {
         this.queued = [...sent, ...this.queued].slice(-QUEUED_CHANGES);
-        return;
+        return false;
       }
     }
+    return true;
   }
 
   private change(change: RoutingChange): void {

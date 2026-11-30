@@ -88,6 +88,21 @@ describe("the routing store", () => {
     expect(file.kept().answered).toEqual([{ mentionId: "mnt_1", atMs: 5 }]);
   });
 
+  it("writes a change that arrives just as an earlier write ends", async () => {
+    const file = sharedFile();
+    const tasks: Promise<void>[] = [];
+    const store = new RoomRoutingStore(
+      () => 5,
+      file,
+      (task) => void tasks.push(task),
+    );
+    // The change is made in the turn of the loop where the first write's pump has just ended.
+    const first = store.sync().then(() => store.answered("mnt_late"));
+    await first;
+    while (tasks.length > 0) await Promise.all(tasks.splice(0));
+    expect(file.kept().answered.map((answered) => answered.mentionId)).toEqual(["mnt_late"]);
+  });
+
   it("lists the delivered turns still open, by session", async () => {
     const store = new RoomRoutingStore(() => 5);
     const turn = { depth: 1, eventId: "evt_1", mention, deliveredAtMs: 5 };
