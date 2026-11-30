@@ -25,6 +25,9 @@ export const knowledgeStoreEventTypes = [
   "knowledge.proposal.recorded",
   "knowledge.intake.turn.dropped",
   "knowledge.migration.recorded",
+  "knowledge.rule.state_changed",
+  "knowledge.rule.weight_changed",
+  "knowledge.rule.violation_observed",
 ] as const;
 
 /** A store item: a kind prefix and a digest, so no item id carries a path or a name. */
@@ -270,4 +273,66 @@ export const knowledgeMigrationRecordedEventPayloadSchema = payload(
     occurredAt,
   },
   ["restoredFromVersion", "checks"],
+);
+
+/** The rule lifecycle (ADR-0687, rule-lifecycle.md): states, weights, and observed violations. */
+const ruleId = { type: "string", pattern: "^rule_[a-f0-9]{24}$" } as const;
+const ruleState = { enum: ["proposed", "active", "dormant", "superseded", "retired"] } as const;
+const ruleWeight = { enum: ["required", "normal", "reference"] } as const;
+const eventId = { type: "string", pattern: "^evt_[A-Za-z0-9_]{1,64}$" } as const;
+
+export const knowledgeRuleStateChangedEventPayloadSchema = payload("knowledge-rule-state-changed", {
+  projectId: projectIdSchema,
+  ruleId,
+  version,
+  fromState: { anyOf: [ruleState, { type: "null" }] },
+  toState: ruleState,
+  by: { enum: ["owner", "lervo"] },
+  reason: {
+    enum: [
+      "stated",
+      "answered",
+      "merged",
+      "kind_unclear",
+      "imported",
+      "weight_unclear",
+      "scope_unmatched",
+      "named_by_owner",
+      "conflict_check",
+      "retired_by_owner",
+      "restored",
+    ],
+  },
+  supersededBy: { anyOf: [ruleId, { type: "null" }] },
+  // Event IDs, or the version of the conflict check that matched the rule.
+  evidenceRefs: { type: "array", maxItems: 16, items: { anyOf: [eventId, version] } },
+  occurredAt,
+});
+
+export const knowledgeRuleWeightChangedEventPayloadSchema = payload(
+  "knowledge-rule-weight-changed",
+  {
+    projectId: projectIdSchema,
+    ruleId,
+    version,
+    fromWeight: ruleWeight,
+    toWeight: ruleWeight,
+    by: { enum: ["owner"] },
+    reason: { enum: ["stated", "violations"] },
+    occurredAt,
+  },
+);
+
+export const knowledgeRuleViolationObservedEventPayloadSchema = payload(
+  "knowledge-rule-violation-observed",
+  {
+    projectId: projectIdSchema,
+    ruleId,
+    source: { enum: ["check_failed", "review_finding", "owner_restated"] },
+    // A check result or review finding ID, or the owner turn's digest; never its text.
+    evidenceRef: {
+      anyOf: [sha256Schema, { type: "string", pattern: "^[a-z]+_[A-Za-z0-9]{1,64}$" }],
+    },
+    occurredAt,
+  },
 );

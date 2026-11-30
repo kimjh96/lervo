@@ -119,6 +119,35 @@ export const knowledgeStorePayloadAllowlists = {
     "checks",
     "occurredAt",
   ],
+  "knowledge.rule.state_changed": [
+    "projectId",
+    "ruleId",
+    "version",
+    "fromState",
+    "toState",
+    "by",
+    "reason",
+    "supersededBy",
+    "evidenceRefs",
+    "occurredAt",
+  ],
+  "knowledge.rule.weight_changed": [
+    "projectId",
+    "ruleId",
+    "version",
+    "fromWeight",
+    "toWeight",
+    "by",
+    "reason",
+    "occurredAt",
+  ],
+  "knowledge.rule.violation_observed": [
+    "projectId",
+    "ruleId",
+    "source",
+    "evidenceRef",
+    "occurredAt",
+  ],
 } as const;
 export const knowledgeStorePayloadSchemas = {
   "knowledge.version.published": "knowledgeVersionPublishedEventPayload",
@@ -134,4 +163,7 @@ export const knowledgeStorePayloadSchemas = {
   "knowledge.proposal.recorded": "knowledgeProposalRecordedEventPayload",
   "knowledge.intake.turn.dropped": "knowledgeIntakeTurnDroppedEventPayload",
   "knowledge.migration.recorded": "knowledgeMigrationRecordedEventPayload",
+  "knowledge.rule.state_changed": "knowledgeRuleStateChangedEventPayload",
+  "knowledge.rule.weight_changed": "knowledgeRuleWeightChangedEventPayload",
+  "knowledge.rule.violation_observed": "knowledgeRuleViolationObservedEventPayload",
 } as const;

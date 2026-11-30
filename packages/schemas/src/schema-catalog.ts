@@ -46,6 +46,9 @@ import {
   knowledgeProposalRecordedEventPayloadSchema,
   knowledgeIntakeTurnDroppedEventPayloadSchema,
   knowledgeMigrationRecordedEventPayloadSchema,
+  knowledgeRuleStateChangedEventPayloadSchema,
+  knowledgeRuleViolationObservedEventPayloadSchema,
+  knowledgeRuleWeightChangedEventPayloadSchema,
 } from "./knowledge-store-event.js";
 import {
   assignmentClaimRefusedEventPayloadSchema,
@@ -534,6 +537,9 @@ export const schemaCatalog = {
   knowledgeProposalRecordedEventPayload: knowledgeProposalRecordedEventPayloadSchema,
   knowledgeIntakeTurnDroppedEventPayload: knowledgeIntakeTurnDroppedEventPayloadSchema,
   knowledgeMigrationRecordedEventPayload: knowledgeMigrationRecordedEventPayloadSchema,
+  knowledgeRuleStateChangedEventPayload: knowledgeRuleStateChangedEventPayloadSchema,
+  knowledgeRuleWeightChangedEventPayload: knowledgeRuleWeightChangedEventPayloadSchema,
+  knowledgeRuleViolationObservedEventPayload: knowledgeRuleViolationObservedEventPayloadSchema,
   assignmentClaimRefusedEventPayload: assignmentClaimRefusedEventPayloadSchema,
   terminalSkillObservedEventPayload: terminalSkillObservedEventPayloadSchema,
   terminalSkillTurnAssessedEventPayload: terminalSkillTurnAssessedEventPayloadSchema,

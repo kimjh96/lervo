@@ -132,6 +132,35 @@ const payloads = {
     checks: [{ checkId: "regression_list", result: "passed" }],
     occurredAt,
   },
+  "knowledge.rule.state_changed": {
+    projectId,
+    ruleId: `rule_${"a".repeat(24)}`,
+    version: 4,
+    fromState: "active",
+    toState: "superseded",
+    by: "owner",
+    reason: "merged",
+    supersededBy: `rule_${"b".repeat(24)}`,
+    evidenceRefs: ["evt_knowledgemerge01", 3],
+    occurredAt,
+  },
+  "knowledge.rule.weight_changed": {
+    projectId,
+    ruleId: `rule_${"a".repeat(24)}`,
+    version: 5,
+    fromWeight: "normal",
+    toWeight: "required",
+    by: "owner",
+    reason: "violations",
+    occurredAt,
+  },
+  "knowledge.rule.violation_observed": {
+    projectId,
+    ruleId: `rule_${"a".repeat(24)}`,
+    source: "owner_restated",
+    evidenceRef: digest("d"),
+    occurredAt,
+  },
 } as const satisfies Record<(typeof knowledgeStoreEventTypes)[number], Record<string, unknown>>;
 type KnowledgeStoreEventType = keyof typeof payloads;
 const types = Object.keys(payloads) as KnowledgeStoreEventType[];
@@ -207,6 +236,20 @@ describe("the knowledge store (schema 19, ADR-0687)", () => {
       ],
       ["knowledge.write.held", { ...payloads["knowledge.write.held"], reason: "offline" }],
       ["knowledge.write.failed", { ...payloads["knowledge.write.failed"], origin: "agent" }],
+      // The rule lifecycle: only the owner sets a weight, a proposal never expires unanswered,
+      // and a violation names its evidence only by ID or digest.
+      [
+        "knowledge.rule.weight_changed",
+        { ...payloads["knowledge.rule.weight_changed"], by: "lervo" },
+      ],
+      [
+        "knowledge.rule.state_changed",
+        { ...payloads["knowledge.rule.state_changed"], reason: "unanswered" },
+      ],
+      [
+        "knowledge.rule.violation_observed",
+        { ...payloads["knowledge.rule.violation_observed"], evidenceRef: "Respond in Korean." },
+      ],
       [
         "knowledge.delivery.recorded",
         { ...payloads["knowledge.delivery.recorded"], trigger: "stop" },

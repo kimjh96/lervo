@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_d47251165ee0f95b0663c879"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Add the Lervo knowledge store (ADR-0687) under the Lervo home per project: read event schema 19 for its sixteen events, including the owner rule lifecycle, and add `lervo knowledge rules`, `skills`, and `ack`, which read a repository's rule files until it migrates."
