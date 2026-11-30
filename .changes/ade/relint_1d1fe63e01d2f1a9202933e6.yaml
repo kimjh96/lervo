@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_1d1fe63e01d2f1a9202933e6"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "The session host keeps what Lervo's resident process writes when it fails, in an owner-only bounded log, and records how each one ended, so a restart underneath the app can be explained"
