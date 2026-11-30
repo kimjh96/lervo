@@ -281,6 +281,11 @@ const ruleId = { type: "string", pattern: "^rule_[a-f0-9]{24}$" } as const;
 const ruleState = { enum: ["active", "dormant", "superseded", "retired"] } as const;
 const ruleWeight = { enum: ["required", "normal", "reference"] } as const;
 const eventId = { type: "string", pattern: "^evt_[A-Za-z0-9_]{1,64}$" } as const;
+/**
+ * One piece of a transition's evidence: an event ID, the version of the conflict check that ran,
+ * or the sha256 digest of a sentence the check matched. Never the sentence itself.
+ */
+const evidenceRef = { anyOf: [eventId, version, sha256Schema] } as const;
 
 /** A change Lervo made on its own must name its evidence (ADR-0687, rule-lifecycle.md). */
 function lervoNeedsEvidence<const Schema extends Record<string, unknown>>(schema: Schema) {
@@ -316,7 +321,7 @@ export const knowledgeRuleStateChangedEventPayloadSchema = lervoNeedsEvidence(
     },
     supersededBy: { anyOf: [ruleId, { type: "null" }] },
     // Event IDs, or the version of the conflict check that matched the rule.
-    evidenceRefs: { type: "array", maxItems: 16, items: { anyOf: [eventId, version] } },
+    evidenceRefs: { type: "array", maxItems: 16, items: evidenceRef },
     occurredAt,
   }),
 );
@@ -331,7 +336,7 @@ export const knowledgeRuleWeightChangedEventPayloadSchema = lervoNeedsEvidence(
     by: { enum: ["owner", "lervo"] },
     reason: { enum: ["stated", "violations", "violations_stopped", "unused"] },
     // The violation events, or the owner statement's event.
-    evidenceRefs: { type: "array", maxItems: 16, items: { anyOf: [eventId, version] } },
+    evidenceRefs: { type: "array", maxItems: 16, items: evidenceRef },
     occurredAt,
   }),
 );
@@ -351,11 +356,16 @@ export const knowledgeRuleViolationObservedEventPayloadSchema = payload(
 );
 
 /** Whether the owner saw a lifecycle notice line, and where; `unseen` is recorded, not silent. */
-export const knowledgeNoticeRecordedEventPayloadSchema = payload("knowledge-notice-recorded", {
-  projectId: projectIdSchema,
-  noticeId: { type: "string", pattern: "^kno_[a-f0-9]{24}$" },
-  eventRefs: { type: "array", minItems: 1, maxItems: 16, uniqueItems: true, items: eventId },
-  channel: { enum: ["learned_notice", "ade_notice", "lead_delivery", "none"] },
-  state: { enum: ["shown", "unseen"] },
-  occurredAt,
-});
+export const knowledgeNoticeRecordedEventPayloadSchema = {
+  ...payload("knowledge-notice-recorded", {
+    projectId: projectIdSchema,
+    noticeId: { type: "string", pattern: "^kno_[a-f0-9]{24}$" },
+    eventRefs: { type: "array", minItems: 1, maxItems: 16, uniqueItems: true, items: eventId },
+    channel: { enum: ["learned_notice", "ade_notice", "lead_delivery", "none"] },
+    state: { enum: ["shown", "unseen"] },
+    occurredAt,
+  }),
+  // A line no channel carried was not shown.
+  if: { properties: { channel: { const: "none" } }, required: ["channel"] },
+  then: { properties: { state: { const: "unseen" } } },
+} as const;

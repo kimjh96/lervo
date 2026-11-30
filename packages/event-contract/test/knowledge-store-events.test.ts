@@ -141,7 +141,7 @@ const payloads = {
     by: "lervo",
     reason: "merged",
     supersededBy: `rule_${"b".repeat(24)}`,
-    evidenceRefs: ["evt_knowledgemerge01", 3],
+    evidenceRefs: ["evt_knowledgemerge01", 3, digest("9")],
     occurredAt,
   },
   "knowledge.rule.weight_changed": {
@@ -260,6 +260,11 @@ describe("the knowledge store (schema 19, ADR-0687)", () => {
         { ...payloads["knowledge.rule.state_changed"], toState: "proposed" },
       ],
       ["knowledge.notice.recorded", { ...payloads["knowledge.notice.recorded"], eventRefs: [] }],
+      ["knowledge.notice.recorded", { ...payloads["knowledge.notice.recorded"], state: "shown" }],
+      [
+        "knowledge.rule.state_changed",
+        { ...payloads["knowledge.rule.state_changed"], evidenceRefs: ["Respond in Korean."] },
+      ],
       // A change Lervo made on its own names its evidence.
       [
         "knowledge.rule.state_changed",
