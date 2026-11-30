@@ -48,6 +48,33 @@ async function settle() {
   for (let index = 0; index < 200; index++) await new Promise((resolve) => setImmediate(resolve));
 }
 
+/** Real time `waitUntil` gives the worker's file and database I/O, which a loaded runner slows. */
+const REAL_WAIT_MILLISECONDS = 10_000;
+
+/**
+ * Waits in real time, without moving the fake clock, until `done` holds. A fixed number of turns
+ * of the event loop was not enough on a loaded CI runner, so the count a check saw varied.
+ */
+async function waitUntil(done: () => boolean) {
+  const deadline = performance.now() + REAL_WAIT_MILLISECONDS;
+  while (!done()) {
+    if (performance.now() > deadline) throw new Error("The worker did not reach the state.");
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+
+/**
+ * Moves the fake clock a second at a time until `done` holds, at most `limit`. A step is far
+ * shorter than a pause, so no step can run two slices.
+ */
+async function advanceUntil(done: () => boolean, limit: number) {
+  for (let advanced = 0; !done(); advanced += 1_000) {
+    if (advanced >= limit) throw new Error("The worker did not reach the state in time.");
+    await vi.advanceTimersByTimeAsync(1_000);
+    await settle();
+  }
+}
+
 it(
   "runs only retention slices while work is left, then sleeps until a change",
   { timeout: 30_000 },
@@ -101,16 +128,20 @@ it(
     });
     try {
       await vi.advanceTimersByTimeAsync(0);
+      await waitUntil(() => vi.mocked(runResidentCycle).mock.calls.length >= 1);
       await settle();
       expect(runResidentCycle).toHaveBeenCalledTimes(1);
       expect(runRetentionOnlySlice).not.toHaveBeenCalled();
-      await vi.advanceTimersByTimeAsync(PAUSE);
+      // The clock moves only while a check still waits, so I/O that a loaded runner delays only
+      // moves the slice to a later step and never changes the count.
+      const slices = () => vi.mocked(runRetentionOnlySlice).mock.calls.length;
+      // Retention keeps its host pause: nothing runs a second before it ends.
+      await vi.advanceTimersByTimeAsync(PAUSE - 1_000);
       await settle();
+      expect(runRetentionOnlySlice).not.toHaveBeenCalled();
+      await advanceUntil(() => slices() >= 1, 3 * PAUSE);
       expect(runRetentionOnlySlice).toHaveBeenCalledTimes(1);
-      await vi.advanceTimersByTimeAsync(PAUSE);
-      await settle();
-      await vi.advanceTimersByTimeAsync(PAUSE);
-      await settle();
+      await advanceUntil(() => slices() >= 3, 6 * PAUSE);
       expect(runRetentionOnlySlice).toHaveBeenCalledTimes(3);
       // The last slice left nothing, so nothing more is due; no retention wake ran a full cycle.
       await vi.advanceTimersByTimeAsync(60 * 60_000);
