@@ -24,6 +24,10 @@ import { listWorkspaces } from "../src/workspace-list-service.js";
 import { runCli } from "../src/main.js";
 import { startWorkspaceFromInstruction } from "../src/workspace-launch-service.js";
 import { joinWorkspaceRoom, MAXIMUM_RUNNING_SESSIONS } from "../src/workspace-room.js";
+import {
+  foreignWorktreeAttentionItems,
+  readForeignWorktrees,
+} from "../src/workspace-worktree-attention.js";
 
 const execute = promisify(execFile);
 const roots: string[] = [];
@@ -118,7 +122,7 @@ async function twoSessions() {
     (await roomSessionRecords(path, workspaceId)).find(
       (record) => record.agentId === researcher.agentId,
     )?.sessionId;
-  return { workspaceId, agentId: researcher.agentId, working: working.sessionId, newest };
+  return { ...app, workspaceId, agentId: researcher.agentId, working: working.sessionId, newest };
 }
 
 describe("room.join for an agent with several sessions in the conversation", () => {
@@ -322,8 +326,9 @@ describe("a session the session host says runs", () => {
   });
 
   it("is the answer when a directory the repository does not list stands at its worktree's path", async () => {
-    const { workspaceId, agentId, working } = await twoSessions();
+    const { root, projectId, workspaceId, agentId, working } = await twoSessions();
     const path = hostedLaunchRecordsPath();
+    expect(await readForeignWorktrees(root, projectId)).toEqual([]);
     const before = await memberWorkspacesOf(path, workspaceId);
     const runningSessionIds = [working];
     const found = await joinWorkspaceRoom({ workspaceId, agentId, runningSessionIds });
@@ -344,6 +349,24 @@ describe("a session the session host says runs", () => {
       code: "workspace_worktree_foreign",
     });
     expect(await memberWorkspacesOf(path, workspaceId)).toEqual(before);
+
+    // The failure shows only where it stopped a turn; the attention report names the directory.
+    const foreign = await readForeignWorktrees(root, projectId);
+    expect(foreign).toEqual([{ workspaceId: before[0], path: found.launch.workingDirectory }]);
+    const [item] = foreignWorktreeAttentionItems(foreign);
+    expect(item).toMatchObject({
+      kind: "workspace_worktree_foreign",
+      itemId: `workspace_worktree_foreign_${before[0]}`,
+      path: found.launch.workingDirectory,
+      actionOwner: "user",
+      requiresUserAction: true,
+      blocking: false,
+    });
+    expect(item?.instruction).toContain("move it away");
+    // Moved away, it is a worktree that is gone: the member is prepared again, and no item stays.
+    await rm(found.launch.workingDirectory, { recursive: true, force: true });
+    expect(await readForeignWorktrees(root, projectId)).toEqual([]);
+    expect((await joinWorkspaceRoom(turn)).resumed).toBe(false);
   });
 });
 

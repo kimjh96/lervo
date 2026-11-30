@@ -256,6 +256,22 @@ export interface RoomRoutingUnreadableAttentionItemV1 extends OperatingAttention
 }
 
 /**
+ * A directory that stands where a hosted conversation's worktree was made, and that the
+ * repository does not list as a worktree (Lervo ADE rooms, "A session's worktree"). Turns and
+ * joins that need the worktree fail with `workspace_worktree_foreign` while it stands, and Lervo
+ * prepares no second workspace beside it, because the directory may hold an agent's work. Only
+ * the owner restores or moves it. One item per workspace of this project, at most 16.
+ */
+export interface WorkspaceWorktreeForeignAttentionItemV1 extends OperatingAttentionItemBaseV1 {
+  kind: "workspace_worktree_foreign";
+  state: "action_required";
+  /** The directory: an absolute path on this host. */
+  path: string;
+  /** The conversation's workspace, or a member's workspace of a conversation. */
+  workspaceId: string;
+}
+
+/**
  * ADR-0685: a live resident `lervo` process, such as `application serve`, that loaded another CLI
  * version than the one installed on this host. Node never reloads a running program, so it keeps
  * the older code until it restarts. It hosts the owner's work, so only the owner chooses when;
@@ -344,6 +360,7 @@ export type OperatingAttentionItemV1 =
   | HeldEffectAttentionItemV1
   | GitIndexLockStaleAttentionItemV1
   | RoomRoutingUnreadableAttentionItemV1
+  | WorkspaceWorktreeForeignAttentionItemV1
   | CliResidentStaleAttentionItemV1
   | KnowledgeConvergenceOwnerAttentionItemV1
   | KnowledgePublicationAttentionItemV1

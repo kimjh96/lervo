@@ -250,6 +250,19 @@ export async function hostedWorkspaceIds(path: string): Promise<Set<string>> {
   return new Set((await readRecords(path)).map((record) => record.workspaceId));
 }
 
+/** The branch of each workspace of `projectId` that a kept record names and that is not retired. */
+export async function projectWorkspaceBranches(
+  path: string,
+  projectId: string,
+): Promise<Map<string, string>> {
+  const branches = new Map<string, string>();
+  for (const record of await readRecords(path))
+    if (record.projectId === projectId && record.access !== "read")
+      if (record.retiredAt === undefined) branches.set(record.workspaceId, record.branch);
+      else branches.delete(record.workspaceId);
+  return branches;
+}
+
 /** The sessions of every kept record. */
 export async function hostedLaunchSessions(path: string): Promise<Set<string>> {
   return new Set((await readRecords(path)).map((record) => record.sessionId));

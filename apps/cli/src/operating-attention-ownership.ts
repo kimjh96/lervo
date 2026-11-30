@@ -101,6 +101,7 @@ export function attributeOperatingAttention(
       break;
     case "git_index_lock_stale":
     case "room_routing_unreadable":
+    case "workspace_worktree_foreign":
     case "cli_resident_stale":
       ({ actor, consequence, waitingSince, recommendation, inspectCommand } = ownerStep(item));
       break;
@@ -157,12 +158,7 @@ export function attributeOperatingAttention(
     recommendation,
     inspectCommand,
     waitingSince,
-    ageMilliseconds:
-      waitingSince === null ||
-      !Number.isFinite(Date.parse(waitingSince)) ||
-      Date.parse(waitingSince) > now.getTime()
-        ? null
-        : Math.max(0, now.getTime() - Date.parse(waitingSince)),
+    ageMilliseconds: waitedMilliseconds(waitingSince, now),
   };
   return {
     ...item,
@@ -181,6 +177,14 @@ export function attributeOperatingAttention(
   };
 }
 
+/** How long an item has waited, or null when its start is unknown, unreadable, or in the future. */
+function waitedMilliseconds(waitingSince: string | null, now: Date): number | null {
+  if (waitingSince === null) return null;
+  const since = Date.parse(waitingSince);
+  if (!Number.isFinite(since) || since > now.getTime()) return null;
+  return Math.max(0, now.getTime() - since);
+}
+
 /**
  * The owner's own step for an item Lervo must not resolve itself: Lervo never deletes the owner's
  * file or stops the owner's process.
@@ -188,9 +192,24 @@ export function attributeOperatingAttention(
 function ownerStep(
   item: Extract<
     OperatingAttentionItemV1,
-    { kind: "git_index_lock_stale" | "room_routing_unreadable" | "cli_resident_stale" }
+    {
+      kind:
+        | "git_index_lock_stale"
+        | "room_routing_unreadable"
+        | "workspace_worktree_foreign"
+        | "cli_resident_stale";
+    }
   >,
 ) {
+  if (item.kind === "workspace_worktree_foreign")
+    return {
+      // The directory may hold an agent's work, so Lervo neither removes it nor works around it.
+      actor: "owner",
+      consequence: "owner_host_file",
+      waitingSince: null,
+      recommendation: `Restore ${item.path} as a worktree of the repository, or move it away`,
+      inspectCommand: ATTENTION,
+    };
   if (item.kind === "room_routing_unreadable")
     return {
       // The file set aside is the only record of what the room lost, so only the owner removes it.

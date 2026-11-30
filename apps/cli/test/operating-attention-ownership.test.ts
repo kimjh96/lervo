@@ -173,6 +173,14 @@ describe("attention authority at consequential effects", () => {
       ageSeconds: 3600,
       since: healthNow.toISOString(),
     },
+    workspace_worktree_foreign: {
+      ...base,
+      kind: "workspace_worktree_foreign",
+      state: "action_required",
+      itemId: "workspace_worktree_foreign_wsp_0123456789abcdef01234567",
+      path: "/home/owner/lervo/workspaces/app/fix-1a2b3c",
+      workspaceId: "wsp_0123456789abcdef01234567",
+    },
     cli_resident_stale: {
       ...base,
       kind: "cli_resident_stale",
@@ -238,6 +246,8 @@ describe("attention authority at consequential effects", () => {
     ["git_index_lock_stale", "owner", true],
     // The file set aside is the only record of what the room lost, so only the owner removes it.
     ["room_routing_unreadable", "owner", true],
+    // The directory may hold an agent's work, so only the owner restores or moves it.
+    ["workspace_worktree_foreign", "owner", true],
     // The resident hosts the owner's work, so only the owner chooses when it restarts.
     ["cli_resident_stale", "owner", true],
     ["knowledge_convergence_owner", "knowledge resident", false],
