@@ -22,7 +22,9 @@ function event(schemaVersion: number) {
 
 describe("event reader compatibility", () => {
   it("reads supported versions without changing their bytes", () => {
-    for (const schemaVersion of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]) {
+    for (const schemaVersion of [
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
+    ]) {
       const source = event(schemaVersion);
       expect(readEventEnvelope(source)).toEqual(source);
     }
