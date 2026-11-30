@@ -49,7 +49,7 @@ For Claude and Codex, `PreToolUse` context reaches the model only with the resul
 
 That costs at most one extra tool call per scope per session. A session without a pre-tool hook gets the rules in its next prompt.
 
-A matching rule that is `dormant`, or `reference`, is not delivered in full: the delivery carries one line with its title, its state, and the command that reads it. When the agent reads it or names it in an acknowledgement, it is `used`, and a dormant rule returns to `active`. That is how dormant, imported, and unsure rules find their way back.
+A matching rule that is `dormant`, or `reference`, is not delivered in full: the delivery carries one line with its title, its state, and the command that reads it. When the agent reads it, the read is `loaded`, and a dormant rule returns to `active` (reason `used_again`). It counts as `used` only when an acknowledgement or action rationale names it, as invariant 3 requires. That is how dormant, imported, and unsure rules find their way back.
 
 Each delivery fits within 1,500 characters. Candidates are ordered by relevance: weight, how narrowly the scope matches, then the rule's used share of earlier deliveries. Rules that do not fit are named by ID with the command that reads them, and `knowledge.delivery.recorded` lists each one in `omittedRules` with reason `character_limit`. PR 2 records the measured hit rate for both budgets in the baseline and changes them only from those numbers.
 
