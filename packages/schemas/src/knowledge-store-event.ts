@@ -1,0 +1,273 @@
+import {
+  projectIdSchema,
+  sha256Schema,
+  timestampSchema,
+  workforceAgentIdSchema,
+} from "./common.js";
+
+/**
+ * Schema 19 (ADR-0687): the Lervo knowledge store and its delivery to agents. The store is the
+ * fold of these events. Payloads carry identifiers, digests, counts, and enumerated reasons only:
+ * never rule text, skill text, prompt text, command text, a repository path, a provider session
+ * id (only its sha256), or an author name or email.
+ */
+export const knowledgeStoreEventTypes = [
+  "knowledge.version.published",
+  "knowledge.write.held",
+  "knowledge.write.failed",
+  "knowledge.store.conflict.recorded",
+  "knowledge.store.conflict.resolved",
+  "knowledge.store.merged",
+  "knowledge.delivery.recorded",
+  "knowledge.delivery.observed",
+  "knowledge.delivery.acknowledged",
+  "knowledge.action.checked",
+  "knowledge.proposal.recorded",
+  "knowledge.intake.turn.dropped",
+  "knowledge.migration.recorded",
+] as const;
+
+/** A store item: a kind prefix and a digest, so no item id carries a path or a name. */
+const itemId = { type: "string", pattern: "^[a-z]+_[a-f0-9]{24}$" } as const;
+const itemIds = { type: "array", maxItems: 256, uniqueItems: true, items: itemId } as const;
+const requestId = { type: "string", pattern: "^kwr_[a-f0-9]{24}$" } as const;
+const requestIds = { type: "array", maxItems: 64, uniqueItems: true, items: requestId } as const;
+const planId = { type: "string", pattern: "^kmp_[a-f0-9]{24}$" } as const;
+const proposalId = { type: "string", pattern: "^kpr_[a-f0-9]{24}$" } as const;
+const version = { type: "integer", minimum: 0 } as const;
+const contentHash = { anyOf: [sha256Schema, { type: "null" }] } as const;
+/** sha256 of the provider session id; the id itself never leaves the host. */
+const sessionDigest = sha256Schema;
+const itemKind = {
+  enum: [
+    "owner_rule",
+    "learned_skill",
+    "catalog_entry",
+    "normalization_result",
+    "canonicalization_result",
+    "claim",
+    "relation",
+    "citation",
+    "document_proposal",
+    "lifecycle_baseline",
+  ],
+} as const;
+const occurredAt = timestampSchema;
+
+function payload<const Id extends string, const Properties extends Record<string, unknown>>(
+  id: Id,
+  properties: Properties,
+  optional: readonly (keyof Properties & string)[] = [],
+) {
+  return {
+    $schema: "https://json-schema.org/draft/2020-12/schema",
+    $id: `https://schemas.lervo.dev/v0/${id}-event-payload.schema.json`,
+    type: "object",
+    properties,
+    required: Object.keys(properties).filter((key) => !optional.includes(key)),
+    additionalProperties: false,
+  } as const;
+}
+
+export const knowledgeVersionPublishedEventPayloadSchema = payload("knowledge-version-published", {
+  projectId: projectIdSchema,
+  version: { type: "integer", minimum: 1 },
+  manifestDigest: sha256Schema,
+  baseVersion: version,
+  requestId,
+  writer: { enum: ["local", "hub"] },
+  ruleSetDigest: sha256Schema,
+  itemChanges: {
+    type: "array",
+    minItems: 1,
+    maxItems: 256,
+    items: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        itemId,
+        kind: itemKind,
+        change: { enum: ["added", "changed", "removed"] },
+        contentHash,
+      },
+      required: ["itemId", "kind", "change", "contentHash"],
+    },
+  },
+  occurredAt,
+});
+
+export const knowledgeWriteHeldEventPayloadSchema = payload("knowledge-write-held", {
+  projectId: projectIdSchema,
+  requestId,
+  capturedAt: timestampSchema,
+  reason: { enum: ["hub_unreachable", "writer_busy", "budget_exceeded"] },
+  occurredAt,
+});
+
+export const knowledgeWriteFailedEventPayloadSchema = payload("knowledge-write-failed", {
+  projectId: projectIdSchema,
+  requestId,
+  origin: { enum: ["owner", "lervo"] },
+  failureCode: {
+    enum: ["base_superseded", "request_invalid", "skill_name_taken", "content_invalid"],
+  },
+  retryable: { type: "boolean" },
+  occurredAt,
+});
+
+export const knowledgeStoreConflictRecordedEventPayloadSchema = payload(
+  "knowledge-store-conflict-recorded",
+  {
+    projectId: projectIdSchema,
+    itemId,
+    publishedVersion: version,
+    requestId,
+    baseVersion: version,
+    afterRequestIds: requestIds,
+    proposedContentHash: contentHash,
+    occurredAt,
+  },
+);
+
+export const knowledgeStoreConflictResolvedEventPayloadSchema = payload(
+  "knowledge-store-conflict-resolved",
+  {
+    projectId: projectIdSchema,
+    itemId,
+    chosenContentHash: contentHash,
+    discardedContentHash: contentHash,
+    version,
+    occurredAt,
+  },
+);
+
+export const knowledgeStoreMergedEventPayloadSchema = payload("knowledge-store-merged", {
+  projectId: projectIdSchema,
+  fromHistories: {
+    type: "array",
+    minItems: 2,
+    maxItems: 8,
+    uniqueItems: true,
+    items: sha256Schema,
+  },
+  resolvedItems: itemIds,
+  conflictItems: itemIds,
+  occurredAt,
+});
+
+export const knowledgeDeliveryRecordedEventPayloadSchema = payload("knowledge-delivery-recorded", {
+  sessionDigest,
+  agentId: workforceAgentIdSchema,
+  turnDigest: sha256Schema,
+  version,
+  trigger: { enum: ["session_start", "prompt", "tool_call", "gate"] },
+  selectedRuleIds: itemIds,
+  loadedRuleIds: itemIds,
+  omittedRules: {
+    type: "array",
+    maxItems: 256,
+    items: {
+      type: "object",
+      additionalProperties: false,
+      properties: { itemId, reason: { enum: ["character_limit", "not_applicable"] } },
+      required: ["itemId", "reason"],
+    },
+  },
+  outputCharacters: { type: "integer", minimum: 0 },
+  occurredAt,
+});
+
+export const knowledgeDeliveryObservedEventPayloadSchema = payload("knowledge-delivery-observed", {
+  sessionDigest,
+  turnDigest: sha256Schema,
+  version,
+  observedRuleIds: itemIds,
+  unknownRuleIds: itemIds,
+  evidence: { enum: ["provider_transcript_match"] },
+  occurredAt,
+});
+
+export const knowledgeDeliveryAcknowledgedEventPayloadSchema = payload(
+  "knowledge-delivery-acknowledged",
+  {
+    sessionDigest,
+    agentId: workforceAgentIdSchema,
+    version,
+    ruleSetDigest: sha256Schema,
+    appliedRuleIds: itemIds,
+    occurredAt,
+  },
+);
+
+export const knowledgeActionCheckedEventPayloadSchema = payload(
+  "knowledge-action-checked",
+  {
+    actor: { enum: ["agent", "unmanaged"] },
+    sessionDigest,
+    checkoutDigest: sha256Schema,
+    action: { enum: ["commit", "push", "merge", "claim"] },
+    enforcementPoint: { enum: ["provider_hook", "git_hook", "lervo_cli"] },
+    acknowledgedRuleSetDigest: { anyOf: [sha256Schema, { type: "null" }] },
+    currentRuleSetDigest: { anyOf: [sha256Schema, { type: "null" }] },
+    outcome: { enum: ["allowed", "held", "failed_open"] },
+    versionVerification: { enum: ["verified", "unverified"] },
+    occurredAt,
+  },
+  ["sessionDigest"],
+);
+
+export const knowledgeProposalRecordedEventPayloadSchema = payload(
+  "knowledge-proposal-recorded",
+  {
+    projectId: projectIdSchema,
+    proposalId,
+    documentPathDigest: sha256Schema,
+    kind: { enum: ["freshness", "normalization"] },
+    state: { enum: ["stored", "offered", "applied", "declined", "aged"] },
+    sessionDigest,
+    commitSha: { type: "string", pattern: "^[a-f0-9]{40}$" },
+    reasonCode: { enum: ["out_of_scope", "incorrect", "superseded"] },
+    occurredAt,
+  },
+  ["sessionDigest", "commitSha", "reasonCode"],
+);
+
+export const knowledgeIntakeTurnDroppedEventPayloadSchema = payload(
+  "knowledge-intake-turn-dropped",
+  {
+    projectId: projectIdSchema,
+    turnDigest: sha256Schema,
+    reason: { enum: ["queue_full", "budget_exceeded", "expired"] },
+    queueDepth: { type: "integer", minimum: 0 },
+    occurredAt,
+  },
+);
+
+export const knowledgeMigrationRecordedEventPayloadSchema = payload(
+  "knowledge-migration-recorded",
+  {
+    projectId: projectIdSchema,
+    repositoryId: projectIdSchema,
+    planId,
+    phase: { enum: ["planned", "applied", "verified", "restored"] },
+    itemCount: { type: "integer", minimum: 0 },
+    planDigest: sha256Schema,
+    storeVersion: version,
+    restoredFromVersion: version,
+    checks: {
+      type: "array",
+      maxItems: 16,
+      items: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          checkId: { type: "string", pattern: "^[a-z][a-z0-9_]{0,63}$" },
+          result: { enum: ["passed", "failed"] },
+        },
+        required: ["checkId", "result"],
+      },
+    },
+    occurredAt,
+  },
+  ["restoredFromVersion", "checks"],
+);
