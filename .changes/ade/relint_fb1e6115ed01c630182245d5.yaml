@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_fb1e6115ed01c630182245d5"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "The sidebar reloads the team only when a conversation or a participant comes or goes, not on every refresh of the conversation list"

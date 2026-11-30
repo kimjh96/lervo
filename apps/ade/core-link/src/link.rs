@@ -98,7 +98,7 @@ pub struct Link {
     arguments: Vec<String>,
     codec: Arc<CoreLinkCodec>,
     residents: Mutex<Residents>,
-    /// Taken while following the installed executable, so concurrent checks start it once.
+    /// Held while following the installed executable, so one swap runs at a time.
     following: tokio::sync::Mutex<()>,
     /// The current process's generation, 0 before the first start.
     current: AtomicU64,
@@ -160,13 +160,18 @@ impl Link {
         residents.retire_idle();
     }
 
+    /// Follows the installed executable (`swap`), after any swap already in progress ends.
+    pub async fn follow(&self, deadline: Duration) -> Followed {
+        let _following = self.following.lock().await;
+        self.swap(deadline).await
+    }
+
     /// When the current process runs an executable other than the installed one, starts the
     /// installed one and asks it for `workspace.list`, waiting up to `deadline`. Only a valid
     /// answer makes it current and lets the old one drain; otherwise the new process ends and the
     /// old one stays current. Without a running process nothing happens: the next request starts
-    /// the installed one.
-    pub async fn follow(&self, deadline: Duration) -> Followed {
-        let _following = self.following.lock().await;
+    /// the installed one. The caller holds `following`, so one swap runs at a time.
+    async fn swap(&self, deadline: Duration) -> Followed {
         let (installed, outdated) = {
             let residents = self.residents();
             let Some(current) = residents.current.as_ref().filter(|p| p.is_alive()) else {
@@ -226,7 +231,9 @@ impl Link {
 
     /// Sends `request` along `route` and waits up to `deadline` for its answer, with the
     /// generation of the process that answered. With `refresh`, a `Current` request first follows
-    /// the installed executable, waiting up to `deadline` for a new process to answer.
+    /// the installed executable, waiting up to `deadline` for a new process to answer. While
+    /// another caller already follows it, the request goes to the current process at once: a new
+    /// process that never answers delays only the caller that started it.
     pub async fn request(
         &self,
         request: Map<String, Value>,
@@ -234,8 +241,11 @@ impl Link {
         route: Route,
         refresh: bool,
     ) -> Result<(CoreLinkResponse, u64), LinkError> {
-        if refresh && route == Route::Current {
-            let _ = self.follow(deadline).await;
+        if refresh
+            && route == Route::Current
+            && let Ok(_following) = self.following.try_lock()
+        {
+            let _ = self.swap(deadline).await;
         }
         let process = self.route(route)?;
         let answered = self

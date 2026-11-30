@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 
+import { TERMINAL_CONTEXT_OVERRUN_EXIT_CODE } from "../src/terminal-context-request.js";
 import {
   superviseTerminalContextServer,
   type TerminalContextRuntime,
@@ -128,6 +129,29 @@ it("restarts a server that exits, backing off while it keeps failing", async () 
   started[1]!.child.emit("close", 0);
   await vi.advanceTimersByTimeAsync(200);
   await vi.waitFor(() => expect(started).toHaveLength(3));
+  await supervisor.stop();
+});
+
+it("restarts a server that exited after an overrun at the first delay, however often", async () => {
+  vi.useFakeTimers();
+  const store = await storeWith("a");
+  const { start, started } = fakeStart();
+  const supervisor = superviseTerminalContextServer({ store, start, supports: async () => true });
+  await supervisor.ensure();
+  // Every exit follows a served hook's abandoned work, seconds after the start: by design.
+  for (let exit = 0; exit < 8; exit += 1) {
+    started.at(-1)!.child.emit("close", TERMINAL_CONTEXT_OVERRUN_EXIT_CODE);
+    await vi.advanceTimersByTimeAsync(199);
+    expect(started).toHaveLength(exit + 1);
+    await vi.advanceTimersByTimeAsync(1);
+    await vi.waitFor(() => expect(started).toHaveLength(exit + 2));
+  }
+  // A server that fails still backs off, from the first delay.
+  started.at(-1)!.child.emit("close", 1);
+  await vi.advanceTimersByTimeAsync(399);
+  expect(started).toHaveLength(9);
+  await vi.advanceTimersByTimeAsync(1);
+  await vi.waitFor(() => expect(started).toHaveLength(10));
   await supervisor.stop();
 });
 
