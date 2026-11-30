@@ -187,11 +187,18 @@ async fn reports_the_signal_that_ended_a_process() {
 #[tokio::test]
 async fn reports_a_process_the_session_host_let_go_as_released() {
     let resident = Resident::new("released");
+    // The upgrade is staged beside the program before any start and renamed over it later. On
+    // Linux, writing the program in place leaves it open for writing in any child another test
+    // forks before exec, and the link's next start then fails with "Text file busy". The rename
+    // also leaves the running process its own script.
+    let staged = resident.program.with_file_name("lervo.next");
+    std::fs::copy(&resident.program, &staged).unwrap();
+    let mut text = std::fs::read_to_string(&staged).unwrap();
+    text.push_str("# upgraded\n");
+    std::fs::write(&staged, text).unwrap();
     resident.list().await;
     // An upgrade swaps the process, and the old one, which nothing holds, is let go.
-    let mut text = std::fs::read_to_string(&resident.program).unwrap();
-    text.push_str("# upgraded\n");
-    std::fs::write(&resident.program, text).unwrap();
+    std::fs::rename(&staged, &resident.program).unwrap();
     assert!(!resident.core.follow_install().await);
     assert_eq!(resident.pids().len(), 2);
     assert_eq!(
