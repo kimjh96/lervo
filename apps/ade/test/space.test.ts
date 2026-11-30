@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { layersOf, moveSpace, spaceStep } from "../src/ui/space";
+import { layersOf, moveSpace, returnFade, spaceStep } from "../src/ui/space";
 
 /** An element whose style and animation the test reads, without a DOM. */
 function element() {
@@ -55,5 +55,49 @@ describe("space motion", () => {
       place.animation.cancel();
       expect(place.style.size).toBe(0);
     }
+  });
+
+  it("keeps the clipping for the move that replaced a cancelled one", () => {
+    // A browser reports a cancelled animation later, after the next move has begun.
+    const style = new Map<string, string>();
+    const reports: (() => void)[] = [];
+    const fake = {
+      style: {
+        setProperty: (name: string, value: string) => style.set(name, value),
+        removeProperty: (name: string) => style.delete(name),
+      },
+      animate: () => ({
+        addEventListener: (type: string, listener: () => void) => {
+          if (type === "cancel") reports.push(listener);
+        },
+      }),
+    } as unknown as HTMLElement;
+    moveSpace(fake, { axis: "inline", from: 18, to: 0, duration: 200, hold: true });
+    moveSpace(fake, { axis: "inline", from: 9, to: 18, duration: 200, hold: false });
+    reports[0]?.();
+    expect([...style]).toEqual([["overflow-x", "clip"]]);
+    reports[1]?.();
+    expect(style.size).toBe(0);
+  });
+
+  it("fades an item that came back in from the strength its leaving fade had reached", () => {
+    const fades: unknown[][] = [];
+    const item = {
+      animate: (...fade: unknown[]) => {
+        fades.push(fade);
+        return {};
+      },
+    } as unknown as HTMLElement;
+    const closing = (progress: number | null) =>
+      ({ effect: { getComputedTiming: () => ({ progress }) } }) as unknown as Animation;
+    returnFade(item, closing(0.4));
+    expect(fades[0]?.[0]).toEqual([{ opacity: 0.6 }, { opacity: 1 }]);
+    // A closing move that holds its end has faded the item out.
+    returnFade(item, closing(1));
+    expect(fades[1]?.[0]).toEqual([{ opacity: 0 }, { opacity: 1 }]);
+    // Without a closing move, as under reduced motion, or after a cancelled one, no fade ran.
+    returnFade(item, null);
+    returnFade(item, closing(null));
+    expect(fades).toHaveLength(2);
   });
 });

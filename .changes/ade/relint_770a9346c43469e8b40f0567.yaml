@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_770a9346c43469e8b40f0567"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Keep a sidebar row's working ring on the marks that stay: a mark that comes back while it leaves takes its place again, and a quick fold and unfold no longer leaves sub-conversations shut."

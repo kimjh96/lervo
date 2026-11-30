@@ -1,20 +1,26 @@
-/* Each mark after the first overlaps the one before. The one before is cut away around it, a
-   transparent gap rather than a painted ring, so the marks part cleanly on any surface, the
-   glass included. */
+/* Marks in one group overlap by `--space-4`. Each mark's place gives up half of that on each side,
+   and the group takes the two outer halves back, so the group is as wide as its marks from the
+   first one's edge to the last one's. A place then opens or closes to nothing by itself, wherever
+   it is in the group: the marks beside it keep their own margins and slide. The overlap used to be
+   a margin on each mark after the first, which stayed on the second mark while the first one
+   left, so the group, and the working ring a sidebar row draws around it, ended narrower than the
+   mark that stayed and then jumped back (owner, 2026-11-30). */
 .marks {
   display: inline-flex;
+  padding-inline: calc(var(--space-4) / 2);
 }
 
 .mark {
   display: inline-flex;
   flex: none;
+  margin-inline: calc(var(--space-4) / -2);
 }
 
-.mark + .mark {
-  margin-inline-start: calc(var(--space-4) * -1);
-}
-
-.mark:not(:last-child) {
+/* A mark is cut away around the mark after it, a transparent gap rather than a painted ring, so
+   the marks part cleanly on any surface, the glass included. It is cut only for a mark that stays:
+   one that leaves fades out over the whole mark before it, which is whole again by the time its
+   neighbour is gone instead of filling its gap in one frame. */
+.mark:has(+ .mark:not([data-leaving])) {
   mask-image: radial-gradient(
     circle calc(var(--size-mark-sm) / 2 + var(--border-width-strong)) at
       calc(var(--size-mark-sm) * 1.5 - var(--space-4)) 50%,
