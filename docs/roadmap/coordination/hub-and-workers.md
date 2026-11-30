@@ -3,7 +3,7 @@
 Status: `planned`
 As of: 2026-11-30
 
-This roadmap delivers [ADR-0688](../../decisions/coordination/hosts/0688-run-one-hub-per-organization-and-place-each-agent-on-a-worker.md): one Hub per organization, workers on any environment, automatic placement per agent, a checkpoint at every turn end, and devices paired by QR. [The hosts contract](../../specifications/coordination/hosts.md) governs every increment. Mira's mockup v6 is the UI reference.
+This roadmap delivers [ADR-0688](../../decisions/coordination/hosts/0688-run-one-hub-per-organization-and-place-each-agent-on-a-worker.md): one Hub per organization, workers on any environment, automatic placement per agent, a checkpoint at every turn end, and devices paired by QR. [The hosts contract](../../specifications/coordination/hosts.md) governs every increment. Mira's mockup v7 is the UI reference.
 
 ## Rules for every increment
 

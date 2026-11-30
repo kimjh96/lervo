@@ -4,7 +4,7 @@ Status: `proposed`
 Decision date: 2026-11-30
 Amends: [ADR-0638](../../foundation/0638-keep-lervo-local-first-and-open-to-the-cloud.md) (what a Hub holds; the node role becomes the worker role), [the session-host protocol](../../../specifications/execution/product-surfaces/ade-session-host-protocol.md) (replacing a session host no longer ends its sessions)
 Applies: [ADR-0687](https://github.com/kimjh96/lervo/pull/808) (proposed; the Lervo store, its single writer, and behavior while the Hub is unreachable), [ADR-0679](../../execution/orchestration/0679-hold-only-uncommitted-changes-and-narrow-the-lease-at-a-turns-end.md) (leases at a turn's end), [ADR-0561](../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (cross-check, reversible effect, notice)
-UI reference: Mira's hosts mockup v6 (15 cases and the common rules), kept outside the repository at `~/.lervo/mockups/ade-hosts/`, with v5 under `v5/`
+UI reference: Mira's hosts mockup v7 (15 cases and the common rules; v6 holds the same content), kept outside the repository at `~/.lervo/mockups/ade-hosts/`, with v5 under `v5/`
 
 ## Context
 

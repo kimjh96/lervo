@@ -3,7 +3,7 @@
 Status: `proposed`
 As of: 2026-11-30
 
-This page belongs to [the hosts contract](../hosts.md) for [ADR-0688](../../../decisions/coordination/hosts/0688-run-one-hub-per-organization-and-place-each-agent-on-a-worker.md). Mira's hosts mockup v6 is the reference for every screen named here.
+This page belongs to [the hosts contract](../hosts.md) for [ADR-0688](../../../decisions/coordination/hosts/0688-run-one-hub-per-organization-and-place-each-agent-on-a-worker.md). Mira's hosts mockup v7 is the reference for every screen named here. Case 15's frames are `15-detail`, `15-keep`, `15-pending`, `15-kept`, `15-failed`, and `15-offline`.
 
 ## By mockup case
 
