@@ -33,7 +33,7 @@ The same commit updates every AGENTS.md line that names a moved path or command;
 
 ### One writer per store, a version on every write
 
-- **No Hub:** the host's store writes. It lives under the Lervo home, keyed by project ID, so every checkout and worktree of the project on that host reads one store.
+- **No Hub:** the host's store writes. It lives in the user-state directory, keyed by project ID, so every checkout and worktree of the project on that host reads one store.
 - **Hub connected:** only the Hub writes. Each host keeps a read-only replica.
 - **Two hosts, no Hub:** each host is its own writer with its own history. The histories merge when the hosts join a Hub or one imports the other's export.
 

@@ -12,7 +12,7 @@ Each step is its own pull request, reviewed by Orin, with CLI release intent.
 1. The store, versions, single writer, conflict rule, events, `lervo knowledge rules`, `skills`, and `ack`, the authority flag, and the B1, B2, and B5 find fixes.
 2. Delivery and enforcement (with Juno): adapter capabilities, the session-start set, change delivery at the next tool call with its latency measurement, the Git hooks, `PreToolUse` deny, and the B3 and B5 omission tests.
 3. The Hub writer, read-only replicas, the 15-second heartbeat and reachability, the write outbox for held rules and messages, causal request chains, and history merging.
-4. Writers made authority-aware: intake, canonicalization, normalization, freshness proposals, and practice. Capacity parking removed.
+4. Writers made authority-aware: intake, canonicalization, normalization, freshness proposals, and practice, each routed by `knowledgeOwnerWriteRoute`, which PR 1 adds; a held route queues the rule with `knowledge_writer_upgrade_pending` attention. Capacity parking removed.
 5. The `lervo upgrade` knowledge-store step: plan, apply, verify, restore, history import, the alias table, store export and import, the empty-store notice in the CLI and the ADE, store-mode CI lint, the frozen list, and B4.
 6. Publication, its release holds, and base catch-up removed, after all seven repositories are at `store` authority.
 

@@ -15,13 +15,15 @@ This specification holds the mechanics of [ADR-0687](../../decisions/knowledge/s
 
 ## Stores and writers
 
-A store is host-scoped: an event store and CAS under the Lervo home, at `~/.lervo/knowledge/<projectId>/`, built on the existing SQLite event store and CAS adapters. Every checkout and worktree of the project on that host, ADE workspaces included, reads the same store, so one project on one host reads one version. A store inside a checkout's `.lervo/state` would split between two clones on one host, vanish on a fresh clone, and be deleted with the checkout. The store folds its schema 19 events and writes only once the repository activates writer 19; before that each repository keeps its knowledge in its files.
+A store is host-scoped: an event store and CAS at `knowledge/<projectId>/` in this user's Lervo state directory, built on the existing SQLite event store and CAS adapters. That directory is the one `LERVO_USER_STATE_DIRECTORY` overrides and the knowledge resident is configured with, so the CLI and the resident open one store, and no new setting exists for it. Every checkout and worktree of the project on that host, ADE workspaces included, reads the same store, so one project on one host reads one version. A store inside a checkout's `.lervo/state` would split between two clones on one host, vanish on a fresh clone, and be deleted with the checkout. The store folds its schema 19 events and writes only once the repository activates writer 19; before that each repository keeps its knowledge in its files.
 
 | Setup                 | Writer                                       | Readers                       |
 | --------------------- | -------------------------------------------- | ----------------------------- |
 | One host, no Hub      | That host's store                            | Every session on that host    |
 | Hub connected         | The Hub                                      | Each host's read-only replica |
 | Several hosts, no Hub | Each host's own store, as separate histories | Sessions on the same host     |
+
+Each clone of a project still activates its own event writer. Once the project's authority is `store`, a clone whose writer is older than schema 19 cannot write the store, and its own rule files are read by no one. An owner rule captured there is held in that clone's capture queue with `knowledge_writer_upgrade_pending` attention ("applies after this checkout upgrades") and retried when the follower activates schema 19 there. It is never dropped and never written where no reader looks (product owner, 2026-12-01).
 
 "One writer" means one writer per store history. Two standalone hosts for one project hold two histories until they merge (see [Merging histories](#merging-histories)).
 
