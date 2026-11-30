@@ -23,6 +23,8 @@
 # then does output "mention\n" carry its delivery. A `decoder.send` with a `deliveryId` shows the
 # turn as its sender's message, a `peer_message`, as a core that routes does.
 # Its fifth argument, when given, is a file that gets one line for each `workspace.list`.
+# Output "die\n" (`ZGllCg==`) ends the process with status 1 without an answer, once for each
+# file of starts: the process that starts next answers it as any other output.
 release="${1:-current}"
 reports="${2:-}"
 starts="${3:-}"
@@ -103,6 +105,9 @@ while IFS= read -r line; do
     decoder.answer)
       printf '{"kind":"decoder.decoded","id":%s,"events":[{"kind":"item","content":{"kind":"user_message","text":"Blue"},"createdAtMs":4}],"input":"Qmx1ZQo="}\n' "$id" ;;
     decoder.output)
+      case "$line" in *ZGllCg==*)
+        if [ -n "$starts" ] && [ ! -e "$starts.died" ]; then : > "$starts.died"; exit 1; fi ;;
+      esac
       case "$line" in
         *YXNrCg==*) printf '{"kind":"decoder.decoded","id":%s,"events":[{"kind":"item","content":{"kind":"question","text":"Which color?","choices":{"requestId":"req_1","questions":[{"question":"Which color?","header":"Color","multiSelect":false,"options":[{"label":"Red","description":""},{"label":"Blue","description":""}]}]}},"createdAtMs":3},{"kind":"status","event":"question_asked"}],"input":"YWxsb3cK"}\n' "$id"; continue ;;
         *ZmluaXNoCg==*) printf '{"kind":"decoder.decoded","id":%s,"events":[{"kind":"status","event":"turn_finished"}]}\n' "$id"; continue ;;

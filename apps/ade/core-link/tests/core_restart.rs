@@ -401,3 +401,32 @@ async fn asks_once_for_the_decoders_that_open_together() {
     assert_eq!(resident.listed(), 1);
     assert_eq!(resident.started(), 1);
 }
+
+#[tokio::test]
+async fn decodes_output_again_when_its_process_ends_before_answering() {
+    // Before, the output that waited on a process that ended was replaced by the notice
+    // `core_link_unavailable`, and a turn's end or an agent's answer in it was lost. The
+    // conversation indexes of 2026-11-30 hold 11 such notices between 02:26Z and 03:05Z.
+    let resident = Resident::new("in-flight", "rooms");
+    resident.list().await;
+    let mut decoder = resident.decoder();
+    decoder.send_delivery(DELIVERED, "dlv_1").await;
+    let decoded = decoder.output(b"die\n").await;
+    assert_eq!(resident.started(), 2);
+    assert!(
+        matches!(
+            decoded[..],
+            [
+                Decoded::Conversation(Input::Start { .. }),
+                Decoded::Conversation(Input::Delta { .. }),
+                Decoded::Conversation(Input::Finish)
+            ]
+        ),
+        "{decoded:?}"
+    );
+    // The decoder opened again on the new process, named and routed, and the turn still ends.
+    let opened = resident.collected("decoder.open");
+    assert_eq!(opened.len(), 2, "{opened:?}");
+    assert_named_and_routed(&opened[1]);
+    assert_eq!(deliveries(&decoder.output(b"mention\n").await), 1);
+}

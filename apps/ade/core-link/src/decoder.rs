@@ -144,8 +144,10 @@ impl LinkDecoder {
                 .await;
             let response = match answer {
                 Ok((response, _)) => response,
-                // Its process ended; the decoder's state went with it, as after a restart.
-                Err(LinkError::Replaced) => {
+                // Its process ended, before the request or while it waited; the decoder's state
+                // went with it, as after a restart. The request is sent once more, to the process
+                // that starts, so what it carries is decoded instead of lost.
+                Err(LinkError::Replaced | LinkError::Unavailable) => {
                     self.open = false;
                     continue;
                 }
