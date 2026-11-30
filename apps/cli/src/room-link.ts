@@ -14,6 +14,10 @@ import type { PendingStart } from "./room-starts.js";
 
 export type { RoomSends } from "./room-pending-handoffs.js";
 
+/** What a decoder's session host reads: deliveries (ADR-0657) and a peer's origin (ADR-0670). */
+export const roomReads = (request: Readonly<Record<string, unknown>>) =>
+  [request.deliveries === true, request.peerOrigin === true] as const;
+
 /**
  * What lets a room's answers outlive the resident process (Lervo ADE rooms, "Answers across a
  * restart"): the routing state's file, and a reader of a delivered turn's own transcript.

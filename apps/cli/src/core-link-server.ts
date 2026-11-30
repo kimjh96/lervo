@@ -15,22 +15,15 @@ import { commandAnswer, type Started } from "./core-link-commands.js";
 import type { CoreLinkHandlers } from "./core-link-handlers.js";
 import { lines } from "./core-link-lines.js";
 import { ListChangeLink } from "./core-link-list-change-link.js";
-import { within } from "./core-link-wait.js";
+import { DECODER_ROOM_WAIT_MS, ROOM_RESTORE_WAIT_MS, within } from "./core-link-wait.js";
 import { failedResponse, startedResponse } from "./core-link-responses.js";
-import { RoomLink, type RoomOutput, roomTranscriptContent } from "./room-link.js";
+import { RoomLink, type RoomOutput, roomReads, roomTranscriptContent } from "./room-link.js";
 import type { RoomDelivery } from "./room-router.js";
 import { TurnUsageQueue } from "./core-link-usage-queue.js";
 import { withoutShellOutput } from "./lervo-command-detail.js";
 
 /** Decoders open at once. Each belongs to one native session of the session host. */
 export const MAX_OPEN_DECODERS = 256;
-/** How long the link waits for the room's routing state before it serves without it. */
-const ROOM_RESTORE_WAIT_MS = 2_000;
-/**
- * How long a routed decoder's opening waits for its conversation before it answers without it.
- * The read took 35 to 87 ms on 2026-11-30; past the bound, a turn that ends first is routed late.
- */
-export const DECODER_ROOM_WAIT_MS = 2_000;
 /**
  * Usage records an unnamed decoder holds until the session host names its session. Past this,
  * the oldest are dropped and counted with the queue's drops, never lost silently.
@@ -398,7 +391,3 @@ export class CoreLinkServer {
     return withoutShellOutput(this.handlers.annotate?.(content) ?? content);
   }
 }
-
-/** What a decoder's session host reads: deliveries (ADR-0657) and a peer's origin (ADR-0670). */
-const roomReads = (request: Request) =>
-  [request.deliveries === true, request.peerOrigin === true] as const;

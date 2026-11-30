@@ -2,11 +2,8 @@ import type { HostedDecodedEvent, HostedStreamDecoder } from "@lervo/adapter-con
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CommandFailure } from "../src/command-error-output.js";
-import {
-  type CoreLinkHandlers,
-  CoreLinkServer,
-  DECODER_ROOM_WAIT_MS,
-} from "../src/core-link-server.js";
+import { type CoreLinkHandlers, CoreLinkServer } from "../src/core-link-server.js";
+import { DECODER_ROOM_WAIT_MS } from "../src/core-link-wait.js";
 import { listHostedProviders } from "../src/hosted-session-adapters.js";
 import type { RoomContext } from "../src/room-router.js";
 
