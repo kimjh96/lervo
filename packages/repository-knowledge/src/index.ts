@@ -280,6 +280,7 @@ export {
   inspectHostTerminalRuntime,
 } from "./terminal-runtime-store-health.js";
 export * from "./practice-contract.js";
+export * from "./knowledge-store-items.js";
 export * from "./knowledge-store-ledger.js";
 export * from "./knowledge-store-write.js";
 export * from "./plan-ledger.js";

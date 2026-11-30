@@ -20,6 +20,11 @@ import { knowledgeUsage } from "./knowledge-usage.js";
 import { runKnowledgeCanonicalization } from "./knowledge-canonicalization-command.js";
 import { runKnowledgeRevert } from "./knowledge-revert-command.js";
 import { runKnowledgeWeb } from "./knowledge-web-command.js";
+import {
+  runKnowledgeAck,
+  runKnowledgeRules,
+  runKnowledgeSkills,
+} from "./knowledge-store-command.js";
 export { runKnowledgeMigration } from "./knowledge-migration-command.js";
 export { formatKnowledgeMigrationPlan } from "./knowledge-migration-format.js";
 export { knowledgeUsage } from "./knowledge-usage.js";
@@ -28,7 +33,15 @@ export { knowledgeUsage } from "./knowledge-usage.js";
  * The resident worker and convergence status own their marker handling, and migration settles
  * inside `runKnowledgeMigration`; every other subcommand waits for a live owner first.
  */
-const SELF_SETTLING_SUBCOMMANDS = new Set(["worker", "convergence", "refresh"]);
+const SELF_SETTLING_SUBCOMMANDS = new Set([
+  "worker",
+  "convergence",
+  "refresh",
+  // ADR-0687 store reads and acknowledgements never wait on repository materialization.
+  "rules",
+  "skills",
+  "ack",
+]);
 
 function knowledgeCommandRoot(args: string[], cwd: string): string {
   const index = args.indexOf("--root");
@@ -112,6 +125,9 @@ export async function runKnowledgeCommand(
   }
   if (subcommand === "query") return runKnowledgeQuery(args.slice(1), io);
   if (subcommand === "web") return runKnowledgeWeb(args.slice(1), io);
+  if (subcommand === "rules") return runKnowledgeRules(args.slice(1), io);
+  if (subcommand === "skills") return runKnowledgeSkills(args.slice(1), io);
+  if (subcommand === "ack") return runKnowledgeAck(args.slice(1), io);
   io.stderr(`Specify a supported knowledge subcommand.\n${knowledgeUsage}\n`);
   return 1;
 }

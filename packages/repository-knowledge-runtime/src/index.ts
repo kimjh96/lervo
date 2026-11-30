@@ -20,6 +20,15 @@ export {
   writeKnowledge,
   type KnowledgeStoreErrorCode,
 } from "./knowledge-store.js";
+export {
+  listKnowledgeRules,
+  listKnowledgeSkills,
+  readKnowledgeRule,
+  readKnowledgeSkill,
+  type KnowledgeRuleEntry,
+  type KnowledgeRuleListing,
+  type KnowledgeSkillEntry,
+} from "./knowledge-store-reads.js";
 export { hostModelSelectionDirectory, readHostModelSelection } from "./model-selection-host.js";
 export { TERMINAL_SKILL_EVENT_SCHEMA_VERSION } from "./terminal-skill-events.js";
 export { runAutonomousKnowledgeWorker } from "./worker.js";
