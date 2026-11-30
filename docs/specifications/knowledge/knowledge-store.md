@@ -15,13 +15,13 @@ This specification holds the mechanics of [ADR-0687](../../decisions/knowledge/s
 
 ## Stores and writers
 
-A store is the repository's existing event store and CAS at its evidence root: the main checkout that every linked worktree, ADE workspaces included, already records into. Every worktree of a checkout therefore reads the same version. The store folds its schema 19 events and writes only once the repository activates writer 19; before that each repository keeps its knowledge in its files. A second, separate checkout of the same project keeps its own history, like a second host.
+A store is host-scoped: an event store and CAS under the Lervo home, at `~/.lervo/knowledge/<projectId>/`, built on the existing SQLite event store and CAS adapters. Every checkout and worktree of the project on that host, ADE workspaces included, reads the same store, so one project on one host reads one version. A store inside a checkout's `.lervo/state` would split between two clones on one host, vanish on a fresh clone, and be deleted with the checkout. The store folds its schema 19 events and writes only once the repository activates writer 19; before that each repository keeps its knowledge in its files.
 
-| Setup                                       | Writer                                      | Readers                                         |
-| ------------------------------------------- | ------------------------------------------- | ----------------------------------------------- |
-| One checkout, no Hub                        | That checkout's store                       | Every session in the checkout and its worktrees |
-| Hub connected                               | The Hub                                     | Each host's read-only replica                   |
-| Several hosts or separate checkouts, no Hub | Each one's own store, as separate histories | Sessions in that checkout and its worktrees     |
+| Setup                 | Writer                                       | Readers                       |
+| --------------------- | -------------------------------------------- | ----------------------------- |
+| One host, no Hub      | That host's store                            | Every session on that host    |
+| Hub connected         | The Hub                                      | Each host's read-only replica |
+| Several hosts, no Hub | Each host's own store, as separate histories | Sessions on the same host     |
 
 "One writer" means one writer per store history. Two standalone hosts for one project hold two histories until they merge (see [Merging histories](#merging-histories)).
 
