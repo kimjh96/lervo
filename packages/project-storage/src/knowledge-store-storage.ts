@@ -1,0 +1,90 @@
+// The host store that ADR-0687 keeps Lervo knowledge in: one event store and CAS per project in this
+// user's Lervo state directory, not under a checkout. Every checkout and worktree of a project on one
+// host opens the same store, so they read one version, and the store outlives any checkout.
+import { join } from "node:path";
+import { mkdir } from "node:fs/promises";
+
+import { FileSystemCas } from "@lervo/cas";
+import { SQLiteEventStore, userStateDirectory } from "@lervo/event-store-sqlite";
+import {
+  inspectProjectStorageCoordinates,
+  loadProjectManifest,
+  resolveProjectPaths,
+} from "@lervo/project";
+
+import { validateRepositoryRoot } from "./layout.js";
+import { type ProjectStorage, type ProjectStorageBackends, ProjectStorageError } from "./types.js";
+
+/** What the knowledge store reads and writes: a project's events and content, not its checkout. */
+export type KnowledgeStoreStorage = Pick<
+  ProjectStorage,
+  "manifest" | "writableEventSchemaVersion" | "events" | "artifacts" | "close"
+>;
+
+const PROJECT_ID = /^prj_[A-Za-z0-9_]{1,64}$/u;
+
+/**
+ * The directory of a project's knowledge store under `home`, by default this user's Lervo state
+ * directory. It is the one `LERVO_USER_STATE_DIRECTORY` overrides and the knowledge resident is
+ * configured with, so the CLI and the resident open the same store; no new setting exists for it.
+ */
+export function knowledgeStoreDirectory(projectId: string, home = userStateDirectory()): string {
+  if (!PROJECT_ID.test(projectId))
+    throw new ProjectStorageError("storage_layout_invalid", "The project ID cannot name a store.");
+  return join(home, "knowledge", projectId);
+}
+
+const defaultBackends: ProjectStorageBackends = {
+  openEventStore: (options) => SQLiteEventStore.open(options),
+  openArtifactStore: (root) => FileSystemCas.open(root),
+};
+
+/**
+ * Opens the knowledge store of the project whose checkout is `repositoryRoot`. The checkout gives
+ * only the project ID and the event schema its writer has activated; the store writes schema 19
+ * only after the repository activates it, so a store never holds events a reader cannot read.
+ */
+export async function openKnowledgeStoreStorage(
+  repositoryRoot: string,
+  options: { home?: string; backends?: ProjectStorageBackends } = {},
+): Promise<KnowledgeStoreStorage> {
+  const paths = resolveProjectPaths(repositoryRoot);
+  await validateRepositoryRoot(paths);
+  const manifest = await loadProjectManifest(paths.repositoryRoot);
+  const { writer } = await inspectProjectStorageCoordinates(paths.repositoryRoot);
+  if (writer.projectId !== manifest.projectId)
+    throw new ProjectStorageError(
+      "storage_binding_changed",
+      "The project changed during storage opening.",
+    );
+  const directory = knowledgeStoreDirectory(manifest.projectId, options.home);
+  await mkdir(join(directory, "cas"), { recursive: true, mode: 0o700 });
+  const backends = options.backends ?? defaultBackends;
+  const writableEventSchemaVersion = writer.coordinate.selectedEventSchemaVersion;
+  const events = await backends.openEventStore({
+    path: join(directory, "events.sqlite"),
+    projectId: manifest.projectId,
+    writableEventSchemaVersion,
+  });
+  let artifacts;
+  try {
+    artifacts = await backends.openArtifactStore(join(directory, "cas"));
+  } catch (error) {
+    events.close();
+    throw error;
+  }
+  const opened = artifacts;
+  return {
+    manifest,
+    writableEventSchemaVersion,
+    events,
+    artifacts: opened,
+    async close() {
+      try {
+        await opened.close?.();
+      } finally {
+        events.close();
+      }
+    },
+  };
+}

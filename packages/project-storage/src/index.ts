@@ -4,6 +4,7 @@ export * from "./coordination-records.js";
 export * from "./layout.js";
 export * from "./repository-source-gate.js";
 export * from "./types.js";
+export * from "./knowledge-store-storage.js";
 
 export { watchProjectEventChanges, type ProjectEventWatchOptions } from "./event-wakeup.js";
 /** ADR-0602: the visible state of the event-store wake channel, for health and attention. */

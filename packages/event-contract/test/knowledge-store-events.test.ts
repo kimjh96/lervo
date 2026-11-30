@@ -1,0 +1,314 @@
+import { describe, expect, it } from "vitest";
+import { knowledgeStoreEventTypes, validateSchema, type EventType } from "@lervo/schemas";
+import { knowledgeStoreEventSchemaVersion } from "../src/event-schema-versions.js";
+import { sanitizeEventPayload } from "../src/redaction.js";
+
+const projectId = "prj_knowledge_store1";
+const digest = (letter: string) => `sha256:${letter.repeat(64)}`;
+const ruleId = `rule_${"a".repeat(24)}`;
+const requestId = `kwr_${"b".repeat(24)}`;
+const agentId = `agt_${"c".repeat(24)}`;
+const occurredAt = "2026-11-30T08:00:00.000Z";
+
+const payloads = {
+  "knowledge.version.published": {
+    projectId,
+    version: 1,
+    manifestDigest: digest("1"),
+    baseVersion: 0,
+    requestId,
+    writer: "local",
+    ruleSetDigest: digest("2"),
+    itemChanges: [
+      { itemId: ruleId, kind: "owner_rule", change: "added", contentHash: digest("3") },
+    ],
+    occurredAt,
+  },
+  "knowledge.write.held": {
+    projectId,
+    requestId,
+    capturedAt: occurredAt,
+    reason: "hub_unreachable",
+    occurredAt,
+  },
+  "knowledge.write.failed": {
+    projectId,
+    requestId,
+    origin: "lervo",
+    failureCode: "base_superseded",
+    retryable: true,
+    occurredAt,
+  },
+  "knowledge.store.conflict.recorded": {
+    projectId,
+    itemId: ruleId,
+    publishedVersion: 2,
+    requestId,
+    baseVersion: 1,
+    afterRequestIds: [],
+    proposedContentHash: null,
+    occurredAt,
+  },
+  "knowledge.store.conflict.resolved": {
+    projectId,
+    itemId: ruleId,
+    chosenContentHash: digest("4"),
+    discardedContentHash: null,
+    version: 3,
+    occurredAt,
+  },
+  "knowledge.store.merged": {
+    projectId,
+    fromHistories: [digest("5"), digest("6")],
+    resolvedItems: [],
+    conflictItems: [ruleId],
+    occurredAt,
+  },
+  "knowledge.delivery.recorded": {
+    sessionDigest: digest("7"),
+    agentId,
+    turnDigest: digest("8"),
+    version: 3,
+    trigger: "session_start",
+    selectedRuleIds: [ruleId],
+    loadedRuleIds: [ruleId],
+    omittedRules: [{ itemId: `rule_${"d".repeat(24)}`, reason: "character_limit" }],
+    outputCharacters: 8_412,
+    occurredAt,
+  },
+  "knowledge.delivery.observed": {
+    sessionDigest: digest("7"),
+    turnDigest: digest("8"),
+    version: 3,
+    observedRuleIds: [ruleId],
+    unknownRuleIds: [],
+    evidence: "provider_transcript_match",
+    occurredAt,
+  },
+  "knowledge.delivery.acknowledged": {
+    sessionDigest: digest("7"),
+    agentId,
+    version: 3,
+    ruleSetDigest: digest("2"),
+    appliedRuleIds: [ruleId],
+    occurredAt,
+  },
+  "knowledge.action.checked": {
+    actor: "unmanaged",
+    checkoutDigest: digest("9"),
+    action: "commit",
+    enforcementPoint: "git_hook",
+    acknowledgedRuleSetDigest: null,
+    currentRuleSetDigest: digest("2"),
+    outcome: "allowed",
+    versionVerification: "verified",
+    occurredAt,
+  },
+  "knowledge.proposal.recorded": {
+    projectId,
+    proposalId: `kpr_${"e".repeat(24)}`,
+    documentPathDigest: digest("a"),
+    kind: "freshness",
+    state: "declined",
+    sessionDigest: digest("7"),
+    reasonCode: "out_of_scope",
+    occurredAt,
+  },
+  "knowledge.intake.turn.dropped": {
+    projectId,
+    turnDigest: digest("b"),
+    reason: "queue_full",
+    queueDepth: 32,
+    occurredAt,
+  },
+  "knowledge.migration.recorded": {
+    projectId,
+    repositoryId: projectId,
+    planId: `kmp_${"f".repeat(24)}`,
+    phase: "verified",
+    itemCount: 1_522,
+    planDigest: digest("c"),
+    storeVersion: 1,
+    checks: [{ checkId: "regression_list", result: "passed" }],
+    occurredAt,
+  },
+  "knowledge.rule.state_changed": {
+    projectId,
+    ruleId: `rule_${"a".repeat(24)}`,
+    version: 4,
+    fromState: "active",
+    toState: "superseded",
+    by: "lervo",
+    reason: "merged",
+    supersededBy: `rule_${"b".repeat(24)}`,
+    evidenceRefs: ["evt_knowledgemerge01", 3, digest("9")],
+    occurredAt,
+  },
+  "knowledge.rule.weight_changed": {
+    projectId,
+    ruleId: `rule_${"a".repeat(24)}`,
+    version: 5,
+    fromWeight: "normal",
+    toWeight: "required",
+    by: "lervo",
+    reason: "violations",
+    evidenceRefs: ["evt_violation01", "evt_violation02", "evt_violation03"],
+    occurredAt,
+  },
+  "knowledge.rule.violation_observed": {
+    projectId,
+    ruleId: `rule_${"a".repeat(24)}`,
+    source: "owner_restated",
+    evidenceRef: digest("d"),
+    occurredAt,
+  },
+  "knowledge.notice.recorded": {
+    projectId,
+    noticeId: `kno_${"e".repeat(24)}`,
+    eventRefs: ["evt_knowledgemerge01"],
+    channel: "none",
+    state: "unseen",
+    occurredAt,
+  },
+} as const satisfies Record<(typeof knowledgeStoreEventTypes)[number], Record<string, unknown>>;
+type KnowledgeStoreEventType = keyof typeof payloads;
+const types = Object.keys(payloads) as KnowledgeStoreEventType[];
+
+function envelope(type: EventType, schemaVersion: number, payload: Record<string, unknown>) {
+  return {
+    eventId: "evt_knowledgestore01",
+    projectId,
+    runId: "run_knowledge_store1",
+    sessionId: "ses_knowledge_store1",
+    seq: 1,
+    type,
+    occurredAt,
+    actor: { kind: "system" },
+    schemaVersion,
+    policyVersion: digest("0"),
+    payload,
+    previousHash: null,
+    eventHash: digest("0"),
+  };
+}
+
+describe("the knowledge store (schema 19, ADR-0687)", () => {
+  it("covers every event type and only from schema 19", () => {
+    expect(knowledgeStoreEventSchemaVersion).toBe(19);
+    expect(types.sort()).toEqual([...knowledgeStoreEventTypes].sort());
+    for (const type of types)
+      for (let schemaVersion = 1; schemaVersion <= 19; schemaVersion++)
+        expect(
+          validateSchema("event", envelope(type, schemaVersion, payloads[type])).valid,
+          `${type} ${schemaVersion}`,
+        ).toBe(schemaVersion >= 19);
+  });
+
+  it("keeps identifiers, digests, and counts, and drops text, paths, and raw session ids", () => {
+    for (const type of types) {
+      expect(sanitizeEventPayload(type, payloads[type]).payload, type).toEqual(payloads[type]);
+      const extra = sanitizeEventPayload(type, {
+        ...payloads[type],
+        ruleText: "Respond to the owner in Korean.",
+        documentPath: "docs/foundation/code-convention.md",
+        providerSessionId: "0f6a3c1e-4b6d-4c1a-9d6e-2f4b8a1c3d5e",
+      });
+      expect(extra.payload, type).toEqual(payloads[type]);
+      expect(extra.redactions.map((redaction) => redaction.path).sort()).toEqual([
+        "$.documentPath",
+        "$.providerSessionId",
+        "$.ruleText",
+      ]);
+    }
+  });
+
+  it("refuses payloads outside their closed shapes", () => {
+    const invalid: [KnowledgeStoreEventType, Record<string, unknown>][] = [
+      ["knowledge.version.published", { ...payloads["knowledge.version.published"], version: 0 }],
+      [
+        "knowledge.version.published",
+        { ...payloads["knowledge.version.published"], itemChanges: [] },
+      ],
+      [
+        "knowledge.version.published",
+        {
+          ...payloads["knowledge.version.published"],
+          itemChanges: [
+            {
+              itemId: "docs/instructions/generated/rule_a.md",
+              kind: "owner_rule",
+              change: "added",
+              contentHash: digest("3"),
+            },
+          ],
+        },
+      ],
+      ["knowledge.write.held", { ...payloads["knowledge.write.held"], reason: "offline" }],
+      ["knowledge.write.failed", { ...payloads["knowledge.write.failed"], origin: "agent" }],
+      // The rule lifecycle: no proposed state or unanswered expiry, a weight changes only by the
+      // owner or Lervo, and a violation names its evidence only by ID or digest.
+      [
+        "knowledge.rule.weight_changed",
+        { ...payloads["knowledge.rule.weight_changed"], by: "agent" },
+      ],
+      [
+        "knowledge.rule.state_changed",
+        { ...payloads["knowledge.rule.state_changed"], reason: "unanswered" },
+      ],
+      [
+        "knowledge.rule.state_changed",
+        { ...payloads["knowledge.rule.state_changed"], toState: "proposed" },
+      ],
+      ["knowledge.notice.recorded", { ...payloads["knowledge.notice.recorded"], eventRefs: [] }],
+      ["knowledge.notice.recorded", { ...payloads["knowledge.notice.recorded"], state: "shown" }],
+      [
+        "knowledge.rule.state_changed",
+        { ...payloads["knowledge.rule.state_changed"], evidenceRefs: ["Respond in Korean."] },
+      ],
+      // A change Lervo made on its own names its evidence.
+      [
+        "knowledge.rule.state_changed",
+        { ...payloads["knowledge.rule.state_changed"], evidenceRefs: [] },
+      ],
+      [
+        "knowledge.rule.weight_changed",
+        { ...payloads["knowledge.rule.weight_changed"], evidenceRefs: [] },
+      ],
+      [
+        "knowledge.rule.violation_observed",
+        { ...payloads["knowledge.rule.violation_observed"], evidenceRef: "Respond in Korean." },
+      ],
+      [
+        "knowledge.delivery.recorded",
+        { ...payloads["knowledge.delivery.recorded"], trigger: "stop" },
+      ],
+      [
+        "knowledge.delivery.observed",
+        { ...payloads["knowledge.delivery.observed"], evidence: "prepared" },
+      ],
+      [
+        "knowledge.delivery.acknowledged",
+        { ...payloads["knowledge.delivery.acknowledged"], sessionDigest: "ses_1" },
+      ],
+      ["knowledge.action.checked", { ...payloads["knowledge.action.checked"], outcome: "denied" }],
+      [
+        "knowledge.action.checked",
+        { ...payloads["knowledge.action.checked"], versionVerification: "provisional" },
+      ],
+      [
+        "knowledge.proposal.recorded",
+        { ...payloads["knowledge.proposal.recorded"], state: "rejected" },
+      ],
+      [
+        "knowledge.intake.turn.dropped",
+        { ...payloads["knowledge.intake.turn.dropped"], queueDepth: -1 },
+      ],
+      [
+        "knowledge.migration.recorded",
+        { ...payloads["knowledge.migration.recorded"], phase: "cleaned" },
+      ],
+    ];
+    for (const [type, payload] of invalid)
+      expect(() => sanitizeEventPayload(type, payload), JSON.stringify(payload)).toThrow();
+  });
+});

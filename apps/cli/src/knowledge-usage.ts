@@ -25,4 +25,7 @@ export const knowledgeUsage = `  lervo knowledge refresh [--root <path>] [--rebu
   lervo knowledge lint [--root <path>] [--json]
   lervo knowledge web stats [--root <path>] [--json]
   lervo knowledge web suspects --since <revision> [--root <path>] [--json]
+  lervo knowledge rules [show <rule-id>] [--root <path>] [--json]
+  lervo knowledge skills [show <name>] [--root <path>] [--json]
+  lervo knowledge ack --version <n> [--applied <rule-id>...] [--session <provider-session-id>] [--agent <agent-id>] [--root <path>] [--json]
   lervo knowledge query [--record] [--verify-artifact <path> --expected-plan <sha256> [--baseline <path>] [--verification-definition <path>]] [--root <path>] [--path <target-path>] [--artifact <kind>] [--action <action>] [--continuation <text>] [--json] <query>`;

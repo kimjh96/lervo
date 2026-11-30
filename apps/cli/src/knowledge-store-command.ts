@@ -1,0 +1,211 @@
+import { resolve } from "node:path";
+import { parseArgs } from "node:util";
+
+import { openKnowledgeStoreStorage } from "@lervo/project-storage";
+import { sha256 } from "@lervo/repository-knowledge";
+import {
+  acknowledgeKnowledge,
+  listKnowledgeRules,
+  listKnowledgeSkills,
+  readKnowledgeRule,
+  readKnowledgeSkill,
+} from "@lervo/repository-knowledge-runtime";
+
+import { writeCommandError } from "./command-error-output.js";
+import {
+  formatKnowledgeRule,
+  formatKnowledgeRules,
+  formatKnowledgeSkills,
+} from "./knowledge-store-format.js";
+import { resolveCommandRoots } from "./terminal-roots.js";
+import type { CliIo } from "./types.js";
+
+export const knowledgeStoreUsage = [
+  "  lervo knowledge rules [show <rule-id>] [--root <path>] [--json]",
+  "  lervo knowledge skills [show <name>] [--root <path>] [--json]",
+  "  lervo knowledge ack --version <n> [--applied <rule-id>...] [--session <provider-session-id>] [--agent <agent-id>] [--root <path>] [--json]",
+].join("\n");
+
+const AGENT_ID = /^agt_[a-f0-9]{24}$/u;
+
+class KnowledgeStoreUsageError extends Error {}
+
+/**
+ * The provider session this command runs in. Claude Code names it in its environment; a provider
+ * that does not passes `--session`. Only its sha256 is recorded.
+ */
+function providerSessionId(explicit: string | undefined, environment: NodeJS.ProcessEnv) {
+  return explicit ?? environment.CLAUDE_CODE_SESSION_ID;
+}
+
+async function withStorage<T>(
+  io: CliIo,
+  root: string | undefined,
+  action: (input: {
+    storage: Awaited<ReturnType<typeof openKnowledgeStoreStorage>>;
+    executionRoot: string;
+  }) => Promise<T>,
+): Promise<T> {
+  // ADR-0687: the store is the project's, under the Lervo home, so every checkout reads one version.
+  const roots = await resolveCommandRoots(resolve(io.cwd, root ?? "."));
+  const storage = await openKnowledgeStoreStorage(roots.evidenceRoot);
+  try {
+    return await action({ storage, executionRoot: roots.executionRoot });
+  } finally {
+    await storage.close();
+  }
+}
+
+/** `lervo knowledge rules [show <rule-id>]`: the owner rules readers use now, with the version. */
+export async function runKnowledgeRules(args: string[], io: CliIo): Promise<number> {
+  const json = args.includes("--json");
+  try {
+    const { values, positionals } = parseArgs({
+      args,
+      strict: true,
+      allowPositionals: true,
+      options: {
+        root: { type: "string" },
+        json: { type: "boolean" },
+      },
+    });
+    const [action, ruleId] = positionals;
+    if (action === undefined && positionals.length === 0) {
+      const listing = await withStorage(io, values.root, (input) =>
+        listKnowledgeRules(input.storage, input.executionRoot),
+      );
+      io.stdout(
+        json
+          ? `${JSON.stringify({ schemaVersion: 1, ...listing }, null, 2)}\n`
+          : formatKnowledgeRules(listing),
+      );
+      return 0;
+    }
+    if (action !== "show" || ruleId === undefined || positionals.length !== 2)
+      throw new KnowledgeStoreUsageError(`Specify \`rules\` or \`rules show <rule-id>\`.`);
+    const rule = await withStorage(io, values.root, (input) =>
+      readKnowledgeRule(input.storage, input.executionRoot, ruleId),
+    );
+    if (rule === null) {
+      io.stderr(`No owner rule ${ruleId} exists.\n`);
+      return 1;
+    }
+    io.stdout(
+      json
+        ? `${JSON.stringify({ schemaVersion: 1, ruleId, ...rule }, null, 2)}\n`
+        : formatKnowledgeRule(rule),
+    );
+    return 0;
+  } catch (error) {
+    return fail(io, error, json);
+  }
+}
+
+/** `lervo knowledge skills [show <name>]`: the index of learned skills, or one skill in full. */
+export async function runKnowledgeSkills(args: string[], io: CliIo): Promise<number> {
+  const json = args.includes("--json");
+  try {
+    const { values, positionals } = parseArgs({
+      args,
+      strict: true,
+      allowPositionals: true,
+      options: {
+        root: { type: "string" },
+        json: { type: "boolean" },
+      },
+    });
+    const [action, name] = positionals;
+    if (positionals.length === 0) {
+      const listing = await withStorage(io, values.root, (input) =>
+        listKnowledgeSkills(input.storage),
+      );
+      io.stdout(
+        json
+          ? `${JSON.stringify({ schemaVersion: 1, ...listing }, null, 2)}\n`
+          : formatKnowledgeSkills(listing),
+      );
+      return 0;
+    }
+    if (action !== "show" || name === undefined || positionals.length !== 2)
+      throw new KnowledgeStoreUsageError(`Specify \`skills\` or \`skills show <name>\`.`);
+    const text = await withStorage(io, values.root, (input) =>
+      readKnowledgeSkill(input.storage, name),
+    );
+    if (text === null) {
+      io.stderr(`The store has no learned skill named ${name}.\n`);
+      return 1;
+    }
+    io.stdout(json ? `${JSON.stringify({ schemaVersion: 1, name, text }, null, 2)}\n` : text);
+    return 0;
+  } catch (error) {
+    return fail(io, error, json);
+  }
+}
+
+/**
+ * `lervo knowledge ack --version <n>`: records that this agent session saw version `n`, so the
+ * consequential-action gate stops holding it. A person never needs this; only agent sessions are
+ * held.
+ */
+export async function runKnowledgeAck(
+  args: string[],
+  io: CliIo,
+  environment: NodeJS.ProcessEnv = process.env,
+): Promise<number> {
+  const json = args.includes("--json");
+  try {
+    const { values, positionals } = parseArgs({
+      args,
+      strict: true,
+      allowPositionals: true,
+      options: {
+        root: { type: "string" },
+        json: { type: "boolean" },
+        version: { type: "string" },
+        applied: { type: "string", multiple: true },
+        session: { type: "string" },
+        agent: { type: "string" },
+      },
+    });
+    if (positionals.length !== 0 || typeof values.version !== "string")
+      throw new KnowledgeStoreUsageError("`ack` takes --version and no positional argument.");
+    const version = Number(values.version);
+    if (!/^\d+$/u.test(values.version) || !Number.isSafeInteger(version))
+      throw new KnowledgeStoreUsageError("--version is a store version number, such as 3.");
+    const agentId = values.agent ?? environment.LERVO_AGENT_ID;
+    if (agentId === undefined || !AGENT_ID.test(agentId))
+      throw new KnowledgeStoreUsageError(
+        "Only an agent session acknowledges a version; pass --agent or run it from the agent's session.",
+      );
+    const sessionId = providerSessionId(values.session, environment);
+    if (sessionId === undefined || sessionId.trim() === "")
+      throw new KnowledgeStoreUsageError(
+        "This provider does not name its session; pass --session with the provider session id.",
+      );
+    const acknowledged = await withStorage(io, values.root, async (input) =>
+      acknowledgeKnowledge(input.storage, {
+        sessionDigest: sha256(sessionId),
+        agentId,
+        version,
+        appliedRuleIds: values.applied ?? [],
+      }),
+    );
+    io.stdout(
+      json
+        ? `${JSON.stringify({ schemaVersion: 1, ...acknowledged }, null, 2)}\n`
+        : `Acknowledged Lervo knowledge v${acknowledged.version} (rule set ${acknowledged.ruleSetDigest}).\n`,
+    );
+    return 0;
+  } catch (error) {
+    return fail(io, error, json);
+  }
+}
+
+function fail(io: CliIo, error: unknown, json: boolean): number {
+  if (error instanceof KnowledgeStoreUsageError || error instanceof TypeError) {
+    io.stderr(`${error.message}\n${knowledgeStoreUsage}\n`);
+    return 1;
+  }
+  writeCommandError(io, error, { json });
+  return 1;
+}

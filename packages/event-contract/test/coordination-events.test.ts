@@ -67,7 +67,7 @@ describe("claims in ADE conversations (schema 16, Lervo ADE coordination)", () =
   it("are event types only from schema 16", () => {
     expect(coordinationEventSchemaVersion).toBe(16);
     for (const type of types)
-      for (let schemaVersion = 1; schemaVersion <= 18; schemaVersion++)
+      for (let schemaVersion = 1; schemaVersion <= 19; schemaVersion++)
         expect(validateSchema("event", envelope(type, schemaVersion, payloads[type])).valid).toBe(
           schemaVersion >= 16,
         );
@@ -160,7 +160,7 @@ describe("a conversation's lease narrowing (schema 18, Lervo ADE coordination)",
 
   it("is an event type only from schema 18", () => {
     expect(leaseNarrowingEventSchemaVersion).toBe(18);
-    for (let schemaVersion = 1; schemaVersion <= 18; schemaVersion++)
+    for (let schemaVersion = 1; schemaVersion <= 19; schemaVersion++)
       expect(
         validateSchema("event", envelope("assignment.lease.narrowed", schemaVersion, narrowed))
           .valid,
@@ -230,7 +230,7 @@ describe("an agent's conversation note (schema 16, ADR-0454)", () => {
   it("is refused below schema 16, while the other kinds stay readable", () => {
     const valid = (payload: Record<string, unknown>, schemaVersion: number) =>
       validateSchema("event", envelope("agent.context.promoted", schemaVersion, payload)).valid;
-    for (let schemaVersion = 1; schemaVersion <= 18; schemaVersion++)
+    for (let schemaVersion = 1; schemaVersion <= 19; schemaVersion++)
       expect(valid(note, schemaVersion), String(schemaVersion)).toBe(schemaVersion >= 16);
     expect(valid(promoted, 15)).toBe(true);
     expect(valid(promoted, 16)).toBe(true);
