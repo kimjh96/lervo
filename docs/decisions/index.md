@@ -14,6 +14,7 @@ Lervo groups decisions by bounded semantic domain. Numeric ADR prefixes are stab
 - [Knowledge semantics](knowledge/semantics/)
 - [Repository knowledge](knowledge/repository/)
 - [Search](search/)
+- [Coordination hosts](coordination/hosts/)
 - [Coordination sync](coordination/sync/)
 - [Coordination remote control](coordination/remote-control/)
 - [Coordination conversations](coordination/conversations/)

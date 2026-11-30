@@ -41,7 +41,7 @@ pub use link::LinkError;
 use link::{Followed, Link, Route};
 use names::{
     BASE_COMMANDS, DECODER_DELIVERIES, DECODER_IMAGES, DECODER_INTERRUPT, DECODER_QUESTIONS,
-    DECODER_SESSION, ROOM_INTERRUPTED, ROOM_RUNNING,
+    DECODER_SESSION, ROOM_RUNNING,
 };
 use reviving::Reviving;
 use sinks::Sinks;

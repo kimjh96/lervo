@@ -1284,22 +1284,54 @@
   ],
   "conversation.turn.took": [
     {
-      "type": 6,
-      "value": "minutes",
+      "type": 5,
+      "value": "shape",
       "options": {
-        "=0": {
+        "h": {
           "value": [
             {
               "type": 1,
-              "value": "seconds"
+              "value": "hours"
             },
             {
               "type": 0,
-              "value": "s"
+              "value": "h"
             }
           ]
         },
-        "other": {
+        "hm": {
+          "value": [
+            {
+              "type": 1,
+              "value": "hours"
+            },
+            {
+              "type": 0,
+              "value": "h "
+            },
+            {
+              "type": 1,
+              "value": "minutes"
+            },
+            {
+              "type": 0,
+              "value": "m"
+            }
+          ]
+        },
+        "m": {
+          "value": [
+            {
+              "type": 1,
+              "value": "minutes"
+            },
+            {
+              "type": 0,
+              "value": "m"
+            }
+          ]
+        },
+        "ms": {
           "value": [
             {
               "type": 1,
@@ -1318,10 +1350,20 @@
               "value": "s"
             }
           ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 1,
+              "value": "seconds"
+            },
+            {
+              "type": 0,
+              "value": "s"
+            }
+          ]
         }
-      },
-      "offset": 0,
-      "pluralType": "cardinal"
+      }
     }
   ],
   "conversation.turn.unchecked": [

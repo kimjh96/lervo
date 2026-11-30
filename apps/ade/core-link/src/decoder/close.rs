@@ -4,15 +4,16 @@
 use serde_json::json;
 
 use super::LinkDecoder;
+use crate::CLOSE_DEADLINE;
 use crate::link::Route;
-use crate::{CLOSE_DEADLINE, ROOM_INTERRUPTED};
+use crate::names::ROOM_INTERRUPTED;
 
 impl LinkDecoder {
     /// Sends `decoder.close` to the process the decoder is open on, which forgets the decoder,
-    /// and lets go of that process. The resident process keeps at most 256 decoders and frees one
-    /// only when it is closed, so a decoder left open after its session ended would count against
-    /// every later session. A decoder that never opened, or whose process ended, has nothing to
-    /// close. The answer is the decoder's ID whenever a resident process opened it.
+    /// and lets go of that process. The resident process keeps at most 256 decoders, so a decoder
+    /// left open after its session ended counts against every later session until the process
+    /// releases it by its own rules. A decoder that never opened, or whose process ended, has
+    /// nothing to close. The answer is the decoder's ID whenever a resident process opened it.
     ///
     /// Only a process that advertised `room.interrupted` hears the close: the name says that the
     /// process closes a turn its session ended in as interrupted, without routing it. A resident
@@ -29,8 +30,10 @@ impl LinkDecoder {
             self.open = false;
             let request = json!({"kind": "decoder.close", "decoderId": self.decoder_id});
             let route = Route::Holder(self.generation);
-            // A process that does not answer keeps the decoder; the session's end does not wait
-            // longer for it.
+            // `open` turns false before the answer, so the session's end never waits twice. A
+            // process that does not answer keeps the decoder, which no run uses again once its
+            // session ended; the resident process releases it by its own rules, such as at its
+            // bound of 256, and later by the exit report's `decoderId`.
             let _ = self
                 .core
                 .ask_along(request, CLOSE_DEADLINE, route, false)

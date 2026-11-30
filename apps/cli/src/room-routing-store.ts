@@ -14,10 +14,10 @@ import {
   type DeliveredTurn,
   EMPTY_ROUTING_STATE,
   type PendingDelivery,
-  readRoutingState,
   type RoutingChange,
   type RoutingState,
 } from "./room-routing-state.js";
+import { readRoutingState } from "./room-routing-read.js";
 import { keepUnreadableRouting } from "./room-routing-unreadable.js";
 
 const MAX_FILE_BYTES = 4 * 1024 * 1024;
@@ -71,6 +71,19 @@ export function roomRoutingFile(path: string, now: () => number = Date.now): Rou
   };
 }
 
+/** Whether the resident process of a holder `<pid>:<instance>` still runs, as the system says. */
+export function residentAlive(holder: string): boolean {
+  const pid = Number.parseInt(holder, 10);
+  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    // A process of another user exists too; only a missing one is gone.
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
 export class RoomRoutingStore {
   private state: RoutingState = EMPTY_ROUTING_STATE;
   private queued: RoutingChange[] = [];
@@ -78,15 +91,19 @@ export class RoomRoutingStore {
   private running: Promise<void> | null = null;
   /** Whether the last pump wrote what it was asked to. */
   private settled = true;
-  /** This store's claims, each named apart from every other process's. */
-  private readonly claimant = crypto.randomUUID();
+  /** This resident process, as the claims it makes name it: `<pid>:<instance>`. */
+  readonly holder = `${process.pid}:${crypto.randomUUID()}`;
   private claims = 0;
+  /** The changes of the routing that runs now, held for its close. */
+  private routing: RoutingChange[] | null = null;
 
   constructor(
     private readonly now: () => number = Date.now,
     /** Absent, the state lives only as long as the process, as it did before it was kept. */
     private readonly file?: RoutingFile,
     private readonly track: (task: Promise<void>) => void = () => undefined,
+    /** Whether the resident process a claim names still runs. */
+    private readonly alive: (holder: string) => boolean = residentAlive,
   ) {}
 
   /**
@@ -134,6 +151,11 @@ export class RoomRoutingStore {
 
   private change(change: RoutingChange): void {
     this.state = applyRoutingChange(this.state, change);
+    // What a routing changes is written with its close, or not at all.
+    if (this.routing !== null) {
+      this.routing.push(change);
+      return;
+    }
     if (this.file === undefined) return;
     this.queued.push(change);
     void this.sync();
@@ -183,30 +205,85 @@ export class RoomRoutingStore {
     this.change({ kind: "delivered", turn });
   }
 
-  /** Closes a mention's delivered turn: it was routed, or it ended with nothing to route. */
-  answered(mentionId: string): void {
-    this.change({ kind: "answered", mentionId, atMs: this.now() });
+  /** Whether a process that still runs holds a claim on the turn, this one or another. */
+  claimed(turn: DeliveredTurn): boolean {
+    const holder = turn.claim?.holder;
+    return holder !== undefined && (holder === this.holder || this.alive(holder));
   }
 
   /**
    * Claims a mention's delivered turn for routing, so that it is routed once whoever sees its
    * end: this process's live path, its recovery, or another resident process. The claim is
-   * written under the file's lock before the answer, and the first one stands. Without a file
-   * the claim is decided at once. With one, a file that cannot be written or takes longer than
-   * {@link CLAIM_WAIT_MS} leaves this process to decide alone, as before the state was kept.
+   * written under the file's lock before the answer, and the claim that holds the turn stands
+   * while its process runs. A claim whose process ended is taken over, so a turn claimed by a
+   * process that ended before it answered is still routed. It answers the claim's name, which
+   * {@link close} needs, or null when another claim holds the turn.
+   *
+   * Without a file the claim is decided at once. With one, a file that cannot be written or
+   * takes longer than {@link CLAIM_WAIT_MS} leaves this process to decide alone, as before the
+   * state was kept.
    */
-  claim(mentionId: string): boolean | Promise<boolean> {
-    if (this.isAnswered(mentionId)) return false;
-    const by = `${this.claimant}:${++this.claims}`;
-    this.change({ kind: "claim", mentionId, atMs: this.now(), by });
-    if (this.file === undefined) return true;
-    const mine = () =>
-      this.state.answered.find((answered) => answered.mentionId === mentionId)?.by === by;
-    let timer: NodeJS.Timeout | undefined;
-    const late = new Promise<boolean>((resolve) => {
-      timer = setTimeout(() => resolve(true), CLAIM_WAIT_MS);
+  claim(mentionId: string): string | null | Promise<string | null> {
+    if (this.isAnswered(mentionId)) return null;
+    const turn = this.state.receipts.find((kept) => kept.mentionId === mentionId);
+    if (turn !== undefined && this.claimed(turn)) return null;
+    const by = `${this.holder}:${++this.claims}`;
+    const over = turn?.claim?.by;
+    this.change({
+      kind: "claim",
+      mentionId,
+      atMs: this.now(),
+      by,
+      holder: this.holder,
+      ...(over === undefined ? {} : { over }),
     });
-    return Promise.race([this.sync().then(mine), late]).finally(() => clearTimeout(timer));
+    const mine = () => (this.claimOf(mentionId) === by ? by : null);
+    if (this.file === undefined) return mine();
+    return this.written(mine, by);
+  }
+
+  /** What `read` says once the file took this store's changes, or `alone` past the wait. */
+  private written<T>(read: () => T, alone: T): Promise<T> {
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<T>((resolve) => {
+      timer = setTimeout(() => resolve(alone), CLAIM_WAIT_MS);
+    });
+    return Promise.race([this.sync().then(read), late]).finally(() => clearTimeout(timer));
+  }
+
+  /** The claim that holds or closed the mention's turn, or undefined. */
+  private claimOf(mentionId: string): string | undefined {
+    return (
+      this.state.receipts.find((turn) => turn.mentionId === mentionId)?.claim?.by ??
+      this.state.answered.find((answered) => answered.mentionId === mentionId)?.by
+    );
+  }
+
+  /**
+   * Routes the turn this process claimed as `by`, and closes its mention. Everything `route`
+   * changes here is written with the close, in one update of the file, and the file takes it
+   * only while that claim still holds the turn. `closed` says whether it did: when another
+   * process took the claim over meanwhile, nothing of this routing is kept, and the caller
+   * drops what `route` answered. A file that cannot be written, or takes longer than
+   * {@link CLAIM_WAIT_MS}, leaves this process to decide alone.
+   */
+  close<T>(
+    mentionId: string,
+    by: string,
+    route: () => T,
+  ): { routed: T; closed: boolean | Promise<boolean> } {
+    const changes: RoutingChange[] = [];
+    this.routing = changes;
+    let routed: T;
+    try {
+      routed = route();
+    } finally {
+      this.routing = null;
+    }
+    this.change({ kind: "answered", mentionId, atMs: this.now(), by, changes });
+    const stood = () =>
+      this.state.answered.find((answered) => answered.mentionId === mentionId)?.by === by;
+    return { routed, closed: this.file === undefined ? stood() : this.written(stood, true) };
   }
 
   /** The agent's session that worked last in the conversation, or null when none is kept. */

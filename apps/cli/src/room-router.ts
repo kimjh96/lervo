@@ -14,16 +14,10 @@ import { RoomLedger } from "./room-ledger.js";
 import { OwnerTurns } from "./room-owner-turns.js";
 import type { DeliveredTurn } from "./room-routing-state.js";
 import { RoomRoutingStore } from "./room-routing-store.js";
+import { NOTHING, TurnClosing } from "./room-turn-closing.js";
 import type { PendingSend } from "./room-sends.js";
 import type { PendingStart } from "./room-starts.js";
-import {
-  endTurn,
-  type EndedTurn,
-  followTurn,
-  receiptOf,
-  resumedTurn,
-  type SessionTurn,
-} from "./room-turn.js";
+import { endTurn, followTurn, resumedTurn, type SessionTurn } from "./room-turn.js";
 import type { TeamAgent } from "./workspace-participants.js";
 
 export type { RoomContext, RoomDelivery } from "./room-delivery.js";
@@ -33,8 +27,6 @@ export {
   EXCHANGE_WINDOW_MS,
   type Routed,
 } from "./room-exchange.js";
-
-const NOTHING = (): Routed => ({ events: [], deliveries: [] });
 
 /**
  * Follows every room session's turns and hands each finished turn to the exchange, which decides
@@ -53,6 +45,8 @@ export class RoomRouter {
   private readonly activity: SessionActivity;
   /** Which agents each owner's turn reached, so one the interface could not check is routed. */
   private readonly ownerTurns: OwnerTurns;
+  /** Claims and closes delivered turns, so each is routed once between processes. */
+  private readonly closings: TurnClosing;
 
   constructor(
     private readonly now: () => number = Date.now,
@@ -75,6 +69,7 @@ export class RoomRouter {
       (code, parameters) => this.notice(code, parameters),
       (workspaceId, agentId, sessions) => this.working(workspaceId, agentId, sessions),
     );
+    this.closings = new TurnClosing(routing, this.exchange, this.ledger, this.late, this.turns);
   }
 
   /** Records what the core loaded about a session's conversation. */
@@ -259,19 +254,6 @@ export class RoomRouter {
   }
 
   /**
-   * Routes an ended turn. A delivered turn is claimed first, in the routing state and under its
-   * file's lock, so that this process's live path, its recovery, and another resident process
-   * route it once between them: whoever claims second skips it. The answer waits for a claim
-   * the file has to confirm.
-   */
-  private settle(context: RoomContext, ended: EndedTurn): Routed | Promise<Routed> {
-    const route = (claimed: boolean) => (claimed ? this.exchange.route(context, ended) : NOTHING());
-    if (ended.receipt === undefined) return route(true);
-    const claimed = this.routing.claim(ended.receipt.mentionId);
-    return typeof claimed === "boolean" ? route(claimed) : claimed.then(route);
-  }
-
-  /**
    * Follows a session's decoded output, and answers what its finished turn sets off. `later`
    * holds what a delivered turn's end sets off once its claim is confirmed. A turn that ends
    * before the session's conversation loaded waits for it; {@link routeLate} routes it.
@@ -300,7 +282,7 @@ export class RoomRouter {
       }
       routed.deliveries.push(...this.unchecked(context, owner, ended?.text ?? null));
       if (ended === null) continue;
-      const finished = this.settle(context, ended);
+      const finished = this.closings.settle(context, ended);
       if (finished instanceof Promise) routed.later.push(finished);
       else {
         routed.events.push(...finished.events);
@@ -350,41 +332,23 @@ export class RoomRouter {
       deliveries: [...owner, ...routed.deliveries],
     });
     if (late.ended === null) return withOwner(NOTHING());
-    const settled = this.settle(context, late.ended);
+    const settled = this.closings.settle(context, late.ended);
     return settled instanceof Promise ? settled.then(withOwner) : withOwner(settled);
   }
 
-  /**
-   * The delivered turns whose end was not routed, every session's or one session's, oldest
-   * first, and whether the session's running turn still holds each: one it holds may yet end here.
-   */
+  /** The delivered turns whose end was not routed ({@link TurnClosing.open}). */
   open(sessionId?: string): { turn: DeliveredTurn; held: boolean }[] {
-    return this.routing.open(sessionId).map((turn) => ({
-      turn,
-      held: this.turns.get(turn.sessionId)?.receipt?.mentionId === turn.mentionId,
-    }));
+    return this.closings.open(sessionId);
   }
 
-  /**
-   * Routes a delivered turn whose end the router never saw, from the message its transcript says
-   * it ended with, or closes it when it ended with none. The turn is claimed like one that ends
-   * here, so it is routed once however often this is asked, whether or not its own end arrives
-   * later, and whichever process asks.
-   */
-  async recover(context: RoomContext, turn: DeliveredTurn, text: string | null): Promise<Routed> {
-    const running = this.turns.get(turn.sessionId);
-    if (running?.receipt?.mentionId === turn.mentionId) delete running.receipt;
-    // A turn end that waited for the conversation is this same turn's: the transcript speaks for it.
-    this.late.recovered(turn.sessionId, turn.mentionId);
-    const claimed = await this.routing.claim(turn.mentionId);
-    if (!claimed || text === null) return NOTHING();
-    const progress = turn.progress === true ? { progress: true as const } : {};
-    return this.exchange.route(context, {
-      depth: turn.depth,
-      receipt: receiptOf(turn),
-      text,
-      ...progress,
-    });
+  /** Routes a delivered turn from its transcript's end ({@link TurnClosing.recover}). */
+  recover(context: RoomContext, turn: DeliveredTurn, text: string | null): Promise<Routed> {
+    return this.closings.recover(context, turn, text);
+  }
+
+  /** Closes a delivered turn that was cut off ({@link TurnClosing.interrupt}). */
+  interrupt(context: RoomContext, turn: DeliveredTurn): Promise<Routed> {
+    return this.closings.interrupt(context, turn);
   }
 
   private notice(code: string, parameters: Record<string, string | number>): HostedDecodedEvent {
