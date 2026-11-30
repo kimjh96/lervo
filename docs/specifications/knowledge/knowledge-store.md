@@ -8,7 +8,8 @@ This specification holds the mechanics of [ADR-0687](../../decisions/knowledge/s
 - This page: writes, versions, conflicts, the unreachable Hub, and multiple hosts.
 - [Delivery](knowledge-store/delivery.md): what reaches an agent, when, within which bound, and where consequential actions are held.
 - [Events](knowledge-store/events.md): every event's fields, privacy, and failure meaning.
-- [Migration](knowledge-store/migration.md): the inventory, migration phases, repository checks, rollback, implementation order, and documents to update.
+- [Migration](knowledge-store/migration.md): the inventory, migration phases, authority precedence, repository checks, and rollback.
+- [Rollout](knowledge-store/rollout.md): the implementation pull requests and the documents each one updates.
 - [The baseline](../../evidence/quality/knowledge-store-baseline.md): the numbers before the change and the checks that end it.
 
 ## Stores and writers
@@ -27,11 +28,19 @@ Each store also records, per repository, an authority of `repository` or `store`
 
 ## Writes and conflicts
 
-A write request carries `requestId`, the item IDs it changes, each item's new content hash, and `baseVersion`, the version its author read. The writer handles requests one at a time in the order it receives them.
+A write request carries:
 
-- **No conflict:** every changed item has the same hash at the current version as at `baseVersion`. The request becomes the next version.
+- `requestId` and `origin`: `owner` for an owner statement captured by intake, or `lervo` for a derived write such as canonicalization.
+- The item IDs it changes, and each item's new content hash.
+- `baseVersion`, the version its author read.
+- `afterRequestIds`, the same host's earlier requests that the writer has not yet replicated back to it. Under a Hub, the replica's `baseVersion` lags the host's own writes; this causal chain closes that gap.
+
+The writer handles requests one at a time in the order it receives them. The effective base of a request is `baseVersion` plus every request in `afterRequestIds`.
+
+- **No conflict:** every changed item has the same hash at the current version as at the effective base. The request becomes the next version.
 - **Conflict on a rebuildable item** (catalog, normalization and canonicalization results, claims, relations, citations, freshness proposals): the request still applies in receipt order. The previous content stays in history.
-- **Conflict on an owner rule or correction:** the request does not replace the published item. The writer records `knowledge.store.conflict.recorded`, keeps both texts, and raises `knowledge_store_conflict` attention.
+- **A Lervo-derived write to an owner rule:** it never overrides an owner statement and never conflicts with one. If the owner text changed since its base, the writer drops it with `knowledge.write.failed` (`failureCode: base_superseded`, retryable), and the deriving stage runs again on the new text.
+- **Conflict between two owner requests on an owner rule or correction:** the request does not replace the published item. The writer records `knowledge.store.conflict.recorded`, keeps both texts, and raises `knowledge_store_conflict` attention.
 
 Capture time is kept for display and never orders writes, because Mac and WSL clocks can differ. A held write captured earlier but received later is handled by its `baseVersion` like any other request.
 
@@ -42,7 +51,7 @@ Retiring a rule is a change to that rule. A retire and an amend based on the sam
 - The published text stays in effect. Deliveries show the other text beside it as "pending owner choice, not in effect."
 - Work continues. The conflict blocks no action.
 - The owner resolves it in conversation. Intake records the choice as a write, and the writer records `knowledge.store.conflict.resolved`. The text not chosen stays in history.
-- Owner statements made one after another on the same host never conflict, because each one's `baseVersion` already includes the one before.
+- Owner statements made one after another on the same host never conflict, because each request's `afterRequestIds` names the one before, even before replication brings it back.
 
 ## Merging histories
 
@@ -56,17 +65,16 @@ The writer records `knowledge.store.merged` with the resolved and conflicting it
 
 ## Hub unreachable
 
-A replica treats the Hub as unreachable when its last Hub heartbeat is older than three heartbeat intervals. No commit or tool call makes a synchronous Hub call to decide this.
+The Hub sends a heartbeat to each replica every 15 seconds. A replica treats the Hub as unreachable when its last heartbeat is more than 45 seconds old. No commit or tool call makes a synchronous Hub call to decide this.
 
-While the Hub is unreachable:
+The owner delegated this behavior to the product owner, who decided it on 2026-11-30:
 
-- The replica is read-only, and every delivery says `Hub unreachable since <time>; v<n> may be behind`.
-- A new owner rule or correction found by intake becomes a provisional local version `v<n>+local.<k>`. It is delivered at once on that host, marked provisional, and the host's gate compares acknowledgements against it.
-- The write waits in the host's outbox, recorded as `knowledge.write.held` with reason `hub_unreachable`, and the owner is told it is held, not lost.
-- When the Hub returns, provisional writes are sent in local order with their `baseVersion`. The normal conflict rule applies. The Hub version then replaces the provisional one.
-- Other hosts see a provisional rule only after the Hub accepts it.
+- The current turn of every agent runs to completion against the read-only versioned copy. Every delivery says `Hub unreachable since <time>; v<n> may be behind`.
+- A new owner rule or correction found by intake waits in the host's outbox as `knowledge.write.held` with reason `hub_unreachable`. Owner messages to agents that go through the Hub are held the same way. The owner is told they are held, not lost.
+- No agent receives a held rule before reconnect, on that host included.
+- When the Hub returns, held writes are sent in local order with their `baseVersion` and `afterRequestIds`, under the normal conflict rule. The resulting version reaches every working agent by change delivery at its next tool call, like any other rule change.
 
-The consequential-action gate does not wait for the Hub. It allows the action and records `versionVerification: unverified`, or `provisional` when it compared against a provisional version. Waiting for evidence that may never arrive would turn the gate into an indefinite admission gate.
+The consequential-action gate does not wait for the Hub. It allows the action and records `versionVerification: unverified`. Waiting for evidence that may never arrive would turn the gate into an indefinite admission gate.
 
 ## A host without a store
 

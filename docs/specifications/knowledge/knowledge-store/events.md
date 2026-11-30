@@ -11,7 +11,7 @@ Privacy for every event: events carry IDs, hashes, counts, and enumerated reason
 
 ### `knowledge.version.published`
 
-- **Required fields:** `projectId`, `version`, `manifestDigest`, `baseVersion`, `writer` (`local` or `hub`), `provisional` (boolean), and `itemChanges`, each with item ID, kind, and `added`, `changed`, or `removed`.
+- **Required fields:** `projectId`, `version`, `manifestDigest`, `baseVersion`, `writer` (`local` or `hub`), `ruleSetDigest`, and `itemChanges`, each with item ID, kind, and `added`, `changed`, or `removed`.
 - **Failure meaning:** none. A write request without a matching version did not happen.
 
 ### `knowledge.write.held`
@@ -21,14 +21,14 @@ Privacy for every event: events carry IDs, hashes, counts, and enumerated reason
 
 ### `knowledge.write.failed`
 
-- **Required fields:** `projectId`, `requestId`, `failureCode`, `retryable`.
+- **Required fields:** `projectId`, `requestId`, `origin` (`owner` or `lervo`), `failureCode` (including `base_superseded` for a Lervo-derived write whose owner text changed), `retryable`.
 - **Failure meaning:** the write did not apply. A retryable failure retries with backoff; any other failure becomes attention that needs no owner action.
 
 ## Conflicts and merges
 
 ### `knowledge.store.conflict.recorded`
 
-- **Required fields:** `projectId`, `itemId`, `publishedVersion`, `requestId`, `baseVersion`.
+- **Required fields:** `projectId`, `itemId`, `publishedVersion`, `requestId`, `baseVersion`, `afterRequestIds`. Both sides are owner requests; a Lervo-derived write never conflicts.
 - **Failure meaning:** none. The published text stays in effect until the owner chooses.
 
 ### `knowledge.store.conflict.resolved`
@@ -55,13 +55,18 @@ Privacy for every event: events carry IDs, hashes, counts, and enumerated reason
 
 ### `knowledge.delivery.acknowledged`
 
-- **Required fields:** `sessionId`, `agentId`, `version`, `appliedRuleIds`.
+- **Required fields:** `sessionId`, `agentId`, `version`, `ruleSetDigest`, `appliedRuleIds`.
 - **Failure meaning:** none. It proves the agent saw the change; a rule is `used` only when this list or an action rationale names it.
 
 ### `knowledge.action.checked`
 
-- **Required fields:** `sessionId` or `checkoutId`, `action` (`commit`, `push`, `merge`, or `claim`), `enforcementPoint` (`provider_hook`, `git_hook`, or `lervo_cli`), `acknowledgedVersion`, `latestVersion`, `outcome` (`allowed` or `held`), and `versionVerification` (`verified`, `unverified`, or `provisional`).
-- **Failure meaning:** `held` means the action did not run. `unverified` means the Hub was unreachable and the action ran against the last replicated version.
+- **Required fields:** `actor` (`agent` or `unmanaged`), `sessionId` when the actor is an agent, `checkoutId`, `action` (`commit`, `push`, `merge`, or `claim`), `enforcementPoint` (`provider_hook`, `git_hook`, or `lervo_cli`), `acknowledgedRuleSetDigest`, `currentRuleSetDigest`, `outcome` (`allowed`, `held`, or `failed_open`), and `versionVerification` (`verified` or `unverified`).
+- **Failure meaning:** `held` means the action did not run. `failed_open` means the gate could not reach Lervo within its timeout and let the action run. `unverified` means the Hub was unreachable and the action ran against the last replicated version. A failed-open hook that cannot write this event leaves no record; the next Lervo call on that checkout reports the gap.
+
+### `knowledge.proposal.recorded`
+
+- **Required fields:** `projectId`, `proposalId`, `documentPath`, `kind` (`freshness` or `normalization`), `state` (`stored`, `offered`, `applied`, `declined`, or `aged`), `sessionId` for `offered`, `applied`, and `declined`, `commitSha` for `applied`, and `reasonCode` for `declined` (`out_of_scope`, `incorrect`, or `superseded`).
+- **Failure meaning:** none. `aged` also raises `knowledge_proposal_aged` attention.
 
 ## Intake
 
@@ -79,4 +84,4 @@ Privacy for every event: events carry IDs, hashes, counts, and enumerated reason
 
 ## Imported Git history
 
-Each imported commit keeps its SHA, commit time, and `authorIdentityHash`, an HMAC-SHA256 of the author email under a per-project key that the store holds and never writes to an event or an export. Author names and emails are not stored, so they never reach the Hub.
+Each imported commit keeps its SHA, commit time, `authorIdentityHash`, and `identityKeyId`. The hash is an HMAC-SHA256 of the author email under the store's identity key, which is never written to an event. Each history creates its key once; an export carries it, encrypted to the importing host. When two histories merge, the writer's key is used for new entries, and old entries keep their hash and `identityKeyId`. Hashes are comparable only under the same key. Author names and emails are not stored, so they never reach the Hub.

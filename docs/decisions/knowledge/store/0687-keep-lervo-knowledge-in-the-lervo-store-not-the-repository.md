@@ -29,7 +29,7 @@ The lervo cleanup pull request replaces invariant 4 in the same commit that remo
 
 > 4. Reviewed repository documents, repository state, skill definitions kept in the repository, verification definitions and results, and execution events are canonical in the repository. Lervo knowledge (owner rules, learned skills, the knowledge catalog, normalization and canonicalization results, claims, relations, and citations) is canonical in the Lervo store, where one writer versions it. Graphs, search indexes, and embeddings are rebuildable projections.
 
-The same commit updates every AGENTS.md line that names a moved path or command; [the migration contract](../../../specifications/knowledge/knowledge-store/migration.md#documents-to-update) lists them.
+The same commit updates every AGENTS.md line that names a moved path or command; [the migration contract](../../../specifications/knowledge/knowledge-store/rollout.md#documents-to-update) lists them.
 
 ### One writer per store, a version on every write
 
@@ -37,29 +37,33 @@ The same commit updates every AGENTS.md line that names a moved path or command;
 - **Hub connected:** only the Hub writes. Each host keeps a read-only replica.
 - **Two hosts, no Hub:** each host is its own writer with its own history. The histories merge when the hosts join a Hub or one imports the other's export.
 
-Every accepted write is a new immutable version: a per-store integer and a manifest digest. A write request names its `baseVersion`. When the item's hash at the current version differs from its hash at `baseVersion`, the request conflicts. A conflicting rebuildable item is applied in the order the writer receives requests. A conflicting owner rule or correction is never applied silently: the published text stays in effect, the other text is delivered as "pending owner choice, not in effect," and attention shows `knowledge_store_conflict` until the owner picks one in conversation. Wall-clock capture time orders nothing. [The store contract](../../../specifications/knowledge/knowledge-store.md#writes-and-conflicts) applies the same rule to merges at Hub join and to imports.
+Every accepted write is a new immutable version: a per-store integer and a manifest digest. A write request names its `baseVersion` and the host's own earlier requests not yet replicated back, so an owner's second correction never conflicts with the first. When an item's hash at the current version differs from its hash at that base and that chain, the request conflicts. A conflicting rebuildable item is applied in the order the writer receives requests. A Lervo-derived write, such as canonicalization, never overrides or conflicts with an owner statement; it is derived again from the new text. Conflicts are owner against owner only, and such a conflicting owner rule or correction is never applied silently: the published text stays in effect, the other text is delivered as "pending owner choice, not in effect," and attention shows `knowledge_store_conflict` until the owner picks one in conversation. Wall-clock capture time orders nothing. [The store contract](../../../specifications/knowledge/knowledge-store.md#writes-and-conflicts) applies the same rule to merges at Hub join and to imports.
 
 ### No repository post-processing
 
 The knowledge publication pull request, its merge and release holds, base catch-up, and "docs: apply an owner rule" commits are removed. Lervo writes nothing back to the repository.
 
-Freshness and normalization results about repository documents are stored as proposals. When an agent's staged change includes such a document, the commit gate or Stop offers the proposal, and the agent applies it as a separate commit in the same pull request. Proposals older than 7 days surface as `knowledge_proposal_aged` attention, and verification check 5 measures freshness throughput. Lervo-origin pull requests to fix documents would be repository post-processing, which the owner ruled out.
+Freshness and normalization results about repository documents are stored as proposals. The next pull request that touches a document applies its proposal: when an agent's staged change includes the document, the commit gate or Stop offers the proposal, and the agent applies it as a separate commit. A proposal left unapplied for 7 days raises `knowledge_proposal_aged` attention, and verification check 5 measures freshness throughput. Lervo never writes repository bytes on its own, so it opens no pull request to fix documents. The owner delegated this decision to the product owner, who made it on 2026-11-30.
 
 ### Delivery carries the version
 
 Every delivery names `Lervo knowledge v<n> (sha256:<digest>)`.
 
 - **Session start:** every applicable owner rule in full and an index of learned skills (name and description), within the adapter's `contextCharacterLimit`. For Claude that is 9,000 characters, under Claude Code's 10,000-character hook output cap, so nothing spills to a file preview. Every rule that does not fit is named. `lervo knowledge rules show` and `lervo knowledge skills show` read the rest.
-- **Next tool call after a change:** where the adapter supports it, the next `PreToolUse` delivers only the change and the turn's possibly affected paths. That context reaches the model with the result of the tool that triggered it, so that tool already ran on the old rules.
-- **Consequential actions:** commit, push, merge, and claim are refused with the change as the reason until the session runs `lervo knowledge ack --version <n>`. Refusal uses a deny decision, never context injection. [The delivery contract](../../../specifications/knowledge/knowledge-store/delivery.md#enforcement-points) names the enforcement point for each action and provider, including Lervo-installed Git hooks that chain existing ones. A pair without one is listed under Limits.
+- **Next tool call after a change:** where the session's pre-tool hook has been observed, the next `PreToolUse` delivers only the change and the turn's possibly affected paths. That context reaches the model with the result of the tool that triggered it, so that tool already ran on the old rules.
+- **Consequential actions:** commit, push, merge, and claim are refused with the change as the reason until the session runs `lervo knowledge ack --version <n>`. An acknowledgement covers a rule-set digest, the hash of the applicable owner rules' text, so a version that changes only rebuildable items holds nothing. Refusal uses a deny decision, never context injection. [The delivery contract](../../../specifications/knowledge/knowledge-store/delivery.md#enforcement-points) names the enforcement point for each action and provider, including Lervo-installed Git hooks that chain existing ones. A commit with no agent session is allowed and recorded, and every hook fails open after a bounded timeout, so the gate never blocks a person or a broken install. A pair without an enforcement point is listed under Limits.
 
-Core decides what to deliver and hold. Adapters declare `contextCharacterLimit` and `knowledgeChangeDelivery` and map hook events, so core stays provider-neutral. Agents read knowledge only through the CLI and hooks, because a provider session may read only its working tree.
+Core decides what to deliver and hold. Adapters declare `contextCharacterLimit`, and each session gets `knowledgeChangeDelivery: next_tool_call` only after Lervo observes its pre-tool hook run. Adapters map hook events, so core stays provider-neutral. Agents read knowledge only through the CLI and hooks, because a provider session may read only its working tree.
 
 ### Hub unreachable
 
-The Hub is unreachable when the replica's last Hub heartbeat is older than three heartbeat intervals. Then the replica is read-only. A new owner rule becomes a provisional local version `v<n>+local.<k>`, delivered at once on that host marked provisional, and that host's gate compares against it. When the Hub returns, each provisional write goes to the Hub with its `baseVersion` under the normal conflict rule. Other hosts see it only then.
+The Hub is unreachable when the replica's last Hub heartbeat is more than 45 seconds old (three 15-second intervals). Then:
 
-The gate never waits for the Hub. It allows the action and records `versionVerification: unverified` or `provisional`. A hold that waits for evidence that may never arrive would become an indefinite admission gate.
+- The current turn runs to completion against the read-only versioned copy. Every delivery says the Hub is unreachable and names the version.
+- New owner rules and messages are held and delivered after reconnect, by the same change delivery at the next tool call as any rule change. This includes the host where the owner stated the rule. The owner is told the rule is held, not lost.
+- The gate never waits for the Hub. It allows the action and records `versionVerification: unverified`, because a hold that waits for evidence that may never arrive would become an indefinite admission gate.
+
+The owner delegated this decision to the product owner, who made it on 2026-11-30.
 
 ### A fresh host
 
@@ -67,11 +71,11 @@ A host with the project's store or replica reads it. A host without either start
 
 ### Migration window
 
-Each repository has an authority in the store, `repository` or `store`. Until migration applies for a repository, every writer keeps writing that repository as today and readers read the repository. Apply sets `store`; from then on writers write only the store and readers read only the store. No repository's rules disappear while others migrate.
+Each repository has an authority in the store, `repository` or `store`, and that store-side value decides what readers and writers use. Until migration applies for a repository, every writer keeps writing that repository as today and readers read the repository. Apply first imports what is not yet on the base branch, such as an open publication pull request and pending rule candidates, then sets `store` and opens the cleanup pull request. From then on writers write only the store, readers read only the store, and deliveries say the repository's rule files are stale until the cleanup pull request merges. No repository's rules disappear while others migrate.
 
 ### Events
 
-Twelve events cover writes, conflicts, delivery, observed injection, acknowledgement, action checks, dropped intake turns, and migration. [The events contract](../../../specifications/knowledge/knowledge-store/events.md) gives fields, privacy, and failure meaning. `injected` is recorded only from adapter evidence that the provider took the text into the model's context; otherwise it is `unknown`. `used` is recorded only when an acknowledgement or action rationale names the rule. Imported Git history keeps commit SHA and time and an identity hash, never an author name or email.
+Thirteen events cover writes, conflicts, delivery, observed injection, acknowledgement, action checks, document proposals, dropped intake turns, and migration. [The events contract](../../../specifications/knowledge/knowledge-store/events.md) gives fields, privacy, and failure meaning. `injected` is recorded only from adapter evidence that the provider took the text into the model's context; otherwise it is `unknown`. `used` is recorded only when an acknowledgement or action rationale names the rule. Imported Git history keeps commit SHA and time and an identity hash, never an author name or email.
 
 ## Migration and rollback
 
@@ -79,10 +83,11 @@ Twelve events cover writes, conflicts, delivery, observed injection, acknowledge
 
 ## Limits
 
-- A turn that started before a change finishes its current thinking, and its current tool call, on the old rules. It learns of the change at its next tool call and cannot commit, push, merge, or claim through an enforced path until it acknowledges.
-- A provider without a mid-turn hook learns of a change only at an enforced action or its next prompt.
-- `gh pr merge` from a Codex session, `git commit --no-verify`, and a checkout whose `core.hooksPath` Lervo does not own run on a possibly stale version.
-- Other hosts do not see a provisional rule until the Hub returns.
+- A turn that started before a change finishes its current thinking, and its current tool call, on the old rules. This applies to Claude and Codex alike. It learns of the change at its next tool call and cannot commit, push, merge, or claim through an enforced path until it acknowledges.
+- A session without an observed pre-tool hook, such as every managed Codex session, learns of a change only at an enforced action or its next prompt.
+- `gh pr merge` from a Codex terminal without a trusted hook path, `git commit --no-verify`, and a checkout whose `core.hooksPath` Lervo does not own run on a possibly stale version.
+- While the Hub is unreachable, an owner rule stated on any host, that host included, reaches no agent until reconnect.
+- A commit by a person, or by an agent session Lervo cannot identify, is recorded but not held. A gate whose Lervo call times out lets the action run.
 - `injected` is as good as the adapter's evidence. A direct terminal session stays `unmanaged` (invariant 6) except for what its hooks report.
 
 ## Verification
@@ -91,7 +96,7 @@ The move is complete for a repository when six checks pass there, including Code
 
 ## Implementation order
 
-Six pull requests, each reviewed by Orin with CLI release intent: the store and events; delivery and enforcement (with Juno); the Hub writer and provisional versions; writers made authority-aware; the `lervo upgrade` migration step; and publication code removed after all seven repositories migrate. Then the release (Sena) and the cleanup pull requests. [The migration contract](../../../specifications/knowledge/knowledge-store/migration.md#implementation-order) lists each one's contents.
+Six pull requests, each reviewed by Orin with CLI release intent: the store and events; delivery and enforcement (with Juno); the Hub writer and held writes; writers made authority-aware; the `lervo upgrade` migration step; and publication code removed after all seven repositories migrate. They ship in the release after 0.75.3, not in 0.75.2. Then Sena runs the migration and the cleanup pull requests. [The migration contract](../../../specifications/knowledge/knowledge-store/rollout.md#implementation-order) lists each one's contents.
 
 ## Consequences
 
