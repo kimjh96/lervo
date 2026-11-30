@@ -696,6 +696,165 @@ async fn keeps_the_old_process_when_the_new_executable_cannot_start() {
     assert_eq!(started(&starts), 2);
 }
 
+/// Stages beside `program` a new version that starts and answers nothing until `gate` exists, as
+/// an executable that hangs in an unfinished install does; from then on it serves as the stand-in
+/// does. Renaming the staged file over `program` installs it and leaves the running process its
+/// own script.
+fn silent(program: &std::path::Path, gate: &std::path::Path) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let _ = std::fs::remove_file(gate);
+    let script = format!(
+        "#!/bin/sh\n[ -n \"$3\" ] && printf 'started\\n' >> \"$3\"\n\
+         while [ ! -e '{}' ]; do sleep 0.05; done\n\
+         exec '{}/tests/fake-resident.sh' \"$1\" \"$2\" '' \"$4\"\n",
+        gate.display(),
+        env!("CARGO_MANIFEST_DIR"),
+    );
+    let staged = program.with_file_name("lervo.next");
+    std::fs::write(&staged, script).unwrap();
+    std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755)).unwrap();
+    staged
+}
+
+/// How long a request may take to be answered by a process that already runs.
+const PROMPT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Starts the check that follows the installed executable and waits until its new process runs,
+/// so the check holds the swap from here on.
+async fn checking(core: &CoreLink, starts: &std::path::Path) -> tokio::task::JoinHandle<bool> {
+    let begun = started(starts);
+    let check = tokio::spawn({
+        let core = core.clone();
+        async move { core.follow_install().await }
+    });
+    let wait = async {
+        while started(starts) == begun {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    };
+    if tokio::time::timeout(PROMPT, wait).await.is_err() {
+        panic!("the check started no process");
+    }
+    check
+}
+
+#[tokio::test]
+async fn answers_a_base_command_from_the_old_process_while_a_new_one_never_answers() {
+    // Issue #780: an installed executable that started and never answered held the check's swap
+    // for the whole command deadline. Each base command waited behind it and then for a swap of
+    // its own, so the interface's workspace list stalled for minutes.
+    let (program, starts) = installed("silent");
+    let next = silent(&program, &program.with_file_name("gate"));
+    let core = following(&program, &starts);
+    core.command("workspace.list", none()).await.unwrap();
+    std::fs::rename(&next, &program).unwrap();
+    let check = checking(&core, &starts).await;
+    let commands = async {
+        core.command("workspace.list", none()).await.unwrap();
+        core.command("workspace.start", arguments("go"))
+            .await
+            .unwrap();
+        // A command only the advertising process knows still finds that process current.
+        core.command("provider.list", none()).await.unwrap();
+    };
+    if tokio::time::timeout(PROMPT, commands).await.is_err() {
+        panic!("a base command waited for the new process");
+    }
+    assert_eq!(started(&starts), 2, "no command started another process");
+    assert!(!check.is_finished(), "only the check waits for the new one");
+    check.abort();
+}
+
+#[tokio::test]
+async fn starts_one_new_process_when_base_commands_arrive_during_a_swap() {
+    let (core, program, starts, trace) = traced("single-flight");
+    let gate = program.with_file_name("gate");
+    let next = silent(&program, &gate);
+    let launch = core
+        .command("workspace.start", arguments("go"))
+        .await
+        .unwrap()
+        .launch
+        .unwrap();
+    let mut before = core.decoder(&launch);
+    before.send("hi").await;
+    before.output(b"finish\n").await;
+    std::fs::rename(&next, &program).unwrap();
+    let check = checking(&core, &starts).await;
+    let list = || core.command("workspace.list", none());
+    let lists = async { tokio::join!(list(), list(), list(), list()) };
+    let Ok(answers) = tokio::time::timeout(PROMPT, lists).await else {
+        panic!("a base command waited for the new process");
+    };
+    assert!(answers.0.is_ok() && answers.1.is_ok() && answers.2.is_ok() && answers.3.is_ok());
+    assert_eq!(started(&starts), 2, "the swap in progress is the only one");
+    std::fs::write(&gate, "").unwrap();
+    assert!(!check.await.unwrap(), "the new process answered");
+    // The swap the check held completed: the old process ended and new work is on the new one.
+    assert_eq!(exited(&trace, 1).await, [opened_on(&trace, "dec_1")]);
+    let mut after = core.decoder(&launch);
+    after.send("hi").await;
+    assert_ne!(opened_on(&trace, "dec_1"), opened_on(&trace, "dec_2"));
+    list().await.unwrap();
+    assert!(!core.follow_install().await);
+    assert_eq!(started(&starts), 2);
+}
+
+#[tokio::test]
+async fn follows_once_when_base_commands_race_after_an_upgrade() {
+    let (program, starts) = installed("race");
+    let core = following(&program, &starts);
+    core.command("workspace.list", none()).await.unwrap();
+    upgrade(&program);
+    let list = || core.command("workspace.list", none());
+    let answers = tokio::join!(list(), list(), list(), list());
+    assert!(answers.0.is_ok() && answers.1.is_ok() && answers.2.is_ok() && answers.3.is_ok());
+    assert_eq!(started(&starts), 2, "one command followed the upgrade");
+    // The new process is current and advertised its commands, so nothing follows again.
+    assert!(core.command("provider.list", none()).await.is_ok());
+    assert!(!core.follow_install().await);
+    assert_eq!(started(&starts), 2);
+}
+
+#[tokio::test]
+async fn keeps_a_decoders_process_when_a_base_command_answers_during_the_swap() {
+    // The base command that answers from the old process settles while the swap completes. A
+    // decoder's request in flight on that process must still find it afterwards (#773).
+    let (core, program, starts, trace) = traced("swap-pinned");
+    let gate = program.with_file_name("gate");
+    let next = silent(&program, &gate);
+    let launch = core
+        .command("workspace.start", arguments("go"))
+        .await
+        .unwrap()
+        .launch
+        .unwrap();
+    let mut decoder = core.decoder(&launch);
+    decoder.send("hi").await;
+    decoder.output(b"finish\n").await;
+    std::fs::rename(&next, &program).unwrap();
+    let check = checking(&core, &starts).await;
+    let swap = async {
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        std::fs::write(&gate, "").unwrap();
+        assert!(!check.await.unwrap(), "the new process answered");
+    };
+    let list = core.command("workspace.list", none());
+    let ((_, decoded), listed, ()) = tokio::join!(decoder.send("slow"), list, swap);
+    assert!(listed.is_ok());
+    assert!(
+        decoded
+            .iter()
+            .any(|event| matches!(event, Decoded::Status(SessionEvent::TurnStarted))),
+        "{decoded:?}"
+    );
+    assert_eq!(started(&starts), 2);
+    decoder.output(b"tail\n").await;
+    decoder.output(b"finish\n").await;
+    assert_eq!(exited(&trace, 1).await, [opened_on(&trace, "dec_1")]);
+    assert_turns_stayed(&trace);
+}
+
 /// The requests of `kind` a stand-in collected, in order.
 fn collected(reports: &std::path::Path, kind: &str) -> Vec<Value> {
     std::fs::read_to_string(reports)
