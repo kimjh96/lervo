@@ -10,6 +10,7 @@ import { TERMINAL_HOOK_BUDGET_MS } from "./terminal-hook-budget.js";
 import { runTerminalHookCommand } from "./terminal-hook-command.js";
 import {
   TERMINAL_CONTEXT_OVERRUN_EXIT_CODE,
+  TERMINAL_CONTEXT_SERVER_READY,
   TERMINAL_CONTEXT_SOCKET_NAME,
   type TerminalContextAnswer,
   type TerminalContextRequest,
@@ -327,6 +328,10 @@ export async function serveTerminalContext(entry: string): Promise<void> {
   await server.ready;
   release = () => server.releaseSocket();
   busy = () => server.busy();
+  // The supervisor counts an exit with the overrun code as by design only after this: a server
+  // that exits before it listens failed, whatever its code. Sent with a callback, so a supervisor that is
+  // gone cannot end this process through an `error` event.
+  process.send?.({ type: TERMINAL_CONTEXT_SERVER_READY }, () => undefined);
   void warmth.start();
   // Stop accepting at once, and exit once the hook in flight here and in every lane answered and
   // drained; each process's own watchdog still bounds a hook that never settles.
@@ -363,8 +368,9 @@ export async function serveTerminalContextLaneProcess(entry: string): Promise<vo
     channel: process as unknown as TerminalContextLaneChannel,
     runner: {
       run: servedTerminalContextRun(store, warmth),
-      // Exit so the server starts a fresh lane: abandoned work must not reach the next request.
-      onOverrun: () => process.exit(0),
+      // Exit so the server starts a fresh lane: abandoned work must not reach the next request. The
+      // code tells the server that this lane did not crash, so it replaces the lane at once.
+      onOverrun: () => process.exit(TERMINAL_CONTEXT_OVERRUN_EXIT_CODE),
       runLimitMs: TERMINAL_HOOK_BUDGET_MS + 5000,
     },
     onFinish: stop,

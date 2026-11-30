@@ -34,7 +34,8 @@ export interface TerminalContextLane {
 /**
  * Serves the requests the server passes over `channel`. A server that exits takes the channel
  * with it. The lane then tells nobody, and still finishes the hook it holds and that hook's
- * records: a committed client gets its answer.
+ * records: a committed client gets its answer. Only a connection it had not yet answered `A` on
+ * is dropped, so that client falls back.
  */
 export function serveTerminalContextLane(input: {
   channel: TerminalContextLaneChannel;
@@ -45,7 +46,8 @@ export function serveTerminalContextLane(input: {
   let busy = false;
   let idle: (() => void) | null = null;
   /** A connection the server passed, until the server says it closed its own copy. */
-  let passed: { socket: Socket; request: TerminalContextRequest; rest: Buffer } | null = null;
+  let passed: { id: number; socket: Socket; request: TerminalContextRequest; rest: Buffer } | null =
+    null;
   const send = (message: TerminalContextLaneMessage, failed?: () => void) => {
     try {
       input.channel.send(message, (error) => {
@@ -86,25 +88,43 @@ export function serveTerminalContextLane(input: {
     );
     socket.resume();
   };
-  // A server that is gone closed its copy by exiting: the lane need not wait for its word.
-  const serverGone = () => serve(Buffer.alloc(0));
-  input.channel.on("error", serverGone);
-  input.channel.on("disconnect", serverGone);
+  // The lane wrote no `A` for this connection, so its client has not committed: closing it lets
+  // the client fall back. The lane is free again without a word to the server, which either gave
+  // the connection up itself or is gone.
+  const drop = () => {
+    if (passed === null) return;
+    passed.socket.destroy();
+    passed = null;
+    busy = false;
+    idle?.();
+  };
+  // The channel closed while the server still held its copy of the connection, as when the server
+  // exits after its own overrun. Whether that copy is closed yet is not this lane's to know.
+  input.channel.on("error", drop);
+  input.channel.on("disconnect", drop);
   input.channel.on("message", (value, socket) => {
     const command = value as TerminalContextLaneCommand | null;
     if (command?.type === "finish") return input.onFinish();
-    if (command?.type === "released") return serve(Buffer.from(command.rest, "base64"));
+    if (command?.type === "released") {
+      if (passed?.id === command.id) serve(Buffer.from(command.rest, "base64"));
+      return;
+    }
+    if (command?.type === "cancel") {
+      if (passed?.id === command.id) drop();
+      return;
+    }
     if (command?.type !== "request" || socket === undefined) return;
     const connection = socket as Socket;
     // The server hands a lane one request at a time; anything else is no request it can serve.
     if (busy) return connection.destroy();
     busy = true;
     passed = {
+      id: command.id,
       socket: connection,
       request: command.request,
       rest: Buffer.from(command.rest, "base64"),
     };
-    send({ type: "received" }, serverGone);
+    send({ type: "received", id: command.id }, drop);
   });
   send({ type: "ready" });
   return {

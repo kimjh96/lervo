@@ -8,7 +8,11 @@
 import type { ChildProcess } from "node:child_process";
 import type { Socket } from "node:net";
 
-import type { TerminalContextKind, TerminalContextRequest } from "./terminal-context-request.js";
+import {
+  TERMINAL_CONTEXT_OVERRUN_EXIT_CODE,
+  type TerminalContextKind,
+  type TerminalContextRequest,
+} from "./terminal-context-request.js";
 import type { TerminalContextLanes } from "./terminal-context-server.js";
 
 /** The most lanes a host runs at once. Each one is a Node process with the hook runtime loaded. */
@@ -26,20 +30,23 @@ const LAST_FAILURE_WAIT_MILLISECONDS = 60_000;
 /** What a lane sends the server that owns it. */
 export type TerminalContextLaneMessage =
   | { type: "ready" }
-  /** The lane holds the connection the server passed it; the server may let go of its copy. */
-  | { type: "received" }
+  /** The lane holds connection `id`, which the server passed it; the server may close its copy. */
+  | { type: "received"; id: number }
   /** The lane holds no request any more: the last one drained, or its client left. */
   | { type: "idle" }
   | { type: "served"; kind: TerminalContextKind; launcher?: string }
   | { type: "answered"; kind: TerminalContextKind; milliseconds: number };
 
 /**
- * What the server sends a lane. The request's connection travels with `request`. `released` says
- * the server closed its own copy of that connection, and carries any bytes it read meanwhile.
+ * What the server sends a lane. The request's connection travels with `request`, under an `id`
+ * the later messages name. `released` says the server closed its own copy of that connection, and
+ * carries any bytes it read meanwhile. `cancel` says the client left before the lane held the
+ * connection: the lane drops it.
  */
 export type TerminalContextLaneCommand =
-  | { type: "request"; request: TerminalContextRequest; rest: string }
-  | { type: "released"; rest: string }
+  | { type: "request"; id: number; request: TerminalContextRequest; rest: string }
+  | { type: "released"; id: number; rest: string }
+  | { type: "cancel"; id: number }
   | { type: "finish" };
 
 const KINDS = new Set(["prompt", "stop", "tool"]);
@@ -47,8 +54,9 @@ const KINDS = new Set(["prompt", "stop", "tool"]);
 function laneMessage(value: unknown): TerminalContextLaneMessage | null {
   if (typeof value !== "object" || value === null) return null;
   const message = value as Record<string, unknown>;
-  if (message.type === "ready" || message.type === "idle" || message.type === "received")
-    return { type: message.type } as TerminalContextLaneMessage;
+  if (message.type === "ready" || message.type === "idle") return { type: message.type };
+  if (message.type === "received")
+    return typeof message.id === "number" ? { type: "received", id: message.id } : null;
   if (typeof message.kind !== "string" || !KINDS.has(message.kind)) return null;
   const kind = message.kind as TerminalContextKind;
   if (message.type === "served")
@@ -72,7 +80,7 @@ interface Lane {
   /** A request reached this process, so its exit follows work, not a failure to start. */
   served: boolean;
   /** The server's copy of the connection it passed, until the lane says it holds its own. */
-  passing: Socket | null;
+  passing: { socket: Socket; id: number; stopWatching: () => void } | null;
   /** An overflow started this process and it is still loading. */
   overflowStart: boolean;
   /** The wait after this lane's next failure; it doubles while the lane keeps failing. */
@@ -116,23 +124,42 @@ function tell(lane: Lane, command: TerminalContextLaneCommand): void {
  * Passes a request and its connection to `lane`, keeping this process's copy until the lane says
  * it received its own. Node otherwise keeps reading the passed handle here until the lane
  * acknowledges it, and drops what it reads: a client's commit byte among it. False when nothing
- * could be sent. `lost` runs when the connection never reached the lane: the lane then never
- * answers it, so the connection is destroyed and its client falls back before committing.
+ * could be sent. `lost` runs when the connection never reached the lane, or its client left before
+ * the lane held it: nothing will answer it, so this copy is closed too.
  */
 function passConnection(
   lane: Lane,
   socket: Socket,
+  id: number,
   request: TerminalContextRequest,
   rest: Buffer,
   lost: () => void,
 ): boolean {
   const child = lane.child!;
-  // What this copy still reads stays in its buffer, for the lane, instead of being emitted.
+  // What this copy still reads stays in its buffer, for the lane, instead of being emitted. Looking
+  // without taking lets the stream notice a client that left.
   socket.pause();
+  const look = () => void socket.read(0);
+  const left = () => {
+    if (lane.passing?.socket !== socket) return;
+    lost();
+    tell(lane, { type: "cancel", id });
+  };
+  socket.on("readable", look);
+  socket.once("close", left);
+  lane.passing = {
+    socket,
+    id,
+    stopWatching: () => {
+      socket.off("readable", look);
+      socket.off("close", left);
+    },
+  };
   try {
     child.send(
       {
         type: "request",
+        id,
         request,
         rest: rest.toString("base64"),
       } satisfies TerminalContextLaneCommand,
@@ -140,12 +167,14 @@ function passConnection(
       { keepOpen: true },
       (error) => {
         if (error === null || error === undefined) return;
-        if (lane.child === child && lane.passing === socket) lost();
+        if (lane.child !== child || lane.passing?.socket !== socket) return;
+        lost();
         socket.destroy();
       },
     );
     return true;
   } catch {
+    lane.passing.stopWatching();
     socket.resume();
     return false;
   }
@@ -157,13 +186,36 @@ function passConnection(
  * holds can read its commit. Bytes a client sent before `A` and this copy read go to the lane.
  */
 function releaseConnection(lane: Lane): number {
-  const socket = lane.passing;
-  if (socket === null) return 0;
+  if (lane.passing === null) return 0;
+  const { socket, id, stopWatching } = lane.passing;
   lane.passing = null;
+  stopWatching();
   const read = socket.read() as Buffer | null;
   socket.destroy();
-  tell(lane, { type: "released", rest: read === null ? "" : read.toString("base64") });
+  tell(lane, { type: "released", id, rest: read === null ? "" : read.toString("base64") });
   return read === null ? 0 : read.length;
+}
+
+/**
+ * The lane died before it held the connection it was being passed: this process's copy is the
+ * last, and closing it lets the client fall back before committing.
+ */
+function abandonConnection(lane: Lane): void {
+  const passing = lane.passing;
+  lane.passing = null;
+  passing?.stopWatching();
+  passing?.socket.destroy();
+}
+
+/**
+ * The lane failed: before any request reached it, or by crashing on the hook it ran. Replacing it
+ * at once would hand it the next hook to lose, so the next overflow starts it, and not before a
+ * wait that doubles while it keeps failing.
+ */
+function failLane(lane: Lane, now: number): void {
+  lane.wanted = false;
+  lane.notBefore = now + lane.failureWait;
+  lane.failureWait = Math.min(lane.failureWait * 2, LAST_FAILURE_WAIT_MILLISECONDS);
 }
 
 /**
@@ -172,10 +224,12 @@ function releaseConnection(lane: Lane): number {
  * one process at a time: while a lane an overflow started is loading, further overflows start none.
  * A lane is told to finish once no request reached it for `idleMilliseconds`.
  *
- * A lane that exits after it served a request did so by design, after work a deadline abandoned,
- * so a fresh one takes its place at once, and a lane loading that way stops no overflow from
- * starting another. A lane that exits before any request reached it failed: it waits for the next
- * overflow, and for 200 milliseconds first, doubling up to a minute while it keeps failing.
+ * A lane that exits with the overrun code after a request reached it did so by design, after work
+ * a deadline abandoned, so a fresh one takes its place at once, and a lane loading that way stops
+ * no overflow from starting another. Any other exit is a failure: before any request reached the
+ * lane, or with another code, as after a crash on the hook it ran. A lane that failed waits for
+ * the next overflow, and for 200 milliseconds first, doubling up to a minute while it keeps
+ * failing. The wait starts over once the lane serves a request to its end or retires unused.
  */
 export function startTerminalContextLanes(input: {
   /** Starts lane `number`'s process, with an IPC channel. */
@@ -193,6 +247,8 @@ export function startTerminalContextLanes(input: {
   const idleMilliseconds = input.idleMilliseconds ?? TERMINAL_CONTEXT_LANE_IDLE_MILLISECONDS;
   let finishing = false;
   let finished: (() => void) | null = null;
+  /** Names each passed connection, so a late answer about an earlier one is told apart. */
+  let passes = 0;
   const lanes = Array.from({ length: input.count ?? TERMINAL_CONTEXT_LANE_COUNT }, (_, index) =>
     stoppedLane(index + FIRST_LANE_NUMBER),
   );
@@ -228,10 +284,12 @@ export function startTerminalContextLanes(input: {
         Object.assign(lane, { ready: lane.wanted, overflowStart: false });
         arm(lane);
       } else if (message.type === "idle") {
-        lane.busy = false;
+        // It served a request to its end: an earlier failure of this lane is behind it.
+        Object.assign(lane, { busy: false, failureWait: FIRST_FAILURE_WAIT_MILLISECONDS });
         arm(lane);
       } else if (message.type === "received") {
-        if (lane.passing === null) return;
+        // An answer for a connection this process already gave up names another one.
+        if (lane.passing?.id !== message.id) return;
         const bytesRead = releaseConnection(lane);
         input.onRelease?.(lane.number, bytesRead);
         return;
@@ -239,15 +297,12 @@ export function startTerminalContextLanes(input: {
       input.onMessage?.(lane.number, message);
     });
     // `close` also follows a spawn that failed, which emits no `exit`.
-    child.once("close", () => {
+    child.once("close", (code: number | null) => {
       if (lane.child !== child) return;
-      const served = lane.served;
+      const byDesign = lane.served && code === TERMINAL_CONTEXT_OVERRUN_EXIT_CODE;
       const retired = !lane.wanted;
       disarm(lane);
-      // It died before it held the connection: this copy is the last, and closing it lets the
-      // client fall back before committing.
-      lane.passing?.destroy();
-      lane.passing = null;
+      abandonConnection(lane);
       Object.assign(lane, { child: null, ready: false, busy: false, overflowStart: false });
       // A lane the stopping server told to finish neither retired nor exited on its own.
       if (finishing) {
@@ -255,18 +310,17 @@ export function startTerminalContextLanes(input: {
         return;
       }
       input.onExit?.(lane.number, retired ? "retired" : "exited");
-      if (retired) return;
-      if (served) {
-        // It started and served, then exited to drop abandoned work: no reason to make hooks wait.
+      if (retired) {
+        // It loaded, ran, and went unused: an earlier failure of this lane is behind it.
         lane.failureWait = FIRST_FAILURE_WAIT_MILLISECONDS;
+        return;
+      }
+      if (byDesign) {
+        // It loaded and served, then exited to drop abandoned work: no reason to make hooks wait.
         launch(lane, false);
         return;
       }
-      // It failed before any request reached it. Restarting it here could loop, so the next
-      // overflow starts it, and not before a wait that doubles while it keeps failing.
-      lane.wanted = false;
-      lane.notBefore = now() + lane.failureWait;
-      lane.failureWait = Math.min(lane.failureWait * 2, LAST_FAILURE_WAIT_MILLISECONDS);
+      failLane(lane, now());
     });
   };
 
@@ -296,11 +350,12 @@ export function startTerminalContextLanes(input: {
       Object.assign(lane, { busy: true, served: true });
       disarm(lane);
       const free = () => {
+        lane.passing?.stopWatching();
         Object.assign(lane, { busy: false, passing: null });
         arm(lane);
       };
-      lane.passing = socket;
-      if (passConnection(lane, socket, request, rest, free)) return true;
+      passes += 1;
+      if (passConnection(lane, socket, passes, request, rest, free)) return true;
       free();
       return false;
     },
