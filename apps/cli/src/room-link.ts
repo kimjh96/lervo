@@ -1,16 +1,18 @@
 // The core link's side of rooms: which decoders route, and what their answers carry.
-import type { HostedDecodedContent, HostedDecodedEvent } from "@lervo/adapter-contract";
+import type { HostedDecodedEvent } from "@lervo/adapter-contract";
 
 import { ClaimLines } from "./claim-lines.js";
-import { readEnvelope } from "./room-envelope.js";
 import type { ConversationNote } from "./conversation-notes.js";
 import type { RoomEvent } from "./room-events.js";
-import { type DeliveredTurnEnd, RoomRecovery } from "./room-recovery.js";
+import { type DeliveredTurnEnd, RoomRecovery, type TurnOver } from "./room-recovery.js";
+import { LERVO_SENDER, lervoTurn } from "./room-lervo-turn.js";
 import { RoomRouter, type RoomContext, type RoomDelivery } from "./room-router.js";
 import type { DeliveredTurn } from "./room-routing-state.js";
 import { RoomRoutingStore, type RoutingFile } from "./room-routing-store.js";
 import { PendingHandOffs, type RoomSends } from "./room-pending-handoffs.js";
 import type { PendingStart } from "./room-starts.js";
+import { withoutOrigin } from "./room-transcript-content.js";
+import { TurnCheckRetries, type TurnCheckRetryPorts } from "./turn-check-retry.js";
 
 export type { RoomSends } from "./room-pending-handoffs.js";
 
@@ -25,6 +27,8 @@ export const roomReads = (request: Readonly<Record<string, unknown>>) =>
 export interface RoomKept {
   readonly file: RoutingFile;
   readonly readTurn: (turn: DeliveredTurn) => Promise<DeliveredTurnEnd | null>;
+  /** Whether the resident process a claim names still runs; the system's word by default. */
+  readonly alive?: (holder: string) => boolean;
 }
 
 /** What a decoder's answer carries for the room: the events to show, and turns for other agents. */
@@ -62,6 +66,8 @@ export class RoomLink {
   private readonly recovered: RoomDelivery[] = [];
   /** Settles once the routing state was read, and the turns left open were looked at. */
   readonly restored: Promise<void>;
+  /** Checks again after a turn that ended unchecked (#819); absent, nothing does. */
+  private readonly checks: TurnCheckRetries | undefined;
 
   constructor(
     private readonly load: ((sessionId: string) => Promise<RoomContext | null>) | undefined,
@@ -75,7 +81,12 @@ export class RoomLink {
     private readonly roomSends?: RoomSends,
     /** Absent, the room keeps nothing across a restart, as before. */
     kept?: RoomKept,
+    checks?: Omit<TurnCheckRetryPorts, "deliver">,
   ) {
+    this.checks =
+      checks === undefined
+        ? undefined
+        : new TurnCheckRetries({ ...checks, deliver: (id, text) => this.fromLervo(id, text) });
     // Records and notes go out off the decoder's path, and a failed one changes nothing here.
     const background = (work: Promise<unknown>) =>
       this.track(
@@ -85,7 +96,7 @@ export class RoomLink {
         ),
       );
     this.handOffs = new PendingHandOffs(this.track, loadStarts, roomSends);
-    this.routing = new RoomRoutingStore(Date.now, kept?.file, this.track);
+    this.routing = new RoomRoutingStore(Date.now, kept?.file, this.track, kept?.alive);
     this.router = new RoomRouter(
       undefined,
       undefined,
@@ -109,12 +120,23 @@ export class RoomLink {
     // still open: those whose transcripts show they ended are routed now.
     const read = this.routing.sync();
     this.restored = read;
-    this.track(read.then(() => this.look(undefined, false)));
+    this.track(read.then(() => this.look(undefined, null)));
   }
 
   /** Looks at the delivered turns still open, off the decoder's path. */
-  private look(sessionId: string | undefined, over: boolean): Promise<void> {
+  private look(sessionId: string | undefined, over: TurnOver | null): Promise<void> {
     return this.recovery?.look(sessionId, over) ?? Promise.resolve();
+  }
+
+  /** Lervo's own turn for a session, carried by the next answer as a recovered one is. */
+  private fromLervo(sessionId: string, message: string): boolean {
+    const workspaceId = this.router.conversationOf(sessionId);
+    const agentId = this.router.agentOf(sessionId);
+    if (workspaceId === null || agentId === null) return false;
+    const deliveryId = crypto.randomUUID();
+    this.routing.made({ deliveryId, depth: 0, from: LERVO_SENDER });
+    this.keep([lervoTurn({ deliveryId, workspaceId, agentId, sessionId, message })]);
+    return true;
   }
 
   /** Keeps recovered deliveries until a decoder's answer carries them to the session host. */
@@ -143,17 +165,23 @@ export class RoomLink {
     this.sessions.set(sessionId, decoderId);
     const known = this.refresh(sessionId);
     // A decoder that opens again, as after a restart, may find its delivered turn already over.
-    this.track(this.look(sessionId, false));
+    this.track(this.look(sessionId, null));
     return known;
   }
 
+  /**
+   * A decoder closed. When it is the one that serves its session now, the turn the process
+   * followed there can no longer end here, so a delivered turn of it is settled as one whose
+   * process ended. A session's earlier decoder closing late leaves the session as it is.
+   */
   closed(decoderId: string, sessionId: string | undefined): void {
     this.delivering.delete(decoderId);
     this.peerOrigin.delete(decoderId);
-    if (sessionId === undefined) return;
+    if (sessionId === undefined || this.sessions.get(sessionId) !== decoderId) return;
     this.sessions.delete(sessionId);
     this.router.forget(sessionId);
     this.claims.forget(sessionId);
+    this.track(this.look(sessionId, "exit"));
   }
 
   /** Of an agent's `sessions`, the one that works now or worked last, for a join's choice. */
@@ -164,7 +192,7 @@ export class RoomLink {
   /** A session's process ended: it no longer works, and a delivered turn of it is read back. */
   exited(sessionId: string): void {
     this.router.exited(sessionId);
-    this.track(this.look(sessionId, true));
+    this.track(this.look(sessionId, "exit"));
   }
 
   /** The interface asked an agent to join with the owner's turn: the turn reaches that agent. */
@@ -220,6 +248,7 @@ export class RoomLink {
     // Each turn rereads its conversation, so an agent paused or retired since, by the interface
     // or the terminal, is no longer mentioned when this turn ends.
     void this.refresh(sessionId);
+    this.checks?.started(sessionId);
     if (deliveryId === undefined) this.noteOwnerTurn(sessionId, events);
     const shown = this.router.sent(sessionId, deliveryId, events);
     this.settle(sessionId, deliveryId);
@@ -239,7 +268,7 @@ export class RoomLink {
       read.then(() => {
         if (deliveryId !== undefined && this.router.awaiting(sessionId) === deliveryId)
           this.router.adopt(sessionId, deliveryId);
-        return this.look(sessionId, deliveryId !== undefined);
+        return this.look(sessionId, deliveryId === undefined ? null : "delivery");
       }),
     );
   }
@@ -274,7 +303,7 @@ export class RoomLink {
     if (sessionId === undefined || !this.delivering.has(decoderId)) {
       // A decoder that names no session, or does not route, cannot say whose turn ended. That
       // turn may be a delivered one still open, so every open turn's transcript is asked.
-      if (turnEnded(events)) this.track(this.look(undefined, false));
+      if (turnEnded(events)) this.track(this.look(undefined, null));
       return { events };
     }
     const { later, ...routed } = this.routed(sessionId, events);
@@ -286,7 +315,12 @@ export class RoomLink {
       ]),
     });
     if (later.length === 0) return carried([]);
-    return { events: routed.events, settled: Promise.all(later).then(carried) };
+    // A claim another process held stays open when that process ended: the turn is read back.
+    const settled = Promise.all(later).then((more) => {
+      this.track(this.look(sessionId, "finished"));
+      return carried(more);
+    });
+    return { events: routed.events, settled };
   }
 
   private routed(
@@ -307,11 +341,12 @@ export class RoomLink {
       ),
     };
     const ended = turnEnded(events);
+    if (ended && this.checks !== undefined) this.track(this.checks.ended(sessionId));
     // A turn that ended before its conversation loaded waits for it, so the load is tried again.
     // A delivered turn that ended without a message this process followed is read back.
     if (ended && this.router.hasLate(sessionId)) void this.refresh(sessionId);
     else if (ended && this.router.open(sessionId).some((open) => !open.held))
-      this.track(this.look(sessionId, true));
+      this.track(this.look(sessionId, "finished"));
     if (agentId === null) return routed;
     // A start is recorded by a command the agent runs, so its tool line is the cue to reread.
     if (events.some((event) => event.kind === "item" && event.content.kind === "tool_activity"))
@@ -329,30 +364,3 @@ export class RoomLink {
 
 const turnEnded = (events: readonly HostedDecodedEvent[]): boolean =>
   events.some((event) => event.kind === "status" && event.event === "turn_finished");
-
-/**
- * A transcript item as a conversation shows it: a delivered turn reads as its sender's message,
- * with the conversation it crossed from when the reader asked for `peerOrigin`.
- */
-export function roomTranscriptContent(
-  content: HostedDecodedContent,
-  peerOrigin = false,
-): HostedDecodedContent {
-  if (content.kind !== "user_message") return content;
-  const read = readEnvelope(content.text);
-  if (read === null) return content;
-  return {
-    kind: "peer_message",
-    from: read.from,
-    text: read.message,
-    ...(peerOrigin && read.origin !== undefined ? { origin: read.origin } : {}),
-  };
-}
-
-/** A decoded event without a peer message's `origin`, for a session host that does not read it. */
-function withoutOrigin(event: HostedDecodedEvent): HostedDecodedEvent {
-  if (event.kind !== "item" || event.content.kind !== "peer_message") return event;
-  if (event.content.origin === undefined) return event;
-  const { origin: _origin, ...content } = event.content;
-  return { ...event, content };
-}

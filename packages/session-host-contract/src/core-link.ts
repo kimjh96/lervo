@@ -178,7 +178,9 @@ export const changesWatchRequestSchema = request("ChangesWatchRequest", "changes
  * `decoder.images` names `decoder.send`'s `images`, `workspace.participants` names
  * `workspace.start`'s `participants`, `decoder.peer_origin` names the `peerOrigin` of
  * `decoder.open` and `transcript.read`, and `room.running` names `room.join`'s
- * `runningSessionIds`.
+ * `runningSessionIds`. `room.interrupted` names no request: a core that advertises it closes a
+ * delivered turn that shows no end as interrupted and routes nothing the turn said, so a session
+ * host may close a decoder when its session's process ends.
  */
 export const advertisedCoreRequestNames = [
   "session.exited",
@@ -191,6 +193,7 @@ export const advertisedCoreRequestNames = [
   "decoder.peer_origin",
   "changes.watch",
   "room.running",
+  "room.interrupted",
 ] as const;
 
 export const coreLinkRequestSchemas = [

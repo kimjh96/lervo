@@ -97,8 +97,14 @@ export function InputField(props: {
     if (element === null || maxLines === undefined) return;
     element.style.height = "auto";
     const lineHeight = Number.parseFloat(getComputedStyle(element).lineHeight);
-    const limit = Number.isNaN(lineHeight) ? element.scrollHeight : lineHeight * maxLines;
-    element.style.height = `${Math.min(element.scrollHeight, limit)}px`;
+    // The card's padding that moved inside the field (the box's negative margins) is not the
+    // text's height, so the field grows and stops exactly where it did before it moved.
+    const box = element.parentElement === null ? null : getComputedStyle(element.parentElement);
+    const moved =
+      box === null ? 0 : -(Number.parseFloat(box.marginTop) + Number.parseFloat(box.marginBottom));
+    const natural = element.scrollHeight - (Number.isNaN(moved) ? 0 : moved);
+    const limit = Number.isNaN(lineHeight) ? natural : lineHeight * maxLines;
+    element.style.height = `${Math.min(natural, limit)}px`;
   }, [maxLines, value]);
   const keyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.nativeEvent.isComposing) return;

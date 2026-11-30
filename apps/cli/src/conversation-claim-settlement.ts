@@ -88,6 +88,11 @@ export async function settleReconciledClaims(input: {
   readonly workspaceId: string;
   readonly conflicts: readonly ReconciliationConflict[];
   readonly final: boolean;
+  /**
+   * False for the resident's check after an unchecked turn: it resolves what no longer conflicts
+   * but records no new entry, so a conflict the agent has not seen still blocks its next `Stop`.
+   */
+  readonly recordNew?: boolean;
   readonly now: Date;
   readonly path?: string;
 }): Promise<ClaimSettlement> {
@@ -107,6 +112,7 @@ export async function settleReconciledClaims(input: {
         if (log.updateState(entry.claimId, "unresolved", input.now)) unresolved += 1;
       }
     const newConflicts: ReconciliationConflict[] = [];
+    if (input.recordNew === false) return { resolved, unresolved, newConflicts };
     for (const conflict of input.conflicts) {
       const paths = conflict.paths.filter((path) => !alreadyRefused(pending, conflict, path));
       if (paths.length === 0) continue;

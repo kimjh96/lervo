@@ -17,6 +17,10 @@ import {
   claimConversationChunk,
   type ConversationClaimOutcome,
 } from "./conversation-lease-claim-transition.js";
+import {
+  validHeldChangeReviews,
+  type HeldChangeReview,
+} from "./conversation-held-change-review.js";
 import type { ConversationLeaseEventRecorder } from "./conversation-lease-events.js";
 import type { ConversationLeaseNarrowing } from "./conversation-lease-narrowing.js";
 import type { ConversationClaimMode } from "./conversation-lease-widening-plan.js";
@@ -41,6 +45,11 @@ export interface WidenConversationLeaseInput {
   claimantWorkspaceId?: string | null;
   /** Other conversations' changed and sealed paths, judged as holders. */
   changedPathHolders?: readonly ChangedPathHolder[];
+  /**
+   * What the holders' worktrees showed for the paths, looked at before the lock: an entry its
+   * worktree no longer changes holds nothing, and a refusal names what was seen for the rest.
+   */
+  heldChangeReviews?: readonly HeldChangeReview[];
   /**
    * Each other conversation assignment's workspace, keyed by assignment ID, so a `path_leased`
    * refusal and its event name where the holder works. A lease alone names no workspace.
@@ -130,6 +139,9 @@ export async function widenConversationLease(
       ...(input.changedPathHolders === undefined
         ? {}
         : { changedPathHolders: input.changedPathHolders }),
+      ...(input.heldChangeReviews === undefined
+        ? {}
+        : { heldChangeReviews: input.heldChangeReviews }),
       ...(input.signal === undefined ? {} : { signal: input.signal }),
       ...(input.beforeLock === undefined ? {} : { beforeLock: input.beforeLock }),
       ...(input.regenerate === undefined ? {} : { regenerate: input.regenerate }),
@@ -173,6 +185,7 @@ function validatedPaths(input: WidenConversationLeaseInput): string[] {
     ) ||
     !validClaimantWorkspaceId(input.claimantWorkspaceId) ||
     !(input.changedPathHolders ?? []).every(validChangedPathHolder) ||
+    !validHeldChangeReviews(input.heldChangeReviews) ||
     !validLeaseHolderWorkspaceIds(input.leaseHolderWorkspaceIds) ||
     !validRecordedRefusals(input.recordedRefusals) ||
     !(input.signal === undefined || input.signal instanceof AbortSignal) ||

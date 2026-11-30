@@ -1,4 +1,5 @@
 import type { ChangedPathHolder } from "./assignment-path-conflict.js";
+import type { HeldChangeReview } from "./conversation-held-change-review.js";
 import { validChangedPathHolder } from "./conversation-claim-input.js";
 import { readUnsealedChangedPathHolders } from "./conversation-changed-path-holds.js";
 import { isConversationWorkspace } from "./conversation-workspace.js";
@@ -73,6 +74,8 @@ export async function readConversationPathHolders(input: {
   claimantAgentId: string | null;
   assignments: readonly WorkforceAssignment[];
   now: Date;
+  /** What the holders' worktrees showed before the lock (`readHeldChangeCandidates`). */
+  heldChangeReviews?: readonly HeldChangeReview[];
 }): Promise<ChangedPathHolder[]> {
   const [workspaces, unsealed] = await Promise.all([
     listWorkspaces(input.repositoryRoot),

@@ -90,6 +90,29 @@ function leaseWait(holder: ClaimHolder): string {
   return `try again after ${team ? `${holder.displayName}'s` : "that conversation's"} current turn ends`;
 }
 
+/**
+ * Whose uncommitted change holds the path, and what Lervo saw in that worktree just before it
+ * judged, so the writer can check it: "Lervo sees `src/a.ts` modified in `/w/arin`". When Lervo
+ * could not look in time, the sentence says so and names the worktree to check.
+ */
+export function changedSentence(
+  subject: string,
+  plural: boolean,
+  holder: ClaimHolder,
+  who: string = holderLabel(holder),
+): string {
+  const be = plural ? "have" : "has";
+  const seen = holder.seen ?? null;
+  const worktree = holder.worktree ?? null;
+  if (seen !== null && worktree !== null)
+    return `${subject} ${be} an uncommitted change by ${who}: Lervo sees \`${shownPath(seen.file)}\` ${seen.change} in ${holder.displayName}'s worktree \`${shownPath(worktree)}\`.`;
+  const turn = holder.origin === "team" ? `${holder.displayName}'s` : "that conversation's";
+  const recorded = `${subject} ${plural ? "were" : "was"} changed by ${who}, and that change was not committed as of ${turn} last turn end.`;
+  return worktree === null
+    ? recorded
+    : `${recorded} Lervo could not look at ${holder.displayName}'s worktree \`${shownPath(worktree)}\` just now.`;
+}
+
 function heldMessage(
   code: string,
   subject: string,
@@ -110,7 +133,7 @@ function heldMessage(
   if (code === "path_leased")
     return `${subject} ${plural ? "are" : "is"} claimed by ${holderLabel(holder)}. ${guidance} ${choices(holder, leaseWait(holder))}${where(holder)}`;
   if (code === "path_changed_unsealed")
-    return `${subject} ${plural ? "were" : "was"} changed by ${holderLabel(holder)}, and that change was not committed as of ${turn} last turn end. ${guidance} ${choices(holder, committed)}${where(holder)}`;
+    return `${changedSentence(subject, plural, holder)} ${guidance} ${choices(holder, committed)}${where(holder)}`;
   if (code === "path_awaiting_integration")
     return `${subject} ${plural ? "are" : "is"} part of a sealed change by ${holderLabel(holder)} that has not integrated yet. ${guidance} ${choices(holder, "try again once that change integrates")}${where(holder)}`;
   return null;

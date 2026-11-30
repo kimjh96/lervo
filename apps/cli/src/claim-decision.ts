@@ -19,6 +19,7 @@ import { claimWriterSessionId, type ClaimingConversation } from "./claim-convers
 import { CLAIM_STORE_BUSY_MS, deferralCode, guardBeforeLock } from "./claim-deferral.js";
 import { resolveClaimHolder } from "./claim-holder.js";
 import { claimRefusalMessage } from "./claim-message.js";
+import { reviewHeldChanges } from "./held-change-review.js";
 import { groupHeldPaths, groupPaths, refusalGroups } from "./claim-refusal-groups.js";
 import { shellWordsOf, withShellWords } from "./claim-shell-words.js";
 import {
@@ -158,6 +159,15 @@ async function widen(
     // Below schema 16 no lease grows, and the conversation writes without claims.
     if (!conversationLeaseEventsWritable(storage)) return ALLOW;
     const workspaces = await listWorkspaces(session.repositoryRoot);
+    // The holders' worktrees are looked at first, so no Git runs under the lock (#811).
+    const heldChangeReviews = await reviewHeldChanges({
+      repositoryRoot: session.repositoryRoot,
+      claimantConversationId: session.workspaceId,
+      claimantAgentId: session.agentId,
+      paths,
+      deadline: request.deadline,
+      now,
+    });
     // Other conversations' changed paths are read under the scheduler lock. A lead whose lease
     // expired, or which another of its sessions holds, reacquires it there (`lease_regenerated`).
     const result = await widenConversationLease({
@@ -169,6 +179,7 @@ async function widen(
       mode: "request",
       detection: detectionOf(request),
       claimantWorkspaceId: session.workspaceId,
+      heldChangeReviews,
       regenerate: true,
       leaseHolderWorkspaceIds: conversationLeaseHolderWorkspaceIds(workspaces),
       recordedRefusals: await requestTurnRefusals(request),

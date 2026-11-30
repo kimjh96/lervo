@@ -20,6 +20,7 @@ import {
   reconciliationMessage,
   unverifiedReconciliationMessage,
 } from "./reconciliation-message.js";
+import { clearTurnCheckWait, recordTurnCheckWait, turnCheckWaitsPath } from "./turn-check-waits.js";
 
 /**
  * How long after the `Stop` began its reconciliation may still list changes or take the scheduler
@@ -44,6 +45,17 @@ export interface TurnReconciliationInput {
   readonly now?: Date;
   readonly ports?: ClaimingConversationPorts;
   readonly reconciliationPorts?: ReconciliationPorts;
+  /**
+   * The waits file of turns that end unchecked: a `Stop` passes it, so a final run that could not
+   * check records the turn for the resident, and a run that checked drops the session's wait.
+   */
+  readonly waitsPath?: string;
+  /**
+   * The resident's check after an unchecked turn (#819): the block reason names every conflict,
+   * known or new, and the claim log records no new entry, so the agent's next `Stop` still blocks
+   * on a conflict this check found if Lervo's turn never reached the agent.
+   */
+  readonly resident?: boolean;
 }
 
 export interface TurnReconciliation {
@@ -66,10 +78,25 @@ export async function reconcileConversationTurn(
   input: TurnReconciliationInput,
 ): Promise<TurnReconciliation> {
   let conversationFound = false;
-  const unverified = (code: string, reconciliation: ConversationReconciliation | null) => ({
-    blockReason: input.final ? null : unverifiedReconciliationMessage(code),
-    reconciliation,
-  });
+  let workspaceId = "";
+  const unverified = async (
+    code: string,
+    reconciliation: ConversationReconciliation | null,
+  ): Promise<TurnReconciliation> => {
+    // A turn that ends unchecked waits on Lervo, which the resident takes up after it (#819).
+    if (input.final && input.waitsPath !== undefined)
+      await recordTurnCheckWait(input.waitsPath, {
+        sessionId: input.providerSessionId,
+        workspaceId,
+        code,
+        uncommittedPaths:
+          reconciliation?.status === "deferred" ? (reconciliation.uncommittedPaths ?? null) : null,
+      }).catch(() => undefined);
+    return {
+      blockReason: input.final ? null : unverifiedReconciliationMessage(code),
+      reconciliation,
+    };
+  };
   try {
     const conversation = await findClaimingConversation(
       {
@@ -81,6 +108,7 @@ export async function reconcileConversationTurn(
     );
     if (conversation === null) return NOTHING;
     conversationFound = true;
+    workspaceId = conversation.workspaceId;
     const now = input.now ?? new Date();
     const pending = readPendingClaims(input.providerSessionId, conversation.workspaceId);
     // An earlier `Stop`'s conflicts already recorded their events, as this turn's refusals did.
@@ -96,7 +124,9 @@ export async function reconcileConversationTurn(
       ...(input.reconciliationPorts === undefined ? {} : { ports: input.reconciliationPorts }),
     });
     if (reconciliation.status === "deferred")
-      return unverified(reconciliation.code, reconciliation);
+      return await unverified(reconciliation.code, reconciliation);
+    if (input.waitsPath !== undefined)
+      await clearTurnCheckWait(input.waitsPath, input.providerSessionId).catch(() => undefined);
     // An overflowing reconciliation judged no path, so nothing pending settles against it.
     if (reconciliation.status !== "reconciled" || reconciliation.overflow)
       return { blockReason: null, reconciliation };
@@ -105,10 +135,13 @@ export async function reconcileConversationTurn(
       workspaceId: conversation.workspaceId,
       conflicts: reconciliation.conflicts,
       final: input.final,
+      ...(input.resident === true ? { recordNew: false } : {}),
       now,
     }).catch(() => null);
-    // Only a conflict the claim log did not hold yet blocks, so one that persists blocks once.
-    const blocking = settled?.newConflicts ?? [];
+    // Only a conflict the claim log did not hold yet blocks, so one that persists blocks once. The
+    // resident's word names every conflict, since its agent may not have seen the earlier ones.
+    const blocking =
+      input.resident === true ? reconciliation.conflicts : (settled?.newConflicts ?? []);
     return {
       blockReason: input.final || blocking.length === 0 ? null : reconciliationMessage(blocking),
       reconciliation,
@@ -160,6 +193,33 @@ export async function reconcileAtStop(input: {
     workingDirectory: input.workingDirectory,
     final: input.stopHookActive,
     deadline: input.startedAt + STOP_RECONCILIATION_MS,
+    waitsPath: turnCheckWaitsPath(),
   });
   return blockReason;
+}
+
+/** How long the resident's check of a turn that ended unchecked may spend. */
+const WAITING_RECONCILIATION_MS = 15_000;
+
+/**
+ * The resident's check of a hosted session whose last turn ended unchecked (#819). It is not
+ * final: a conflict comes back as the block reason for the agent to handle when it resumes, and
+ * nothing becomes `unresolved` without the agent having seen it. It never throws.
+ */
+export async function reconcileWaitingSession(
+  providerSessionId: string,
+  ports: ClaimingConversationPorts = defaultClaimingConversationPorts,
+): Promise<TurnReconciliation> {
+  const launch = await ports.launchOfSession(providerSessionId).catch(() => null);
+  if (launch === null || (launch.provider !== "claude" && launch.provider !== "codex"))
+    return NOTHING;
+  return reconcileConversationTurn({
+    provider: launch.provider,
+    providerSessionId,
+    workingDirectory: process.cwd(),
+    final: false,
+    resident: true,
+    deadline: performance.now() + WAITING_RECONCILIATION_MS,
+    ports: { ...ports, launchOfSession: () => Promise.resolve(launch) },
+  });
 }

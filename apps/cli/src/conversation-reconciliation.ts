@@ -23,6 +23,7 @@ import { claimWriterSessionId, type ClaimingConversation } from "./claim-convers
 import { CLAIM_STORE_BUSY_MS, deferralCode, guardBeforeLock } from "./claim-deferral.js";
 import { resolveClaimHolder } from "./claim-holder.js";
 import { groupPaths, refusalGroups } from "./claim-refusal-groups.js";
+import { reviewHeldChanges } from "./held-change-review.js";
 import {
   conversationLeaseEventRecorder,
   conversationLeaseEventsWritable,
@@ -51,11 +52,20 @@ export type ConversationReconciliation =
       readonly leaseRegenerated: boolean;
       /** The lease entries the turn's end released, because the generation no longer changes them. */
       readonly releasedPaths: readonly string[];
+      /** The entries the generation's uncommitted changes hold, as recorded. */
+      readonly uncommittedPaths: readonly string[];
     }
   /** Nothing to reconcile: coordination is inactive, or the generation is no longer open. */
   | { readonly status: "skipped"; readonly code: string }
-  /** Lervo could not reconcile now; the next reconciliation catches up. */
-  | { readonly status: "deferred"; readonly code: string };
+  /**
+   * Lervo could not reconcile now; the next reconciliation catches up. The uncommitted paths are
+   * the listing's, when it finished before the failure.
+   */
+  | {
+      readonly status: "deferred";
+      readonly code: string;
+      readonly uncommittedPaths?: readonly string[];
+    };
 
 /** The states in which a generation's checkout still changes. */
 const OPEN_STATES = new Set<AgentWorkspace["state"]>(["ready", "active", "paused"]);
@@ -135,6 +145,24 @@ async function reconcile(
     deadline: input.deadline,
   });
   if (changed === null) return { status: "deferred", code: "reconcile_unavailable" };
+  // What waits on a check that failed past the listing is known, so the turn's end can name it.
+  const listed = { uncommittedPaths: changed.uncommittedPaths };
+  return claimChanges(input, now, generation, assignment, workspaces, changed).catch(
+    (error: unknown) => ({ status: "deferred", code: deferralCode(error), ...listed }),
+  );
+}
+
+async function claimChanges(
+  input: ReconcileConversationInput,
+  now: Date,
+  generation: AgentWorkspace,
+  assignment: Awaited<ReturnType<typeof readAssignment>>,
+  workspaces: readonly AgentWorkspace[],
+  changed: NonNullable<Awaited<ReturnType<typeof listCheckoutChangedPaths>>>,
+): Promise<ConversationReconciliation> {
+  const { conversation } = input;
+  const { repositoryRoot } = conversation;
+  const listed = { uncommittedPaths: changed.uncommittedPaths };
   const storage = await openProjectStorage(repositoryRoot, { busyTimeoutMs: CLAIM_STORE_BUSY_MS });
   try {
     if (!conversationLeaseEventsWritable(storage))
@@ -152,6 +180,17 @@ async function reconcile(
     // set past its bound holds only top-level entries and cannot tell what still changes.
     const held = heldUncommittedPaths(recorded);
     const judged = !recorded.overflow && !held.overflow;
+    // Other holders' worktrees are looked at before the lock, as a claim does (#811).
+    const heldChangeReviews = judged
+      ? await reviewHeldChanges({
+          repositoryRoot,
+          claimantConversationId: conversation.workspaceId,
+          claimantAgentId: conversation.agentId,
+          paths: held.paths,
+          deadline: input.deadline,
+          now,
+        })
+      : [];
     const result = await widenConversationLease({
       repositoryRoot,
       assignmentId: conversation.assignmentId,
@@ -161,6 +200,7 @@ async function reconcile(
       paths: judged ? held.paths : [],
       mode: "reconcile",
       claimantWorkspaceId: conversation.workspaceId,
+      heldChangeReviews,
       regenerate: true,
       ...(judged ? { narrowing: { changedPaths: held.paths, revision: assignment.revision } } : {}),
       leaseHolderWorkspaceIds: conversationLeaseHolderWorkspaceIds(workspaces),
@@ -171,7 +211,8 @@ async function reconcile(
       beforeLock: guardBeforeLock(input),
       now,
     });
-    if (result.status === "deferred") return { status: "deferred", code: "claim_deferred" };
+    if (result.status === "deferred")
+      return { status: "deferred", code: "claim_deferred", ...listed };
     return {
       status: "reconciled",
       changedPathCount: recorded.changedPathCount,
@@ -180,6 +221,7 @@ async function reconcile(
       overflow: !judged,
       leaseRegenerated: result.leaseRegenerated,
       releasedPaths: result.releasedPaths,
+      uncommittedPaths: held.paths,
     };
   } finally {
     await storage.close();

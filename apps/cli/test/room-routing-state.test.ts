@@ -4,12 +4,12 @@ import {
   applyRoutingChange,
   type DeliveredTurn,
   EMPTY_ROUTING_STATE,
-  readRoutingState,
   ROUTING_ANSWERED_LIMIT,
   ROUTING_KEPT_MS,
   type RoutingChange,
   type RoutingState,
 } from "../src/room-routing-state.js";
+import { readRoutingState } from "../src/room-routing-read.js";
 
 const mention = {
   repositoryRoot: "/repo",
@@ -80,21 +80,44 @@ describe("a room's routing state", () => {
     expect(apply([{ kind: "delivered", turn: turn("mnt_1") }], answered)).toEqual(answered);
   });
 
-  it("lets the first claim of a mention stand, whoever claims or closes it after", () => {
+  it("keeps a claimed turn open until its claim closes it, and lets the standing claim stand", () => {
+    const claim = (by: string, over?: string) =>
+      ({
+        kind: "claim",
+        mentionId: "mnt_1",
+        atMs: 20,
+        by,
+        holder: by.split(":")[0] ?? by,
+        ...(over === undefined ? {} : { over }),
+      }) as const;
     const open = apply([{ kind: "delivered", turn: turn("mnt_1") }]);
-    const first = apply([{ kind: "claim", mentionId: "mnt_1", atMs: 20, by: "old:1" }], open);
-    expect(first.receipts).toEqual([]);
-    expect(first.answered).toEqual([{ mentionId: "mnt_1", atMs: 20, by: "old:1" }]);
-    const second = apply(
-      [
-        { kind: "claim", mentionId: "mnt_1", atMs: 21, by: "new:1" },
-        { kind: "answered", mentionId: "mnt_1", atMs: 22 },
-        { kind: "claim", mentionId: "mnt_1", atMs: 20, by: "old:1" },
-      ],
-      first,
-    );
-    expect(second).toEqual(first);
-    expect(readRoutingState(second, 30)).toEqual(first);
+    const first = apply([claim("old:1")], open);
+    // The turn stays open: its routing is not done until the claim closes it.
+    expect(first.receipts).toEqual([
+      { ...turn("mnt_1"), claim: { by: "old:1", holder: "old", atMs: 20 } },
+    ]);
+    expect(first.answered).toEqual([]);
+    expect(readRoutingState(first, 30)).toEqual(first);
+    // Another claim, and a close that is not the claim's own, change nothing.
+    expect(
+      apply([claim("new:1"), { kind: "answered", mentionId: "mnt_1", atMs: 22 }], first),
+    ).toEqual(first);
+    // A claim that names the standing one as over, because its process ended, takes it.
+    const taken = apply([claim("new:1", "old:1")], first);
+    expect(taken.receipts[0]?.claim).toEqual({ by: "new:1", holder: "new", atMs: 20 });
+    // The claim's own close ends it, once.
+    const closed = apply([{ kind: "answered", mentionId: "mnt_1", atMs: 25, by: "new:1" }], taken);
+    expect(closed.receipts).toEqual([]);
+    expect(closed.answered).toEqual([{ mentionId: "mnt_1", atMs: 25, by: "new:1" }]);
+    expect(apply([claim("old:2"), claim("new:2", "new:1")], closed)).toEqual(closed);
+  });
+
+  it("closes at once a claimed mention whose turn the state no longer holds", () => {
+    const claimed = apply([
+      { kind: "claim", mentionId: "mnt_9", atMs: 20, by: "old:1", holder: "old" },
+      { kind: "claim", mentionId: "mnt_9", atMs: 21, by: "new:1", holder: "new" },
+    ]);
+    expect(claimed.answered).toEqual([{ mentionId: "mnt_9", atMs: 20, by: "old:1" }]);
   });
 
   it("leaves the same state when a change is applied twice", () => {

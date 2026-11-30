@@ -6,7 +6,13 @@ import type { HostedDecodedEvent } from "@lervo/adapter-contract";
 import { type Crossing, Crossings, crossingText } from "./room-crossing.js";
 import type { NoticeOf } from "./room-delivered-turn.js";
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
-import { deliveryDigest, envelopeText, PAUSED_SUMMARY, type RoomTurn } from "./room-envelope.js";
+import {
+  deliveryDigest,
+  envelopeText,
+  interruptedMessage,
+  PAUSED_SUMMARY,
+  type RoomTurn,
+} from "./room-envelope.js";
 import type { RoomLedger, RoomMention, RoomReceipt } from "./room-ledger.js";
 import { mentionedAgents, turnTargets } from "./room-mentions.js";
 import type { PendingDelivery } from "./room-routing-state.js";
@@ -103,9 +109,7 @@ export class RoomExchange {
   route(context: RoomContext, ended: EndedTurn): Routed {
     const events: HostedDecodedEvent[] = [];
     const deliveries: RoomDelivery[] = [];
-    const { text, receipt, depth } = ended;
-    // One note per delivered turn, from the last message the agent published in it.
-    if (receipt !== undefined) this.ledger.answered(receipt, text);
+    const { text, depth } = ended;
     const self = context.team.find((agent) => agent.agentId === context.agentId);
     if (self === undefined) return { events, deliveries };
     const room = this.room(context.workspaceId);
@@ -154,7 +158,8 @@ export class RoomExchange {
       if (crossing !== null) {
         const { code, workspace } = crossing.line;
         events.push(this.notice(code, { agent: agent.displayName, workspace }));
-        deliveries.push(this.cross(crossing, agent.agentId, self, text, depth + 1));
+        const crossed = crossingText(crossing, self, text);
+        deliveries.push(this.cross(crossing, agent.agentId, self, crossed, depth + 1));
         continue;
       }
       if (target.reason === "mention")
@@ -218,6 +223,39 @@ export class RoomExchange {
   }
 
   /**
+   * Tells the agent that waits for `self`'s answer that the answering turn was cut off, and
+   * settles what `self` owed it: the notice stands in place of the answer, so no later turn of
+   * `self` is taken for it. The waiting agent mentions again if it still needs the answer.
+   *
+   * `sender` is the agent whose delivery started the cut turn. It is told only when `self` owes
+   * it an answer: a turn that an answer, or a paused exchange's request, started has a sender
+   * that asked nothing and waits for nothing.
+   */
+  interrupted(context: RoomContext, sender: string, depth: number): Routed {
+    const self = context.team.find((agent) => agent.agentId === context.agentId);
+    const agent = context.team.find((item) => item.agentId === sender);
+    const waits = this.routing.owedBy(context.workspaceId, context.agentId).includes(sender);
+    if (!waits || self === undefined || agent === undefined) return { events: [], deliveries: [] };
+    this.routing.settle(context.workspaceId, context.agentId, sender);
+    // The line is Lervo's wherever it goes: across to another conversation too, it never reads
+    // as the agent's own report.
+    const crossing = this.crossings.crossing(context, agent.agentId);
+    const text = envelopeText({
+      from: self.displayName,
+      role: self.roleName,
+      message: interruptedMessage(self.displayName),
+      recent: [],
+      reason: "interrupted",
+      ...(crossing === null ? {} : { source: crossing.origin.workspace }),
+    });
+    const delivery =
+      crossing === null
+        ? this.deliver(context, agent.agentId, depth + 1, self, text)
+        : this.cross(crossing, agent.agentId, self, text, depth + 1);
+    return { events: [], deliveries: [delivery] };
+  }
+
+  /**
    * The owner's own turn for an agent it mentions, which the interface did not give it: the text
    * as the owner wrote it, so the agent reads it as the owner's and owes no one an answer.
    */
@@ -260,12 +298,11 @@ export class RoomExchange {
     crossing: Crossing,
     agentId: string,
     from: TeamAgent,
-    message: string,
+    text: string,
     depth: number,
   ): RoomDelivery {
     const deliveryId = this.newId();
     this.routing.made({ deliveryId, depth, from: from.displayName, origin: crossing.origin });
-    const text = crossingText(crossing, from, message);
     return { deliveryId, workspaceId: crossing.workspaceId, agentId, sessionId: null, text };
   }
 }

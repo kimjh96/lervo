@@ -1,4 +1,5 @@
 import { assignmentAccessMode } from "./assignment-access-mode.js";
+import type { HeldChange } from "./conversation-held-change-review.js";
 import { PathScopeIndex } from "./path-scope-index.js";
 import type { WorkforceAssignment } from "./types.js";
 
@@ -27,6 +28,8 @@ export interface AssignmentPathRefusal {
    * file inside a claimed directory, or a held directory around a claimed file.
    */
   heldPaths?: readonly string[];
+  /** For `path_changed_unsealed`: what the holder's worktree showed, when Lervo could look. */
+  seen?: HeldChange;
 }
 
 /**
@@ -39,6 +42,8 @@ export interface ChangedPathHolder {
   holderWorkspaceId: string;
   holderAssignmentId?: string | null;
   code: "path_changed_unsealed" | "path_awaiting_integration";
+  /** What the holder's worktree showed for this entry, when a review looked. */
+  seen?: HeldChange;
 }
 
 export interface AssignmentPathHolderInput {
@@ -98,22 +103,24 @@ export class AssignmentPathHolders {
         .map((part) => part ?? "")
         .join("\0");
       const entry = held.get(key) ?? { refusal: item, scopes: new Set<string>() };
+      // The first entry Lervo saw a change for names it, whichever scope came first.
+      if (entry.refusal.seen === undefined && item.seen !== undefined)
+        entry.refusal = { ...entry.refusal, seen: item.seen };
       entry.scopes.add(scope);
       held.set(key, entry);
     };
     for (const { scope, lease } of this.#leases.overlapping(path))
       hold(refusal("path_leased", path, lease.lease!.agentId, lease.assignmentId, null), scope);
-    for (const holder of this.#changed.overlapping(path))
-      hold(
-        refusal(
-          holder.code,
-          path,
-          holder.holderAgentId,
-          holder.holderAssignmentId ?? null,
-          holder.holderWorkspaceId,
-        ),
-        holder.path,
+    for (const holder of this.#changed.overlapping(path)) {
+      const item = refusal(
+        holder.code,
+        path,
+        holder.holderAgentId,
+        holder.holderAssignmentId ?? null,
+        holder.holderWorkspaceId,
       );
+      hold(holder.seen === undefined ? item : { ...item, seen: holder.seen }, holder.path);
+    }
     return [...held.values()].map(({ refusal: item, scopes }) =>
       scopes.size === 1 && scopes.has(path) ? item : { ...item, heldPaths: [...scopes].sort() },
     );
