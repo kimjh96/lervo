@@ -232,14 +232,37 @@ export class RoomRouter {
   private settle(context: RoomContext, ended: EndedTurn): Routed | Promise<Routed> {
     const { receipt } = ended;
     if (receipt === undefined) return this.exchange.route(context, ended);
-    const route = (claimed: boolean) => {
-      if (!claimed) return NOTHING();
-      const routed = this.exchange.route(context, ended);
-      this.routing.close(receipt.mentionId);
+    const route = (by: string | null) =>
+      this.closing(
+        receipt.mentionId,
+        by,
+        () => this.exchange.route(context, ended),
+        // One note per delivered turn, from the last message the agent published in it.
+        () => this.ledger.answered(receipt, ended.text),
+      );
+    const claimed = this.routing.claim(receipt.mentionId);
+    return claimed instanceof Promise ? claimed.then(route) : route(claimed);
+  }
+
+  /**
+   * Routes a turn this process claimed as `by`, and closes its mention with what the routing
+   * changed. When the close does not stand, because another process took the claim over, what
+   * the routing answered is dropped: its deliveries are not handed out, and `kept` does not run.
+   */
+  private closing(
+    mentionId: string,
+    by: string | null,
+    route: () => Routed,
+    kept?: () => void,
+  ): Routed | Promise<Routed> {
+    if (by === null) return NOTHING();
+    const { routed, closed } = this.routing.close(mentionId, by, route);
+    const stand = (stood: boolean) => {
+      if (!stood) return NOTHING();
+      kept?.();
       return routed;
     };
-    const claimed = this.routing.claim(receipt.mentionId);
-    return typeof claimed === "boolean" ? route(claimed) : claimed.then(route);
+    return closed instanceof Promise ? closed.then(stand) : stand(closed);
   }
 
   /**
@@ -314,13 +337,15 @@ export class RoomRouter {
     // A turn end that waited for the conversation is this same turn's: the transcript speaks for it.
     if (this.late.get(turn.sessionId)?.receipt?.mentionId === turn.mentionId)
       this.late.delete(turn.sessionId);
-    if (!(await this.routing.claim(turn.mentionId))) return NOTHING();
-    const routed =
-      text === null
-        ? NOTHING()
-        : this.exchange.route(context, { depth: turn.depth, receipt: receiptOf(turn), text });
-    this.routing.close(turn.mentionId);
-    return routed;
+    const by = await this.routing.claim(turn.mentionId);
+    if (text === null) return this.closing(turn.mentionId, by, NOTHING);
+    const receipt = receiptOf(turn);
+    return this.closing(
+      turn.mentionId,
+      by,
+      () => this.exchange.route(context, { depth: turn.depth, receipt, text }),
+      () => this.ledger.answered(receipt, text),
+    );
   }
 
   /**
@@ -333,10 +358,10 @@ export class RoomRouter {
     if (running?.receipt?.mentionId === turn.mentionId) delete running.receipt;
     if (this.late.get(turn.sessionId)?.receipt?.mentionId === turn.mentionId)
       this.late.delete(turn.sessionId);
-    if (!(await this.routing.claim(turn.mentionId))) return NOTHING();
-    const told = this.exchange.interrupted(context, turn.mention.fromAgentId, turn.depth);
-    this.routing.close(turn.mentionId);
-    return told;
+    const by = await this.routing.claim(turn.mentionId);
+    return this.closing(turn.mentionId, by, () =>
+      this.exchange.interrupted(context, turn.mention.fromAgentId, turn.depth),
+    );
   }
 
   private notice(code: string, parameters: Record<string, string | number>): HostedDecodedEvent {

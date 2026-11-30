@@ -68,7 +68,10 @@ export async function deliveredTurnEnd(
   let asked = false;
   let marks = false;
   let text: string | null = null;
-  for await (const item of items) {
+  // One reader for the whole scan, so reading on after the turn does not start it over.
+  const reader = items[Symbol.asyncIterator]();
+  const rest: AsyncIterable<HostedTranscriptItem> = { [Symbol.asyncIterator]: () => reader };
+  for await (const item of rest) {
     const content = item.content;
     if (!found && item.endsTurn === true) marks = true;
     if (content.kind === "question") asked = found;
@@ -76,7 +79,11 @@ export async function deliveredTurnEnd(
       // The person's answer to the agent's question continues the turn that asked.
       if (asked) asked = false;
       else if (found) {
-        if (delivered(content.text)) return { text, ended: true, ...(marks ? { cut: true } : {}) };
+        if (!delivered(content.text)) continue;
+        // The turn was cut off when the transcript marks turns' ends, before it or after it:
+        // a session that joined with this delivery has no turn before it.
+        if (!marks) for await (const later of rest) marks ||= later.endsTurn === true;
+        return { text, ended: true, ...(marks ? { cut: true } : {}) };
       } else if (item.createdAtMs >= deliveredAtMs - DELIVERY_MARGIN_MS) {
         if (!own(item, content.text)) return null;
         found = true;

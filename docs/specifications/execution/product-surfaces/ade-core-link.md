@@ -97,7 +97,11 @@ Every request carries a positive integer `id`, and the resident process answers 
 
 - Commands run concurrently. Decoder requests are answered at once and in arrival order, so a decoder's state follows its provider's stream exactly while a command waits on Git.
 - A request line holds at most 2 MiB; a longer line ends the link. A `decoder.output` request carries at most 1 MiB of output, and the session host splits larger reads.
-- At most 256 decoders are open at once; `decoder.open` beyond that fails with `decoder_limit_reached`.
+- At most 256 decoders are open at once; `decoder.open` beyond that fails with `decoder_limit_reached`. The session host opens a decoder for each run of a session and, as of 2026-11-30, closes none, so the resident process releases the ones no run can use any more:
+  - When a decoder is named for a session, the session's other decoders are released. A session runs one process at a time, so they belong to earlier runs.
+  - At the bound, the process first releases the decoder used longest ago among those of sessions whose `session.exited` it received, and refuses only when there is none.
+  - `session.exited` alone releases no decoder. The report names none, and the session may have resumed under the same ID since, so releasing the session's decoder could take it from the run that works.
+  - `decoder.close` for a decoder the process does not hold answers as any other close does.
 - A `decoder.decoded` answer carries at most 16 deliveries. Recovered deliveries fill what the answer's own turn leaves, and the rest wait for the next answer, at most 256 at once.
 - The answer to a `decoder.output` that ends a delivered turn waits until the resident process has written its claim of that turn to the room's routing state, at most 2 seconds ([Lervo ADE rooms](ade-rooms.md), "Answers across a restart"). The output is decoded at once, as always, and only the answer waits. The session host sends a decoder's next request after it reads the answer, so the decoder's order holds.
 - Before its first request, the resident process reads the room's routing state and waits at most 2 seconds for it. Past that it serves without it, and the state arrives when the read ends.

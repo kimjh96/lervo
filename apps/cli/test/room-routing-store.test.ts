@@ -79,13 +79,13 @@ describe("the routing store", () => {
     const file = sharedFile();
     const store = new RoomRoutingStore(() => 5, file);
     file.fail(true);
-    store.close("mnt_1");
+    store.owe("wsp_1", "agt_ciel", "agt_elio");
     await store.sync();
-    expect(store.isAnswered("mnt_1")).toBe(true);
-    expect(file.kept().answered).toEqual([]);
+    expect(store.owedBy("wsp_1", "agt_ciel")).toEqual(["agt_elio"]);
+    expect(file.kept().owed).toEqual([]);
     file.fail(false);
     await store.sync();
-    expect(file.kept().answered).toEqual([{ mentionId: "mnt_1", atMs: 5 }]);
+    expect(file.kept().owed.map((owed) => owed.waiting)).toEqual(["agt_elio"]);
   });
 
   it("writes a change that arrives just as an earlier write ends", async () => {
@@ -97,10 +97,10 @@ describe("the routing store", () => {
       (task) => void tasks.push(task),
     );
     // The change is made in the turn of the loop where the first write's pump has just ended.
-    const first = store.sync().then(() => store.close("mnt_late"));
+    const first = store.sync().then(() => store.owe("wsp_1", "agt_ciel", "agt_late"));
     await first;
     while (tasks.length > 0) await Promise.all(tasks.splice(0));
-    expect(file.kept().answered.map((answered) => answered.mentionId)).toEqual(["mnt_late"]);
+    expect(file.kept().owed.map((owed) => owed.waiting)).toEqual(["agt_late"]);
   });
 
   it("gives a mention's claim to one of two processes, under the file", async () => {
@@ -109,51 +109,104 @@ describe("the routing store", () => {
     const current = new RoomRoutingStore(() => 6, file);
     // Both saw the turn end before either read what the other wrote.
     const claims = await Promise.all([old.claim("mnt_1"), current.claim("mnt_1")]);
-    expect(claims.filter(Boolean)).toHaveLength(1);
+    expect(claims.filter((by) => by !== null)).toHaveLength(1);
     expect(file.kept().answered).toHaveLength(1);
     // Whoever asks again is refused at once, from memory.
-    expect(old.claim("mnt_1")).toBe(false);
-    expect(current.claim("mnt_1")).toBe(false);
+    expect(old.claim("mnt_1")).toBeNull();
+    expect(current.claim("mnt_1")).toBeNull();
   });
 
-  it("keeps a claimed turn open until it is closed, and takes over a claim whose process ended", async () => {
+  /** Two processes over one file; the test says which of them still runs. */
+  function upgrading() {
     const file = sharedFile();
-    const turn = { depth: 1, eventId: "evt_1", mention, deliveredAtMs: 5 };
     const ended = new Set<string>();
     const alive = (holder: string) => !ended.has(holder);
     const old = new RoomRoutingStore(() => 5, file, undefined, alive);
     const current = new RoomRoutingStore(() => 6, file, undefined, alive);
-    old.delivered({ ...turn, mentionId: "mnt_1", sessionId: "s-ciel" });
-    expect(await old.claim("mnt_1")).toBe(true);
+    old.delivered({
+      depth: 1,
+      eventId: "evt_1",
+      mention,
+      deliveredAtMs: 5,
+      mentionId: "mnt_1",
+      sessionId: "s-ciel",
+    });
+    return { file, old, current, end: (store: RoomRoutingStore) => void ended.add(store.holder) };
+  }
+
+  it("keeps a claimed turn open until it is closed, and takes over a claim whose process ended", async () => {
+    const { file, old, current, end } = upgrading();
+    expect(await old.claim("mnt_1")).toEqual(expect.any(String));
     // Claimed, not closed: the turn is still open, and held by a process that runs.
     await current.sync();
     const [open] = current.open("s-ciel");
     expect(open?.claim?.holder).toBe(old.holder);
     expect(open === undefined ? null : current.claimed(open)).toBe(true);
-    expect(current.claim("mnt_1")).toBe(false);
-    expect(old.claim("mnt_1")).toBe(false);
+    expect(current.claim("mnt_1")).toBeNull();
+    expect(old.claim("mnt_1")).toBeNull();
 
     // The old process ends before it answers: the claim is taken over, and closed once.
-    ended.add(old.holder);
+    end(old);
     expect(open === undefined ? null : current.claimed(open)).toBe(false);
-    expect(await current.claim("mnt_1")).toBe(true);
-    current.close("mnt_1");
-    await current.sync();
+    const by = await current.claim("mnt_1");
+    expect(by).toEqual(expect.any(String));
+    const closed = current.close("mnt_1", by ?? "", () => current.settle("wsp_1", "agt_ciel", "x"));
+    expect(await closed.closed).toBe(true);
     expect(file.kept().receipts).toEqual([]);
     expect(file.kept().answered.map((answered) => answered.mentionId)).toEqual(["mnt_1"]);
-    expect(current.claim("mnt_1")).toBe(false);
+    expect(current.claim("mnt_1")).toBeNull();
+  });
+
+  it("refuses the close of a process whose claim was taken over, and keeps nothing of its routing", async () => {
+    const { file, old, current, end } = upgrading();
+    const first = await old.claim("mnt_1");
+    // The holder check reports the old process gone, and the current one takes the claim over.
+    end(old);
+    await current.sync();
+    const second = await current.claim("mnt_1");
+    expect(second).toEqual(expect.any(String));
+    // The old process, which was only slow, has read the state since and now closes its turn.
+    await old.sync();
+    const late = old.close("mnt_1", first ?? "", () => {
+      old.owe("wsp_1", "agt_arin", "agt_ciel");
+      return "the old process's routing";
+    });
+    expect(await late.closed).toBe(false);
+    // The mention stays open for the claim that holds it, and nothing the old routing changed
+    // is kept: not in the file, and not in the old process's own copy once it read the file.
+    expect(file.kept().receipts.map((turn) => turn.claim?.by)).toEqual([second]);
+    expect(file.kept().answered).toEqual([]);
+    expect(file.kept().owed).toEqual([]);
+    expect(old.owedBy("wsp_1", "agt_arin")).toEqual([]);
+
+    const closed = current.close("mnt_1", second ?? "", () => {
+      current.owe("wsp_1", "agt_elio", "agt_ciel");
+      return "the current process's routing";
+    });
+    expect(await closed.closed).toBe(true);
+    expect(file.kept().receipts).toEqual([]);
+    expect(file.kept().answered).toEqual([{ mentionId: "mnt_1", atMs: 6, by: second }]);
+    expect(file.kept().owed.map((owed) => owed.agentId)).toEqual(["agt_elio"]);
+  });
+
+  it("gives a turn to one of two processes that claim it at once", async () => {
+    const { file, old, current } = upgrading();
+    await current.sync();
+    const claims = await Promise.all([old.claim("mnt_1"), current.claim("mnt_1")]);
+    expect(claims.filter((by) => by !== null)).toHaveLength(1);
+    expect(file.kept().receipts.map((turn) => turn.claim?.by)).toEqual(claims.filter(Boolean));
   });
 
   it("decides a claim at once without a file, and alone when the file cannot be written", async () => {
     const memory = new RoomRoutingStore(() => 5);
-    expect(memory.claim("mnt_1")).toBe(true);
-    expect(memory.claim("mnt_1")).toBe(false);
+    expect(memory.claim("mnt_1")).toEqual(expect.any(String));
+    expect(memory.claim("mnt_1")).toBeNull();
 
     const file = sharedFile();
     const store = new RoomRoutingStore(() => 5, file);
     file.fail(true);
-    expect(await store.claim("mnt_2")).toBe(true);
-    expect(await store.claim("mnt_2")).toBe(false);
+    expect(await store.claim("mnt_2")).toEqual(expect.any(String));
+    expect(await store.claim("mnt_2")).toBeNull();
     file.fail(false);
     await store.sync();
     expect(file.kept().answered.map((answered) => answered.mentionId)).toEqual(["mnt_2"]);
@@ -165,7 +218,8 @@ describe("the routing store", () => {
     store.delivered({ ...turn, mentionId: "mnt_1", sessionId: "s-ciel" });
     store.delivered({ ...turn, mentionId: "mnt_2", sessionId: "s-arin" });
     expect(store.open("s-ciel").map((item) => item.mentionId)).toEqual(["mnt_1"]);
-    store.close("mnt_1");
+    const by = store.claim("mnt_1");
+    store.close("mnt_1", typeof by === "string" ? by : "", () => undefined);
     expect(store.open().map((item) => item.mentionId)).toEqual(["mnt_2"]);
     await store.sync();
   });

@@ -5,7 +5,11 @@ import { describe, expect, it } from "vitest";
 
 import { CommandFailure } from "../src/command-error-output.js";
 import type { ConversationNote } from "../src/conversation-notes.js";
-import { type CoreLinkHandlers, CoreLinkServer } from "../src/core-link-server.js";
+import {
+  type CoreLinkHandlers,
+  CoreLinkServer,
+  MAX_OPEN_DECODERS,
+} from "../src/core-link-server.js";
 import { listHostedProviders } from "../src/hosted-session-adapters.js";
 import type { DeliveredTurnEnd } from "../src/room-recovery.js";
 import {
@@ -101,12 +105,13 @@ function host(readTurn: () => Promise<DeliveredTurnEnd | null>) {
    */
   const run = async (
     requests: readonly (object | ((written: Record<string, unknown>[]) => object))[],
+    apartMs = 10,
   ) => {
     const written: Record<string, unknown>[] = [];
     async function* input() {
       for (const request of requests) {
         yield `${JSON.stringify(typeof request === "function" ? request(written) : request)}\n`;
-        await new Promise((resolve) => setTimeout(resolve, 10));
+        if (apartMs > 0) await new Promise((resolve) => setTimeout(resolve, apartMs));
       }
     }
     const end = await new CoreLinkServer(handlers, (line) =>
@@ -238,6 +243,71 @@ describe("the core link across a restart of the resident core", () => {
     expect(deliveriesOf(after.written, 4)).toHaveLength(1);
     expect(carried[0]?.text).toContain("Implemented.");
     expect(notes.map((note) => note.text)).toEqual(["Implemented."]);
+  });
+
+  /** A session ID of the test's own making. */
+  const session = (index: number) =>
+    `${index.toString(16).padStart(8, "0")}-0000-4000-8000-000000000000`;
+  const decoded = (response: Record<string, unknown> | undefined) => response?.kind;
+
+  it("keeps a resumed session's decoder when a late exit report arrives without a decoder", async () => {
+    const { run } = host(() => Promise.resolve(null));
+    const opened = (id: number, decoderId: string) => ({
+      kind: "decoder.open",
+      id,
+      decoderId,
+      provider: "claude",
+      sessionId: session(1),
+      deliveries: true,
+    });
+    const exited = (id: number) => ({
+      kind: "session.exited",
+      id,
+      sessionId: session(1),
+      exitCode: 0,
+    });
+    const { written } = await run([
+      opened(1, "dec_1"),
+      exited(2),
+      // The session resumes at once under the same ID, and its new decoder opens.
+      opened(3, "dec_2"),
+      // A late, or repeated, exit report of the first run names no decoder.
+      exited(4),
+      { kind: "decoder.output", id: 5, decoderId: "dec_2", data: data([]) },
+      { kind: "decoder.output", id: 6, decoderId: "dec_1", data: data([]) },
+    ]);
+    const answer = (id: number) => written.find((response) => response.id === id);
+    // The new decoder lives; the earlier run's was released when the new one opened.
+    expect(decoded(answer(5))).toBe("decoder.decoded");
+    expect(answer(6)).toMatchObject({ kind: "core.failed", code: "decoder_not_found" });
+  });
+
+  it("opens a decoder for the 257th session once earlier sessions ended", async () => {
+    const { run } = host(() => Promise.resolve(null));
+    const opens = (ended: boolean) =>
+      Array.from({ length: MAX_OPEN_DECODERS + 1 }, (_, index) => [
+        {
+          kind: "decoder.open",
+          id: 2 * index + 1,
+          decoderId: `dec_${index}`,
+          provider: "claude",
+          sessionId: session(index),
+        },
+        ...(ended
+          ? [{ kind: "session.exited", id: 2 * index + 2, sessionId: session(index), exitCode: 0 }]
+          : []),
+      ]).flat();
+    const last = 2 * MAX_OPEN_DECODERS + 1;
+    // Today's session host never closes a decoder, and its exit reports name none.
+    const ended = await run(opens(true), 0);
+    expect(decoded(ended.written.find((response) => response.id === last))).toBe("decoder.decoded");
+    expect(ended.written.filter((response) => response.kind === "core.failed")).toEqual([]);
+    // With every session still running, the bound holds as before.
+    const running = await run(opens(false), 0);
+    expect(running.written.find((response) => response.id === last)).toMatchObject({
+      kind: "core.failed",
+      code: "decoder_limit_reached",
+    });
   });
 
   it("never passes an item's turn-end mark to the session host", async () => {

@@ -91,9 +91,7 @@ export class RoomExchange {
   route(context: RoomContext, ended: EndedTurn): Routed {
     const events: HostedDecodedEvent[] = [];
     const deliveries: RoomDelivery[] = [];
-    const { text, receipt, depth } = ended;
-    // One note per delivered turn, from the last message the agent published in it.
-    if (receipt !== undefined) this.ledger.answered(receipt, text);
+    const { text, depth } = ended;
     const self = context.team.find((agent) => agent.agentId === context.agentId);
     if (self === undefined) return { events, deliveries };
     const room = this.room(context.workspaceId);

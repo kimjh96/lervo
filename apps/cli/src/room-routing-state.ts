@@ -103,12 +103,17 @@ export type RoutingChange =
   | { readonly kind: "made"; readonly delivery: PendingDelivery }
   | { readonly kind: "taken"; readonly deliveryId: string }
   | { readonly kind: "delivered"; readonly turn: DeliveredTurn }
-  /** Closes a mention: by the claim `by` that routed its turn, or one no claim holds. */
+  /**
+   * Closes a mention: by the claim `by` that routed its turn, or one no claim holds. `changes`
+   * are what that routing changed. They are applied with the close or not at all, so a process
+   * whose claim was taken over leaves nothing of its routing behind.
+   */
   | {
       readonly kind: "answered";
       readonly mentionId: string;
       readonly atMs: number;
       readonly by?: string;
+      readonly changes?: readonly RoutingChange[];
     }
   /**
    * Takes a delivered turn for routing, unless another claim holds it. `over` names the claim
@@ -175,11 +180,12 @@ export function applyRoutingChange(state: RoutingState, change: RoutingChange): 
       if (state.answered.some((answered) => answered.mentionId === mentionId)) return state;
       const held = state.receipts.find((turn) => turn.mentionId === mentionId)?.claim;
       if (held !== undefined && held.by !== by) return state;
+      const routed = (change.changes ?? []).reduce(applyRoutingChange, state);
       return {
-        ...state,
-        receipts: state.receipts.filter((turn) => turn.mentionId !== mentionId),
+        ...routed,
+        receipts: routed.receipts.filter((turn) => turn.mentionId !== mentionId),
         answered: newest(
-          [...state.answered, { mentionId, atMs, ...(by === undefined ? {} : { by }) }],
+          [...routed.answered, { mentionId, atMs, ...(by === undefined ? {} : { by }) }],
           ROUTING_ANSWERED_LIMIT,
         ),
       };

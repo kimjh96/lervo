@@ -84,6 +84,8 @@ export class RoomRoutingStore {
   /** This resident process, as the claims it makes name it: `<pid>:<instance>`. */
   readonly holder = `${process.pid}:${crypto.randomUUID()}`;
   private claims = 0;
+  /** The changes of the routing that runs now, held for its close. */
+  private routing: RoutingChange[] | null = null;
 
   constructor(
     private readonly now: () => number = Date.now,
@@ -139,6 +141,11 @@ export class RoomRoutingStore {
 
   private change(change: RoutingChange): void {
     this.state = applyRoutingChange(this.state, change);
+    // What a routing changes is written with its close, or not at all.
+    if (this.routing !== null) {
+      this.routing.push(change);
+      return;
+    }
     if (this.file === undefined) return;
     this.queued.push(change);
     void this.sync();
@@ -185,17 +192,17 @@ export class RoomRoutingStore {
    * end: this process's live path, its recovery, or another resident process. The claim is
    * written under the file's lock before the answer, and the claim that holds the turn stands
    * while its process runs. A claim whose process ended is taken over, so a turn claimed by a
-   * process that ended before it answered is still routed. The turn stays open until
-   * {@link close}.
+   * process that ended before it answered is still routed. It answers the claim's name, which
+   * {@link close} needs, or null when another claim holds the turn.
    *
    * Without a file the claim is decided at once. With one, a file that cannot be written or
    * takes longer than {@link CLAIM_WAIT_MS} leaves this process to decide alone, as before the
    * state was kept.
    */
-  claim(mentionId: string): boolean | Promise<boolean> {
-    if (this.isAnswered(mentionId)) return false;
+  claim(mentionId: string): string | null | Promise<string | null> {
+    if (this.isAnswered(mentionId)) return null;
     const turn = this.state.receipts.find((kept) => kept.mentionId === mentionId);
-    if (turn !== undefined && this.claimed(turn)) return false;
+    if (turn !== undefined && this.claimed(turn)) return null;
     const by = `${this.holder}:${++this.claims}`;
     const over = turn?.claim?.by;
     this.change({
@@ -206,13 +213,18 @@ export class RoomRoutingStore {
       holder: this.holder,
       ...(over === undefined ? {} : { over }),
     });
-    const mine = () => this.claimOf(mentionId) === by;
+    const mine = () => (this.claimOf(mentionId) === by ? by : null);
     if (this.file === undefined) return mine();
+    return this.written(mine, by);
+  }
+
+  /** What `read` says once the file took this store's changes, or `alone` past the wait. */
+  private written<T>(read: () => T, alone: T): Promise<T> {
     let timer: NodeJS.Timeout | undefined;
-    const late = new Promise<boolean>((resolve) => {
-      timer = setTimeout(() => resolve(true), CLAIM_WAIT_MS);
+    const late = new Promise<T>((resolve) => {
+      timer = setTimeout(() => resolve(alone), CLAIM_WAIT_MS);
     });
-    return Promise.race([this.sync().then(mine), late]).finally(() => clearTimeout(timer));
+    return Promise.race([this.sync().then(read), late]).finally(() => clearTimeout(timer));
   }
 
   /** The claim that holds or closed the mention's turn, or undefined. */
@@ -224,18 +236,30 @@ export class RoomRoutingStore {
   }
 
   /**
-   * Closes the mention whose turn this process claimed and routed. It is called in the same
-   * turn of the loop as the changes the routing made, so one write of the file records what
-   * the turn set off and that it is done.
+   * Routes the turn this process claimed as `by`, and closes its mention. Everything `route`
+   * changes here is written with the close, in one update of the file, and the file takes it
+   * only while that claim still holds the turn. `closed` says whether it did: when another
+   * process took the claim over meanwhile, nothing of this routing is kept, and the caller
+   * drops what `route` answered. A file that cannot be written, or takes longer than
+   * {@link CLAIM_WAIT_MS}, leaves this process to decide alone.
    */
-  close(mentionId: string): void {
-    const by = this.claimOf(mentionId);
-    this.change({
-      kind: "answered",
-      mentionId,
-      atMs: this.now(),
-      ...(by === undefined ? {} : { by }),
-    });
+  close<T>(
+    mentionId: string,
+    by: string,
+    route: () => T,
+  ): { routed: T; closed: boolean | Promise<boolean> } {
+    const changes: RoutingChange[] = [];
+    this.routing = changes;
+    let routed: T;
+    try {
+      routed = route();
+    } finally {
+      this.routing = null;
+    }
+    this.change({ kind: "answered", mentionId, atMs: this.now(), by, changes });
+    const stood = () =>
+      this.state.answered.find((answered) => answered.mentionId === mentionId)?.by === by;
+    return { routed, closed: this.file === undefined ? stood() : this.written(stood, true) };
   }
 
   isAnswered(mentionId: string): boolean {

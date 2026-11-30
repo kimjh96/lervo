@@ -7,11 +7,11 @@ import {
   type HostedDecodedEvent,
   type HostedSentImage,
   type HostedStreamDecoder,
-  type HostedTurnUsage,
 } from "@lervo/adapter-contract";
 import { validateCoreLinkRequest } from "@lervo/session-host-contract";
 
 import { commandAnswer, type Started } from "./core-link-commands.js";
+import { DecoderTable } from "./core-link-decoder-table.js";
 import type { CoreLinkHandlers } from "./core-link-handlers.js";
 import { lines } from "./core-link-lines.js";
 import { failedResponse, startedResponse } from "./core-link-responses.js";
@@ -44,11 +44,7 @@ export type CoreLinkEnd = "input_closed" | "message_invalid";
  * the provider's stream exactly.
  */
 export class CoreLinkServer {
-  private readonly decoders = new Map<string, HostedStreamDecoder>();
-  /** The hosted session each decoder serves, when the session host named it. */
-  private readonly decoderSessions = new Map<string, string>();
-  /** Usage of decoders opened before their session was named, by decoder. */
-  private readonly pendingUsage = new Map<string, HostedTurnUsage[]>();
+  private readonly decoders = new DecoderTable();
   private readonly pending = new Set<Promise<void>>();
   private readonly rooms: RoomLink;
   readonly usage: TurnUsageQueue;
@@ -131,6 +127,7 @@ export class CoreLinkServer {
         this.page(request);
         return;
       case "session.exited":
+        this.decoders.sessionExited(request.sessionId as string);
         this.rooms.exited(request.sessionId as string);
         this.respond(request.id, () =>
           this.handlers.recordSessionExit(
@@ -222,36 +219,48 @@ export class CoreLinkServer {
     this.write(JSON.stringify(failedResponse(id, error)));
   }
 
+  /** Forgets a decoder that serves nothing more, with what the room and the usage held of it. */
+  private release(decoderId: string): void {
+    this.rooms.closed(decoderId, this.decoders.close(decoderId));
+  }
+
+  /** Names the session a decoder serves, and releases the decoders of the session's earlier runs. */
+  private name(decoderId: string, request: Request): void {
+    const sessionId = request.sessionId as string;
+    const earlier = this.decoders.name(decoderId, sessionId);
+    this.rooms.opened(decoderId, sessionId, ...roomReads(request));
+    for (const other of earlier) this.release(other);
+  }
+
   private openDecoder(request: Request): void {
     const decoderId = request.decoderId as string;
-    if (!this.decoders.has(decoderId) && this.decoders.size >= MAX_OPEN_DECODERS) {
-      this.fail(request.id, { code: "decoder_limit_reached" });
-      return;
+    if (this.decoders.get(decoderId) === undefined && this.decoders.size >= MAX_OPEN_DECODERS) {
+      // At the bound, the decoder of a session whose process ended makes room.
+      const spare = this.decoders.spare();
+      if (spare === null) {
+        this.fail(request.id, { code: "decoder_limit_reached" });
+        return;
+      }
+      this.release(spare);
     }
     try {
       const existing = this.decoders.get(decoderId);
       if (
         existing !== undefined &&
         typeof request.sessionId === "string" &&
-        !this.decoderSessions.has(decoderId)
+        this.decoders.sessionOf(decoderId) === undefined
       ) {
         // The session host names a decoder it opened unnamed: keep it, and record the turns it
         // already decoded. Their coordinates are deterministic, so nothing counts twice.
-        this.decoderSessions.set(decoderId, request.sessionId);
-        this.rooms.opened(decoderId, request.sessionId, ...roomReads(request));
-        const pending = this.pendingUsage.get(decoderId) ?? [];
-        this.pendingUsage.delete(decoderId);
+        this.name(decoderId, request);
+        const pending = this.decoders.takeUsage(decoderId);
         if (pending.length > 0 && reportsUsage(existing))
           this.usage.push(request.sessionId, existing.usageAccounting(), pending);
         this.decoded(request.id, []);
         return;
       }
-      this.decoders.set(decoderId, this.handlers.createDecoder(request.provider as string));
-      this.pendingUsage.delete(decoderId);
-      if (typeof request.sessionId === "string") {
-        this.decoderSessions.set(decoderId, request.sessionId);
-        this.rooms.opened(decoderId, request.sessionId, ...roomReads(request));
-      } else this.decoderSessions.delete(decoderId);
+      this.decoders.open(decoderId, this.handlers.createDecoder(request.provider as string));
+      if (typeof request.sessionId === "string") this.name(decoderId, request);
       this.decoded(request.id, []);
     } catch (error) {
       this.fail(request.id, error);
@@ -260,12 +269,10 @@ export class CoreLinkServer {
 
   private decode(request: Request): void {
     const decoderId = request.decoderId as string;
-    const decoder = this.decoders.get(decoderId);
+    const decoder = this.decoders.use(decoderId);
     if (request.kind === "decoder.close") {
-      this.rooms.closed(decoderId, this.decoderSessions.get(decoderId));
-      this.decoders.delete(decoderId);
-      this.decoderSessions.delete(decoderId);
-      this.pendingUsage.delete(decoderId);
+      // A decoder the process no longer knows closes as any other does.
+      this.release(decoderId);
       this.decoded(request.id, []);
       return;
     }
@@ -285,7 +292,7 @@ export class CoreLinkServer {
       }
       const shown = this.rooms.sent(
         decoderId,
-        this.decoderSessions.get(decoderId),
+        this.decoders.sessionOf(decoderId),
         request.deliveryId as string | undefined,
         sent.events,
       );
@@ -318,7 +325,7 @@ export class CoreLinkServer {
       return;
     }
     const output = decoder.output(Buffer.from(request.data as string, "base64"));
-    const routed = this.rooms.output(decoderId, this.decoderSessions.get(decoderId), output);
+    const routed = this.rooms.output(decoderId, this.decoders.sessionOf(decoderId), output);
     const replies = answersQuestions(decoder) ? decoder.takeReplies() : new Uint8Array();
     const input = replies.length === 0 ? undefined : Buffer.from(replies).toString("base64");
     const answer = (room: RoomOutput) =>
@@ -332,15 +339,12 @@ export class CoreLinkServer {
     if (!reportsUsage(decoder)) return;
     const usage = decoder.takeUsage();
     if (usage.length === 0) return;
-    const sessionId = this.decoderSessions.get(decoderId);
+    const sessionId = this.decoders.sessionOf(decoderId);
     if (sessionId !== undefined) {
       this.usage.push(sessionId, decoder.usageAccounting(), usage);
       return;
     }
-    const pending = [...(this.pendingUsage.get(decoderId) ?? []), ...usage];
-    const overflow = Math.max(0, pending.length - MAX_PENDING_TURN_USAGE);
-    this.usage.dropped += overflow;
-    this.pendingUsage.set(decoderId, pending.slice(overflow));
+    this.usage.dropped += this.decoders.holdUsage(decoderId, usage, MAX_PENDING_TURN_USAGE);
   }
 
   private decoded(

@@ -139,13 +139,19 @@ export class RoomLink {
     this.track(this.look(sessionId, null));
   }
 
+  /**
+   * A decoder closed. When it is the one that serves its session now, the turn the process
+   * followed there can no longer end here, so a delivered turn of it is settled as one whose
+   * process ended. A session's earlier decoder closing late leaves the session as it is.
+   */
   closed(decoderId: string, sessionId: string | undefined): void {
     this.delivering.delete(decoderId);
     this.peerOrigin.delete(decoderId);
-    if (sessionId === undefined) return;
+    if (sessionId === undefined || this.sessions.get(sessionId) !== decoderId) return;
     this.sessions.delete(sessionId);
     this.router.forget(sessionId);
     this.claims.forget(sessionId);
+    this.track(this.look(sessionId, "exit"));
   }
 
   /**

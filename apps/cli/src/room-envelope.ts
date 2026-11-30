@@ -91,7 +91,7 @@ export function envelopeText(envelope: RoomEnvelope): string {
     envelope.reason === "answer"
       ? `\n\n${MARK} Continue your work with this answer.`
       : envelope.reason === "interrupted"
-        ? `\n\n${MARK} The line above is Lervo's, not ${envelope.from}'s words: ${envelope.from} gave no answer and owes you none now. Mention @${envelope.from} again if you still need it.`
+        ? `\n\n${MARK} The line above is Lervo's, not ${envelope.from}'s words: ${envelope.from} gave no answer and owes you none now. If ${envelope.from} goes on with that work later, its answer will not come to you by itself. Mention @${envelope.from} again to pick it up: your mention starts a new turn there, and its answer returns to you.`
         : envelope.reason === "start"
           ? `\n\n${MARK} You started this conversation for this work, and you lead it. Work here; mention @Name only when your work needs that agent's role or knowledge.`
           : envelope.reason === "report"
