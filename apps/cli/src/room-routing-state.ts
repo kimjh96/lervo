@@ -12,6 +12,7 @@ export const ROUTING_OWED_LIMIT = 512;
 export const ROUTING_DELIVERY_LIMIT = 256;
 export const ROUTING_RECEIPT_LIMIT = 256;
 export const ROUTING_ANSWERED_LIMIT = 1024;
+export const ROUTING_WORKED_LIMIT = 512;
 /** How long an entry is kept. Past it, an answer still owed or a turn still open is given up. */
 export const ROUTING_KEPT_MS = 24 * 60 * 60 * 1000;
 
@@ -65,12 +66,26 @@ export interface AnsweredMention {
   readonly by?: string;
 }
 
+/** The session of an agent that worked last in a conversation: it began or ended a turn. */
+export interface WorkedSession {
+  readonly workspaceId: string;
+  readonly agentId: string;
+  readonly sessionId: string;
+  readonly atMs: number;
+}
+
 export interface RoutingState {
   readonly owed: readonly OwedAnswer[];
   readonly deliveries: readonly PendingDelivery[];
   readonly receipts: readonly DeliveredTurn[];
   /** Mentions whose delivered turn was routed, so no turn is routed twice. */
   readonly answered: readonly AnsweredMention[];
+  /**
+   * Each agent's session that worked last in each conversation, so a turn still reaches it
+   * after the process that saw it work ended. Bounded by count alone: an agent that rested a
+   * day is still reached in the session it worked in.
+   */
+  readonly worked: readonly WorkedSession[];
 }
 
 export const EMPTY_ROUTING_STATE: RoutingState = {
@@ -78,6 +93,7 @@ export const EMPTY_ROUTING_STATE: RoutingState = {
   deliveries: [],
   receipts: [],
   answered: [],
+  worked: [],
 };
 
 /** One change to the state, small enough to apply again to a newer copy of it. */
@@ -95,6 +111,7 @@ export type RoutingChange =
       readonly agentId: string;
       readonly waiting: string;
     }
+  | { readonly kind: "worked"; readonly worked: WorkedSession }
   | { readonly kind: "made"; readonly delivery: PendingDelivery }
   | { readonly kind: "taken"; readonly deliveryId: string }
   | { readonly kind: "delivered"; readonly turn: DeliveredTurn }
@@ -141,6 +158,13 @@ export function applyRoutingChange(state: RoutingState, change: RoutingChange): 
             : owed,
         ),
       };
+    case "worked": {
+      const { workspaceId, agentId } = change.worked;
+      const others = state.worked.filter(
+        (worked) => worked.workspaceId !== workspaceId || worked.agentId !== agentId,
+      );
+      return { ...state, worked: newest([...others, change.worked], ROUTING_WORKED_LIMIT) };
+    }
     case "made": {
       const others = state.deliveries.filter(
         (delivery) => delivery.deliveryId !== change.delivery.deliveryId,
@@ -240,6 +264,17 @@ function isOwed(value: unknown): value is OwedAnswer {
   );
 }
 
+function isWorked(value: unknown): value is WorkedSession {
+  const worked = record(value);
+  return (
+    worked !== null &&
+    text(worked.workspaceId) &&
+    text(worked.agentId) &&
+    text(worked.sessionId) &&
+    time(worked.atMs)
+  );
+}
+
 function isDelivery(value: unknown): value is PendingDelivery {
   const delivery = record(value);
   return (
@@ -307,5 +342,8 @@ export function readRoutingState(value: unknown, nowMs: number): RoutingState {
       list(file.answered, isAnswered).filter((answered) => kept(answered.atMs)),
       ROUTING_ANSWERED_LIMIT,
     ),
+    // Not dropped by age: an entry that is malformed is skipped, and without one the newest
+    // launch record decides, as before the state kept this.
+    worked: newest(list(file.worked, isWorked), ROUTING_WORKED_LIMIT),
   };
 }

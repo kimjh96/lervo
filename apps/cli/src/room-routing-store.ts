@@ -199,6 +199,24 @@ export class RoomRoutingStore {
     return Promise.race([this.sync().then(mine), late]).finally(() => clearTimeout(timer));
   }
 
+  /** The agent's session that worked last in the conversation, or null when none is kept. */
+  lastWorked(workspaceId: string, agentId: string): string | null {
+    return (
+      this.state.worked.find(
+        (worked) => worked.workspaceId === workspaceId && worked.agentId === agentId,
+      )?.sessionId ?? null
+    );
+  }
+
+  /** Keeps that `sessionId` is the agent's session that works; nothing is written when it is. */
+  worked(workspaceId: string, agentId: string, sessionId: string): void {
+    if (this.lastWorked(workspaceId, agentId) === sessionId) return;
+    this.change({
+      kind: "worked",
+      worked: { workspaceId, agentId, sessionId, atMs: this.now() },
+    });
+  }
+
   isAnswered(mentionId: string): boolean {
     return this.state.answered.some((answered) => answered.mentionId === mentionId);
   }

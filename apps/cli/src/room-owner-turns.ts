@@ -5,6 +5,9 @@
 // when the lead's turn ends it knows which mentioned agents the turn never reached.
 import { createHash } from "node:crypto";
 
+import type { RoomContext } from "./room-delivery.js";
+import { mentionedAgents } from "./room-mentions.js";
+
 /** How long the core remembers that a turn reached an agent. */
 const REACHED_MS = 10 * 60_000;
 /** Entries remembered at once; the oldest are dropped past it. */
@@ -38,5 +41,30 @@ export class OwnerTurns {
     const key = keyOf(workspaceId, text, agentId);
     const now = this.now();
     return this.reached.some((reached) => reached.key === key && now - reached.atMs < REACHED_MS);
+  }
+
+  /**
+   * The owner's turns the lead received whose mentions the interface did not route, as the
+   * lead's turn ends with `said`: each mentioned agent a turn never reached, with that turn,
+   * once. An agent the lead's own turn mentions hears of it from the lead, with the owner's turn
+   * recalled. A session that is not the lead's is never checked.
+   */
+  unreached(
+    context: RoomContext,
+    owner: readonly string[],
+    said: string | null,
+  ): [agentId: string, text: string][] {
+    if (context.leadAgentId !== context.agentId) return [];
+    const { workspaceId, team } = context;
+    const asked = said === null ? [] : mentionedAgents(said, team);
+    const missed: [string, string][] = [];
+    for (const text of owner)
+      for (const agentId of mentionedAgents(text, team)) {
+        if (agentId === context.agentId || asked.includes(agentId)) continue;
+        if (this.reachedAgent(workspaceId, text, agentId)) continue;
+        this.reach(workspaceId, text, agentId);
+        missed.push([agentId, text]);
+      }
+    return missed;
   }
 }

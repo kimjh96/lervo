@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_ff3606d566cd4ebbeeb7d4bb"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "room.join continues the session of an agent that runs when the session host names it in runningSessionIds, which the core advertises as room.running."

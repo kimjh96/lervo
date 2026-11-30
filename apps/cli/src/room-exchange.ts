@@ -51,7 +51,11 @@ export class RoomExchange {
     private readonly routing: RoomRoutingStore,
     private readonly notice: NoticeOf,
     /** The session of an agent's several in the conversation that works now, or null. */
-    private readonly working: (sessions: readonly string[]) => string | null = () => null,
+    private readonly working: (
+      workspaceId: string,
+      agentId: string,
+      sessions: readonly string[],
+    ) => string | null = () => null,
   ) {}
 
   /**
@@ -61,7 +65,8 @@ export class RoomExchange {
   sessionOf(context: RoomContext, agentId: string): string | null {
     const last = context.sessions.get(agentId) ?? null;
     const several = context.agentSessions?.get(agentId) ?? [];
-    return (several.length > 1 ? this.working(several) : null) ?? last;
+    const working = several.length > 1 ? this.working(context.workspaceId, agentId, several) : null;
+    return working ?? last;
   }
 
   private room(workspaceId: string): Room {

@@ -4,6 +4,12 @@ import { describe, expect, it } from "vitest";
 import { SessionActivity } from "../src/room-activity.js";
 import type { RoomEvent } from "../src/room-events.js";
 import { RoomRouter, type RoomContext } from "../src/room-router.js";
+import {
+  applyRoutingChange,
+  EMPTY_ROUTING_STATE,
+  type RoutingState,
+} from "../src/room-routing-state.js";
+import { RoomRoutingStore, type RoutingFile } from "../src/room-routing-store.js";
 
 const text = (value: string): HostedDecodedEvent => ({
   kind: "item",
@@ -157,13 +163,64 @@ describe("a mention of an agent with three sessions in the conversation", () => 
     expect(mention()?.sessionId).toBe("s-ciel-2");
   });
 
-  it("leaves a session whose process ended, and falls back to the newest record", () => {
+  it("still goes to the session that worked after its process ended", () => {
     const { router, mention } = room();
     router.sent("s-ciel-2", undefined, owner("Fix the build."));
-    router.observe("s-ciel-2", [text("Editing.")]);
-    expect(mention()?.sessionId).toBe("s-ciel-2");
+    router.observe("s-ciel-2", said("Build fixed."));
+    // The session host stops an unattended session after ten idle minutes and reports it.
     router.exited("s-ciel-2");
-    expect(mention()?.sessionId).toBe("s-ciel-3");
+    expect(mention()?.sessionId).toBe("s-ciel-2");
+    // A session that exited in the middle of a turn runs no turn any more.
+    router.sent("s-ciel-1", undefined, owner("An old task."));
+    router.observe("s-ciel-1", [text("Working.")]);
+    expect(mention()?.sessionId).toBe("s-ciel-1");
+    router.exited("s-ciel-1");
+    router.sent("s-ciel-2", undefined, owner("Fix it again."));
+    router.observe("s-ciel-2", said("Fixed again."));
+    expect(mention()?.sessionId).toBe("s-ciel-2");
+  });
+
+  it("still goes to the session that worked after the resident core restarted", async () => {
+    let kept: RoutingState = EMPTY_ROUTING_STATE;
+    const file: RoutingFile = {
+      update: (changes) => Promise.resolve((kept = changes.reduce(applyRoutingChange, kept))),
+    };
+    let id = 0;
+    const start = async () => {
+      const routing = new RoomRoutingStore(() => 1_000_000, file);
+      await routing.sync();
+      const router = new RoomRouter(
+        () => 1_000_000,
+        () => `dlv_${++id}`,
+        undefined,
+        undefined,
+        routing,
+      );
+      router.know("s-elio", context("agt_elio"));
+      for (const session of ["s-ciel-1", "s-ciel-2", "s-ciel-3"])
+        router.know(session, context("agt_ciel"));
+      return { router, routing };
+    };
+    const before = await start();
+    before.router.sent("s-ciel-1", undefined, owner("Fix the build."));
+    before.router.observe("s-ciel-1", said("Build fixed."));
+    before.router.exited("s-ciel-1");
+    await before.routing.sync();
+    expect(kept.worked).toEqual([
+      { workspaceId: "wsp_1", agentId: "agt_ciel", sessionId: "s-ciel-1", atMs: 1_000_000 },
+    ]);
+
+    // The next process has decoded none of Ciel's sessions; the routing state names the one.
+    const after = await start();
+    after.router.sent("s-elio", undefined, owner("Go on."));
+    const [delivery] = after.router.observe("s-elio", said("@Ciel please review.")).deliveries;
+    expect(delivery).toMatchObject({ agentId: "agt_ciel", sessionId: "s-ciel-1" });
+    // A state that names a session the agent no longer has here is ignored.
+    kept = { ...kept, worked: [{ ...kept.worked[0]!, sessionId: "s-gone" }] };
+    const later = await start();
+    later.router.sent("s-elio", undefined, owner("Go on."));
+    const [other] = later.router.observe("s-elio", said("@Ciel please review.")).deliveries;
+    expect(other?.sessionId).toBe("s-ciel-3");
   });
 
   it("records the mention once, whichever session receives it", () => {

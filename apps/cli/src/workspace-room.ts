@@ -29,7 +29,7 @@ import {
   startWorkspaceFromInstruction,
 } from "./workspace-launch-service.js";
 import { teamAgents } from "./workspace-participants.js";
-import { worktreeOfBranch } from "./workspace-start-effects.js";
+import { worktreeOfRecord } from "./workspace-worktree.js";
 import { workstreamTitle } from "./workstream-title.js";
 import { withSessionEnvironment } from "./hosted-session-environment.js";
 import { agentLaunchModel } from "./agent-launch-model.js";
@@ -86,8 +86,15 @@ export const MAXIMUM_RUNNING_SESSIONS = 256;
 
 /** What the room knows that a join's choice of session needs. */
 export interface RoomJoinKnowledge {
-  /** Of several sessions, the one that works now as the resident core decoded them, or null. */
-  readonly working: (sessionIds: readonly string[]) => string | null;
+  /**
+   * Of an agent's sessions in a conversation, the one that works now or worked last, as the
+   * resident core knows it, or null when it knows none of them.
+   */
+  readonly working: (
+    workspaceId: string,
+    agentId: string,
+    sessionIds: readonly string[],
+  ) => string | null;
 }
 
 /**
@@ -103,26 +110,33 @@ function runningSessions(arguments_: Record<string, unknown>): ReadonlySet<strin
 }
 
 /**
- * The agent's session in the conversation that runs now, when the session host names one: the
- * join continues that session instead of the one its newest record names, so a turn reaches the
- * session that works and no second session starts beside it (Lervo ADE rooms, "Several sessions
- * of one agent"). Of several running sessions it is the one that works now, else the one
- * prepared last. Undefined when none of the agent's sessions here runs.
+ * The agent's session in the conversation that the join continues instead of the one its newest
+ * record names, so a turn reaches the session that works and no second session starts beside it
+ * (Lervo ADE rooms, "Joining"):
+ * 1. a session the session host says runs (`runningSessionIds`). Of several, the one the join
+ *    names, else the one that works now or worked last, else the one prepared last;
+ * 2. else the session the join names (`sessionId`), which a delivery's session host sends when
+ *    the session the delivery named does not run.
+ * Only the agent's own sessions in this conversation count, by its launch records. Undefined
+ * when neither names one, and the newest record decides as before.
  */
-async function runningRecord(
+async function namedRecord(
   path: string,
   workspaceId: string,
   agentId: string,
-  running: ReadonlySet<string>,
+  arguments_: Record<string, unknown>,
   room: RoomJoinKnowledge | undefined,
 ): Promise<HostedLaunchRecord | undefined> {
-  if (running.size === 0) return undefined;
-  const records = (await agentSessionRecords(path, workspaceId, agentId)).filter((record) =>
-    running.has(record.sessionId),
-  );
-  if (records.length < 2) return records[0];
-  const working = room?.working(records.map((record) => record.sessionId)) ?? null;
-  return records.find((record) => record.sessionId === working) ?? records.at(-1);
+  const records = await agentSessionRecords(path, workspaceId, agentId);
+  const named = records.find((record) => record.sessionId === arguments_.sessionId);
+  const listed = runningSessions(arguments_);
+  const running = records.filter((record) => listed.has(record.sessionId));
+  if (running.length === 0) return named;
+  if (named !== undefined && running.includes(named)) return named;
+  if (running.length === 1) return running[0];
+  const sessionIds = running.map((record) => record.sessionId);
+  const working = room?.working(workspaceId, agentId, sessionIds) ?? null;
+  return running.find((record) => record.sessionId === working) ?? running.at(-1);
 }
 
 export async function joinWorkspaceRoom(
@@ -141,17 +155,17 @@ export async function joinWorkspaceRoom(
     );
   const sessions = await roomSessionRecords(located.path, workspaceId);
   const newest = sessions.find((record) => record.agentId === agentId);
-  // Only a provider that resumes can continue a session that runs: for any other, a join
-  // starts a new session, so the list is ignored.
-  const running = located.adapter.capabilities.resume
-    ? await runningRecord(located.path, workspaceId, agentId, runningSessions(arguments_), room)
+  // Only a provider that resumes can continue a session it is told of: for any other, a join
+  // starts a new session, so both arguments are ignored.
+  const named = located.adapter.capabilities.resume
+    ? await namedRecord(located.path, workspaceId, agentId, arguments_, room)
     : undefined;
-  // A running member session whose worktree is gone has nowhere to continue.
+  // A member session whose worktree is gone has nowhere to continue.
   const reachable =
-    running === undefined ||
-    running.room === undefined ||
-    (await worktreeOfBranch(located.repositoryRoot, running.branch)) !== null;
-  const own = running !== undefined && reachable ? running : newest;
+    named === undefined ||
+    named.room === undefined ||
+    (await worktreeOfRecord(located.repositoryRoot, named)) !== null;
+  const own = named !== undefined && reachable ? named : newest;
   if (own === undefined) {
     if (!(await teamAgents(located.repositoryRoot)).some((agent) => agent.agentId === agentId))
       throw new CommandFailure(
@@ -172,7 +186,7 @@ export async function joinWorkspaceRoom(
     return joinAsMember(workspaceId, agentId, located, instructionArgument(arguments_));
   if (own.room === undefined) return continueSession(arguments_, own, located);
   // A member continues in its own workspace; one whose worktree is gone is prepared again.
-  const worktree = await worktreeOfBranch(located.repositoryRoot, own.branch);
+  const worktree = await worktreeOfRecord(located.repositoryRoot, own);
   return worktree === null
     ? joinAsMember(workspaceId, agentId, located, instructionArgument(arguments_))
     : continueSession(arguments_, own, { ...located, workingDirectory: worktree });
