@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { roomView } from "../src/features/conversation/model/room";
 import { answerItems, withAnswers } from "../src/features/conversation/model/room-answers";
 import { ConversationItemView } from "../src/features/conversation/view/renderers";
-import { messagesFor } from "../src/i18n/catalog";
+import { everyMessage } from "./every-message";
 
 const answers = [
   {
@@ -86,7 +86,7 @@ describe("what the lead answered elsewhere", () => {
     const html = renderToStaticMarkup(
       createElement(
         IntlProvider,
-        { locale: "en", messages: messagesFor("en") },
+        { locale: "en", messages: everyMessage },
         createElement(ConversationItemView, { item: line! }),
       ),
     );

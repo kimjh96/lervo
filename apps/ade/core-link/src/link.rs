@@ -11,10 +11,16 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use lervo_session_protocol::core_link::{CoreLinkCodec, CoreLinkResponse};
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
+use crate::changes::Changes;
 use crate::process::Process;
 use crate::program::{ProgramIdentity, identify};
+use crate::sinks::Sinks;
+
+mod follow;
+
+pub use follow::Followed;
 
 /// Why a request got no answer.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -39,19 +45,6 @@ pub enum Route {
     /// The process of this generation while it runs, current or draining: a stream decoder's own
     /// process, which keeps its state.
     Holder(u64),
-}
-
-/// What following the installed executable did.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Followed {
-    /// The current process runs the installed executable, or none runs.
-    Current,
-    /// A process of this generation answered with this valid workspace list and became current,
-    /// and the one before drains.
-    Swapped(u64, Map<String, Value>),
-    /// The installed executable could not start or did not answer, so the outdated process stays
-    /// current.
-    Outdated,
 }
 
 /// Keeps the process of `generation` running while it lives, current or draining. A stream
@@ -97,6 +90,8 @@ pub struct Link {
     program: String,
     arguments: Vec<String>,
     codec: Arc<CoreLinkCodec>,
+    /// Where each process's end and standard error go.
+    sinks: Arc<Sinks>,
     residents: Mutex<Residents>,
     /// Held while following the installed executable, so one swap runs at a time.
     following: tokio::sync::Mutex<()>,
@@ -104,20 +99,34 @@ pub struct Link {
     current: AtomicU64,
     next_id: AtomicU64,
     started: AtomicU64,
+    /// Where every resident process reports the list changes it sends.
+    changes: Arc<Changes>,
 }
 
 impl Link {
-    pub fn new(program: String, arguments: Vec<String>, codec: CoreLinkCodec) -> Self {
+    pub fn new(
+        program: String,
+        arguments: Vec<String>,
+        codec: CoreLinkCodec,
+        sinks: Arc<Sinks>,
+    ) -> Self {
         Self {
             program,
             arguments,
             codec: Arc::new(codec),
+            sinks,
             residents: Mutex::new(Residents::default()),
             following: tokio::sync::Mutex::new(()),
             current: AtomicU64::new(0),
             next_id: AtomicU64::new(1),
             started: AtomicU64::new(0),
+            changes: Arc::new(Changes::default()),
         }
+    }
+
+    /// The list changes the resident processes report, and their listener.
+    pub(crate) fn changes(&self) -> &Changes {
+        &self.changes
     }
 
     /// The codec that validates the resident processes' responses.
@@ -158,75 +167,6 @@ impl Link {
             process.release();
         }
         residents.retire_idle();
-    }
-
-    /// Follows the installed executable (`swap`), after any swap already in progress ends.
-    pub async fn follow(&self, deadline: Duration) -> Followed {
-        let _following = self.following.lock().await;
-        self.swap(deadline).await
-    }
-
-    /// When the current process runs an executable other than the installed one, starts the
-    /// installed one and asks it for `workspace.list`, waiting up to `deadline`. Only a valid
-    /// answer makes it current and lets the old one drain; otherwise the new process ends and the
-    /// old one stays current. Without a running process nothing happens: the next request starts
-    /// the installed one. The caller holds `following`, so one swap runs at a time.
-    async fn swap(&self, deadline: Duration) -> Followed {
-        let (installed, outdated) = {
-            let residents = self.residents();
-            let Some(current) = residents.current.as_ref().filter(|p| p.is_alive()) else {
-                return Followed::Current;
-            };
-            // An executable that cannot be identified, as on Windows, is never outdated.
-            let Some(installed) = identify(&self.program) else {
-                return Followed::Current;
-            };
-            if current.identity.as_ref() == Some(&installed) {
-                return Followed::Current;
-            }
-            (installed, current.generation)
-        };
-        let Ok(fresh) = self.start(Some(installed)) else {
-            return Followed::Outdated;
-        };
-        // An executable that starts and exits at once, as during an unfinished install, fails
-        // here, and dropping the process closes its input.
-        let Some(result) = self.introduce(&fresh, deadline).await else {
-            return Followed::Outdated;
-        };
-        let generation = fresh.generation;
-        let mut residents = self.residents();
-        if residents.current.as_ref().map(|p| p.generation) != Some(outdated) {
-            // The outdated process ended meanwhile, and a request started the installed one.
-            return Followed::Current;
-        }
-        if let Some(old) = residents.current.replace(Arc::new(fresh)) {
-            residents.draining.push(old);
-        }
-        self.current.store(generation, Ordering::Release);
-        residents.retire_idle();
-        Followed::Swapped(generation, result)
-    }
-
-    /// The valid `workspace.list` result of a process not yet current, or `None` when it gave
-    /// none in time.
-    async fn introduce(&self, process: &Process, deadline: Duration) -> Option<Map<String, Value>> {
-        let Value::Object(request) = json!({
-            "kind": "core.command",
-            "command": "workspace.list",
-            "arguments": {},
-        }) else {
-            return None;
-        };
-        let Ok(CoreLinkResponse::CoreResultResponse(response)) =
-            self.exchange(process, request, deadline).await
-        else {
-            return None;
-        };
-        self.codec
-            .validate_result("workspace.list", &response.result)
-            .is_ok()
-            .then_some(response.result)
     }
 
     /// Sends `request` along `route` and waits up to `deadline` for its answer, with the
@@ -316,6 +256,8 @@ impl Link {
             Arc::clone(&self.codec),
             generation,
             identity,
+            &self.sinks,
+            Arc::clone(&self.changes),
         )
     }
 
@@ -366,6 +308,7 @@ mod tests {
             program.display().to_string(),
             vec!["current".to_owned()],
             CoreLinkCodec::new().unwrap(),
+            Arc::default(),
         ));
         let deadline = Duration::from_secs(10);
         let ask = |route| link.request(list(), deadline, route, false);

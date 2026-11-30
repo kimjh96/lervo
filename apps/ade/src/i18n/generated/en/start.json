@@ -1,0 +1,1160 @@
+{
+  "agents.failed": [
+    {
+      "type": 0,
+      "value": "Lervo could not list or hire the agents ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "agents.hire": [
+    {
+      "type": 0,
+      "value": "Hire an Agent"
+    }
+  ],
+  "agents.hire.newRole": [
+    {
+      "type": 0,
+      "value": "New Role"
+    }
+  ],
+  "agents.hire.newRole.detail": [
+    {
+      "type": 0,
+      "value": "A role of this project's own, with its own name and work"
+    }
+  ],
+  "agents.hireProductOwner": [
+    {
+      "type": 0,
+      "value": "Hire a Product Owner"
+    }
+  ],
+  "agents.label": [
+    {
+      "type": 0,
+      "value": "Agents"
+    }
+  ],
+  "agents.participants.choose": [
+    {
+      "type": 0,
+      "value": "Choose Participants"
+    }
+  ],
+  "agents.participants.label": [
+    {
+      "type": 0,
+      "value": "Participants: "
+    },
+    {
+      "type": 1,
+      "value": "names"
+    }
+  ],
+  "agents.participants.more": [
+    {
+      "type": 1,
+      "value": "names"
+    },
+    {
+      "type": 0,
+      "value": " +"
+    },
+    {
+      "type": 1,
+      "value": "count"
+    }
+  ],
+  "agents.participants.proposedLead": [
+    {
+      "type": 0,
+      "value": "Product Owner"
+    }
+  ],
+  "agents.participants.proposedLeadDetail": [
+    {
+      "type": 0,
+      "value": "Hired when the work starts"
+    }
+  ],
+  "agents.profile.conversations": [
+    {
+      "type": 0,
+      "value": "Conversations"
+    }
+  ],
+  "agents.profile.effort": [
+    {
+      "type": 0,
+      "value": "Effort"
+    }
+  ],
+  "agents.profile.effort.high": [
+    {
+      "type": 0,
+      "value": "High effort"
+    }
+  ],
+  "agents.profile.effort.low": [
+    {
+      "type": 0,
+      "value": "Low effort"
+    }
+  ],
+  "agents.profile.effort.max": [
+    {
+      "type": 0,
+      "value": "Max effort"
+    }
+  ],
+  "agents.profile.effort.medium": [
+    {
+      "type": 0,
+      "value": "Medium effort"
+    }
+  ],
+  "agents.profile.effort.xhigh": [
+    {
+      "type": 0,
+      "value": "Extra high effort"
+    }
+  ],
+  "agents.profile.failed": [
+    {
+      "type": 0,
+      "value": "Lervo could not change the agent ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "agents.profile.image.choose": [
+    {
+      "type": 0,
+      "value": "Choose Image"
+    }
+  ],
+  "agents.profile.image.label": [
+    {
+      "type": 0,
+      "value": "Change "
+    },
+    {
+      "type": 1,
+      "value": "name"
+    },
+    {
+      "type": 0,
+      "value": "'s image"
+    }
+  ],
+  "agents.profile.image.remove": [
+    {
+      "type": 0,
+      "value": "Remove Image"
+    }
+  ],
+  "agents.profile.image.title": [
+    {
+      "type": 0,
+      "value": "Choose an image for "
+    },
+    {
+      "type": 1,
+      "value": "name"
+    }
+  ],
+  "agents.profile.model": [
+    {
+      "type": 0,
+      "value": "Model"
+    }
+  ],
+  "agents.profile.model.owner": [
+    {
+      "type": 0,
+      "value": "A change applies from the agent's next session."
+    }
+  ],
+  "agents.profile.model.role": [
+    {
+      "type": 0,
+      "value": "Lervo chose these for the "
+    },
+    {
+      "type": 1,
+      "value": "role"
+    },
+    {
+      "type": 0,
+      "value": " role. A change applies from the agent's next session."
+    }
+  ],
+  "agents.profile.noConversations": [
+    {
+      "type": 0,
+      "value": "Not in a conversation yet"
+    }
+  ],
+  "agents.profile.pause": [
+    {
+      "type": 0,
+      "value": "Pause agent"
+    }
+  ],
+  "agents.profile.pauseNote": [
+    {
+      "type": 0,
+      "value": "A paused agent takes no new work and keeps its conversations."
+    }
+  ],
+  "agents.profile.paused": [
+    {
+      "type": 0,
+      "value": "Paused. It takes no new work until you resume it."
+    }
+  ],
+  "agents.profile.rename": [
+    {
+      "type": 0,
+      "value": "Rename"
+    }
+  ],
+  "agents.profile.resume": [
+    {
+      "type": 0,
+      "value": "Resume agent"
+    }
+  ],
+  "agents.profile.role": [
+    {
+      "type": 0,
+      "value": "Role"
+    }
+  ],
+  "agents.profile.role.edit": [
+    {
+      "type": 0,
+      "value": "Edit Role"
+    }
+  ],
+  "agents.profile.role.note": [
+    {
+      "type": 0,
+      "value": "Choosing another role pauses the agent for a moment. Its name and what it learned stay."
+    }
+  ],
+  "agents.role": [
+    {
+      "type": 0,
+      "value": " · "
+    },
+    {
+      "type": 1,
+      "value": "role"
+    }
+  ],
+  "agents.roleSummary.ceo": [
+    {
+      "type": 0,
+      "value": "Leads the teams and delegates"
+    }
+  ],
+  "agents.roleSummary.designer": [
+    {
+      "type": 0,
+      "value": "Shapes interfaces and their states"
+    }
+  ],
+  "agents.roleSummary.developer": [
+    {
+      "type": 0,
+      "value": "Builds and fixes, within its paths"
+    }
+  ],
+  "agents.roleSummary.ideation": [
+    {
+      "type": 0,
+      "value": "Finds options and tests assumptions"
+    }
+  ],
+  "agents.roleSummary.marketer": [
+    {
+      "type": 0,
+      "value": "Writes for a chosen audience"
+    }
+  ],
+  "agents.roleSummary.productOwner": [
+    {
+      "type": 0,
+      "value": "Plans, prioritizes, and hires"
+    }
+  ],
+  "agents.roleSummary.researcher": [
+    {
+      "type": 0,
+      "value": "Finds and checks what is true"
+    }
+  ],
+  "agents.roleSummary.writer": [
+    {
+      "type": 0,
+      "value": "Writes docs and release notes"
+    }
+  ],
+  "agents.working": [
+    {
+      "type": 6,
+      "value": "count",
+      "options": {
+        "one": {
+          "value": [
+            {
+              "type": 1,
+              "value": "names"
+            },
+            {
+              "type": 0,
+              "value": " is working"
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 1,
+              "value": "names"
+            },
+            {
+              "type": 0,
+              "value": " are working"
+            }
+          ]
+        }
+      },
+      "offset": 0,
+      "pluralType": "cardinal"
+    }
+  ],
+  "connection.app.available": [
+    {
+      "type": 0,
+      "value": "Lervo "
+    },
+    {
+      "type": 1,
+      "value": "version"
+    },
+    {
+      "type": 0,
+      "value": " is installed. Restart to use it; working agents keep working."
+    }
+  ],
+  "connection.app.failed": [
+    {
+      "type": 0,
+      "value": "Lervo could not restart ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "connection.connecting": [
+    {
+      "type": 0,
+      "value": "Connecting to this computer"
+    }
+  ],
+  "connection.reconnecting": [
+    {
+      "type": 0,
+      "value": "Reconnecting"
+    }
+  ],
+  "connection.unavailable": [
+    {
+      "type": 0,
+      "value": "Lervo could not start its session host"
+    }
+  ],
+  "connection.update.available": [
+    {
+      "type": 0,
+      "value": "Lervo was updated. Restart its session host to finish: working agents stop, and each conversation continues when you open it."
+    }
+  ],
+  "connection.update.coreOutdated": [
+    {
+      "type": 0,
+      "value": "The Lervo CLI was updated. Restart the session host to use it: working agents' turns stop, and each conversation continues when you open it."
+    }
+  ],
+  "connection.update.failed": [
+    {
+      "type": 0,
+      "value": "Lervo could not restart its session host ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "connection.update.restart": [
+    {
+      "type": 0,
+      "value": "Restart"
+    }
+  ],
+  "connection.update.restarted": [
+    {
+      "type": 0,
+      "value": "Restarted the session host"
+    }
+  ],
+  "connection.update.restarting": [
+    {
+      "type": 0,
+      "value": "Restarting the session host"
+    }
+  ],
+  "conversation.files.detail": [
+    {
+      "type": 1,
+      "value": "folder"
+    },
+    {
+      "type": 5,
+      "value": "kind",
+      "options": {
+        "none": {
+          "value": []
+        },
+        "other": {
+          "value": [
+            {
+              "type": 0,
+              "value": " · "
+            },
+            {
+              "type": 1,
+              "value": "kind"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "conversation.files.drop": [
+    {
+      "type": 0,
+      "value": "Drop to attach"
+    }
+  ],
+  "conversation.files.folder": [
+    {
+      "type": 0,
+      "value": "Folder"
+    }
+  ],
+  "conversation.files.label": [
+    {
+      "type": 1,
+      "value": "name"
+    },
+    {
+      "type": 0,
+      "value": ", in "
+    },
+    {
+      "type": 1,
+      "value": "folder"
+    }
+  ],
+  "conversation.files.remove": [
+    {
+      "type": 0,
+      "value": "Remove "
+    },
+    {
+      "type": 1,
+      "value": "name"
+    }
+  ],
+  "conversation.files.size.B": [
+    {
+      "type": 1,
+      "value": "value"
+    },
+    {
+      "type": 0,
+      "value": " B"
+    }
+  ],
+  "conversation.files.size.GB": [
+    {
+      "type": 1,
+      "value": "value"
+    },
+    {
+      "type": 0,
+      "value": " GB"
+    }
+  ],
+  "conversation.files.size.KB": [
+    {
+      "type": 1,
+      "value": "value"
+    },
+    {
+      "type": 0,
+      "value": " KB"
+    }
+  ],
+  "conversation.files.size.MB": [
+    {
+      "type": 1,
+      "value": "value"
+    },
+    {
+      "type": 0,
+      "value": " MB"
+    }
+  ],
+  "conversation.files.size.TB": [
+    {
+      "type": 1,
+      "value": "value"
+    },
+    {
+      "type": 0,
+      "value": " TB"
+    }
+  ],
+  "conversation.files.tooMany": [
+    {
+      "type": 0,
+      "value": "A message takes up to "
+    },
+    {
+      "type": 1,
+      "value": "files"
+    },
+    {
+      "type": 0,
+      "value": " files."
+    }
+  ],
+  "conversation.images.attached": [
+    {
+      "type": 0,
+      "value": "Image "
+    },
+    {
+      "type": 1,
+      "value": "number"
+    },
+    {
+      "type": 0,
+      "value": ", "
+    },
+    {
+      "type": 1,
+      "value": "width"
+    },
+    {
+      "type": 0,
+      "value": " × "
+    },
+    {
+      "type": 1,
+      "value": "height"
+    }
+  ],
+  "conversation.images.preparing": [
+    {
+      "type": 0,
+      "value": "Preparing image "
+    },
+    {
+      "type": 1,
+      "value": "number"
+    }
+  ],
+  "conversation.images.remove": [
+    {
+      "type": 0,
+      "value": "Remove image "
+    },
+    {
+      "type": 1,
+      "value": "number"
+    }
+  ],
+  "conversation.images.tooLarge": [
+    {
+      "type": 0,
+      "value": "The pasted image stays too large to send, even scaled down."
+    }
+  ],
+  "conversation.images.tooMany": [
+    {
+      "type": 0,
+      "value": "A reply takes up to "
+    },
+    {
+      "type": 1,
+      "value": "count"
+    },
+    {
+      "type": 0,
+      "value": " images."
+    }
+  ],
+  "conversation.images.unreadable": [
+    {
+      "type": 0,
+      "value": "The pasted image could not be read."
+    }
+  ],
+  "conversation.images.unsupported": [
+    {
+      "type": 0,
+      "value": "This session cannot take images yet. Update Lervo to send them."
+    }
+  ],
+  "images.viewer.close": [
+    {
+      "type": 0,
+      "value": "Close"
+    }
+  ],
+  "images.viewer.count": [
+    {
+      "type": 1,
+      "value": "index"
+    },
+    {
+      "type": 0,
+      "value": " / "
+    },
+    {
+      "type": 1,
+      "value": "count"
+    }
+  ],
+  "images.viewer.label": [
+    {
+      "type": 0,
+      "value": "Image"
+    }
+  ],
+  "images.viewer.next": [
+    {
+      "type": 0,
+      "value": "Next image"
+    }
+  ],
+  "images.viewer.previous": [
+    {
+      "type": 0,
+      "value": "Previous image"
+    }
+  ],
+  "keyboard.command": [
+    {
+      "type": 5,
+      "value": "modifier",
+      "options": {
+        "command": {
+          "value": [
+            {
+              "type": 0,
+              "value": "⌘"
+            },
+            {
+              "type": 1,
+              "value": "key"
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Ctrl+"
+            },
+            {
+              "type": 1,
+              "value": "key"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "notifications.finished": [
+    {
+      "type": 0,
+      "value": "Finished its turn"
+    }
+  ],
+  "notifications.needsYou": [
+    {
+      "type": 0,
+      "value": "Needs you"
+    }
+  ],
+  "projects.add.title": [
+    {
+      "type": 0,
+      "value": "Choose a project folder"
+    }
+  ],
+  "projects.current": [
+    {
+      "type": 1,
+      "value": "name"
+    },
+    {
+      "type": 0,
+      "value": ", switch project"
+    }
+  ],
+  "projects.failed": [
+    {
+      "type": 0,
+      "value": "The project could not change ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "projects.label": [
+    {
+      "type": 0,
+      "value": "Projects"
+    }
+  ],
+  "projects.menu.clone": [
+    {
+      "type": 0,
+      "value": "Clone Repository"
+    }
+  ],
+  "projects.menu.new": [
+    {
+      "type": 0,
+      "value": "New Project"
+    }
+  ],
+  "projects.menu.openFolder": [
+    {
+      "type": 0,
+      "value": "Open Folder"
+    }
+  ],
+  "projects.needsYou": [
+    {
+      "type": 0,
+      "value": "Another project needs you"
+    }
+  ],
+  "start.error.application_unavailable": [
+    {
+      "type": 0,
+      "value": "Lervo is not reachable on this computer."
+    }
+  ],
+  "start.error.conversation_mode_unsupported": [
+    {
+      "type": 0,
+      "value": "This agent cannot run here yet."
+    }
+  ],
+  "start.error.other": [
+    {
+      "type": 0,
+      "value": "Lervo could not start the work ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "start.error.provider_cli_unavailable": [
+    {
+      "type": 0,
+      "value": "The agent's CLI was not found on this computer."
+    }
+  ],
+  "start.error.session_host_unavailable": [
+    {
+      "type": 0,
+      "value": "Lervo is not connected to this computer."
+    }
+  ],
+  "start.error.workspace_start_failed": [
+    {
+      "type": 0,
+      "value": "Lervo could not create the workspace"
+    },
+    {
+      "type": 5,
+      "value": "stage",
+      "options": {
+        "none": {
+          "value": []
+        },
+        "other": {
+          "value": [
+            {
+              "type": 0,
+              "value": " at the "
+            },
+            {
+              "type": 1,
+              "value": "stage"
+            },
+            {
+              "type": 0,
+              "value": " stage"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": 0,
+      "value": "."
+    }
+  ],
+  "start.firstRun.adding": [
+    {
+      "type": 0,
+      "value": "Adding the folder"
+    }
+  ],
+  "start.firstRun.clone.detail": [
+    {
+      "type": 0,
+      "value": "From GitHub or any Git link"
+    }
+  ],
+  "start.firstRun.clone.title": [
+    {
+      "type": 0,
+      "value": "Clone Repository"
+    }
+  ],
+  "start.firstRun.drop": [
+    {
+      "type": 0,
+      "value": "Drop the folder to add it as a project"
+    }
+  ],
+  "start.firstRun.failed": [
+    {
+      "type": 0,
+      "value": "Lervo could not add the project ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "start.firstRun.folder.detail": [
+    {
+      "type": 0,
+      "value": "A project already on this Mac"
+    }
+  ],
+  "start.firstRun.folder.title": [
+    {
+      "type": 0,
+      "value": "Open Folder"
+    }
+  ],
+  "start.firstRun.new.detail": [
+    {
+      "type": 0,
+      "value": "Start from an empty folder"
+    }
+  ],
+  "start.firstRun.new.title": [
+    {
+      "type": 0,
+      "value": "New Project"
+    }
+  ],
+  "start.firstRun.subtitle": [
+    {
+      "type": 0,
+      "value": "Add a project to start, or drop its folder on this window."
+    }
+  ],
+  "start.firstRun.title": [
+    {
+      "type": 0,
+      "value": "Welcome to Lervo"
+    }
+  ],
+  "start.instruction.label": [
+    {
+      "type": 0,
+      "value": "Instruction"
+    }
+  ],
+  "start.instruction.placeholder": [
+    {
+      "type": 0,
+      "value": "Describe the work, as you would to a colleague"
+    }
+  ],
+  "start.keptChanges": [
+    {
+      "type": 0,
+      "value": "Removed. Lervo keeps its changes for up to 14 days."
+    }
+  ],
+  "start.keptChanges.copied": [
+    {
+      "type": 0,
+      "value": "Copied"
+    }
+  ],
+  "start.keptChanges.copy": [
+    {
+      "type": 0,
+      "value": "Copy restore command"
+    }
+  ],
+  "start.keptChanges.dismiss": [
+    {
+      "type": 0,
+      "value": "Dismiss"
+    }
+  ],
+  "start.keptChanges.failed": [
+    {
+      "type": 0,
+      "value": "Lervo could not restore the changes ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": "). Try again."
+    }
+  ],
+  "start.keptChanges.missing": [
+    {
+      "type": 0,
+      "value": "Lervo no longer has these changes ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "start.keptChanges.notRetired": [
+    {
+      "type": 0,
+      "value": "This workspace still exists, so there is nothing to restore ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "start.keptChanges.restore": [
+    {
+      "type": 0,
+      "value": "Restore"
+    }
+  ],
+  "start.keptChanges.restoring": [
+    {
+      "type": 0,
+      "value": "Restoring the changes"
+    }
+  ],
+  "start.provider.label": [
+    {
+      "type": 0,
+      "value": "Agent"
+    }
+  ],
+  "start.provider.missing": [
+    {
+      "type": 1,
+      "value": "name"
+    },
+    {
+      "type": 0,
+      "value": " (not installed)"
+    }
+  ],
+  "start.provider.older": [
+    {
+      "type": 0,
+      "value": "The installed Lervo starts its default agent. Update Lervo to choose the agent here."
+    }
+  ],
+  "start.question": [
+    {
+      "type": 0,
+      "value": "What should Lervo do?"
+    }
+  ],
+  "start.repository.none": [
+    {
+      "type": 0,
+      "value": "Register a repository with lervo repository register to start work."
+    }
+  ],
+  "start.submit": [
+    {
+      "type": 0,
+      "value": "Start"
+    }
+  ],
+  "workspaces.changeFailed": [
+    {
+      "type": 0,
+      "value": "Lervo could not change the conversation ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "workspaces.conversations": [
+    {
+      "type": 0,
+      "value": "Conversations"
+    }
+  ],
+  "workspaces.label": [
+    {
+      "type": 0,
+      "value": "Workspaces"
+    }
+  ],
+  "workspaces.menu.pin": [
+    {
+      "type": 0,
+      "value": "Pin"
+    }
+  ],
+  "workspaces.menu.rename": [
+    {
+      "type": 0,
+      "value": "Rename"
+    }
+  ],
+  "workspaces.menu.unpin": [
+    {
+      "type": 0,
+      "value": "Unpin"
+    }
+  ],
+  "workspaces.new": [
+    {
+      "type": 0,
+      "value": "New work"
+    }
+  ],
+  "workspaces.new.key": [
+    {
+      "type": 0,
+      "value": "N"
+    }
+  ],
+  "workspaces.pinned": [
+    {
+      "type": 0,
+      "value": "Pinned"
+    }
+  ],
+  "workspaces.rename.label": [
+    {
+      "type": 0,
+      "value": "Conversation title"
+    }
+  ],
+  "workspaces.status.needsYou": [
+    {
+      "type": 0,
+      "value": "Needs you"
+    }
+  ],
+  "workspaces.status.working": [
+    {
+      "type": 0,
+      "value": "Working"
+    }
+  ],
+  "workspaces.unavailable": [
+    {
+      "type": 0,
+      "value": "Lervo could not load the workspaces ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": "). It tries again on the next connection."
+    }
+  ]
+}

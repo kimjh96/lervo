@@ -1,6 +1,8 @@
-// Routing the owner's turn to the agents it mentions (Lervo ADE rooms, "Routing").
+// Routing the owner's turn in an open conversation to the agents it mentions (Lervo ADE rooms,
+// "Routing").
 import { type ApplicationCommands, failureCode, type SessionHost } from "../../../ports";
 import type { RoomMembers } from "./room-members";
+import { mentionedAgents } from "./room-mention-check";
 import { useRoomStore } from "./room-store";
 
 /**
@@ -8,9 +10,9 @@ import { useRoomStore } from "./room-store";
  * session, or a session that joins with the turn. It answers true when the lead is not among them,
  * so the turn does not go to the lead too.
  *
- * When the core cannot route the turn, the lead receives it, and the room store keeps the core's
- * code, so the reply card says that the mentions went unrouted (ADE convention, "Core failures
- * stay visible"). A later routed turn clears it.
+ * When the core cannot route the turn, also not when asked again (`mentionedAgents`), the lead
+ * receives it, and the room store keeps the core's code, so the reply card says that the mentions
+ * went unrouted (ADE convention, "Core failures stay visible"). A later routed turn clears it.
  */
 export async function routeTurn(input: {
   host: SessionHost;
@@ -23,7 +25,7 @@ export async function routeTurn(input: {
   const { host, commands, room, workspaceId, leadAgentId, text } = input;
   let agents: readonly string[];
   try {
-    ({ agents } = await commands.run("room.route", { workspaceId, text }));
+    agents = await mentionedAgents(commands, workspaceId, text);
   } catch (failure) {
     useRoomStore.setState({ unrouted: failureCode(failure) });
     return false;
@@ -52,28 +54,4 @@ async function delivered(host: SessionHost, sessionId: string, text: string): Pr
   } catch {
     return false;
   }
-}
-
-/**
- * Gives a new conversation's first turn to the agents it mentions beyond the lead, as any later
- * turn of the owner's (Lervo ADE rooms, "Routing"). The lead's session starts from the turn
- * itself; each other mentioned agent joins with it as a member (ADR-0661). A core that cannot
- * route leaves the turn with the lead, and the room store keeps its code.
- */
-export async function routeFirstTurn(input: {
-  commands: ApplicationCommands;
-  workspaceId: string;
-  leadAgentId: string;
-  text: string;
-}): Promise<void> {
-  const { commands, workspaceId, leadAgentId, text } = input;
-  let agents: readonly string[];
-  try {
-    ({ agents } = await commands.run("room.route", { workspaceId, text }));
-  } catch (failure) {
-    useRoomStore.setState({ unrouted: failureCode(failure) });
-    return;
-  }
-  for (const agentId of agents.filter((agent) => agent !== leadAgentId))
-    await commands.run("room.join", { workspaceId, agentId, instruction: text });
 }

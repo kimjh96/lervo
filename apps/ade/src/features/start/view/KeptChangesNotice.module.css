@@ -18,6 +18,12 @@
   line-height: var(--type-note-line-height);
 }
 
+/* The actions' place keeps a control's height while it holds only the wait, so the notice keeps
+   its height when the buttons give way and when they come back. */
+.slot {
+  min-height: var(--size-control-md);
+}
+
 .actions {
   display: inline-flex;
   flex: none;

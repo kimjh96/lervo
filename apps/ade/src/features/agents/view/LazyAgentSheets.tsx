@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 
+import { withMessages } from "../../../i18n/catalog";
 import { useAgentStore } from "../model/store";
 import type { AgentSheets as Sheets } from "./AgentSheets";
 
@@ -11,7 +12,9 @@ type SheetsView = typeof Sheets;
 let loaded: SheetsView | null = null;
 let loading: Promise<SheetsView> | null = null;
 const load = (): Promise<SheetsView> =>
-  (loading ??= import("./AgentSheets").then((module) => (loaded = module.AgentSheets)));
+  (loading ??= withMessages("agent-sheets", () => import("./AgentSheets")).then(
+    (module) => (loaded = module.AgentSheets),
+  ));
 
 /** Loads the agents' sheets ahead of the first one the person opens. */
 export function preloadAgentSheets(): void {

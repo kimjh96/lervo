@@ -27,6 +27,12 @@
   margin-block-start: var(--space-12);
 }
 
+/* The question's text names its options, so it needs an element of its own; that element takes
+   no box, and the text lays out as the part's own child. */
+.asked {
+  display: contents;
+}
+
 .header {
   margin: 0 0 var(--space-4);
   color: var(--color-text-secondary);

@@ -19,28 +19,60 @@ interface Reached {
 }
 
 /** The turn's text never leaves the process: only its digest is kept, and only in memory. */
+const digestOf = (text: string): string => createHash("sha256").update(text).digest("hex");
 const keyOf = (workspaceId: string, text: string, agentId: string): string =>
-  `${workspaceId}\n${agentId}\n${createHash("sha256").update(text).digest("hex")}`;
+  `${workspaceId}\n${agentId}\n${digestOf(text)}`;
+/** A session's ID holds no line break, so this key never reads as an agent's. */
+const sessionKeyOf = (sessionId: string, text: string): string =>
+  `session\n${sessionId}\n\n${digestOf(text)}`;
+
+/** Every session the conversation's records name for an agent. */
+const sessionsOf = (context: RoomContext, agentId: string): string[] => {
+  const last = context.sessions.get(agentId);
+  return [...(context.agentSessions?.get(agentId) ?? []), ...(last === undefined ? [] : [last])];
+};
 
 export class OwnerTurns {
   private reached: Reached[] = [];
 
   constructor(private readonly now: () => number) {}
 
-  /** The owner's turn `text` was written to `agentId`'s session, or the agent joined with it. */
-  reach(workspaceId: string, text: string, agentId: string): void {
+  private keep(key: string): void {
     const now = this.now();
     this.reached = [
       ...this.reached.filter((reached) => now - reached.atMs < REACHED_MS),
-      { key: keyOf(workspaceId, text, agentId), atMs: now },
+      { key, atMs: now },
     ].slice(-REACHED_KEPT);
   }
 
-  /** Whether the turn reached the agent within the last ten minutes. */
-  reachedAgent(workspaceId: string, text: string, agentId: string): boolean {
-    const key = keyOf(workspaceId, text, agentId);
+  private kept(key: string): boolean {
     const now = this.now();
     return this.reached.some((reached) => reached.key === key && now - reached.atMs < REACHED_MS);
+  }
+
+  /** The owner's turn `text` was written to `agentId`'s session, or the agent joined with it. */
+  reach(workspaceId: string, text: string, agentId: string): void {
+    this.keep(keyOf(workspaceId, text, agentId));
+  }
+
+  /**
+   * The owner's turn `text` was written to a session. The core may not know the session's agent
+   * yet: a decoder that opens again receives its turn before its conversation is loaded, as
+   * every session's does after the core restarts. So the session is kept, and whose it is is
+   * asked when the lead's turn ends. A known agent is kept as well, for a session the lead's
+   * conversation does not list by then.
+   */
+  wrote(sessionId: string, text: string, context?: RoomContext): void {
+    this.keep(sessionKeyOf(sessionId, text));
+    if (context !== undefined) this.reach(context.workspaceId, text, context.agentId);
+  }
+
+  /** Whether the turn reached the agent, or a session of it, within the last ten minutes. */
+  reachedAgent(context: RoomContext, text: string, agentId: string): boolean {
+    return (
+      this.kept(keyOf(context.workspaceId, text, agentId)) ||
+      sessionsOf(context, agentId).some((sessionId) => this.kept(sessionKeyOf(sessionId, text)))
+    );
   }
 
   /**
@@ -61,7 +93,7 @@ export class OwnerTurns {
     for (const text of owner)
       for (const agentId of mentionedAgents(text, team)) {
         if (agentId === context.agentId || asked.includes(agentId)) continue;
-        if (this.reachedAgent(workspaceId, text, agentId)) continue;
+        if (this.reachedAgent(context, text, agentId)) continue;
         this.reach(workspaceId, text, agentId);
         missed.push([agentId, text]);
       }

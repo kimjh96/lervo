@@ -3,13 +3,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { FormattedMessage, IntlProvider } from "react-intl";
 import { describe, expect, it } from "vitest";
 
-import { messagesFor } from "../src/i18n/catalog";
+import { everyMessage } from "./every-message";
 
 const say = (id: string) =>
   renderToStaticMarkup(
     createElement(
       IntlProvider,
-      { locale: "en", messages: messagesFor("en") },
+      { locale: "en", messages: everyMessage },
       createElement(FormattedMessage, { id }),
     ),
   );
