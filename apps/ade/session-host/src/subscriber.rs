@@ -77,8 +77,14 @@ impl Output {
     /// Queues a reply or a watched status. Returns `false` when the connection is gone or fell
     /// so far behind that it must close.
     pub(crate) fn send(&self, message: &HostMessage) -> bool {
+        self.send_for(None, message)
+    }
+
+    /// Queues the answer to the application command `command`, when the request was one, so a
+    /// failure is recorded with the command's name.
+    pub(crate) fn send_for(&self, command: Option<&str>, message: &HostMessage) -> bool {
         if let HostMessage::RequestFailedMessage(failed) = message {
-            self.record_failure(failed);
+            self.record_failure(failed, command);
         }
         let Some(payload) = encoded(message) else {
             return !self.sender.is_closed();
@@ -97,16 +103,20 @@ impl Output {
             .is_ok()
     }
 
-    /// Records a failed request by its code, its reason, and, when the core failed it, the
-    /// core's own code and stage, so an `application_failed` says why (session-host protocol, "Privacy and
-    /// failure"). Both are codes, never text.
-    fn record_failure(&self, failed: &RequestFailedMessage) {
+    /// Records a failed request by its code, its reason, the application command it ran, and,
+    /// when the core failed it, the core's own code and stage, so an `application_failed` says
+    /// why and of which command (session-host protocol, "Privacy and failure"). All are codes,
+    /// never text.
+    fn record_failure(&self, failed: &RequestFailedMessage, command: Option<&str>) {
         let code = serde_json::to_value(failed.code).unwrap_or_default();
         let parameters = serde_json::to_value(&failed.parameters).unwrap_or_default();
         let mut fields = vec![
             ("connection", Field::Number(self.connection)),
             ("code", Field::Code(code.as_str().unwrap_or("unknown"))),
         ];
+        if let Some(command) = command {
+            fields.push(("command", Field::Code(command)));
+        }
         for name in ["coreCode", "stage", "reason"] {
             if let Some(value) = parameters.get(name).and_then(serde_json::Value::as_str) {
                 fields.push((name, Field::Code(value)));
@@ -263,21 +273,24 @@ mod tests {
     }
 
     #[test]
-    fn records_a_failure_with_the_cores_code_and_stage() -> std::io::Result<()> {
+    fn records_a_failure_with_its_command_and_the_cores_code_and_stage() -> std::io::Result<()> {
         let directory = tempfile::tempdir()?;
         let path = directory.path().join("diagnostics.log");
         let diagnostics = Diagnostics::open(path.clone(), 64 * 1024);
         let (sender, _queue) = mpsc::unbounded_channel();
         let output = Output::new(4, sender).with_diagnostics(diagnostics);
         let request = Identifier::try_from("req_1").unwrap();
-        output.send(&messages::failed_with(
-            &request,
-            RequestFailedMessageCode::ApplicationFailed,
-            &[
-                ("coreCode", Some("workforce_busy")),
-                ("stage", Some("list")),
-            ],
-        ));
+        output.send_for(
+            Some("agent.list"),
+            &messages::failed_with(
+                &request,
+                RequestFailedMessageCode::ApplicationFailed,
+                &[
+                    ("coreCode", Some("workforce_busy")),
+                    ("stage", Some("list")),
+                ],
+            ),
+        );
         // The writer thread owns the file, so the entry lands shortly after the send.
         let mut written = String::new();
         for _ in 0..200 {
@@ -291,6 +304,7 @@ mod tests {
         assert_eq!(entry["event"], "request.failed");
         assert_eq!(entry["connection"], 4);
         assert_eq!(entry["code"], "application_failed");
+        assert_eq!(entry["command"], "agent.list");
         assert_eq!(entry["coreCode"], "workforce_busy");
         assert_eq!(entry["stage"], "list");
         Ok(())

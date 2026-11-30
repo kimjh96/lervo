@@ -3,17 +3,27 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use lervo_session_core::ports::{ConversationMode, Decoded, Launch, RoomDelivery};
+use lervo_session_core::ports::{ConversationMode, Decoded, Launch, ListChange, RoomDelivery};
 use lervo_session_core::status::SessionEvent;
 use lervo_session_core::transcript::{
     Content, Input, MAX_CHOICES_BYTES, MAX_IMAGE_MARKS_BYTES, MAX_TOOL_DETAIL_BYTES, NoticeValue,
     ToolStatus,
 };
 use lervo_session_protocol::core_link::{
-    ConversationMode as WireMode, CoreLaunch, DecodedContent, DecodedEvent, DecodedStatusEvent,
-    ParametersValue, RoomDelivery as WireDelivery, ToolActivityContentStatus,
-    TranscriptPageResponseItemsItem,
+    ConversationMode as WireMode, CoreChangedMessage, CoreChangedMessageList, CoreLaunch,
+    DecodedContent, DecodedEvent, DecodedStatusEvent, ParametersValue,
+    RoomDelivery as WireDelivery, ToolActivityContentStatus, TranscriptPageResponseItemsItem,
 };
+
+/// The list a `core.changed` names, and the project when it names one project's agents.
+pub fn list_change(changed: CoreChangedMessage) -> ListChange {
+    match changed.list {
+        CoreChangedMessageList::Workspaces => ListChange::Workspaces,
+        CoreChangedMessageList::Agents => {
+            ListChange::Agents(changed.project_id.map(|project| project.to_string()))
+        }
+    }
+}
 
 /// A turn the core asks the session host to give another agent of the conversation. The
 /// session that decoded it fills in itself as the source.

@@ -6,7 +6,9 @@ import { describe, expect, it } from "vitest";
 
 import {
   clientMessageSchemas,
+  type HostMessage,
   hostMessageSchemas,
+  listsChangedIn,
   sessionHostProtocolDocument,
 } from "@lervo/session-host-contract";
 
@@ -86,6 +88,29 @@ describe("session-host protocol contract", () => {
       ].toSorted();
     expect(await seen("client")).toEqual(kinds(clientMessageSchemas));
     expect(await seen("host")).toEqual(kinds(hostMessageSchemas));
+  });
+
+  it("reads which list a lists_changed notice names, and nothing from any other message", async () => {
+    const host = new Map(await fixtures("host"));
+    const fixture = host.get("notice-lists-changed.json") as HostMessage;
+    expect(listsChangedIn(fixture, "agents")).toBe(true);
+    expect(listsChangedIn(fixture, "agents", "prj_ab094111596346d7")).toBe(true);
+    expect(listsChangedIn(fixture, "agents", "prj_other")).toBe(false);
+    expect(listsChangedIn(fixture, "workspaces")).toBe(false);
+    const notice = (parameters: Record<string, string>): HostMessage => ({
+      kind: "notice",
+      code: "lists_changed",
+      parameters,
+    });
+    // Without a project, every project's agents may have changed.
+    expect(listsChangedIn(notice({ list: "agents" }), "agents", "prj_other")).toBe(true);
+    expect(listsChangedIn(notice({ list: "workspaces" }), "workspaces")).toBe(true);
+    // A newer session host may name a list this interface does not show.
+    expect(listsChangedIn(notice({ list: "providers" }), "workspaces")).toBe(false);
+    expect(listsChangedIn(notice({}), "agents")).toBe(false);
+    const outdated = host.get("notice-core-outdated.json") as HostMessage;
+    expect(listsChangedIn(outdated, "workspaces")).toBe(false);
+    expect(listsChangedIn(host.get("session-status.json") as HostMessage, "agents")).toBe(false);
   });
 
   it("keeps the generated document for the Rust session host current", async () => {

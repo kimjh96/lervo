@@ -22,7 +22,8 @@ import {
 } from "./hosted-launch-records.js";
 import { conversationAncestors } from "./conversation-ancestry.js";
 import { hostedProviderModes } from "./hosted-session-adapters.js";
-import { worktreesByBranch } from "./workspace-start-effects.js";
+import { listWorktrees, type WorktreeListing } from "./workspace-start-effects.js";
+import { worktreeIn } from "./workspace-worktree.js";
 import { workstreamTitle } from "./workstream-title.js";
 
 /** Workspaces in one answer, newest first. */
@@ -197,7 +198,7 @@ export async function listWorkspaces(): Promise<{ workspaces: WorkspaceSummary[]
       registration,
     ]),
   );
-  const worktrees = new Map<string, Promise<Map<string, string>>>();
+  const worktrees = new Map<string, Promise<WorktreeListing>>();
   const workspaces: WorkspaceSummary[] = [];
   for (const listed of await listedInOrder()) {
     if (workspaces.length >= MAX_LISTED_WORKSPACES) break;
@@ -205,9 +206,14 @@ export async function listWorkspaces(): Promise<{ workspaces: WorkspaceSummary[]
     const repository = registrations.get(record.projectId);
     if (repository === undefined) continue;
     if (!worktrees.has(record.projectId))
-      worktrees.set(record.projectId, worktreesByBranch(repository.repositoryRoot));
-    const worktree = (await worktrees.get(record.projectId))?.get(record.branch);
-    if (worktree === undefined) continue;
+      worktrees.set(record.projectId, listWorktrees(repository.repositoryRoot));
+    // A conversation whose worktree checked out another branch is still that conversation.
+    const listing = await worktrees.get(record.projectId);
+    const worktree =
+      listing === undefined
+        ? null
+        : await worktreeIn(listing, repository.repositoryRoot, record.branch);
+    if (worktree === null) continue;
     workspaces.push({
       workspaceId: record.workspaceId,
       projectId: record.projectId,

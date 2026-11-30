@@ -167,6 +167,13 @@ On 2026-11-30 two resident core processes ended, one between 10:34 and 10:36 KST
   - core-link tests end the stand-in resident process by a failing command, by a signal, and by an upgrade, and find the exit code, the signal, the requests in flight, and the cause reported, with what the process wrote to standard error;
   - session-host unit tests find the `core.exited` entry written with numbers and codes only, and the standard error log owner-only and within its bound after it rotates.
 
+On the same day teammates' answers to mentions were lost while the resident process restarted, and the log could not say whether a decoder had opened unrouted. It now records `decoder.unrouted`, with the session, the resident process's generation, and the reason, and `decoder.rerouted` once the decoder is routed again. A decoder also asks for its name and its route when it opens on a process that has advertised nothing yet, and a command sent right after a restart asks the new process instead of failing with `command_unsupported` ([core link](../specifications/execution/product-surfaces/ade-core-link.md), "Failure meaning").
+
+- **Its tests:**
+  - core-link tests end the stand-in resident process before any workspace list and in the middle of a turn, and find the decoder open named and routed on the new process and the turn's delivery performed;
+  - a core-link test opens a decoder unnamed on a process that answers its list late and finds it named in place in the middle of its turn, with both entries reported;
+  - a session-host unit test finds both entries written with identifiers and codes only.
+
 ### One session host per provider session
 
 On 2026-11-29, a session host serving from `/tmp` with its own lock ran a session. The owner then opened that conversation in the app, and the app's session host resumed it with a second `claude --resume`. The second provider's `SessionStart` ended the first one's running turn (`ending: session_start`). The app opens a conversation only when someone selects it, so the cause was two session hosts, not the app opening the conversation by itself. Session hosts now claim each provider session in one directory for the OS user, and a second session host refuses with `session_start_failed` and the reason `session_held_elsewhere` (session-host protocol, "Session claims").
@@ -434,6 +441,16 @@ A newer app still met the session host that an older one started, because the se
 ### Restarting into a newer installed app
 
 On 2026-11-28 the owner expected the app to notice a newer installed version and offer Restart to update, instead of a manual quit and reopen. The shell now reads the installed bundle's version, and the sidebar footer offers Restart when it is newer than the running one. Restart relaunches the bundle and leaves the session host and its agents running ([protocol](../specifications/execution/product-surfaces/ade-session-host-protocol.md), "Restarting into a newer application"). Noticing a published version that is not installed yet waits for S3, which publishes signed bundles; until then a release has no bundle to download.
+
+### Lists that follow changes made outside the app
+
+On 2026-11-30 the owner's sidebar still listed four sub-conversations that `lervo workspace retire` had removed, and the day before an agent hired with `lervo agent hire` had shown only after a switch of projects. The app loaded its lists on a connection, after its own actions, and at a turn's end; nothing told it of a change made by the CLI, another session, or Lervo itself. The resident core now watches the hosted-launch records, the conversations' titles and pins, the project registry, and each project's agent registry and role sources. Three sources the lists also read are not watched and show at the next load: a conversation's workstream title, a project's profile, and Git's worktree list. It reports the list that changed, the session host passes that on as the `notice` `lists_changed`, and the interface loads that list again ([protocol](../specifications/execution/product-surfaces/ade-session-host-protocol.md), "Lists that change outside the interface"; [core link](../specifications/execution/product-surfaces/ade-core-link.md), "List changes"). Nothing is polled. A burst of writes is reported once per 100 ms per list, and the interface runs at most two loads for any burst.
+
+The same day, the first list after a session host restart had failed with `application_unavailable` while the resident core was starting, and nothing asked again. The session host now asks an unreachable core again by itself after 1, 2, and 4 seconds, and the interface loads its lists when the core answers. The interface runs no timer for either.
+
+The interface's part adds 225 gzip bytes to the start screen: it loads 116,956 bytes against 122,880, and `main` before it loaded 116,731. The conversation's chunk is 35.3 KB against 160 KB. Loading the team's binding as its own chunk was tried and cost 825 bytes more, because the split moved shared modules into extra preloaded chunks.
+
+Completion criteria: a conversation retired with the CLI leaves the sidebar without a restart; an agent hired with the CLI appears at once; a burst of changes costs a bounded number of loads; and a list that failed while the core was starting loads once the core answers. The tests are `apps/cli/test/core-link-list-changes.test.ts`, the watch and revival cases of `apps/ade/core-link/tests/core_link.rs`, `apps/ade/session-host/tests/serve.rs`, and `apps/ade/test/workspaces.test.ts` and `agent-team-changes.test.ts`. A resident core driven with the real CLI in an isolated state directory reported a hire, a retirement, an added role, and a replaced record file within 0.4 s of each command, reported 40 record rewrites in a row as one change, and reported nothing while every list was read five times.
 
 ### The owner's review of the installed app
 

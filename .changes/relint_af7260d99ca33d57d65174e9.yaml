@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_af7260d99ca33d57d65174e9"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A mention or an answer for an agent with several sessions in one conversation goes to the session that works now, not to the one its newest launch record names."

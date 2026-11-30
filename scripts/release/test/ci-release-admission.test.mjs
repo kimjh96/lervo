@@ -107,6 +107,21 @@ describe("release effect CI admission", () => {
       "release_ci_run_invalid",
     );
   });
+  it("refuses a ready run when main moved while the runs were read", () => {
+    // A rate-limited read can wait minutes between the first main read and admission.
+    let mainReads = 0;
+    const request = (path) => {
+      if (path.endsWith("git/ref/heads/main"))
+        return { object: { sha: (mainReads += 1) === 1 ? revision : "b".repeat(40) } };
+      if (path.endsWith("workflows/code-quality.yml")) return { id: 3 };
+      if (path.endsWith("runs/7")) return run;
+      return { jobs, total_count: jobs.length };
+    };
+    expect(
+      observeReleaseCi({ repository, revision, runId: 7, requireFull: true, request }).reason,
+    ).toBe("release_main_superseded");
+    expect(mainReads).toBe(2);
+  });
 });
 
 it("renders observed generation evidence and leaves candidate verification open", () => {

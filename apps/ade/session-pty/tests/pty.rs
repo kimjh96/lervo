@@ -72,3 +72,15 @@ async fn keeps_named_variables_of_its_own_environment_from_the_child() {
     let mut process = PtyProcess::spawn(&command).unwrap();
     assert!(all_output(&mut process).await.contains("home:unset"));
 }
+
+#[tokio::test]
+async fn refuses_a_working_directory_that_is_not_a_directory() {
+    let mut command = shell("pwd");
+    let missing = std::env::temp_dir().join(format!("lervo-pty-no-dir-{}", std::process::id()));
+    command.working_directory = missing.clone();
+    assert!(matches!(
+        PtyProcess::spawn(&command),
+        Err(PtyError::WorkingDirectoryUnavailable(path)) if path == missing
+    ));
+    assert!(!missing.exists());
+}

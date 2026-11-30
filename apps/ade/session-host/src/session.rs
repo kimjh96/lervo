@@ -29,17 +29,31 @@ const COMMAND_QUEUE: usize = 64;
 pub(crate) type StatusSink = crate::watch::WatchSender;
 
 /// Where a request's answer goes: the requesting connection, within its reply budget.
-pub(crate) struct Reply(Output);
+pub(crate) struct Reply {
+    output: Output,
+    /// The application command the request ran, when it was one.
+    command: Option<String>,
+}
 
 impl Reply {
     pub(crate) fn new(output: &Output) -> Self {
-        Self(output.clone())
+        Self {
+            output: output.clone(),
+            command: None,
+        }
+    }
+
+    /// The same reply for the application command `command`, whose name a failure is recorded
+    /// with: the diagnostics log then says which command failed.
+    pub(crate) fn of_command(mut self, command: &str) -> Self {
+        self.command = Some(command.to_owned());
+        self
     }
 
     /// Queues the answer. A connection that is gone or too far behind has closed, and its client
     /// fails the request when it reconnects.
     pub(crate) fn send(&self, message: HostMessage) {
-        let _ = self.0.send(&message);
+        let _ = self.output.send_for(self.command.as_deref(), &message);
     }
 }
 
@@ -286,12 +300,41 @@ pub(crate) async fn linger(commands: &mut mpsc::Receiver<Command>, mut serve: im
     }
 }
 
+/// Closes the queue of a session that ends without lingering and answers the deliveries still
+/// in it, by `deliveryId`. They were queued while the provider ended and reach no session, so
+/// the actor reports them instead of dropping them with the queue.
+pub(crate) fn undelivered(commands: &mut mpsc::Receiver<Command>) -> Vec<String> {
+    commands.close();
+    let mut deliveries = Vec::new();
+    while let Ok(command) = commands.try_recv() {
+        if let Command::Deliver { delivery_id, .. } = command {
+            deliveries.push(delivery_id);
+        }
+    }
+    deliveries
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
 
-    use super::SessionHandle;
+    use super::{Command, SessionHandle, undelivered};
     use lervo_session_core::ports::ConversationMode;
+
+    #[tokio::test]
+    async fn answers_the_deliveries_still_queued_when_a_session_ends_without_lingering() {
+        let (handle, mut commands, _ended) = SessionHandle::new(ConversationMode::Native, 1);
+        let deliver = |delivery: &str| Command::Deliver {
+            delivery_id: delivery.to_owned(),
+            text: "turn".to_owned(),
+        };
+        assert!(handle.send(deliver("dlv_1")).await);
+        assert!(handle.send(Command::Stop).await);
+        assert!(handle.send(deliver("dlv_2")).await);
+        assert_eq!(undelivered(&mut commands), ["dlv_1", "dlv_2"]);
+        // The queue is closed, so a later delivery is refused instead of lost.
+        assert!(!handle.send(deliver("dlv_3")).await);
+    }
 
     #[tokio::test]
     async fn waits_for_the_end_of_the_process_within_a_deadline() {
