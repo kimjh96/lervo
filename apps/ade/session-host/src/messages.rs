@@ -17,7 +17,7 @@ use lervo_session_protocol::{
 };
 use serde_json::{Map, Value};
 
-use lervo_session_core::ports::{ConversationMode, Failure, FailureCode};
+use lervo_session_core::ports::{ConversationMode, Failure, FailureCode, ListChange};
 
 /// An identifier from a string the host or the core produced, or `None` if it breaks the format.
 pub fn identifier(value: &str) -> Option<Identifier> {
@@ -117,6 +117,28 @@ pub fn core_outdated(outdated: bool) -> Option<HostMessage> {
     )];
     Some(HostMessage::from(NoticeMessage {
         code: Code::try_from("core_outdated").ok()?,
+        kind: NoticeMessageKind::Notice,
+        parameters: Parameters(parameters.into_iter().collect()),
+    }))
+}
+
+/// The `notice` `lists_changed`: a list the interface shows may differ from the one it loaded,
+/// so it loads that list again. It names the list and, for one project's agents, the project.
+pub fn lists_changed(change: &ListChange) -> Option<HostMessage> {
+    let (list, project) = match change {
+        ListChange::Workspaces => ("workspaces", None),
+        ListChange::Agents(project) => ("agents", project.as_deref()),
+    };
+    let text = |value: &str| ParametersValueString::try_from(value).map(ParametersValue::String);
+    let mut parameters = vec![(ParametersKey::try_from("list").ok()?, text(list).ok()?)];
+    if let Some(project) = project {
+        parameters.push((
+            ParametersKey::try_from("projectId").ok()?,
+            text(project).ok()?,
+        ));
+    }
+    Some(HostMessage::from(NoticeMessage {
+        code: Code::try_from("lists_changed").ok()?,
         kind: NoticeMessageKind::Notice,
         parameters: Parameters(parameters.into_iter().collect()),
     }))

@@ -1,9 +1,11 @@
 //! The connections that watch every session's status (`sessions.watch`). One task owns the latest
 //! status of each session, whether the resident core is outdated, and the watching connections,
 //! so they have a single writer (ADE convention, "Encapsulation"); everything else sends it events.
+//! The same connections hear which lists changed outside the interface.
 
 use std::collections::{HashMap, HashSet};
 
+use lervo_session_core::ports::ListChange;
 use lervo_session_protocol::{HostMessage, Identifier};
 use tokio::sync::mpsc;
 
@@ -21,6 +23,8 @@ enum Event {
     Retain(HashSet<Identifier>),
     /// Whether the resident core runs an executable other than the installed one.
     Core(bool),
+    /// A list the interface shows may have changed outside it.
+    Lists(ListChange),
 }
 
 /// Sends events to the watch task. Each status change is one event, so the queue stays as small
@@ -49,6 +53,12 @@ impl WatchSender {
     /// Reports whether the resident core is outdated; watchers hear only a change.
     pub(crate) fn core(&self, outdated: bool) {
         let _ = self.0.send(Event::Core(outdated));
+    }
+
+    /// Tells every watcher to load a list again. Nothing is kept for a later watcher, which
+    /// loads its lists when it connects.
+    pub(crate) fn lists(&self, change: ListChange) {
+        let _ = self.0.send(Event::Lists(change));
     }
 }
 
@@ -113,6 +123,11 @@ impl Watch {
                 }
             }
             Event::Core(_) => {}
+            Event::Lists(change) => {
+                if let Some(message) = messages::lists_changed(&change) {
+                    self.connections.retain(|output| output.send(&message));
+                }
+            }
         }
     }
 }
@@ -122,6 +137,7 @@ mod tests {
     use std::collections::HashSet;
     use std::num::NonZeroU64;
 
+    use lervo_session_core::ports::ListChange;
     use lervo_session_core::status::SessionStatus;
     use lervo_session_protocol::codec::MessageCodec;
     use lervo_session_protocol::{HostMessage, Identifier};
@@ -170,6 +186,45 @@ mod tests {
             }
         }
         seen
+    }
+
+    #[test]
+    fn tells_watchers_which_list_changed_and_keeps_nothing_for_a_later_one() {
+        let codec = MessageCodec::new().unwrap();
+        let mut watch = Watch::default();
+        let (early, mut early_queue) = mpsc::unbounded_channel();
+        watch.apply(Event::Watch(Output::new(1, early)));
+        watch.apply(Event::Lists(ListChange::Workspaces));
+        watch.apply(Event::Lists(ListChange::Agents(None)));
+        watch.apply(Event::Lists(ListChange::Agents(Some("prj_1".to_owned()))));
+        let mut seen = Vec::new();
+        while let Ok(Outgoing::Control { payload, .. }) = early_queue.try_recv() {
+            let HostMessage::NoticeMessage(notice) = codec.decode_host(&payload).unwrap() else {
+                panic!("expected a notice")
+            };
+            assert_eq!(notice.code.as_str(), "lists_changed");
+            seen.push(
+                serde_json::to_value(&notice.parameters)
+                    .unwrap()
+                    .to_string(),
+            );
+        }
+        assert_eq!(
+            seen,
+            [
+                r#"{"list":"workspaces"}"#,
+                r#"{"list":"agents"}"#,
+                r#"{"list":"agents","projectId":"prj_1"}"#,
+            ]
+        );
+
+        // A later watcher loads its lists when it connects, so it hears only later changes.
+        let (late, mut late_queue) = mpsc::unbounded_channel();
+        watch.apply(Event::Watch(Output::new(2, late)));
+        assert!(late_queue.try_recv().is_err());
+        // A project ID that breaks the protocol's format reaches no one.
+        watch.apply(Event::Lists(ListChange::Agents(Some("x".repeat(300)))));
+        assert!(early_queue.try_recv().is_err());
     }
 
     #[test]

@@ -18,6 +18,7 @@ import {
   type RoutingChange,
   type RoutingState,
 } from "./room-routing-state.js";
+import { keepUnreadableRouting } from "./room-routing-unreadable.js";
 
 const MAX_FILE_BYTES = 4 * 1024 * 1024;
 /** Changes kept while the file cannot be written; the oldest are dropped past it. */
@@ -42,17 +43,26 @@ export function roomRoutingPath(environment: NodeJS.ProcessEnv = process.env): s
   return resolve(dirname(hostedLaunchRecordsPath(environment)), "room-routing.json");
 }
 
+/** Whether the file's content is a routing state at all; its entries are checked one by one. */
+const isRoutingFile = (value: unknown): boolean =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
 /**
  * The routing state file at `path`. An update holds the file's lock, reads the state, drops what
  * expired, applies the changes, and writes only when there were any. A missing or unreadable
- * file holds what the caller holds, and the next change writes it whole again.
+ * file holds what the caller holds, and the next change writes it whole again. An unreadable one
+ * is set aside first.
  */
 export function roomRoutingFile(path: string, now: () => number = Date.now): RoutingFile {
   return {
     update: (changes, held) =>
       withPrivateFileLock(path, async () => {
         const file = await readPrivateJsonFile(path, MAX_FILE_BYTES);
-        const kept = readRoutingState(file.status === "read" ? file.value : held, now());
+        const whole = file.status === "read" && isRoutingFile(file.value);
+        // A file that is there and cannot be read as a whole is set aside, not overwritten
+        // unseen: the operating attention report names it while it stands.
+        if (!whole && file.status !== "absent") await keepUnreadableRouting(path, now());
+        const kept = readRoutingState(whole ? file.value : held, now());
         if (changes.length === 0) return kept;
         const next = changes.reduce(applyRoutingChange, kept);
         await writePrivateJsonFile(path, { schemaVersion: 1, ...next });
@@ -136,6 +146,20 @@ export class RoomRoutingStore {
       .map((owed) => owed.waiting);
   }
 
+  /** Of the agents waiting for `agentId`'s answer, those a turn already told as progress. */
+  toldBy(workspaceId: string, agentId: string): string[] {
+    return this.state.owed
+      .filter(
+        (owed) =>
+          owed.workspaceId === workspaceId && owed.agentId === agentId && owed.told === true,
+      )
+      .map((owed) => owed.waiting);
+  }
+
+  tell(workspaceId: string, agentId: string, waiting: string): void {
+    this.change({ kind: "told", workspaceId, agentId, waiting });
+  }
+
   owe(workspaceId: string, agentId: string, waiting: string): void {
     this.change({ kind: "owe", owed: { workspaceId, agentId, waiting, atMs: this.now() } });
   }
@@ -183,6 +207,24 @@ export class RoomRoutingStore {
       timer = setTimeout(() => resolve(true), CLAIM_WAIT_MS);
     });
     return Promise.race([this.sync().then(mine), late]).finally(() => clearTimeout(timer));
+  }
+
+  /** The agent's session that worked last in the conversation, or null when none is kept. */
+  lastWorked(workspaceId: string, agentId: string): string | null {
+    return (
+      this.state.worked.find(
+        (worked) => worked.workspaceId === workspaceId && worked.agentId === agentId,
+      )?.sessionId ?? null
+    );
+  }
+
+  /** Keeps that `sessionId` is the agent's session that works; nothing is written when it is. */
+  worked(workspaceId: string, agentId: string, sessionId: string): void {
+    if (this.lastWorked(workspaceId, agentId) === sessionId) return;
+    this.change({
+      kind: "worked",
+      worked: { workspaceId, agentId, sessionId, atMs: this.now() },
+    });
   }
 
   isAnswered(mentionId: string): boolean {

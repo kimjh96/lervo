@@ -24,6 +24,9 @@ import { readRepositoryHealth } from "./repository-health-reader.js";
 import { readCasRetentionAttention } from "./cas-retention-attention.js";
 import { readWakeChannelAttention } from "./wake-channel-attention.js";
 import { observeCliResidents } from "./cli-resident-inspection.js";
+import { roomRoutingPath } from "./room-routing-store.js";
+import { readUnreadableRouting } from "./room-routing-unreadable.js";
+import { readForeignWorktrees } from "./workspace-worktree-attention.js";
 
 export interface InspectOperatingAttentionInput {
   repositoryRoot: string;
@@ -62,6 +65,8 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       casRetention,
       gitIndexLock,
       cliResidents,
+      unreadableRoomRouting,
+      foreignWorktrees,
     ] = await Promise.all([
       input.cachedSourcesOnly
         ? readHealthWorkstream(storage)
@@ -105,6 +110,8 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       readCasRetentionAttention(input.repositoryRoot, observedAt),
       readStaleGitIndexLock(input.repositoryRoot),
       observeCliResidents(),
+      readUnreadableRouting(roomRoutingPath(), observedAt),
+      readForeignWorktrees(input.repositoryRoot, storage.manifest.projectId),
     ]);
     const workstream = workstreamObservation.snapshot;
     const workstreamFreshness =
@@ -152,6 +159,8 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       knowledgeConvergence: convergence,
       heldEffects,
       staleGitIndexLock: gitIndexLock,
+      unreadableRoomRouting,
+      foreignWorktrees,
       cliResidents,
       observedAt,
       ...(health === undefined ? {} : { health }),

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_6c8aa816974e397104d5e2cf"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Keep the answers a conversation's agents owe each other across a restart of the resident core, and return the answer of a delivered turn that ended while no process followed it."

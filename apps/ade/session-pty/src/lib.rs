@@ -40,6 +40,10 @@ pub enum PtyError {
     Missing(String),
     #[error("pty_spawn_failed: {0}")]
     Spawn(String),
+    /// The working directory is not a directory. `portable-pty` would start the process in the
+    /// home directory instead, so the PTY refuses before it opens.
+    #[error("pty_working_directory_unavailable: {0}")]
+    WorkingDirectoryUnavailable(PathBuf),
     #[error("pty_io: {0}")]
     Io(#[from] std::io::Error),
 }
@@ -62,6 +66,11 @@ pub struct Exit {
 impl PtyProcess {
     /// Starts `command` in a new PTY.
     pub fn spawn(command: &PtyCommand) -> Result<Self, PtyError> {
+        if !command.working_directory.is_dir() {
+            return Err(PtyError::WorkingDirectoryUnavailable(
+                command.working_directory.clone(),
+            ));
+        }
         let pair = native_pty_system()
             .openpty(size(command.columns, command.rows))
             .map_err(|error| PtyError::Unavailable(error.to_string()))?;

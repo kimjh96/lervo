@@ -6,6 +6,7 @@ import { MAXIMUM_ROOM_AGENTS } from "@lervo/session-host-contract";
 
 import { CommandFailure } from "./command-error-output.js";
 import {
+  agentSessionRecords,
   isConversationLead,
   launchArgumentDigest,
   listedTime,
@@ -28,7 +29,13 @@ import {
   startWorkspaceFromInstruction,
 } from "./workspace-launch-service.js";
 import { teamAgents } from "./workspace-participants.js";
-import { worktreeOfBranch } from "./workspace-start-effects.js";
+import {
+  absentWorktree,
+  foreignWorktreeFailure,
+  unstartableWorktreePath,
+  worktreeOfRecord,
+  type AbsentWorktree,
+} from "./workspace-worktree.js";
 import { workstreamTitle } from "./workstream-title.js";
 import { withSessionEnvironment } from "./hosted-session-environment.js";
 import { agentLaunchModel } from "./agent-launch-model.js";
@@ -51,6 +58,12 @@ export interface RoomJoinResult {
    * started for it, or resuming to receive a turn, such as work a teammate sent (ADR-0657).
    */
   lead?: true;
+  /**
+   * The session's worktree could not be found, and why. Only a join that answers a session the
+   * session host says runs carries it: the launch then cannot start, and the running process is
+   * kept.
+   */
+  worktree?: AbsentWorktree;
 }
 
 function stringArgument(arguments_: Record<string, unknown>, name: string): string {
@@ -74,6 +87,65 @@ function instructionArgument(arguments_: Record<string, unknown>): string {
   return stringArgument(arguments_, "instruction");
 }
 
+/** The most sessions `runningSessionIds` names; a longer list is ignored. */
+export const MAXIMUM_RUNNING_SESSIONS = 256;
+
+/** What the room knows that a join's choice of session needs. */
+export interface RoomJoinKnowledge {
+  /**
+   * Of an agent's sessions in a conversation, the one that works now or worked last, as the
+   * resident core knows it, or null when it knows none of them.
+   */
+  readonly working: (
+    workspaceId: string,
+    agentId: string,
+    sessionIds: readonly string[],
+  ) => string | null;
+}
+
+/**
+ * The sessions the session host says run, from `runningSessionIds`: every session it runs,
+ * whatever conversation each belongs to. Anything but an array of at most
+ * {@link MAXIMUM_RUNNING_SESSIONS} strings is ignored, and the join goes on as without it. The
+ * list is used for this one answer: nothing stores it and no event carries it.
+ */
+function runningSessions(arguments_: Record<string, unknown>): ReadonlySet<string> {
+  const listed = arguments_.runningSessionIds;
+  if (!Array.isArray(listed) || listed.length > MAXIMUM_RUNNING_SESSIONS) return new Set();
+  return new Set(listed.filter((item): item is string => typeof item === "string"));
+}
+
+/**
+ * The agent's session in the conversation that the join continues instead of the one its newest
+ * record names, so a turn reaches the session that works and no second session starts beside it
+ * (Lervo ADE rooms, "Joining"):
+ * 1. a session the session host says runs (`runningSessionIds`). Of several, the one that works
+ *    now or worked last, else the one prepared last;
+ * 2. else, of the agent's several sessions, the one that worked last, as the core knows it.
+ * Only the agent's own sessions in this conversation count, by its launch records. Undefined
+ * when neither names one, and the newest record decides as before.
+ */
+async function chosenRecord(
+  path: string,
+  workspaceId: string,
+  agentId: string,
+  arguments_: Record<string, unknown>,
+  room: RoomJoinKnowledge | undefined,
+): Promise<{ record: HostedLaunchRecord; runs: boolean } | undefined> {
+  const records = await agentSessionRecords(path, workspaceId, agentId);
+  const worked = (among: readonly HostedLaunchRecord[]) => {
+    const sessionIds = among.map((record) => record.sessionId);
+    const sessionId = room?.working(workspaceId, agentId, sessionIds) ?? null;
+    return among.find((record) => record.sessionId === sessionId);
+  };
+  const listed = runningSessions(arguments_);
+  const running = records.filter((record) => listed.has(record.sessionId));
+  const runs = running.length === 1 ? running[0] : (worked(running) ?? running.at(-1));
+  if (runs !== undefined) return { record: runs, runs: true };
+  const last = records.length > 1 ? worked(records) : undefined;
+  return last === undefined ? undefined : { record: last, runs: false };
+}
+
 /**
  * Prepares an agent's session in a conversation (Lervo ADE rooms, "The core link and the session
  * host"). An agent with a session there continues it. Any other active team agent joins as a
@@ -82,6 +154,7 @@ function instructionArgument(arguments_: Record<string, unknown>): string {
  */
 export async function joinWorkspaceRoom(
   arguments_: Record<string, unknown>,
+  room?: RoomJoinKnowledge,
 ): Promise<RoomJoinResult> {
   const workspaceId = stringArgument(arguments_, "workspaceId");
   const agentId = stringArgument(arguments_, "agentId");
@@ -94,7 +167,21 @@ export async function joinWorkspaceRoom(
       "Agents join only a conversation in the native mode.",
     );
   const sessions = await roomSessionRecords(located.path, workspaceId);
-  const own = sessions.find((record) => record.agentId === agentId);
+  const newest = sessions.find((record) => record.agentId === agentId);
+  // Only a provider that resumes can continue a session it is told of: for any other, a join
+  // starts a new session, so the list and what the core knows are ignored.
+  const chosen = located.adapter.capabilities.resume
+    ? await chosenRecord(located.path, workspaceId, agentId, arguments_, room)
+    : undefined;
+  const runs = chosen?.runs === true;
+  const worktreeOf = (record: HostedLaunchRecord) =>
+    record.room === undefined
+      ? Promise.resolve(located.workingDirectory)
+      : worktreeOfRecord(located.repositoryRoot, record);
+  // A session the session host says runs is the answer, whatever else is true. One that only
+  // worked last gives way to the newest record when its worktree is gone.
+  const kept = chosen !== undefined && (runs || (await worktreeOf(chosen.record)) !== null);
+  const own = kept ? chosen.record : newest;
   if (own === undefined) {
     if (!(await teamAgents(located.repositoryRoot)).some((agent) => agent.agentId === agentId))
       throw new CommandFailure(
@@ -109,16 +196,28 @@ export async function joinWorkspaceRoom(
     return joinAsMember(workspaceId, agentId, located, instructionArgument(arguments_));
   }
   // A member that joined before members worked in their own workspaces read only. It joins again
-  // as a member with the turn it receives, so it can do the work asked of it here (ADR-0664).
+  // as a member with the turn it receives, so it can do the work asked of it here (ADR-0664),
+  // but never while its session runs: the turn then goes to the running session.
   const instruction = arguments_.instruction;
-  if (own.access === "read" && typeof instruction === "string" && instruction.length > 0)
+  if (!runs && own.access === "read" && typeof instruction === "string" && instruction.length > 0)
     return joinAsMember(workspaceId, agentId, located, instructionArgument(arguments_));
-  if (own.room === undefined) return continueSession(arguments_, own, located);
-  // A member continues in its own workspace; one whose worktree is gone is prepared again.
-  const worktree = await worktreeOfBranch(located.repositoryRoot, own.branch);
-  return worktree === null
-    ? joinAsMember(workspaceId, agentId, located, instructionArgument(arguments_))
-    : continueSession(arguments_, own, { ...located, workingDirectory: worktree });
+  const worktree = await worktreeOf(own);
+  if (worktree !== null)
+    return continueSession(arguments_, own, { ...located, workingDirectory: worktree });
+  // A member whose worktree is gone is prepared again, unless its session runs: the session
+  // host keeps the running process and ignores the launch, and the answer says why.
+  const absent = await absentWorktree(located.repositoryRoot, own);
+  if (!runs) {
+    // A directory the repository does not list may hold the member's work: nothing is prepared
+    // beside it, and the failure says what stands there.
+    if (absent === "foreign") throw foreignWorktreeFailure(located.repositoryRoot, own);
+    return joinAsMember(workspaceId, agentId, located, instructionArgument(arguments_));
+  }
+  // The launch must start nothing: not in a directory that may hold the member's work, and not
+  // at a path where one could be made meanwhile. It names a path where no directory can be.
+  const workingDirectory = unstartableWorktreePath();
+  const joined = await continueSession(arguments_, own, { ...located, workingDirectory });
+  return { ...joined, worktree: absent };
 }
 
 type LocatedConversation = Awaited<ReturnType<typeof locateWorkspaceSession>>;

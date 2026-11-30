@@ -124,6 +124,23 @@ The interface never names a path or a launch descriptor. `workspace.start` and `
 | `session.resync_required` | Tells a client that fell behind to attach again.                               |
 | `notice`                  | Reports a condition that is notice-only, such as `provider_login_unavailable`. |
 
+A `notice` also carries two states that a `sessions.watch` connection follows: `core_outdated` ("Restarting for an outdated resident core") and `lists_changed` (below).
+
+## Lists that change outside the interface
+
+The interface loads its lists when it connects and after its own actions. A change made elsewhere reached it only at its next load: the CLI, another session, or Lervo itself retires a conversation, hires an agent, or edits a role. On 2026-11-30 `lervo workspace retire` removed four sub-conversations, and the owner's sidebar still listed them; on 2026-11-29 an agent hired with `lervo agent hire` showed only after the owner switched projects and back.
+
+- **The message.** The session host sends each `sessions.watch` connection the `notice` `lists_changed` when a list may differ from the one the interface loaded. It travels as a notice because an interface from before it ignores a notice code it does not know, while a new message kind would end that interface's connection with `message_invalid`.
+- **Fields.** `list` names the list: `workspaces` for the conversations and the projects (`workspace.list` and `repository.list`), or `agents` for a project's agents and the roles it can hire (`agents.list`). `projectId` names the one project whose agents changed; without it, every project's may have. An interface ignores a `list` it does not know, so a later list needs no negotiation.
+- **Who decides.** The resident core watches most of what its own answers read, as the [core link](ade-core-link.md) lists under "What is watched", and reports each change over the [core link](ade-core-link.md) (`changes.watch`); the session host only passes it on. It also sends both lists, without a `projectId`, in three cases where what the interface loaded may be stale or missing:
+  - a resident process starts watching, since a change before that went unseen;
+  - a process that had watched for at least 60 s ends. A process that ends sooner is not reported: the report makes the interface load, which starts the next process, which watches again, so a core that cannot stay up would otherwise be restarted by its own ends. Nothing is then watched until the next `workspace.list` reaches a new process;
+  - the core answers again after a command found it unreachable (below).
+- **What the interface does.** It loads the named list again. Loads run one at a time, and every notice that arrives during a load is followed by one more load, so a burst of changes costs two loads and an older answer never replaces a newer one. The team list reloads only for the project it shows; another project's team is asked for when it shows. Nothing is polled: no timer runs in the interface for this, and none in the core while nothing changes.
+- **A load that fails because the core is unreachable.** On 2026-11-30 the first list after a session host restart failed with `application_unavailable` while the resident core was starting, and nothing asked again. The session host now asks the core again by itself after an application command fails that way: after 1, 2, and 4 seconds, until the core answers its `workspace.list`. The interface then hears `lists_changed` for both lists and loads them, so the failure leaves the sidebar. One such revival runs at a time, and none starts within 60 s of one that reached the core, so a core that the interface's own loads end is not started in a loop. A core that never answers leaves the failure on screen, as before.
+- **Privacy.** The notice carries the list's name and a project ID, never a path, an agent, a conversation, or what changed. The diagnostics log records nothing for it.
+- **Failure meaning.** The notice is a hint, never the list itself. A notice that is lost, or a core or session host from before the watch, leaves the interface as it was before this message: its next load shows the change. A notice for a list that did not change costs one load and changes nothing on screen. Nothing is kept for a later watcher, which loads its lists when it connects.
+
 ## Conversation items
 
 A conversation item has an opaque `itemId`, a `kind`, a creation time, and a `state` of `streaming` or `complete`. A streaming item becomes complete when `conversation.appended` repeats it with the state `complete`.
@@ -239,7 +256,7 @@ A count that is not a non-negative integer, a `startLine` below 1, or a `kind` o
   - `application_failed`: the resident Lervo process reported a failure that the session host has no name for;
   - `application_unavailable`: the resident Lervo process is not running or not reachable;
   - `application_timeout`: the resident Lervo process did not answer within the request's deadline;
-  - `session_start_failed`: the provider's CLI exists, but its process could not start, for example because the system refused a PTY or a process. The `reason` parameter names the error kind. The reason `session_held_elsewhere` means that another session host runs the provider session, so nothing started ("Session claims");
+  - `session_start_failed`: the provider's CLI exists, but its process could not start, for example because the system refused a PTY or a process. The `reason` parameter names the error kind. The reason `session_held_elsewhere` means that another session host runs the provider session, so nothing started ("Session claims"). The reason `working_directory_unavailable` means that the launch's working directory is missing or is not a directory. The session host checks it before it starts the process and never creates it. Without the check, a PTY would start in the home directory, and a structured-stream process would be reported as a missing CLI;
   - `session_stop_timeout`: a conversation mode switch could not stop the running provider process in time. The session keeps running in its current mode.
   - `message_empty`: a `session.send` carried neither text nor images;
   - `image_not_found`: the session host keeps no image with the identity `image.read` named;
