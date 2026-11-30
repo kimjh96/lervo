@@ -15,6 +15,7 @@ mod exit;
 mod failures;
 mod link;
 mod lists;
+mod names;
 mod process;
 mod program;
 mod reviving;
@@ -37,6 +38,10 @@ use advertised::{Advertisements, Ask};
 pub use decoder::LinkDecoder;
 pub use link::LinkError;
 use link::{Followed, Link, Route};
+use names::{
+    BASE_COMMANDS, DECODER_DELIVERIES, DECODER_IMAGES, DECODER_INTERRUPT, DECODER_QUESTIONS,
+    DECODER_SESSION, ROOM_RUNNING, SESSION_EXITED,
+};
 use reviving::Reviving;
 use sinks::Sinks;
 
@@ -46,32 +51,6 @@ const COMMAND_DEADLINE: Duration = Duration::from_secs(120);
 const DECODE_DEADLINE: Duration = Duration::from_secs(30);
 /// Bytes of provider output in one `decoder.output` request.
 const OUTPUT_CHUNK_BYTES: usize = 1024 * 1024;
-/// Commands every resident process answers: those from before the core advertised its commands
-/// (the contract's `baseApplicationCommandNames`). Any other command goes only to a process that
-/// advertised it, because an older one ends the link on a request it cannot validate.
-const BASE_COMMANDS: [&str; 3] = ["workspace.start", "workspace.list", "repository.list"];
-/// The session host's exit report, a core-link request that a resident process advertises in
-/// `workspace.list` beside its application commands.
-const SESSION_EXITED: &str = "session.exited";
-/// `decoder.open`'s `sessionId`, which a resident process advertises the same way. With it, the
-/// process records the usage of the session's turns.
-const DECODER_SESSION: &str = "decoder.session";
-/// `decoder.open`'s `deliveries`, `decoder.send`'s `deliveryId`, and the deliveries a decoded
-/// answer carries (Lervo ADE rooms). Without it, a session's mentions reach no other agent.
-const DECODER_DELIVERIES: &str = "decoder.deliveries";
-/// `decoder.interrupt`, which stops a native session's running turn. An older resident process
-/// ends the link on a request it cannot validate, so only one that advertised it hears it.
-const DECODER_INTERRUPT: &str = "decoder.interrupt";
-/// `decoder.send`'s `images`, which carry pictures in the user's message. An older resident
-/// process rejects the request, so only one that advertised it hears it.
-const DECODER_IMAGES: &str = "decoder.images";
-/// A core that advertises it shows the agents' questions with choices and answers them through
-/// `decoder.answer`, so this session host asks it to launch native sessions that ask that way.
-const DECODER_QUESTIONS: &str = "decoder.questions";
-/// A core that advertises it reads `room.join`'s `runningSessionIds` and continues the agent's
-/// session that runs. No other core hears the argument.
-const ROOM_RUNNING: &str = "room.running";
-
 /// The Lervo core through the resident process.
 #[derive(Clone)]
 pub struct CoreLink {
