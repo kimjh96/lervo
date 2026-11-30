@@ -14,6 +14,20 @@ import {
 export const TERMINAL_CONTEXT_SOCKET_NAME = "context.s";
 
 /**
+ * What the server tells its supervisor once it listens. A server that exits with the overrun code
+ * after it said so exited by design, and its supervisor restarts it without a growing delay
+ * (ADR-0677).
+ */
+export const TERMINAL_CONTEXT_SERVER_READY = "context-server-ready";
+
+/**
+ * The exit code of a server or a lane that served a hook whose work a deadline abandoned
+ * (`EX_TEMPFAIL`). It exits to drop that work, by design, which no other exit code says: a process
+ * that crashed, or one that was told to stop, must not be restarted as if it had.
+ */
+export const TERMINAL_CONTEXT_OVERRUN_EXIT_CODE = 75;
+
+/**
  * Every variable the hook path reads that can change what it prints or records. The server serves
  * a request only when each value equals its own; any other difference declines it.
  */

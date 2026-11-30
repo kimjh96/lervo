@@ -2,7 +2,7 @@
 // it for a prompt the server could not take. The launcher leaves a marker for each such prompt,
 // which the server records as `terminal.context.base_delivered` on its next served prompt there.
 import { randomUUID } from "node:crypto";
-import { lstat, mkdir, readdir, readFile, rm } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { isConversationWorkspace, readNewestCheckoutWorkspace } from "@lervo/agent-workforce";
@@ -121,7 +121,9 @@ function parseMarker(name: string, content: string, now: number): Marker | null 
 async function sweepOldFiles(directory: string, now: number): Promise<void> {
   for (const name of await readdir(directory)) {
     // A writer that exited mid-write leaves its `.tmp` beside the file it was replacing.
-    if (!/^\.?[a-f0-9]{16}\.(?:turn|json|retry|\d{13}\.\d{1,10}\.unserved|.+\.tmp)$/u.test(name))
+    if (
+      !/^\.?[a-f0-9]{16}\.(?:turn|json|retry|lock|\d{13}\.\d{1,10}\.unserved|.+\.tmp)$/u.test(name)
+    )
       continue;
     const age = await ageMilliseconds(resolve(directory, name), now);
     if (age !== null && age > MARKER_RETENTION_MS)
@@ -247,6 +249,38 @@ async function recordDeliveries(
   return recorded;
 }
 
+/** A hold this old belongs to a process that exited while it kept the checkout. */
+const HOLD_STALE_MS = 60_000;
+
+/**
+ * ADR-0677: the server and its lanes serve prompts at once, and two of them keeping one checkout
+ * together would give its markers two identities and record each delivery twice. One keeps a
+ * checkout at a time; another finds `<key>.lock` and leaves the checkout to a later prompt, as a
+ * busy store would.
+ * Returns the release, or null when another process holds the checkout.
+ */
+async function holdCheckout(
+  directory: string,
+  key: string,
+  now: number,
+): Promise<(() => Promise<void>) | null> {
+  const path = resolve(directory, `${key}.lock`);
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      await writeFile(path, "", { flag: "wx", mode: 0o600 });
+      return () => rm(path, { force: true }).catch(() => undefined);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST" || attempt > 0) return null;
+      // Keeping a checkout prepares for at most a second, and a watchdog ends the process within
+      // the hook budget, so a hold a minute old outlived the process that took it.
+      const age = await ageMilliseconds(path, now);
+      if (age !== null && age < HOLD_STALE_MS) return null;
+      await rm(path, { force: true }).catch(() => undefined);
+    }
+  }
+  return null;
+}
+
 /** Day-old files are swept at most hourly, not at every served prompt. */
 const SWEEP_INTERVAL_MS = 60 * 60_000;
 const lastSweeps = new Map<string, number>();
@@ -283,8 +317,31 @@ export async function keepTerminalCachedBase(input: {
   // Modification times carry fractions of a millisecond, so a file just written can look a
   // moment younger than the clock; a second's allowance still refreshes one dated in the future.
   const fresh = age !== null && age > -1_000 && age < REFRESH_AFTER_MS;
-  const names = await markerNames(directory, key);
-  if (fresh && names.length === 0) return { recorded: 0, refreshed: false, settled: true };
+  if (fresh && (await markerNames(directory, key)).length === 0)
+    return { recorded: 0, refreshed: false, settled: true };
+  const release = await holdCheckout(directory, key, now());
+  if (release === null) return { recorded: 0, refreshed: false, settled: true };
+  try {
+    // Listed again under the hold: another process may have recorded some since.
+    const names = await markerNames(directory, key);
+    return await keepHeldCheckout({ ...input, directory, key, file, fresh, names, ports, now });
+  } finally {
+    await release();
+  }
+}
+
+/** The rest of keeping a checkout's base, while this process holds the checkout. */
+async function keepHeldCheckout(input: {
+  cwd: string;
+  directory: string;
+  key: string;
+  file: string;
+  fresh: boolean;
+  names: readonly string[];
+  ports: TerminalCachedBasePorts;
+  now: () => number;
+}): Promise<{ recorded: number; refreshed: boolean; settled: boolean }> {
+  const { directory, key, file, fresh, names, ports, now } = input;
   const { evidenceRoot, executionRoot } = await ports.roots(input.cwd);
   // Each step stands alone: a busy store must not keep the base from being refreshed.
   const recorded = await recordDeliveries(

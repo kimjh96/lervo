@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_e10e33bd97e4f5be0e5aacc5"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Show tool line counts in the unit the call read, such as line ranges, images, and complete file totals, and never an invented zero."

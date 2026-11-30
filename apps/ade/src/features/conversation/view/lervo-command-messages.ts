@@ -1,12 +1,5 @@
 import type { LervoCommandId } from "@lervo/session-host-contract";
-import type { MessageDescriptor, MessageFormatElement } from "react-intl";
-
-import { addMessages } from "../../../i18n/catalog";
-import sentences from "../../../i18n/generated/en.conversation.json";
-
-// Only a conversation's tool lines show these sentences, so they load with the conversation's
-// chunk and join the catalog here, before the first line renders.
-addMessages(sentences as Record<string, MessageFormatElement[]>);
+import type { MessageDescriptor } from "react-intl";
 
 /**
  * What the conversation says Lervo did for each command of the Lervo CLI. The record names every

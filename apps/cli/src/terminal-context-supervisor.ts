@@ -5,6 +5,11 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import {
+  TERMINAL_CONTEXT_OVERRUN_EXIT_CODE,
+  TERMINAL_CONTEXT_SERVER_READY,
+} from "./terminal-context-request.js";
+
 const HASH = /^sha256:[a-f0-9]{64}$/u;
 const FIRST_RESTART_MILLISECONDS = 200;
 const LAST_RESTART_MILLISECONDS = 60_000;
@@ -98,12 +103,22 @@ export function superviseTerminalContextServer(input: {
     child = current;
     server.on("error", () => undefined);
     // `close` also follows a spawn that failed, which emits no `exit`.
-    server.once("close", () => {
+    let ready = false;
+    server.on("message", (message: unknown) => {
+      if ((message as { type?: unknown } | null)?.type === TERMINAL_CONTEXT_SERVER_READY)
+        ready = true;
+    });
+    server.once("close", (code: number | null) => {
       if (child !== current) return;
       child = null;
       if (stopped) return;
-      // A server that keeps failing backs off; one that served for a while restarts at once.
+      // A server that keeps failing backs off. One that served for a while restarts at the first
+      // delay, and so does one that listened and then exited with the overrun code (ADR-0677): it
+      // exited to drop a served hook's abandoned work, by design, and backing off after that left
+      // hooks without a server for longer each time. A server that exits before it listened, or
+      // with any other code, failed, so one that exits at once never restarts every 200 milliseconds.
       delay =
+        (ready && code === TERMINAL_CONTEXT_OVERRUN_EXIT_CODE) ||
         now() - current.startedAt >= STABLE_MILLISECONDS
           ? FIRST_RESTART_MILLISECONDS
           : Math.min(delay * 2, LAST_RESTART_MILLISECONDS);

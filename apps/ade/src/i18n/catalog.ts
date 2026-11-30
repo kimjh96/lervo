@@ -1,23 +1,31 @@
 import type { MessageFormatElement } from "react-intl";
 
-import en from "./generated/en.json";
+import start from "./generated/en/start.json";
+
+export type Messages = Record<string, MessageFormatElement[]>;
 
 /** English is the only shipped catalog; other locales fall back to it (ADE convention). */
 export const defaultLocale = "en";
 
-type Messages = Record<string, MessageFormatElement[]>;
+// The start screen's bundle carries only the messages it shows (ADE performance, "Size"). Each
+// lazily loaded view's messages are a chunk of their own, named as `withMessages` names the view;
+// `scripts/build-catalog.mjs` writes one compiled catalog for each name used there.
+const viewCatalogs = {
+  "agent-sheets": () => import("./generated/en/agent-sheets.json"),
+  conversation: () => import("./generated/en/conversation.json"),
+  "project-sheet": () => import("./generated/en/project-sheet.json"),
+  "project-switcher": () => import("./generated/en/project-switcher.json"),
+  "workspace-header": () => import("./generated/en/workspace-header.json"),
+} satisfies Record<string, () => Promise<{ default: unknown }>>;
 
-const english: Messages = { ...(en as Messages) };
+/** A lazily loaded view that has messages of its own. */
+export type ViewCatalog = keyof typeof viewCatalogs;
+
+// One record holds every loaded message, and react-intl reads it on each format. A view's messages
+// are therefore added in place: nothing renders again, and whatever formats next finds them.
+const english: Messages = { ...(start as Messages) };
 const catalogs: Readonly<Record<string, Messages>> = { en: english };
-
-/**
- * Adds the messages of a surface that loads after the start screen, such as the sentences for
- * Lervo commands, which load with the conversation. The catalog a provider already holds gains
- * them, since it is the same object.
- */
-export function addMessages(messages: Messages): void {
-  Object.assign(english, messages);
-}
+const loading = new Map<ViewCatalog, Promise<void>>();
 
 /** The OS locale when a catalog exists for it, otherwise English. */
 export function chooseLocale(preferred: readonly string[]): string {
@@ -28,6 +36,29 @@ export function chooseLocale(preferred: readonly string[]): string {
   return defaultLocale;
 }
 
+/** The loaded messages of `locale`: the start screen's, and those of each view loaded since. */
 export function messagesFor(locale: string): Messages {
   return catalogs[locale] ?? english;
+}
+
+function loadMessages(view: ViewCatalog): Promise<void> {
+  let added = loading.get(view);
+  if (added === undefined) {
+    added = viewCatalogs[view]().then((catalog) => {
+      Object.assign(english, catalog.default as Messages);
+    });
+    loading.set(view, added);
+  }
+  return added;
+}
+
+/**
+ * Loads a lazily loaded view's module together with the view's messages. The module is handed over
+ * only once the messages are in, so the view never renders one that is missing.
+ */
+export function withMessages<Loaded>(
+  view: ViewCatalog,
+  load: () => Promise<Loaded>,
+): Promise<Loaded> {
+  return Promise.all([load(), loadMessages(view)]).then(([loaded]) => loaded);
 }

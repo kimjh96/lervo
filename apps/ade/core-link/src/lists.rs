@@ -43,9 +43,8 @@ impl CoreLink {
     /// Asks an unreachable core again after each of the revival's waits, until it answers. The
     /// interface loaded its lists once and shows the failure, so nothing else would ask: on
     /// 2026-11-30 the first list after a session host restart failed while the resident process
-    /// was starting, and the sidebar kept that failure. A core that answers reports every list
-    /// as changed, through its watch once that runs, or here when it has none, and the
-    /// interface loads them again.
+    /// was starting, and the sidebar kept that failure. Once the core answers, every list is
+    /// reported as changed, and the interface loads them again.
     pub(crate) fn revive(&self) {
         if !self.link.changes().listening() || !self.reviving().begin(Instant::now()) {
             return;
@@ -60,7 +59,10 @@ impl CoreLink {
                     break;
                 }
             }
-            if reached && core.advertiser_of(CHANGES_WATCH).is_none() {
+            // Reported here even when the process watches: its watch answer reports too, but a
+            // `changes.watch` that fails would otherwise leave the failed list on screen. The
+            // interface folds repeated reports into one more load.
+            if reached {
                 core.link.changes().every_list();
             }
             core.reviving().end(reached, Instant::now());

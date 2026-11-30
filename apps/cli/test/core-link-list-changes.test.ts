@@ -185,15 +185,25 @@ describe("the core link's list watch", () => {
   /** A link whose input stays open until `close`, with what it wrote. */
   function link(handlers: Partial<CoreLinkHandlers>) {
     const written: Record<string, unknown>[] = [];
-    let send: (line: string | null) => void = () => undefined;
+    // A line sent before the server reads its input waits here, since the server reads what an
+    // earlier process left before its first request.
     const queue: (string | null)[] = [];
+    let waiting: ((line: string | null) => void) | null = null;
+    const send = (line: string | null) => {
+      if (waiting === null) queue.push(line);
+      else {
+        waiting(line);
+        waiting = null;
+      }
+    };
     async function* input() {
       for (;;) {
         const line =
-          queue.shift() ??
-          (await new Promise<string | null>((resolve) => {
-            send = resolve;
-          }));
+          queue.length > 0
+            ? (queue.shift() as string | null)
+            : await new Promise<string | null>((resolve) => {
+                waiting = resolve;
+              });
         if (line === null) return;
         yield `${line}\n`;
       }

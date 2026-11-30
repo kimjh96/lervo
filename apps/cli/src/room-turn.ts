@@ -1,0 +1,69 @@
+// One session's running turn as the room router follows it (Lervo ADE rooms, "Routing"): the
+// last message the agent published, and the receipt of the mention that delivered the turn.
+import type { HostedDecodedContent, HostedDecodedEvent } from "@lervo/adapter-contract";
+
+import type { RoomReceipt } from "./room-ledger.js";
+import type { DeliveredTurn } from "./room-routing-state.js";
+
+export interface SessionTurn {
+  depth: number;
+  /** The receipt of the mention that delivered this turn, which attests the agent's note. */
+  receipt?: RoomReceipt | undefined;
+  /** The agent message the turn ended with: the last one it published. */
+  last: string | null;
+  streaming: string | null;
+  /**
+   * A delivery this process does not know yet, which another resident process made: its records
+   * follow once the routing state is read again.
+   */
+  awaiting?: { readonly deliveryId: string; readonly atMs: number };
+}
+
+/** A turn that ended with a message, which the router routes once. */
+export interface EndedTurn {
+  readonly depth: number;
+  readonly receipt?: RoomReceipt | undefined;
+  readonly text: string;
+}
+
+export const receiptOf = (turn: DeliveredTurn): RoomReceipt => ({
+  eventId: turn.eventId,
+  mentionId: turn.mentionId,
+  mention: turn.mention,
+});
+
+/**
+ * A session's turn as a process that did not see it start takes it up: the delivered turn still
+ * open for the session, when the routing state kept one, so its end is routed as it would have
+ * been.
+ */
+export function resumedTurn(open: DeliveredTurn | undefined): SessionTurn {
+  if (open === undefined) return { depth: 0, last: null, streaming: null };
+  return { depth: open.depth, last: null, streaming: null, receipt: receiptOf(open) };
+}
+
+/** Follows the agent's messages through one decoded event. */
+export function followTurn(turn: SessionTurn, event: HostedDecodedEvent): void {
+  const agentText = (content: HostedDecodedContent) =>
+    content.kind === "agent_message" ? content.text : null;
+  if (event.kind === "item") turn.last = agentText(event.content) ?? turn.last;
+  else if (event.kind === "start") turn.streaming = agentText(event.content);
+  else if (event.kind === "delta" && turn.streaming !== null) turn.streaming += event.text;
+  else if (event.kind === "finish" && turn.streaming !== null) {
+    turn.last = turn.streaming;
+    turn.streaming = null;
+  }
+}
+
+/**
+ * Ends the turn, and answers what it ended with, or null for a turn that published no message.
+ * A receipt such a turn held stays open in the routing state: the router did not follow the
+ * message, as after a restart, so the transcript says what the turn ended with.
+ */
+export function endTurn(turn: SessionTurn): EndedTurn | null {
+  const text = turn.last;
+  turn.last = null;
+  const receipt = turn.receipt;
+  delete turn.receipt;
+  return text === null ? null : { depth: turn.depth, receipt, text };
+}

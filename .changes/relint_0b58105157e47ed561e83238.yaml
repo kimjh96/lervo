@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_0b58105157e47ed561e83238"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A context server lane that crashed on the hook it ran is no longer replaced at once, a passed connection nobody will answer is closed in every case, and the follower counts a server exit as by design only after the server said it listens."

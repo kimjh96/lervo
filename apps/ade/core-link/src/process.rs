@@ -1,32 +1,34 @@
 //! One resident process: its pipes, the requests waiting on it, and the stream decoders that hold
-//! it (ADE core link, "Transport").
+//! it (ADE core link, "Transport"). Its end is watched in `exit`.
 
 use std::collections::HashMap;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::Instant;
 
+use lervo_session_core::ports::CoreErrors;
 use lervo_session_protocol::core_link::{CoreLinkCodec, CoreLinkResponse};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::process::{Child, Command};
+use tokio::process::{ChildStderr, Command};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::changes::Changes;
 use crate::events;
+use crate::exit::{self, Ended, Watched};
 use crate::program::ProgramIdentity;
+use crate::sinks::Sinks;
 
 /// Bytes in one response line. A response carries at most 4,096 events or 1 MiB of input.
 const MAX_RESPONSE_LINE_BYTES: usize = 16 * 1024 * 1024;
 const REQUEST_QUEUE: usize = 256;
-/// How long a process that lost its input may take to end on its own. It records the turn usage
-/// it still holds first, trying a failed batch up to three times a second apart.
-const EXIT_GRACE: Duration = Duration::from_secs(10);
+/// Bytes of a process's standard error handed on at once.
+const ERRORS_CHUNK_BYTES: usize = 8 * 1024;
 
 type Pending = Arc<Mutex<HashMap<u64, oneshot::Sender<CoreLinkResponse>>>>;
 
 /// One running resident process. Dropping it closes the process's input, so the process ends
-/// after recording what it holds; one that has not ended after `EXIT_GRACE` is killed.
+/// after recording what it holds; its watch kills one that has not ended after a grace.
 pub(crate) struct Process {
     /// Which start of the resident process this is, counting from 1.
     pub(crate) generation: u64,
@@ -39,25 +41,33 @@ pub(crate) struct Process {
     /// Stream decoders in the middle of a turn or a line on this process, whose state another
     /// process would lack.
     holders: AtomicUsize,
-    child: Option<Child>,
+    /// Tells the process's watch that the session host let it go.
+    released: Option<oneshot::Sender<bool>>,
 }
 
 impl Process {
     /// Starts `program` with `arguments` as generation `generation`, answering through `codec`
-    /// and reporting the list changes it sends to `changes`.
+    /// and reporting the list changes it sends to `changes`. Its standard error goes where
+    /// `sinks` names, or nowhere, and its end is reported there.
     pub(crate) fn start(
         program: &str,
         arguments: &[String],
         codec: Arc<CoreLinkCodec>,
         generation: u64,
         identity: Option<ProgramIdentity>,
+        sinks: &Arc<Sinks>,
         changes: Arc<Changes>,
     ) -> std::io::Result<Self> {
+        let errors = sinks.errors();
         let mut child = Command::new(program)
             .args(arguments)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(if errors.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
             .kill_on_drop(true)
             .spawn()?;
         let missing = || std::io::Error::other("resident_pipe_missing");
@@ -67,7 +77,7 @@ impl Process {
         let pending: Pending = Arc::new(Mutex::new(HashMap::new()));
         let alive = Arc::new(AtomicBool::new(true));
         tokio::spawn(write(queue, stdin));
-        tokio::spawn(read(
+        let reader = tokio::spawn(read(
             stdout,
             codec,
             Arc::clone(&pending),
@@ -75,6 +85,22 @@ impl Process {
             generation,
             changes,
         ));
+        // A pipe nothing reads would stop the process once it is full, so it is read to its end.
+        if let (Some(errors), Some(stderr)) = (errors, child.stderr.take()) {
+            tokio::spawn(copy_errors(stderr, generation, errors));
+        }
+        let (released, release) = oneshot::channel();
+        // The watch owns the process from here. Without a runtime it is dropped with the
+        // process, which is killed then.
+        tokio::spawn(exit::watch(Watched {
+            pid: child.id(),
+            child,
+            generation,
+            started: Instant::now(),
+            reader,
+            released: release,
+            sinks: Arc::clone(sinks),
+        }));
         Ok(Self {
             generation,
             identity,
@@ -82,7 +108,7 @@ impl Process {
             pending,
             alive,
             holders: AtomicUsize::new(0),
-            child: Some(child),
+            released: Some(released),
         })
     }
 
@@ -133,20 +159,21 @@ impl Process {
 impl Drop for Process {
     fn drop(&mut self) {
         // The writer ends with `requests`, which drops after this, and closes the process's input.
-        let Some(mut child) = self.child.take() else {
-            return;
-        };
-        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-            runtime.spawn(async move {
-                if tokio::time::timeout(EXIT_GRACE, child.wait())
-                    .await
-                    .is_err()
-                {
-                    let _ = child.kill().await;
-                }
-            });
+        // The watch then gives the process a grace to end, and says whether it was lost before.
+        if let Some(released) = self.released.take() {
+            let _ = released.send(self.is_alive());
         }
-        // Without a runtime, dropping the child kills it.
+    }
+}
+
+/// Hands on what the process writes to standard error, a chunk at a time, until its end.
+async fn copy_errors(mut stderr: ChildStderr, generation: u64, errors: CoreErrors) {
+    let mut chunk = vec![0_u8; ERRORS_CHUNK_BYTES];
+    while let Ok(read) = stderr.read(&mut chunk).await {
+        let Some(written) = chunk.get(..read).filter(|written| !written.is_empty()) else {
+            break;
+        };
+        errors(generation, written);
     }
 }
 
@@ -170,9 +197,11 @@ async fn read(
     alive: Arc<AtomicBool>,
     generation: u64,
     changes: Arc<Changes>,
-) {
+) -> Ended {
     let mut reader = BufReader::new(stdout);
     let mut line = Vec::new();
+    // Whether the reader stopped on a message it could not accept, not at the output's end.
+    let mut broken = true;
     loop {
         line.clear();
         let read = (&mut reader)
@@ -180,7 +209,13 @@ async fn read(
             .read_until(b'\n', &mut line)
             .await;
         let Ok(read) = read else { break };
-        if read == 0 || line.last() != Some(&b'\n') {
+        if read == 0 {
+            broken = false;
+            break;
+        }
+        if line.last() != Some(&b'\n') {
+            // A last line without its end is the output's end too, unless it is too long.
+            broken = line.len() >= MAX_RESPONSE_LINE_BYTES;
             break;
         }
         let Ok(text) = std::str::from_utf8(&line) else {
@@ -207,8 +242,12 @@ async fn read(
     // The process ended or broke the protocol: every waiting request fails, and the next request
     // starts a new process.
     alive.store(false, Ordering::Release);
-    lock(&routes).clear();
+    let mut waiting = lock(&routes);
+    let in_flight = waiting.len();
+    waiting.clear();
+    drop(waiting);
     changes.ended(generation);
+    Ended { in_flight, broken }
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {

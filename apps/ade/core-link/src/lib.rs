@@ -7,34 +7,39 @@
 //! is upgraded, new work moves to a process from the new executable while the old one finishes
 //! the turns it holds.
 
+mod advertised;
 mod changes;
 mod decoder;
 mod events;
+mod exit;
 mod failures;
 mod link;
 mod lists;
 mod process;
 mod program;
 mod reviving;
+mod sinks;
 mod watching;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lervo_session_core::ports::{
-    ChangeSink, CommandOutcome, ConversationMode, Core, Failure, FailureCode, Launch,
-    TranscriptPage,
+    ChangeSink, CommandOutcome, ConversationMode, Core, CoreErrors, CoreReports, Failure,
+    FailureCode, Launch, TranscriptPage,
 };
 use lervo_session_protocol::codec::CodecError;
 use lervo_session_protocol::core_link::{CoreLinkCodec, CoreLinkResponse};
 use serde_json::{Map, Value, json};
 
+use advertised::Advertised;
 pub use decoder::LinkDecoder;
 pub use link::LinkError;
 use link::{Followed, Link, Route};
 use reviving::Reviving;
+use sinks::Sinks;
 
 /// How long a command such as `workspace.start` may take.
 const COMMAND_DEADLINE: Duration = Duration::from_secs(120);
@@ -65,9 +70,6 @@ const DECODER_IMAGES: &str = "decoder.images";
 /// `decoder.answer`, so this session host asks it to launch native sessions that ask that way.
 const DECODER_QUESTIONS: &str = "decoder.questions";
 
-/// The commands each running resident process named in its last workspace list, by generation.
-type Advertised = BTreeMap<u64, BTreeSet<String>>;
-
 /// The Lervo core through the resident process.
 #[derive(Clone)]
 pub struct CoreLink {
@@ -76,16 +78,26 @@ pub struct CoreLink {
     advertised: Arc<Mutex<Advertised>>,
     /// Whether the session host is trying an unreachable core again on its own.
     reviving: Arc<Mutex<Reviving>>,
+    /// Where the link reports what the diagnostics log keeps, and where its processes' standard
+    /// error goes, once the session host said where.
+    sinks: Arc<Sinks>,
 }
 
 impl CoreLink {
     /// A core that runs `program` with `arguments`, normally `lervo application serve --stdio`.
     pub fn new(program: String, arguments: Vec<String>) -> Result<Self, CodecError> {
+        let sinks = Arc::new(Sinks::default());
         Ok(Self {
-            link: Arc::new(Link::new(program, arguments, CoreLinkCodec::new()?)),
+            link: Arc::new(Link::new(
+                program,
+                arguments,
+                CoreLinkCodec::new()?,
+                Arc::clone(&sinks),
+            )),
             next_decoder: Arc::new(AtomicU64::new(1)),
             advertised: Arc::new(Mutex::new(BTreeMap::new())),
             reviving: Arc::new(Mutex::new(Reviving::default())),
+            sinks,
         })
     }
 
@@ -160,86 +172,6 @@ impl CoreLink {
                 Err(Failure::new(FailureCode::ApplicationFailed))
             }
         }
-    }
-}
-
-impl CoreLink {
-    fn advertised(&self) -> std::sync::MutexGuard<'_, Advertised> {
-        self.advertised
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// The generation of the newest resident process that advertised anything, when it advertised
-    /// `command`. New work goes by it, so a command a newer process stopped advertising is never
-    /// sent on an older one's word.
-    fn advertiser_of(&self, command: &str) -> Option<u64> {
-        self.advertised()
-            .last_key_value()
-            .filter(|(_, commands)| commands.contains(command))
-            .map(|(generation, _)| *generation)
-    }
-
-    /// Whether the resident process of `generation` advertised `command`: a stream decoder asks
-    /// about its own process, which may be draining.
-    fn advertised_by(&self, generation: u64, command: &str) -> bool {
-        self.advertised()
-            .get(&generation)
-            .is_some_and(|commands| commands.contains(command))
-    }
-
-    /// The newest generation whose commands are recorded, if any.
-    fn advertised_generation(&self) -> Option<u64> {
-        self.advertised()
-            .last_key_value()
-            .map(|(generation, _)| *generation)
-    }
-
-    /// Asks the resident process of `generation`, or the one running now when `None`, for its
-    /// workspace list, only to record what it advertises, and says whether it did. A failure
-    /// leaves the record as it was; the interface's next list retries.
-    async fn refresh_advertised(&self, generation: Option<u64>, deadline: Duration) -> bool {
-        let request = json!({
-            "kind": "core.command",
-            "command": "workspace.list",
-            "arguments": {},
-        });
-        let Ok((CoreLinkResponse::CoreResultResponse(response), answered_by)) =
-            self.ask_on(request, deadline, generation, false).await
-        else {
-            return false;
-        };
-        let valid = self
-            .link
-            .codec()
-            .validate_result("workspace.list", &response.result)
-            .is_ok();
-        if valid {
-            self.record_advertised(answered_by, &response.result);
-        }
-        valid
-    }
-
-    /// Records the commands a workspace list named, and asks a process that named
-    /// `changes.watch` to watch the interface's lists. An older core names none.
-    fn record_advertised(&self, generation: u64, result: &Map<String, Value>) {
-        let commands = result
-            .get("commands")
-            .and_then(Value::as_array)
-            .map(|commands| {
-                commands
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_owned)
-                    .collect()
-            })
-            .unwrap_or_default();
-        let mut advertised = self.advertised();
-        // Only running processes' records stay, so the map is as small as the processes.
-        advertised.retain(|recorded, _| *recorded == generation || self.link.runs(*recorded));
-        advertised.insert(generation, commands);
-        drop(advertised);
-        self.watch_changes(generation);
     }
 }
 
@@ -336,6 +268,16 @@ impl Core for CoreLink {
 
     fn report_changes(&self, sink: ChangeSink) {
         self.link.changes().listen(sink);
+    }
+
+    fn report_to(&self, reports: CoreReports) {
+        self.sinks.report_to(reports);
+    }
+
+    /// A process that already runs keeps discarding its standard error; the session host names
+    /// the place before its first request starts one.
+    fn errors_to(&self, errors: CoreErrors) {
+        self.sinks.errors_to(errors);
     }
 
     /// Sends the report only to the resident process that advertised `session.exited`; an older

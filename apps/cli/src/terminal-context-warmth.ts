@@ -41,6 +41,11 @@ async function warmCheckout(cwd: string): Promise<void> {
 export function terminalContextWarmth(input: {
   /** Whether a request holds the server; warming never starts while one does. */
   busy: () => boolean;
+  /**
+   * Whether this process keeps the remembered checkouts: reads them when it starts and writes
+   * them as it serves. Only the server does, not its lanes (ADR-0677). Defaults to true.
+   */
+  remember?: boolean;
   warm?: (cwd: string) => Promise<void>;
   file?: string;
   now?: () => number;
@@ -53,7 +58,9 @@ export function terminalContextWarmth(input: {
   let warming = false;
   let timer: NodeJS.Timeout | undefined;
   let persisting = Promise.resolve();
+  const remember = input.remember ?? true;
   const persist = () => {
+    if (!remember) return;
     const bytes = `${JSON.stringify({ schemaVersion: 1, checkouts: [...recent.keys()] })}\n`;
     persisting = persisting
       .then(async () => {
@@ -87,7 +94,9 @@ export function terminalContextWarmth(input: {
     },
     async start() {
       try {
-        const value = JSON.parse(await readFile(file, "utf8")) as { checkouts?: unknown };
+        const value = remember
+          ? (JSON.parse(await readFile(file, "utf8")) as { checkouts?: unknown })
+          : {};
         if (Array.isArray(value.checkouts))
           for (const cwd of value.checkouts.slice(-REMEMBERED))
             if (typeof cwd === "string" && !recent.has(cwd)) recent.set(cwd, now());

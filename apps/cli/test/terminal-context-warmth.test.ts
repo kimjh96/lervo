@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 
 import { terminalContextWarmth } from "../src/terminal-context-warmth.js";
 
@@ -23,11 +23,13 @@ it("remembers the latest four checkouts, owner-only, and warms them first after 
   const file = resolve(root, "context-warmth.json");
   const first = terminalContextWarmth({ busy: () => false, warm: async () => undefined, file });
   for (const cwd of ["/a", "/b", "/c", "/d", "/e", "/b"]) first.served(cwd);
-  await settle();
-  expect(JSON.parse(await readFile(file, "utf8"))).toEqual({
-    schemaVersion: 1,
-    checkouts: ["/c", "/d", "/e", "/b"],
-  });
+  // Six writes follow one another; on a loaded host they take longer than any fixed wait.
+  await vi.waitFor(async () =>
+    expect(JSON.parse(await readFile(file, "utf8"))).toEqual({
+      schemaVersion: 1,
+      checkouts: ["/c", "/d", "/e", "/b"],
+    }),
+  );
   expect((await stat(file)).mode & 0o777).toBe(0o600);
   const warmed: string[] = [];
   const restarted = terminalContextWarmth({
@@ -102,4 +104,24 @@ it("starts with nothing remembered when the file is missing or malformed", async
   await warmth.start();
   warmth.stop();
   expect(warmed).toEqual([]);
+});
+
+it("neither reads nor writes the remembered checkouts in a lane that does not keep them", async () => {
+  const root = await directory();
+  const file = resolve(root, "context-warmth.json");
+  await writeFile(file, JSON.stringify({ schemaVersion: 1, checkouts: ["/kept"] }));
+  const warmed: string[] = [];
+  const lane = terminalContextWarmth({
+    busy: () => false,
+    remember: false,
+    warm: async (cwd) => void warmed.push(cwd),
+    file,
+    intervalMs: 3_600_000,
+  });
+  await lane.start();
+  lane.served("/overflow");
+  await settle();
+  lane.stop();
+  expect(warmed).toEqual([]);
+  expect(JSON.parse(await readFile(file, "utf8")).checkouts).toEqual(["/kept"]);
 });

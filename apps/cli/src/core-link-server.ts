@@ -11,18 +11,20 @@ import {
 } from "@lervo/adapter-contract";
 import { validateCoreLinkRequest } from "@lervo/session-host-contract";
 
-import { errorCode } from "./command-error-output.js";
-import { commandAnswer, type Started, startedAnswer } from "./core-link-commands.js";
+import { commandAnswer, type Started } from "./core-link-commands.js";
 import type { CoreLinkHandlers } from "./core-link-handlers.js";
 import { lines } from "./core-link-lines.js";
 import { ListChangeLink } from "./core-link-list-change-link.js";
-import { RoomLink, roomTranscriptContent } from "./room-link.js";
+import { failedResponse, startedResponse } from "./core-link-responses.js";
+import { RoomLink, type RoomOutput, roomTranscriptContent } from "./room-link.js";
 import type { RoomDelivery } from "./room-router.js";
 import { TurnUsageQueue } from "./core-link-usage-queue.js";
 import { withoutShellOutput } from "./lervo-command-detail.js";
 
 /** Decoders open at once. Each belongs to one native session of the session host. */
 export const MAX_OPEN_DECODERS = 256;
+/** How long the link waits for the room's routing state before it serves without it. */
+const ROOM_RESTORE_WAIT_MS = 2_000;
 /**
  * Usage records an unnamed decoder holds until the session host names its session. Past this,
  * the oldest are dropped and counted with the queue's drops, never lost silently.
@@ -63,10 +65,7 @@ export class CoreLinkServer {
     this.changes = new ListChangeLink(handlers.watchListChanges, write);
     this.rooms = new RoomLink(
       handlers.loadRoomContext,
-      (task) => {
-        this.pending.add(task);
-        void task.finally(() => this.pending.delete(task));
-      },
+      (task) => this.wait(task),
       handlers.pendingStarts,
       undefined,
       handlers.recordRoomEvents,
@@ -78,12 +77,19 @@ export class CoreLinkServer {
             settle: handlers.settleSend,
             ...(handlers.noteOwnerTurn === undefined ? {} : { ownerSpoke: handlers.noteOwnerTurn }),
           },
+      handlers.roomRouting === undefined || handlers.readDeliveredTurn === undefined
+        ? undefined
+        : { file: handlers.roomRouting, readTurn: handlers.readDeliveredTurn },
     );
   }
 
   /** Serves until the input ends or a malformed line arrives, then lets running commands finish. */
   async serve(input: AsyncIterable<Uint8Array | string>): Promise<CoreLinkEnd> {
     let end: CoreLinkEnd = "input_closed";
+    // What the process before this one left is read before the first request, so a turn that
+    // ends at once finds the answer it owes. The wait is bounded: a file that cannot be read
+    // never holds the link, and the room then starts from nothing, as it did before.
+    await within(this.rooms.restored, ROOM_RESTORE_WAIT_MS);
     for await (const line of lines(input)) {
       if (line === null || !this.receive(line)) {
         end = "message_invalid";
@@ -132,6 +138,7 @@ export class CoreLinkServer {
         this.respond(request.id, () => this.changes.watching());
         return;
       case "session.exited":
+        this.rooms.exited(request.sessionId as string);
         this.respond(request.id, () =>
           this.handlers.recordSessionExit(
             request.sessionId as string,
@@ -179,7 +186,8 @@ export class CoreLinkServer {
               id: request.id,
               complete: page.complete,
               items: page.items.map((item) => ({
-                ...item,
+                // Only what the contract names: an item's turn-end mark stays in the core.
+                createdAtMs: item.createdAtMs,
                 content: this.annotated(
                   roomTranscriptContent(item.content, request.peerOrigin === true),
                 ),
@@ -188,6 +196,11 @@ export class CoreLinkServer {
           ),
         (error: unknown) => this.fail(request.id, error),
       );
+    this.wait(task);
+  }
+
+  /** Keeps `task` among the work the link lets finish before it ends. */
+  private wait(task: Promise<void>): void {
     this.pending.add(task);
     void task.finally(() => this.pending.delete(task));
   }
@@ -197,33 +210,23 @@ export class CoreLinkServer {
       (result) => this.write(JSON.stringify({ kind: "core.result", id, result })),
       (error: unknown) => this.fail(id, error),
     );
-    this.pending.add(task);
-    void task.finally(() => this.pending.delete(task));
+    this.wait(task);
   }
 
   private track(id: number, run: () => Promise<Started>): void {
     const task = run().then(
-      (started) => this.write(JSON.stringify(startedAnswer(started, id))),
+      (started) => this.answer(started, id),
       (error: unknown) => this.fail(id, error),
     );
-    this.pending.add(task);
-    void task.finally(() => this.pending.delete(task));
+    this.wait(task);
+  }
+
+  private answer(started: Started, id: number): void {
+    this.write(JSON.stringify(startedResponse(started, id)));
   }
 
   private fail(id: number, error: unknown): void {
-    const details =
-      error !== null && typeof error === "object" && "details" in error
-        ? (error.details as Record<string, unknown>)
-        : {};
-    const stage = details.stage;
-    this.write(
-      JSON.stringify({
-        kind: "core.failed",
-        id,
-        code: errorCode(error),
-        ...(typeof stage === "string" ? { stage } : {}),
-      }),
-    );
+    this.write(JSON.stringify(failedResponse(id, error)));
   }
 
   private openDecoder(request: Request): void {
@@ -321,18 +324,16 @@ export class CoreLinkServer {
       this.decoded(request.id, stopping.events, Buffer.from(stopping.input).toString("base64"));
       return;
     }
-    const routed = this.rooms.output(
-      decoderId,
-      this.decoderSessions.get(decoderId),
-      decoder.output(Buffer.from(request.data as string, "base64")),
-    );
+    const output = decoder.output(Buffer.from(request.data as string, "base64"));
+    const routed = this.rooms.output(decoderId, this.decoderSessions.get(decoderId), output);
     const replies = answersQuestions(decoder) ? decoder.takeReplies() : new Uint8Array();
-    this.decoded(
-      request.id,
-      routed.events,
-      replies.length === 0 ? undefined : Buffer.from(replies).toString("base64"),
-      routed.deliveries,
-    );
+    const input = replies.length === 0 ? undefined : Buffer.from(replies).toString("base64");
+    const answer = (room: RoomOutput) =>
+      this.decoded(request.id, room.events, input, room.deliveries);
+    // The end of a delivered turn is answered once its claim is written. The session host
+    // sends a decoder's next request only after this answer, so the decoder's order holds.
+    if (routed.settled === undefined) answer(routed);
+    else this.wait(routed.settled.then(answer, () => answer({ events: output })));
     // Usage leaves the decoder after the events are answered: to the queue for a named session,
     // and held, bounded, for one the session host has not named yet.
     if (!reportsUsage(decoder)) return;
@@ -373,6 +374,19 @@ export class CoreLinkServer {
   /** The item as the session host receives it: annotated, and never with a shell output. */
   private annotated(content: HostedDecodedContent): HostedDecodedContent {
     return withoutShellOutput(this.handlers.annotate?.(content) ?? content);
+  }
+}
+
+/** Waits for `work`, at most `milliseconds`; it never rejects. */
+async function within(work: Promise<unknown>, milliseconds: number): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, milliseconds);
+  });
+  try {
+    await Promise.race([work.catch(() => undefined), late]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
