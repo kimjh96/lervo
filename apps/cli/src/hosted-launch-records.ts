@@ -324,6 +324,25 @@ export async function roomSessionsByAgent(
   return sessions;
 }
 
+/**
+ * The newest record of each session `agentId` has in the conversation `workspaceId`, oldest
+ * first, so the last is the one {@link roomSessionRecords} names.
+ */
+export async function agentSessionRecords(
+  path: string,
+  workspaceId: string,
+  agentId: string,
+): Promise<HostedLaunchRecord[]> {
+  const newest = new Map<string, HostedLaunchRecord>();
+  for (const record of await readRecords(path))
+    if (conversationOf(record) === workspaceId && record.agentId === agentId) {
+      // A session prepared again moves to the end.
+      newest.delete(record.sessionId);
+      newest.set(record.sessionId, record);
+    }
+  return [...newest.values()];
+}
+
 /** The member workspaces of the conversation `workspaceId`, by their own workspace IDs. */
 export async function memberWorkspacesOf(path: string, workspaceId: string): Promise<string[]> {
   return [

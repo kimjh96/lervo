@@ -141,6 +141,11 @@ export class RoomRouter {
     this.activity.forget(sessionId);
   }
 
+  /** Of `sessions`, the one that works now as this process decoded them, or null. */
+  working(sessions: readonly string[]): string | null {
+    return this.activity.working(sessions);
+  }
+
   /** A session's process ended: it no longer works, whatever its last turn did. */
   exited(sessionId: string): void {
     this.activity.forget(sessionId);

@@ -150,6 +150,7 @@ export class CoreLinkServer {
       this.handlers,
       request.command as string,
       (request.arguments ?? {}) as Record<string, unknown>,
+      this.rooms,
     );
     if (answer.kind === "result") {
       this.respond(request.id, answer.run);

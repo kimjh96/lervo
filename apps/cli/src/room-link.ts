@@ -146,6 +146,11 @@ export class RoomLink {
     this.claims.forget(sessionId);
   }
 
+  /** Of `sessions`, the one that works now, for a join that chooses among several. */
+  working(sessions: readonly string[]): string | null {
+    return this.router.working(sessions);
+  }
+
   /** A session's process ended: it no longer works, and a delivered turn of it is read back. */
   exited(sessionId: string): void {
     this.router.exited(sessionId);

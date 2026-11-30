@@ -6,6 +6,7 @@ import { MAXIMUM_ROOM_AGENTS } from "@lervo/session-host-contract";
 
 import { CommandFailure } from "./command-error-output.js";
 import {
+  agentSessionRecords,
   isConversationLead,
   launchArgumentDigest,
   listedTime,
@@ -80,8 +81,53 @@ function instructionArgument(arguments_: Record<string, unknown>): string {
  * member: Lervo prepares its own member workspace, where its new session writes, starting from
  * `instruction` (ADR-0661). Without `instruction`, the join only resumes.
  */
+/** The most sessions `runningSessionIds` names; a longer list is ignored. */
+export const MAXIMUM_RUNNING_SESSIONS = 256;
+
+/** What the room knows that a join's choice of session needs. */
+export interface RoomJoinKnowledge {
+  /** Of several sessions, the one that works now as the resident core decoded them, or null. */
+  readonly working: (sessionIds: readonly string[]) => string | null;
+}
+
+/**
+ * The sessions the session host says run, from `runningSessionIds`: every session it runs,
+ * whatever conversation each belongs to. Anything but an array of at most
+ * {@link MAXIMUM_RUNNING_SESSIONS} strings is ignored, and the join goes on as without it. The
+ * list is used for this one answer: nothing stores it and no event carries it.
+ */
+function runningSessions(arguments_: Record<string, unknown>): ReadonlySet<string> {
+  const listed = arguments_.runningSessionIds;
+  if (!Array.isArray(listed) || listed.length > MAXIMUM_RUNNING_SESSIONS) return new Set();
+  return new Set(listed.filter((item): item is string => typeof item === "string"));
+}
+
+/**
+ * The agent's session in the conversation that runs now, when the session host names one: the
+ * join continues that session instead of the one its newest record names, so a turn reaches the
+ * session that works and no second session starts beside it (Lervo ADE rooms, "Several sessions
+ * of one agent"). Of several running sessions it is the one that works now, else the one
+ * prepared last. Undefined when none of the agent's sessions here runs.
+ */
+async function runningRecord(
+  path: string,
+  workspaceId: string,
+  agentId: string,
+  running: ReadonlySet<string>,
+  room: RoomJoinKnowledge | undefined,
+): Promise<HostedLaunchRecord | undefined> {
+  if (running.size === 0) return undefined;
+  const records = (await agentSessionRecords(path, workspaceId, agentId)).filter((record) =>
+    running.has(record.sessionId),
+  );
+  if (records.length < 2) return records[0];
+  const working = room?.working(records.map((record) => record.sessionId)) ?? null;
+  return records.find((record) => record.sessionId === working) ?? records.at(-1);
+}
+
 export async function joinWorkspaceRoom(
   arguments_: Record<string, unknown>,
+  room?: RoomJoinKnowledge,
 ): Promise<RoomJoinResult> {
   const workspaceId = stringArgument(arguments_, "workspaceId");
   const agentId = stringArgument(arguments_, "agentId");
@@ -94,7 +140,18 @@ export async function joinWorkspaceRoom(
       "Agents join only a conversation in the native mode.",
     );
   const sessions = await roomSessionRecords(located.path, workspaceId);
-  const own = sessions.find((record) => record.agentId === agentId);
+  const newest = sessions.find((record) => record.agentId === agentId);
+  // Only a provider that resumes can continue a session that runs: for any other, a join
+  // starts a new session, so the list is ignored.
+  const running = located.adapter.capabilities.resume
+    ? await runningRecord(located.path, workspaceId, agentId, runningSessions(arguments_), room)
+    : undefined;
+  // A running member session whose worktree is gone has nowhere to continue.
+  const reachable =
+    running === undefined ||
+    running.room === undefined ||
+    (await worktreeOfBranch(located.repositoryRoot, running.branch)) !== null;
+  const own = running !== undefined && reachable ? running : newest;
   if (own === undefined) {
     if (!(await teamAgents(located.repositoryRoot)).some((agent) => agent.agentId === agentId))
       throw new CommandFailure(

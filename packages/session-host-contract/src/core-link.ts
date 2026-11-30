@@ -165,8 +165,9 @@ export const sessionExitedRequestSchema = request(
  * `workspace.list`'s `commands`, beside its application commands, so a session host sends them
  * only to a core that answers them. `decoder.session` names `decoder.open`'s `sessionId`,
  * `decoder.images` names `decoder.send`'s `images`, `workspace.participants` names
- * `workspace.start`'s `participants`, and `decoder.peer_origin` names the `peerOrigin` of
- * `decoder.open` and `transcript.read`.
+ * `workspace.start`'s `participants`, `decoder.peer_origin` names the `peerOrigin` of
+ * `decoder.open` and `transcript.read`, and `room.running` names `room.join`'s
+ * `runningSessionIds`.
  */
 export const advertisedCoreRequestNames = [
   "session.exited",
@@ -177,6 +178,7 @@ export const advertisedCoreRequestNames = [
   "decoder.deliveries",
   "decoder.questions",
   "decoder.peer_origin",
+  "room.running",
 ] as const;
 
 export const coreLinkRequestSchemas = [
