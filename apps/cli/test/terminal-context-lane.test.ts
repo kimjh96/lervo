@@ -77,9 +77,9 @@ process.on("message", (message, socket) => {
   if (message.type === "finish") process.exit(0);
   if (message.type === "request") {
     passed = { message, socket };
-    return process.send({ type: "received" });
+    return process.send({ type: "received", id: message.id });
   }
-  if (message.type !== "released") return;
+  if (message.type !== "released" || message.id !== passed.message.id) return;
   const { message: handed, socket: connection } = passed;
   connection.write("A");
   connection.once("data", () => {
@@ -207,10 +207,10 @@ function channel() {
     withoutCallback: () => withoutCallback,
     deliver: (message: unknown, socket?: Socket) => emitter.emit("message", message, socket),
     /** Passes a connection as the server does, and releases it once the lane says it holds it. */
-    pass(passedRequest: TerminalContextRequest, socket: Socket, rest = "", late = "") {
-      emitter.emit("message", { type: "request", request: passedRequest, rest }, socket);
-      expect(sent.at(-1)).toEqual({ type: "received" });
-      emitter.emit("message", { type: "released", rest: late });
+    pass(passedRequest: TerminalContextRequest, socket: Socket, rest = "", id = 1) {
+      emitter.emit("message", { type: "request", id, request: passedRequest, rest }, socket);
+      expect(sent.at(-1)).toEqual({ type: "received", id });
+      emitter.emit("message", { type: "released", id, rest: "" });
     },
     close() {
       open = false;
@@ -275,13 +275,17 @@ it("runs a handed request once its client commits, and tells the server when it 
   client.on("data", (chunk) => (received += chunk));
   const closed = new Promise<void>((done) => client.once("close", done));
   // The lane says it holds the connection, and answers nothing before the server let go of its copy.
-  lane.deliver({ type: "request", request: request(), rest: "" }, server);
-  expect(lane.sent).toEqual([{ type: "ready" }, { type: "received" }]);
+  lane.deliver({ type: "request", id: 4, request: request(), rest: "" }, server);
+  expect(lane.sent).toEqual([{ type: "ready" }, { type: "received", id: 4 }]);
+  await new Promise((done) => setTimeout(done, 30));
+  expect(received).toBe("");
+  // A release that names another connection is not this one's.
+  lane.deliver({ type: "released", id: 3, rest: "" });
   await new Promise((done) => setTimeout(done, 30));
   expect(received).toBe("");
   expect(ran).toEqual([]);
   // A commit the server read before it let go arrives with the release, and counts.
-  lane.deliver({ type: "released", rest: Buffer.from("G").toString("base64") });
+  lane.deliver({ type: "released", id: 4, rest: Buffer.from("G").toString("base64") });
   await new Promise<void>((done) => {
     const wait = () => (ran.length > 0 ? done() : setTimeout(wait, 5));
     wait();
@@ -400,8 +404,8 @@ it("finishes the hook it holds, and its records, after its server exited", async
     if (received === "A") client.write("G");
   });
   const closed = new Promise<void>((done) => client.once("close", done));
-  server.deliver({ type: "request", request: request(), rest: "" }, passed);
-  server.deliver({ type: "released", rest: "" });
+  server.deliver({ type: "request", id: 1, request: request(), rest: "" }, passed);
+  server.deliver({ type: "released", id: 1, rest: "" });
   await closed;
   expect(JSON.parse(received.slice(1))).toMatchObject({ ok: true, stdout: "{}\n" });
   // The server's own hook overran and it exited while this lane still records its hook.
@@ -415,37 +419,95 @@ it("finishes the hook it holds, and its records, after its server exited", async
   expect(lane.busy()).toBe(false);
 });
 
-it("serves a client that commits after the server exited, with or without the server's release", async () => {
-  for (const released of [true, false]) {
-    const server = serverProcess();
-    const ran: TerminalContextRequest[] = [];
-    const lane = serveTerminalContextLane({
-      channel: server.channel,
-      runner: {
-        run: async (handed) => (
-          ran.push(handed),
-          { stdout: "{}\n", stderr: "", exitCode: 0, overran: false }
-        ),
-      },
-      onFinish: () => undefined,
-    });
-    const { client, server: passed } = await connectedPair();
-    let received = "";
-    client.on("data", (chunk) => (received += chunk));
-    const closed = new Promise<void>((done) => client.once("close", done));
-    server.deliver({ type: "request", request: request(), rest: "" }, passed);
-    if (released) server.deliver({ type: "released", rest: "" });
-    // The server exits, as after its own overrun. Its copy of the connection closes with it, so
-    // a lane still waiting for the release answers `A` on its own.
-    await server.exit();
-    await vi.waitFor(() => expect(received).toBe("A"));
-    // The client commits 110 ms later; the lane reports `served` into a closed channel.
-    await new Promise((done) => setTimeout(done, 110));
-    client.write("G");
-    await closed;
-    expect(JSON.parse(received.slice(1))).toMatchObject({ ok: true, stdout: "{}\n" });
-    expect(ran).toHaveLength(1);
-    await lane.finish();
-    expect(lane.busy()).toBe(false);
-  }
+it("serves a client that commits after the server exited, once it answered `A`", async () => {
+  const server = serverProcess();
+  const ran: TerminalContextRequest[] = [];
+  const lane = serveTerminalContextLane({
+    channel: server.channel,
+    runner: {
+      run: async (handed) => (
+        ran.push(handed),
+        { stdout: "{}\n", stderr: "", exitCode: 0, overran: false }
+      ),
+    },
+    onFinish: () => undefined,
+  });
+  const { client, server: passed } = await connectedPair();
+  let received = "";
+  client.on("data", (chunk) => (received += chunk));
+  const closed = new Promise<void>((done) => client.once("close", done));
+  server.deliver({ type: "request", id: 1, request: request(), rest: "" }, passed);
+  server.deliver({ type: "released", id: 1, rest: "" });
+  await vi.waitFor(() => expect(received).toBe("A"));
+  // The server exits, as after its own overrun, and the client commits 110 ms later. The lane
+  // reports `served` into a closed channel.
+  await server.exit();
+  await new Promise((done) => setTimeout(done, 110));
+  client.write("G");
+  await closed;
+  expect(JSON.parse(received.slice(1))).toMatchObject({ ok: true, stdout: "{}\n" });
+  expect(ran).toHaveLength(1);
+  await lane.finish();
+  expect(lane.busy()).toBe(false);
+});
+
+it("drops a connection it was still waiting to be released when its server exited", async () => {
+  const server = serverProcess();
+  const ran: TerminalContextRequest[] = [];
+  const lane = serveTerminalContextLane({
+    channel: server.channel,
+    runner: {
+      run: async (handed) => (
+        ran.push(handed),
+        { stdout: "{}\n", stderr: "", exitCode: 0, overran: false }
+      ),
+    },
+    onFinish: () => undefined,
+  });
+  const { client, server: passed } = await connectedPair();
+  let received = "";
+  client.on("data", (chunk) => (received += chunk));
+  const closed = new Promise<void>((done) => client.once("close", done));
+  // The server passed the connection and exited after its own overrun before it released it.
+  server.deliver({ type: "request", id: 1, request: request(), rest: "" }, passed);
+  expect(lane.busy()).toBe(true);
+  await server.exit();
+  // The lane answered no `A`, so the client has not committed: it sees the close and falls back.
+  await closed;
+  expect(received).toBe("");
+  expect(ran).toEqual([]);
+  await lane.finish();
+  expect(lane.busy()).toBe(false);
+});
+
+it("drops a connection the server cancelled, without a word, and serves the next one", async () => {
+  const lane = channel();
+  const ran: TerminalContextRequest[] = [];
+  const served = serveTerminalContextLane({
+    channel: lane.channel,
+    runner: {
+      run: async (handed) => (
+        ran.push(handed),
+        { stdout: "{}\n", stderr: "", exitCode: 0, overran: false }
+      ),
+    },
+    onFinish: () => undefined,
+  });
+  const first = await connectedPair();
+  lane.deliver({ type: "request", id: 1, request: request(), rest: "" }, first.server);
+  expect(served.busy()).toBe(true);
+  // The client left before the lane held the connection: the server gave it up and says so.
+  lane.deliver({ type: "cancel", id: 1 });
+  expect(first.server.destroyed).toBe(true);
+  expect(served.busy()).toBe(false);
+  // The server freed the lane itself, so an `idle` here could free it under its next request.
+  expect(types(lane.sent)).toEqual(["ready", "received"]);
+  // A late release for the cancelled connection starts nothing.
+  lane.deliver({ type: "released", id: 1, rest: "" });
+  const second = await connectedPair();
+  const closed = new Promise<void>((done) => second.client.once("close", done));
+  second.client.resume();
+  lane.pass(request(), second.server, Buffer.from("G").toString("base64"), 2);
+  await closed;
+  expect(ran).toHaveLength(1);
 });
