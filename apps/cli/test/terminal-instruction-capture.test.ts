@@ -262,8 +262,9 @@ describe("terminal owner-turn capture (ADR-0467)", () => {
           prompt: "Continue.",
         }),
       );
+      // ADR-0687: a session whose pre-tool hook never ran gets its rules with the prompt.
       expect(context).toContain(appliedRule.trim());
-      expect(context).toContain("complete clauses prepared; provider delivery unobserved.");
+      expect(context).toMatch(/Lervo knowledge v\d+ \(sha256:[a-f0-9]{64}\)/u);
       expect(context).not.toContain("Instruction capture:");
     }
   });

@@ -75,8 +75,22 @@ describe("terminal integration migration", () => {
     const claudeHooks = JSON.parse(
       await readFile(resolve(root, ".claude/settings.json"), "utf8"),
     ).hooks;
-    expect(Object.keys(claudeHooks).sort()).toEqual(["SessionStart", "Stop", "UserPromptSubmit"]);
+    expect(Object.keys(claudeHooks).sort()).toEqual([
+      "PreToolUse",
+      "SessionStart",
+      "Stop",
+      "UserPromptSubmit",
+    ]);
     expect(claudeHooks.SessionStart[0].hooks[0].command).toBe(terminalHookCommand("claude"));
+    // ADR-0687: Claude's pre-tool hook delivers rules before the reads and actions they cover.
+    expect(claudeHooks.PreToolUse).toEqual([
+      {
+        matcher: "Read|Grep|Glob|Bash|Edit|Write|MultiEdit|NotebookEdit",
+        hooks: [
+          { type: "command", command: `${terminalHookCommand("claude")} --knowledge`, timeout: 10 },
+        ],
+      },
+    ]);
     expect(
       Object.keys(
         JSON.parse(await readFile(resolve(root, ".codex/hooks.json"), "utf8")).hooks,

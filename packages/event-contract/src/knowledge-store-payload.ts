@@ -54,6 +54,7 @@ export const knowledgeStorePayloadAllowlists = {
     "turnDigest",
     "version",
     "trigger",
+    "decision",
     "selectedRuleIds",
     "loadedRuleIds",
     "omittedRules",

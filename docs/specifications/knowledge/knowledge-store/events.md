@@ -69,8 +69,8 @@ These events implement the rule lifecycle in [the rule lifecycle contract](rule-
 
 ### `knowledge.delivery.recorded`
 
-- **Required fields:** `sessionDigest`, `agentId`, `turnDigest`, `version`, `trigger` (`session_start`, `prompt`, `tool_call`, or `gate`), `selectedRuleIds`, `loadedRuleIds`, `omittedRules` each with its item ID and reason (`character_limit` or `not_applicable`), and `outputCharacters`.
-- **Failure meaning:** a turn without this record has an unknown delivery, never a delivered one.
+- **Required fields:** `sessionDigest`, `agentId` (`null` for a session no Lervo agent identity names, such as the owner's own terminal), `turnDigest`, `version`, `trigger` (`session_start`, `prompt`, `tool_call`, or `gate`), `decision` (`context`, or `deny` when the call was refused with the loaded rules as its reason), `selectedRuleIds`, `loadedRuleIds`, `omittedRules` each with its item ID and reason (`character_limit` or `not_applicable`), and `outputCharacters`.
+- **Failure meaning:** a turn without this record has an unknown delivery, never a delivered one. A delivery that selected no rule writes no record.
 
 ### `knowledge.delivery.observed`
 

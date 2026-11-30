@@ -40,7 +40,7 @@ async function repositoryWithRules(rules: Record<string, string>) {
 // Real rule files end in a newline and carry blank lines and an exceptions section.
 const rules = {
   a: `# Keep hosts aligned\n\n${"Coordinate every host instead of restricting one. ".repeat(4)}\n\n## Exceptions\n\nNone.\n`,
-  b: "# Use Korean for owner-facing responses.\n\nRespond to the owner in Korean.\n",
+  b: "---\nlervo:\n  durableInstruction:\n    weight: required\n---\n\n# Use Korean for owner-facing responses.\n\nRespond to the owner in Korean.\n",
   c: `# A long rule\n\n${"This body does not fit the base rule budget. ".repeat(80)}\n`,
 };
 
@@ -65,16 +65,17 @@ async function start(root: string) {
   };
 }
 
-it("records the owner rules the base delivered whole and where its record will appear", async () => {
+it("starts an epoch with the required rules only and where its record will appear (ADR-0687)", async () => {
   const root = await repositoryWithRules(rules);
   const { base, epoch, mode } = await start(root);
   expect(mode).toBe(0o600);
+  expect(epoch.schemaVersion).toBe(3);
   expect(base).toContain(`Lervo base context for this session resume (epoch ${epoch.epochId}).`);
+  // Only the required rule with no narrower scope reaches the base; the rest wait for their scope.
   expect(base).toContain("Respond to the owner in Korean.");
-  expect(base).toContain("## Exceptions");
-  // The rule that did not fit is not recorded as delivered.
+  expect(base).not.toContain("Coordinate every host");
   expect(base).not.toContain("This body does not fit");
-  expect(Object.keys(epoch.baseRules).sort()).toEqual([rulePath("a"), rulePath("b")]);
+  expect(base).toContain("2 more owner rules reach you");
   // Worker workspaces get a different bookkeeping line, so the base leaves it to each prompt.
   expect(base).not.toContain("If this turn changes repository-authored bytes");
   // The base block's record follows the transcript size at the start.
@@ -85,16 +86,4 @@ it("records the owner rules the base delivered whole and where its record will a
   const next = await start(root);
   expect(next.epoch.epochId).not.toBe(epoch.epochId);
   expect(next.epoch.transcriptOffset).toBeGreaterThan(epoch.transcriptOffset);
-});
-
-it("keys each recorded rule on its exact section, header included", async () => {
-  const root = await repositoryWithRules({ b: rules.b });
-  const { base, epoch } = await start(root);
-  const section = base.split("\n\n").find((part) => part.includes(rulePath("b")))!;
-  // The recorded hash covers the applicability header, not only the rule file's bytes.
-  expect(section).toMatch(/^Lervo applied owner rule \(applicable; /u);
-  const { sha256 } = await import("@lervo/repository-knowledge");
-  expect(epoch.baseRules[rulePath("b")]).toBe(
-    sha256(`${section}\n\nRespond to the owner in Korean.\n`),
-  );
 });

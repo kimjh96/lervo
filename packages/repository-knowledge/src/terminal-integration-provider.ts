@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { applyEdits, modify, parse, type ParseError } from "jsonc-parser";
 import { sha256 } from "./integrity.js";
 import { isObject } from "./terminal-integration-files.js";
+import { mergeKnowledgeHandler } from "./terminal-knowledge-handler.js";
 import {
   FORMAT,
   terminalIntegrationEvents,
@@ -62,6 +63,25 @@ function lervoTerminalProvider(command: string): TerminalIntegrationProvider | n
   return null;
 }
 
+/** A target Lervo leaves as it is, with the reason as its blocker. */
+function blockedTarget(
+  provider: TerminalIntegrationProvider,
+  existing: { contentHash: string } | null,
+  code: TerminalIntegrationBlocker["code"],
+): { target: TerminalIntegrationTarget; blocker: TerminalIntegrationBlocker } {
+  const path = configurationPath(provider);
+  return {
+    target: {
+      provider,
+      path,
+      action: "blocked",
+      beforeHash: existing?.contentHash ?? null,
+      afterHash: null,
+    },
+    blocker: { provider, path, code },
+  };
+}
+
 export function mergeTarget(
   provider: TerminalIntegrationProvider,
   existing: { content: string; contentHash: string } | null,
@@ -78,40 +98,13 @@ export function mergeTarget(
     disallowComments: false,
   }) as unknown;
   if (errors.length > 0 || !isObject(parsed)) {
-    return {
-      target: {
-        provider,
-        path,
-        action: "blocked",
-        beforeHash: existing?.contentHash ?? null,
-        afterHash: null,
-      },
-      blocker: { provider, path, code: "invalid_json" },
-    };
+    return blockedTarget(provider, existing, "invalid_json");
   }
   if (provider === "claude" && parsed.disableAllHooks === true) {
-    return {
-      target: {
-        provider,
-        path,
-        action: "blocked",
-        beforeHash: existing?.contentHash ?? null,
-        afterHash: null,
-      },
-      blocker: { provider, path, code: "hooks_disabled" },
-    };
+    return blockedTarget(provider, existing, "hooks_disabled");
   }
   if (parsed.hooks !== undefined && !isObject(parsed.hooks)) {
-    return {
-      target: {
-        provider,
-        path,
-        action: "blocked",
-        beforeHash: existing?.contentHash ?? null,
-        afterHash: null,
-      },
-      blocker: { provider, path, code: "invalid_hook_shape" },
-    };
+    return blockedTarget(provider, existing, "invalid_hook_shape");
   }
 
   let output = original;
@@ -123,32 +116,14 @@ export function mergeTarget(
     const hooks = isObject(current.hooks) ? current.hooks : {};
     const eventEntries = hooks[event] === undefined ? [] : hooks[event];
     if (!Array.isArray(eventEntries) || !eventEntries.every(isObject)) {
-      return {
-        target: {
-          provider,
-          path,
-          action: "blocked",
-          beforeHash: existing?.contentHash ?? null,
-          afterHash: null,
-        },
-        blocker: { provider, path, code: "invalid_hook_shape" },
-      };
+      return blockedTarget(provider, existing, "invalid_hook_shape");
     }
     let found = false;
     let lervoHandlerCount = 0;
     const expectedCommand = terminalHookCommand(provider);
     for (const group of eventEntries) {
       if (!Array.isArray(group.hooks) || !group.hooks.every(isObject)) {
-        return {
-          target: {
-            provider,
-            path,
-            action: "blocked",
-            beforeHash: existing?.contentHash ?? null,
-            afterHash: null,
-          },
-          blocker: { provider, path, code: "invalid_hook_shape" },
-        };
+        return blockedTarget(provider, existing, "invalid_hook_shape");
       }
       for (const handler of group.hooks) {
         if (typeof handler.command !== "string") continue;
@@ -166,16 +141,7 @@ export function mergeTarget(
           /\blervo\s+terminal\s+hook\b/u.test(handler.command) ||
           handler.command.includes(RUNTIME_PATH)
         ) {
-          return {
-            target: {
-              provider,
-              path,
-              action: "blocked",
-              beforeHash: existing?.contentHash ?? null,
-              afterHash: null,
-            },
-            blocker: { provider, path, code: "conflicting_lervo_hook" },
-          };
+          return blockedTarget(provider, existing, "conflicting_lervo_hook");
         }
       }
     }
@@ -202,6 +168,14 @@ export function mergeTarget(
       );
     }
   }
+  // ADR-0687: the pre-tool hook that delivers rules before the reads and actions they cover.
+  const knowledge = mergeKnowledgeHandler(
+    output,
+    provider,
+    `${terminalHookCommand(provider)} --knowledge`,
+  );
+  if ("blocker" in knowledge) return blockedTarget(provider, existing, knowledge.blocker);
+  output = knowledge.content;
   const afterHash = sha256(output);
   return {
     target: {

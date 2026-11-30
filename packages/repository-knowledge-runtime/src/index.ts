@@ -19,14 +19,18 @@ export {
   KnowledgeStoreError,
   readKnowledgeContent,
   readKnowledgeStore,
+  recordKnowledgeDelivery,
+  type KnowledgeDeliveryRecord,
   writeKnowledge,
   type KnowledgeStoreErrorCode,
 } from "./knowledge-store.js";
 export {
   listKnowledgeRules,
   listKnowledgeSkills,
+  readDeliverableKnowledgeRules,
   readKnowledgeRule,
   readKnowledgeSkill,
+  type DeliverableKnowledgeRules,
   type KnowledgeRuleEntry,
   type KnowledgeRuleListing,
   type KnowledgeSkillEntry,

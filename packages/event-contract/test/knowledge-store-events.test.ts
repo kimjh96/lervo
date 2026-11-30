@@ -70,6 +70,7 @@ const payloads = {
     turnDigest: digest("8"),
     version: 3,
     trigger: "session_start",
+    decision: "context",
     selectedRuleIds: [ruleId],
     loadedRuleIds: [ruleId],
     omittedRules: [{ itemId: `rule_${"d".repeat(24)}`, reason: "character_limit" }],
@@ -222,6 +223,18 @@ describe("the knowledge store (schema 19, ADR-0687)", () => {
     }
   });
 
+  it("records a delivery to a session no agent identity names", () => {
+    const delivery = {
+      ...payloads["knowledge.delivery.recorded"],
+      agentId: null,
+      trigger: "tool_call",
+      decision: "deny",
+    };
+    expect(
+      validateSchema("event", envelope("knowledge.delivery.recorded", 19, delivery)).valid,
+    ).toBe(true);
+  });
+
   it("refuses payloads outside their closed shapes", () => {
     const invalid: [KnowledgeStoreEventType, Record<string, unknown>][] = [
       ["knowledge.version.published", { ...payloads["knowledge.version.published"], version: 0 }],
@@ -281,6 +294,10 @@ describe("the knowledge store (schema 19, ADR-0687)", () => {
       [
         "knowledge.delivery.recorded",
         { ...payloads["knowledge.delivery.recorded"], trigger: "stop" },
+      ],
+      [
+        "knowledge.delivery.recorded",
+        { ...payloads["knowledge.delivery.recorded"], decision: "allow" },
       ],
       [
         "knowledge.delivery.observed",

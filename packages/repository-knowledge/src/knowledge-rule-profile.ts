@@ -1,0 +1,134 @@
+import { parse } from "yaml";
+
+import { knowledgeRuleTitle } from "./knowledge-store-items.js";
+
+/**
+ * What delivery needs to know about an owner rule (rule lifecycle, "Weight and scope" and
+ * "States"): its weight, its scope, and its state, read from the rule's own frontmatter under
+ * `lervo.durableInstruction`, with the top-level `paths` list that applied instruction preparation
+ * already reads. A rule that names none of them is an `active`, `normal` rule with no narrower
+ * scope, which is how every rule written before ADR-0687 reads.
+ */
+export type KnowledgeRuleWeight = "required" | "normal" | "reference";
+export type KnowledgeRuleState = "active" | "dormant" | "superseded" | "retired";
+export type KnowledgeRuleAction = "edit" | "commit" | "push" | "merge" | "claim";
+export type KnowledgeRulePhase = "design" | "implementation" | "review";
+export type KnowledgeRuleDormancy = "scope_unmatched" | "imported" | "unused";
+
+export interface KnowledgeRuleScope {
+  /** Repository-relative globs: `*` within a segment, `**` across segments. */
+  paths: string[];
+  roles: string[];
+  phases: KnowledgeRulePhase[];
+  actions: KnowledgeRuleAction[];
+}
+
+export interface KnowledgeRuleProfile {
+  ruleId: string;
+  title: string;
+  /** The rule's full Markdown, as delivered. */
+  text: string;
+  contentHash: string;
+  weight: KnowledgeRuleWeight;
+  scope: KnowledgeRuleScope;
+  state: KnowledgeRuleState;
+  dormantBecause: KnowledgeRuleDormancy | null;
+}
+
+const WEIGHTS: readonly KnowledgeRuleWeight[] = ["required", "normal", "reference"];
+const STATES: readonly KnowledgeRuleState[] = ["active", "dormant", "superseded", "retired"];
+const ACTIONS: readonly KnowledgeRuleAction[] = ["edit", "commit", "push", "merge", "claim"];
+const PHASES: readonly KnowledgeRulePhase[] = ["design", "implementation", "review"];
+const DORMANCY: readonly KnowledgeRuleDormancy[] = ["scope_unmatched", "imported", "unused"];
+// The bounds applied instruction preparation sets for its `paths` list.
+const MAXIMUM_SCOPE_ENTRIES = 64;
+const MAXIMUM_SCOPE_ENTRY_CHARACTERS = 1024;
+
+function record(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+/** The rule's frontmatter, or nothing for a rule without readable frontmatter. */
+function frontmatter(content: string): Record<string, unknown> {
+  const lines = content.split("\n");
+  if (lines[0] !== "---") return {};
+  const end = lines.indexOf("---", 1);
+  if (end < 0) return {};
+  try {
+    return record(parse(lines.slice(1, end).join("\n"), { maxAliasCount: 0 })) ?? {};
+  } catch {
+    return {};
+  }
+}
+
+function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
+  return typeof value === "string" && (allowed as readonly string[]).includes(value)
+    ? (value as T)
+    : fallback;
+}
+
+/** Each listed string the field allows, once, bounded; anything else is left out, never guessed. */
+function list<T extends string>(value: unknown, allowed?: readonly T[]): T[] {
+  const entries = Array.isArray(value) ? value : typeof value === "string" ? [value] : [];
+  const kept = entries.filter(
+    (entry): entry is T =>
+      typeof entry === "string" &&
+      entry.trim() !== "" &&
+      entry.length <= MAXIMUM_SCOPE_ENTRY_CHARACTERS &&
+      (allowed === undefined || (allowed as readonly string[]).includes(entry)),
+  );
+  return [...new Set(kept.map((entry) => entry.trim() as T))].slice(0, MAXIMUM_SCOPE_ENTRIES);
+}
+
+/** A repository-relative glob: no absolute path, no parent step, forward slashes only. */
+function relativeGlob(path: string): boolean {
+  return !path.startsWith("/") && !path.includes("\\") && !path.split("/").includes("..");
+}
+
+/**
+ * The delivery profile of one owner rule, or null when it has no title, since a rule delivery
+ * cannot name stays readable only through `lervo knowledge rules show`.
+ */
+export function knowledgeRuleProfile(
+  ruleId: string,
+  text: string,
+  contentHash: string,
+): KnowledgeRuleProfile | null {
+  const title = knowledgeRuleTitle(text);
+  if (title === null) return null;
+  const metadata = frontmatter(text);
+  const fields = record(record(metadata.lervo)?.durableInstruction) ?? {};
+  const scope = record(fields.scope) ?? {};
+  const state = oneOf(fields.state, STATES, "active");
+  return {
+    ruleId,
+    title,
+    text,
+    contentHash,
+    weight: oneOf(fields.weight, WEIGHTS, "normal"),
+    scope: {
+      // The top-level `paths` list is the scope applied instruction preparation already reads.
+      paths: [...new Set([...list<string>(metadata.paths), ...list<string>(scope.paths)])]
+        .filter(relativeGlob)
+        .slice(0, MAXIMUM_SCOPE_ENTRIES),
+      roles: list<string>(scope.roles),
+      phases: list(scope.phases, PHASES),
+      actions: list(scope.actions, ACTIONS),
+    },
+    state,
+    dormantBecause:
+      state === "dormant" ? oneOf(fields.dormantBecause, DORMANCY, "scope_unmatched") : null,
+  };
+}
+
+/** Whether a rule has no narrower scope, so it applies to every action. */
+export function knowledgeRuleUnscoped(scope: KnowledgeRuleScope): boolean {
+  return (
+    scope.paths.length === 0 &&
+    scope.roles.length === 0 &&
+    scope.phases.length === 0 &&
+    scope.actions.length === 0
+  );
+}

@@ -258,3 +258,38 @@ export function acknowledgeKnowledge(
   });
   return { version: input.version, ruleSetDigest: version.ruleSetDigest };
 }
+
+/** One delivery to an agent session, as `knowledge.delivery.recorded` keeps it (delivery). */
+export interface KnowledgeDeliveryRecord {
+  sessionDigest: string;
+  /** The Lervo agent the session runs as; `null` for a session no agent identity names. */
+  agentId: string | null;
+  turnDigest: string;
+  version: number;
+  trigger: "session_start" | "prompt" | "tool_call" | "gate";
+  /** Whether the call was refused with the rules as its reason. */
+  decision: "context" | "deny";
+  selectedRuleIds: readonly string[];
+  loadedRuleIds: readonly string[];
+  omittedRules: readonly { itemId: string; reason: "character_limit" | "not_applicable" }[];
+  outputCharacters: number;
+}
+
+/**
+ * Records what one delivery selected, loaded, and omitted. A delivery that chose nothing is not
+ * recorded; a turn without a record has an unknown delivery, never a delivered one.
+ */
+export function recordKnowledgeDelivery(
+  storage: KnowledgeStoreStorage,
+  delivery: KnowledgeDeliveryRecord,
+  now: Date = new Date(),
+): string {
+  requireWritable(storage);
+  return append(storage, "knowledge.delivery.recorded", {
+    ...delivery,
+    selectedRuleIds: [...new Set(delivery.selectedRuleIds)],
+    loadedRuleIds: [...new Set(delivery.loadedRuleIds)],
+    omittedRules: delivery.omittedRules.map((rule) => ({ ...rule })),
+    occurredAt: now.toISOString(),
+  });
+}

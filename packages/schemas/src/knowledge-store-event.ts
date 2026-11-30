@@ -161,10 +161,13 @@ export const knowledgeStoreMergedEventPayloadSchema = payload("knowledge-store-m
 
 export const knowledgeDeliveryRecordedEventPayloadSchema = payload("knowledge-delivery-recorded", {
   sessionDigest,
-  agentId: workforceAgentIdSchema,
+  /** `null` for a session no Lervo agent identity names, such as the owner's own terminal. */
+  agentId: { anyOf: [workforceAgentIdSchema, { type: "null" }] },
   turnDigest: sha256Schema,
   version,
   trigger: { enum: ["session_start", "prompt", "tool_call", "gate"] },
+  /** `deny` refused the call with the loaded rules as its reason; it ran after a repeat. */
+  decision: { enum: ["context", "deny"] },
   selectedRuleIds: itemIds,
   loadedRuleIds: itemIds,
   omittedRules: {

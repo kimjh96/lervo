@@ -1,7 +1,7 @@
 # Knowledge delivery
 
 Status: `active`
-As of: 2026-11-30
+As of: 2026-12-01
 
 This page defines how [the knowledge store](../knowledge-store.md) reaches a working agent for [ADR-0687](../../../decisions/knowledge/store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md).
 
@@ -14,7 +14,7 @@ Core reads two values and never names a provider.
 
 Change delivery is per session, not per provider, because the hook is not always there:
 
-- Codex supports `PreToolUse` with `deny`, but only with a `.codex/hooks.json` entry and Codex's per-path hook trust. No `~/.lervo/workspaces/...` path is trusted today. PR 2 adds the entry. Lervo worktrees are new paths each time, so if trust needs the owner's approval per path, Lervo does not ask: those sessions stay `consequential_action_only`, because asking for every worktree would interrupt the owner's work (`rule_304aa2496fe08f7935fb1c8c`).
+- Codex supports `PreToolUse` with `deny`, but only with a `.codex/hooks.json` entry and Codex's per-path hook trust. No `~/.lervo/workspaces/...` path is trusted today. The enforcement half of PR 2 adds the entry; until then a Codex session gets its rules with its prompts. Lervo worktrees are new paths each time, so if trust needs the owner's approval per path, Lervo does not ask: those sessions stay `consequential_action_only`, because asking for every worktree would interrupt the owner's work (`rule_304aa2496fe08f7935fb1c8c`).
 - The hosted and managed Codex adapters run with `hooks: false`, so their sessions are `consequential_action_only`.
 - The hosted Claude matcher covers `Edit`, `Write`, `MultiEdit`, `NotebookEdit`, and `Bash`. A change waits for the next of those tools. `Bash` covers `git` and `gh`.
 
@@ -23,6 +23,8 @@ Change delivery is per session, not per provider, because the hook is not always
 Every delivery starts with `Lervo knowledge v<n> (sha256:<digest>)`, plus `Hub unreachable since <time>` when it applies. Between migration apply and the cleanup pull request merging, it also says: "The files under `docs/instructions/generated/` are stale; read rules with `lervo knowledge rules`."
 
 Delivery follows the owner's decision of 2026-11-30: rules and memories reach an agent where they are needed, not all at once. Each delivery has a small fixed budget, gives a rule to a session once, and fills by relevance. The [rule lifecycle](rule-lifecycle.md) decides weight and scope; this page decides when.
+
+A rule reads its weight, scope, and state from its own frontmatter, under `lervo.durableInstruction` as `weight`, `scope` (`paths`, `roles`, `phases`, `actions`), and `state`. The top-level `paths` list that [applied instruction preparation](../../execution/context-quality/applied-instructions.md#discovery-and-scope) reads is path scope too, and a literal path covers itself and everything below it. A rule that names none of them is an `active`, `normal` rule with no narrower scope. Every rule written before ADR-0687 reads that way. While a repository's authority is `repository`, delivery reads its rule files through the same selection, and the version line says the rules come from the repository's rule files.
 
 ### Session start
 
@@ -47,18 +49,30 @@ For Claude and Codex, `PreToolUse` context reaches the model only with the resul
 - the session has not been denied for this scope before; a scope is denied at most once per session, and after that its rules ride on the next allowed call's context;
 - the deny reason carries the full text of those rules, so the repeated call follows them.
 
-That costs at most one extra tool call per scope per session. A session without a pre-tool hook gets the rules in its next prompt.
+That costs at most one extra tool call per scope per session. A scope is the action, or each path pattern of the rules the reason carries (`*` for a rule with no paths). A rule too long for the budget is named by ID and is never the cause of a deny.
+
+Scope matches as follows:
+
+- A rule with no narrower scope applies to every action. The first tool call of a session brings it, including a call Lervo does not classify, such as `pnpm test`.
+- A path rule matches a read or write of a path its glob covers. A search of a directory matches a glob that covers everything inside it, never a narrower one, so a search of the whole checkout does not bring every path rule at once.
+- An action rule matches the action it names, whatever paths it also names, because the hook does not read what a commit stages.
+- An unknown role or phase never excludes a rule.
+- A call that does several things, such as `cat a.ts && git commit`, is delivered for each part in order, under one version line.
+
+A prompt carries rules only until Lervo first observes the session's pre-tool hook. Until then it delivers every rule the session's role and phase allow, by relevance, within 1,500 characters, once per session.
 
 A matching rule that is `dormant`, or `reference`, is not delivered in full: the delivery carries one line with its title, its state, and the command that reads it. When the agent reads it, the read is `loaded`, and a dormant rule returns to `active` (reason `used_again`). It counts as `used` only when an acknowledgement or action rationale names it, as invariant 3 requires. That is how dormant, imported, and unsure rules find their way back.
 
-Each delivery fits within 1,500 characters. Candidates are ordered by relevance: weight, how narrowly the scope matches, then the rule's used share of earlier deliveries. Rules that do not fit are named by ID with the command that reads them, and `knowledge.delivery.recorded` lists each one in `omittedRules` with reason `character_limit`. PR 2 records the measured hit rate for both budgets in the baseline and changes them only from those numbers.
+Each delivery fits within 1,500 characters. Candidates are ordered by relevance: weight, how narrowly the scope matches, then the rule's used share of earlier deliveries. Rules that do not fit are named by ID with the command that reads them, and `knowledge.delivery.recorded` lists each one in `omittedRules` with reason `character_limit`. An omitted rule was not delivered, so the next call its scope matches brings it. Once delivery ships, the baseline records the measured hit rate for both budgets, and the budgets change only from those numbers.
 
 ### Once per session
 
 A rule or memory delivered to a session is not delivered to it again, with two exceptions:
 
 - its text changed since (see the next section);
-- the provider compacted the session's context. The session's delivered set then empties, and the next actions deliver again. Each adapter declares its compaction signal. For Claude Code that is the `SessionStart` hook with `source: "compact"`. An adapter with no observable signal, Codex today, empties the delivered set when the session resumes. Until then, a compacted Codex session can miss a rule it was given earlier; the acknowledgement gate still holds its consequential actions on a changed rule set.
+- the provider compacted the session's context. The session's delivered set then empties, and the next actions deliver again. Each adapter declares the session-start sources after which the model no longer holds earlier deliveries. Claude Code declares `startup`, `clear`, and `compact`; a `resume` keeps the transcript, so it keeps the set. An adapter with no observable signal, Codex today, empties the set at each prompt, so each prompt carries its most relevant rules again. The acknowledgement gate still holds a Codex session's consequential actions on a changed rule set.
+
+The delivered set is host-private state per provider session, beside the session epochs under `.lervo/state/terminal-integration/`, at most 256 sessions. It keeps each rule's content hash, so a changed text is delivered again. Two tool calls the provider runs at once may both deliver a rule; a rule is never withheld that way.
 
 ### Next tool call after a change
 
@@ -111,4 +125,4 @@ The owner delegated this decision to the product owner, who made it on 2026-11-3
 - `selected` and `loaded` are what Lervo chose and placed in the hook output.
 - `injected` is recorded per rule as `observed` or `unknown` in `knowledge.delivery.observed`. Its only evidence kind is `provider_transcript_match`: the delivered text appears in the provider's own session transcript as context the model received. Output that spilled to a file preview is not injected.
 - `used` is recorded only when an acknowledgement's `--applied` list or an action rationale names the rule.
-- The used share, `used` over `loaded`, is reported per repository and per adapter. A low share is the signal to change selection, never to add rules. A rule or memory delivered and not used for 30 days goes dormant ([rule lifecycle](rule-lifecycle.md#measurement)).
+- The used share, `used` over `loaded`, is reported per repository and per adapter. A low share is the signal to change selection, never to add rules. Dormancy for a rule or memory that goes unused stays off until Lervo can measure how often a followed rule is also cited ([rule lifecycle](rule-lifecycle.md#measurement)).

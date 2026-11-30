@@ -1,0 +1,125 @@
+// What one provider session has received from knowledge delivery (ADR-0687, delivery, "Once per
+// session"): host-private state beside the session epochs, keyed by the session's digest, emptied
+// when the provider's context no longer holds it, and pruned so a long-lived host never grows it.
+import { lstat, mkdir, readdir, readFile, rm } from "node:fs/promises";
+import { resolve } from "node:path";
+
+import { replaceFile } from "@lervo/filesystem-durability";
+import {
+  EMPTY_KNOWLEDGE_DELIVERY_SESSION,
+  sha256,
+  type KnowledgeDeliverySessionState,
+  type TerminalIntegrationProvider,
+} from "@lervo/repository-knowledge";
+
+export interface TerminalKnowledgeSession extends KnowledgeDeliverySessionState {
+  /**
+   * When this session's pre-tool hook first ran. Until then its prompts carry its rules
+   * (`knowledgeChangeDelivery: consequential_action_only`); after, its tool calls do.
+   */
+  preToolHookObservedAt: string | null;
+}
+
+const SEGMENTS = [".lervo", "state", "terminal-integration", "knowledge-delivery"] as const;
+const MAXIMUM_SESSIONS = 256;
+const MAXIMUM_BYTES = 64 * 1024;
+
+export const EMPTY_TERMINAL_KNOWLEDGE_SESSION: TerminalKnowledgeSession = {
+  ...EMPTY_KNOWLEDGE_DELIVERY_SESSION,
+  preToolHookObservedAt: null,
+};
+
+function sessionFile(
+  root: string,
+  provider: TerminalIntegrationProvider,
+  providerSessionId: string,
+): string {
+  const digest = sha256(`${provider}\0${providerSessionId}`).slice("sha256:".length, 39);
+  return resolve(root, ...SEGMENTS, `${digest}.json`);
+}
+
+/** Each level owner-only and never a link, as the session epochs are. */
+async function stateDirectory(root: string, create: boolean): Promise<string | null> {
+  let directory = root;
+  for (const segment of SEGMENTS) {
+    directory = resolve(directory, segment);
+    if (create)
+      await mkdir(directory, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== "EEXIST") throw error;
+      });
+    const stats = await lstat(directory).catch(() => null);
+    if (stats === null) return null;
+    if (!stats.isDirectory() || stats.isSymbolicLink())
+      throw new Error("Unsafe knowledge delivery state directory.");
+  }
+  return directory;
+}
+
+function stringRecord(value: unknown): Record<string, string> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
+  return Object.fromEntries(
+    Object.entries(value).filter(
+      (entry): entry is [string, string] => typeof entry[1] === "string",
+    ),
+  );
+}
+
+/** The session's state; a session never seen, or one whose file is unreadable, received nothing. */
+export async function readTerminalKnowledgeSession(
+  root: string,
+  provider: TerminalIntegrationProvider,
+  providerSessionId: string,
+): Promise<TerminalKnowledgeSession> {
+  if ((await stateDirectory(root, false)) === null) return EMPTY_TERMINAL_KNOWLEDGE_SESSION;
+  const path = sessionFile(root, provider, providerSessionId);
+  const stats = await lstat(path).catch(() => null);
+  if (stats === null || !stats.isFile() || stats.size > MAXIMUM_BYTES)
+    return EMPTY_TERMINAL_KNOWLEDGE_SESSION;
+  try {
+    const parsed = JSON.parse(await readFile(path, "utf8")) as Record<string, unknown>;
+    return {
+      delivered: stringRecord(parsed.delivered),
+      deniedScopes: Array.isArray(parsed.deniedScopes)
+        ? parsed.deniedScopes.filter((scope): scope is string => typeof scope === "string")
+        : [],
+      preToolHookObservedAt:
+        typeof parsed.preToolHookObservedAt === "string" ? parsed.preToolHookObservedAt : null,
+    };
+  } catch {
+    return EMPTY_TERMINAL_KNOWLEDGE_SESSION;
+  }
+}
+
+async function prune(directory: string, keep: string): Promise<void> {
+  const names = (await readdir(directory)).filter((name) => /^[a-f0-9]{32}\.json$/u.test(name));
+  if (names.length <= MAXIMUM_SESSIONS) return;
+  const dated = await Promise.all(
+    names.map(async (name) => ({
+      name,
+      modifiedAt: (await lstat(resolve(directory, name)).catch(() => null))?.mtimeMs ?? 0,
+    })),
+  );
+  dated.sort(
+    (left, right) =>
+      Number(left.name === keep) - Number(right.name === keep) ||
+      left.modifiedAt - right.modifiedAt,
+  );
+  for (const entry of dated.slice(0, dated.length - MAXIMUM_SESSIONS))
+    await rm(resolve(directory, entry.name), { force: true });
+}
+
+/**
+ * Replaces the session's state. Two tool calls the provider runs at once may each write; the last
+ * one wins, so at worst a rule is delivered twice, never withheld.
+ */
+export async function writeTerminalKnowledgeSession(
+  root: string,
+  provider: TerminalIntegrationProvider,
+  providerSessionId: string,
+  session: TerminalKnowledgeSession,
+): Promise<void> {
+  const directory = (await stateDirectory(root, true))!;
+  const path = sessionFile(root, provider, providerSessionId);
+  await replaceFile(path, `${JSON.stringify(session)}\n`, { mode: 0o600, syncDirectory: false });
+  await prune(directory, path.slice(directory.length + 1));
+}

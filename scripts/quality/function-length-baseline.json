@@ -151,7 +151,6 @@
     "packages/repository-knowledge/src/knowledge-convergence-owner.ts:processKnowledgeConvergence": 190,
     "packages/repository-knowledge/src/lint-query.ts:lintRepositoryKnowledge": 384,
     "packages/repository-knowledge/src/scanner-intake.ts:readRepositoryKnowledgeSources": 275,
-    "packages/repository-knowledge/src/terminal-integration-provider.ts:mergeTarget": 153,
     "packages/repository-knowledge/src/workstream.ts:createContinuationWorkstreamMigrationPlan": 216,
     "packages/work-controller/src/assignment-topology-plan.ts:createAssignmentTopologyPlan": 180,
     "packages/work-controller/src/managed-resource-projection.ts:projectManagedResourceGroups": 183,
