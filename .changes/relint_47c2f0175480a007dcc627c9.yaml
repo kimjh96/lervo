@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_47c2f0175480a007dcc627c9"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The context server still serves one hook itself, and hands a hook that arrives meanwhile to a lane process instead of declining it as busy. Up to two lanes start when hooks overflow and stop after five unused minutes, so an idle host runs the server alone."

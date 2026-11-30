@@ -1,11 +1,10 @@
-// ADR-0677: the context server's lanes. The process that owns the socket checks each request and
-// hands it, with its connection, to a lane: a worker process that serves one hook at a time. One
-// long Stop or prompt then holds one lane instead of turning every other session's hook away.
-// Only the first lane always runs. The others start when a hook finds every running lane busy and
-// stop once unused for five minutes, so an idle host pays for one lane.
-// Each lane keeps the one-at-a-time rules of resident-context-socket.md by being its own process:
-// a session's values apply to the whole process for one request, and a lane whose work a deadline
-// abandoned exits, so that work never runs into the next request.
+// ADR-0677: the context server's lanes. The server serves one hook at a time itself. A hook that
+// arrives meanwhile goes, with its connection, to a lane: a child process that also serves one hook
+// at a time. One long Stop or prompt then no longer turns every other session's hook away. Each
+// lane keeps the one-at-a-time rules of resident-context-socket.md by being its own process: a
+// session's values apply to the whole process for one request, and a lane whose work a deadline
+// abandoned exits, so that work never runs into the next request. No lane runs on an idle host:
+// a lane starts when a hook overflows and stops once unused for five minutes.
 import type { ChildProcess } from "node:child_process";
 import type { Socket } from "node:net";
 
@@ -13,8 +12,10 @@ import type { TerminalContextKind, TerminalContextRequest } from "./terminal-con
 import type { TerminalContextLanes } from "./terminal-context-server.js";
 
 /** The most lanes a host runs at once. Each one is a Node process with the hook runtime loaded. */
-export const TERMINAL_CONTEXT_LANE_COUNT = 3;
-/** A lane after the first stops once no request reached it for this long. */
+export const TERMINAL_CONTEXT_LANE_COUNT = 2;
+/** The first lane's number. The server itself counts as lane 1 in the stats. */
+const FIRST_LANE_NUMBER = 2;
+/** A lane stops once no request reached it for this long. */
 export const TERMINAL_CONTEXT_LANE_IDLE_MILLISECONDS = 5 * 60_000;
 /** The runtime argument that starts a lane instead of a server: `context-server --lane <n>`. */
 export const TERMINAL_CONTEXT_LANE_FLAG = "--lane";
@@ -56,7 +57,7 @@ function laneMessage(value: unknown): TerminalContextLaneMessage | null {
 interface Lane {
   readonly number: number;
   child: ChildProcess | null;
-  /** The lane should run: the first lane always, another from an overflow until it retires. */
+  /** The lane should run: from the overflow that started it until it retires. */
   wanted: boolean;
   /** The lane loaded its runtime and listens for requests. */
   ready: boolean;
@@ -65,7 +66,7 @@ interface Lane {
   startedAt: number;
   delay: number;
   restart: NodeJS.Timeout | null;
-  /** Ends a lane after the first once nothing reached it for the idle time. */
+  /** Ends the lane once nothing reached it for the idle time. */
   retire: NodeJS.Timeout | null;
 }
 
@@ -118,12 +119,11 @@ function passConnection(
 }
 
 /**
- * Keeps the first lane running and starts the others on demand. A request goes to the
- * lowest-numbered free lane, so the first lane stays warm. A request that finds every running lane
- * busy is not handed on, and starts the next lane for the hooks after it, one lane at a time. A
- * lane after the first is told to finish once no request reached it for `idleMilliseconds`. A lane
- * that exits on its own restarts after 200 milliseconds, doubling up to a minute while it keeps
- * failing; one that never became ready waits for the next overflow instead.
+ * Starts lanes on demand. A request goes to the lowest-numbered free lane. A request that finds
+ * every running lane busy, or none running, is not handed on, and starts the next lane for the
+ * hooks after it, one lane at a time. A lane is told to finish once no request reached it for
+ * `idleMilliseconds`. A lane that exits on its own restarts after 200 milliseconds, doubling up to
+ * a minute while it keeps failing; one that never became ready waits for the next overflow instead.
  */
 export function startTerminalContextLanes(input: {
   /** Starts lane `number`'s process, with an IPC channel. */
@@ -142,9 +142,9 @@ export function startTerminalContextLanes(input: {
   const lanes: Lane[] = Array.from(
     { length: input.count ?? TERMINAL_CONTEXT_LANE_COUNT },
     (_, i) => ({
-      number: i + 1,
+      number: i + FIRST_LANE_NUMBER,
       child: null,
-      wanted: i === 0,
+      wanted: false,
       ready: false,
       busy: false,
       startedAt: 0,
@@ -158,10 +158,10 @@ export function startTerminalContextLanes(input: {
     if (lane.retire !== null) clearTimeout(lane.retire);
     lane.retire = null;
   };
-  /** Counts a lane after the first as unused from now. */
+  /** Counts the lane as unused from now. */
   const arm = (lane: Lane) => {
     disarm(lane);
-    if (lane.number === 1 || !lane.wanted || finishing) return;
+    if (!lane.wanted || finishing) return;
     lane.retire = setTimeout(() => {
       lane.retire = null;
       if (lane.busy || lane.child === null) return;
@@ -203,8 +203,8 @@ export function startTerminalContextLanes(input: {
         return;
       }
       input.onExit?.(lane.number, retired ? "retired" : "exited");
-      // A lane after the first that never served waits for the next overflow instead of looping.
-      if (lane.number !== 1 && !served) lane.wanted = false;
+      // A lane that never served waits for the next overflow instead of looping.
+      if (!served) lane.wanted = false;
       if (!lane.wanted) return;
       lane.delay =
         now() - lane.startedAt >= STABLE_MILLISECONDS
@@ -216,11 +216,10 @@ export function startTerminalContextLanes(input: {
       }, lane.delay);
     });
   };
-  launch(lanes[0]!);
 
   /**
-   * Every running lane is busy: starts the next lane, unless one is already on its way up, so a
-   * burst starts one process, not one per declined hook.
+   * No lane is free: starts the next lane, unless one is already on its way up, so a burst starts
+   * one process, not one per declined hook.
    */
   const overflow = () => {
     if (lanes.some((lane) => lane.wanted && !lane.ready && !lane.busy)) return;

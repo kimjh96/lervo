@@ -43,7 +43,7 @@ export function terminalContextWarmth(input: {
   busy: () => boolean;
   /**
    * Whether this process keeps the remembered checkouts: reads them when it starts and writes
-   * them as it serves. Only one process per host does (ADR-0677). Defaults to true.
+   * them as it serves. Only the server does, not its lanes (ADR-0677). Defaults to true.
    */
   remember?: boolean;
   warm?: (cwd: string) => Promise<void>;

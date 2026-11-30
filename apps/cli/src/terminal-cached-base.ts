@@ -249,14 +249,15 @@ async function recordDeliveries(
   return recorded;
 }
 
-/** A hold this old belongs to a lane that exited while it kept the checkout. */
+/** A hold this old belongs to a process that exited while it kept the checkout. */
 const HOLD_STALE_MS = 60_000;
 
 /**
- * ADR-0677: lanes serve prompts at once, and two lanes keeping one checkout together would give
- * its markers two identities and record each delivery twice. One lane keeps a checkout at a time;
- * another finds `<key>.lock` and leaves the checkout to a later prompt, as a busy store would.
- * Returns the release, or null when another lane holds the checkout.
+ * ADR-0677: the server and its lanes serve prompts at once, and two of them keeping one checkout
+ * together would give its markers two identities and record each delivery twice. One keeps a
+ * checkout at a time; another finds `<key>.lock` and leaves the checkout to a later prompt, as a
+ * busy store would.
+ * Returns the release, or null when another process holds the checkout.
  */
 async function holdCheckout(
   directory: string,
@@ -270,8 +271,8 @@ async function holdCheckout(
       return () => rm(path, { force: true }).catch(() => undefined);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST" || attempt > 0) return null;
-      // Keeping a checkout prepares for at most a second, and a lane's watchdog ends it within
-      // the hook budget, so a hold a minute old outlived the lane that took it.
+      // Keeping a checkout prepares for at most a second, and a watchdog ends the process within
+      // the hook budget, so a hold a minute old outlived the process that took it.
       const age = await ageMilliseconds(path, now);
       if (age !== null && age < HOLD_STALE_MS) return null;
       await rm(path, { force: true }).catch(() => undefined);
@@ -321,7 +322,7 @@ export async function keepTerminalCachedBase(input: {
   const release = await holdCheckout(directory, key, now());
   if (release === null) return { recorded: 0, refreshed: false, settled: true };
   try {
-    // Listed again under the hold: another lane may have recorded some since.
+    // Listed again under the hold: another process may have recorded some since.
     const names = await markerNames(directory, key);
     return await keepHeldCheckout({ ...input, directory, key, file, fresh, names, ports, now });
   } finally {
@@ -329,7 +330,7 @@ export async function keepTerminalCachedBase(input: {
   }
 }
 
-/** The rest of keeping a checkout's base, while this lane holds the checkout. */
+/** The rest of keeping a checkout's base, while this process holds the checkout. */
 async function keepHeldCheckout(input: {
   cwd: string;
   directory: string;

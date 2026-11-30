@@ -276,18 +276,24 @@ function enterStore(entry: string): string {
 /**
  * Serves hooks until the process is stopped. The host's release follower supervises it: it
  * starts one while it holds the follower lock, restarts it when it exits, and replaces it when the
- * installed runtime changes. This process owns the socket and checks each request; its lanes, one
- * process each, run the hooks (ADR-0677).
+ * installed runtime changes. This process owns the socket, checks each request, and serves one
+ * hook at a time itself, as lane 1. A hook that arrives meanwhile goes to a lane process, which
+ * the server starts on demand (ADR-0677).
  */
 export async function serveTerminalContext(entry: string): Promise<void> {
   const store = enterStore(entry);
+  // A lane starts while this process may hold a session's values; it gets the server's own.
+  const ownEnvironment = { ...process.env };
+  let release = () => undefined as void;
   const hash = await runtimeHash(entry);
-  const stats = terminalContextStats(hash, TERMINAL_CONTEXT_LANE_COUNT, store);
+  const stats = terminalContextStats(hash, TERMINAL_CONTEXT_LANE_COUNT + 1, store);
+  let busy = () => false;
+  const warmth = terminalContextWarmth({ busy: () => busy() });
   const lanes = startTerminalContextLanes({
     start: (lane) =>
       spawn(process.execPath, [entry, "context-server", TERMINAL_CONTEXT_LANE_FLAG, String(lane)], {
         cwd: store,
-        env: process.env,
+        env: ownEnvironment,
         // A crash's trace reaches the host's log; a lane never writes a request there. The channel
         // carries requests and their connections, and lets a lane exit when this server dies.
         stdio: ["ignore", "ignore", "inherit", "ipc"],
@@ -304,32 +310,44 @@ export async function serveTerminalContext(entry: string): Promise<void> {
     runtimeHash: hash,
     environment: process.env,
     lanes,
-    onOutcome: stats.outcome,
+    onOutcome: (outcome, request) =>
+      stats.outcome(outcome, request === undefined ? undefined : { ...request, lane: 1 }),
+    onAnswered: stats.answered,
+    run: servedTerminalContextRun(store, warmth),
+    // Exit so the host starts a fresh server: abandoned work must not reach the next request. Its
+    // lanes finish the hooks they hold and exit when their channel closes.
+    onOverrun: () => {
+      release();
+      process.exit(0);
+    },
+    runLimitMs: TERMINAL_HOOK_BUDGET_MS + 5000,
   });
   await server.ready;
-  // Stop accepting at once, and exit once every lane finished the hook it holds; each lane's own
-  // watchdog still bounds a hook that never settles.
-  onStopRequest(
-    () =>
-      void server
-        .finish()
-        .then(() => stats.flush())
-        .then(() => process.exit(0)),
-  );
+  release = () => server.releaseSocket();
+  busy = () => server.busy();
+  void warmth.start();
+  // Stop accepting at once, and exit once the hook in flight here and in every lane answered and
+  // drained; each process's own watchdog still bounds a hook that never settles.
+  onStopRequest(() => {
+    warmth.stop();
+    void server
+      .finish()
+      .then(() => stats.flush())
+      .then(() => process.exit(0));
+  });
   // Keep serving: the listening socket holds the event loop open.
   await new Promise<never>(() => undefined);
 }
 
 /** One lane of the server: it runs the hooks the server hands it, one at a time. */
-export async function serveTerminalContextLaneProcess(entry: string, lane: number): Promise<void> {
+export async function serveTerminalContextLaneProcess(entry: string): Promise<void> {
   if (process.send === undefined) throw new Error("A context lane needs its server's channel.");
   const store = enterStore(entry);
   let served: TerminalContextLane | null = null;
-  // The first lane remembers the checkouts it served across restarts and warms them when it
-  // starts; the others take only what overflows it and warm what they served.
+  // Only the server remembers checkouts across restarts; a lane warms what it served.
   const warmth = terminalContextWarmth({
     busy: () => served?.busy() ?? false,
-    remember: lane === 1,
+    remember: false,
   });
   let stopping = false;
   // Asked by the server, a signal, or the server's exit: finish the hook in flight, then exit.

@@ -21,73 +21,77 @@ So preparation itself holds the server, not only the records after an answer. On
 
 ## Decision
 
-- **The server owns the socket and runs no hook.** It reads and checks each request exactly as before: the line bound, the parse, the runtime, and the environment. A request that passes goes to a free lane. The server passes the connection and the bytes read after the request line over the lane's IPC channel, and the file descriptor travels with the message. With no free lane, the server declines `busy` before `A`, as before. The client protocol does not change.
-- **Lanes.** A lane is a child process of the same runtime, started as `runtime-v2.mjs context-server --lane <n>`. A lane serves one request at a time under the single server's rules:
+- **The server keeps serving one hook itself.** It owns the socket and checks each request exactly as before: the line bound, the parse, the runtime, and the environment. While it holds no request, it serves the next one in its own process, as the single server did. The client protocol does not change.
+- **A hook that arrives meanwhile goes to a lane.** A lane is a child process of the same runtime, started as `runtime-v2.mjs context-server --lane <n>`. The server passes the connection and the bytes read after the request line over the lane's IPC channel, and the file descriptor travels with the message. A lane serves one request at a time under the server's own rules:
   - it answers `A` and runs the hook only after `G`;
   - it applies the session's values to its own process for that request;
   - it answers, records, drains, and keeps the cached base;
   - it then tells the server it is idle.
 
-  A lane whose work overran or did not drain exits. The server restarts that lane after 200 ms, doubling up to a minute while it keeps failing, and the other lanes keep serving. The server gives a request to the lowest-numbered free lane, so the first lane stays warm and the others take what overflows it.
+  A lane whose work overran or did not drain exits. The server restarts that lane after 200 ms, doubling up to a minute while it keeps failing, and keeps serving meanwhile. The server gives an overflowing request to the lowest-numbered free lane.
 
-- **Lanes start on demand.** Only the first lane always runs. The server starts another lane when a request finds every running lane busy, up to three lanes at once.
+- **Lanes start on demand.** No lane runs on an idle host. The server starts a lane when a request finds the server and every running lane busy, up to two lanes.
   - That request is still declined `busy`, because the client waits only 500 ms for `A`. The new lane serves the hooks after it.
   - While a lane is loading, further declines start no other, so a burst starts one process.
-  - The server tells a lane after the first to finish once no request reached it for five minutes. An idle host therefore runs the server and one lane.
-  - A lane after the first that exits before it loaded its runtime is not restarted. The next overflow starts it again.
-
-- **One process per lane keeps the invariants.** Inside one process, the session's `PATH`, `GIT_` variables, and umask apply to the whole process. Launch hand-off is also process-wide, and exiting is the only way to drop abandoned work. With a process per lane, each rule holds per lane without change. ADR-0636's records after an answer hold that lane only.
+  - The server tells a lane to finish once no request reached it for five minutes.
+  - A lane that exits before it loaded its runtime is not restarted. The next overflow starts it again.
+  - A lane starts with the server's own environment, not with the values of a session the server is serving at that moment.
+- **One process per concurrent hook keeps the invariants.** Inside one process, the session's `PATH`, `GIT_` variables, and umask apply to the whole process. Launch hand-off is also process-wide, and exiting is the only way to drop abandoned work. The server and each lane run one hook at a time, so each rule holds per process without change. ADR-0636's records after an answer hold that process only.
 - **Shared files.**
-  - A lane keeps a checkout's cached base only while it holds `base/<key>.lock`, created exclusively. Another lane that finds the hold leaves that checkout to a later prompt. A hold older than a minute outlived the lane that took it, and the next lane takes it over. Without the hold, two lanes could give one marker two identities and record a delivery twice.
-  - Only the first lane reads and writes `context-warmth.json`. The others warm only the checkouts they served.
-  - Only the server writes `context-stats.json`. Lanes report each served hook and its answer time over IPC. The file adds `lanes`, `servedLanes`, `laneStarts`, `laneExits`, and `laneRetirements`. The server waits for its last write before it exits, and removes stats temporaries older than a minute when it starts.
-- **Stopping.** On SIGTERM, SIGINT, or its follower's disconnect, the server stops accepting and removes its socket at once. It tells every lane to finish, and exits once every lane has finished the hook it holds and exited. A lane also finishes and exits on its own signal, which a service manager sends to the whole group, and when its server's channel disconnects. The follower's supervision does not change: it still starts one server and kills it after 15 seconds.
-- **Lane count.** At most three. If one server's declines are a loss system, the observed 27% of hooks declined `busy` means an offered load of about 0.37. Three servers would decline about 0.6% at that load, and about 6% at a load of 1. A fourth lane would remove little, and each lane costs a loaded runtime. Running all three from the start cost about 1.1 GB on a Mac whose swap was nearly full, so the second and third run only while hooks overflow.
+  - A process keeps a checkout's cached base only while it holds `base/<key>.lock`, created exclusively. Another process that finds the hold leaves that checkout to a later prompt. A hold older than a minute outlived the process that took it, and the next one takes it over. Without the hold, two processes could give one marker two identities and record a delivery twice.
+  - Only the server reads and writes `context-warmth.json`. A lane warms only the checkouts it served.
+  - Only the server writes `context-stats.json`. Lanes report each served hook and its answer time over IPC. The file adds `lanes`, `servedLanes`, `laneStarts`, `laneExits`, and `laneRetirements`, and counts the server as lane 1. The server waits for its last write before it stops on a signal, and removes stats temporaries older than a minute when it starts.
+- **Stopping.** On SIGTERM, SIGINT, or its follower's disconnect, the server stops accepting and removes its socket at once. It tells every lane to finish, and exits once its own hook and every lane's finished and every lane exited. A lane also finishes and exits on its own signal, which a service manager sends to the whole group, and when its server's channel disconnects. The server exits after its own overrun as before, and its lanes then finish their hooks and exit. The follower's supervision does not change.
+- **Lane count.** At most two lanes beside the server. If one server's declines are a loss system, the observed 27% of hooks declined `busy` means an offered load of about 0.37. Three processes would decline about 0.6% at that load, and about 6% at a load of 1. A fourth would remove little, and each costs a loaded runtime.
 
 ### Rejected alternatives
 
+- **A server that only hands requests on, with every hook in a lane.** An earlier version of this decision did that. Its server process ran no hook, so it accepted connections without delay and kept the socket up when a lane exited. It cost a second process on an idle host: 141 MB of footprint right after it started and 52 MB once settled, almost all left behind by loading the 7 MB runtime. The owner's Mac had 56.4 of 57.3 GB of swap in use. With the server serving the first hook itself, an idle host holds what the single server held. The measured delay it saves is small: while the server ran 60 hooks itself, 1,333 probe connections were answered within 85 ms, against the client's 500 ms wait.
+- **Stopping the first process when idle too.** The first prompt after every pause would start a process and load its code cold.
 - **Concurrent requests in one process.** Per-request isolation would need every hook path to stop reading `process.env` and the umask, and a process could no longer drop abandoned work by exiting.
 - **One socket per lane, chosen by the launcher.** The launcher was 16,382 of its 16,384 bytes. A probe loop needed about 600 more bytes. It also worked only for launchers new enough to probe.
 - **Separate lanes for Stops and prompts.** Claims were two thirds of served hooks, and a prompt still blocked the next prompt. A pool covers any mix.
 
 ## Consequences
 
-- **Memory.** Measured on the Mac on 2026-11-30, with the built runtime and a clone of this repository:
-  - Idle, two processes run: the server and the first lane. Five minutes after the last hook, the server held 68 MB resident and the first lane 395 MB. The first lane does the work of the single server it replaces, so the added idle cost is the server process.
-  - The server held 189 MB right after it started. It runs no hook, and its resident size fell to 48–72 MB once it sat idle.
-  - Under overflow, each further lane held 302–308 MB after serving. With all three lanes up, the four processes held about 1.1 GB. The second and third lane stop after five unused minutes.
-- **The cost of starting on demand.**
-  - The hook that finds every running lane busy is declined, as every such hook was before this decision. A prompt then gets the cached base, and a Stop or a claim runs in its own process.
-  - A lane process reported ready 201–205 ms after it was spawned.
-  - In the measured run, bursts of three hooks at once met one running lane. Three hooks were declined before all three lanes were up: two prompts, answered from the cached base in 39–41 ms, and one Stop, which ran in process in 286 ms. Every hook of the four bursts after that was served.
-  - A burst that needs three lanes reaches them after two overflows, because a lane that is loading starts no other.
-- The server's event loop runs no hook, so a Stop's synchronous `ps` and `sysctl` calls no longer delay accepting other sessions' hooks.
-- A lane that restarts is cold until it warms, and its first prompt pays for cold code. A lane restart never takes the socket away, so it causes no `no_server` or `unreachable` window.
-- Exits after hooks that ran past half the budget remain at about 8% of served hooks. Each such exit now costs one lane. Bounded follow-up: record each lane exit by cause (overrun, undrained work, or abandoned cached-base preparation), then decide whether a hook that drained completely past half the budget still needs to exit. Verify the change against `laneExits` and the stage observations on the Mac.
+Measured on the Mac on 2026-11-30 at a load average of 6 to 18. Both sides ran at once, each with its own temporary home and store and its own copy of this repository's checkout, event store, and knowledge state. The old side ran `main` at `e830adc7e` as a single server. Footprint is the `phys_footprint` that `footprint <pid>` reports; it counts compressed and swapped pages, which the resident size leaves out.
+
+- **Idle memory does not grow.** After the same 60 hooks, one at a time (20 sessions of a prompt, a write claim, and a Stop), each side ran one process:
+
+  | State                           | `main`, single server             | This decision, server alone       |
+  | ------------------------------- | --------------------------------- | --------------------------------- |
+  | Right after start               | 185 MB resident, 141 MB footprint | 186 MB resident, 142 MB footprint |
+  | Right after the 60 hooks        | 319 MB resident, 301 MB footprint | 297 MB resident, 260 MB footprint |
+  | Five minutes after the last one | 61 MB resident, 183 MB footprint  | 61 MB resident, 176 MB footprint  |
+  | After a forced collection       | 146 MB footprint                  | 144 MB footprint                  |
+
+  Both served all 60 hooks, and no lane started.
+
+- **What the footprint is.** Five minutes idle, each server held 31–50 MB of JavaScript heap in use, 21 MB after a forced collection, in a heap of 91–101 MB. A heap snapshot of each held 38 MB, of which 20 MB was strings and 11 MB code, and the two differed by 0.1 MB. The rest of the footprint was pages V8 had freed and not returned (109–113 MB dirty in its region), 28–30 MB of malloc memory, and page tables. The lane modules add nothing measurable.
+- **Memory under overflow.** Three sessions at once, 90 hooks, started both lanes. Right after them the server held 359 MB of footprint and the lanes 349 MB and 332 MB, against 348 MB for the single server. Five minutes later both lanes had stopped, and the server alone held 198 MB, against 197 MB for the single server.
+- **What overflow buys.** In that run the single server served 54 hooks and declined 36 as `busy`. This decision served 87 and declined 3, each of which started a lane or met one loading. A claim's p95 fell from 556–792 ms to 60–95 ms, and a Stop's from 466–1,398 ms to 309–339 ms.
+- **The cost of starting on demand.** The hook that finds every process busy is declined, as every such hook was before. A prompt then gets the cached base, and a Stop or a claim runs in its own process. A lane process reported ready 201–205 ms after it was spawned. A pattern that overflows less often than every five minutes pays one decline each time.
+- **The server's event loop still runs its own hook.** A Stop's synchronous `ps` and `sysctl` calls delay accepting the next connection, as before. In the two runs above, this server answered every probe connection within 85 ms, and the single server within 125 ms.
+- **The server still exits after its own overrun**, about 8% of served hooks on 2026-11-29, and the socket is gone until the follower restarts it, as before. Its lanes finish and exit with it. Bounded follow-up: record each exit by cause (overrun, undrained work, or abandoned cached-base preparation), then decide whether a hook that drained completely past half the budget still needs to exit. Verify the change against `laneExits`, the server's restarts, and the stage observations on the Mac.
 - The launcher does not change. Every launcher version is served by lanes.
 - `context-stats.json` keeps schema version 1. Its new fields are additive.
 
 ## Verification
 
-- `terminal-context-lane.test.ts` runs a server with real lane processes.
-  - A held Stop occupies the only running lane. The next hook is declined as `busy`, with nothing run for it, and starts the second lane.
-  - The second lane then serves a hook while the Stop still holds the first.
-  - With both busy and no third lane allowed, the next hook is declined again.
-  - After both drained, the first lane takes the next hook.
+- `terminal-context-server.test.ts`: the server serves a hook itself while free, hands the next one to a lane with the bytes sent after its request line, declines when no lane is free, and finishes only after its own hook and its lanes.
+- `terminal-context-lane.test.ts`, with a real lane process:
+  - a held Stop occupies the server, and the next hook is declined as `busy`, with nothing run for it, and starts a lane;
+  - the lane then serves a hook while the Stop still holds the server;
+  - with both busy, the next hook is declined again;
+  - after both drained, the server takes the next hook itself.
   - A handed request whose commit arrived with it runs once. A client that leaves before `G` runs nothing and frees the lane. A lane that overran does not report itself idle.
 - `terminal-context-lanes.test.ts`:
-  - only the first lane starts with the server, and an overflow starts the next one, one at a time, up to the count;
+  - no lane starts with the server, and an overflow starts the next one, one at a time, up to the count;
   - a request goes to the lowest free ready lane;
-  - a lane after the first is told to finish once unused for the idle time, is not restarted, and starts again on the next overflow;
+  - a lane is told to finish once unused for the idle time, is not restarted, and starts again on the next overflow;
   - a failed handoff frees its lane;
-  - a lane that exits on its own restarts alone, with backoff, and one that never became ready waits for the next overflow;
+  - a lane that served and exits on its own restarts alone, with backoff, and one that never became ready waits for the next overflow;
   - finishing waits for every lane and restarts none.
-- `terminal-cached-base.test.ts`: two lanes keeping one checkout record one delivery, a hold younger than a minute stands, and an older one is taken over. With the hold removed, the test fails.
+- `terminal-cached-base.test.ts`: two processes keeping one checkout record one delivery, a hold younger than a minute stands, and an older one is taken over. With the hold removed, the test fails.
 - `terminal-context-warmth.test.ts` and `terminal-context-stats.test.ts` cover the remembered checkouts, the per-lane counts, and the removal of stale temporaries.
-- End to end, with the built runtime, a store in a temporary home, and a clone of this repository with a copy of its event store:
-  - the server started with one lane;
-  - six bursts of a prompt, a Stop, and a prompt declined three hooks in the first two bursts, while the second and third lane started, and served the other 15, with no lane exit;
-  - served prompts took 158–224 ms end to end, and served Stops 35–95 ms;
-  - five minutes without a hook stopped the second and third lane and left the server and the first lane;
-  - SIGTERM with three hooks in flight answered all three, removed the socket, wrote the stats without leaving a temporary, and every process exited;
-  - SIGKILL of the server made its lane exit.
+- The measurements under Consequences ran the built runtime as the server, restarted by a loop as the follower restarts it. Hooks went through the checkout's committed launcher.

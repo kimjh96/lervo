@@ -35,7 +35,7 @@ export interface TerminalContextServer {
   finish(): Promise<void>;
   /** Removes the socket now, only if it is still the one this server bound. */
   releaseSocket(): void;
-  /** Whether a request holds the server now, from its acceptance until it drained. */
+  /** Whether a request holds the server itself now, from its acceptance until it drained. */
   busy(): boolean;
 }
 
@@ -67,8 +67,9 @@ export interface TerminalContextRunner {
 }
 
 /**
- * Hands each accepted request to a worker process that serves one at a time (ADR-0677), so a
- * long Stop or prompt in one lane no longer turns the next session's hook away.
+ * Lanes take the requests that arrive while the server itself serves one (ADR-0677). Each lane is
+ * a process that serves one request at a time, so a long Stop or prompt in the server no longer
+ * turns the next session's hook away.
  */
 export interface TerminalContextLanes {
   /** Hands the connection and the bytes after its request line on; false when no lane is free. */
@@ -161,16 +162,17 @@ export function serveAcceptedTerminalContext(
 }
 
 /**
- * Listens on `socketPath` and checks each request. With `lanes`, it hands every request that
- * passed to a free lane; without, it serves one request at a time itself.
+ * Listens on `socketPath`, checks each request, and serves one request at a time itself. With
+ * `lanes`, a request that arrives while the server holds one goes to a free lane instead of being
+ * declined.
  */
 export function startTerminalContextServer(
   input: {
     socketPath: string;
     runtimeHash: string;
     environment: NodeJS.ProcessEnv;
-    onOutcome?: TerminalContextRunner["onOutcome"];
-  } & ({ lanes: TerminalContextLanes } | ({ lanes?: undefined } & TerminalContextRunner)),
+    lanes?: TerminalContextLanes;
+  } & TerminalContextRunner,
 ): TerminalContextServer {
   let bound: { dev: number; ino: number } | null = null;
   const own = effectiveTerminalContextEnvironment(terminalContextEnvironment(input.environment));
@@ -194,16 +196,14 @@ export function startTerminalContextServer(
   }
 
   function accept(socket: Socket, request: TerminalContextRequest, rest: Buffer) {
-    if (input.lanes !== undefined) {
-      // The lane owns the connection from here; this process keeps no copy of it.
+    if (busy) {
+      if (input.lanes === undefined) return decline(socket, "busy");
+      // A lane owns the connection from here; this process keeps no copy of it.
       connections.delete(socket);
-      if (!input.lanes.hand(socket, request, rest)) {
-        connections.add(socket);
-        decline(socket, "busy");
-      }
-      return;
+      if (input.lanes.hand(socket, request, rest)) return;
+      connections.add(socket);
+      return decline(socket, "busy");
     }
-    if (busy) return decline(socket, "busy");
     busy = true;
     acceptedConnections.add(socket);
     serveAcceptedTerminalContext(socket, request, rest, input, () => {
@@ -277,15 +277,17 @@ export function startTerminalContextServer(
   return {
     ready,
     releaseSocket,
-    busy: () => input.lanes?.busy() ?? busy,
+    busy: () => busy,
     finish: () => {
       server.close();
       releaseSocket();
       // A client counts itself committed once it read `A`, before its `G` arrives, so an accepted
       // connection is kept until it commits or its commit wait ends; any other has nothing to finish.
       for (const socket of connections) if (!acceptedConnections.has(socket)) socket.destroy();
-      if (input.lanes !== undefined) return input.lanes.finish();
-      return busy ? new Promise<void>((resolveIdle) => (idle = resolveIdle)) : Promise.resolve();
+      const drained = busy
+        ? new Promise<void>((resolveIdle) => (idle = resolveIdle))
+        : Promise.resolve();
+      return Promise.all([drained, input.lanes?.finish()]).then(() => undefined);
     },
     // Closing never waits on a request in flight: its client prints an empty context.
     close: () =>

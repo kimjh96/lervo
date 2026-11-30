@@ -36,7 +36,7 @@ export interface TerminalContextStats {
     request?: { kind: string; launcher?: string | undefined; lane?: number },
   ): void;
   answered(kind: string, milliseconds: number): void;
-  /** Notes a lane process that started: the first lane, an overflow, or a restart. */
+  /** Notes a lane process that started: on an overflow, or as a restart. */
   started(lane: number): void;
   /** Notes a lane that ended: retired as unused, or exited after an overrun or a crash. */
   ended(lane: number, exit: "retired" | "exited"): void;
@@ -61,13 +61,13 @@ export function terminalContextStats(
     servedBy: {} as Record<string, number>,
     /** Served hooks by kind: `prompt`, `stop`, or `tool`. */
     servedKinds: {} as Record<string, number>,
-    /** Served hooks by the lane that ran them, `1` first. */
+    /** Served hooks by the lane that ran them; `1` is the server itself. */
     servedLanes: {} as Record<string, number>,
-    /** Lane process starts by lane: the first lane, each overflow start, and each restart. */
+    /** Lane process starts by lane: each overflow start and each restart. */
     laneStarts: {} as Record<string, number>,
     /** Lanes that exited on their own, after an overrun or a crash, by lane. */
     laneExits: {} as Record<string, number>,
-    /** Lanes after the first that the server stopped as unused, by lane. */
+    /** Lanes that the server stopped as unused, by lane. */
     laneRetirements: {} as Record<string, number>,
     declined: {} as Record<string, number>,
     lastServedAt: null as string | null,
