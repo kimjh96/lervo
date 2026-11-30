@@ -289,11 +289,14 @@ mod tests {
             std::env::temp_dir().join(format!("lervo-link-pinned-{}", std::process::id()));
         std::fs::create_dir_all(&directory).unwrap();
         let program = directory.join("lervo");
-        std::fs::copy(
-            format!("{}/tests/fake-resident.sh", env!("CARGO_MANIFEST_DIR")),
-            &program,
-        )
-        .unwrap();
+        // Child processes write the stand-in, so no process holds it open for writing when the
+        // link runs it: Linux refuses to run such a file (`tests/support/mod.rs`).
+        let stand_in = format!("{}/tests/fake-resident.sh", env!("CARGO_MANIFEST_DIR"));
+        let copied = std::process::Command::new("cp")
+            .arg(stand_in)
+            .arg(&program)
+            .status();
+        assert!(copied.unwrap().success());
         let link = Arc::new(Link::new(
             program.display().to_string(),
             vec!["current".to_owned()],
@@ -304,9 +307,11 @@ mod tests {
         let ask = |route| link.request(list(), deadline, route, false);
         let (_, first) = ask(Route::Current).await.unwrap();
         let pin = link.pin(first).unwrap();
-        let mut text = std::fs::read_to_string(&program).unwrap();
-        text.push_str("# upgraded\n");
-        std::fs::write(&program, text).unwrap();
+        let upgraded = std::process::Command::new("sh")
+            .args(["-c", "printf '# upgraded\\n' >> \"$1\"", "sh"])
+            .arg(&program)
+            .status();
+        assert!(upgraded.unwrap().success());
         assert!(matches!(
             link.follow(deadline).await,
             Followed::Swapped(generation, _) if generation == first + 1

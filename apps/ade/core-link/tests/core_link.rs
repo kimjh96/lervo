@@ -4,11 +4,14 @@
 #![allow(clippy::unwrap_used)]
 #![cfg(unix)]
 
+mod support;
+
 use lervo_core_link::CoreLink;
 use lervo_session_core::ports::{ConversationMode, Core, Decoded, FailureCode, StreamDecoder};
 use lervo_session_core::status::SessionEvent;
 use lervo_session_core::transcript::{Content, Input};
 use serde_json::{Map, Value, json};
+use support::upgrade;
 
 fn core(program: &str) -> CoreLink {
     release(program, "current")
@@ -346,11 +349,7 @@ fn installed(name: &str) -> (std::path::PathBuf, std::path::PathBuf) {
         std::env::temp_dir().join(format!("lervo-core-link-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
     let program = directory.join("lervo");
-    std::fs::copy(
-        format!("{}/tests/fake-resident.sh", env!("CARGO_MANIFEST_DIR")),
-        &program,
-    )
-    .unwrap();
+    support::install(&program);
     let starts = directory.join("starts");
     let _ = std::fs::remove_file(&starts);
     (program, starts)
@@ -366,13 +365,6 @@ fn following(program: &std::path::Path, starts: &std::path::Path) -> CoreLink {
         ],
     )
     .unwrap()
-}
-
-/// Installs a new version over `program`, as an upgrade rewrites the file the link points to.
-fn upgrade(program: &std::path::Path) {
-    let mut text = std::fs::read_to_string(program).unwrap();
-    text.push_str("# upgraded\n");
-    std::fs::write(program, text).unwrap();
 }
 
 fn started(starts: &std::path::Path) -> usize {
@@ -598,14 +590,14 @@ async fn keeps_the_old_process_when_the_new_executable_exits_at_once() {
     let core = following(&program, &starts);
     core.command("workspace.list", none()).await.unwrap();
     let complete = std::fs::read_to_string(&program).unwrap();
-    std::fs::write(&program, "#!/bin/sh\nexit 1\n").unwrap();
+    support::write(&program, "#!/bin/sh\nexit 1\n");
     assert!(
         core.follow_install().await,
         "the outdated process still takes new work"
     );
     assert!(core.command("provider.list", none()).await.is_ok());
     assert_eq!(started(&starts), 1, "the outdated process kept serving");
-    std::fs::write(&program, format!("{complete}# upgraded\n")).unwrap();
+    support::write(&program, &format!("{complete}# upgraded\n"));
     assert!(
         !core.follow_install().await,
         "a later check starts the installed one"

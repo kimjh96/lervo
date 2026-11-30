@@ -12,6 +12,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+mod support;
+
 use lervo_core_link::CoreLink;
 use lervo_session_core::ports::{Core, CoreReport, FailureCode};
 use serde_json::{Map, Value, json};
@@ -33,11 +35,7 @@ impl Resident {
         let _ = std::fs::remove_dir_all(&directory);
         std::fs::create_dir_all(&directory).unwrap();
         let program = directory.join("lervo");
-        std::fs::copy(
-            format!("{}/tests/fake-resident.sh", env!("CARGO_MANIFEST_DIR")),
-            &program,
-        )
-        .unwrap();
+        support::install(&program);
         let starts = directory.join("starts");
         let core = CoreLink::new(
             program.display().to_string(),
@@ -189,9 +187,7 @@ async fn reports_a_process_the_session_host_let_go_as_released() {
     let resident = Resident::new("released");
     resident.list().await;
     // An upgrade swaps the process, and the old one, which nothing holds, is let go.
-    let mut text = std::fs::read_to_string(&resident.program).unwrap();
-    text.push_str("# upgraded\n");
-    std::fs::write(&resident.program, text).unwrap();
+    support::upgrade(&resident.program);
     assert!(!resident.core.follow_install().await);
     assert_eq!(resident.pids().len(), 2);
     assert_eq!(
