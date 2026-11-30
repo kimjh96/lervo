@@ -37,6 +37,13 @@ vi.mock("../src/resident-file-watch.js", () => ({
     return { stop: () => undefined, unwatched: [] };
   }),
 }));
+// The retention-only slice runs real Git and file reads, which finish in real time while fake
+// timers run ahead. In a real checkout on its base branch it went on to read the fixture's missing
+// `knowledgeState` and reported a TypeError, but only when Git answered before the test ended. Every
+// fixture here answers `off_base`, as a root that is no checkout does; loop-retention covers slices.
+vi.mock("../src/retention-only-slice.js", () => ({
+  runRetentionOnlySlice: vi.fn(async () => ({ kind: "off_base" as const })),
+}));
 
 /** `lervo repository hold` or `release` wrote the host hold store: every watch on it notifies. */
 function holdStoreChanged() {
