@@ -23,6 +23,8 @@ export interface OwedAnswer {
   /** The agent that asked. */
   readonly waiting: string;
   readonly atMs: number;
+  /** A turn that asked another agent first already reached the waiting agent as progress. */
+  readonly told?: true;
 }
 
 /** A turn the router handed the session host, which has not sent it yet. */
@@ -85,6 +87,12 @@ export type RoutingChange =
       readonly agentId: string;
       readonly waiting: string;
     }
+  | {
+      readonly kind: "told";
+      readonly workspaceId: string;
+      readonly agentId: string;
+      readonly waiting: string;
+    }
   | { readonly kind: "made"; readonly delivery: PendingDelivery }
   | { readonly kind: "taken"; readonly deliveryId: string }
   | { readonly kind: "delivered"; readonly turn: DeliveredTurn }
@@ -118,6 +126,17 @@ export function applyRoutingChange(state: RoutingState, change: RoutingChange): 
             owed.workspaceId !== change.workspaceId ||
             owed.agentId !== change.agentId ||
             owed.waiting !== change.waiting,
+        ),
+      };
+    case "told":
+      return {
+        ...state,
+        owed: state.owed.map((owed) =>
+          owed.workspaceId === change.workspaceId &&
+          owed.agentId === change.agentId &&
+          owed.waiting === change.waiting
+            ? { ...owed, told: true as const }
+            : owed,
         ),
       };
     case "made": {
@@ -214,7 +233,8 @@ function isOwed(value: unknown): value is OwedAnswer {
     text(owed.workspaceId) &&
     text(owed.agentId) &&
     text(owed.waiting) &&
-    time(owed.atMs)
+    time(owed.atMs) &&
+    (owed.told === undefined || owed.told === true)
   );
 }
 

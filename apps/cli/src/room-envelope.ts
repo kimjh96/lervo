@@ -16,12 +16,14 @@ export interface RoomEnvelope {
   readonly message: string;
   readonly recent: readonly RoomTurn[];
   /**
-   * Why the turn came: a mention, the answer to the agent's own mention, the first turn of a
+   * Why the turn came: a mention, the answer to the agent's own mention, or as `progress` the
+   * turn of an agent that owes it an answer and asked another agent first; the first turn of a
    * conversation the agent started for its own work, or of one a teammate handed it (ADR-0657),
    * or work sent by a teammate or, as `sent_own`, by the agent's own session in another
    * conversation it leads (ADR-0670).
    */
-  readonly reason: "mention" | "answer" | "start" | "handed" | "sent" | "sent_own" | "report";
+  readonly reason:
+    "mention" | "answer" | "progress" | "start" | "handed" | "sent" | "sent_own" | "report";
   /** For `sent_own`: the conversation the work came from, and how it relates to this one. */
   readonly fromConversation?: { readonly title: string; readonly relation: SendRelation };
   /** The conversation a turn crossed from, named on its last line so it can be read back. */
@@ -69,7 +71,7 @@ function recentWithin(turns: readonly RoomTurn[]): RoomTurn[] {
  */
 export function envelopeText(envelope: RoomEnvelope): string {
   const head =
-    envelope.reason === "answer"
+    envelope.reason === "answer" || envelope.reason === "progress"
       ? `${MARK} Answer from ${envelope.from} (${envelope.role}):`
       : `${MARK} From ${envelope.from} (${envelope.role}):`;
   const recent = recentWithin(envelope.recent);
@@ -82,17 +84,19 @@ export function envelopeText(envelope: RoomEnvelope): string {
   const guide =
     envelope.reason === "answer"
       ? `\n\n${MARK} Continue your work with this answer.`
-      : envelope.reason === "start"
-        ? `\n\n${MARK} You started this conversation for this work, and you lead it. Work here; mention @Name only when your work needs that agent's role or knowledge.`
-        : envelope.reason === "report"
-          ? `\n\n${MARK} ${envelope.from} reports from a sub-conversation it works in for you. Answer here; mention @${envelope.from} to answer it there.`
-          : envelope.reason === "sent"
-            ? `\n\n${MARK} ${envelope.from} sent you this work from another conversation. Do it here, in the conversation you lead; mention @${envelope.from} when you need it or when the work is done.`
-            : envelope.reason === "sent_own"
-              ? `\n\n${MARK} This work comes from ${ownConversation(envelope.fromConversation)}. Do it here. When it is done, send the result back there once with \`lervo workspace send\`: a few sends in a row between your conversations stop until the owner or another agent speaks in one of them.`
-              : envelope.reason === "handed"
-                ? `\n\n${MARK} ${envelope.from} started this conversation for your work and handed it to you: you lead it and change the files here. Do the work yourself; mention @${envelope.from} when you need it or when the work is done, and @Name for another agent's role or knowledge.`
-                : `\n\n${MARK} Answer here; your answer returns to ${envelope.from}. Mention @Name only when your work needs that agent's role or knowledge.`;
+      : envelope.reason === "progress"
+        ? `\n\n${MARK} ${envelope.from} asked another agent before finishing what you asked. Its answer to you is still owed and comes with a later turn; continue with what this one says.`
+        : envelope.reason === "start"
+          ? `\n\n${MARK} You started this conversation for this work, and you lead it. Work here; mention @Name only when your work needs that agent's role or knowledge.`
+          : envelope.reason === "report"
+            ? `\n\n${MARK} ${envelope.from} reports from a sub-conversation it works in for you. Answer here; mention @${envelope.from} to answer it there.`
+            : envelope.reason === "sent"
+              ? `\n\n${MARK} ${envelope.from} sent you this work from another conversation. Do it here, in the conversation you lead; mention @${envelope.from} when you need it or when the work is done.`
+              : envelope.reason === "sent_own"
+                ? `\n\n${MARK} This work comes from ${ownConversation(envelope.fromConversation)}. Do it here. When it is done, send the result back there once with \`lervo workspace send\`: a few sends in a row between your conversations stop until the owner or another agent speaks in one of them.`
+                : envelope.reason === "handed"
+                  ? `\n\n${MARK} ${envelope.from} started this conversation for your work and handed it to you: you lead it and change the files here. Do the work yourself; mention @${envelope.from} when you need it or when the work is done, and @Name for another agent's role or knowledge.`
+                  : `\n\n${MARK} Answer here; your answer returns to ${envelope.from}. Mention @Name only when your work needs that agent's role or knowledge.`;
   const source =
     envelope.source === undefined ? "" : `\n\n${MARK} Sent from conversation ${envelope.source}.`;
   return `${head}\n${envelope.message.trim()}${recalled}${guide}${source}`;

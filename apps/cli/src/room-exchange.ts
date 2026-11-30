@@ -107,8 +107,18 @@ export class RoomExchange {
     this.remember(room, { speaker: self.displayName, text });
     const mentioned = mentionedAgents(text, context.team).filter((id) => id !== self.agentId);
     const owed = new Set(this.routing.owedBy(context.workspaceId, self.agentId));
-    const { targets, settled } = turnTargets(mentioned, owed);
-    for (const id of settled) this.routing.settle(context.workspaceId, self.agentId, id);
+    const heard = new Set(this.routing.toldBy(context.workspaceId, self.agentId));
+    const turn = turnTargets(mentioned, owed, heard);
+    // Progress stays in its conversation. A waiting agent that a turn here reaches in another
+    // conversation, such as the agent that started this sub-conversation, would read a question
+    // meant for someone else as a report; it hears when the turn that asks no one ends.
+    const targets = turn.targets.filter(
+      (target) => target.reason !== "progress" || !this.crossings.crosses(context, target.agentId),
+    );
+    for (const id of turn.settled) this.routing.settle(context.workspaceId, self.agentId, id);
+    for (const target of targets)
+      if (target.reason === "progress")
+        this.routing.tell(context.workspaceId, self.agentId, target.agentId);
     if (targets.length === 0) return { events, deliveries };
     const now = this.now();
     room.deliveredAt = room.deliveredAt.filter((at) => now - at < EXCHANGE_WINDOW_MS);

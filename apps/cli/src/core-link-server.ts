@@ -248,10 +248,13 @@ export class CoreLinkServer {
       }
       this.decoders.set(decoderId, this.handlers.createDecoder(request.provider as string));
       this.pendingUsage.delete(decoderId);
+      // A decoder that opens again without naming its session keeps the one it served: a
+      // session host that lost its record of this process's commands opens it so, and on
+      // 2026-11-30 a lead's mentions went unrouted for 25 minutes that way.
       if (typeof request.sessionId === "string") {
         this.decoderSessions.set(decoderId, request.sessionId);
         this.rooms.opened(decoderId, request.sessionId, ...roomReads(request));
-      } else this.decoderSessions.delete(decoderId);
+      }
       this.decoded(request.id, []);
     } catch (error) {
       this.fail(request.id, error);
