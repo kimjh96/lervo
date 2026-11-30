@@ -146,6 +146,12 @@ pub enum Decoded {
     Delivery(RoomDelivery),
 }
 
+/// `room.join`'s argument that names the sessions the session host runs. The core knows which
+/// sessions an agent has in a conversation, and only the session host knows which of them run, so
+/// with it the core continues the agent's running session instead of starting a second one
+/// beside it (Lervo ADE rooms, "The core link and the session host").
+pub const RUNNING_SESSIONS: &str = "runningSessionIds";
+
 /// A turn for another agent of the conversation (Lervo ADE rooms, "The core link and the session
 /// host"). The session host gives it to the agent's session, joining the agent first through
 /// `room.join` when it has none, and after the session's running turn.

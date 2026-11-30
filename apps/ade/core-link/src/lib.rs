@@ -23,7 +23,7 @@ use std::time::Duration;
 
 use lervo_session_core::ports::{
     CommandOutcome, ConversationMode, Core, CoreErrors, CoreReport, CoreReports, Failure,
-    FailureCode, Launch, TranscriptPage,
+    FailureCode, Launch, RUNNING_SESSIONS, TranscriptPage,
 };
 use lervo_session_protocol::codec::CodecError;
 use lervo_session_protocol::core_link::{CoreLinkCodec, CoreLinkResponse};
@@ -63,6 +63,9 @@ const DECODER_IMAGES: &str = "decoder.images";
 /// A core that advertises it shows the agents' questions with choices and answers them through
 /// `decoder.answer`, so this session host asks it to launch native sessions that ask that way.
 const DECODER_QUESTIONS: &str = "decoder.questions";
+/// A core that advertises it reads `room.join`'s `runningSessionIds` and continues the agent's
+/// session that runs. No other core hears the argument.
+const ROOM_RUNNING: &str = "room.running";
 
 /// The Lervo core through the resident process.
 #[derive(Clone)]
@@ -250,7 +253,15 @@ impl Core for CoreLink {
             return Err(failures::unsupported());
         }
         let base = BASE_COMMANDS.contains(&command);
+        if !base {
+            // An argument below depends on what the running process advertised, so the record
+            // describes that process before the request is built.
+            self.learn_current(COMMAND_DEADLINE, Ask::Again).await?;
+        }
         let mut arguments = arguments;
+        if command == "room.join" && self.advertiser_of(ROOM_RUNNING).is_none() {
+            arguments.remove(RUNNING_SESSIONS);
+        }
         if command == "workspace.start" && self.advertiser_of(DECODER_QUESTIONS).is_some() {
             // This session host shows the agents' questions with choices (Lervo ADE sessions,
             // "Questions"); the core decides whether the provider can ask that way.

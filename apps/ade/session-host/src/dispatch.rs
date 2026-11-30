@@ -39,11 +39,12 @@ impl<C: Core> Host<C> {
                 let host = Arc::clone(self);
                 tokio::spawn(async move {
                     let request = command.request_id;
-                    match host
-                        .core
-                        .command(command.command.as_str(), command.arguments)
-                        .await
-                    {
+                    let arguments = if joins {
+                        host.joining(command.arguments)
+                    } else {
+                        command.arguments
+                    };
+                    match host.core.command(command.command.as_str(), arguments).await {
                         Err(failure) => reply.send(messages::core_failed(&request, &failure)),
                         Ok(outcome) => {
                             reply.send(messages::application_result(&request, outcome.result));
