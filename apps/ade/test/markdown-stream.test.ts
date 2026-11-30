@@ -87,6 +87,14 @@ describe("the end of a streaming reply", () => {
     }
   });
 
+  it("closes past an open run of the other mark, as the final render does", () => {
+    // `***` closes the strong and then the emphasis around the strikethrough that never closed.
+    const text = "*a ~~b **c*** and the rest";
+    expect(settleTail(text)).toBe(text);
+    expect(render(text, false)).toContain("<strong>c</strong></em>");
+    expect(render(text, true)).toBe(render(text, false));
+  });
+
   it("drops marks that mark nothing yet and never drops a word", () => {
     expect(settleTail("a **")).toBe("a ");
     expect(settleTail("**bold*")).toBe("**bold**");
