@@ -55,6 +55,7 @@ One session host runs per OS user. Its owner-only directory is `~/Library/Applic
 - `connection-token`, the token, at mode 0600;
 - `conversations/`, one conversation index per native session;
 - `diagnostics.log` and `diagnostics.log.1`, the diagnostics log at mode 0600 (see "Privacy and failure");
+- `core-stderr.log` and `core-stderr.log.1`, the resident core's standard error at mode 0600 (see "Privacy and failure");
 - `session-claims/`, at mode 0700, the claims of provider sessions (below). Only the platform default directory holds it.
 
 The session host removes the socket and the token when it shuts down. Its sessions end with it.
@@ -201,10 +202,23 @@ A count that is not a non-negative integer, a `startLine` below 1, or a `kind` o
 
 - Conversation text crosses only the owner-only local channel. Logs on either side record message kinds, identifiers, and sizes, never message bodies or terminal bytes.
 - **The diagnostics log.** The session host writes `diagnostics.log` in its state directory, one JSON line per event.
-  - Events: `host.started`, `accept.failed`, `connection.opened`, `connection.ended` with the code it ended with, `request.failed` with its code, its `reason`, and, for a failure the core reported, the core's `coreCode` and `stage` (codes, never text; [core link](ade-core-link.md), "Failure meaning"), `session.started` with the session, its mode, and its channel, `session.refused` with the session and the reason `session_held_elsewhere`, and `claim.unavailable` with the session ("Session claims").
+  - Events: `host.started`, `accept.failed`, `connection.opened`, `connection.ended` with the code it ended with, `request.failed` with its code, its `reason`, and, for a failure the core reported, the core's `coreCode` and `stage` (codes, never text; [core link](ade-core-link.md), "Failure meaning"), `session.started` with the session, its mode, and its channel, `session.refused` with the session and the reason `session_held_elsewhere`, `claim.unavailable` with the session ("Session claims"), and `core.exited`, defined below.
   - Values: numbers, and strings that look like codes or identifiers. Anything else is written as `redacted`, so no message body, file path, or terminal byte can reach the log.
+  - **`core.exited`.** A resident core process ended ([core link](ade-core-link.md), "Transport").
+    - Required fields: `generation`, which start of the resident process it was, counting from 1 since the session host started; `uptimeMs`, how long it ran; `inFlight`, the number of requests that waited for its answer and failed with it; and `cause`.
+    - Fields present when the system gave the value: `pid`, the process's ID on the host; `exitCode`, the status it exited with; and `signal`, the number of the signal that ended it. A process has an `exitCode` or a `signal`, never both. An entry with neither means the session host could not observe the end.
+    - `cause` is one of four codes. `exited`: the process ended while the session host still used it. `released`: the session host let it go, by closing its input, while the link to it worked. That is the end of a process that drained after a CLI upgrade, or of a new one that never became current. `killed`: a process the session host let go did not end within 10 seconds and was killed. `link_broken`: the process sent a message that failed validation or a line beyond 16 MiB, so the session host stopped reading it and let it go.
+    - Privacy: numbers and codes only. A process ID names no person and no path.
+    - Failure meaning: `released` is routine and loses nothing. `exited` is a lost process: every request counted in `inFlight` failed with `application_unavailable`, and the next request started a new process. Each stream decoder request among them lost the output or the message it carried, which shows as the `core_link_unavailable` notice in its conversation, and the core lost what it held in memory. `exitCode` 1 with `core_link_message_invalid` in `core-stderr.log` means the session host sent a request the core could not validate. A `signal` means something outside the core ended it, such as the system under memory pressure or a person. `killed` and `link_broken` are defects to report with the entry and the lines of `core-stderr.log` at that time.
+    - A session host that shuts down ends its resident processes with it and records nothing for them; the next `host.started` marks that.
   - Bounds: the file rotates to `diagnostics.log.1` at 512 KiB, so the log holds at most 1 MiB.
   - Writing: a writer thread owns the file, and an entry that finds its queue full is dropped, so the log never delays the host.
+- **The resident core's standard error.** The session host writes what each resident core process says on standard error to `core-stderr.log` in its state directory. Before 2026-11-30 it was discarded, so a core that ended left no reason.
+  - Content: the core's own text, unchanged, in chunks of at most 8 KiB. A line `# atMs=<ms> generation=<n>` precedes each chunk, so a chunk can be matched to a `core.exited` entry by generation and time.
+  - Privacy: the text can name file paths and anything else the core chose to print. It therefore stays in this file, at mode 0600 inside the owner-only state directory. No protocol message carries it, the interface never reads or shows it, and the diagnostics log never quotes it.
+  - Bounds: the file rotates to `core-stderr.log.1` at 256 KiB, so the log holds at most 512 KiB.
+  - Writing: a writer thread owns the file, and a chunk that finds its queue full is dropped, so the log never delays the core link. A log that cannot open keeps nothing, and the session host serves as before.
+  - A session host that is killed leaves the pipe without a reader. A resident process that writes to standard error after that ends on the write; one that does not write ends when its input closes, as before.
 - A message that fails schema validation closes the connection with `message_invalid` on the receiving side. The sender learns of it from the closed connection and reconnects.
 - `request.failed` carries one of these codes:
   - `workspace_start_failed`, `provider_cli_unavailable`, and `provider_login_unavailable`, as the sessions specification defines them;
