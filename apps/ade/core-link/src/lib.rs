@@ -131,36 +131,73 @@ impl CoreLink {
     }
 
     async fn launch(&self, request: Value) -> Result<CommandOutcome, Failure> {
-        self.launch_on(request, None, false)
+        self.launch_current(request, false)
             .await
             .map(|(outcome, _)| outcome)
     }
 
-    async fn launch_on(
+    /// Sends `request` to the current resident process, started first when none runs, and
+    /// answers with the generation that answered.
+    async fn launch_current(
         &self,
         request: Value,
-        generation: Option<u64>,
         refresh: bool,
     ) -> Result<(CommandOutcome, u64), Failure> {
         let (response, answered_by) = self
-            .ask_on(request, COMMAND_DEADLINE, generation, refresh)
+            .ask_on(request, COMMAND_DEADLINE, None, refresh)
             .await?;
-        match response {
-            CoreLinkResponse::CoreResultResponse(response) => Ok((
-                CommandOutcome {
-                    result: response.result,
-                    launch: response.launch.map(events::launch),
-                },
-                answered_by,
-            )),
-            CoreLinkResponse::CoreFailedResponse(response) => Err(failures::from_core(
-                &response.code,
-                response.stage.map(|stage| stage.to_string()),
-            )),
-            CoreLinkResponse::DecoderDecodedResponse(_)
-            | CoreLinkResponse::TranscriptPageResponse(_) => {
-                Err(Failure::new(FailureCode::ApplicationFailed))
+        outcome(response).map(|outcome| (outcome, answered_by))
+    }
+
+    /// Sends a command outside the base three only to the process that advertised it. When the
+    /// record does not describe the process running now, as after the advertising one ended, that
+    /// process is asked what it advertises first, so a command sent right after a restart is
+    /// refused only when the new process does not name it.
+    ///
+    /// The advertising process can still end, or be replaced, between that asking and the
+    /// request. The link then answers `Replaced` before it writes anything, so the process
+    /// running now is asked once more and the command goes to it. Only that request, which was
+    /// never sent, is repeated: a command that writes runs at most once.
+    async fn launch_advertised(
+        &self,
+        command: &str,
+        request: &Value,
+    ) -> Result<(CommandOutcome, u64), Failure> {
+        let mut repeated = false;
+        loop {
+            self.learn_current(COMMAND_DEADLINE, Ask::Again).await?;
+            let generation = self
+                .advertiser_of(command)
+                .ok_or_else(failures::unsupported)?;
+            let route = Route::Only(generation);
+            match self
+                .ask_along(request.clone(), COMMAND_DEADLINE, route, false)
+                .await
+            {
+                Err(LinkError::Replaced) if !repeated => repeated = true,
+                Err(error) => return Err(failures::from_link(&error)),
+                Ok((response, answered_by)) => {
+                    return outcome(response).map(|outcome| (outcome, answered_by));
+                }
             }
+        }
+    }
+}
+
+/// What a command's response means: its result and launch, or the failure the core reported.
+fn outcome(response: CoreLinkResponse) -> Result<CommandOutcome, Failure> {
+    match response {
+        CoreLinkResponse::CoreResultResponse(response) => Ok(CommandOutcome {
+            result: response.result,
+            launch: response.launch.map(events::launch),
+        }),
+        CoreLinkResponse::CoreFailedResponse(response) => Err(failures::from_core(
+            &response.code,
+            response.stage.map(|stage| stage.to_string()),
+        )),
+        CoreLinkResponse::DecoderDecodedResponse(_)
+        | CoreLinkResponse::TranscriptPageResponse(_) => {
+            Err(Failure::new(FailureCode::ApplicationFailed))
         }
     }
 }
@@ -201,10 +238,8 @@ impl Core for CoreLink {
     }
 
     /// Sends a base command to any resident process and any other command only to the process
-    /// that advertised it, and checks the result against the command's schema. When the record
-    /// does not describe the process running now, as after the advertising one ended, that
-    /// process is asked what it advertises first, so a command sent right after a restart is
-    /// refused only when the new process does not name it.
+    /// that advertised it (`launch_advertised`), and checks the result against the command's
+    /// schema.
     async fn command(
         &self,
         command: &str,
@@ -214,15 +249,7 @@ impl Core for CoreLink {
         if !codec.knows_command(command) {
             return Err(failures::unsupported());
         }
-        let generation = if BASE_COMMANDS.contains(&command) {
-            None
-        } else {
-            self.learn_current(COMMAND_DEADLINE, Ask::Again).await?;
-            Some(
-                self.advertiser_of(command)
-                    .ok_or_else(failures::unsupported)?,
-            )
-        };
+        let base = BASE_COMMANDS.contains(&command);
         let mut arguments = arguments;
         if command == "workspace.start" && self.advertiser_of(DECODER_QUESTIONS).is_some() {
             // This session host shows the agents' questions with choices (Lervo ADE sessions,
@@ -230,15 +257,17 @@ impl Core for CoreLink {
             arguments.insert("questions".to_owned(), Value::Bool(true));
         }
         let request = json!({"kind": "core.command", "command": command, "arguments": arguments});
-        let (outcome, answered_by) = self
-            .launch_on(request, generation, generation.is_none())
-            .await?;
+        let (outcome, answered_by) = if base {
+            self.launch_current(request, true).await?
+        } else {
+            self.launch_advertised(command, &request).await?
+        };
         codec
             .validate_result(command, &outcome.result)
             .map_err(|_| failures::result_invalid())?;
         if command == "workspace.list" {
             self.record_advertised(answered_by, &outcome.result);
-        } else if generation.is_none() && self.advertised_generation() != Some(answered_by) {
+        } else if base && self.advertised_generation() != Some(answered_by) {
             // A base command started a new resident process, which has advertised nothing yet.
             // Ask it now, so a session this command launches names itself to that process at
             // once instead of after the interface's next workspace list. A failure leaves the
