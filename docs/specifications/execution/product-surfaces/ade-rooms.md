@@ -106,7 +106,13 @@ What is not recovered yet:
 - A delivery the core made whose `decoder.decoded` answer the session host never read, because the answer came after the 30 second deadline or the process ended first. The core cannot tell it from a delivery that waits behind a running turn, so it does not offer it again. The session host must first ignore a `deliveryId` it already accepted.
 - A recovered delivery on a host where no session produces output. It waits, in memory, for the next decoder answer. A process that ends meanwhile loses it.
 - The conversation a report came from ("Sub-conversations"), which the core still keeps in memory. After a restart, the answer to a report joins the reporter in the parent conversation instead of going back down.
-- The owner's turn whose mentions the core could not route. `room.route` only reads, so asking again is safe, and the ADE may repeat it until the core answers.
+- The owner's turn whose mention check failed. `room.route` fails with `application_unavailable` in two ways, and the core sees neither, so it can neither record the check nor repeat it:
+  - the resident process cannot start, or exits with the request waiting;
+  - the session host holds no record that the running process advertised `room.route`, and refuses the request with `reason: command_unsupported` without sending it ([core link](ade-core-link.md), "Failure meaning"). That lasts from a process's start until a base command or a decoder records its commands, so it happens while the core runs.
+
+  The turn then reaches the lead alone, and the reply card says so. `room.route` only reads, so asking again is safe. The fix is the ADE's: ask `workspace.list`, which starts the process and records its commands, then ask `room.route` again before giving the turn to the lead alone.
+
+- A delivery the session host could not perform because it refused `room.join` the same way. It shows as `room_delivery_failed` and is not tried again ("State, events, privacy, and failure meaning").
 
 ## The ADE
 
@@ -253,5 +259,5 @@ Channels may later group conversations by topic, as Discord channels group threa
 ## Open items
 
 - How long a joined agent's session stays open after its last turn before the session host stops it.
-- The four gaps "Answers across a restart" lists: deliveries whose answer the session host never read, recovered deliveries on a host with no decoder traffic, the conversation a report came from, and the owner's turn the core could not route. The first two and the last need the session host or the ADE.
+- The gaps "Answers across a restart" lists: deliveries whose answer the session host never read, recovered deliveries on a host with no decoder traffic, the conversation a report came from, and the mention check and the `room.join` the session host refuses. All but the third need the session host or the ADE.
 - Why the resident core routed nothing for delivered turns from 02:26 to 03:05 UTC on 2026-11-30 while it still ran. It recorded the usage of those turns, so it saw them end. The likeliest cause is a session whose conversation the core had not loaded, which now waits for the load instead of being dropped; the process's own output, once the session host keeps it, will say.
