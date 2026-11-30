@@ -191,7 +191,7 @@ async fn reports_a_process_the_session_host_let_go_as_released() {
     // An upgrade swaps the process, and the old one, which nothing holds, is let go.
     let mut text = std::fs::read_to_string(&resident.program).unwrap();
     text.push_str("# upgraded\n");
-    std::fs::write(&resident.program, text).unwrap();
+    replace(&resident.program, &text);
     assert!(!resident.core.follow_install().await);
     assert_eq!(resident.pids().len(), 2);
     assert_eq!(
@@ -205,4 +205,24 @@ async fn reports_a_process_the_session_host_let_go_as_released() {
             cause: "released",
         }
     );
+}
+
+/// Puts `text` in place of the executable at `program`, as an installer renames a new file over
+/// the old one. The text reaches the file through `cp`, so this process never holds the new file
+/// open for writing: on Linux, a process started from a file that a forked child of another test
+/// still holds open for writing fails with `ETXTBSY`, which made follow checks flaky in CI.
+fn replace(program: &std::path::Path, text: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let name = program.file_name().unwrap().to_string_lossy().into_owned();
+    let source = program.with_file_name(format!("{name}.source"));
+    let staged = program.with_file_name(format!("{name}.staged"));
+    std::fs::write(&source, text).unwrap();
+    let copied = std::process::Command::new("cp")
+        .arg(&source)
+        .arg(&staged)
+        .status()
+        .unwrap();
+    assert!(copied.success());
+    std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::rename(&staged, program).unwrap();
 }
