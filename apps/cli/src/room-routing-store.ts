@@ -14,10 +14,10 @@ import {
   type DeliveredTurn,
   EMPTY_ROUTING_STATE,
   type PendingDelivery,
-  readRoutingState,
   type RoutingChange,
   type RoutingState,
 } from "./room-routing-state.js";
+import { readRoutingState } from "./room-routing-read.js";
 import { keepUnreadableRouting } from "./room-routing-unreadable.js";
 
 const MAX_FILE_BYTES = 4 * 1024 * 1024;

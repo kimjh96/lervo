@@ -4,12 +4,12 @@ import {
   applyRoutingChange,
   type DeliveredTurn,
   EMPTY_ROUTING_STATE,
-  readRoutingState,
   ROUTING_ANSWERED_LIMIT,
   ROUTING_KEPT_MS,
   type RoutingChange,
   type RoutingState,
 } from "../src/room-routing-state.js";
+import { readRoutingState } from "../src/room-routing-read.js";
 
 const mention = {
   repositoryRoot: "/repo",
