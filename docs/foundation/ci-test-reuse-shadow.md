@@ -11,6 +11,8 @@ One rule governs every part: anything the recorder or the predictor cannot prove
 
 **Job.** `Test reuse shadow` needs the plan, the build and the test shards. It runs when coverage is full, tests were not reused, the build succeeded, the shards succeeded or failed, and `LERVO_CI_TEST_LEDGER` is not `off`. It has `continue-on-error`, no job needs it, and the aggregate does not read it. It uses the workflow's read-only token (`contents: read`, `actions: read`), no secret, and only actions pinned to the SHAs other jobs use. Its entrypoint `scripts/quality/ci-test-shadow.mjs` prints one line and exits 0 on any failure.
 
+**Deadline.** The comparison step has its own 25-minute deadline and `continue-on-error`, inside a 35-minute job. A job that reaches its own deadline is cancelled, `continue-on-error` does not cover that, and the whole run then ends `cancelled`. Release preparation admits only a successful run, so on 2026-11-30 a comparison that grew past the former 15-minute job deadline blocked the `v0.75.3` tag. A slow comparison now ends as a failed step, and the job still publishes what it wrote.
+
 **Reconstructed tree.** The job checks out the run's revision, installs with the frozen lockfile and restores the run's validated build. That is the tree each shard started from, before any test could change it. It refuses ledgers recorded for another revision.
 
 ## What the recorder adds for reuse

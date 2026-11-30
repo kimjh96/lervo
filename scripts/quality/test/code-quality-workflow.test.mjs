@@ -365,6 +365,10 @@ it("compares predicted test reuse in a shadow job that can never fail the run", 
   );
   const compare = job.steps[names.indexOf("Compare predicted reuse with this run's results")];
   assert.deepEqual(compare.env, { GH_TOKEN: "${{ github.token }}" });
+  // A job timeout cancels the run, which blocks release preparation; a step timeout under
+  // continue-on-error only fails the step. Leave ten minutes for setup and publication.
+  assert.equal(compare["continue-on-error"], true);
+  assert.ok(compare["timeout-minutes"] + 10 <= job["timeout-minutes"]);
   assert.match(compare.run, /^node scripts\/quality\/ci-test-shadow\.mjs /u);
   const uploads = job.steps.filter(({ uses }) => uses?.startsWith("actions/upload-artifact@"));
   assert.deepEqual(
