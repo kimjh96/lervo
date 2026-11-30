@@ -3,6 +3,7 @@ import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   decideKnowledgeWrite,
   foldKnowledgeStore,
+  knowledgeAuthority,
   knowledgeRuleSetDigest,
   KNOWLEDGE_STORE_LEDGER_EVENT_TYPES,
   sha256,
@@ -58,6 +59,34 @@ export function readKnowledgeStore(storage: KnowledgeStoreStorage): KnowledgeSto
 /** Whether this repository's writer records schema 19 events yet. */
 export function knowledgeStoreWritable(storage: KnowledgeStoreStorage): boolean {
   return (storage.writableEventSchemaVersion ?? 1) >= KNOWLEDGE_STORE_EVENT_SCHEMA_VERSION;
+}
+
+/**
+ * Where an owner rule captured in this checkout goes (product owner, 2026-12-01). Two clones of a
+ * project on one host share its store but each activates its own event writer. Once the project's
+ * authority is `store`, a clone whose writer is older than schema 19 can write neither the store
+ * nor its own rule files, which no store reader reads. Its captured rule is therefore held in its
+ * capture queue, with attention that the rule applies after an upgrade, and retried once the
+ * follower activates schema 19 there. Nothing is dropped and nothing goes where no one reads it.
+ */
+export type KnowledgeOwnerWriteRoute =
+  | { route: "repository" }
+  | { route: "store" }
+  | {
+      route: "held";
+      reason: "knowledge_writer_upgrade_pending";
+      writableEventSchemaVersion: number;
+    };
+
+export function knowledgeOwnerWriteRoute(storage: KnowledgeStoreStorage): KnowledgeOwnerWriteRoute {
+  if (knowledgeAuthority(readKnowledgeStore(storage), storage.manifest.projectId) === "repository")
+    return { route: "repository" };
+  if (knowledgeStoreWritable(storage)) return { route: "store" };
+  return {
+    route: "held",
+    reason: "knowledge_writer_upgrade_pending",
+    writableEventSchemaVersion: storage.writableEventSchemaVersion ?? 1,
+  };
 }
 
 function requireWritable(storage: KnowledgeStoreStorage): void {

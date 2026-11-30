@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, expect, it, vi } from "vitest";
-import { createEventReaderCapabilities } from "@lervo/event-contract";
+import { createEventReaderCapabilities, readableEventSchemaVersions } from "@lervo/event-contract";
 import {
   applyInitPlan,
   createInitPlan,
@@ -255,9 +255,11 @@ it("drains admitted work on close and keeps admission failures separate from ina
 });
 
 it("rejects an unsupported required writer without admitting work", () => {
-  expect(() => createProjectStoragePool(undefined, { minimumEventSchemaVersion: 20 as 6 })).toThrow(
-    TypeError,
-  );
+  // One past the newest version this release reads, so a new schema never makes it supported.
+  const unsupported = Math.max(...readableEventSchemaVersions) + 1;
+  expect(() =>
+    createProjectStoragePool(undefined, { minimumEventSchemaVersion: unsupported as 6 }),
+  ).toThrow(TypeError);
 });
 
 it("preserves cleanup failure when discarding an inactive retained writer", async () => {

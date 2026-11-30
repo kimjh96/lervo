@@ -10,13 +10,14 @@ import {
   loadProjectManifest,
   resolveProjectPaths,
 } from "@lervo/project";
-import type { ProjectStorage } from "@lervo/project-storage";
+import type { KnowledgeStoreStorage, ProjectStorage } from "@lervo/project-storage";
 import { sha256, type KnowledgeWriteRequest } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
   acknowledgeKnowledge,
   KnowledgeStoreError,
+  knowledgeOwnerWriteRoute,
   readKnowledgeContent,
   readKnowledgeStore,
   writeKnowledge,
@@ -207,5 +208,58 @@ describe("knowledge store over project storage (ADR-0687)", () => {
       acknowledgeKnowledge(storage, { sessionDigest, agentId, version: 0, appliedRuleIds: [] }),
     ).toThrow(KnowledgeStoreError);
     expect(readKnowledgeStore(storage).version).toBe(0);
+  });
+
+  it("holds an owner rule captured in a clone whose writer is older than the store's authority", async () => {
+    // Clone A activated schema 19 and migrated the project; clone B, on the same host, is at 18.
+    const cloneA = await project(19);
+    const cloneB: KnowledgeStoreStorage = { ...cloneA, writableEventSchemaVersion: 18 };
+    expect(knowledgeOwnerWriteRoute(cloneB)).toEqual({ route: "repository" });
+    cloneA.events.append({
+      eventId: "evt_knowledgemigrated01",
+      projectId: cloneA.manifest.projectId,
+      runId: "run_knowledgemigrate1",
+      sessionId: "ses_knowledgemigrate1",
+      type: "knowledge.migration.recorded",
+      schemaVersion: 19,
+      occurredAt: "2026-12-01T08:00:00.000Z",
+      actor: { kind: "system" },
+      policyVersion: sha256("lervo.knowledge-store.v1"),
+      payload: {
+        projectId: cloneA.manifest.projectId,
+        repositoryId: cloneA.manifest.projectId,
+        planId: `kmp_${"2".repeat(24)}`,
+        phase: "applied",
+        itemCount: 0,
+        planDigest: sha256("plan"),
+        storeVersion: 0,
+        occurredAt: "2026-12-01T08:00:00.000Z",
+      },
+    });
+    expect(knowledgeOwnerWriteRoute(cloneA)).toEqual({ route: "store" });
+    // B neither writes the store nor its own files, which no store reader reads: it holds the rule.
+    expect(knowledgeOwnerWriteRoute(cloneB)).toEqual({
+      route: "held",
+      reason: "knowledge_writer_upgrade_pending",
+      writableEventSchemaVersion: 18,
+    });
+    const korean = rule("Respond to the owner in Korean.");
+    await expect(
+      writeKnowledge(cloneB, {
+        request: ownerWrite(requestId("b"), 0, korean.contentHash),
+        contents: new Map([[korean.contentHash, korean.bytes]]),
+        writer: "local",
+      }),
+    ).rejects.toMatchObject({ code: "knowledge_store_inactive" });
+    // Once the follower activates 19 in B, the held rule is retried and reaches the store.
+    const upgraded: KnowledgeStoreStorage = { ...cloneA, writableEventSchemaVersion: 19 };
+    expect(knowledgeOwnerWriteRoute(upgraded)).toEqual({ route: "store" });
+    expect(
+      await writeKnowledge(upgraded, {
+        request: ownerWrite(requestId("b"), 0, korean.contentHash),
+        contents: new Map([[korean.contentHash, korean.bytes]]),
+        writer: "local",
+      }),
+    ).toMatchObject({ outcome: "publish", version: 1 });
   });
 });

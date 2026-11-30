@@ -1,11 +1,12 @@
 import { execFile } from "node:child_process";
 import { access, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
-import { openKnowledgeStoreStorage } from "@lervo/project-storage";
+import { knowledgeStoreDirectory, openKnowledgeStoreStorage } from "@lervo/project-storage";
+import { defaultRepositoryRegistryPath } from "@lervo/repository-registry";
 import { sha256 } from "@lervo/repository-knowledge";
 import { writeKnowledge } from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -21,15 +22,19 @@ import type { CliIo } from "../src/types.js";
 
 const execute = promisify(execFile);
 const roots: string[] = [];
-const home = process.env.HOME;
-// ADR-0687: the store lives under the Lervo home, so each test gets its own home.
+const configured = process.env.LERVO_USER_STATE_DIRECTORY;
+/** This test's Lervo state directory, where ADR-0687 keeps the project's knowledge store. */
+let stateDirectory = "";
+// The CLI resolves the store through the existing user-state setting, which each test points at
+// its own directory; no new setting and no HOME change.
 beforeEach(async () => {
-  const root = await mkdtemp(resolve(tmpdir(), "lervo-knowledge-store-home-"));
-  roots.push(root);
-  process.env.HOME = root;
+  stateDirectory = await mkdtemp(resolve(tmpdir(), "lervo-knowledge-store-state-"));
+  roots.push(stateDirectory);
+  process.env.LERVO_USER_STATE_DIRECTORY = stateDirectory;
 });
 afterEach(async () => {
-  process.env.HOME = home;
+  if (configured === undefined) delete process.env.LERVO_USER_STATE_DIRECTORY;
+  else process.env.LERVO_USER_STATE_DIRECTORY = configured;
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
@@ -85,7 +90,7 @@ async function repository(schema: 18 | 19 = 19): Promise<string> {
 
 /** Moves the fixture's authority to the store, as migration apply does, with the given rules. */
 async function migrate(root: string, rules: Map<string, string>) {
-  const storage = await openKnowledgeStoreStorage(root);
+  const storage = await openKnowledgeStoreStorage(root, { home: stateDirectory });
   try {
     const contents = new Map<string, Uint8Array>();
     const changes = [...rules].map(([itemId, text]) => {
@@ -161,7 +166,7 @@ describe("lervo knowledge rules, skills, and ack (ADR-0687)", () => {
     expect(shown.stdout.join("")).toBe("# Use Korean always.\n\nAlways answer in Korean.\n");
   });
 
-  it("keeps the store under the Lervo home, so a second clone of the project reads it", async () => {
+  it("keeps the store in the user-state directory, so a second clone of the project reads it", async () => {
     const root = await repository();
     await migrate(root, new Map([[ruleId, korean]]));
     // Another checkout of the same project on this host: no store of its own in its .lervo/state.
@@ -170,8 +175,17 @@ describe("lervo knowledge rules, skills, and ack (ADR-0687)", () => {
     expect(await runKnowledgeRules(["--json"], listing.value), listing.stderr.join("")).toBe(0);
     expect(JSON.parse(listing.stdout.join(""))).toMatchObject({ authority: "store", version: 1 });
     await expect(
-      access(resolve(process.env.HOME!, ".lervo/knowledge/prj_knowledgecmd01/events.sqlite")),
+      access(resolve(stateDirectory, "knowledge/prj_knowledgecmd01/events.sqlite")),
     ).resolves.toBeUndefined();
+  });
+
+  it("resolves the store where the knowledge resident is configured to keep its state", () => {
+    // The resident's service sets LERVO_USER_STATE_DIRECTORY to the registry's directory; with no
+    // override the CLI's default must be that same directory.
+    delete process.env.LERVO_USER_STATE_DIRECTORY;
+    expect(knowledgeStoreDirectory("prj_knowledgecmd01")).toBe(
+      resolve(dirname(defaultRepositoryRegistryPath({})), "knowledge", "prj_knowledgecmd01"),
+    );
   });
 
   it("says plainly when a migrated store has no owner rule", async () => {

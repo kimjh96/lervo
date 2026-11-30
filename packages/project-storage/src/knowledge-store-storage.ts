@@ -1,12 +1,11 @@
-// The host store that ADR-0687 keeps Lervo knowledge in: one event store and CAS per project under
-// the Lervo home, not under a checkout. Every checkout and worktree of a project on one host opens
-// the same store, so they read one version, and the store outlives any checkout.
-import { homedir } from "node:os";
+// The host store that ADR-0687 keeps Lervo knowledge in: one event store and CAS per project in this
+// user's Lervo state directory, not under a checkout. Every checkout and worktree of a project on one
+// host opens the same store, so they read one version, and the store outlives any checkout.
 import { join } from "node:path";
 import { mkdir } from "node:fs/promises";
 
 import { FileSystemCas } from "@lervo/cas";
-import { SQLiteEventStore } from "@lervo/event-store-sqlite";
+import { SQLiteEventStore, userStateDirectory } from "@lervo/event-store-sqlite";
 import {
   inspectProjectStorageCoordinates,
   loadProjectManifest,
@@ -24,13 +23,12 @@ export type KnowledgeStoreStorage = Pick<
 
 const PROJECT_ID = /^prj_[A-Za-z0-9_]{1,64}$/u;
 
-/** The Lervo home: `~/.lervo` for the user running Lervo. */
-export function lervoHome(): string {
-  return join(homedir(), ".lervo");
-}
-
-/** The directory of a project's knowledge store under `home`. */
-export function knowledgeStoreDirectory(projectId: string, home = lervoHome()): string {
+/**
+ * The directory of a project's knowledge store under `home`, by default this user's Lervo state
+ * directory. It is the one `LERVO_USER_STATE_DIRECTORY` overrides and the knowledge resident is
+ * configured with, so the CLI and the resident open the same store; no new setting exists for it.
+ */
+export function knowledgeStoreDirectory(projectId: string, home = userStateDirectory()): string {
   if (!PROJECT_ID.test(projectId))
     throw new ProjectStorageError("storage_layout_invalid", "The project ID cannot name a store.");
   return join(home, "knowledge", projectId);

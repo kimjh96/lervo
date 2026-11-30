@@ -13,7 +13,9 @@ export { closePlanItemsFromAssessment } from "./plan-ledger-closure.js";
 export {
   acknowledgeKnowledge,
   KNOWLEDGE_STORE_EVENT_SCHEMA_VERSION,
+  knowledgeOwnerWriteRoute,
   knowledgeStoreWritable,
+  type KnowledgeOwnerWriteRoute,
   KnowledgeStoreError,
   readKnowledgeContent,
   readKnowledgeStore,
