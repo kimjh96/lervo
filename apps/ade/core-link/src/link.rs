@@ -13,6 +13,7 @@ use std::time::Duration;
 use lervo_session_protocol::core_link::{CoreLinkCodec, CoreLinkResponse};
 use serde_json::{Map, Value};
 
+use crate::changes::Changes;
 use crate::process::Process;
 use crate::program::{ProgramIdentity, identify};
 use crate::sinks::Sinks;
@@ -98,6 +99,8 @@ pub struct Link {
     current: AtomicU64,
     next_id: AtomicU64,
     started: AtomicU64,
+    /// Where every resident process reports the list changes it sends.
+    changes: Arc<Changes>,
 }
 
 impl Link {
@@ -117,7 +120,13 @@ impl Link {
             current: AtomicU64::new(0),
             next_id: AtomicU64::new(1),
             started: AtomicU64::new(0),
+            changes: Arc::new(Changes::default()),
         }
+    }
+
+    /// The list changes the resident processes report, and their listener.
+    pub(crate) fn changes(&self) -> &Changes {
+        &self.changes
     }
 
     /// The codec that validates the resident processes' responses.
@@ -248,6 +257,7 @@ impl Link {
             generation,
             identity,
             &self.sinks,
+            Arc::clone(&self.changes),
         )
     }
 
