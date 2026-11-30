@@ -2,7 +2,7 @@ import type { HostedDecodedEvent, HostedTranscriptItem } from "@lervo/adapter-co
 import { describe, expect, it } from "vitest";
 
 import type { ConversationNote } from "../src/conversation-notes.js";
-import { envelopeText } from "../src/room-envelope.js";
+import { deliveryDigest, envelopeText, PAUSED_SUMMARY } from "../src/room-envelope.js";
 import { RoomLink } from "../src/room-link.js";
 import { type DeliveredTurnEnd, deliveredTurnEnd } from "../src/room-recovery.js";
 import type { RoomContext } from "../src/room-router.js";
@@ -85,6 +85,45 @@ describe("reading a delivered turn back from its transcript", () => {
     expect(end).toEqual({ text: "Implemented in seconds.", ended: true });
   });
 
+  it("reads the paused exchange's summary turn by its own line", async () => {
+    const end = await deliveredTurnEnd(
+      transcript([
+        [user(PAUSED_SUMMARY), 10_000],
+        [agent("Summary for the owner."), 10_500, true],
+        [user(delivered), 900_000],
+        [agent("Implemented with a 2 s default. @Elio please review."), 900_500, true],
+      ]),
+      10_000,
+    );
+    expect(end).toEqual({ text: "Summary for the owner.", ended: true });
+  });
+
+  it("never reads another delivery when the provider did not receive this one", async () => {
+    // The session host recorded the delivery, and writing it to the provider then failed.
+    const later = [
+      [user(delivered), 900_000],
+      [agent("Another turn's answer."), 900_500, true],
+    ] as const;
+    expect(await deliveredTurnEnd(transcript(later), 10_000)).toBeNull();
+    // Even a line stamped right then is another delivery's when its digest differs.
+    const other = envelopeText({
+      from: "Arin",
+      role: "Researcher",
+      message: "@Ciel is the header in seconds?",
+      recent: [],
+      reason: "mention",
+    });
+    const soon = [
+      [user(other), 10_200],
+      [agent("In seconds."), 10_500, true],
+    ] as const;
+    expect(await deliveredTurnEnd(transcript(soon), 10_000, deliveryDigest(delivered))).toBeNull();
+    expect(await deliveredTurnEnd(transcript(soon), 10_000, deliveryDigest(other))).toEqual({
+      text: "In seconds.",
+      ended: true,
+    });
+  });
+
   it("answers null when the transcript holds no turn delivered from then on", async () => {
     const items = transcript([
       [user(delivered), 100],
@@ -112,8 +151,12 @@ const owner = (text: string): HostedDecodedEvent[] => [
   { kind: "item", content: { kind: "user_message", text }, createdAtMs: 1 },
 ];
 
-/** A host whose resident process can end and start again over the same routing state file. */
-function host(readTurn: () => Promise<DeliveredTurnEnd | null>) {
+/**
+ * A host whose resident process can end and start again over the same routing state file. The
+ * processes of one test share this test's process, so the test says whether an earlier one
+ * still runs: `overlap` is a CLI upgrade, where the old process runs on beside the new one.
+ */
+function host(readTurn: () => Promise<DeliveredTurnEnd | null>, overlap = false) {
   let kept: RoutingState = EMPTY_ROUTING_STATE;
   const file: RoutingFile = {
     update: (changes) => Promise.resolve((kept = changes.reduce(applyRoutingChange, kept))),
@@ -145,7 +188,7 @@ function host(readTurn: () => Promise<DeliveredTurnEnd | null>) {
       () => Promise.resolve(),
       (note) => Promise.resolve(void notes.push(note)),
       undefined,
-      { file, readTurn },
+      { file, readTurn, alive: () => overlap },
     );
     await link.restored;
     await settle();
@@ -234,7 +277,18 @@ describe("a room that recovers answers after its resident core restarted", () =>
     expect(notes.map((note) => note.text)).toEqual(["Implemented."]);
   });
 
-  it("takes the session's next turn as the end of a turn whose provider marks none", async () => {
+  /** Elio mentions Ciel again and the session host writes that delivery to Ciel's session. */
+  const deliverAgain = async (link: RoomLink, settle: () => Promise<void>) => {
+    link.opened("d6", "s-elio", true);
+    await settle();
+    const [delivery] =
+      link.output("d6", "s-elio", said("@Ciel one more thing: add a test.")).deliveries ?? [];
+    if (delivery === undefined) throw new Error("The mention made no delivery.");
+    link.sent("d7", "s-ciel", delivery.deliveryId, owner(delivery.text));
+    await settle();
+  };
+
+  it("takes the session's next delivery as the end of a turn whose provider marks none", async () => {
     const { start, deliverThenEnd, settle, notes } = host(() =>
       Promise.resolve({ text: "Implemented.", ended: false }),
     );
@@ -242,39 +296,11 @@ describe("a room that recovers answers after its resident core restarted", () =>
     const link = await start();
     link.opened("d7", "s-ciel", true);
     await settle();
-    expect(link.output("d7", "s-ciel", nothing).deliveries).toEqual([]);
-    link.sent("d7", "s-ciel", undefined, owner("Thanks. Now the docs."));
-    await settle();
-    const carried = link.output("d7", "s-ciel", nothing).deliveries ?? [];
+    // The session host writes a delivery only while no turn runs, so the earlier turn is over.
+    await deliverAgain(link, settle);
+    const carried = link.output("d6", "s-elio", nothing).deliveries ?? [];
     expect(carried.map((item) => item.agentId)).toEqual(["agt_elio"]);
-    expect(notes).toHaveLength(1);
-  });
-
-  it("routes nothing again for a turn another process routed while its transcript was read", async () => {
-    let reading: () => Promise<DeliveredTurnEnd | null> = () =>
-      Promise.resolve({ text: "Reading the code.", ended: false });
-    const { start, settle, notes } = host(() => reading());
-    // During a CLI upgrade the old process still holds Ciel's turn; the new one takes new work.
-    const old = await start();
-    old.opened("d1", "s-elio", true);
-    old.opened("d2", "s-ciel", true);
-    await settle();
-    old.sent("d1", "s-elio", undefined, owner("Implement retries."));
-    const [delivery] =
-      old.output("d1", "s-elio", said("@Ciel please implement retries.")).deliveries ?? [];
-    old.sent("d2", "s-ciel", delivery?.deliveryId, owner(delivery?.text ?? ""));
-    await settle();
-    const current = await start();
-
-    // The old process routes the turn's end while the new one reads the transcript.
-    reading = () => {
-      const ended = old.output("d2", "s-ciel", said("Implemented.")).deliveries ?? [];
-      expect(ended.map((item) => item.agentId)).toEqual(["agt_elio"]);
-      return Promise.resolve({ text: "Implemented.", ended: true });
-    };
-    current.opened("d9", "s-ciel", true);
-    await settle();
-    expect(current.output("d9", "s-ciel", nothing).deliveries).toEqual([]);
+    expect(carried[0]?.text).toContain("Implemented.");
     expect(notes.map((note) => note.text)).toEqual(["Implemented."]);
   });
 
@@ -285,12 +311,111 @@ describe("a room that recovers answers after its resident core restarted", () =>
     link.opened("d7", "s-ciel", true);
     await settle();
     expect(open()).toBe(1);
-    link.sent("d7", "s-ciel", undefined, owner("Thanks. Now the docs."));
-    await settle();
-    expect(open()).toBe(0);
+    await deliverAgain(link, settle);
+    // Only the new delivery's turn is open now.
+    expect(open()).toBe(1);
     expect(notes).toEqual([]);
     // What Ciel owed Elio is still owed, so Ciel's next turn answers.
-    const ended = link.output("d7", "s-ciel", said("Docs updated.")).deliveries ?? [];
+    const ended = link.output("d7", "s-ciel", said("Test added.")).deliveries ?? [];
     expect(ended.map((item) => item.agentId)).toEqual(["agt_elio"]);
+  });
+
+  it("goes on with a delivered turn the owner speaks into, and routes its real end", async () => {
+    const { start, settle, notes } = host(() =>
+      Promise.resolve({ text: "Reading the code.", ended: false }),
+    );
+    const link = await start();
+    link.opened("d1", "s-elio", true);
+    link.opened("d2", "s-ciel", true);
+    await settle();
+    link.sent("d1", "s-elio", undefined, owner("Implement retries."));
+    const [delivery] =
+      link.output("d1", "s-elio", said("@Ciel please implement retries.")).deliveries ?? [];
+    link.sent("d2", "s-ciel", delivery?.deliveryId, owner(delivery?.text ?? ""));
+    await settle();
+    link.output("d2", "s-ciel", [
+      {
+        kind: "item",
+        content: { kind: "agent_message", text: "Reading the code." },
+        createdAtMs: 1,
+      },
+    ]);
+    // The session host holds a delivery for the running turn, but not the owner's words.
+    link.sent("d2", "s-ciel", undefined, owner("Also add a test."));
+    await settle();
+    expect(link.output("d1", "s-elio", nothing).deliveries).toEqual([]);
+    const atEnd = link.output("d2", "s-ciel", said("Implemented, with a test.")).deliveries ?? [];
+    await settle();
+    expect(atEnd.map((item) => item.agentId)).toEqual(["agt_elio"]);
+    expect(atEnd[0]?.text).toContain("Implemented, with a test.");
+    expect(notes.map((note) => note.text)).toEqual(["Implemented, with a test."]);
+  });
+});
+
+describe("two resident processes during a CLI upgrade", () => {
+  /** The old process delivers Elio's mention to Ciel and still holds Ciel's running turn. */
+  async function upgrading(reading: { now: () => Promise<DeliveredTurnEnd | null> }) {
+    const { start, settle, notes } = host(() => reading.now(), true);
+    const old = await start();
+    old.opened("d1", "s-elio", true);
+    old.opened("d2", "s-ciel", true);
+    await settle();
+    old.sent("d1", "s-elio", undefined, owner("Implement retries."));
+    const [delivery] =
+      old.output("d1", "s-elio", said("@Ciel please implement retries.")).deliveries ?? [];
+    old.sent("d2", "s-ciel", delivery?.deliveryId, owner(delivery?.text ?? ""));
+    await settle();
+    return { old, start, settle, notes };
+  }
+  const running = () => Promise.resolve({ text: "Reading the code.", ended: false });
+  const marked = () => Promise.resolve({ text: "Implemented.", ended: true });
+
+  it("leaves a turn to the old process that still follows it, though the transcript shows its end", async () => {
+    // Claude Code writes the turn's last message, runs its Stop hooks, and only then ends the
+    // turn for the process that decodes it. A process that starts in between sees the mark.
+    const reading = { now: marked };
+    const { old, start, settle, notes } = await upgrading(reading);
+    const current = await start();
+    current.opened("d9", "s-elio", true);
+    await settle();
+    const fromNew = current.output("d9", "s-elio", nothing).deliveries ?? [];
+    const fromOld = old.output("d2", "s-ciel", said("Implemented.")).deliveries ?? [];
+    await settle();
+    expect(fromNew).toEqual([]);
+    expect(fromOld.map((item) => item.agentId)).toEqual(["agt_elio"]);
+    expect(notes.map((note) => note.text)).toEqual(["Implemented."]);
+  });
+
+  it("leaves it too when a decoder that names no session decodes a turn's end", async () => {
+    const reading = { now: running };
+    const { old, start, settle, notes } = await upgrading(reading);
+    const current = await start();
+    current.opened("d9", "s-elio", true);
+    await settle();
+    reading.now = marked;
+    current.output("d-unnamed", undefined, [{ kind: "status", event: "turn_finished" }]);
+    await settle();
+    const fromNew = current.output("d9", "s-elio", nothing).deliveries ?? [];
+    const fromOld = old.output("d2", "s-ciel", said("Implemented.")).deliveries ?? [];
+    await settle();
+    expect(fromNew.length + fromOld.length).toBe(1);
+    expect(notes).toHaveLength(1);
+  });
+
+  it("takes the turn up when its decoder moves to the new process, which then follows it", async () => {
+    const reading = { now: running };
+    const { old, start, settle, notes } = await upgrading(reading);
+    const current = await start();
+    // The old process ended, and the decoder opened again on the new one mid-turn.
+    current.opened("d9", "s-ciel", true);
+    await settle();
+    const ended = current.output("d9", "s-ciel", said("Implemented.")).deliveries ?? [];
+    expect(ended.map((item) => item.agentId)).toEqual(["agt_elio"]);
+    await settle();
+    // The old process, were it still to see an end, repeats nothing once it read the state.
+    old.sent("d1", "s-elio", undefined, owner("Thanks."));
+    await settle();
+    expect(old.output("d2", "s-ciel", said("Implemented.")).deliveries).toEqual([]);
+    expect(notes).toHaveLength(1);
   });
 });

@@ -33,5 +33,6 @@ export async function readDeliveredTurn(turn: DeliveredTurn): Promise<DeliveredT
   return deliveredTurnEnd(
     adapter.readTranscript({ sessionId: turn.sessionId, workingDirectory }),
     turn.deliveredAtMs,
+    turn.digest,
   );
 }

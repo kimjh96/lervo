@@ -8,7 +8,7 @@ import type { RoomEvent } from "./room-events.js";
 import { RoomExchange, type Routed } from "./room-exchange.js";
 import { type HandOff, handOffOutput, sendHandOffs, startHandOffs } from "./room-handoffs.js";
 import { RoomLedger, type RoomMention, type RoomReceipt } from "./room-ledger.js";
-import type { DeliveredTurn } from "./room-routing-state.js";
+import type { DeliveredTurn, PendingDelivery } from "./room-routing-state.js";
 import { RoomRoutingStore } from "./room-routing-store.js";
 import type { PendingSend } from "./room-sends.js";
 import type { PendingStart } from "./room-starts.js";
@@ -55,6 +55,8 @@ export class RoomRouter {
     note: (note: ConversationNote) => void = () => undefined,
     /** Keeps what routing must not lose when the process ends; in memory alone by default. */
     private readonly routing: RoomRoutingStore = new RoomRoutingStore(now),
+    /** This resident process, as the delivered turns it follows name it: `<pid>:<instance>`. */
+    readonly holder: string = `${process.pid}:${crypto.randomUUID()}`,
   ) {
     this.ledger = new RoomLedger(now, record, note);
     this.exchange = new RoomExchange(now, newId, this.ledger, routing, (code, parameters) =>
@@ -136,14 +138,19 @@ export class RoomRouter {
   ): HostedDecodedEvent[] {
     const context = this.contexts.get(sessionId);
     const delivery = deliveryId === undefined ? undefined : this.routing.take(deliveryId);
+    // The session host holds a delivery until no turn runs, but writes the owner's words at
+    // once. A delivered turn the owner speaks into goes on: it keeps its receipt, its depth,
+    // and the message it has so far, and its end is routed as its own.
+    const earlier = deliveryId === undefined ? this.taken(sessionId) : undefined;
+    const running = earlier?.receipt === undefined ? undefined : earlier;
     const receipt =
       deliveryId !== undefined && delivery?.mention !== undefined
-        ? this.receive(sessionId, deliveryId, delivery.mention, delivery.depth)
-        : undefined;
+        ? this.receive(sessionId, deliveryId, delivery, delivery.mention)
+        : running?.receipt;
     this.turns.set(sessionId, {
-      depth: delivery?.depth ?? 0,
-      last: null,
-      streaming: null,
+      depth: delivery?.depth ?? running?.depth ?? 0,
+      last: running?.last ?? null,
+      streaming: running?.streaming ?? null,
       receipt,
       ...(deliveryId !== undefined && delivery === undefined
         ? { awaiting: { deliveryId, atMs: this.now() } }
@@ -163,22 +170,40 @@ export class RoomRouter {
     });
   }
 
+  /**
+   * The session's turn as this process follows it. A process that did not see the turn start
+   * takes up the delivered turn still open for the session, and says so in the routing state,
+   * so no other process reads that turn back while this one follows it.
+   */
+  private taken(sessionId: string): SessionTurn {
+    const known = this.turns.get(sessionId);
+    if (known !== undefined) return known;
+    const open = this.routing.open(sessionId).at(-1);
+    if (open !== undefined && open.holder !== this.holder)
+      this.routing.delivered({ ...open, holder: this.holder });
+    const turn = resumedTurn(open);
+    this.turns.set(sessionId, turn);
+    return turn;
+  }
+
   /** Records a mention's delivered turn, and keeps it open until its end is routed. */
   private receive(
     sessionId: string,
     deliveryId: string,
+    delivery: PendingDelivery,
     mention: RoomMention,
-    depth: number,
     deliveredAtMs = this.now(),
   ): RoomReceipt {
     const receipt = this.ledger.delivered(sessionId, deliveryId, mention);
     this.routing.delivered({
       mentionId: receipt.mentionId,
       sessionId,
-      depth,
+      depth: delivery.depth,
       eventId: receipt.eventId,
       mention,
       deliveredAtMs,
+      holder: this.holder,
+      ...(delivery.digest === undefined ? {} : { digest: delivery.digest }),
     });
     return receipt;
   }
@@ -201,13 +226,7 @@ export class RoomRouter {
     if (delivery === undefined) return;
     turn.depth = delivery.depth;
     if (delivery.mention !== undefined)
-      turn.receipt = this.receive(
-        sessionId,
-        deliveryId,
-        delivery.mention,
-        delivery.depth,
-        awaiting.atMs,
-      );
+      turn.receipt = this.receive(sessionId, deliveryId, delivery, delivery.mention, awaiting.atMs);
   }
 
   /**
@@ -216,9 +235,7 @@ export class RoomRouter {
    */
   observe(sessionId: string, events: readonly HostedDecodedEvent[]): Routed {
     const context = this.contexts.get(sessionId);
-    // A process that did not see the turn start takes up the delivered turn still open for it.
-    const turn = this.turns.get(sessionId) ?? resumedTurn(this.routing.open(sessionId).at(-1));
-    this.turns.set(sessionId, turn);
+    const turn = this.taken(sessionId);
     const routed: Routed = { events: [], deliveries: [] };
     for (const event of events) {
       routed.events.push(event);

@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -116,23 +116,50 @@ describe("the routing store", () => {
 });
 
 describe("the routing state file", () => {
+  it("keeps what the process holds when the file disappears while it runs", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "lervo-room-routing-"));
+    try {
+      const path = join(directory, "room-routing.json");
+      const store = new RoomRoutingStore(Date.now, roomRoutingFile(path));
+      store.owe("wsp_1", "agt_ciel", "agt_elio");
+      await store.sync();
+      await unlink(path);
+      // Every turn's start reads the state again.
+      await store.sync();
+      expect(store.owedBy("wsp_1", "agt_ciel")).toEqual(["agt_elio"]);
+      // An unreadable copy is no different, and the next change writes the file whole again.
+      await writeFile(path, "{ not json", { mode: 0o600 });
+      await store.sync();
+      expect(store.owedBy("wsp_1", "agt_ciel")).toEqual(["agt_elio"]);
+      store.owe("wsp_1", "agt_arin", "agt_ciel");
+      await store.sync();
+      const written = JSON.parse(await readFile(path, "utf8")) as { owed: { waiting: string }[] };
+      expect(written.owed.map((owed) => owed.waiting)).toEqual(["agt_elio", "agt_ciel"]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   it("is owner-only, holds no message text, and survives an unreadable copy", async () => {
     const directory = await mkdtemp(join(tmpdir(), "lervo-room-routing-"));
     try {
       const path = join(directory, "room-routing.json");
       const file = roomRoutingFile(path, () => 100);
-      expect(await file.update([])).toEqual(EMPTY_ROUTING_STATE);
-      await file.update([
-        { kind: "made", delivery: { deliveryId: "dlv_1", depth: 1, from: "Elio", atMs: 100 } },
-      ]);
+      expect(await file.update([], EMPTY_ROUTING_STATE)).toEqual(EMPTY_ROUTING_STATE);
+      await file.update(
+        [{ kind: "made", delivery: { deliveryId: "dlv_1", depth: 1, from: "Elio", atMs: 100 } }],
+        EMPTY_ROUTING_STATE,
+      );
       expect((await stat(path)).mode & 0o777).toBe(0o600);
       const written = JSON.parse(await readFile(path, "utf8")) as Record<string, unknown>;
       expect(written.schemaVersion).toBe(1);
       expect(written.deliveries).toEqual([
         { deliveryId: "dlv_1", depth: 1, from: "Elio", atMs: 100 },
       ]);
+      // A copy that cannot be read holds what the caller holds.
       await writeFile(path, "{ not json", { mode: 0o600 });
-      expect(await file.update([])).toEqual(EMPTY_ROUTING_STATE);
+      const held = { ...EMPTY_ROUTING_STATE, answered: [{ mentionId: "mnt_1", atMs: 100 }] };
+      expect(await file.update([], held)).toEqual(held);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

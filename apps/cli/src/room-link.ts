@@ -5,7 +5,7 @@ import { ClaimLines } from "./claim-lines.js";
 import { readEnvelope } from "./room-envelope.js";
 import type { ConversationNote } from "./conversation-notes.js";
 import type { RoomEvent } from "./room-events.js";
-import { type DeliveredTurnEnd, RoomRecovery } from "./room-recovery.js";
+import { type DeliveredTurnEnd, residentAlive, RoomRecovery } from "./room-recovery.js";
 import { RoomRouter, type RoomContext, type RoomDelivery } from "./room-router.js";
 import type { DeliveredTurn } from "./room-routing-state.js";
 import { RoomRoutingStore, type RoutingFile } from "./room-routing-store.js";
@@ -28,6 +28,8 @@ export interface RoomSends {
 export interface RoomKept {
   readonly file: RoutingFile;
   readonly readTurn: (turn: DeliveredTurn) => Promise<DeliveredTurnEnd | null>;
+  /** Whether the resident process a delivered turn names still runs; the system's word by default. */
+  readonly alive?: (holder: string) => boolean;
 }
 
 /** Opened conversations remembered so a start opens once; far more than starts can wait. */
@@ -102,6 +104,8 @@ export class RoomLink {
             load: this.load,
             readTurn: kept.readTurn,
             sync: () => this.routing.sync(),
+            holder: this.router.holder,
+            alive: kept.alive ?? residentAlive,
             deliver: (deliveries) => this.keep(deliveries),
           });
     // A process that starts reads what the one before it left, then looks at the delivered turns
@@ -236,8 +240,10 @@ export class RoomLink {
 
   /**
    * What a turn's start settles off the decoder's path: the routing state is read again, so a
-   * delivery another resident process made is taken up, and a delivered turn the session held
-   * before, whose end never arrived, is read from its transcript now that the next turn began.
+   * delivery another resident process made is taken up. A delivery also proves that the
+   * session's earlier turn is over, because the session host writes one only while no turn runs:
+   * a delivered turn whose end never arrived is then read from its transcript. The owner's own
+   * words prove nothing, since the session host writes them into a running turn.
    */
   private settle(sessionId: string, deliveryId: string | undefined): void {
     const read = this.routing.sync();
@@ -245,7 +251,7 @@ export class RoomLink {
       read.then(() => {
         if (deliveryId !== undefined && this.router.awaiting(sessionId) === deliveryId)
           this.router.adopt(sessionId, deliveryId);
-        return this.look(sessionId, true);
+        return this.look(sessionId, deliveryId !== undefined);
       }),
     );
   }

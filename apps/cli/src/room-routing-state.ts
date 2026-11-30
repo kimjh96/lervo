@@ -35,6 +35,8 @@ export interface PendingDelivery {
   readonly origin?: HandOffOrigin;
   /** What a mention's delivery keeps for its records. */
   readonly mention?: RoomMention;
+  /** A digest of the turn's text, which finds the turn's own line in the transcript. */
+  readonly digest?: string;
   readonly atMs: number;
 }
 
@@ -47,6 +49,13 @@ export interface DeliveredTurn {
   readonly eventId: string;
   readonly mention: RoomMention;
   readonly deliveredAtMs: number;
+  /** A digest of the delivered text, when the process that made the delivery kept one. */
+  readonly digest?: string;
+  /**
+   * The resident process that follows the turn, as `<pid>:<instance>`. While that process runs,
+   * the turn's end arrives there, and no other process reads the turn back.
+   */
+  readonly holder?: string;
 }
 
 export interface RoutingState {
@@ -195,6 +204,7 @@ function isDelivery(value: unknown): value is PendingDelivery {
     time(delivery.depth) &&
     text(delivery.from) &&
     time(delivery.atMs) &&
+    (delivery.digest === undefined || text(delivery.digest)) &&
     (delivery.origin === undefined || isOrigin(delivery.origin)) &&
     (delivery.mention === undefined || isMention(delivery.mention))
   );
@@ -209,6 +219,8 @@ function isTurn(value: unknown): value is DeliveredTurn {
     time(turn.depth) &&
     text(turn.eventId) &&
     time(turn.deliveredAtMs) &&
+    (turn.digest === undefined || text(turn.digest)) &&
+    (turn.holder === undefined || text(turn.holder)) &&
     isMention(turn.mention)
   );
 }

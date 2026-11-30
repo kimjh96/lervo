@@ -79,7 +79,11 @@ export class CoreLinkServer {
           },
       handlers.roomRouting === undefined || handlers.readDeliveredTurn === undefined
         ? undefined
-        : { file: handlers.roomRouting, readTurn: handlers.readDeliveredTurn },
+        : {
+            file: handlers.roomRouting,
+            readTurn: handlers.readDeliveredTurn,
+            ...(handlers.residentAlive === undefined ? {} : { alive: handlers.residentAlive }),
+          },
     );
   }
 

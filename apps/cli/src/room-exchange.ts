@@ -6,7 +6,7 @@ import type { HostedDecodedEvent } from "@lervo/adapter-contract";
 import { type Crossing, Crossings, crossingText } from "./room-crossing.js";
 import type { NoticeOf } from "./room-delivered-turn.js";
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
-import { envelopeText, PAUSED_SUMMARY, type RoomTurn } from "./room-envelope.js";
+import { deliveryDigest, envelopeText, PAUSED_SUMMARY, type RoomTurn } from "./room-envelope.js";
 import type { RoomLedger } from "./room-ledger.js";
 import { mentionedAgents, turnTargets } from "./room-mentions.js";
 import type { RoomRoutingStore } from "./room-routing-store.js";
@@ -178,6 +178,7 @@ export class RoomExchange {
       deliveryId,
       depth,
       from: from.displayName,
+      digest: deliveryDigest(text),
       ...(mention === undefined ? {} : { mention }),
     });
     return {

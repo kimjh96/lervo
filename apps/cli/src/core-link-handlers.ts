@@ -62,6 +62,8 @@ export interface CoreLinkHandlers {
   roomRouting?: RoutingFile;
   /** What a session's own transcript says of a turn delivered to it, or null when it cannot. */
   readDeliveredTurn?(turn: DeliveredTurn): Promise<DeliveredTurnEnd | null>;
+  /** Whether the resident process a delivered turn names still runs; the system's word if absent. */
+  residentAlive?(holder: string): boolean;
   /** The conversations an agent started that have not opened (Lervo ADE rooms, slice 2). */
   pendingStarts?(agentId: string): Promise<readonly PendingStart[]>;
   /** The work an agent sent to teammates' conversations, not yet delivered (ADR-0657). */

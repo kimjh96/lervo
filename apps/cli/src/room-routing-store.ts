@@ -23,9 +23,13 @@ const MAX_FILE_BYTES = 4 * 1024 * 1024;
 /** Changes kept while the file cannot be written; the oldest are dropped past it. */
 const QUEUED_CHANGES = 1024;
 
-/** The file's side of the store: applies changes to what the file holds and answers the result. */
+/**
+ * The file's side of the store: applies changes to what the file holds and answers the result.
+ * `held` is what the caller holds, with the changes already in it: a file that is missing or
+ * cannot be read holds that, so a deleted file or one failed read never empties the room.
+ */
 export interface RoutingFile {
-  readonly update: (changes: readonly RoutingChange[]) => Promise<RoutingState>;
+  readonly update: (changes: readonly RoutingChange[], held: RoutingState) => Promise<RoutingState>;
 }
 
 /** Where the routing state lives: beside the hosted launch records. */
@@ -35,16 +39,15 @@ export function roomRoutingPath(environment: NodeJS.ProcessEnv = process.env): s
 
 /**
  * The routing state file at `path`. An update holds the file's lock, reads the state, drops what
- * expired, applies the changes, and writes only when there were any. A missing or unreadable file
- * reads as an empty state.
+ * expired, applies the changes, and writes only when there were any. A missing or unreadable
+ * file holds what the caller holds, and the next change writes it whole again.
  */
 export function roomRoutingFile(path: string, now: () => number = Date.now): RoutingFile {
   return {
-    update: (changes) =>
+    update: (changes, held) =>
       withPrivateFileLock(path, async () => {
         const file = await readPrivateJsonFile(path, MAX_FILE_BYTES);
-        const kept =
-          file.status === "read" ? readRoutingState(file.value, now()) : EMPTY_ROUTING_STATE;
+        const kept = readRoutingState(file.status === "read" ? file.value : held, now());
         if (changes.length === 0) return kept;
         const next = changes.reduce(applyRoutingChange, kept);
         await writePrivateJsonFile(path, { schemaVersion: 1, ...next });
@@ -58,6 +61,8 @@ export class RoomRoutingStore {
   private queued: RoutingChange[] = [];
   private wanted = false;
   private running: Promise<void> | null = null;
+  /** Whether the last pump wrote what it was asked to. */
+  private settled = true;
 
   constructor(
     private readonly now: () => number = Date.now,
@@ -75,15 +80,17 @@ export class RoomRoutingStore {
     if (this.file === undefined) return Promise.resolve();
     this.wanted = true;
     this.running ??= this.start(this.file);
-    return this.running;
+    // A call that arrives just as a pump ends is served by the next one, so whoever awaits
+    // this has the file's state as it was read after the call.
+    return this.running.then(() => (this.wanted && this.settled ? this.sync() : undefined));
   }
 
   private start(file: RoutingFile): Promise<void> {
     const running = this.pump(file).then((written) => {
       this.running = null;
-      // A change that arrived just as the pump ended is written by a pump of its own. After a
-      // failed write the next change tries again, so a file that stays unwritable never spins.
-      if (written && this.wanted) void this.sync();
+      // After a failed write the next change tries again, so a file that stays unwritable
+      // never spins.
+      this.settled = written;
     });
     this.track(running);
     return running;
@@ -96,7 +103,7 @@ export class RoomRoutingStore {
       const sent = this.queued;
       this.queued = [];
       try {
-        const kept = await file.update(sent);
+        const kept = await file.update(sent, this.state);
         // What changed here while the file was written still applies on top of what it holds.
         this.state = this.queued.reduce(applyRoutingChange, kept);
       } catch {
