@@ -1700,6 +1700,12 @@
       "value": "Set up Lervo in the repository"
     }
   ],
+  "lervo.command.knowledge.ack": [
+    {
+      "type": 0,
+      "value": "Acknowledged the owner's rules"
+    }
+  ],
   "lervo.command.knowledge.canonicalization.reopen": [
     {
       "type": 0,
@@ -1850,6 +1856,18 @@
     {
       "type": 0,
       "value": "Reverted a knowledge change"
+    }
+  ],
+  "lervo.command.knowledge.rules": [
+    {
+      "type": 0,
+      "value": "Read the owner's rules"
+    }
+  ],
+  "lervo.command.knowledge.skills": [
+    {
+      "type": 0,
+      "value": "Read the learned skills"
     }
   ],
   "lervo.command.knowledge.structure.delete": [
