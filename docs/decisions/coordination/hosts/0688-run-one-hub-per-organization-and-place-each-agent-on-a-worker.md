@@ -48,24 +48,29 @@ Every host and device goes by the name the owner gives it, everywhere: the Hosts
 3. The criteria apply in this order: the worker can work; it has what the agent's role needs; the agent stays where it is; load; cost (the owner's own hosts before cloud). Going over budget is reported, never blocked.
 4. Moves for load or cost use hysteresis, so an agent does not move back and forth. A failed criterion 1 or 2 moves the agent at its next turn boundary. [The hosts contract](../../../specifications/coordination/hosts.md#placement) gives the thresholds.
 5. A manual pin is the exception. "Keep <agent> on a device" pins the agent to one worker, and Lervo never moves a pinned agent. When that worker is offline, the agent waits and says so. "Let Lervo place <agent>" removes the pin.
-6. An agent's placement applies to each of its sessions at that session's next turn boundary, so an agent in several conversations can briefly work on two workers.
+6. An agent's placement applies to each of its sessions at that session's next turn boundary, so an agent in several conversations can briefly work on two workers. Each session has its own epoch, which increases only when that session moves.
 
 ### Checkpoints
 
 1. Every turn ends with a checkpoint. A checkpoint is the agent's branch with its uncommitted work, plus the provider session record. Any ready worker can continue the agent from it.
-2. Creating a checkpoint never changes the agent's branch, index, worktree, or the Git stash. Uncommitted work is stored as commits under a Lervo-owned ref, as `git stash create` builds them.
+2. Creating a checkpoint never changes the agent's branch, index, worktree, or the Git stash list. Uncommitted work is stored under a Lervo-owned ref as three commits in the layout `git stash` uses (index, untracked files, worktree). Lervo builds them with plumbing from temporary index files.
 3. Claims and leases belong to the agent, not to the host. A move keeps the lease that ADR-0679 narrowed at the turn's end and updates its host.
-4. Before a Mac sleeps, Lervo moves its agents elsewhere. When a turn is running, Lervo holds sleep for as long as macOS allows. If the turn cannot finish in that time, Lervo saves a cut-off checkpoint, and another worker resumes the turn from it.
+4. Before a Mac sleeps, Lervo moves its agents elsewhere. Lervo holds idle sleep while a turn runs. At a lid close or a chosen Sleep, a running turn gets 15 seconds of the acknowledgment window macOS gives. If the turn cannot finish in that time, Lervo saves a cut-off checkpoint, and another worker resumes the turn from it. A dark wake never takes a turn.
 5. A turn cut off by a sudden drop resumes on another worker from the last checkpoint. The conversation says that what the agent did after that checkpoint runs again.
-6. A placement epoch fences a dropped worker that comes back. Its late result is kept as a superseded checkpoint, never applied. Lervo never force-pushes, so a second push of the same branch fails instead of overwriting.
+6. A worker lease fences a worker that loses the Hub. The lease lasts 90 seconds from the last renewal. After it expires, Lervo's hooks refuse that worker's external effects: pushes, pull request changes and merges, tags, releases, comments, and messages. The Hub resumes the turn elsewhere only 120 seconds after the last renewal. A turn can therefore run twice only as local computation.
+7. The resumed turn starts from the remote branch as it is. Lervo tells the agent about commits pushed after the checkpoint and does not merge them, and it passes on the external effects the Hub observed since the checkpoint as already done.
+8. A returning worker's late result is kept as a superseded checkpoint, never applied.
+
+[Checkpoints and continuity](../../../specifications/coordination/hosts/checkpoints-and-continuity.md) defines checkpoints, the worker lease, session epochs, sleep, drops, and resumption.
 
 ### Devices
 
-1. Each device registers by scanning a QR code in the Hosts sheet. The device creates its own key, and its private key never leaves it. No password exists. The code works once and expires in 5 minutes. A worker pairs the same way, with the code typed from `lervo worker pair`.
+1. Each device registers by scanning a QR code in the Hosts sheet. The device creates its own key, and its private key never leaves it. No password exists. The code works once and expires in 5 minutes, and its secret travels in the URL fragment, which no server receives. A worker pairs the same way, with the code typed from `lervo worker pair`.
 2. Disconnecting a device revokes only that device's key, at once.
 3. Network paths are tried in this order: Tailscale, when both ends are on one tailnet; otherwise a direct TLS connection when the Hub is in the cloud; otherwise the Lervo relay. Every path carries the same end-to-end encrypted channel between the device key and the Hub key, so the relay sees only ciphertext.
-4. The phone is a PWA for viewing conversations, sending messages, answering cards, and notifications.
+4. The phone is a PWA for viewing conversations, sending messages, answering cards, and notifications. Its code always loads from Lervo's static app origin, and the path is chosen only at the transport, so one origin holds the phone's key on every path. The PWA must be installed on the home screen.
 5. Every device opens the same conversations from the Hub. Changing devices needs no handoff step.
+6. The Hub enforces what each kind of key may do. A `phone` key cannot change hosts, pair, pin, move the Hub, or open a terminal, whatever its code asks.
 
 [Devices and network paths](../../../specifications/coordination/hosts/devices-and-paths.md) defines pairing, keys, paths, and the PWA.
 
@@ -81,7 +86,9 @@ Every host and device goes by the name the owner gives it, everywhere: the Hosts
 
 This follows ADR-0687. When a host cannot reach the Hub:
 
-1. A turn already running completes on its worker. Its checkpoint is kept on the worker and uploaded after reconnect.
+These rules apply to turns that reach a worker through the Hub. A session the owner opens directly on a host runs as it does today, so invariant 1 holds.
+
+1. A turn already running completes on its worker. After its worker lease expires, its external effects are refused and can run after reconnect. Its checkpoint is kept on the worker and uploaded after reconnect.
 2. No new turn starts on that worker, because new messages reach it only through the Hub.
 3. Knowledge on that host is read-only. A rule the owner states there is held as a provisional version on that host. It is recorded at the Hub, and delivered to every other worker, after reconnect.
 4. Messages the owner sends from a device are kept on the device and delivered after reconnect.
@@ -97,16 +104,19 @@ A second person and the Members tab come later and are out of scope. Mockup case
 
 ## Limits
 
-- macOS lets an app hold idle sleep, but a lid close or a chosen Sleep waits only for a short acknowledgment window. A long turn running at that moment is cut off and resumes elsewhere. It does not finish on the Mac.
-- When a worker loses the Hub and the Hub declares it dropped, the agent can run the same turn twice: once to completion on the old worker, once resumed elsewhere. The epoch fence keeps only one result, but an effect the old worker already made, such as a pushed commit or a sent message, stays made. The superseded line names it.
+- macOS lets an app hold idle sleep, but a lid close or a chosen Sleep waits only about 30 seconds for an acknowledgment. A long turn running at that moment is cut off and resumes elsewhere. It does not finish on the Mac.
+- A worker that loses the Hub can finish a turn that also resumes elsewhere. The worker lease keeps external effects to one worker only where Lervo has an enforcement point. A Codex `gh pr merge`, `git push --no-verify`, a checkout whose `core.hooksPath` Lervo does not own, and a shell command or MCP tool that Lervo cannot classify can still act twice. Effect records carry `effectsObservation`, and an empty list claims nothing beyond it.
+- An external effect made between the last checkpoint and a drop, and not observed by the Hub, can run again in the resumed turn.
+- Files Git ignores, such as `.env.local`, do not travel with a checkpoint. After a move, a turn uses the new worker's own copies and can behave differently.
+- When the Hub's disk is lost, nothing restores it. A handover needs the old Hub's signature, so every host must pair again with a new Hub. What lived only on the Hub, such as conversations and checkpoints, is lost; each worker's replicas, event chains, and the repositories remain. Hub recovery, with a recovery key and a standby copy, is the bounded follow-up H11 in the roadmap.
 - A Mac that is the Hub stops every remote worker while it sleeps. The ADE says so in the Hosts sheet, and in a conversation whose agent works remotely when the Mac is about to sleep.
 - A provider without a portable session record resumes in a new provider session that receives the conversation from the Hub. The agent loses the provider's own context of that session.
-- A browser cannot check the code it runs before it runs it. Over the relay, the PWA loads from Lervo's static origin and is only as trustworthy as that origin. The pairing QR pins the Hub key, so neither the relay nor that origin can read traffic without serving altered code.
+- A browser cannot check the code it runs before it runs it. Whoever controls the code that Lervo's static app origin serves can act as every paired phone: read its conversations, send messages, and answer cards, silently and for as long as the change stays. A non-extractable key stops copying, not use, and pinning the Hub key does not help, because the altered code is one end of the channel. Lervo runs the origin and the relay, so a paired phone trusts Lervo as it would trust a hosted service, on every path. The desktop ADE and workers run installed binaries and are not exposed this way.
 
 ## Consequences
 
 - A conversation no longer belongs to a machine. Devices are views, and agents spread across workers by themselves.
-- Every turn end does more work: a checkpoint and its upload. [The hosts contract](../../../specifications/coordination/hosts.md#checkpoints) bounds its size and time.
+- Every turn end does more work: a checkpoint and its upload. [Checkpoints and continuity](../../../specifications/coordination/hosts/checkpoints-and-continuity.md#bounds) bounds its size and time.
 - The Hub becomes the original for conversations, rooms, agents, claims, leases, and checkpoints. This amends ADR-0638's rule that a Hub never becomes the only original of what a node writes. Each worker keeps a replica of what it needs and its own event chain.
 - A Mac-only owner sees nothing new: mockup case 1 is today's screen.
 - A Lervo relay is a service Lervo runs. When it is unavailable, a device off the tailnet cannot reach a Hub that is not in the cloud. The ADE reports it as a notice.

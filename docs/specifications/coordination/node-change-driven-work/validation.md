@@ -2,17 +2,17 @@
 
 ## Remaining timers
 
-| Purpose | Normal trigger | Timer retained for |
-| --- | --- | --- |
-| Node event/workstream sync | Local committed-head hint or authenticated Hub held request | Lost hints, remote future-ready work, unsupported peers, deferred retry |
-| Remote commands | Authenticated Hub hint | Policy/lease checks and deferred retry |
-| Repository replicas | Filesystem or persistent SSH hint | Missed changes and reconnection |
-| Native replica readiness | Atomic receipt replacement after a request | Missed receipt notification and work deadline |
-| Repository conversation signals | Committed event-head hint | Lost notification and bounded backlog processing |
-| Conversation retry/delivery and deliberation | Queue/WAL hint or next eligible deadline | Lease expiry, uncertainty recovery, failed work, missed notification |
-| Supervision request admission | Owner-lease SQLite/WAL hint | Missed notification within the bounded admission deadline |
-| Workstream integrity | Full validation at startup and scheduled audit | Required integrity revalidation, distributed over 45–60 seconds |
-| Worker leases | Active work lifecycle | Ownership renewal |
+| Purpose                                      | Normal trigger                                              | Timer retained for                                                      |
+| -------------------------------------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Node event/workstream sync                   | Local committed-head hint or authenticated Hub held request | Lost hints, remote future-ready work, unsupported peers, deferred retry |
+| Remote commands                              | Authenticated Hub hint                                      | Policy/lease checks and deferred retry                                  |
+| Repository replicas                          | Filesystem or persistent SSH hint                           | Missed changes and reconnection                                         |
+| Native replica readiness                     | Atomic receipt replacement after a request                  | Missed receipt notification and work deadline                           |
+| Repository conversation signals              | Committed event-head hint                                   | Lost notification and bounded backlog processing                        |
+| Conversation retry/delivery and deliberation | Queue/WAL hint or next eligible deadline                    | Lease expiry, uncertainty recovery, failed work, missed notification    |
+| Supervision request admission                | Owner-lease SQLite/WAL hint                                 | Missed notification within the bounded admission deadline               |
+| Workstream integrity                         | Full validation at startup and scheduled audit              | Required integrity revalidation, distributed over 45–60 seconds         |
+| Worker leases                                | Active work lifecycle                                       | Ownership renewal                                                       |
 
 Periodic health, retry, and integrity observations must not be described as entirely timer-free. The independent Arca CPU burst investigation is outside this change.
 

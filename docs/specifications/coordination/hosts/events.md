@@ -11,17 +11,19 @@ These are the states and events of [the hosts contract](../hosts.md) for [ADR-06
 
 ## States
 
-| State             | Values                                                                                 | Kept by                              |
-| ----------------- | -------------------------------------------------------------------------------------- | ------------------------------------ |
-| Worker connection | `connected`, `unreachable`, `dropped`, `asleep`, `offline`, `disabled`                 | The Hub, from heartbeats and notices |
-| Worker readiness  | Per project and requirement: `ready`, `missing`, `unchecked`                           | The Hub, from the worker's checks    |
-| Worker load       | `light`, `moderate`, `high`                                                            | The Hub, from heartbeats             |
-| Hub reachability  | `reachable`, `unreachable`, with `lastSeenAt`                                          | Each host, for itself                |
-| Agent placement   | `placed`, `moving`, `waiting`, `resuming`, with `workerId`, `epoch`, and `pinned`      | The Hub                              |
-| Turn continuity   | `running`, `checkpointed`, `cut_off`, `resumed`, `superseded`                          | The Hub                              |
-| Device            | `pairing`, `paired`, `revoked`                                                         | The Hub                              |
-| Network path      | `tailscale`, `direct`, `relay`, `none`                                                 | Each host, for its own connection    |
-| Hub move          | `previewed`, `in_progress` with `step`, `completed`, `failed` with `step`, `cancelled` | The old Hub, then the new Hub        |
+| State             | Values                                                                                        | Kept by                                          |
+| ----------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| Worker connection | `connected`, `unreachable`, `dropped`, `asleep`, `offline`, `disabled`                        | The Hub, from heartbeats and notices             |
+| Worker readiness  | Per project and requirement: `ready`, `missing`, `unchecked`                                  | The Hub, from the worker's checks                |
+| Worker load       | `light`, `moderate`, `high`                                                                   | The Hub, from heartbeats                         |
+| Hub reachability  | `reachable`, `unreachable`, with `lastSeenAt`                                                 | Each host, for itself                            |
+| Agent placement   | `placed`, `moving`, `waiting`, `resuming`, with `workerId`, `placementRevision`, and `pinned` | The Hub                                          |
+| Session epoch     | An integer per `agentId` and `sessionId`                                                      | The Hub                                          |
+| Worker lease      | `valid`, `expired`, with the last grant's time                                                | Each worker, for itself; the Hub, for its grants |
+| Turn continuity   | `running`, `checkpointed`, `cut_off`, `resumed`, `superseded`                                 | The Hub                                          |
+| Device            | `pairing`, `paired`, `revoked`                                                                | The Hub                                          |
+| Network path      | `tailscale`, `direct`, `relay`, `none`                                                        | Each host, for its own connection                |
+| Hub move          | `previewed`, `in_progress` with `step`, `completed`, `failed` with `step`, `cancelled`        | The old Hub, then the new Hub                    |
 
 `offline` is a worker the owner shut down or detached on purpose. `dropped` is one that stopped sending heartbeats without notice. `disabled` is a worker the owner turned off.
 
@@ -34,7 +36,7 @@ These are the states and events of [the hosts contract](../hosts.md) for [ADR-06
 
 ### `host.worker.state.changed`
 
-- **Required fields:** `hostId`, `from`, `to`, `cause` (`heartbeat_missed`, `heartbeat_resumed`, `sleep_notice`, `woke`, `owner_disabled`, `owner_enabled`, `detached`), `lastHeartbeatAt`, `occurredAt`.
+- **Required fields:** `hostId`, `from`, `to`, `cause` (`heartbeat_missed`, `heartbeat_resumed`, `sleep_notice`, `dark_wake`, `woke`, `lease_expired`, `owner_disabled`, `owner_enabled`, `detached`), `lastHeartbeatAt`, `occurredAt`.
 - **Failure meaning:** none. The Hub derives the state again from the next heartbeat or its absence.
 
 ### `host.worker.readiness.changed`
@@ -46,23 +48,23 @@ These are the states and events of [the hosts contract](../hosts.md) for [ADR-06
 
 ### `placement.decided`
 
-- **Required fields:** `agentId`, `fromHostId` (null at first placement), `toHostId`, `epoch`, `reason` (`initial`, `current_not_ready`, `role_requirement`, `load`, `cost`, `worker_asleep`, `worker_dropped`, `worker_disabled`, `pinned`, `unpinned`), `pinned`, `occurredAt`.
-- **Failure meaning:** none. A decision is a record of intent; `placement.move.completed` or `placement.move.failed` follows for each session that moves.
+- **Required fields:** `agentId`, `fromHostId` (null at first placement), `toHostId`, `placementRevision`, `reason` (`initial`, `current_not_ready`, `role_requirement`, `load`, `cost`, `worker_asleep`, `worker_dropped`, `worker_disabled`, `pinned`, `unpinned`), `pinned`, `occurredAt`.
+- **Failure meaning:** none. No session's epoch changes here. A decision is a record of intent; `placement.move.completed` or `placement.move.failed` follows for each session that moves.
 
 ### `placement.move.completed`
 
-- **Required fields:** `agentId`, `sessionId`, `fromHostId`, `toHostId`, `epoch`, `checkpointId`, `durationMs`, `occurredAt`.
+- **Required fields:** `agentId`, `sessionId`, `fromHostId`, `toHostId`, `sessionEpoch` (the new value), `checkpointId`, `durationMs`, `occurredAt`.
 - **Failure meaning:** none.
 
 ### `placement.move.failed`
 
-- **Required fields:** `agentId`, `sessionId`, `fromHostId`, `toHostId`, `epoch`, `stage` (`transfer`, `checkout`, `session_import`, `start`), `failureCode` (`checkpoint_transfer_failed`, `checkout_update_failed`, `session_import_failed`, `target_not_ready`, `move_timeout`), `occurredAt`.
-- **Failure meaning:** the agent stays on `fromHostId` with its epoch unchanged and continues from its checkpoint there. Nothing on the target is used. Lervo does not try the same agent and target for 30 minutes. The conversation gets one quiet line, and the Hosts sheet shows the fix on the target's row.
+- **Required fields:** `agentId`, `sessionId`, `fromHostId`, `toHostId`, `sessionEpoch` (unchanged), `stage` (`transfer`, `checkout`, `session_import`, `start`), `failureCode` (`checkpoint_transfer_failed`, `checkout_update_failed`, `session_import_failed`, `target_not_ready`, `move_timeout`), `occurredAt`.
+- **Failure meaning:** the session stays on `fromHostId` with its epoch unchanged and continues from its checkpoint there. Nothing on the target is used. Lervo does not try the same agent and target for 30 minutes. The conversation gets one quiet line, and the Hosts sheet shows the fix on the target's row.
 
 ### `placement.waiting`
 
-- **Required fields:** `agentId`, `reason` (`no_worker`, `no_worker_ready`, `pinned_worker_offline`), `missingRequirements` (the requirement names no worker meets), `candidateCount`, `occurredAt`.
-- **Failure meaning:** the agent does not work until a later `placement.decided`. Other agents are unaffected. `pinned_worker_offline` needs no owner action; the other reasons set the conversation's needs-you dot.
+- **Required fields:** `agentId`, `sessionId` when the wait is for one session, `reason` (`no_worker`, `no_worker_ready`, `pinned_worker_offline`, `checkpoint_on_unreachable_worker`), `missingRequirements` (the requirement names no worker meets), `candidateCount`, `occurredAt`.
+- **Failure meaning:** the agent does not work until a later `placement.decided`. Other agents are unaffected. `pinned_worker_offline` needs no owner action. `checkpoint_on_unreachable_worker` lasts at most 30 minutes, then the session continues from the earlier checkpoint on the Hub. `no_worker` and `no_worker_ready` set the conversation's needs-you dot.
 
 ### `placement.pin.changed`
 
@@ -73,12 +75,12 @@ These are the states and events of [the hosts contract](../hosts.md) for [ADR-06
 
 ### `checkpoint.recorded`
 
-- **Required fields:** `checkpointId`, `agentId`, `sessionId`, `turnId`, `hostId`, `epoch`, `kind` (`turn_end`, `sleep_cutoff`), `headCommit`, `worktreeDigest`, `sessionRecordDigest` (null when the adapter's `sessionTransfer` is `none`), `uncommittedPathCount`, `bytes`, `uploaded`, `occurredAt`.
+- **Required fields:** `checkpointId`, `agentId`, `sessionId`, `turnId`, `hostId`, `sessionEpoch`, `kind` (`turn_end`, `sleep_cutoff`), `headCommit`, `worktreeDigest`, `sessionRecordDigest` (null when the adapter's `sessionTransfer` is `none`), `uncommittedPathCount`, `bytes`, `uploaded`, `occurredAt`.
 - **Failure meaning:** none. `uploaded: false` means the checkpoint is on the worker only; the agent cannot move until a later event or `checkpoint.uploaded` says it reached the Hub.
 
 ### `checkpoint.uploaded`
 
-- **Required fields:** `checkpointId`, `agentId`, `epoch`, `accepted`, `occurredAt`.
+- **Required fields:** `checkpointId`, `agentId`, `sessionId`, `sessionEpoch`, `accepted`, `occurredAt`.
 - **Failure meaning:** `accepted: false` means the epoch was stale; the checkpoint is kept as superseded and never applied.
 
 ### `checkpoint.failed`
@@ -93,13 +95,30 @@ These are the states and events of [the hosts contract](../hosts.md) for [ADR-06
 
 ### `placement.turn.resumed`
 
-- **Required fields:** `agentId`, `sessionId`, `turnId`, `fromCheckpointId`, `toHostId`, `epoch`, `resumeMode` (`native_session`, `fresh_session`), `occurredAt`.
+- **Required fields:** `agentId`, `sessionId`, `turnId`, `fromCheckpointId`, `toHostId`, `sessionEpoch` (the new value), `resumeMode` (`native_session`, `fresh_session`), `remoteCommitsAfterCheckpoint` (a count; Lervo did not merge them), `effectsAlreadyMade` (the effect kinds below, observed since the checkpoint), `effectsObservation`, `occurredAt`.
 - **Failure meaning:** none. A resume that fails records `placement.move.failed` with stage `start`, and placement evaluates again.
 
 ### `placement.turn.superseded`
 
-- **Required fields:** `agentId`, `sessionId`, `turnId`, `hostId`, `staleEpoch`, `currentEpoch`, `supersededCheckpointId`, `externalEffects` (each of `pushed`, `pull_request`, `message` that the turn made), `occurredAt`.
-- **Failure meaning:** none. The result is kept for 14 days and never applied. A non-empty `externalEffects` puts one quiet line in the conversation.
+- **Required fields:** `agentId`, `sessionId`, `turnId`, `hostId`, `staleEpoch`, `currentEpoch`, `supersededCheckpointId`, `externalEffects` (the effect kinds below that hooks observed), `effectsObservation`, `occurredAt`.
+- **Failure meaning:** none. The result is kept for 14 days and never applied. A non-empty `externalEffects` puts one quiet line in the conversation. An empty list with `effectsObservation` other than `complete` claims nothing about effects.
+
+### Effect kinds and observation
+
+- **Effect kinds:** `push`, `pull_request_opened`, `pull_request_changed`, `merge`, `tag`, `release`, `issue_comment`, `review_comment`, `message`, and `other` for a classified effect outside this list.
+- **`effectsObservation`:** `complete`, `partial`, or `unmanaged`, as [observing effects](checkpoints-and-continuity.md#observing-effects) defines.
+
+## The worker lease
+
+### `host.worker.lease.expired`
+
+- **Required fields:** `hostId`, `lastGrantAt`, `runningTurnCount`, `occurredAt`. The worker writes it to its own event chain and replicates it after reconnect.
+- **Failure meaning:** none. From this moment the worker refuses external effects until its next grant.
+
+### `host.effect.refused`
+
+- **Required fields:** `hostId`, `agentId`, `sessionId`, `turnId`, `effect` (an effect kind), `reason` (`lease_expired`), `occurredAt`.
+- **Failure meaning:** the effect did not run. The agent sees the refusal and can make the effect again after reconnect. A refusal without this event is still a refusal; the hook result is the authority.
 
 ## Devices and paths
 
@@ -117,6 +136,11 @@ These are the states and events of [the hosts contract](../hosts.md) for [ADR-06
 
 - **Required fields:** `pairingId`, `failureCode` (`pairing_expired`, `pairing_reused`, `hub_key_mismatch`, `key_unavailable`), `occurredAt`.
 - **Failure meaning:** nothing was recorded for the device. `pairing_reused` is also attention without an owner action.
+
+### `host.request.refused`
+
+- **Required fields:** `hostId`, `keyKind` (`desktop`, `phone`, `worker`), `operation` (an enumerated request class, such as `host_registry`, `pairing`, `hub_move`, `terminal`, `foreign_session`), `reason` (`key_kind_forbidden`), `occurredAt`.
+- **Failure meaning:** the request did nothing. Repeated refusals for one key are attention that needs no owner action.
 
 ### `device.revoked`
 
@@ -137,5 +161,5 @@ These are the states and events of [the hosts contract](../hosts.md) for [ADR-06
 
 ### `hub.move.started`, `hub.move.step.completed`, `hub.move.completed`, `hub.move.failed`, `hub.move.cancelled`
 
-- **Required fields:** `moveId`, `fromHostId`, `toHostId`, `occurredAt`. A step event adds `step` (1 to 5). `hub.move.completed` adds `manifestDigest` and `handoverRecordDigest`. `hub.move.failed` adds `step` and `failureCode` (`turn_wait_timeout`, `copy_failed`, `digest_mismatch`, `handover_failed`).
+- **Required fields:** `moveId`, `fromHostId`, `toHostId`, `occurredAt`. A step event adds `step` (1 to 5). `hub.move.completed` adds `manifestDigest` and `handoverRecordDigest`. `hub.move.failed` adds `step` and `failureCode` (`turn_wait_timeout` after 20 minutes, `copy_failed`, `digest_mismatch`, `handover_failed`).
 - **Failure meaning:** a failure before step 4 changes nothing, and the old Hub stays the Hub. After step 4 the move cannot fail back; a host that missed step 5 reconnects with the handover record later.

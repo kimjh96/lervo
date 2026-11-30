@@ -1,11 +1,12 @@
-# Hosts: Hub, workers, placement, and checkpoints
+# Hosts: Hub, workers, and placement
 
 Status: `proposed`
 As of: 2026-11-30
 
 This contract carries out [ADR-0688](../../decisions/coordination/hosts/0688-run-one-hub-per-organization-and-place-each-agent-on-a-worker.md). Nothing in it is built yet.
 
-- This page: roles, the host registry, placement, checkpoints, sleep and drops, the unreachable Hub, and moving the Hub.
+- This page: roles, the host registry, readiness, placement, moving the Hub, and what the owner sees.
+- [Checkpoints and continuity](hosts/checkpoints-and-continuity.md): checkpoints, the worker lease, session epochs, sleep, drops, resumption, and the unreachable Hub.
 - [Devices and network paths](hosts/devices-and-paths.md): pairing, keys, the path order, the relay, and the phone PWA.
 - [States and events](hosts/events.md): every new state and event with its fields, privacy, and failure meaning.
 
@@ -37,11 +38,13 @@ A worker is ready for a project when each requirement is `ready` there:
 
 Lervo checks each requirement on the worker, at attach, at each placement evaluation older than 10 minutes, and after a failed move. It never copies a login, a key, or a token from another host. A missing requirement is a credentials notice (AGENTS.md invariant 10): the Hosts sheet names it on the worker's row, and every stage that does not need it continues.
 
+Readiness does not cover files Git ignores, such as `.env.local`, caches, build output, or local databases. Checkpoints do not carry them, so each worker uses its own, and a turn can behave differently after a move.
+
 ## Placement
 
 ### When Lervo evaluates
 
-Lervo evaluates an agent's placement at each turn end of any of its sessions, and when a worker changes state: it connects, sleeps, wakes, drops, loses or gains a requirement, or the owner turns it off or on. An evaluation may decide a move. The move happens only at a turn boundary, after the checkpoint reaches the Hub.
+Lervo evaluates an agent's placement at each turn end of any of its sessions, and when a worker changes state: it connects, sleeps, wakes, drops, loses or gains a requirement, or the owner turns it off or on. An evaluation may decide a move. The move happens only at a turn boundary, after the checkpoint reaches the Hub ([checkpoints and continuity](hosts/checkpoints-and-continuity.md)).
 
 ### Criteria, in order
 
@@ -71,82 +74,19 @@ An agent waits when no worker passes criteria 1 and 2. The conversation gets one
 
 ### Sessions
 
-Placement is decided for the agent. Each of the agent's sessions follows it at its own next turn boundary. The agent's mark in a conversation shows where the session of that conversation works.
-
-## Checkpoints
-
-### Contents
-
-A checkpoint has:
-
-- The branch name and its `HEAD` commit.
-- The uncommitted work, as two commits under `refs/lervo/checkpoints/<agentId>/<sessionId>`: the index, and the worktree with untracked files Git does not ignore, built as `git stash create --include-untracked` builds them. The branch, index, worktree, and stash do not change.
-- The provider session record, exported by the provider adapter.
-- The lease generation and revision at the turn's end.
-
-The Hub stores a checkpoint as a Git bundle from the merge base with the default branch, plus the session record, in its content-addressed store, owner-only.
-
-### Provider session records
-
-Each adapter declares `sessionTransfer`: `native` when it can export the provider's session record and import it on another host under the same workspace path, or `none`. With `none`, the agent resumes in a new provider session that receives the conversation from the Hub. Core never reads a provider's session format. The common adapter contract tests export, import, and resume on a second home directory.
-
-### Bounds
-
-- A checkpoint is created within 30 seconds of the turn's end.
-- Its bundle and session record together are at most 256 MiB. A larger checkpoint records `checkpoint_too_large`; the agent stays and cannot move until a later checkpoint fits.
-- Upload runs after the turn ends and does not delay the next turn on the same worker. An agent can move only after its latest checkpoint is on the Hub.
-- The Hub keeps the latest two checkpoints of each session. It keeps cut-off and superseded checkpoints for 14 days. It deletes a session's checkpoints 14 days after the session ends.
-
-### Privacy
-
-A checkpoint can hold anything the agent left uncommitted, including a secret in a file Git does not ignore. It is encrypted at rest on the Hub, readable only by the organization's hosts, sent only over the encrypted channel, and never written into an event, a log, or the repository.
-
-## Sleep and drops
-
-### Heartbeats
-
-A worker sends a heartbeat to the Hub every 10 seconds. The Hub marks it `unreachable` after 30 seconds without one, and `dropped` after 120 seconds.
-
-### A Mac worker going to sleep
-
-- While an agent on a Mac worker is in a turn, Lervo holds idle sleep with a power assertion.
-- On a sleep notice (lid close, Sleep, or low battery), the worker becomes `asleep` for placement. Each agent between turns is placed elsewhere at once.
-- A running turn gets up to 20 seconds, inside the acknowledgment window macOS gives a sleep notice. If the turn ends, its checkpoint is saved and the agent moves. Otherwise Lervo stops the provider process, saves a `sleep_cutoff` checkpoint, and uploads it. Then Lervo lets the Mac sleep.
-- A cut-off checkpoint that did not reach the Hub stays on the Mac. The turn resumes elsewhere from the last checkpoint the Hub has. When the Mac wakes, its unsent checkpoint uploads as superseded.
-
-When the Mac is the Hub, no agent moves, because no other worker can reach the Hub while it sleeps. Turns on the Mac pause with it. Remote workers finish their running turn and wait. The Hosts sheet says "Remote workers stop while this Mac sleeps; a running turn finishes first." When the Mac is about to sleep, a conversation with a remote agent gets one line with the way to move the Hub.
-
-### Sudden drops
-
-When a worker is `dropped`, each agent there that was in a turn has its turn marked cut off. A ready worker resumes the turn from the last checkpoint on the Hub, and the conversation says what runs again. Agents that were between turns are placed elsewhere.
-
-### The placement epoch
-
-Every placement has an epoch, a per-agent integer. Resuming or moving an agent increases it. The Hub accepts a checkpoint, a lease change, or a message from a worker only with the agent's current epoch.
-
-A dropped worker that comes back with a stale epoch stops that agent's provider process. Its result is uploaded as a superseded checkpoint and is never applied. Its worktree is kept under a backup ref. When the superseded turn made an effect outside the worker, such as a push, a pull request, or a message, the conversation gets one quiet line that names it. Lervo never force-pushes, so a push of the same branch from the other worker fails with `push_diverged` instead of overwriting.
-
-## The unreachable Hub
-
-A host treats the Hub as unreachable when its last Hub heartbeat is older than 30 seconds, as ADR-0687 counts it.
-
-- A running turn completes. Its checkpoint stays on the worker and uploads after reconnect with its epoch.
-- No new turn starts on that worker.
-- Knowledge is read-only. A new owner rule becomes a provisional version on that host (ADR-0687). It is recorded at the Hub, and delivered to every other worker, after reconnect.
-- A device keeps the messages the owner sends and delivers them in order after reconnect.
-- The window shows what it last saw, without a working indicator, and the sidebar shows one note. After reconnect, the conversation gets one line, and the note clears. Worker states in the Hosts sheet are as of their last-seen time.
+Placement is decided for the agent and has a `placementRevision`. Each of the agent's sessions follows it at its own next turn boundary, and only then does that session's epoch increase ([session epochs](hosts/checkpoints-and-continuity.md#session-epochs)). A session that has not moved yet keeps its epoch, so its checkpoints stay current. The agent's mark in a conversation shows where the session of that conversation works.
 
 ## Moving the Hub
 
 The owner starts a move from the suggestion or from the Hub row. The preview lists what changes and changes nothing until the owner presses "Move the Hub".
 
-| Step | What happens                                                                                                                                                        |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1    | The old Hub pauses new changes. Hosts hold their writes as while the Hub is unreachable. The move waits for every running turn to end and its checkpoint to arrive. |
-| 2    | The old Hub copies conversations, rooms, agents, knowledge, rules, claims, leases, checkpoints, and the host registry to the new Hub.                               |
-| 3    | Both compute a manifest digest of every store. The step passes only when the digests match.                                                                         |
-| 4    | The old Hub signs a handover record that names the new Hub's key. The new Hub becomes the Hub, and the old Hub becomes a worker and a view.                         |
-| 5    | Workers and devices accept the new Hub only with the signed handover record and reconnect by themselves. Held writes go to the new Hub.                             |
+| Step | What happens                                                                                                                                                                                                                                                        |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | The old Hub pauses new changes and keeps renewing worker leases. Hosts hold their writes as while the Hub is unreachable. The move waits up to 20 minutes for every running turn to end and its checkpoint to arrive; after that it fails with `turn_wait_timeout`. |
+| 2    | The old Hub copies conversations, rooms, agents, knowledge, rules, claims, leases, checkpoints, and the host registry to the new Hub.                                                                                                                               |
+| 3    | Both compute a manifest digest of every store. The step passes only when the digests match.                                                                                                                                                                         |
+| 4    | The old Hub signs a handover record that names the new Hub's key. The new Hub becomes the Hub, and the old Hub becomes a worker and a view.                                                                                                                         |
+| 5    | Workers and devices accept the new Hub only with the signed handover record and reconnect by themselves. Held writes go to the new Hub.                                                                                                                             |
 
 The old Hub stays the Hub until step 4. A failure or a cancel before step 4 discards the copy, and nothing changes. A host that misses step 5 gets the handover record from either Hub when it next connects. The old Hub keeps its copy, read-only, for 7 days, so a move back is a second move with nothing lost. When the move ends, each conversation gets one quiet line.
 
