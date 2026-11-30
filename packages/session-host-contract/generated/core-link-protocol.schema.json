@@ -2038,6 +2038,9 @@
               "type": "null"
             }
           ]
+        },
+        "decoderId": {
+          "$ref": "#/$defs/Identifier"
         }
       }
     },

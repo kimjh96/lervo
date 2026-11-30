@@ -367,6 +367,29 @@ describe("the core-link server", () => {
     expect(written).toHaveLength(1);
   });
 
+  it("takes the decoder of the run that ended in the exit report, and advertises that it does", async () => {
+    const { written } = await serve([
+      { kind: "core.command", id: 1, command: "workspace.list", arguments: {} },
+      // The session host closes the run's decoder first, then reports the exit with its ID.
+      { kind: "decoder.open", id: 2, decoderId: "dec_1", provider: "claude" },
+      { kind: "decoder.close", id: 3, decoderId: "dec_1" },
+      {
+        kind: "session.exited",
+        id: 4,
+        sessionId: started.sessionId,
+        exitCode: 0,
+        decoderId: "dec_1",
+      },
+      // The decoder was closed, so the core no longer knows it.
+      { kind: "decoder.output", id: 5, decoderId: "dec_1", data: "" },
+    ]);
+    const listed = written[0] as { result: { commands: string[] } };
+    expect(listed.result.commands).toContain("session.decoder");
+    // The report with the field passes the validator and is answered as one without it.
+    expect(written[3]).toMatchObject({ kind: "core.result", id: 4 });
+    expect(written[4]).toEqual({ kind: "core.failed", id: 5, code: "decoder_not_found" });
+  });
+
   it("answers decoder requests while a command still runs", async () => {
     let release = () => {};
     const gate = new Promise<void>((resolve) => (release = resolve));
