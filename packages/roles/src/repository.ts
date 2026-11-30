@@ -143,6 +143,18 @@ async function checkoutSources(
   return result;
 }
 
+/**
+ * The directories `listRoleContracts` reads a checkout's role sources from: its own, then its main
+ * checkout's when it is a linked worktree. A watcher learns from them where a role can change;
+ * either may not exist yet.
+ */
+export async function roleSourceDirectories(repositoryRoot: string): Promise<string[]> {
+  const main = await mainCheckoutOf(repositoryRoot);
+  return [repositoryRoot, ...(main === undefined ? [] : [main])].map((root) =>
+    resolve(root, ".lervo/roles"),
+  );
+}
+
 export async function listRoleContracts(repositoryRoot: string): Promise<ResolvedRoleContract[]> {
   return resolveRoleContracts(await repositorySources(repositoryRoot));
 }
