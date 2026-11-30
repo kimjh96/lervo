@@ -159,7 +159,7 @@ export async function runKnowledgeDurableInstruction(
     io.stdout(
       parsed.values.json
         ? `${JSON.stringify(result, null, 2)}\n`
-        : `Retired owner rule ${result.ruleId}.\npath: ${result.path}\n${result.commitHash === null ? "" : `commit: ${result.commitHash}\n`}`,
+        : `Retired owner rule ${result.ruleId}.\npath: ${result.path}\n${result.commit === "committed" ? `commit: ${result.commitHash}\n` : result.commit === "unknown" ? "commit: unknown (another commit landed at the same moment, or no commit had carried the rule)\n" : ""}`,
     );
     return 0;
   }

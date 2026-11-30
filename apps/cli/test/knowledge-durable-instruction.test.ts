@@ -327,6 +327,36 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
     expect(git("log", "-1", "--format=%s")).toBe("docs: retire an owner rule\n");
   });
 
+  it("keeps a rule whose retirement commit fails after staging the deletion (issue #834)", async () => {
+    const root = await repository();
+    const git = (...args: string[]) =>
+      execFileSync(
+        "git",
+        ["-C", root, "-c", "user.name=T", "-c", "user.email=t@lervo.invalid", ...args],
+        { encoding: "utf8" },
+      );
+    git("init", "-q", "-b", "main");
+    git("add", "-A");
+    git("commit", "-q", "-m", "chore: start");
+    const rule = await intake(root, "Use Conventional Commits for every repository commit.");
+    const path = rule.result!.targetPath!;
+    const before = await readFile(resolve(root, path), "utf8");
+    // Signing fails, so `git commit` fails after Lervo staged the deletion.
+    git("config", "commit.gpgsign", "true");
+    git("config", "gpg.program", "false");
+    const stderr: string[] = [];
+    expect(
+      await runCli(["knowledge", "instruction", "retire", rule.result!.ruleId!, "--json"], {
+        cwd: root,
+        stdout: () => undefined,
+        stderr: (message) => stderr.push(message),
+      }),
+    ).not.toBe(0);
+    expect(stderr.join("")).toContain("could not be committed; the rule is kept");
+    expect(await readFile(resolve(root, path), "utf8")).toBe(before);
+    expect(git("status", "--porcelain")).toBe("");
+  });
+
   it("replaces a conflicting older rule, and retire undoes the newer one", async () => {
     const root = await repository();
     const older = await intake(root, "Use Conventional Commits for every repository commit.", {

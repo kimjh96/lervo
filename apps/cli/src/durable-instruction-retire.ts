@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
-import { readFile, writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { openProjectStorage } from "@lervo/project-storage";
@@ -22,6 +22,22 @@ import {
 const RULE_ID = /^rule_[a-f0-9]{24}$/u;
 const execute = promisify(execFile);
 
+/** Puts a rule back in the index and the working tree after its deletion failed to commit. */
+async function restore(root: string, path: string, content: string): Promise<void> {
+  const inHead = await execute("git", ["-C", root, "cat-file", "-e", `HEAD:${path}`]).then(
+    () => true,
+    () => false,
+  );
+  if (inHead) {
+    await execute("git", ["-C", root, "checkout", "HEAD", "--", path]);
+    return;
+  }
+  // Deleting the folder's last rule can remove the folder too.
+  await mkdir(dirname(resolve(root, path)), { recursive: true });
+  await writeFile(resolve(root, path), content);
+  await execute("git", ["-C", root, "restore", "--staged", "--", path]).catch(() => undefined);
+}
+
 /** Whether Git still sees a change at `path`, such as a deletion no commit carries. */
 async function uncommitted(root: string, path: string): Promise<boolean> {
   const { stdout } = await execute("git", ["-C", root, "status", "--porcelain", "--", path]);
@@ -34,6 +50,12 @@ export interface RetiredDurableInstruction {
   ruleId: string;
   path: string;
   commitHash: string | null;
+  /**
+   * `committed` names `commitHash`; `outside_git` has nothing to commit; `unknown` means the
+   * deletion is committed but not by a commit this call can name: another commit landed at the
+   * same moment, or no commit had carried the rule.
+   */
+  commit: "committed" | "outside_git" | "unknown";
 }
 
 /**
@@ -93,8 +115,14 @@ export async function retireDurableInstruction(input: {
     receipt: null,
     recordApplied: () => undefined,
   });
+  const retired = {
+    schemaVersion: 1 as const,
+    status: "retired" as const,
+    ruleId: input.ruleId,
+    path,
+  };
   if (!(await repositoryCommittable(input.repositoryRoot)))
-    return { schemaVersion: 1, status: "retired", ruleId: input.ruleId, path, commitHash: null };
+    return { ...retired, commitHash: null, commit: "outside_git" };
   const commitHash = await commitRetiredInstruction({
     repositoryRoot: input.repositoryRoot,
     path,
@@ -102,9 +130,13 @@ export async function retireDurableInstruction(input: {
   });
   // A rule no commit had carried yet leaves nothing to commit once deleted.
   if (commitHash === null && (await uncommitted(input.repositoryRoot, path))) {
-    // The deletion did not land in a commit, so the rule goes back rather than stay deleted.
-    await writeFile(resolve(input.repositoryRoot, path), content);
+    // The deletion did not land in a commit, so the rule goes back rather than stay deleted. The
+    // commit may have failed after staging the deletion, as when signing fails, so the index is
+    // restored too: from HEAD for a rule HEAD carries, else from the bytes read above.
+    await restore(input.repositoryRoot, path, content);
     throw new Error(`The retirement of ${input.ruleId} could not be committed; the rule is kept.`);
   }
-  return { schemaVersion: 1, status: "retired", ruleId: input.ruleId, path, commitHash };
+  return commitHash === null
+    ? { ...retired, commitHash: null, commit: "unknown" }
+    : { ...retired, commitHash, commit: "committed" };
 }
