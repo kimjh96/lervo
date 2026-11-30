@@ -11,6 +11,7 @@ As of: 2026-08-26
 - [Agent workspace coordination](hub-and-node/agent-workspaces.md): reservations, lifecycle summaries, and local authority.
 - [Capability packages](hub-and-node/capability-packages.md): optional publication and content validation.
 - [Runtime lifecycle](hub-and-node/runtime-lifecycle.md): health, service stabilization, upgrades, and bounded offline replacement.
+- [Hosts](hosts.md) (ADR-0688, accepted, not yet built): one Hub per organization, workers, per-agent placement, turn checkpoints, and devices.
 
 ## Idle reconciliation
 
