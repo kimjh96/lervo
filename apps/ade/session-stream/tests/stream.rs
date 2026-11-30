@@ -74,7 +74,7 @@ async fn refuses_a_working_directory_that_is_not_a_directory() {
     let refused = StreamProcess::spawn(&command);
     assert!(matches!(
         refused,
-        Err(StreamError::WorkingDirectoryMissing(path)) if path == file.join("worktree")
+        Err(StreamError::WorkingDirectoryUnavailable(path)) if path == file.join("worktree")
     ));
     std::fs::remove_file(&file).unwrap();
 }

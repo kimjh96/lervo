@@ -30,8 +30,8 @@ pub enum StreamError {
     Spawn(std::io::Error),
     /// The working directory is not a directory. The system would report a missing directory as
     /// a missing program, so the adapter tells them apart before it starts the process.
-    #[error("stream_working_directory_missing: {0}")]
-    WorkingDirectoryMissing(PathBuf),
+    #[error("stream_working_directory_unavailable: {0}")]
+    WorkingDirectoryUnavailable(PathBuf),
     #[error("stream_io: {0}")]
     Io(#[from] std::io::Error),
     #[error("stream_input_closed")]
@@ -58,7 +58,7 @@ impl StreamProcess {
     /// provider that writes much there never blocks. The process is killed if this value drops.
     pub fn spawn(command: &StreamCommand) -> Result<Self, StreamError> {
         if !command.working_directory.is_dir() {
-            return Err(StreamError::WorkingDirectoryMissing(
+            return Err(StreamError::WorkingDirectoryUnavailable(
                 command.working_directory.clone(),
             ));
         }

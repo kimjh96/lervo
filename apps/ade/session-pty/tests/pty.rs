@@ -80,7 +80,7 @@ async fn refuses_a_working_directory_that_is_not_a_directory() {
     command.working_directory = missing.clone();
     assert!(matches!(
         PtyProcess::spawn(&command),
-        Err(PtyError::WorkingDirectoryMissing(path)) if path == missing
+        Err(PtyError::WorkingDirectoryUnavailable(path)) if path == missing
     ));
     assert!(!missing.exists());
 }
