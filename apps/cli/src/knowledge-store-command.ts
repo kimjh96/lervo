@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import { openProjectStorage } from "@lervo/project-storage";
+import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import { sha256 } from "@lervo/repository-knowledge";
 import {
   acknowledgeKnowledge,
@@ -42,13 +42,13 @@ async function withStorage<T>(
   io: CliIo,
   root: string | undefined,
   action: (input: {
-    storage: Awaited<ReturnType<typeof openProjectStorage>>;
+    storage: Awaited<ReturnType<typeof openKnowledgeStoreStorage>>;
     executionRoot: string;
   }) => Promise<T>,
 ): Promise<T> {
-  // A linked worktree's knowledge belongs to its registered repository, as the plan ledger's does.
+  // ADR-0687: the store is the project's, under the Lervo home, so every checkout reads one version.
   const roots = await resolveCommandRoots(resolve(io.cwd, root ?? "."));
-  const storage = await openProjectStorage(roots.evidenceRoot);
+  const storage = await openKnowledgeStoreStorage(roots.evidenceRoot);
   try {
     return await action({ storage, executionRoot: roots.executionRoot });
   } finally {

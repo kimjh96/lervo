@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_9e9b2ef41cba68c5a3f5665a"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Add the Lervo knowledge store (ADR-0687): read event schema 19 for its thirteen events, and add `lervo knowledge rules`, `skills`, and `ack`. Until a repository migrates, the commands read its owner rule files; writers wait for schema 19."

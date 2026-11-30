@@ -1,5 +1,5 @@
 import type { EventDraftV19 } from "@lervo/event-contract";
-import type { ProjectStorage } from "@lervo/project-storage";
+import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   decideKnowledgeWrite,
   foldKnowledgeStore,
@@ -38,7 +38,7 @@ export class KnowledgeStoreError extends Error {
 }
 
 /** Reads every store event in sequence order and folds it; bounded pages, no whole-log read. */
-export function readKnowledgeStore(storage: ProjectStorage): KnowledgeStoreLedger {
+export function readKnowledgeStore(storage: KnowledgeStoreStorage): KnowledgeStoreLedger {
   const events: KnowledgeStoreEvent[] = [];
   let afterSeq = 0;
   for (;;) {
@@ -56,11 +56,11 @@ export function readKnowledgeStore(storage: ProjectStorage): KnowledgeStoreLedge
 }
 
 /** Whether this repository's writer records schema 19 events yet. */
-export function knowledgeStoreWritable(storage: ProjectStorage): boolean {
+export function knowledgeStoreWritable(storage: KnowledgeStoreStorage): boolean {
   return (storage.writableEventSchemaVersion ?? 1) >= KNOWLEDGE_STORE_EVENT_SCHEMA_VERSION;
 }
 
-function requireWritable(storage: ProjectStorage): void {
+function requireWritable(storage: KnowledgeStoreStorage): void {
   if (!knowledgeStoreWritable(storage))
     throw new KnowledgeStoreError(
       "knowledge_store_inactive",
@@ -69,7 +69,7 @@ function requireWritable(storage: ProjectStorage): void {
 }
 
 function append(
-  storage: ProjectStorage,
+  storage: KnowledgeStoreStorage,
   type: Extract<EventDraftV19["type"], `knowledge.${string}`>,
   payload: Record<string, unknown>,
 ): string {
@@ -97,7 +97,7 @@ function append(
  * is recorded: a new version, an owner-against-owner conflict per item, or a failed write.
  */
 export async function writeKnowledge(
-  storage: ProjectStorage,
+  storage: KnowledgeStoreStorage,
   input: {
     request: KnowledgeWriteRequest;
     contents: ReadonlyMap<string, Uint8Array>;
@@ -171,7 +171,7 @@ export async function writeKnowledge(
 
 /** Reads an item's bytes by content hash, verified by CAS. */
 export async function readKnowledgeContent(
-  storage: ProjectStorage,
+  storage: KnowledgeStoreStorage,
   contentHash: string,
 ): Promise<Uint8Array> {
   const uri = `lervo-cas://sha256/${contentHash.slice("sha256:".length)}`;
@@ -188,7 +188,7 @@ export async function readKnowledgeContent(
  * the gate compares digests, so a later version with the same rule text holds nothing.
  */
 export function acknowledgeKnowledge(
-  storage: ProjectStorage,
+  storage: KnowledgeStoreStorage,
   input: {
     sessionDigest: string;
     agentId: string;

@@ -1,14 +1,14 @@
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
-import { openProjectStorage } from "@lervo/project-storage";
+import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import { sha256 } from "@lervo/repository-knowledge";
 import { writeKnowledge } from "@lervo/repository-knowledge-runtime";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { runEventContractCommand } from "../src/event-contract-command.js";
 import { EMPTY_KNOWLEDGE_STORE_NOTICE } from "../src/knowledge-store-format.js";
@@ -21,7 +21,15 @@ import type { CliIo } from "../src/types.js";
 
 const execute = promisify(execFile);
 const roots: string[] = [];
+const home = process.env.HOME;
+// ADR-0687: the store lives under the Lervo home, so each test gets its own home.
+beforeEach(async () => {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-knowledge-store-home-"));
+  roots.push(root);
+  process.env.HOME = root;
+});
 afterEach(async () => {
+  process.env.HOME = home;
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
@@ -77,7 +85,7 @@ async function repository(schema: 18 | 19 = 19): Promise<string> {
 
 /** Moves the fixture's authority to the store, as migration apply does, with the given rules. */
 async function migrate(root: string, rules: Map<string, string>) {
-  const storage = await openProjectStorage(root);
+  const storage = await openKnowledgeStoreStorage(root);
   try {
     const contents = new Map<string, Uint8Array>();
     const changes = [...rules].map(([itemId, text]) => {
@@ -151,6 +159,19 @@ describe("lervo knowledge rules, skills, and ack (ADR-0687)", () => {
     const shown = io(root);
     expect(await runKnowledgeRules(["show", ruleId], shown.value)).toBe(0);
     expect(shown.stdout.join("")).toBe("# Use Korean always.\n\nAlways answer in Korean.\n");
+  });
+
+  it("keeps the store under the Lervo home, so a second clone of the project reads it", async () => {
+    const root = await repository();
+    await migrate(root, new Map([[ruleId, korean]]));
+    // Another checkout of the same project on this host: no store of its own in its .lervo/state.
+    const clone = await repository();
+    const listing = io(clone);
+    expect(await runKnowledgeRules(["--json"], listing.value), listing.stderr.join("")).toBe(0);
+    expect(JSON.parse(listing.stdout.join(""))).toMatchObject({ authority: "store", version: 1 });
+    await expect(
+      access(resolve(process.env.HOME!, ".lervo/knowledge/prj_knowledgecmd01/events.sqlite")),
+    ).resolves.toBeUndefined();
   });
 
   it("says plainly when a migrated store has no owner rule", async () => {

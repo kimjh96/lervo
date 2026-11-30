@@ -2,7 +2,7 @@ import { constants } from "node:fs";
 import { open, readdir } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import type { ProjectStorage } from "@lervo/project-storage";
+import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   GENERATED_DURABLE_INSTRUCTION_DIRECTORY,
   knowledgeAuthority,
@@ -72,7 +72,7 @@ async function repositoryRuleNames(executionRoot: string): Promise<string[]> {
 
 /** The owner rules a reader uses now: the repository's files, or the store after migration. */
 export async function listKnowledgeRules(
-  storage: ProjectStorage,
+  storage: KnowledgeStoreStorage,
   executionRoot: string,
 ): Promise<KnowledgeRuleListing> {
   const ledger = readKnowledgeStore(storage);
@@ -130,7 +130,7 @@ export async function listKnowledgeRules(
  * every pending text beside it. `null` when no such rule exists.
  */
 export async function readKnowledgeRule(
-  storage: ProjectStorage,
+  storage: KnowledgeStoreStorage,
   executionRoot: string,
   ruleId: string,
 ): Promise<{ text: string; pending: string[] } | null> {
@@ -157,7 +157,7 @@ export async function readKnowledgeRule(
 }
 
 /** Learned skills in the store; before migration they are still the repository's own files. */
-export async function listKnowledgeSkills(storage: ProjectStorage): Promise<{
+export async function listKnowledgeSkills(storage: KnowledgeStoreStorage): Promise<{
   authority: KnowledgeAuthority;
   skills: KnowledgeSkillEntry[];
 }> {
@@ -180,7 +180,7 @@ export async function listKnowledgeSkills(storage: ProjectStorage): Promise<{
 
 /** One learned skill's full text by name; `null` when the store has no such skill. */
 export async function readKnowledgeSkill(
-  storage: ProjectStorage,
+  storage: KnowledgeStoreStorage,
   name: string,
 ): Promise<string | null> {
   const { skills } = await listKnowledgeSkills(storage);
