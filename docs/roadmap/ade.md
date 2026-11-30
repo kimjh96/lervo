@@ -208,6 +208,8 @@ On 2026-11-23 the owner tried the app built from `main` and found two problems.
 
 On 2026-11-26 the start screen had grown to 121.1 KB, and the project switcher would have taken it to 124.4 KB. The conversation became one lazy chunk instead (`features/conversation/view/LazyConversation.tsx`), 23.6 KB gzip, which the frame loads right after the first paint, so opening a workspace never waits for it. The project list, its menu, and its name field are a second lazy chunk of 1.6 KB, loaded when the switcher is first pointed at. The start screen now loads 104.7 KB, with space motion included. Several lazy entries that import one another made Rolldown split shared modules into extra preloaded chunks, which cost more than they saved; one entry per surface avoids that.
 
+On 2026-11-30 the start screen loaded 122,873 of its 122,880 gzip bytes, and the product owner kept the budget. The whole compiled message catalog was in the start screen's bundle, although the start screen names 132 of its 483 messages. The catalog now compiles into a start catalog and one catalog for each lazily loaded view: the conversation (286 messages, 5.1 KB gzip), the workspace header, the agent sheets, the project sheet, and the project switcher's list. Each loads with its view's chunk, before the view can render. The start screen now loads 116,728 gzip bytes, 6,145 fewer.
+
 **The harness.** `apps/ade/scripts/measure-webview.mjs` runs the webview scenarios against the release shell and the scripted core of `session-host/examples/interface`, one window per scenario. Its header lists the builds it needs.
 
 - **The shell's part.** Only with `LERVO_ADE_MEASURE=<scenario>` and `LERVO_ADE_MEASURE_OUT=<path>` does the shell tell the page its scenario and accept its report.
