@@ -132,6 +132,12 @@ describe("streamed text pacing", () => {
     expect(partWords).toBe(0);
   });
 
+  it("shows everything when no time is left, even in a frame of no length", () => {
+    expect(nextShown("x".repeat(200), 0, 0, 0)).toBe(200);
+    expect(nextShown("x".repeat(200), 0, 0, -5)).toBe(200);
+    expect(nextShown("abc def", 4, 16, 0)).toBe(7);
+  });
+
   it("never splits a surrogate pair", () => {
     expect(nextShown("a\u{1F600}b", 1, 16, 16)).toBe(4);
     expect(nextShown("\u{1F600}".repeat(100), 0, 1, 200)).toBe(2);

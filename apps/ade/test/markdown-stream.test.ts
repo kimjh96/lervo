@@ -144,6 +144,26 @@ describe("a message's blocks", () => {
     ]);
   });
 
+  it("reads a reply whole once it stops streaming, so a link defined later resolves", () => {
+    const splitter = new BlockSplitter();
+    const source = "Read [the spec][spec] first.\n\nThen go.\n\n[spec]: https://example.com/spec\n";
+    let streamed = splitter.split("", true);
+    for (let end = 1; end <= source.length; end += 1)
+      streamed = splitter.split(source.slice(0, end), true);
+    // The first block was kept before its link was defined.
+    expect(JSON.stringify(streamed.blocks[0])).not.toContain("https://example.com/spec");
+    const finished = splitter.split(source, false);
+    expect(JSON.stringify(finished.blocks[0])).toContain("https://example.com/spec");
+    expect(shape(finished.blocks)).toEqual(shape(new BlockSplitter().split(source, false).blocks));
+    // A definition whose title arrives on its next line leaves no paragraph behind.
+    const titled = '[a]: /url\n"Title"\n\nSee [a].\n';
+    const second = new BlockSplitter();
+    for (let end = 1; end <= titled.length; end += 1) second.split(titled.slice(0, end), true);
+    expect(shape(second.split(titled, false).blocks)).toEqual(
+      shape(new BlockSplitter().split(titled, false).blocks),
+    );
+  });
+
   it("resolves a link defined in an earlier block", () => {
     const splitter = new BlockSplitter();
     const source = "[spec]: https://example.com/spec\n\nRead [the spec][spec] first.\n\nThen go.";

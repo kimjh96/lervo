@@ -57,8 +57,8 @@ function wordStop(text: string, shown: number, target: number): number {
 export function nextShown(text: string, shown: number, elapsedMs: number, msLeft: number): number {
   const length = text.length;
   // `msLeft` counts from the frame before this one, so under two frames of it means the next
-  // frame would come after the time is up.
-  if (shown >= length || msLeft < 2 * elapsedMs) return length;
+  // frame would come after the time is up. No time left shows everything, whatever the frame.
+  if (shown >= length || msLeft <= 0 || msLeft < 2 * elapsedMs) return length;
   const share = elapsedMs / msLeft;
   const target = Math.min(length, shown + Math.max(1, Math.ceil((length - shown) * share)));
   let next = wordStop(text, shown, target);

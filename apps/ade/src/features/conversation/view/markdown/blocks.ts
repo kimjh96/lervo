@@ -45,9 +45,11 @@ function closedCount(tokens: readonly Token[]): number {
 }
 
 /**
- * Splits one message's text as it grows. It keeps what the last text's closed blocks were, so a
- * text that extends the last one lexes only what follows them; any other text starts over. The
- * result depends on the text alone, never on the texts before it.
+ * Splits one message's text as it grows. While the text streams, it keeps what the last text's
+ * closed blocks were, so a text that extends the last one lexes only what follows them. Any other
+ * text starts over, and so does the text once it has stopped streaming: a finished reply is read
+ * whole, as the same reply is when history loads it. The result depends on the text alone, never
+ * on the texts before it.
  */
 export class BlockSplitter {
   private kept: Kept = NOTHING;
@@ -60,7 +62,9 @@ export class BlockSplitter {
   split(text: string, live: boolean): Split {
     if (this.last?.text === text && this.last.live === live) return this.last.split;
     const source = text.replaceAll("\r\n", "\n");
-    if (!source.startsWith(this.kept.source)) this.kept = NOTHING;
+    // A text that no longer streams is read whole, once, so what it draws never depends on how
+    // it arrived: a link defined in a later block resolves, and a block kept too early is undone.
+    if (!live || !source.startsWith(this.kept.source)) this.kept = NOTHING;
     const kept = this.kept;
     const tail = source.slice(kept.source.length);
     const tokens = lexBlocksAfter(live ? settleTail(tail) : tail, kept.links);
