@@ -123,6 +123,48 @@ impl StreamDecoder for LineDecoder {
                     text: "to-tarin".to_owned(),
                 }));
             }
+            // The core offers a delivery again when it cannot tell whether the session host read
+            // it: the first turn sets it off, and the second repeats it before a new one.
+            if reply == "repeat-first" || reply == "repeat-again" {
+                let to_arin = |delivery: &str, text: &str| {
+                    Decoded::Delivery(RoomDelivery {
+                        delivery_id: delivery.to_owned(),
+                        workspace_id: "wks_repeat".to_owned(),
+                        agent_id: "agt_arin".to_owned(),
+                        session_id: None,
+                        source_session_id: None,
+                        text: text.to_owned(),
+                    })
+                };
+                decoded.push(to_arin("dlv_repeat", "first"));
+                if reply == "repeat-again" {
+                    decoded.push(to_arin("dlv_repeat_next", "next"));
+                }
+            }
+            // Arin's first session never answers, so its second delivered turn runs for good
+            // and its third waits. `lost-again` offers the second and the third again.
+            if let Some(turn) = reply.strip_prefix("lost-") {
+                let to_arin = |delivery: &str, text: &str, session: Option<&str>| {
+                    Decoded::Delivery(RoomDelivery {
+                        delivery_id: delivery.to_owned(),
+                        workspace_id: "wks_lost".to_owned(),
+                        agent_id: "agt_arin".to_owned(),
+                        session_id: session.map(str::to_owned),
+                        source_session_id: None,
+                        text: text.to_owned(),
+                    })
+                };
+                let silent = Some("ses_lost_arin");
+                match turn {
+                    "1" => decoded.push(to_arin("dlv_lost_1", "one", None)),
+                    "2" => decoded.push(to_arin("dlv_lost_2", "two", silent)),
+                    "3" => decoded.push(to_arin("dlv_lost_3", "three", silent)),
+                    _ => decoded.extend([
+                        to_arin("dlv_lost_2", "two", silent),
+                        to_arin("dlv_lost_3", "three", silent),
+                    ]),
+                }
+            }
             // The lead started a conversation of its own, which opens from its first turn.
             if reply == "start-own" {
                 decoded.push(Decoded::Delivery(RoomDelivery {
@@ -242,6 +284,16 @@ impl Core for FakeCore {
                 ConversationMode::Native,
                 "while read line; do printf 'reply:%s\\n' \"$line\"; done",
             ),
+            "wks_repeat" => (
+                "ses_repeat_lead",
+                ConversationMode::Native,
+                "while read line; do printf 'reply:%s\\n' \"$line\"; done",
+            ),
+            "wks_lost" => (
+                "ses_lost_lead",
+                ConversationMode::Native,
+                "while read line; do printf 'reply:%s\\n' \"$line\"; done",
+            ),
             "wks_refused" => (
                 "ses_refused_lead",
                 ConversationMode::Native,
@@ -308,21 +360,33 @@ impl Core for FakeCore {
         if starting {
             result.insert("lead".to_owned(), Value::Bool(true));
         }
+        let session_id = match text("workspaceId").as_str() {
+            "wks_started" => "ses_started",
+            "wks_repeat" => "ses_repeat_arin",
+            // Arin's first session there never answers; a join after it starts another.
+            "wks_lost" => {
+                let joins = JOINS.lock().unwrap();
+                if joins.iter().filter(|join| join.0 == "wks_lost").count() == 1 {
+                    "ses_lost_arin"
+                } else {
+                    "ses_lost_arin_2"
+                }
+            }
+            _ => "ses_room_arin",
+        };
+        let script = if session_id == "ses_lost_arin" {
+            "cat > /dev/null"
+        } else {
+            "while read line; do printf 'reply:%s\\n' \"$line\"; done"
+        };
         Ok(CommandOutcome {
             result,
             launch: Some(Launch {
-                session_id: if starting {
-                    "ses_started".to_owned()
-                } else {
-                    "ses_room_arin".to_owned()
-                },
+                session_id: session_id.to_owned(),
                 workspace_id: text("workspaceId"),
                 mode: ConversationMode::Native,
                 program: "/bin/sh".to_owned(),
-                arguments: vec![
-                    "-c".to_owned(),
-                    "while read line; do printf 'reply:%s\\n' \"$line\"; done".to_owned(),
-                ],
+                arguments: vec!["-c".to_owned(), script.to_owned()],
                 environment: Vec::new(),
                 working_directory: std::env::temp_dir(),
                 provider: "fake".to_owned(),
@@ -1213,6 +1277,170 @@ async fn joins_a_mentioned_agent_and_gives_it_the_delivered_turn() {
             break;
         }
     }
+
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn gives_an_agent_a_delivery_once_when_the_core_offers_it_again() {
+    let directory = tempfile::tempdir().unwrap();
+    let (layout, stop, serving) = started(directory.path().join("host")).await;
+    let mut client = Client::connect(&layout).await;
+    client
+        .send(json!({"kind": "session.open", "requestId": "req_1", "workspaceId": "wks_repeat"}))
+        .await;
+    let HostMessage::SessionOpenedMessage(_) = client.next_message().await else {
+        panic!("expected session.opened")
+    };
+    // The second turn repeats the first turn's delivery, then sets off a new one. The worker
+    // performs deliveries in order, so the new one arriving shows the repeat was handled.
+    for (request, text) in [("req_2", "repeat-first"), ("req_3", "repeat-again")] {
+        client
+            .send(json!({"kind": "session.send", "requestId": request, "sessionId": "ses_repeat_lead", "text": text}))
+            .await;
+    }
+    let mut arin = Vec::new();
+    for _ in 0..100 {
+        client
+            .send(json!({"kind": "conversation.range", "requestId": "req_4", "sessionId": "ses_repeat_arin", "direction": "before", "limit": 50}))
+            .await;
+        loop {
+            match client.next_message().await {
+                HostMessage::ConversationPageMessage(page) => {
+                    arin = texts(&page.items);
+                    break;
+                }
+                HostMessage::RequestFailedMessage(_) => break,
+                _ => {}
+            }
+        }
+        if arin.len() >= 4 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    // Arin answers each delivered turn once; the fake provider may answer after both arrived.
+    arin.sort();
+    assert_eq!(
+        arin,
+        [
+            "agent:first",
+            "agent:next",
+            "peer:Elio:first",
+            "peer:Elio:next"
+        ]
+    );
+    let joined: Vec<_> = JOINS
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|join| join.0 == "wks_repeat")
+        .map(|join| join.2.clone())
+        .collect();
+    assert_eq!(joined, ["first", "next"]);
+    let sent = DELIVERED
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|delivery| delivery.as_str() == "dlv_repeat")
+        .count();
+    assert_eq!(sent, 1);
+
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}
+
+/// The texts of a session's conversation, or none while the session does not exist.
+async fn conversation_of(client: &mut Client, session: &str) -> Vec<String> {
+    client
+        .send(json!({"kind": "conversation.range", "requestId": "req_range", "sessionId": session, "direction": "before", "limit": 50}))
+        .await;
+    loop {
+        match client.next_message().await {
+            HostMessage::ConversationPageMessage(page) => return texts(&page.items),
+            HostMessage::RequestFailedMessage(_) => return Vec::new(),
+            _ => {}
+        }
+    }
+}
+
+/// Waits until the session's conversation holds `count` items, and answers them.
+async fn conversation_with(client: &mut Client, session: &str, count: usize) -> Vec<String> {
+    let mut found = Vec::new();
+    for _ in 0..100 {
+        found = conversation_of(client, session).await;
+        if found.len() >= count {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    found
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn gives_a_delivery_again_when_its_session_ended_before_writing_it() {
+    let directory = tempfile::tempdir().unwrap();
+    let (layout, stop, serving) = started(directory.path().join("host")).await;
+    let mut client = Client::connect(&layout).await;
+    client
+        .send(json!({"kind": "session.open", "requestId": "req_1", "workspaceId": "wks_lost"}))
+        .await;
+    let HostMessage::SessionOpenedMessage(_) = client.next_message().await else {
+        panic!("expected session.opened")
+    };
+    let lead_says = |text: &'static str| json!({"kind": "session.send", "requestId": "req_2", "sessionId": "ses_lost_lead", "text": text});
+    // Arin's session starts from the first delivery and writes the second, which never ends.
+    client.send(lead_says("lost-1")).await;
+    assert_eq!(
+        conversation_with(&mut client, "ses_lost_arin", 1).await,
+        ["peer:Elio:one"]
+    );
+    client.send(lead_says("lost-2")).await;
+    assert_eq!(
+        conversation_with(&mut client, "ses_lost_arin", 2).await,
+        ["peer:Elio:one", "peer:Elio:two"]
+    );
+    // The third waits behind that turn, and the session ends before it is written.
+    client.send(lead_says("lost-3")).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    client
+        .send(json!({"kind": "session.stop", "requestId": "req_3", "sessionId": "ses_lost_arin"}))
+        .await;
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !EXITS
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(session, _)| session == "ses_lost_arin")
+        {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the session ends");
+
+    // Offered again, the written delivery is ignored and the unwritten one reaches Arin.
+    client.send(lead_says("lost-again")).await;
+    let mut again = conversation_with(&mut client, "ses_lost_arin_2", 2).await;
+    again.sort();
+    assert_eq!(again, ["agent:three", "peer:Elio:three"]);
+    let joined: Vec<_> = JOINS
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|join| join.0 == "wks_lost")
+        .map(|join| join.2.clone())
+        .collect();
+    assert_eq!(joined, ["one", "three"]);
+    let written = |delivery: &str| {
+        let delivered = DELIVERED.lock().unwrap();
+        delivered.iter().filter(|sent| *sent == delivery).count()
+    };
+    assert_eq!(
+        ["dlv_lost_1", "dlv_lost_2", "dlv_lost_3"].map(written),
+        [1, 1, 1]
+    );
 
     stop.send(()).unwrap();
     serving.await.unwrap().unwrap();

@@ -54,7 +54,10 @@ impl CoreLink {
             let mut reached = false;
             for delay in reviving::DELAYS {
                 tokio::time::sleep(delay).await;
-                reached = core.refresh_advertised(None, COMMAND_DEADLINE).await;
+                reached = core
+                    .refresh_advertised(None, COMMAND_DEADLINE)
+                    .await
+                    .is_ok();
                 if reached {
                     break;
                 }

@@ -167,6 +167,13 @@ On 2026-11-30 two resident core processes ended, one between 10:34 and 10:36 KST
   - core-link tests end the stand-in resident process by a failing command, by a signal, and by an upgrade, and find the exit code, the signal, the requests in flight, and the cause reported, with what the process wrote to standard error;
   - session-host unit tests find the `core.exited` entry written with numbers and codes only, and the standard error log owner-only and within its bound after it rotates.
 
+On the same day teammates' answers to mentions were lost while the resident process restarted, and the log could not say whether a decoder had opened unrouted. It now records `decoder.unrouted`, with the session, the resident process's generation, and the reason, and `decoder.rerouted` once the decoder is routed again. A decoder also asks for its name and its route when it opens on a process that has advertised nothing yet, and a command sent right after a restart asks the new process instead of failing with `command_unsupported` ([core link](../specifications/execution/product-surfaces/ade-core-link.md), "Failure meaning").
+
+- **Its tests:**
+  - core-link tests end the stand-in resident process before any workspace list and in the middle of a turn, and find the decoder open named and routed on the new process and the turn's delivery performed;
+  - a core-link test opens a decoder unnamed on a process that answers its list late and finds it named in place in the middle of its turn, with both entries reported;
+  - a session-host unit test finds both entries written with identifiers and codes only.
+
 ### One session host per provider session
 
 On 2026-11-29, a session host serving from `/tmp` with its own lock ran a session. The owner then opened that conversation in the app, and the app's session host resumed it with a second `claude --resume`. The second provider's `SessionStart` ended the first one's running turn (`ending: session_start`). The app opens a conversation only when someone selects it, so the cause was two session hosts, not the app opening the conversation by itself. Session hosts now claim each provider session in one directory for the OS user, and a second session host refuses with `session_start_failed` and the reason `session_held_elsewhere` (session-host protocol, "Session claims").

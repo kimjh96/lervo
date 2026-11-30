@@ -126,9 +126,12 @@ function readRun(open: Open[], text: string, sides: string, at: number, end: num
     open.pop();
     return 0;
   }
-  for (let last = nearest; closes && marks > 0 && last >= 0; last = open.length - 1) {
+  // Each pass closes the nearest open run of this mark, looking past open runs of the other mark,
+  // which end with it, as CommonMark does.
+  const nearestOpen = () => open.findLastIndex((run) => run.mark === mark);
+  for (let last = nearest; closes && marks > 0 && last >= 0; last = nearestOpen()) {
     const run = open[last];
-    if (run === undefined || run.mark !== mark) break;
+    if (run === undefined) break;
     // CommonMark's rule of three: a run that could also open closes no run whose length makes
     // their sum a multiple of three, unless both lengths are multiples of three.
     if (opens && run.length % 3 !== 0 && (run.length + end - at) % 3 === 0) break;
