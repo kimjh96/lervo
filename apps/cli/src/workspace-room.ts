@@ -30,7 +30,12 @@ import {
 } from "./workspace-launch-service.js";
 import { teamAgents } from "./workspace-participants.js";
 import { workspacePathFor } from "./workspace-start.js";
-import { worktreeOfRecord } from "./workspace-worktree.js";
+import {
+  absentWorktree,
+  foreignWorktreeFailure,
+  worktreeOfRecord,
+  type AbsentWorktree,
+} from "./workspace-worktree.js";
 import { workstreamTitle } from "./workstream-title.js";
 import { withSessionEnvironment } from "./hosted-session-environment.js";
 import { agentLaunchModel } from "./agent-launch-model.js";
@@ -54,10 +59,11 @@ export interface RoomJoinResult {
    */
   lead?: true;
   /**
-   * The session's worktree could not be found. Only a join that answers a session the session
-   * host says runs carries it: the launch then cannot start, and the running process is kept.
+   * The session's worktree could not be found, and why. Only a join that answers a session the
+   * session host says runs carries it: the launch then cannot start, and the running process is
+   * kept.
    */
-  worktree?: "missing";
+  worktree?: AbsentWorktree;
 }
 
 function stringArgument(arguments_: Record<string, unknown>, name: string): string {
@@ -200,10 +206,16 @@ export async function joinWorkspaceRoom(
     return continueSession(arguments_, own, { ...located, workingDirectory: worktree });
   // A member whose worktree is gone is prepared again, unless its session runs: the session
   // host keeps the running process and ignores the launch, and the answer says why.
-  if (!runs) return joinAsMember(workspaceId, agentId, located, instructionArgument(arguments_));
+  const absent = await absentWorktree(located.repositoryRoot, own);
+  if (!runs) {
+    // A directory the repository does not list may hold the member's work: nothing is prepared
+    // beside it, and the failure says what stands there.
+    if (absent === "foreign") throw foreignWorktreeFailure(located.repositoryRoot, own);
+    return joinAsMember(workspaceId, agentId, located, instructionArgument(arguments_));
+  }
   const workingDirectory = workspacePathFor(located.repositoryRoot, own.branch);
   const joined = await continueSession(arguments_, own, { ...located, workingDirectory });
-  return { ...joined, worktree: "missing" };
+  return { ...joined, worktree: absent };
 }
 
 type LocatedConversation = Awaited<ReturnType<typeof locateWorkspaceSession>>;

@@ -9,7 +9,13 @@ import {
   EMPTY_ROUTING_STATE,
   type RoutingState,
 } from "../src/room-routing-state.js";
+import { createOperatingAttentionReport } from "../src/operating-attention-projection.js";
 import { roomRoutingFile, RoomRoutingStore, type RoutingFile } from "../src/room-routing-store.js";
+import {
+  readUnreadableRouting,
+  roomRoutingAttentionItems,
+  unreadableRoutingPath,
+} from "../src/room-routing-unreadable.js";
 
 /** A file two stores share, as two resident processes share the one beside the launch records. */
 function sharedFile(): RoutingFile & {
@@ -163,6 +169,67 @@ describe("the routing state file", () => {
       await store.sync();
       const written = JSON.parse(await readFile(path, "utf8")) as { owed: { waiting: string }[] };
       expect(written.owed.map((owed) => owed.waiting)).toEqual(["agt_elio", "agt_ciel"]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("sets a file it cannot read as a whole aside, and the attention report names it", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "lervo-room-routing-"));
+    try {
+      const path = join(directory, "room-routing.json");
+      const kept = unreadableRoutingPath(path);
+      const now = new Date("2026-11-30T06:30:00.000Z");
+      // No file, and a file that reads: nothing is set aside.
+      const file = roomRoutingFile(path, () => 100);
+      await file.update([], EMPTY_ROUTING_STATE);
+      const made = { deliveryId: "dlv_1", depth: 1, from: "Elio", atMs: 100 };
+      const held = await file.update([{ kind: "made", delivery: made }], EMPTY_ROUTING_STATE);
+      expect(await readUnreadableRouting(path, now)).toBeNull();
+      expect(roomRoutingAttentionItems(null)).toEqual([]);
+
+      // Unparseable, and parseable but no routing state at all: each is set aside, the room
+      // goes on from what the process holds, and the next change writes the file whole again.
+      for (const content of ["{ not json", "[]"]) {
+        await writeFile(path, content, { mode: 0o600 });
+        expect(await file.update([], held)).toEqual(held);
+        expect(await readFile(kept, "utf8")).toBe(content);
+        expect((await stat(kept)).mode & 0o777).toBe(0o600);
+        await file.update([{ kind: "made", delivery: { ...made, deliveryId: "dlv_2" } }], held);
+        const written = JSON.parse(await readFile(path, "utf8")) as { deliveries: unknown[] };
+        expect(written.deliveries).toHaveLength(2);
+      }
+
+      const found = await readUnreadableRouting(path, new Date(Date.now() + 90_000));
+      expect(found).toMatchObject({ path: kept });
+      expect(found?.ageSeconds).toBeGreaterThanOrEqual(89);
+      const report = createOperatingAttentionReport({
+        projectId: "prj_0123456789abcdef",
+        workstream: null,
+        workstreamFreshness: null,
+        canonicalization: { coverage: "complete", candidates: [] },
+        knowledgeLifecycle: { coverage: "complete", issues: [] },
+        unreadableRoomRouting: found,
+        observedAt: now,
+      });
+      expect(report.status).toBe("action_required");
+      expect(report.summary.userActionCount).toBe(1);
+      expect(report.items).toEqual([
+        expect.objectContaining({
+          kind: "room_routing_unreadable",
+          state: "action_required",
+          path: kept,
+          actionOwner: "user",
+          requiresUserAction: true,
+          blocking: false,
+          attribution: expect.objectContaining({ actor: "owner", consequence: "owner_host_file" }),
+        }),
+      ]);
+      expect(report.items[0]?.instruction).toContain(kept);
+
+      // The owner removes the file, and the item is gone.
+      await unlink(kept);
+      expect(await readUnreadableRouting(path, now)).toBeNull();
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

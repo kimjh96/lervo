@@ -39,6 +39,8 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
     `${item.effect} · ${item.subject} · ${item.reasonCode} · attempts ${item.attempts} · since ${item.since}`,
   git_index_lock_stale: (item) =>
     `${item.path} · empty · ${Math.floor(item.ageSeconds / 60)} minutes old · since ${item.since}`,
+  room_routing_unreadable: (item) =>
+    `${item.path} · set aside · ${Math.floor(item.ageSeconds / 60)} minutes old · since ${item.since}`,
   cli_resident_stale: (item) =>
     `${item.resident} · pid ${item.processId} · runs ${item.runningVersion} · installed ${item.installedVersion} · ${Math.floor(item.ageSeconds / 60)} minutes old · since ${item.since}`,
   knowledge_convergence_owner: (item) =>

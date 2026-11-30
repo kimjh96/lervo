@@ -321,6 +321,50 @@ describe("a session the session host says runs", () => {
     expect(await memberWorkspacesOf(path, workspaceId)).toHaveLength(before.length + 1);
   });
 
+  it("is the answer when a directory the repository does not list stands at its worktree's path", async () => {
+    const { workspaceId, agentId, working } = await twoSessions();
+    const path = hostedLaunchRecordsPath();
+    const before = await memberWorkspacesOf(path, workspaceId);
+    const runningSessionIds = [working];
+    const found = await joinWorkspaceRoom({ workspaceId, agentId, runningSessionIds });
+    const [lead] = await roomSessionRecords(path, workspaceId);
+    const leadWorktree = (await joinWorkspaceRoom({ workspaceId, agentId: lead!.agentId! })).launch
+      .workingDirectory;
+    // Git forgets the worktree, and a directory with the member's files is still there.
+    await git(leadWorktree, "worktree", "remove", "--force", found.launch.workingDirectory);
+    await mkdir(found.launch.workingDirectory, { recursive: true });
+    await writeFile(resolve(found.launch.workingDirectory, "notes.md"), "unsaved\n");
+    const turn = { workspaceId, agentId, instruction: "And on a 429 without the header?" };
+
+    const joined = await joinWorkspaceRoom({ ...turn, runningSessionIds });
+    expect(joined).toMatchObject({ sessionId: working, resumed: true, worktree: "foreign" });
+
+    // Once it runs no more, nothing is prepared beside the directory, and the failure says why.
+    await expect(joinWorkspaceRoom(turn)).rejects.toMatchObject({
+      code: "workspace_worktree_foreign",
+    });
+    expect(await memberWorkspacesOf(path, workspaceId)).toEqual(before);
+  });
+});
+
+describe("a conversation whose worktree the repository does not list", () => {
+  it("fails as gone when nothing stands at its path, and as foreign when a directory does", async () => {
+    const { workspaceId, agentId, working } = await twoSessions();
+    const [lead] = await roomSessionRecords(hostedLaunchRecordsPath(), workspaceId);
+    const member = (await joinWorkspaceRoom({ workspaceId, agentId, runningSessionIds: [working] }))
+      .launch.workingDirectory;
+    const leadWorktree = (await joinWorkspaceRoom({ workspaceId, agentId: lead!.agentId! })).launch
+      .workingDirectory;
+    await git(member, "worktree", "remove", "--force", leadWorktree);
+    const join = () => joinWorkspaceRoom({ workspaceId, agentId: lead!.agentId! });
+
+    await expect(join()).rejects.toMatchObject({ code: "workspace_not_found" });
+    await mkdir(leadWorktree, { recursive: true });
+    await expect(join()).rejects.toMatchObject({ code: "workspace_worktree_foreign" });
+  });
+});
+
+describe("a member that reads only", () => {
   it("is not joined again as a member while it runs, though it reads only", async () => {
     const { workspaceId } = await twoSessions();
     const path = hostedLaunchRecordsPath();

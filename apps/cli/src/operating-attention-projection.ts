@@ -24,6 +24,7 @@ import {
 } from "./document-freshness-attention.js";
 import { heldEffectAttentionItems, type HeldEffect } from "./held-effect-debt.js";
 import { gitIndexLockAttentionItems } from "./git-index-lock-attention.js";
+import { roomRoutingAttentionItems, type UnreadableRouting } from "./room-routing-unreadable.js";
 import { cliResidentAttentionItems } from "./cli-resident-attention.js";
 import type { CliResidentObservation } from "./cli-resident-inspection.js";
 import {
@@ -227,6 +228,8 @@ export function createOperatingAttentionReport(input: {
   heldEffects?: readonly HeldEffect[];
   /** A Git index lock no Git command holds; every Lervo commit fails until the owner removes it. */
   staleGitIndexLock?: StaleGitIndexLock | null;
+  /** A room routing state file the resident core could not read and set aside. */
+  unreadableRoomRouting?: UnreadableRouting | null;
   /** ADR-0685: live residents that run another CLI version than the installed one. */
   cliResidents?: CliResidentObservation | null;
   workstreamCoverage?: OperatingAttentionReportV1["coverage"]["workstream"];
@@ -264,6 +267,7 @@ export function createOperatingAttentionReport(input: {
           : knowledgeConvergenceAttentionItems(input.knowledgeConvergence)),
         ...heldEffectAttentionItems(input.heldEffects ?? []),
         ...gitIndexLockAttentionItems(input.staleGitIndexLock),
+        ...roomRoutingAttentionItems(input.unreadableRoomRouting),
         ...cliResidentAttentionItems(input.cliResidents),
       ].map((item) => [item.itemId, attributeOperatingAttention(item, input.observedAt)]),
     ).values(),

@@ -99,8 +99,8 @@ export function attributeOperatingAttention(
       inspectCommand =
         item.effect === "capability_install" ? "lervo capability list" : "lervo upgrade";
       break;
-    // Steps only the owner takes: Lervo never deletes the owner's file or stops the owner's process.
     case "git_index_lock_stale":
+    case "room_routing_unreadable":
     case "cli_resident_stale":
       ({ actor, consequence, waitingSince, recommendation, inspectCommand } = ownerStep(item));
       break;
@@ -181,10 +181,25 @@ export function attributeOperatingAttention(
   };
 }
 
-/** The owner's own step for an item Lervo must not resolve itself. */
+/**
+ * The owner's own step for an item Lervo must not resolve itself: Lervo never deletes the owner's
+ * file or stops the owner's process.
+ */
 function ownerStep(
-  item: Extract<OperatingAttentionItemV1, { kind: "git_index_lock_stale" | "cli_resident_stale" }>,
+  item: Extract<
+    OperatingAttentionItemV1,
+    { kind: "git_index_lock_stale" | "room_routing_unreadable" | "cli_resident_stale" }
+  >,
 ) {
+  if (item.kind === "room_routing_unreadable")
+    return {
+      // The file set aside is the only record of what the room lost, so only the owner removes it.
+      actor: "owner",
+      consequence: "owner_host_file",
+      waitingSince: item.since,
+      recommendation: `Remove ${item.path} once you have looked`,
+      inspectCommand: ATTENTION,
+    };
   return item.kind === "git_index_lock_stale"
     ? {
         actor: "owner",

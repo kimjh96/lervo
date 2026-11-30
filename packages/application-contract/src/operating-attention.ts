@@ -239,6 +239,23 @@ export interface GitIndexLockStaleAttentionItemV1 extends OperatingAttentionItem
 }
 
 /**
+ * A room routing state file the resident core could not read as a whole (Lervo ADE rooms, "When
+ * the routing state fails"). The core went on without it, so what a conversation's agents owed
+ * each other before then may not return. The core set the file aside instead of writing over it,
+ * and the item stands while that file does: it is the only record of what was lost, so only the
+ * owner removes it. One item per host.
+ */
+export interface RoomRoutingUnreadableAttentionItemV1 extends OperatingAttentionItemBaseV1 {
+  kind: "room_routing_unreadable";
+  state: "action_required";
+  /** The file set aside: an absolute path on this host. */
+  path: string;
+  /** When the file was set aside. */
+  since: string;
+  ageSeconds: number;
+}
+
+/**
  * ADR-0685: a live resident `lervo` process, such as `application serve`, that loaded another CLI
  * version than the one installed on this host. Node never reloads a running program, so it keeps
  * the older code until it restarts. It hosts the owner's work, so only the owner chooses when;
@@ -326,6 +343,7 @@ export type OperatingAttentionItemV1 =
   | InstructionCaptureBlockedAttentionItemV1
   | HeldEffectAttentionItemV1
   | GitIndexLockStaleAttentionItemV1
+  | RoomRoutingUnreadableAttentionItemV1
   | CliResidentStaleAttentionItemV1
   | KnowledgeConvergenceOwnerAttentionItemV1
   | KnowledgePublicationAttentionItemV1
