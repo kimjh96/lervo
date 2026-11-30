@@ -1,5 +1,5 @@
 import type { Choices, ConversationItem } from "@lervo/session-host-contract";
-import { type KeyboardEvent, type ReactNode, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useId, useState } from "react";
 import { FormattedMessage } from "react-intl";
 
 import { failureCode } from "../../../ports";
@@ -9,10 +9,21 @@ import { InlineAlert } from "../../../ui/InlineAlert";
 import { Presence } from "../../../ui/Presence";
 import { answersOf, toggled } from "../model/questions";
 import styles from "./ChoiceCard.module.css";
+import type { InlineMark } from "./markdown";
 import { useAnswerQuestion, useQuestionOpen } from "./questions-context";
 
 type QuestionItem = Extract<ConversationItem, { kind: "question" }>;
 type Question = Choices["questions"][number];
+
+/** One line of the agent's text with the marks its place shows; the rest shows without symbols. */
+type Line = (text: string, marks: readonly InlineMark[]) => ReactNode;
+
+// What each line of the card shows of the agent's Markdown (Lervo ADE sessions, "Questions").
+// A header and a label name something, so they keep one weight and show only code. A description
+// is a sentence, so it keeps its emphasis. No line shows a link: the whole option is one target.
+const HEADER_MARKS: readonly InlineMark[] = [];
+const LABEL_MARKS: readonly InlineMark[] = ["code"];
+const DESCRIPTION_MARKS: readonly InlineMark[] = ["strong", "em", "del", "code"];
 
 /** Moves the focus between a group's options with the arrow keys, as a radio group does. */
 function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
@@ -34,8 +45,11 @@ function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
 /** One question's options; the chosen ones carry a check. */
 function Options(props: {
   question: Question;
+  /** The element that names the options: the header where it shows, or else the question. */
+  namedBy: string;
   chosen: readonly string[];
   sending: boolean;
+  line: Line;
   onChoose: (label: string) => void;
 }) {
   const { question, chosen } = props;
@@ -47,7 +61,7 @@ function Options(props: {
   return (
     <div
       role={question.multiSelect ? "group" : "radiogroup"}
-      aria-label={question.header === "" ? question.question : question.header}
+      aria-labelledby={props.namedBy}
       className={styles.options}
       onKeyDown={moveFocus}
     >
@@ -66,10 +80,12 @@ function Options(props: {
             onClick={() => props.onChoose(option.label)}
           >
             <span className={styles.text}>
-              <span className={styles.label}>{option.label}</span>
+              <span className={styles.label}>{props.line(option.label, LABEL_MARKS)}</span>
               {/* motion: A message arrives live */}
               {option.description === "" ? null : (
-                <span className={styles.description}>{option.description}</span>
+                <span className={styles.description}>
+                  {props.line(option.description, DESCRIPTION_MARKS)}
+                </span>
               )}
             </span>
             <Presence as="span" className={styles.check}>
@@ -93,8 +109,10 @@ export function QuestionChoices(props: {
   item: QuestionItem & { choices: Choices };
   /** The agent's text, as the conversation renders it. */
   text: (text: string) => ReactNode;
+  line: Line;
 }) {
   const { item } = props;
+  const id = useId();
   const { choices } = item;
   const open = useQuestionOpen(item.itemId);
   const answer = useAnswerQuestion();
@@ -125,27 +143,38 @@ export function QuestionChoices(props: {
   };
   return (
     <div className={styles.question} data-open={answerable ? "" : undefined}>
-      {choices.questions.map((question, index) => (
-        // A question has no identity beyond its place in one immutable item.
-        <div key={index} className={styles.part}>
-          {/* motion: A message arrives live */}
-          {several && question.header !== "" ? (
-            <p className={styles.header}>{question.header}</p>
-          ) : null}
-          {props.text(question.question)}
-          {/* motion: Disclosure: tool activity, details */}
-          <Presence enterOnMount={false}>
-            {answerable ? (
-              <Options
-                question={question}
-                chosen={chosen.get(index) ?? []}
-                sending={sending}
-                onChoose={(label) => choose(index, question, label)}
-              />
+      {choices.questions.map((question, index) => {
+        const headed = several && question.header !== "";
+        const headerId = `${id}-header-${index}`;
+        const askedId = `${id}-asked-${index}`;
+        return (
+          // A question has no identity beyond its place in one immutable item.
+          <div key={index} className={styles.part}>
+            {/* motion: A message arrives live */}
+            {headed ? (
+              <p id={headerId} className={styles.header}>
+                {props.line(question.header, HEADER_MARKS)}
+              </p>
             ) : null}
-          </Presence>
-        </div>
-      ))}
+            <div id={askedId} className={styles.asked}>
+              {props.text(question.question)}
+            </div>
+            {/* motion: Disclosure: tool activity, details */}
+            <Presence enterOnMount={false}>
+              {answerable ? (
+                <Options
+                  question={question}
+                  namedBy={headed ? headerId : askedId}
+                  chosen={chosen.get(index) ?? []}
+                  sending={sending}
+                  line={props.line}
+                  onChoose={(label) => choose(index, question, label)}
+                />
+              ) : null}
+            </Presence>
+          </div>
+        );
+      })}
       <Presence enterOnMount={false}>
         {answerable ? (
           <div className={styles.actions}>
