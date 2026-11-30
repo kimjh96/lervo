@@ -50,7 +50,19 @@ export class RoomExchange {
     private readonly ledger: RoomLedger,
     private readonly routing: RoomRoutingStore,
     private readonly notice: NoticeOf,
+    /** The session of an agent's several in the conversation that works now, or null. */
+    private readonly working: (sessions: readonly string[]) => string | null = () => null,
   ) {}
+
+  /**
+   * The session a turn for `agentId` goes to: of the agent's sessions in the conversation, the
+   * one that works now; else its last by launch record; null when it has none and joins.
+   */
+  private sessionOf(context: RoomContext, agentId: string): string | null {
+    const last = context.sessions.get(agentId) ?? null;
+    const several = context.agentSessions?.get(agentId) ?? [];
+    return (several.length > 1 ? this.working(several) : null) ?? last;
+  }
 
   private room(workspaceId: string): Room {
     let room = this.rooms.get(workspaceId);
@@ -184,7 +196,7 @@ export class RoomExchange {
       deliveryId,
       workspaceId: context.workspaceId,
       agentId,
-      sessionId: context.sessions.get(agentId) ?? null,
+      sessionId: this.sessionOf(context, agentId),
       text,
     };
   }

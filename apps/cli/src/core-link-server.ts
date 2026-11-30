@@ -134,6 +134,7 @@ export class CoreLinkServer {
         this.page(request);
         return;
       case "session.exited":
+        this.rooms.exited(request.sessionId as string);
         this.respond(request.id, () =>
           this.handlers.recordSessionExit(
             request.sessionId as string,

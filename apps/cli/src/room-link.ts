@@ -149,6 +149,11 @@ export class RoomLink {
     this.claims.forget(sessionId);
   }
 
+  /** A session's process ended, as the session host reported: it no longer works. */
+  exited(sessionId: string): void {
+    this.router.exited(sessionId);
+  }
+
   /** Reloads every routed session's conversation after an agent joined it. */
   joined(): void {
     for (const sessionId of this.sessions.keys()) this.refresh(sessionId);

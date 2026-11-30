@@ -2,6 +2,7 @@
 import type { HostedDecodedEvent } from "@lervo/adapter-contract";
 
 import type { ConversationNote } from "./conversation-notes.js";
+import { SessionActivity } from "./room-activity.js";
 import { deliveredTurnEvents } from "./room-delivered-turn.js";
 import type { RoomContext } from "./room-delivery.js";
 import type { RoomEvent } from "./room-events.js";
@@ -45,6 +46,8 @@ export class RoomRouter {
   private readonly late = new Map<string, EndedTurn>();
   private readonly ledger: RoomLedger;
   private readonly exchange: RoomExchange;
+  /** Which sessions work now, so a turn reaches the one of an agent's several that does. */
+  private readonly activity: SessionActivity;
 
   constructor(
     private readonly now: () => number = Date.now,
@@ -57,8 +60,14 @@ export class RoomRouter {
     private readonly routing: RoomRoutingStore = new RoomRoutingStore(now),
   ) {
     this.ledger = new RoomLedger(now, record, note);
-    this.exchange = new RoomExchange(now, newId, this.ledger, routing, (code, parameters) =>
-      this.notice(code, parameters),
+    this.activity = new SessionActivity(now);
+    this.exchange = new RoomExchange(
+      now,
+      newId,
+      this.ledger,
+      routing,
+      (code, parameters) => this.notice(code, parameters),
+      (sessions) => this.activity.working(sessions),
     );
   }
 
@@ -123,6 +132,12 @@ export class RoomRouter {
     this.contexts.delete(sessionId);
     this.turns.delete(sessionId);
     this.late.delete(sessionId);
+    this.activity.forget(sessionId);
+  }
+
+  /** A session's process ended: it no longer works, whatever its last turn did. */
+  exited(sessionId: string): void {
+    this.activity.forget(sessionId);
   }
 
   /**
@@ -135,6 +150,7 @@ export class RoomRouter {
     events: readonly HostedDecodedEvent[],
   ): HostedDecodedEvent[] {
     const context = this.contexts.get(sessionId);
+    this.activity.began(sessionId);
     const delivery = deliveryId === undefined ? undefined : this.routing.take(deliveryId);
     const receipt =
       deliveryId !== undefined && delivery?.mention !== undefined
@@ -216,6 +232,7 @@ export class RoomRouter {
    */
   observe(sessionId: string, events: readonly HostedDecodedEvent[]): Routed {
     const context = this.contexts.get(sessionId);
+    this.activity.decoded(sessionId, events);
     // A process that did not see the turn start takes up the delivered turn still open for it.
     const turn = this.turns.get(sessionId) ?? resumedTurn(this.routing.open(sessionId).at(-1));
     this.turns.set(sessionId, turn);
