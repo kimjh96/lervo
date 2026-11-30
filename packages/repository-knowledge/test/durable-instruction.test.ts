@@ -162,7 +162,8 @@ describe("semantic durable instruction intake", () => {
     await apply(scoped);
     const newer = await plan(`sha256:${"3".repeat(64)}`, {
       ...canonicalInstruction,
-      statement: "Use Conventional Commits with a scope for every repository commit.",
+      operation: "replace",
+      statement: `Use Conventional Commits with a scope for every repository commit, instead of ${older.ruleId} and ${scoped.ruleId}.`,
       conflict: "possible",
       replaces: [older.targetPath!, scoped.targetPath!, "AGENTS.md"],
     } as never);
@@ -176,6 +177,60 @@ describe("semantic durable instruction intake", () => {
       code: "ENOENT",
     });
     await expect(access(resolve(root, scoped.targetPath!))).resolves.toBeUndefined();
+  });
+
+  it("keeps a listed rule that the new rule neither declares it replaces nor names (issue #830)", async () => {
+    const root = await repository();
+    const plan = (requestDigest: string, instruction: Record<string, unknown>) =>
+      createDurableInstructionPlan({
+        repositoryRoot: root,
+        projectId: "prj_durable_instruction",
+        requestDigest,
+        resolverResultDigest: `sha256:${"b".repeat(64)}`,
+        instruction: { ...canonicalInstruction, ...instruction } as never,
+      });
+    const apply = (ready: Awaited<ReturnType<typeof plan>>) =>
+      applyDurableInstructionPlan({ plan: ready, receipt: null, recordApplied: () => undefined });
+    const commits = await plan(`sha256:${"4".repeat(64)}`, {});
+    await apply(commits);
+    const screens = await plan(`sha256:${"5".repeat(64)}`, {
+      title: "Remove the upload arrow",
+      statement: "Remove the arrow drawn from the upload sentence toward the vise.",
+    });
+    await apply(screens);
+    // As on 2026-11-30: an unrelated rule whose classification listed both as replaced.
+    const lanes = await plan(`sha256:${"6".repeat(64)}`, {
+      title: "Two lanes",
+      statement: "Exactly two lanes run on the machine; every other session holds.",
+      conflict: "possible",
+      replaces: [commits.targetPath!, screens.targetPath!],
+    });
+    expect(lanes).toMatchObject({
+      status: "ready",
+      replacedPaths: [],
+      heldReplacementPaths: [commits.targetPath, screens.targetPath].sort(),
+    });
+    expect(lanes.reasonIds).toContain("replacement_not_declared");
+    expect(lanes.operations[0]!.content).not.toContain("replaces:");
+    // Declaring the replacement is not enough: the rule must name what it replaces.
+    const named = await plan(`sha256:${"7".repeat(64)}`, {
+      operation: "replace",
+      title: "Scoped commits",
+      statement: `Use Conventional Commits with a scope, instead of ${commits.ruleId}.`,
+      conflict: "possible",
+      replaces: [commits.targetPath!, screens.targetPath!],
+    });
+    expect(named).toMatchObject({
+      replacedPaths: [commits.targetPath],
+      heldReplacementPaths: [screens.targetPath],
+    });
+    expect(named.reasonIds).toContain("replacement_not_named");
+    await apply(lanes);
+    await apply(named);
+    await expect(access(resolve(root, commits.targetPath!))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    await expect(access(resolve(root, screens.targetPath!))).resolves.toBeUndefined();
   });
 
   it("recovers an interrupted durable-instruction transaction without publishing the rule", async () => {

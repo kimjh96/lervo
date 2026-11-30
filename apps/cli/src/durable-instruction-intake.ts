@@ -43,6 +43,8 @@ export interface DurableInstructionIntakeResult {
   ruleId: string | null;
   targetPath: string | null;
   replacedPaths: string[];
+  /** Rules the classifier called replaced that this rule neither declares nor names; they stay. */
+  heldReplacementPaths: string[];
   /** How the stored text was shown to match the owner's words. */
   fidelity: "owner_wording" | "cross_checked" | null;
   commitHash: string | null;
@@ -58,6 +60,7 @@ const EMPTY = {
   ruleId: null,
   targetPath: null,
   replacedPaths: [],
+  heldReplacementPaths: [],
   fidelity: null,
   commitHash: null,
   captureId: null,
@@ -183,6 +186,7 @@ export async function intakeDurableInstruction(input: {
       ruleId: plan.ruleId,
       targetPath: plan.targetPath,
       replacedPaths: plan.replacedPaths,
+      heldReplacementPaths: plan.heldReplacementPaths,
       fidelity: fidelity.fidelity,
     };
     if (plan.status === "current") return { ...stored, status: "current" };
@@ -214,6 +218,7 @@ export async function intakeDurableInstruction(input: {
         status: applied.status,
         planId: applied.planId,
         replacedPaths: applied.replacedPaths,
+        heldReplacementPaths: applied.heldReplacementPaths,
         commitHash: applied.commitHash,
       };
     } catch {

@@ -160,6 +160,7 @@ export {
   appliedInstructionCandidateCommitted,
   instructionCandidateApplyAuthority,
   type InstructionCandidateApplyAuthority,
+  restoreUncommittedRuleDeletions,
 } from "./instruction-candidate-apply-authority.js";
 export type { OwnerTurnCaptureWorkResult } from "./owner-turn-capture-work.js";
 export {

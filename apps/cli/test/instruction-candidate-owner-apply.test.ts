@@ -17,6 +17,7 @@ import {
 import {
   readInstructionApplyFailures,
   readInstructionCandidateExchangeState,
+  restoreUncommittedRuleDeletions,
 } from "@lervo/repository-knowledge-runtime";
 import { MAXIMUM_GENERATED_INSTRUCTIONS } from "@lervo/context";
 import { openProjectStorage } from "@lervo/project-storage";
@@ -32,6 +33,8 @@ import {
   readInstructionCaptureAttention,
   instructionCaptureCompactLines,
 } from "../src/instruction-capture-attention.js";
+import { formatLearnedNotice } from "../src/learned-notice-format.js";
+import { projectLearnedNotice } from "../src/learned-notice-projection.js";
 import { runCli } from "../src/main.js";
 
 const execute = promisify(execFile);
@@ -236,8 +239,9 @@ describe("applying captured owner rules under the convergence owner lease (ADR-0
       ...instruction,
       authority: "inferred",
       risk: "high",
+      operation: "replace",
       conflict: "possible",
-      statement: "Resolve Mac and WSL conflicts in the sync mechanism, never by parking a host.",
+      statement: `Resolve Mac and WSL conflicts in the sync mechanism, never by parking a host; this replaces ${wsl.candidate.ruleId}.`,
       replaces: [wsl.candidate.targetPath],
     });
     expect(
@@ -246,6 +250,59 @@ describe("applying captured owner rules under the convergence owner lease (ADR-0
     const { stdout } = await wsl.git("show", "--name-status", "--format=%s", "HEAD");
     expect(stdout).toContain("docs: apply an owner rule");
     expect(stdout).toContain(`D\t${wsl.candidate.targetPath}`);
+    // The deletion is named in the commit, not only missing from its diff (issue #830).
+    expect((await wsl.git("log", "-1", "--format=%B")).stdout).toContain(
+      `Lervo-Replaced-Rule: ${wsl.candidate.ruleId}`,
+    );
+    expect((await wsl.git("status", "--porcelain")).stdout).not.toContain("docs/instructions");
+  });
+});
+
+describe("captured owner rules that list unrelated rules as replaced (issue #830)", () => {
+  it("keeps each rule it does not name and tells the owner in the commit and the notice", async () => {
+    const wsl = await hubHost("owner");
+    await applyStoredInstructionCandidates({ repositoryRoot: wsl.root, now: () => new Date() });
+    const before = (await wsl.git("rev-parse", "HEAD")).stdout.trim();
+    // As on 2026-11-30: a captured rule on another subject whose classifier listed the rule.
+    await storeOwnerStatedCandidate(wsl.root, {
+      ...instruction,
+      title: "Two lanes",
+      statement: "Exactly two lanes run on the machine; every other session holds.",
+      conflict: "possible",
+      replaces: [wsl.candidate.targetPath],
+    });
+    expect(
+      await applyStoredInstructionCandidates({ repositoryRoot: wsl.root, now: () => new Date() }),
+    ).toEqual({ applied: 1, deferred: 0 });
+    expect(await readFile(resolve(wsl.root, wsl.candidate.targetPath), "utf8")).toContain(
+      instruction.statement!,
+    );
+    const { stdout: body } = await wsl.git("log", "-1", "--format=%B");
+    expect(body).toContain(`Lervo-Held-Replacement: ${wsl.candidate.ruleId}`);
+    expect(body).not.toContain("Lervo-Replaced-Rule:");
+    const notice = await projectLearnedNotice({
+      root: wsl.root,
+      shownThrough: before,
+      now: new Date(),
+    });
+    expect(formatLearnedNotice(notice!)).toContain(
+      `(kept ${wsl.candidate.ruleId}, not named as replaced;`,
+    );
+  });
+
+  it("restores a rule an earlier apply deleted without committing the deletion", async () => {
+    const wsl = await hubHost("owner");
+    await applyStoredInstructionCandidates({ repositoryRoot: wsl.root, now: () => new Date() });
+    await rm(resolve(wsl.root, wsl.candidate.targetPath));
+    expect(
+      await restoreUncommittedRuleDeletions(wsl.root, [
+        wsl.candidate.targetPath,
+        "docs/instructions/generated/rule_000000000000000000000000.md",
+      ]),
+    ).toEqual([wsl.candidate.targetPath]);
+    expect(await readFile(resolve(wsl.root, wsl.candidate.targetPath), "utf8")).toContain(
+      instruction.statement!,
+    );
     expect((await wsl.git("status", "--porcelain")).stdout).not.toContain("docs/instructions");
   });
 });

@@ -54,33 +54,64 @@ async function commitOwnerRulePaths(input: {
   repositoryRoot: string;
   paths: readonly string[];
   subject: string;
-  trailer: string;
+  trailers: readonly string[];
 }): Promise<string | null> {
   const result = await commitKnowledgePaths({
     repositoryRoot: input.repositoryRoot,
     paths: input.paths,
     subject: input.subject,
-    trailers: [input.trailer],
+    trailers: [...input.trailers],
   });
   return result.status === "committed" ? result.after : null;
 }
 
+const ruleIdOf = (path: string): string => path.slice(path.lastIndexOf("/") + 1, -".md".length);
+
 /**
  * Commits the applied rule file and the deletion of any generated rule it replaced. The commit is
- * the undo point: reverting it restores the replaced rule (ADR-0561).
+ * the undo point: reverting it restores the replaced rule (ADR-0561). Each replaced rule is named
+ * in a `Lervo-Replaced-Rule` trailer, and each rule the classifier listed but the new rule did not
+ * name, which stays, in a `Lervo-Held-Replacement` trailer that the learned notice shows (#830).
  */
 export function commitAppliedInstructionCandidate(input: {
   repositoryRoot: string;
   targetPath: string;
   replacedPaths?: readonly string[];
+  heldPaths?: readonly string[];
   candidateId: string;
 }): Promise<string | null> {
   return commitOwnerRulePaths({
     repositoryRoot: input.repositoryRoot,
     paths: [input.targetPath, ...(input.replacedPaths ?? [])],
     subject: OWNER_RULE_COMMIT_SUBJECT,
-    trailer: `Lervo-Instruction-Candidate: ${input.candidateId}`,
+    trailers: [
+      `Lervo-Instruction-Candidate: ${input.candidateId}`,
+      ...(input.replacedPaths ?? []).map((path) => `Lervo-Replaced-Rule: ${ruleIdOf(path)}`),
+      ...(input.heldPaths ?? []).map((path) => `Lervo-Held-Replacement: ${ruleIdOf(path)}`),
+    ],
   });
+}
+
+/**
+ * Restores each of `paths` that the working tree lacks but `HEAD` holds: a generated rule an apply
+ * from before issue #830 deleted without naming it, and left uncommitted. Answers what it restored.
+ */
+export async function restoreUncommittedRuleDeletions(
+  repositoryRoot: string,
+  paths: readonly string[],
+): Promise<string[]> {
+  const restored: string[] = [];
+  const git = (args: string[]) => execute("git", ["-C", repositoryRoot, ...args]);
+  for (const path of paths) {
+    const absent = await git(["ls-files", "--deleted", "--", path]).then(
+      ({ stdout }) => stdout.trim() !== "",
+      () => false,
+    );
+    if (!absent) continue;
+    await git(["checkout", "HEAD", "--", path]);
+    restored.push(path);
+  }
+  return restored;
 }
 
 /** Commits the deletion of one retired generated rule, the undo of an applied rule. */
@@ -93,7 +124,7 @@ export function commitRetiredInstruction(input: {
     repositoryRoot: input.repositoryRoot,
     paths: [input.path],
     subject: OWNER_RULE_RETIRE_COMMIT_SUBJECT,
-    trailer: `Lervo-Instruction-Rule: ${input.ruleId}`,
+    trailers: [`Lervo-Instruction-Rule: ${input.ruleId}`],
   });
 }
 
