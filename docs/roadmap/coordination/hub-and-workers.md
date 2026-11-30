@@ -78,6 +78,7 @@ This roadmap delivers [ADR-0688](../../decisions/coordination/hosts/0688-run-one
   - Each turn's output is recorded once, including when a session host dies between handing a frame to the decoder and writing its cursor, and when the core restarts.
   - Killing a provider process ends its tool processes and resumes the session in place with its session ID. An input written during the cut-off turn is not sent twice.
   - Killing a shim ends only its own session.
+  - The session host protocol's update offer no longer says that working agents stop: its expanded text is "Working agents keep working."
   - Each item the provider table marks inferred, whether launchd leaves a shim alone on every job stop, and which provider items carry their own IDs are run and recorded as confirmed or replaced.
 
 ## Fleet checks

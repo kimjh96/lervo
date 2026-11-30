@@ -99,6 +99,7 @@ Only a full wake, with the display capability, returns the Mac to `connected`. D
 - On a lid close or a chosen Sleep, no agent moves, because no other worker can reach the Hub. Turns on the Mac pause with it.
 - Remote workers' leases expire. Their turns complete locally with external effects refused.
 - When the Mac wakes, the Hub-restart grace applies. Workers reconnect, checkpoints upload, and refused effects run in later turns.
+- Nobody watches the screen while the lid closes. Lervo therefore writes one line, when the Mac goes to sleep, into each conversation whose agent works remotely, and the owner reads it on opening the Mac: what happened while it slept, such as "노트북 Mac slept from 23:10 to 07:42", and the way to move the Hub.
 
 ## Drops and resumption
 
