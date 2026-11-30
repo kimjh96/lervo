@@ -139,6 +139,7 @@ export const knowledgeStorePayloadAllowlists = {
     "toWeight",
     "by",
     "reason",
+    "evidenceRefs",
     "occurredAt",
   ],
   "knowledge.rule.violation_observed": [

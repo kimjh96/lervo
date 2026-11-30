@@ -282,46 +282,58 @@ const ruleState = { enum: ["active", "dormant", "superseded", "retired"] } as co
 const ruleWeight = { enum: ["required", "normal", "reference"] } as const;
 const eventId = { type: "string", pattern: "^evt_[A-Za-z0-9_]{1,64}$" } as const;
 
-export const knowledgeRuleStateChangedEventPayloadSchema = payload("knowledge-rule-state-changed", {
-  projectId: projectIdSchema,
-  ruleId,
-  version,
-  fromState: { anyOf: [ruleState, { type: "null" }] },
-  toState: ruleState,
-  by: { enum: ["owner", "lervo"] },
-  reason: {
-    enum: [
-      "stated",
-      "used_again",
-      "unused",
-      "scope_unmatched",
-      "imported",
-      "newer_statement",
-      "conflict_check",
-      "merged",
-      "owner_said",
-      "scope_gone",
-      "restored",
-    ],
-  },
-  supersededBy: { anyOf: [ruleId, { type: "null" }] },
-  // Event IDs, or the version of the conflict check that matched the rule.
-  evidenceRefs: { type: "array", maxItems: 16, items: { anyOf: [eventId, version] } },
-  occurredAt,
-});
+/** A change Lervo made on its own must name its evidence (ADR-0687, rule-lifecycle.md). */
+function lervoNeedsEvidence<const Schema extends Record<string, unknown>>(schema: Schema) {
+  return {
+    ...schema,
+    if: { properties: { by: { const: "lervo" } }, required: ["by"] },
+    then: { properties: { evidenceRefs: { type: "array", minItems: 1 } } },
+  } as const;
+}
 
-export const knowledgeRuleWeightChangedEventPayloadSchema = payload(
-  "knowledge-rule-weight-changed",
-  {
+export const knowledgeRuleStateChangedEventPayloadSchema = lervoNeedsEvidence(
+  payload("knowledge-rule-state-changed", {
+    projectId: projectIdSchema,
+    ruleId,
+    version,
+    fromState: { anyOf: [ruleState, { type: "null" }] },
+    toState: ruleState,
+    by: { enum: ["owner", "lervo"] },
+    reason: {
+      enum: [
+        "stated",
+        "used_again",
+        "unused",
+        "scope_unmatched",
+        "imported",
+        "newer_statement",
+        "conflict_check",
+        "merged",
+        "owner_said",
+        "scope_gone",
+        "restored",
+      ],
+    },
+    supersededBy: { anyOf: [ruleId, { type: "null" }] },
+    // Event IDs, or the version of the conflict check that matched the rule.
+    evidenceRefs: { type: "array", maxItems: 16, items: { anyOf: [eventId, version] } },
+    occurredAt,
+  }),
+);
+
+export const knowledgeRuleWeightChangedEventPayloadSchema = lervoNeedsEvidence(
+  payload("knowledge-rule-weight-changed", {
     projectId: projectIdSchema,
     ruleId,
     version,
     fromWeight: ruleWeight,
     toWeight: ruleWeight,
     by: { enum: ["owner", "lervo"] },
-    reason: { enum: ["stated", "violations", "unused"] },
+    reason: { enum: ["stated", "violations", "violations_stopped", "unused"] },
+    // The violation events, or the owner statement's event.
+    evidenceRefs: { type: "array", maxItems: 16, items: { anyOf: [eventId, version] } },
     occurredAt,
-  },
+  }),
 );
 
 export const knowledgeRuleViolationObservedEventPayloadSchema = payload(

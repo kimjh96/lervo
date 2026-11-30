@@ -152,6 +152,7 @@ const payloads = {
     toWeight: "required",
     by: "lervo",
     reason: "violations",
+    evidenceRefs: ["evt_violation01", "evt_violation02", "evt_violation03"],
     occurredAt,
   },
   "knowledge.rule.violation_observed": {
@@ -259,6 +260,15 @@ describe("the knowledge store (schema 19, ADR-0687)", () => {
         { ...payloads["knowledge.rule.state_changed"], toState: "proposed" },
       ],
       ["knowledge.notice.recorded", { ...payloads["knowledge.notice.recorded"], eventRefs: [] }],
+      // A change Lervo made on its own names its evidence.
+      [
+        "knowledge.rule.state_changed",
+        { ...payloads["knowledge.rule.state_changed"], evidenceRefs: [] },
+      ],
+      [
+        "knowledge.rule.weight_changed",
+        { ...payloads["knowledge.rule.weight_changed"], evidenceRefs: [] },
+      ],
       [
         "knowledge.rule.violation_observed",
         { ...payloads["knowledge.rule.violation_observed"], evidenceRef: "Respond in Korean." },
