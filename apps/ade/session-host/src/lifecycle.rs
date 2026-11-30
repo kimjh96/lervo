@@ -10,15 +10,14 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use lervo_session_protocol::{HostMessage, Identifier, RequestFailedMessageCode};
-use lervo_session_pty::PtyError;
-use lervo_session_stream::StreamError;
 
 use crate::claims::ClaimError;
 use crate::holders;
 use crate::host::Host;
 use crate::messages;
-use crate::native::{self, ExitReport, IndexPlace, StartError};
+use crate::native::{self, ExitReport, IndexPlace};
 use crate::session::{Command, SessionHandle};
+use crate::start_failures::{native_failed, pty_failed, start_failed};
 use crate::terminal;
 use lervo_session_core::ports::{ConversationMode, Core, Launch};
 use lervo_session_core::transcript::{Content, Input};
@@ -349,40 +348,4 @@ fn opened(
 ) -> HostMessage {
     let channel = NonZeroU64::new(u64::from(handle.channel)).unwrap_or(NonZeroU64::MIN);
     messages::opened(request, session, workspace, handle.mode, channel)
-}
-
-fn start_failed(request: &Identifier, reason: &str) -> HostMessage {
-    messages::failed_with(
-        request,
-        RequestFailedMessageCode::SessionStartFailed,
-        &[("reason", Some(reason))],
-    )
-}
-
-/// A missing program means the provider's CLI is not installed; anything else is the system
-/// refusing the PTY or the process.
-fn pty_failed(request: &Identifier, error: &PtyError) -> HostMessage {
-    match error {
-        PtyError::Missing(_) => {
-            messages::failed(request, RequestFailedMessageCode::ProviderCliUnavailable)
-        }
-        PtyError::Unavailable(_) => start_failed(request, "pty_unavailable"),
-        PtyError::Spawn(_) => start_failed(request, "spawn_failed"),
-        PtyError::Io(_) => start_failed(request, "io_failed"),
-    }
-}
-
-fn native_failed(request: &Identifier, error: &StartError) -> HostMessage {
-    match error {
-        StartError::Process(StreamError::Spawn(error))
-            if error.kind() == std::io::ErrorKind::NotFound =>
-        {
-            messages::failed(request, RequestFailedMessageCode::ProviderCliUnavailable)
-        }
-        StartError::Process(StreamError::Spawn(_)) => start_failed(request, "spawn_failed"),
-        StartError::Process(_) => start_failed(request, "io_failed"),
-        StartError::Index(_) | StartError::IndexDirectory(_) => {
-            messages::failed(request, RequestFailedMessageCode::ConversationIndexCorrupt)
-        }
-    }
 }

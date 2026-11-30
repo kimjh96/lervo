@@ -172,7 +172,8 @@ impl LinkDecoder {
                     return Err(failures::from_core(&response.code, None));
                 }
                 CoreLinkResponse::CoreResultResponse(_)
-                | CoreLinkResponse::TranscriptPageResponse(_) => {
+                | CoreLinkResponse::TranscriptPageResponse(_)
+                | CoreLinkResponse::CoreChangedMessage(_) => {
                     return Err(Failure::new(FailureCode::ApplicationFailed));
                 }
             }
@@ -323,7 +324,8 @@ impl StreamDecoder for LinkDecoder {
                 Err(failures::from_core(&response.code, None))
             }
             CoreLinkResponse::CoreResultResponse(_)
-            | CoreLinkResponse::TranscriptPageResponse(_) => {
+            | CoreLinkResponse::TranscriptPageResponse(_)
+            | CoreLinkResponse::CoreChangedMessage(_) => {
                 Err(Failure::new(FailureCode::ApplicationFailed))
             }
         }

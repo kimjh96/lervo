@@ -61,7 +61,7 @@ export function App(props: { adapters: Adapters; notifier: Notifier }) {
       ),
       bindStart(),
       bindProfile(),
-      bindTeamChanges(commands),
+      bindTeamChanges(commands, host),
       bindStartDraft(drafts),
     ];
     // ⌘N (Ctrl+N elsewhere) opens the start screen, as the "New work" row shows.

@@ -17,6 +17,10 @@ export interface SessionTurn {
    * follow once the routing state is read again.
    */
   awaiting?: { readonly deliveryId: string; readonly atMs: number };
+  /** The owner's turns written to the session since its last turn ended. */
+  owner?: string[];
+  /** Progress started the turn: its end keeps what the agent owes (Lervo ADE rooms, "Routing"). */
+  progress?: true;
 }
 
 /** A turn that ended with a message, which the router routes once. */
@@ -24,6 +28,8 @@ export interface EndedTurn {
   readonly depth: number;
   readonly receipt?: RoomReceipt | undefined;
   readonly text: string;
+  /** Progress started the turn, so it answers only the agents it names. */
+  readonly progress?: true;
 }
 
 export const receiptOf = (turn: DeliveredTurn): RoomReceipt => ({
@@ -39,7 +45,13 @@ export const receiptOf = (turn: DeliveredTurn): RoomReceipt => ({
  */
 export function resumedTurn(open: DeliveredTurn | undefined): SessionTurn {
   if (open === undefined) return { depth: 0, last: null, streaming: null };
-  return { depth: open.depth, last: null, streaming: null, receipt: receiptOf(open) };
+  return {
+    depth: open.depth,
+    last: null,
+    streaming: null,
+    receipt: receiptOf(open),
+    ...(open.progress === true ? { progress: true } : {}),
+  };
 }
 
 /** Follows the agent's messages through one decoded event. */
@@ -65,5 +77,7 @@ export function endTurn(turn: SessionTurn): EndedTurn | null {
   turn.last = null;
   const receipt = turn.receipt;
   delete turn.receipt;
-  return text === null ? null : { depth: turn.depth, receipt, text };
+  const progress = turn.progress === true ? { progress: true as const } : {};
+  delete turn.progress;
+  return text === null ? null : { depth: turn.depth, receipt, text, ...progress };
 }

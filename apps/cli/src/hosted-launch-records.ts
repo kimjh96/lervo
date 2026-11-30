@@ -250,6 +250,19 @@ export async function hostedWorkspaceIds(path: string): Promise<Set<string>> {
   return new Set((await readRecords(path)).map((record) => record.workspaceId));
 }
 
+/** The branch of each workspace of `projectId` that a kept record names and that is not retired. */
+export async function projectWorkspaceBranches(
+  path: string,
+  projectId: string,
+): Promise<Map<string, string>> {
+  const branches = new Map<string, string>();
+  for (const record of await readRecords(path))
+    if (record.projectId === projectId && record.access !== "read")
+      if (record.retiredAt === undefined) branches.set(record.workspaceId, record.branch);
+      else branches.delete(record.workspaceId);
+  return branches;
+}
+
 /** The sessions of every kept record. */
 export async function hostedLaunchSessions(path: string): Promise<Set<string>> {
   return new Set((await readRecords(path)).map((record) => record.sessionId));
@@ -304,6 +317,43 @@ export async function roomSessionRecords(
     (a, b) =>
       Number(!isConversationLead(a, workspaceId)) - Number(!isConversationLead(b, workspaceId)),
   );
+}
+
+/**
+ * Every session each agent has in the conversation `workspaceId`, oldest first by the session's
+ * newest record, so an agent's last session is the one {@link roomSessionRecords} names. An agent
+ * gains a second session when it joins again, such as after its member worktree was removed.
+ */
+export async function roomSessionsByAgent(
+  path: string,
+  workspaceId: string,
+): Promise<Map<string, string[]>> {
+  const sessions = new Map<string, string[]>();
+  for (const record of await readRecords(path)) {
+    if (conversationOf(record) !== workspaceId || record.agentId === undefined) continue;
+    const others = (sessions.get(record.agentId) ?? []).filter((id) => id !== record.sessionId);
+    sessions.set(record.agentId, [...others, record.sessionId]);
+  }
+  return sessions;
+}
+
+/**
+ * The newest record of each session `agentId` has in the conversation `workspaceId`, oldest
+ * first, so the last is the one {@link roomSessionRecords} names.
+ */
+export async function agentSessionRecords(
+  path: string,
+  workspaceId: string,
+  agentId: string,
+): Promise<HostedLaunchRecord[]> {
+  const newest = new Map<string, HostedLaunchRecord>();
+  for (const record of await readRecords(path))
+    if (conversationOf(record) === workspaceId && record.agentId === agentId) {
+      // A session prepared again moves to the end.
+      newest.delete(record.sessionId);
+      newest.set(record.sessionId, record);
+    }
+  return [...newest.values()];
 }
 
 /** The member workspaces of the conversation `workspaceId`, by their own workspace IDs. */

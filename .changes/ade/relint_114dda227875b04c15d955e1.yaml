@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_114dda227875b04c15d955e1"
-"package": "@lervo/ade"
-"impact": "minor"
-"summary": "A streaming reply flows in by whole words, draws Markdown that has not closed yet as closed instead of flashing its raw marks, fades each new block in, and reads only its last block each frame"

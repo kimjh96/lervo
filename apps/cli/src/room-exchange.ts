@@ -7,8 +7,9 @@ import { type Crossing, Crossings, crossingText } from "./room-crossing.js";
 import type { NoticeOf } from "./room-delivered-turn.js";
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { deliveryDigest, envelopeText, PAUSED_SUMMARY, type RoomTurn } from "./room-envelope.js";
-import type { RoomLedger } from "./room-ledger.js";
+import type { RoomLedger, RoomMention, RoomReceipt } from "./room-ledger.js";
 import { mentionedAgents, turnTargets } from "./room-mentions.js";
+import type { PendingDelivery } from "./room-routing-state.js";
 import type { RoomRoutingStore } from "./room-routing-store.js";
 import type { EndedTurn } from "./room-turn.js";
 import type { TeamAgent } from "./workspace-participants.js";
@@ -50,7 +51,24 @@ export class RoomExchange {
     private readonly ledger: RoomLedger,
     private readonly routing: RoomRoutingStore,
     private readonly notice: NoticeOf,
+    /** The session of an agent's several in the conversation that works now, or null. */
+    private readonly working: (
+      workspaceId: string,
+      agentId: string,
+      sessions: readonly string[],
+    ) => string | null = () => null,
   ) {}
+
+  /**
+   * The session a turn for `agentId` goes to: of the agent's sessions in the conversation, the
+   * one that works now; else its last by launch record; null when it has none and joins.
+   */
+  sessionOf(context: RoomContext, agentId: string): string | null {
+    const last = context.sessions.get(agentId) ?? null;
+    const several = context.agentSessions?.get(agentId) ?? [];
+    const working = several.length > 1 ? this.working(context.workspaceId, agentId, several) : null;
+    return working ?? last;
+  }
 
   private room(workspaceId: string): Room {
     let room = this.rooms.get(workspaceId);
@@ -95,8 +113,18 @@ export class RoomExchange {
     this.remember(room, { speaker: self.displayName, text });
     const mentioned = mentionedAgents(text, context.team).filter((id) => id !== self.agentId);
     const owed = new Set(this.routing.owedBy(context.workspaceId, self.agentId));
-    const { targets, settled } = turnTargets(mentioned, owed);
-    for (const id of settled) this.routing.settle(context.workspaceId, self.agentId, id);
+    const heard = new Set(this.routing.toldBy(context.workspaceId, self.agentId));
+    const turn = turnTargets(mentioned, owed, heard, ended.progress === true);
+    // Progress stays in its conversation. A waiting agent that a turn here reaches in another
+    // conversation, such as the agent that started this sub-conversation, would read a question
+    // meant for someone else as a report; it hears when the turn that asks no one ends.
+    const targets = turn.targets.filter(
+      (target) => target.reason !== "progress" || !this.crossings.crosses(context, target.agentId),
+    );
+    for (const id of turn.settled) this.routing.settle(context.workspaceId, self.agentId, id);
+    for (const target of targets)
+      if (target.reason === "progress")
+        this.routing.tell(context.workspaceId, self.agentId, target.agentId);
     if (targets.length === 0) return { events, deliveries };
     const now = this.now();
     room.deliveredAt = room.deliveredAt.filter((at) => now - at < EXCHANGE_WINDOW_MS);
@@ -146,6 +174,7 @@ export class RoomExchange {
             recent: recalled,
             reason: target.reason,
           }),
+          target.reason === "progress",
         ),
       );
     }
@@ -158,6 +187,7 @@ export class RoomExchange {
     depth: number,
     from: TeamAgent,
     text: string,
+    progress = false,
   ): RoomDelivery {
     const deliveryId = this.newId();
     const mention = this.ledger.mentioned(
@@ -176,14 +206,53 @@ export class RoomExchange {
       from: from.displayName,
       digest: deliveryDigest(text),
       ...(mention === undefined ? {} : { mention }),
+      ...(progress ? { progress: true as const } : {}),
     });
     return {
       deliveryId,
       workspaceId: context.workspaceId,
       agentId,
-      sessionId: context.sessions.get(agentId) ?? null,
+      sessionId: this.sessionOf(context, agentId),
       text,
     };
+  }
+
+  /**
+   * The owner's own turn for an agent it mentions, which the interface did not give it: the text
+   * as the owner wrote it, so the agent reads it as the owner's and owes no one an answer.
+   */
+  ownerTurn(context: RoomContext, agentId: string, text: string): RoomDelivery {
+    const deliveryId = this.newId();
+    this.routing.made({ deliveryId, depth: 0, from: OWNER, owner: true });
+    return {
+      deliveryId,
+      workspaceId: context.workspaceId,
+      agentId,
+      sessionId: this.sessionOf(context, agentId),
+      text,
+    };
+  }
+
+  /** Records a mention's delivered turn, and keeps it open until its end is routed. */
+  received(
+    sessionId: string,
+    deliveryId: string,
+    delivery: PendingDelivery,
+    mention: RoomMention,
+    deliveredAtMs = this.now(),
+  ): RoomReceipt {
+    const receipt = this.ledger.delivered(sessionId, deliveryId, mention);
+    this.routing.delivered({
+      mentionId: receipt.mentionId,
+      sessionId,
+      depth: delivery.depth,
+      eventId: receipt.eventId,
+      mention,
+      deliveredAtMs,
+      ...(delivery.digest === undefined ? {} : { digest: delivery.digest }),
+      ...(delivery.progress === true ? { progress: true as const } : {}),
+    });
+    return receipt;
   }
 
   /** A turn that crosses to another conversation; the session host joins its agent there. */

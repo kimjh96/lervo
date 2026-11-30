@@ -1,8 +1,10 @@
 import { cliCommandCatalog } from "./cli-command-catalog.js";
 import { CommandFailure } from "./command-error-output.js";
+import { dropWritesToClosedPipes } from "./core-link-pipes.js";
 import { type CoreLinkHandlers, CoreLinkServer } from "./core-link-server.js";
 import { createHostedStreamDecoder, listHostedProviders } from "./hosted-session-adapters.js";
 import { runCoreLinkAgentCommand } from "./core-link-agent-commands.js";
+import { watchListChanges } from "./core-link-list-changes.js";
 import { runCoreLinkProjectCommand } from "./core-link-project-commands.js";
 import { runCoreLinkWorkspaceCommand } from "./core-link-workspace-commands.js";
 import { listRepositories, listWorkspaces } from "./workspace-list-service.js";
@@ -110,6 +112,8 @@ export const coreLinkHandlers: CoreLinkHandlers = {
  * session host closes its input, and nothing else writes to its standard output.
  */
 export async function serveCoreLinkOverStandardStreams(): Promise<number> {
+  // Standard error is a pipe to the session host's log, so a dead session host closes it too.
+  dropWritesToClosedPipes([process.stdout, process.stderr]);
   // The usage text lives in the entrypoint, which is fully loaded once a command runs.
   const { cliUsage } = await import("./main.js");
   const commands = new Set(
@@ -121,6 +125,8 @@ export async function serveCoreLinkOverStandardStreams(): Promise<number> {
     // Only the resident process keeps routing state: the handlers alone, as tests use them, do not.
     roomRouting: roomRoutingFile(roomRoutingPath()),
     readDeliveredTurn,
+    // Only the resident process watches: it lives as long as its session host listens.
+    watchListChanges: (report) => watchListChanges(report),
   };
   const server = new CoreLinkServer(handlers, (line) => {
     process.stdout.write(`${line}\n`);

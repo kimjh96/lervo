@@ -1,7 +1,8 @@
-import type {
-  HostMessage,
-  RepositoryListResult,
-  WorkspaceListResult,
+import {
+  type HostMessage,
+  listsChangedIn,
+  type RepositoryListResult,
+  type WorkspaceListResult,
 } from "@lervo/session-host-contract";
 
 import {
@@ -18,6 +19,7 @@ import {
   sessionsOf,
   visibleStatus,
 } from "./decisions";
+import { coalescedReload } from "./reloading";
 import { useWorkspaceStore } from "./store";
 
 /** Formats a notification from the catalog. */
@@ -86,8 +88,11 @@ export async function reloadWorkspaces(
 }
 
 /**
- * Keeps the workspace store current: on each connection it loads the lists and watches every
- * session's status, and it notifies when a session that the user is not looking at needs them
+ * Keeps the workspace store current. On each connection it loads the lists and watches every
+ * session's status. It loads the lists again when the session host says they changed outside the
+ * app, as when the CLI retires a conversation or the core answers again after a failed load, and
+ * when a session's status shows that they did. Every load goes through one reload, so a burst of
+ * changes costs two loads. It notifies when a session that the user is not looking at needs them
  * or finishes. Returns the unsubscribe function.
  */
 export function bindWorkspaces(input: {
@@ -99,17 +104,21 @@ export function bindWorkspaces(input: {
   isFocused: () => boolean;
 }): () => void {
   const { client, commands } = input;
-  // Both run again on the next connection; the list shows a reload failure itself, and a watch
-  // the connection cannot carry ends with it.
+  // The list shows a reload failure itself.
+  const reload = coalescedReload(() => reloadWorkspaces(commands, input.lists));
+  // Both run again on the next connection; a watch the connection cannot carry ends with it.
   const connected = () => {
     void client.send({ kind: "sessions.watch" }).catch(() => undefined);
-    void reloadWorkspaces(commands, input.lists).catch(() => undefined);
+    reload();
   };
   const unsubscribeState = client.onState((state) => {
     if (state === "connected") connected();
   });
   if (client.connection === "connected") connected();
-  const unsubscribeMessages = client.onMessage((message) => status(message, input));
+  const unsubscribeMessages = client.onMessage((message) => {
+    if (listsChangedIn(message, "workspaces")) reload();
+    status(message, { ...input, reload });
+  });
   return () => {
     unsubscribeState();
     unsubscribeMessages();
@@ -119,8 +128,7 @@ export function bindWorkspaces(input: {
 function status(
   message: HostMessage,
   input: {
-    commands: ApplicationCommands;
-    lists: ListCache;
+    reload: () => void;
     notifier: Notifier;
     text: NotificationText;
     isFocused: () => boolean;
@@ -138,8 +146,7 @@ function status(
       item.sessionId === message.sessionId ||
       item.sessions?.some((member) => member.sessionId === message.sessionId),
   );
-  if (!known && previous === undefined)
-    void reloadWorkspaces(input.commands, input.lists).catch(() => undefined);
+  if (!known && previous === undefined) input.reload();
   // A sub-conversation's turn that ended may have declared its work done, which the next list
   // names, so the sub-conversation can close (ADR-0666).
   const sub = store.workspaces.find(
@@ -148,7 +155,7 @@ function status(
       sessionsOf(item).some((session) => session.sessionId === message.sessionId),
   );
   if (sub !== undefined && visibleStatus(previous) === "working" && visibleStatus(next) === null)
-    void reloadWorkspaces(input.commands, input.lists).catch(() => undefined);
+    input.reload();
   const workspace = store.workspaces.find((item) => item.sessionId === message.sessionId);
   if (workspace === undefined) return;
   const watched = input.isFocused() && store.selected === workspace.workspaceId;

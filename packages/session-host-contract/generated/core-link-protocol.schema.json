@@ -128,6 +128,9 @@
           "$ref": "#/$defs/SessionExitedRequest"
         },
         {
+          "$ref": "#/$defs/ChangesWatchRequest"
+        },
+        {
           "$ref": "#/$defs/DecoderOpenRequest"
         },
         {
@@ -161,6 +164,9 @@
         },
         {
           "$ref": "#/$defs/TranscriptPageResponse"
+        },
+        {
+          "$ref": "#/$defs/CoreChangedMessage"
         }
       ]
     },
@@ -2044,6 +2050,27 @@
         }
       }
     },
+    "ChangesWatchRequest": {
+      "title": "ChangesWatchRequest",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "id"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "changes.watch"
+          ]
+        },
+        "id": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
     "DecoderOpenRequest": {
       "title": "DecoderOpenRequest",
       "type": "object",
@@ -2424,6 +2451,33 @@
         },
         "complete": {
           "type": "boolean"
+        }
+      }
+    },
+    "CoreChangedMessage": {
+      "title": "CoreChangedMessage",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "list"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "core.changed"
+          ]
+        },
+        "list": {
+          "type": "string",
+          "enum": [
+            "workspaces",
+            "agents"
+          ]
+        },
+        "projectId": {
+          "$ref": "#/$defs/Identifier"
         }
       }
     },

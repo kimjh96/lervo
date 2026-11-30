@@ -8,23 +8,28 @@
 //! the turns it holds.
 
 mod advertised;
+mod changes;
 mod decoder;
 mod events;
 mod exit;
 mod failures;
 mod link;
+mod lists;
+mod names;
 mod process;
 mod program;
+mod reviving;
 mod session_exit;
 mod sinks;
+mod watching;
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lervo_session_core::ports::{
-    CommandOutcome, ConversationMode, Core, CoreErrors, CoreReport, CoreReports, Failure,
-    FailureCode, Launch, RUNNING_SESSIONS, TranscriptPage,
+    ChangeSink, CommandOutcome, ConversationMode, Core, CoreErrors, CoreReport, CoreReports,
+    Failure, FailureCode, Launch, RUNNING_SESSIONS, TranscriptPage,
 };
 use lervo_session_protocol::codec::CodecError;
 use lervo_session_protocol::core_link::{CoreLinkCodec, CoreLinkResponse};
@@ -34,6 +39,11 @@ use advertised::{Advertisements, Ask};
 pub use decoder::LinkDecoder;
 pub use link::LinkError;
 use link::{Followed, Link, Route};
+use names::{
+    BASE_COMMANDS, DECODER_DELIVERIES, DECODER_IMAGES, DECODER_INTERRUPT, DECODER_QUESTIONS,
+    DECODER_SESSION, ROOM_INTERRUPTED, ROOM_RUNNING,
+};
+use reviving::Reviving;
 use sinks::Sinks;
 
 /// How long a command such as `workspace.start` may take.
@@ -44,33 +54,6 @@ const DECODE_DEADLINE: Duration = Duration::from_secs(30);
 const CLOSE_DEADLINE: Duration = Duration::from_secs(5);
 /// Bytes of provider output in one `decoder.output` request.
 const OUTPUT_CHUNK_BYTES: usize = 1024 * 1024;
-/// Commands every resident process answers: those from before the core advertised its commands
-/// (the contract's `baseApplicationCommandNames`). Any other command goes only to a process that
-/// advertised it, because an older one ends the link on a request it cannot validate.
-const BASE_COMMANDS: [&str; 3] = ["workspace.start", "workspace.list", "repository.list"];
-/// `decoder.open`'s `sessionId`, which a resident process advertises the same way. With it, the
-/// process records the usage of the session's turns.
-const DECODER_SESSION: &str = "decoder.session";
-/// `decoder.open`'s `deliveries`, `decoder.send`'s `deliveryId`, and the deliveries a decoded
-/// answer carries (Lervo ADE rooms). Without it, a session's mentions reach no other agent.
-const DECODER_DELIVERIES: &str = "decoder.deliveries";
-/// `decoder.interrupt`, which stops a native session's running turn. An older resident process
-/// ends the link on a request it cannot validate, so only one that advertised it hears it.
-const DECODER_INTERRUPT: &str = "decoder.interrupt";
-/// A core that advertises it closes a turn whose end it never saw as interrupted, without
-/// routing it. Every resident process answers `decoder.close`, but only such a core hears it
-/// when a session ends: any other would send the turn's last message as its answer.
-const ROOM_INTERRUPTED: &str = "room.interrupted";
-/// `decoder.send`'s `images`, which carry pictures in the user's message. An older resident
-/// process rejects the request, so only one that advertised it hears it.
-const DECODER_IMAGES: &str = "decoder.images";
-/// A core that advertises it shows the agents' questions with choices and answers them through
-/// `decoder.answer`, so this session host asks it to launch native sessions that ask that way.
-const DECODER_QUESTIONS: &str = "decoder.questions";
-/// A core that advertises it reads `room.join`'s `runningSessionIds` and continues the agent's
-/// session that runs. No other core hears the argument.
-const ROOM_RUNNING: &str = "room.running";
-
 /// The Lervo core through the resident process.
 #[derive(Clone)]
 pub struct CoreLink {
@@ -80,6 +63,8 @@ pub struct CoreLink {
     /// Where the link reports what the diagnostics log keeps, and where its processes' standard
     /// error goes, once the session host said where.
     sinks: Arc<Sinks>,
+    /// Whether the session host is trying an unreachable core again on its own.
+    reviving: Arc<Mutex<Reviving>>,
 }
 
 impl CoreLink {
@@ -96,6 +81,7 @@ impl CoreLink {
             next_decoder: Arc::new(AtomicU64::new(1)),
             advertised: Arc::new(Advertisements::default()),
             sinks,
+            reviving: Arc::new(Mutex::new(Reviving::default())),
         })
     }
 
@@ -203,7 +189,8 @@ fn outcome(response: CoreLinkResponse) -> Result<CommandOutcome, Failure> {
             response.stage.map(|stage| stage.to_string()),
         )),
         CoreLinkResponse::DecoderDecodedResponse(_)
-        | CoreLinkResponse::TranscriptPageResponse(_) => {
+        | CoreLinkResponse::TranscriptPageResponse(_)
+        | CoreLinkResponse::CoreChangedMessage(_) => {
             Err(Failure::new(FailureCode::ApplicationFailed))
         }
     }
@@ -272,11 +259,15 @@ impl Core for CoreLink {
             arguments.insert("questions".to_owned(), Value::Bool(true));
         }
         let request = json!({"kind": "core.command", "command": command, "arguments": arguments});
-        let (outcome, answered_by) = if base {
-            self.launch_current(request, true).await?
+        let launched = if base {
+            self.launch_current(request, true).await
         } else {
-            self.launch_advertised(command, &request).await?
+            self.launch_advertised(command, &request).await
         };
+        if launched.as_ref().is_err_and(failures::unreachable) {
+            self.revive();
+        }
+        let (outcome, answered_by) = launched?;
         codec
             .validate_result(command, &outcome.result)
             .map_err(|_| failures::result_invalid())?;
@@ -321,6 +312,10 @@ impl Core for CoreLink {
             });
         }
         outdated
+    }
+
+    fn report_changes(&self, sink: ChangeSink) {
+        self.link.changes().listen(sink);
     }
 
     fn report_to(&self, reports: CoreReports) {
@@ -368,7 +363,8 @@ impl Core for CoreLink {
                 Err(failures::from_core(&response.code, None))
             }
             CoreLinkResponse::CoreResultResponse(_)
-            | CoreLinkResponse::DecoderDecodedResponse(_) => {
+            | CoreLinkResponse::DecoderDecodedResponse(_)
+            | CoreLinkResponse::CoreChangedMessage(_) => {
                 Err(Failure::new(FailureCode::ApplicationFailed))
             }
         }

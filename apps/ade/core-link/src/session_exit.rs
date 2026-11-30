@@ -4,14 +4,8 @@
 use serde_json::{Value, json};
 
 use crate::link::{LinkError, Route};
+use crate::names::{SESSION_DECODER, SESSION_EXITED};
 use crate::{COMMAND_DEADLINE, CoreLink};
-
-/// The exit report, a core-link request that a resident process advertises in `workspace.list`
-/// beside its application commands.
-pub(crate) const SESSION_EXITED: &str = "session.exited";
-/// `session.exited`'s `decoderId`, which a resident process advertises beside `session.exited`.
-/// It names the decoder of the run that ended; no other process hears the field.
-const SESSION_DECODER: &str = "session.decoder";
 
 impl CoreLink {
     /// Sends the report only to the resident process that advertised `session.exited`; an older
