@@ -6,9 +6,10 @@ use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use lervo_session_core::ports::{
-    CommandOutcome, ConversationMode, Core, RUNNING_SESSIONS, RoomDelivery,
+    CommandOutcome, ConversationMode, Core, Launch, RUNNING_SESSIONS, RoomDelivery,
 };
 use lervo_session_core::transcript::NoticeValue;
+use lervo_session_protocol::{HostMessage, Identifier};
 use serde_json::{Map, Value};
 use tokio::sync::mpsc;
 
@@ -128,6 +129,26 @@ impl<C: Core> Host<C> {
         let sessions = running.into_iter().map(|(_, session)| Value::from(session));
         arguments.insert(RUNNING_SESSIONS.to_owned(), sessions.collect());
         arguments
+    }
+
+    /// Starts the session of an agent that joins a conversation through the interface's
+    /// `room.join`, such as one the owner mentions or one the interface reopens, beside the
+    /// workspace's own session. Also answers whether a new process started from the launch's
+    /// initial input. It did not when
+    /// the launch's session already ran, which the join then only names, or when the launch
+    /// resumes a session and carries no input.
+    pub(crate) async fn start_joined(
+        &self,
+        request: &Identifier,
+        launch: &Launch,
+    ) -> (HostMessage, bool) {
+        let _serial = self.lifecycle.lock().await;
+        let ran = self.running_session(&launch.session_id).is_some();
+        let role = Role::Member {
+            initial_delivery: None,
+        };
+        let answer = self.start_as(request, launch, role).await;
+        (answer, !ran && launch.initial_input.is_some())
     }
 
     /// The session's handle while its provider process runs.

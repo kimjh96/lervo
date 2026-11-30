@@ -1476,6 +1476,31 @@ async fn continues_an_agents_running_session_instead_of_starting_a_second_one() 
     }
     assert!(named(3).contains(&"ses_twin_working".to_owned()));
 
+    // The owner's turn for Arin arrives as a join, because the interface's lane names a session
+    // that does not run. The core answers with the session that runs, which takes the turn as
+    // the owner's message: no new process starts from it.
+    client
+        .send(json!({"kind": "application.command", "requestId": "req_5", "command": "room.join", "arguments": {"workspaceId": "wks_twin", "agentId": "agt_arin", "instruction": "owner-turn"}}))
+        .await;
+    let mut working = conversation_with(&mut client, "ses_twin_working", 6).await;
+    working.sort();
+    assert_eq!(
+        working,
+        [
+            "agent:one",
+            "agent:owner-turn",
+            "agent:two",
+            "peer:Elio:one",
+            "peer:Elio:two",
+            "user:owner-turn"
+        ]
+    );
+    assert!(
+        conversation_of(&mut client, "ses_twin_idle")
+            .await
+            .is_empty()
+    );
+
     stop.send(()).unwrap();
     serving.await.unwrap().unwrap();
 }

@@ -15,6 +15,7 @@ use crate::session::{Command, Range, Reply};
 use crate::stored_range::{self, StoredRange};
 use crate::subscriber::{Output, Subscriber};
 use lervo_session_core::ports::{Core, SentImage};
+use serde_json::Value;
 
 impl<C: Core> Host<C> {
     /// Handles one validated message from the connection behind `output`. Requests that wait on
@@ -35,6 +36,12 @@ impl<C: Core> Host<C> {
                 // An agent joining a conversation runs beside its lead, never as the workspace's
                 // session (Lervo ADE rooms).
                 let joins = command.command.as_str() == "room.join";
+                // The owner's turn a join carries, for an agent the interface could not write to.
+                let turn = joins
+                    .then(|| command.arguments.get("instruction").and_then(Value::as_str))
+                    .flatten()
+                    .filter(|text| !text.is_empty())
+                    .map(str::to_owned);
                 let reply = reply.of_command(command.command.as_str());
                 let host = Arc::clone(self);
                 tokio::spawn(async move {
@@ -50,12 +57,20 @@ impl<C: Core> Host<C> {
                             reply.send(messages::application_result(&request, outcome.result));
                             if let Some(mut launch) = outcome.launch {
                                 launch.initial_images = images;
-                                let started = if joins {
-                                    host.start_member(&request, &launch).await
-                                } else {
-                                    host.start(&request, &launch).await
-                                };
+                                if !joins {
+                                    reply.send(host.start(&request, &launch).await);
+                                    return;
+                                }
+                                let (started, from_turn) =
+                                    host.start_joined(&request, &launch).await;
                                 reply.send(started);
+                                // A session that continues did not start from the join's turn:
+                                // the core answered with one that runs, or with one to resume.
+                                // It takes the turn as the owner's message, or the turn would
+                                // reach no session.
+                                if let Some(text) = turn.filter(|_| !from_turn) {
+                                    host.say(&launch.session_id, request, text, reply).await;
+                                }
                             }
                         }
                     }
@@ -217,6 +232,22 @@ impl<C: Core> Host<C> {
                 RequestFailedMessageCode::SessionNotFound,
             ));
         }
+    }
+
+    /// Sends `text` to the session as the owner's message, answered on `reply` as a
+    /// `session.send` is. A session that does not run takes nothing: its start already failed
+    /// the request.
+    async fn say(&self, session: &str, request: Identifier, text: String, reply: Reply) {
+        let Some(session) = messages::identifier(session) else {
+            return;
+        };
+        let command = Command::Send {
+            request,
+            text,
+            images: Vec::new(),
+            reply,
+        };
+        self.send(&session, command).await;
     }
 
     async fn send(&self, session: &Identifier, command: Command) -> bool {
