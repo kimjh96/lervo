@@ -225,6 +225,20 @@ pub trait StreamDecoder: Send + 'static {
     }
 }
 
+/// A list the interface shows that may differ from the core's last answer, because the CLI,
+/// another session, or Lervo itself changed what the answer reads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ListChange {
+    /// The conversations and the projects.
+    Workspaces,
+    /// One project's agents and the roles it can hire, or every project's when none is named.
+    Agents(Option<String>),
+}
+
+/// Where a core reports list changes. It is called from the core's own task, so it must not
+/// block.
+pub type ChangeSink = Box<dyn Fn(ListChange) + Send + Sync>;
+
 /// What the session host asks of the Lervo core.
 pub trait Core: Send + Sync + 'static {
     /// The decoder for native sessions.
@@ -276,6 +290,11 @@ pub trait Core: Send + Sync + 'static {
     fn outdated(&self) -> impl Future<Output = bool> + Send {
         async { false }
     }
+
+    /// Takes the place to report each list that changes outside the session host, and every
+    /// list once whenever the core starts or stops watching, since a change in between went
+    /// unseen. A core that watches nothing never calls it.
+    fn report_changes(&self, _sink: ChangeSink) {}
 }
 
 /// The core is not connected.

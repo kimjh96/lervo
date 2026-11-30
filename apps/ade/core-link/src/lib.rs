@@ -9,7 +9,10 @@ mod decoder;
 mod events;
 mod failures;
 mod link;
+mod lists;
 mod program;
+mod reviving;
+mod watching;
 
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -17,7 +20,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use lervo_session_core::ports::{
-    CommandOutcome, ConversationMode, Core, Failure, FailureCode, Launch, TranscriptPage,
+    ChangeSink, CommandOutcome, ConversationMode, Core, Failure, FailureCode, Launch,
+    TranscriptPage,
 };
 use lervo_session_protocol::codec::CodecError;
 use lervo_session_protocol::core_link::{CoreLinkCodec, CoreLinkResponse};
@@ -26,6 +30,7 @@ use serde_json::{Map, Value, json};
 pub use decoder::LinkDecoder;
 use link::Link;
 pub use link::LinkError;
+use reviving::Reviving;
 
 /// How long a command such as `workspace.start` may take.
 const COMMAND_DEADLINE: Duration = Duration::from_secs(120);
@@ -55,7 +60,6 @@ const DECODER_IMAGES: &str = "decoder.images";
 /// A core that advertises it shows the agents' questions with choices and answers them through
 /// `decoder.answer`, so this session host asks it to launch native sessions that ask that way.
 const DECODER_QUESTIONS: &str = "decoder.questions";
-
 /// The commands a resident process named in its last workspace list.
 struct Advertised {
     generation: u64,
@@ -68,6 +72,8 @@ pub struct CoreLink {
     link: Arc<Link>,
     next_decoder: Arc<AtomicU64>,
     advertised: Arc<Mutex<Option<Advertised>>>,
+    /// Whether the session host is trying an unreachable core again on its own.
+    reviving: Arc<Mutex<Reviving>>,
 }
 
 impl CoreLink {
@@ -77,6 +83,7 @@ impl CoreLink {
             link: Arc::new(Link::new(program, arguments, CoreLinkCodec::new()?)),
             next_decoder: Arc::new(AtomicU64::new(1)),
             advertised: Arc::new(Mutex::new(None)),
+            reviving: Arc::new(Mutex::new(Reviving::default())),
         })
     }
 
@@ -133,7 +140,8 @@ impl CoreLink {
                 response.stage.map(|stage| stage.to_string()),
             )),
             CoreLinkResponse::DecoderDecodedResponse(_)
-            | CoreLinkResponse::TranscriptPageResponse(_) => {
+            | CoreLinkResponse::TranscriptPageResponse(_)
+            | CoreLinkResponse::CoreChangedMessage(_) => {
                 Err(Failure::new(FailureCode::ApplicationFailed))
             }
         }
@@ -163,9 +171,9 @@ impl CoreLink {
     }
 
     /// Asks the resident process of `generation`, or the one running now when `None`, for its
-    /// workspace list, only to record what it advertises. A failure leaves the record as it was;
-    /// the interface's next list retries.
-    async fn refresh_advertised(&self, generation: Option<u64>, deadline: Duration) {
+    /// workspace list, only to record what it advertises, and says whether it did. A failure
+    /// leaves the record as it was; the interface's next list retries.
+    async fn refresh_advertised(&self, generation: Option<u64>, deadline: Duration) -> bool {
         let request = json!({
             "kind": "core.command",
             "command": "workspace.list",
@@ -174,21 +182,22 @@ impl CoreLink {
         let Ok((CoreLinkResponse::CoreResultResponse(response), answered_by)) =
             self.ask_on(request, deadline, generation, false).await
         else {
-            return;
+            return false;
         };
-        if self
+        let valid = self
             .link
             .codec()
             .validate_result("workspace.list", &response.result)
-            .is_ok()
-        {
+            .is_ok();
+        if valid {
             self.record_advertised(answered_by, &response.result);
         }
+        valid
     }
 
     /// Records the commands a workspace list named. An older core names none.
     fn record_advertised(&self, generation: u64, result: &Map<String, Value>) {
-        let commands = result
+        let commands: BTreeSet<String> = result
             .get("commands")
             .and_then(Value::as_array)
             .map(|commands| {
@@ -199,6 +208,7 @@ impl CoreLink {
                     .collect()
             })
             .unwrap_or_default();
+        let watches = commands.contains(lists::CHANGES_WATCH);
         *self
             .advertised
             .lock()
@@ -206,6 +216,9 @@ impl CoreLink {
             generation,
             commands,
         });
+        if watches {
+            self.watch_changes(generation);
+        }
     }
 }
 
@@ -263,9 +276,13 @@ impl Core for CoreLink {
             arguments.insert("questions".to_owned(), Value::Bool(true));
         }
         let request = json!({"kind": "core.command", "command": command, "arguments": arguments});
-        let (outcome, answered_by) = self
+        let launched = self
             .launch_on(request, generation, generation.is_none())
-            .await?;
+            .await;
+        if launched.as_ref().is_err_and(failures::unreachable) {
+            self.revive();
+        }
+        let (outcome, answered_by) = launched?;
         codec
             .validate_result(command, &outcome.result)
             .map_err(|_| failures::result_invalid())?;
@@ -283,6 +300,10 @@ impl Core for CoreLink {
 
     async fn outdated(&self) -> bool {
         self.link.stale().await
+    }
+
+    fn report_changes(&self, sink: ChangeSink) {
+        self.link.report_changes(sink);
     }
 
     /// Sends the report only to the resident process that advertised `session.exited`; an older
@@ -323,9 +344,14 @@ impl Core for CoreLink {
                 Err(failures::from_core(&response.code, None))
             }
             CoreLinkResponse::CoreResultResponse(_)
-            | CoreLinkResponse::DecoderDecodedResponse(_) => {
+            | CoreLinkResponse::DecoderDecodedResponse(_)
+            | CoreLinkResponse::CoreChangedMessage(_) => {
                 Err(Failure::new(FailureCode::ApplicationFailed))
             }
         }
     }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }

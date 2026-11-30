@@ -15,6 +15,7 @@ import { errorCode } from "./command-error-output.js";
 import { commandAnswer, type Started } from "./core-link-commands.js";
 import type { CoreLinkHandlers } from "./core-link-handlers.js";
 import { lines } from "./core-link-lines.js";
+import { ListChangeLink } from "./core-link-list-change-link.js";
 import { RoomLink, roomTranscriptContent } from "./room-link.js";
 import type { RoomDelivery } from "./room-router.js";
 import { TurnUsageQueue } from "./core-link-usage-queue.js";
@@ -49,6 +50,7 @@ export class CoreLinkServer {
   private readonly pendingUsage = new Map<string, HostedTurnUsage[]>();
   private readonly pending = new Set<Promise<void>>();
   private readonly rooms: RoomLink;
+  private readonly changes: ListChangeLink;
   readonly usage: TurnUsageQueue;
 
   constructor(
@@ -58,6 +60,7 @@ export class CoreLinkServer {
     this.usage = new TurnUsageQueue((sessionId, accounting, usage) =>
       this.handlers.recordTurnUsage(sessionId, accounting, usage),
     );
+    this.changes = new ListChangeLink(handlers.watchListChanges, write);
     this.rooms = new RoomLink(
       handlers.loadRoomContext,
       (task) => {
@@ -87,6 +90,7 @@ export class CoreLinkServer {
         break;
       }
     }
+    this.changes.stop();
     await Promise.allSettled([...this.pending]);
     await this.usage.idle();
     return end;
@@ -123,6 +127,9 @@ export class CoreLinkServer {
         return;
       case "transcript.read":
         this.page(request);
+        return;
+      case "changes.watch":
+        this.respond(request.id, () => this.changes.watching());
         return;
       case "session.exited":
         this.respond(request.id, () =>

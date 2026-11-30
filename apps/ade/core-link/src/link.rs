@@ -3,16 +3,19 @@
 use std::collections::HashMap;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
+use lervo_session_core::ports::{ChangeSink, ListChange};
 use lervo_session_protocol::core_link::{CoreLinkCodec, CoreLinkResponse};
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::{mpsc, oneshot};
 
+use crate::events;
 use crate::program::{ProgramIdentity, identify};
+use crate::watching::Watching;
 
 /// Bytes in one response line. A response carries at most 4,096 events or 1 MiB of input.
 const MAX_RESPONSE_LINE_BYTES: usize = 16 * 1024 * 1024;
@@ -63,6 +66,10 @@ pub struct Link {
     started: AtomicU64,
     /// Stream decoders in the middle of a turn or a line, whose state a new process would lack.
     busy: AtomicUsize,
+    /// Where list changes go; set once, by the session host.
+    changes: OnceLock<ChangeSink>,
+    /// Which resident process watches the interface's lists.
+    watching: Mutex<Watching>,
 }
 
 impl Link {
@@ -75,7 +82,44 @@ impl Link {
             next_id: AtomicU64::new(1),
             started: AtomicU64::new(0),
             busy: AtomicUsize::new(0),
+            changes: OnceLock::new(),
+            watching: Mutex::new(Watching::default()),
         }
+    }
+
+    /// Sends list changes to `sink` from now on. Only the first sink is kept.
+    pub fn report_changes(&self, sink: ChangeSink) {
+        let _ = self.changes.set(sink);
+    }
+
+    /// Whether anything hears list changes; without a listener nothing is watched or revived.
+    pub fn listening(&self) -> bool {
+        self.changes.get().is_some()
+    }
+
+    /// Whether to ask the resident process of `generation` to watch the interface's lists:
+    /// once per process, and only when something listens.
+    pub fn begin_watch(&self, generation: u64) -> bool {
+        self.listening() && lock(&self.watching).ask(generation)
+    }
+
+    /// Records whether the process of `generation` watches. Once it does, every list reloads:
+    /// a change before the watch ran went unseen.
+    pub fn end_watch(&self, generation: u64, armed: bool) {
+        if lock(&self.watching).answered(generation, armed, Instant::now()) {
+            self.report_every_list();
+        }
+    }
+
+    fn report(&self, change: ListChange) {
+        if let Some(sink) = self.changes.get() {
+            sink(change);
+        }
+    }
+
+    pub fn report_every_list(&self) {
+        self.report(ListChange::Workspaces);
+        self.report(ListChange::Agents(None));
     }
 
     /// A stream decoder entered a turn or a partial line; the process must stay until it settles.
@@ -213,6 +257,7 @@ impl Link {
         let routes = Arc::clone(&pending);
         let alive = Arc::new(AtomicBool::new(true));
         let reading = Arc::clone(&alive);
+        let generation = self.started.fetch_add(1, Ordering::Relaxed) + 1;
         tokio::spawn(async move {
             let mut reader = BufReader::new(stdout);
             let mut line = Vec::new();
@@ -232,7 +277,18 @@ impl Link {
                 let Ok(response) = link.codec.decode_response(text.trim_end()) else {
                     break;
                 };
-                if let Some(answer) = lock(&routes).remove(&response_id(&response)) {
+                let id = match response {
+                    // The one message that answers no request.
+                    CoreLinkResponse::CoreChangedMessage(changed) => {
+                        link.report(events::list_change(changed));
+                        continue;
+                    }
+                    CoreLinkResponse::CoreResultResponse(ref response) => response.id.get(),
+                    CoreLinkResponse::CoreFailedResponse(ref response) => response.id.get(),
+                    CoreLinkResponse::DecoderDecodedResponse(ref response) => response.id.get(),
+                    CoreLinkResponse::TranscriptPageResponse(ref response) => response.id.get(),
+                };
+                if let Some(answer) = lock(&routes).remove(&id) {
                     let _ = answer.send(response);
                 }
             }
@@ -240,24 +296,19 @@ impl Link {
             // next request starts a new process.
             reading.store(false, Ordering::Release);
             lock(&routes).clear();
+            // Its watch ended with it, so what the interface shows may go stale unseen.
+            if lock(&link.watching).ended(generation, Instant::now()) {
+                link.report_every_list();
+            }
         });
         Ok(Connection {
-            generation: self.started.fetch_add(1, Ordering::Relaxed) + 1,
+            generation,
             requests,
             pending,
             alive,
             identity,
             _child: child,
         })
-    }
-}
-
-fn response_id(response: &CoreLinkResponse) -> u64 {
-    match response {
-        CoreLinkResponse::CoreResultResponse(response) => response.id.get(),
-        CoreLinkResponse::CoreFailedResponse(response) => response.id.get(),
-        CoreLinkResponse::DecoderDecodedResponse(response) => response.id.get(),
-        CoreLinkResponse::TranscriptPageResponse(response) => response.id.get(),
     }
 }
 

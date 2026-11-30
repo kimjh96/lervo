@@ -27,20 +27,21 @@ This specification defines the core link: the protocol between the ADE session h
 
 ## Requests and responses
 
-Every request carries a positive integer `id`, and the resident process answers each request exactly once with that `id`.
+Every request carries a positive integer `id`, and the resident process answers each request exactly once with that `id`. One message answers no request and carries no `id`: `core.changed`, which the resident process sends only after `changes.watch` ("List changes").
 
-| Request             | Purpose                                                                    | Answer                                                               |
-| ------------------- | -------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| `core.command`      | Runs an application command, such as `workspace.start` or `provider.list`. | `core.result`, with `launch` for `workspace.start`, or `core.failed` |
-| `core.open`         | Prepares the launch that continues a workspace, as `lervo workspace open`. | `core.result` with `launch`, or `core.failed`                        |
-| `decoder.open`      | Creates a stream decoder for a provider under a session-host `decoderId`.  | `decoder.decoded` with no events, or `core.failed`                   |
-| `decoder.send`      | Encodes the user's text and images for the provider's standard input.      | `decoder.decoded` with `input` (Base64) and the events to show       |
-| `decoder.interrupt` | Encodes the request that stops the provider's running turn.                | `decoder.decoded` with `input` (Base64), or `core.failed`            |
-| `decoder.answer`    | Encodes the user's answers to an agent's question with choices.            | `decoder.decoded` with `input` (Base64), or `core.failed`            |
-| `decoder.output`    | Decodes a chunk of the provider's standard output, as Base64.              | `decoder.decoded` with the events                                    |
-| `decoder.close`     | Forgets the decoder.                                                       | `decoder.decoded` with no events                                     |
-| `transcript.read`   | Reads a page of the provider's own transcript of a workspace's session.    | `transcript.page` with items and `complete`, or `core.failed`        |
-| `session.exited`    | Reports that a hosted session's process ended, with its exit code.         | `core.result` with `status`, or `core.failed`                        |
+| Request             | Purpose                                                                     | Answer                                                               |
+| ------------------- | --------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `core.command`      | Runs an application command, such as `workspace.start` or `provider.list`.  | `core.result`, with `launch` for `workspace.start`, or `core.failed` |
+| `core.open`         | Prepares the launch that continues a workspace, as `lervo workspace open`.  | `core.result` with `launch`, or `core.failed`                        |
+| `decoder.open`      | Creates a stream decoder for a provider under a session-host `decoderId`.   | `decoder.decoded` with no events, or `core.failed`                   |
+| `decoder.send`      | Encodes the user's text and images for the provider's standard input.       | `decoder.decoded` with `input` (Base64) and the events to show       |
+| `decoder.interrupt` | Encodes the request that stops the provider's running turn.                 | `decoder.decoded` with `input` (Base64), or `core.failed`            |
+| `decoder.answer`    | Encodes the user's answers to an agent's question with choices.             | `decoder.decoded` with `input` (Base64), or `core.failed`            |
+| `decoder.output`    | Decodes a chunk of the provider's standard output, as Base64.               | `decoder.decoded` with the events                                    |
+| `decoder.close`     | Forgets the decoder.                                                        | `decoder.decoded` with no events                                     |
+| `transcript.read`   | Reads a page of the provider's own transcript of a workspace's session.     | `transcript.page` with items and `complete`, or `core.failed`        |
+| `session.exited`    | Reports that a hosted session's process ended, with its exit code.          | `core.result` with `status`, or `core.failed`                        |
+| `changes.watch`     | Asks for a `core.changed` message whenever a list changes outside the link. | `core.result` once every source is watched, or `core.failed`         |
 
 - `workspace.list` answers `{workspaces, commands}`. `workspaces` are the host's workspaces with a hosted launch whose worktree still exists, at most 100: the pinned ones first, the latest pinned on top, then latest activity first: when the conversation began, or when an agent last joined it. The bound counts in that order, so it never drops a pinned conversation. Reopening a conversation, or resuming a joined agent's session, keeps its place, so opening a conversation never moves it; each launch record keeps that time as `listedAt`. Each holds:
   - `workspaceId`, `projectId`, `repositoryName`, `branch`, and `title`: the title the owner gave the conversation, else its workstream title, or null;
@@ -49,7 +50,7 @@ Every request carries a positive integer `id`, and the resident process answers 
   - `conversationModes`, the modes its provider offers, or only the last mode when no adapter admits the provider;
   - `sessionId` and `preparedAt`.
 
-  It reads one worktree listing per repository. `commands` names every application command the resident process answers, and the core-link requests and fields it advertises: `session.exited`, `decoder.session` for `decoder.open`'s `sessionId`, `decoder.interrupt`, `decoder.images` for `decoder.send`'s `images`, and `decoder.questions` for `decoder.answer` and `workspace.start`'s `questions`.
+  It reads one worktree listing per repository. `commands` names every application command the resident process answers, and the core-link requests and fields it advertises: `session.exited`, `decoder.session` for `decoder.open`'s `sessionId`, `decoder.interrupt`, `decoder.images` for `decoder.send`'s `images`, `decoder.questions` for `decoder.answer` and `workspace.start`'s `questions`, and `changes.watch`.
 
 - `workspace.start`, `workspace.list`, and `repository.list` are the base commands, which every release answers. The session host sends any other command only to a resident process whose last `workspace.list` named it, because a process from an older release ends the core link on a request it cannot validate.
 - `provider.list` answers `{providers, defaultProvider}`, every admitted hosted provider in registry order. Each holds:
@@ -92,6 +93,21 @@ Every request carries a positive integer `id`, and the resident process answers 
 - `transcript.read` takes `workspaceId`, `offset` (items to skip), and `limit` (at most 500). `transcript.page` answers with complete items, oldest first, as `item` events carry them, and `complete` when the transcript ended. A page holds at most 4 MiB of text. A request that continues the previous page resumes the same reader, so a transcript read page by page is read once. A provider that kept no transcript answers an empty, complete page.
 - Decoded events are, in order of application: `status` (`turn_started`, `question_asked`, or `turn_finished`), `item` and `start` with conversation content and a creation time, `delta` with text for the streaming item, and `finish`. Content is a user message, an agent message, a question, tool activity (name, status, and call count), or a Lervo notice (a code and parameters).
 
+## List changes
+
+The interface shows lists that the CLI, another session, or Lervo itself changes while it is open. The resident process is the one place that knows what each list reads, so it watches those sources and says which list changed; the session host passes that on as the `notice` `lists_changed` ([session-host protocol](ade-session-host-protocol.md), "Lists that change outside the interface").
+
+- **`changes.watch`** has no fields beyond `id`. The session host sends it once to each resident process whose `workspace.list` named `changes.watch`, after that list's answer, so an older process never receives a request it cannot validate, and a process never sends a message an older session host cannot validate. The resident process answers `core.result` with an empty result once every source is watched, so no change after the answer is lost. A second `changes.watch` to the same process starts no second watch. A process that cannot watch fails the request alone with `command_unsupported`, and the session host asks again after that process's next `workspace.list`.
+- **`core.changed`** carries `list`, `workspaces` or `agents`, and for `agents` the `projectId` whose agents changed. It names no path, agent, or conversation, and never what changed.
+- **What is watched.**
+  - For `workspaces`: the host's hosted-launch records, which a start, a retirement, a restoration, and a joining agent rewrite; the conversations' titles and pins; and the project registry.
+  - For `agents`, per registered project: the agent registry, which every worktree of the project shares, and the role sources in `.lervo/roles/` of the project's checkout and, for a linked worktree, of its main checkout. Assignments are left out: their leases renew often and change no agent.
+  - A change to the project registry also changes which projects are watched. A project whose sources cannot be found is left unwatched until the registry changes again.
+- **Bursts.** One write lands as several file events. The first event of a list starts a 100 ms wait, and every event of that list within it is reported once, so writes that keep coming report at most ten times a second per list, never once per write. No timer runs while nothing changes.
+- **The watch is kernel file notifications, not a poll.** It reads nothing but the project registry. A notification the kernel drops loses one report; the interface's next load shows the change.
+- **When the watch starts and ends.** The session host reports every list as changed once a process answers `changes.watch`, and when a process that watched for at least 60 s ends. The watch ends with the process, which stops it when its input closes.
+- **An unreachable core.** When an application command fails because the resident process could not be reached, the session host asks for `workspace.list` again by itself after 1, 2, and 4 seconds, until one answers. The answering process is then asked to watch, which reports every list; for a process that advertises no `changes.watch`, the session host reports every list itself. One such revival runs at a time, and none starts within 60 s of one that reached the core.
+
 ## Concurrency and bounds
 
 - Commands run concurrently. Decoder requests are answered at once and in arrival order, so a decoder's state follows its provider's stream exactly while a command waits on Git.
@@ -103,7 +119,7 @@ Every request carries a positive integer `id`, and the resident process answers 
 ## Failure meaning
 
 - `core.failed` carries the core's code and, for `workspace.start`, the failed `stage`. The session host maps the code to a `request.failed` code of the session-host protocol and passes the core's code and stage as the `coreCode` and `stage` parameters. A code it has no name for becomes `application_failed`. The session host's diagnostics log records `coreCode` and `stage` with the failure, so an `application_failed` there says which core failure it was.
-- A process that cannot start, exits, or sends a message that fails validation fails every waiting request with `application_unavailable`. The next request starts the process again.
+- A process that cannot start, exits, or sends a message that fails validation fails every waiting request with `application_unavailable`. The next request starts the process again, and after a failed application command the session host makes that request itself ("List changes", "An unreachable core").
 - A request that gets no answer within its deadline fails alone with `application_timeout`. It leaves the table of waiting requests, so a late answer finds no entry and is dropped. Other waiting requests keep waiting, and the process keeps running.
 - A request meant for the resident process that advertised its command fails with `application_unavailable` and `reason: command_unsupported` once that process has ended, because its successor may not know the command.
 - A decoder that the restarted process no longer knows fails with `decoder_not_found`. The session host opens it again and retries once, so a restart loses at most a partial line of the provider's output.

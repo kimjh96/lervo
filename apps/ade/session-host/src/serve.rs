@@ -80,6 +80,10 @@ pub async fn run<C: Core>(
         diagnostics.clone(),
         claims,
     ));
+    // Before any request, so the first resident process is asked to watch.
+    let watch = host.watch.clone();
+    host.core
+        .report_changes(Box::new(move |change| watch.lists(change)));
     if let Some(delivered) = host.take_deliveries() {
         tokio::spawn(Arc::clone(&host).deliver_all(delivered));
     }

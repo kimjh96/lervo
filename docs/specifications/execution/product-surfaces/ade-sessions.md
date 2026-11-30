@@ -1,7 +1,7 @@
 # Lervo ADE sessions
 
 Status: `proposed`
-As of: 2026-11-29
+As of: 2026-11-30
 
 This specification defines the sessions of the Lervo ADE that [ADR-0613](../../../decisions/execution/applications/0613-host-provider-clis-in-a-first-party-development-environment.md) proposes: session kinds, launch options, conversation modes, hosted observations, and the commands, events, and failure meanings they use.
 
@@ -117,6 +117,7 @@ The native conversation's structured stream carries the same kinds of events tha
 ## Live status and notifications
 
 - The workspace list shows a workspace's status from `sessions.watch`. Only `working` and `needs_user` show: a working workspace's title sweeps, and one that needs the user has the amber dot, as the visual language defines. Each has a text equivalent.
+- The workspace list follows changes made outside the app. A conversation that the CLI, another session, or Lervo itself starts, retires, or restores appears or leaves at once, without a restart and without a poll: the session host says which list changed, and the interface loads it again ([session-host protocol](ade-session-host-protocol.md), "Lists that change outside the interface"). A list that failed because the resident core was still starting loads again once the core answers.
 - A desktop notification appears when a session turns to `needs_user`, or from `working` to `idle`, which means the agent finished its turn. Nothing notifies for the workspace the user is looking at in a focused window, or for a status the interface saw first after connecting.
 - A notification holds the workspace title and a catalog message, never conversation text.
 - The shell shows the notification. On macOS it goes through the User Notifications framework, which asks for the system's permission at the first notification. The notification daemon serves only an app whose code signature names its bundle identifier, so the bundle step signs the app ad hoc as `dev.lervo.ade`; the linker's own signature names a hash, and the daemon refused it. Before this, the notification plugin reported permission as granted without asking the system, and its notifications reached Notification Center without a banner. Each notification's identifier holds the launch's time and a count, because Notification Center only updates a notification whose identifier it still holds, such as one an earlier launch delivered, without a banner. While Lervo is the active app, macOS adds a notification to Notification Center without a banner, and the workspace list shows the same change. A banner then would need a notification-center delegate, which the shell's ban on unsafe code rules out.

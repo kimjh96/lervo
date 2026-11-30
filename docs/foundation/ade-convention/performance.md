@@ -1,7 +1,7 @@
 # Lervo ADE performance and resource use
 
 Status: `proposed`
-As of: 2026-11-23
+As of: 2026-11-30
 
 This part of the [Lervo ADE convention](../ade-convention.md) defines how the ADE uses each resource and how it proves it.
 
@@ -60,7 +60,7 @@ Every resource the ADE uses must be at its best: CPU, memory, GPU, disk, energy,
 
 ## Size
 
-- The UI bundle and the session host binary have size budgets that every pull request checks. The start screen carries only what it shows: a workspace's conversation and header are their own chunks, which the frame loads right after the first paint, so opening a workspace never waits for them. The header moved out when sub-conversations put the start screen 767 bytes over its budget (2026-11-29).
+- The UI bundle and the session host binary have size budgets that every pull request checks. The start screen carries only what it shows: a workspace's conversation and header are their own chunks, which the frame loads right after the first paint, so opening a workspace never waits for them. The header moved out when sub-conversations put the start screen 767 bytes over its budget (2026-11-29). The message catalog follows the same rule: the sentences for Lervo commands, which only a conversation's tool lines show, compile to their own file and join the catalog when the conversation's chunk loads (2026-11-30, when the lists that follow outside changes put the start screen 175 bytes over).
 - Each new dependency states why it is needed and what it costs in size. Fonts ship subset to the scripts the catalogs need.
 
 ## Conversations grow without bound

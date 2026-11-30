@@ -7,7 +7,11 @@
 # with a finished turn that delivers a mention. "questions" also advertises `decoder.questions`,
 # records each `workspace.start`, answers output "ask\n" (`YXNrCg==`) with a question with
 # choices and the reply "allow\n", and answers `decoder.answer` with "Blue\n".
-# Its second argument, when given, is a file that collects every `session.exited`,
+# "watching" also advertises `changes.watch`, answers it, and then reports one project's agents
+# as changed; "unwatching" advertises it and refuses it.
+# "fragile" is "watching" and "brittle" is "current", except that the first process of either
+# exits as it starts, as a resident core that is not ready yet does.
+# Its second argument, when given, is a file that collects every `session.exited`, `changes.watch`,
 # `decoder.open`, `decoder.send`, and `decoder.interrupt` it receives (an "older" release ends on a
 # `decoder.open` that names a session and on any `decoder.interrupt`),
 # and its third, a file that gets one line each time the process starts. Output "finish\n"
@@ -16,6 +20,7 @@ release="${1:-current}"
 reports="${2:-}"
 starts="${3:-}"
 [ -n "$starts" ] && printf 'started\n' >> "$starts"
+case "$release" in fragile|brittle) [ "$(wc -l < "$starts" | tr -d ' ')" = 1 ] && exit 1 ;; esac
 launch='{"sessionId":"0b5f7d8e-4a1c-4c2e-9f3a-1d2e3f4a5b6c","workspaceId":"wsp_1","conversationMode":"native","provider":"claude","program":"/opt/claude","arguments":["--print"],"environment":{"LERVO_TEST":"1"},"workingDirectory":"/work/app-wt/fix","initialInput":"Fix it."}'
 while IFS= read -r line; do
   id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
@@ -30,6 +35,7 @@ while IFS= read -r line; do
           case "$release" in
             older) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[]}}\n' "$id" ;;
             rooms) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.deliveries"]}}\n' "$id" ;;
+            watching|unwatching|fragile) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","changes.watch"]}}\n' "$id" ;;
             questions) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.questions"]}}\n' "$id" ;;
             *) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt"]}}\n' "$id" ;;
           esac ;;
@@ -43,6 +49,14 @@ while IFS= read -r line; do
       [ -n "$reports" ] && printf '%s\n' "$line" >> "$reports"
       case "$release:$line" in older:*'"sessionId"'*) exit 1 ;; esac
       printf '{"kind":"decoder.decoded","id":%s,"events":[]}\n' "$id" ;;
+    changes.watch)
+      [ -n "$reports" ] && printf '%s\n' "$line" >> "$reports"
+      case "$release" in
+        watching|fragile)
+          printf '{"kind":"core.result","id":%s,"result":{}}\n' "$id"
+          printf '{"kind":"core.changed","list":"agents","projectId":"prj_1"}\n' ;;
+        *) printf '{"kind":"core.failed","id":%s,"code":"command_unsupported"}\n' "$id" ;;
+      esac ;;
     session.exited)
       [ -n "$reports" ] && printf '%s\n' "$line" >> "$reports"
       printf '{"kind":"core.result","id":%s,"result":{"status":"recorded"}}\n' "$id" ;;
