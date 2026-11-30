@@ -625,7 +625,7 @@
   },
   "conversation.turn.took": {
     "defaultMessage": "{shape, select, h {{hours}h} hm {{hours}h {minutes}m} m {{minutes}m} ms {{minutes}m {seconds}s} other {{seconds}s}}",
-    "description": "How long the turn took from the person's message to its last item, first on the turn summary line. {shape} names the units shown: at most the two largest that are not zero, and no seconds past an hour, as in 45s, 1m, 1m 5s, 2h, or 2h 3m."
+    "description": "How long the turn took from the person's message to its last item, first on the turn summary line. {shape} names the units shown: at most the two largest that are not zero, and no seconds past an hour, as in 45s, 1m, 1m 5s, 2h, 2h 3m, or 25h 1m; hours never turn into days, and nothing at all reads 0s."
   },
   "conversation.turn.unchecked": {
     "defaultMessage": "Not checked",

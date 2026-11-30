@@ -39,19 +39,25 @@ const render = (value: TurnSummary | null, opened: string[] = [], elapsedMs?: nu
 
 describe("elapsed units", () => {
   it("keeps at most the two largest units that are not zero, and no seconds past an hour", () => {
-    expect(elapsedOf(0)).toEqual({ shape: "s", hours: 0, minutes: 0, seconds: 0 });
-    expect(elapsedOf(59_000)).toEqual({ shape: "s", hours: 0, minutes: 0, seconds: 59 });
     expect(elapsedOf(60_000)).toEqual({ shape: "m", hours: 0, minutes: 1, seconds: 0 });
     expect(elapsedOf(3_600_000)).toEqual({ shape: "h", hours: 1, minutes: 0, seconds: 0 });
     expect(elapsedOf(3_661_000)).toEqual({ shape: "hm", hours: 1, minutes: 1, seconds: 1 });
   });
 
-  it("rounds to the nearest second, so 59.6 seconds reads as a minute", () => {
-    expect(elapsedOf(59_600).shape).toBe("m");
-    expect(elapsedOf(-5).seconds).toBe(0);
+  it("reads nothing at all as 0s, the one case where every unit is zero", () => {
+    expect(elapsedOf(0)).toEqual({ shape: "s", hours: 0, minutes: 0, seconds: 0 });
+    expect(elapsedOf(-5)).toEqual({ shape: "s", hours: 0, minutes: 0, seconds: 0 });
+  });
+
+  it("rounds down, so 59.6 seconds reads as 59s and never longer than it was", () => {
+    expect(elapsedOf(59_600)).toEqual({ shape: "s", hours: 0, minutes: 0, seconds: 59 });
+  });
+
+  it("counts past a day in hours, so 90060 seconds reads as 25h 1m", () => {
+    expect(elapsedOf(90_000_000)).toEqual({ shape: "h", hours: 25, minutes: 0, seconds: 0 });
+    expect(elapsedOf(90_060_000)).toEqual({ shape: "hm", hours: 25, minutes: 1, seconds: 0 });
   });
 });
-
 describe("the Lervo turn summary", () => {
   it("shows what the turn did beyond the usual on one line, closed", () => {
     const closed = render(summary);
@@ -99,6 +105,8 @@ describe("the Lervo turn summary", () => {
       [3_600_000, "1h"],
       [3_661_000, "1h 1m"],
       [7_380_000, "2h 3m"],
+      [59_600, "59s"],
+      [90_060_000, "25h 1m"],
     ] as const)
       expect(render(ordinary, [], ms)).toContain(`>${shown}<`);
     expect(render(summary, [], 48_000)).toMatch(/>48s<.*2 documents found/u);
