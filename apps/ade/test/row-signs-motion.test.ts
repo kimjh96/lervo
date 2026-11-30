@@ -71,7 +71,8 @@ describe("motion of the row's and the header's marks", () => {
       match[2] ?? "",
     ]))
       if (/margin/u.test(body)) expect(selector.trim()).toBe(".mark");
-    // A mark is cut away only for a mark that stays after it, never for one that fades out.
-    expect(css).toContain(".mark:has(+ .mark:not([data-leaving]))");
+    // A mark keeps its cut while any mark after it stays, so the cut holds through a change in
+    // between; only a mark with nothing staying after it is whole.
+    expect(css).toContain(".mark:has(~ .mark:not([data-leaving]))");
   });
 });

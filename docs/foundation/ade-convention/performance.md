@@ -60,7 +60,7 @@ Every resource the ADE uses must be at its best: CPU, memory, GPU, disk, energy,
 
 ## Size
 
-- The UI bundle and the session host binary have size budgets that every pull request checks. The start screen carries only what it shows: a workspace's conversation and header are their own chunks, which the frame loads right after the first paint, so opening a workspace never waits for them. The header moved out when sub-conversations put the start screen 767 bytes over its budget (2026-11-29). The generated `motion` module carries only the easing script reads, the fade easing, after a sidebar fix left the start screen 38 bytes over (2026-11-30); the other curves stay in the stylesheet. The start screen is then 1 byte under its budget, so its next change needs a saving first.
+- The UI bundle and the session host binary have size budgets that every pull request checks. The start screen carries only what it shows: a workspace's conversation and header are their own chunks, which the frame loads right after the first paint, so opening a workspace never waits for them. The header moved out when sub-conversations put the start screen 767 bytes over its budget (2026-11-29). The generated `motion` module carries only the easing script reads, the fade easing, after a sidebar fix left the start screen 38 bytes over (2026-11-30); the other curves stay in the stylesheet. The start screen is then 6 bytes under its budget, so its next change needs a saving first.
 - Each new dependency states why it is needed and what it costs in size. Fonts ship subset to the scripts the catalogs need.
 
 ## Conversations grow without bound

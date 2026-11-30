@@ -17,10 +17,11 @@
 }
 
 /* A mark is cut away around the mark after it, a transparent gap rather than a painted ring, so
-   the marks part cleanly on any surface, the glass included. It is cut only for a mark that stays:
-   one that leaves fades out over the whole mark before it, which is whole again by the time its
-   neighbour is gone instead of filling its gap in one frame. */
-.mark:has(+ .mark:not([data-leaving])) {
+   the marks part cleanly on any surface, the glass included. It is cut while any mark after it
+   stays, not only the next one: when the marks in between leave, the cut holds where the staying
+   mark comes to stand, so the leaving ones fade inside it and no gap fills or appears in one
+   frame. Only a mark with nothing staying after it is whole: the last mark fades out over it. */
+.mark:has(~ .mark:not([data-leaving])) {
   mask-image: radial-gradient(
     circle calc(var(--size-mark-sm) / 2 + var(--border-width-strong)) at
       calc(var(--size-mark-sm) * 1.5 - var(--space-4)) 50%,
