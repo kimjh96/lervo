@@ -4,13 +4,13 @@ import { IntlProvider } from "react-intl";
 import { describe, expect, it } from "vitest";
 
 import { OpenFailure } from "../src/features/conversation/view/OpenFailure";
-import { messagesFor } from "../src/i18n/catalog";
+import { everyMessage } from "./every-message";
 
 const shown = (code: string, process?: string) =>
   renderToStaticMarkup(
     createElement(
       IntlProvider,
-      { locale: "en", messages: messagesFor("en") },
+      { locale: "en", messages: everyMessage },
       createElement(OpenFailure, { code, process }),
     ),
   );

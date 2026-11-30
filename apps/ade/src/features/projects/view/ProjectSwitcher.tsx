@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 
+import { withMessages } from "../../../i18n/catalog";
 import { isCommandKey } from "../../../platform/keyboard";
 import { useFiles, useMenus } from "../../../ports";
 import { ChevronDownIcon } from "../../../ui/icons";
@@ -27,7 +28,7 @@ import styles from "./ProjectSwitcher.module.css";
 // The list, the menu, and the name field load when the row is first pointed at or focused, so the
 // start screen's bundle carries only the row (ADE performance, bundle budget). The list shows only
 // once its module is loaded, so its space opens to its full size (ADE motion, "Space").
-const load = () => import("./surface");
+const load = () => withMessages("project-switcher", () => import("./surface"));
 
 /**
  * The sidebar's first row (Lervo ADE projects, "The switcher"): the selected project's mark and

@@ -19,8 +19,9 @@ use crate::images;
 use crate::index::Index;
 use crate::items::to_wire;
 use crate::messages;
-use crate::session::{Command, Fanout, Reply, linger};
-use lervo_session_core::ports::{Decoded, Failure, RoomDelivery, SentImage, StreamDecoder};
+use crate::rooms::RoomWork;
+use crate::session::{Command, Fanout, Reply, linger, undelivered};
+use lervo_session_core::ports::{Decoded, Failure, SentImage, StreamDecoder};
 
 mod prepare;
 mod range;
@@ -56,7 +57,8 @@ struct Native<D> {
     decoder: D,
     on_exit: Option<ExitReport>,
     /// Where the turns this session's mentions set off go: the session host's delivery worker.
-    deliveries: mpsc::UnboundedSender<RoomDelivery>,
+    /// It also hears of each delivery this session took and did not write.
+    deliveries: mpsc::UnboundedSender<RoomWork>,
     /// The delivery the first instruction performs, for an agent that joined with it.
     initial_delivery: Option<String>,
     /// Between a turn's start and its finish; a delivered turn waits until the turn ends.
@@ -86,8 +88,9 @@ impl<D: StreamDecoder> Native<D> {
             let images = std::mem::take(&mut self.initial_images);
             // A joining agent's first instruction is the turn delivered to it, shown as its
             // sender's; a decoder that cannot carry images still gets the instruction.
-            let encoded = match self.initial_delivery.take() {
-                Some(delivery) => self.decoder.send_delivery(&text, &delivery).await,
+            let delivery = self.initial_delivery.take();
+            let encoded = match &delivery {
+                Some(delivery) => self.decoder.send_delivery(&text, delivery).await,
                 None => match self.encode(&text, &images).await {
                     Ok(encoded) => encoded,
                     Err(_) => self.decoder.send(&text).await,
@@ -95,6 +98,8 @@ impl<D: StreamDecoder> Native<D> {
             };
             if process.input(&encoded.0).await.is_ok() {
                 self.apply(encoded.1);
+            } else if let Some(delivery) = delivery {
+                self.unwritten(delivery);
             }
         }
         let mut stopped = false;
@@ -178,6 +183,10 @@ impl<D: StreamDecoder> Native<D> {
             }
         }
         self.apply(vec![Decoded::Conversation(Input::Finish)]);
+        // The turns that waited for a running turn reach no provider now.
+        for (delivery_id, _) in std::mem::take(&mut self.waiting) {
+            self.unwritten(delivery_id);
+        }
         process.close_input();
         let exit = match tokio::time::timeout(EXIT_GRACE, process.wait()).await {
             Ok(exit) => exit,
@@ -202,6 +211,9 @@ impl<D: StreamDecoder> Native<D> {
         // A session that rested until it stopped does not linger: the next attach finds none, and
         // the interface opens it again, which resumes the provider's session.
         if idled {
+            undelivered(&mut commands)
+                .into_iter()
+                .for_each(|delivery| self.unwritten(delivery));
             return;
         }
         linger(&mut commands, |command| self.command(command)).await;
@@ -241,11 +253,8 @@ impl<D: StreamDecoder> Native<D> {
             }
             // A delivery to an ended session is lost with it; the conversation's next mention
             // joins the agent again.
-            Command::Input(_)
-            | Command::Resize { .. }
-            | Command::Stop
-            | Command::Release
-            | Command::Deliver { .. } => {}
+            Command::Deliver { delivery_id, .. } => self.unwritten(delivery_id),
+            Command::Input(_) | Command::Resize { .. } | Command::Stop | Command::Release => {}
         }
     }
 
@@ -290,7 +299,16 @@ impl<D: StreamDecoder> Native<D> {
             // The turn counts as running from now, so a second delivery waits for it.
             self.in_turn = true;
             self.apply(decoded);
+        } else {
+            self.unwritten(delivery_id);
         }
+    }
+
+    /// Tells the delivery worker that this session took the delivery and did not write it, so
+    /// the worker performs it when the core offers it again.
+    fn unwritten(&self, delivery_id: String) {
+        // The worker outlives every session; a host shutting down drops the note.
+        let _ = self.deliveries.send(RoomWork::Unwritten(delivery_id));
     }
 
     /// Applies decoded events in order. Conversation changes between two status changes merge
@@ -314,7 +332,7 @@ impl<D: StreamDecoder> Native<D> {
                         .source_session_id
                         .get_or_insert_with(|| self.fanout.session().as_str().to_owned());
                     // The worker outlives every session; a host shutting down drops the turn.
-                    let _ = self.deliveries.send(delivery);
+                    let _ = self.deliveries.send(RoomWork::Deliver(delivery));
                 }
             }
         }

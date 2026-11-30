@@ -53,8 +53,12 @@ function free(mask: string, index: number, step: -1 | 1): boolean {
  * before it takes the kind of the side after it. The side after it changes instead when the one
  * before is a delimiter or another run reads it. A run that neither change fits keeps
  * CommonMark's reading, which happens only between runs one character apart.
+ *
+ * The result has the length of `mask`, so a reader that must agree with the lexer about which
+ * runs open and close, as the one that closes a streaming reply's open syntax does, reads each
+ * run's two sides from it by CommonMark's rule.
  */
-function cjkFriendlyMask(mask: string): string {
+export function cjkFriendlyMask(mask: string): string {
   if (!hasCjk(mask)) return mask;
   let friendly = "";
   let copied = 0;

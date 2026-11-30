@@ -36,7 +36,7 @@ The ADE convention says that capabilities decide what the interface offers, and 
 
 A resident process from an older release rejects an unknown `core.command` by ending the core link. Two layers keep a newer command from reaching it:
 
-- **The session host.** It records the `commands` of the last `workspace.list` result. It forwards a command outside the base three only when that list names it, and answers `request.failed` with `application_unavailable` and `reason: command_unsupported` otherwise. A restart of the resident process clears the record.
+- **The session host.** It records the `commands` of the last `workspace.list` result. It forwards a command outside the base three only when that list names it, and answers `request.failed` with `application_unavailable` and `reason: command_unsupported` otherwise. After a restart of the resident process, the session host asks the new process for `workspace.list` before it refuses a command, so a command sent right after the restart is refused only when the new process does not name it.
 - **The interface.** It sends `provider.list` only after a `workspace.list` that names it. Without that, the start screen offers no provider choice, the core uses its default provider, and a notice says the installed Lervo is older than the app.
 
 A workspace from an older core has no `conversationModes`, so the header offers both modes, as before.

@@ -4,7 +4,7 @@
 use std::collections::VecDeque;
 use std::path::PathBuf;
 
-use lervo_session_core::ports::{ConversationMode, Launch, RoomDelivery, SentImage, StreamDecoder};
+use lervo_session_core::ports::{ConversationMode, Launch, SentImage, StreamDecoder};
 use lervo_session_core::retention::INDEX_CAP_BYTES;
 use lervo_session_core::transcript::{Input, Transcript};
 use lervo_session_protocol::Identifier;
@@ -15,6 +15,7 @@ use tokio::sync::mpsc;
 use super::{ExitReport, Native};
 use crate::index::Index;
 use crate::rebuild;
+use crate::rooms::RoomWork;
 use crate::session::{Fanout, SessionHandle, StatusSink};
 
 /// Bytes of sealed segments one session keeps in memory.
@@ -104,7 +105,7 @@ impl<D: StreamDecoder> Prepared<D> {
         self,
         watchers: StatusSink,
         on_exit: ExitReport,
-        deliveries: mpsc::UnboundedSender<RoomDelivery>,
+        deliveries: mpsc::UnboundedSender<RoomWork>,
         initial_delivery: Option<String>,
     ) -> SessionHandle {
         let (handle, commands, ended) = SessionHandle::new(ConversationMode::Native, self.channel);

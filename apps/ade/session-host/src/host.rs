@@ -13,8 +13,9 @@ use lervo_session_transport::token::Token;
 use crate::claims::Claims;
 use crate::diagnostics::Diagnostics;
 use crate::registry::Registry;
+use crate::rooms::RoomWork;
 use crate::watch::{self, WatchSender};
-use lervo_session_core::ports::{Core, RoomDelivery};
+use lervo_session_core::ports::Core;
 use tokio::sync::mpsc;
 
 pub(crate) struct Host<C> {
@@ -34,9 +35,9 @@ pub(crate) struct Host<C> {
     pub(crate) lifecycle: tokio::sync::Mutex<()>,
     pub(crate) next_channel: AtomicU32,
     /// Where native sessions send the turns their mentions set off (Lervo ADE rooms).
-    pub(crate) deliveries: mpsc::UnboundedSender<RoomDelivery>,
+    pub(crate) deliveries: mpsc::UnboundedSender<RoomWork>,
     /// The other end, which `serve` hands to the delivery worker once.
-    delivered: Mutex<Option<mpsc::UnboundedReceiver<RoomDelivery>>>,
+    delivered: Mutex<Option<mpsc::UnboundedReceiver<RoomWork>>>,
 }
 
 impl<C: Core> Host<C> {
@@ -69,7 +70,7 @@ impl<C: Core> Host<C> {
 
     /// The deliveries native sessions send, for the worker that performs them; none after the
     /// first call.
-    pub(crate) fn take_deliveries(&self) -> Option<mpsc::UnboundedReceiver<RoomDelivery>> {
+    pub(crate) fn take_deliveries(&self) -> Option<mpsc::UnboundedReceiver<RoomWork>> {
         self.delivered
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

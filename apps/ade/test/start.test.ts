@@ -8,8 +8,8 @@ import { StartNotice } from "../src/features/conversation/view/StartNotice";
 import { startWork } from "../src/features/start/model/start";
 import { useStartStore } from "../src/features/start/model/store";
 import { useWorkspaceStore } from "../src/features/workspaces";
-import { messagesFor } from "../src/i18n/catalog";
 import { type ApplicationCommands, RequestFailure } from "../src/ports";
+import { everyMessage } from "./every-message";
 
 /** Commands whose `workspace.start` waits until `finish` resolves or rejects it. */
 function commands() {
@@ -192,7 +192,7 @@ describe("starting work in a team without a Product Owner", () => {
     const html = renderToStaticMarkup(
       createElement(
         IntlProvider,
-        { locale: "en", messages: messagesFor("en") },
+        { locale: "en", messages: everyMessage },
         createElement(StartNotice, {
           without: "product_owner",
           code: "agent_headcount_exceeded",
@@ -232,7 +232,7 @@ describe("starting work in a team without a Product Owner", () => {
     const html = renderToStaticMarkup(
       createElement(
         IntlProvider,
-        { locale: "en", messages: messagesFor("en") },
+        { locale: "en", messages: everyMessage },
         createElement(StartNotice, {
           without: "coordination",
           code: "enoent",

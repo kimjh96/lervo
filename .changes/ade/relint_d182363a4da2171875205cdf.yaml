@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_d182363a4da2171875205cdf"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A streaming reply closes emphasis past strikethrough that never closed, as the finished reply does"
