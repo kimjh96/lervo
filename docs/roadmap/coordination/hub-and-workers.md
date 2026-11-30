@@ -80,7 +80,7 @@ This roadmap delivers [ADR-0688](../../decisions/coordination/hosts/0688-run-one
   - Killing a shim ends only its own session.
   - The session host protocol's update offer no longer says that working agents stop: its expanded text is "Working agents keep working."
   - Each item the provider table marks inferred, whether launchd leaves a shim alone on every job stop, which provider items carry their own IDs, whether the hosted Claude stream and its transcript share each item's `uuid`, whether a resumed session prints earlier items again, whether each provider's tool runner starts tools detached, and whether `cgroup.kill` is available on the Linux workers are run and recorded as confirmed or replaced.
-  - A mention, answer, card, or notification is sent once when its frame is received twice or the core restarts mid-turn, and a turn longer than 8 MiB survives a session host restart without a gap.
+  - A mention, answer, card, or notification is applied once by its receiver when its frame is received twice, the core restarts mid-turn, or the dispatcher crashes between sending and marking an entry sent, and a turn longer than 8 MiB survives a session host restart without a gap.
 
 ## Fleet checks
 

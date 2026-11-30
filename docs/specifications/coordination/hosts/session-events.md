@@ -14,7 +14,7 @@ These are the events of [session processes](session-processes.md) for [ADR-0688]
 
 ## `session.process.attached`
 
-- **Required fields:** `sessionId`, `agentId`, `hostId`, `incarnationId`, `writerGeneration` (null for an observer), `fromSeq`, `replayedFrameCount`, `gapFrameCount` (0 without a gap), `occurredAt`.
+- **Required fields:** `sessionId`, `agentId`, `hostId`, `incarnationId`, `incarnationOrdinal`, `writerGeneration` (null for an observer), `fromSeq`, `replayedFrameCount`, `gapFrameCount` (0 without a gap), `occurredAt`.
 - **Failure meaning:** none. A non-zero `gapFrameCount` means the missing items come from the provider's session record.
 
 ## `session.process.attach_failed`

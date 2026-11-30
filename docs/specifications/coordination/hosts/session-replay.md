@@ -10,9 +10,11 @@ This page belongs to [session processes](session-processes.md) for [ADR-0688](..
 The shim sends a process's output as frames. Each frame has:
 
 - `incarnationId`: the random ID of the process run. A resumed process is a new incarnation, under a new shim.
+- `incarnationOrdinal`: the incarnation's position in the session, from 1. Each new incarnation of a session takes the next ordinal.
 - `seq`: an integer that starts at 0 for each incarnation and increases by 1 with each frame, with no gaps.
 - `kind`:
   - `output`: one complete line of a structured stream, without its newline. The shim cuts `output` frames at newlines only. It never decodes a line, and it never splits one across frames or joins two in a frame. Each `output` frame is therefore exactly one provider record.
+  - `oversize`: a line longer than 4 MiB, such as a tool result that carries a base64 screenshot. The shim keeps only the line's byte length and its SHA-256 digest, never the line, so one line cannot fill the 8 MiB buffer. The decoder fetches that item from the provider's session record, matched as in [a gap](#a-gap): it is the item after the previous frame's item. When it cannot be matched, the conversation shows [the gap line](#the-gap-line) in its place.
   - `terminal`: a chunk of a CLI session's bytes. The core derives no record from a `terminal` frame. These frames exist only to redraw the terminal.
   - `exit`: the process's end, with its exit code or signal.
 - `bytes`: the output itself, for `output` and `terminal`.
@@ -38,7 +40,7 @@ The shim then sends every buffered frame from `fromSeq`, and live frames after i
 
 The core decoder keeps, for each session and in the same transaction as the records it stores:
 
-- `incarnationId` and `lastRecordedSeq`: the last frame whose records are committed.
+- `incarnationOrdinal`, `incarnationId`, and `lastRecordedSeq`: the last frame whose records are committed.
 - The decoder's state for the open turn, such as a message or tool call still being assembled, as of `lastRecordedSeq`.
 
 The session host keeps a cursor, `incarnationId` and `deliveredSeq`, in its session index. `deliveredSeq` is the last frame the core acknowledged as committed, never merely a frame the host handed over. The host writes the cursor at every turn end and at most once per second between, by writing a temporary file and renaming it. When the cursor and the core disagree, the core's `lastRecordedSeq` wins.
@@ -47,16 +49,24 @@ The session host keeps a cursor, `incarnationId` and `deliveredSeq`, in its sess
 
 Let `next` be `lastRecordedSeq + 1` for the core's incarnation.
 
-1. **The core's incarnation has ended, and a newer one runs.** The session host first attaches to the ended incarnation's shim and reads from `next` to its `exit` frame. That tail holds the cut-off turn's last output and the exit. Then it reads the new incarnation from 0. When the ended incarnation's shim is gone, the tail is rebuilt from the session record as a gap.
-2. **The same incarnation, and `turnStartSeq` is still buffered.** The session host reads from `min(next, turnStartSeq)`, so the decoder sees the turn from its start. The decoder skips frames up to `lastRecordedSeq`.
-3. **The same incarnation, and `turnStartSeq` is no longer buffered, but `next` is.** Nothing was lost. The decoder restores its open-turn state from the core and reads from `next`. This is not a gap.
+1. **Ended incarnations first.** When the core's incarnation has ended and newer ones run, the session host reads each incarnation in ordinal order: the core's incarnation from `next` to its `exit` frame, then every later ended incarnation from 0 to its `exit` frame, then the running one from 0. The tails hold each cut-off turn's last output and its exit. A tail whose shim is gone is a gap, rebuilt from the session record.
+2. **The same incarnation, and `turnStartSeq` is still buffered.** The session host reads from `min(next, turnStartSeq)`, as decided. The decoder starts that turn with empty open-turn state and reads the frames from `turnStartSeq` to `lastRecordedSeq` only to rebuild its state: it records nothing from them and causes no effect. From `next` on, it records as usual. It never also restores the stored state, so no frame is applied twice.
+3. **The same incarnation, and `turnStartSeq` is no longer buffered, but `next` is.** Nothing was lost. The decoder restores its stored open-turn state and reads from `next`. This is not a gap.
 4. **`next` is older than `oldestSeq`.** Frames were lost: there is a gap.
 
 A gap therefore happens only when the core stayed behind by more than the 8 MiB buffer, or the shim holding the frames is gone. A long turn alone never causes one.
 
 ## Effects happen once
 
-Some records cause effects: a mention that reaches another agent, an answer owed to a room, a card, or a notification. The decoder never causes them directly. It writes each effect into an outbox, in the same transaction as the new record that causes it. A dispatcher sends from the outbox and marks each entry sent. A frame received again creates no record and no outbox entry, so its effects do not repeat.
+Some records cause effects: a mention that reaches another agent, an answer owed to a room, a card, or a notification. The decoder never causes them directly. It writes each effect into an outbox, in the same transaction as the new record that causes it. A dispatcher sends from the outbox and marks each entry sent. A frame received again creates no record and no outbox entry.
+
+The dispatcher can still send an entry twice: it may crash after sending and before marking the entry sent. Every entry therefore carries its outbox entry ID to the receiver, which applies each ID once:
+
+- A room delivery or mention uses the entry ID as the receiving session's `inputId`. The core drops a delivery whose ID it already recorded, and the receiving shim refuses an `inputId` it already wrote.
+- An answer owed to a room and a card use the entry ID as their record ID, so a second send finds the record and changes nothing.
+- A notification uses the entry ID as its Web Push `tag`, so the device replaces a notification with the same tag instead of showing a second one.
+
+Delivery is therefore at least once, and every effect is applied once.
 
 ## A gap
 
@@ -88,11 +98,11 @@ The input side follows [session processes](session-processes.md#inputs). Every i
 
 ## Failure meaning
 
-| Condition                              | Meaning                                                                                                                                                   |
-| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The cursor is missing or unreadable    | The session host uses the core's `incarnationId` and `lastRecordedSeq`.                                                                                   |
-| The core has no record of the session  | The session host reads the current incarnation from 0.                                                                                                    |
-| The ended incarnation's shim is gone   | Its tail after `lastRecordedSeq` is a gap, rebuilt from the session record under the rules above, and `session.process.attached` records `gapFrameCount`. |
-| Items cannot be matched by provider ID | The gap stays, and the conversation shows the gap line.                                                                                                   |
-| The session record cannot be read      | The same.                                                                                                                                                 |
-| The outbox cannot be written           | The record's transaction fails, and `lastRecordedSeq` does not move, so the frame is decoded again on the next read.                                      |
+| Condition                              | Meaning                                                                                                                                                                                                                                                                                                                 |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The cursor is missing or unreadable    | The session host uses the core's `incarnationId` and `lastRecordedSeq`.                                                                                                                                                                                                                                                 |
+| The core has no record of the session  | The session host reads the current incarnation from 0.                                                                                                                                                                                                                                                                  |
+| The ended incarnation's shim is gone   | Its tail after `lastRecordedSeq` is a gap, rebuilt from the session record under the rules above, and `session.process.attached` records `gapFrameCount`.                                                                                                                                                               |
+| Items cannot be matched by provider ID | The gap stays, and the conversation shows the gap line.                                                                                                                                                                                                                                                                 |
+| The session record cannot be read      | The same.                                                                                                                                                                                                                                                                                                               |
+| The outbox cannot be written           | The record's transaction fails, and `lastRecordedSeq` does not move. The decoder retries with backoff from 1 second, doubling to 60 seconds, while the shim keeps the frames. After 5 minutes of failures it raises `session_record_write_failed`, Lervo debt with no owner action; a full disk is named in the notice. |
