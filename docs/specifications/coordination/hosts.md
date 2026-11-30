@@ -9,6 +9,7 @@ This contract carries out [ADR-0688](../../decisions/coordination/hosts/0688-run
 - [Checkpoints and continuity](hosts/checkpoints-and-continuity.md): checkpoints, the worker lease, session epochs, sleep, drops, resumption, and the unreachable Hub.
 - [Devices and network paths](hosts/devices-and-paths.md): pairing, keys, the path order, the relay, and the phone PWA.
 - [Session processes](hosts/session-processes.md): the per-worker broker that owns provider processes, attaching and replay, provider support, and their failures and events.
+- [Session replay](hosts/session-replay.md): where a new session host starts reading a running process's output, and how a repeated frame stays one record.
 - [States and events](hosts/events.md): every new state and event with its fields, privacy, and failure meaning.
 
 ## Roles and the host registry

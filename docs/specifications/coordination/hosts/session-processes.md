@@ -16,16 +16,18 @@ This page belongs to [the hosts contract](../hosts.md) for [ADR-0688](../../../d
 
 ## Attaching and replay
 
-- **Incarnations.** The broker numbers each output frame of a process with `seq`, from 0 for each process incarnation. An incarnation is one run of a provider process, and its `incarnationId` is random.
-- **Attaching.** A client attaches to a session with `incarnationId` and `nextSeq`, the first frame it has not received. The broker replays every buffered frame from `nextSeq`, then streams live frames.
+- **Frames.** The broker numbers each output frame with `incarnationId` and `seq`, from 0 for each process incarnation, and records each turn's `turnStartSeq` when it writes the turn's input.
+- **Where a new session host starts.** The session host keeps a cursor, `incarnationId` and `deliveredSeq`, written at every turn end and at most once per second between. After a restart it asks for `min(deliveredSeq + 1, turnStartSeq)`, so the decoder reads the current turn from its beginning.
+- **Duplicates.** The core stores each record derived from a frame once, under its `incarnationId` and `seq`, so a frame received twice is dropped.
 - **One writer.** A session has one writer at a time. A new writer attachment from a session host closes the previous writer's connection, so two session hosts never both write to one process. Observers may attach read-only.
 - **Disconnects.** The broker notices a closed client at once, even while the process is quiet, and keeps serving every other connection.
+
+[Session replay](session-replay.md) defines the frame fields, the attach request and answer, the cursor, the gap rule, and the idempotent store.
 
 ### The output buffer
 
 - The broker keeps the last 8 MiB of each session's frames, and at most 256 MiB across sessions. The oldest frames go first.
-- When `nextSeq` is older than the oldest buffered frame, the attachment reports a gap with the number of frames lost. The session host then rebuilds the missing conversation items from the provider's session record. That record is the same one a checkpoint carries, read through the adapter's transcript reader. It continues from the oldest buffered frame. The process is not stopped for a gap.
-- A CLI session has no record of the screen. After a gap, the session host sends a terminal resize that makes the provider redraw the screen.
+- When a client asks for a frame older than the oldest one buffered, including a turn start that was evicted, there is a gap. The session host rebuilds the turn's items from the provider's session record and continues at the oldest buffered frame. The process is not stopped for a gap.
 
 ### Input arrives once
 

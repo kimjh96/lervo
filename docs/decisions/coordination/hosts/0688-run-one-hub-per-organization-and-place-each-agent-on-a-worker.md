@@ -67,8 +67,8 @@ Every host and device goes by the name the owner gives it, everywhere: the Hosts
 ### Agent processes outlive the session host
 
 1. A per-worker session broker, a small user service under launchd or systemd, owns every provider process and its pipes or terminal. The session host is only its client, so restarting or upgrading the session host, the ADE, or the resident core leaves agents running.
-2. A new session host attaches with the last output frame it received, and the broker replays from a bounded buffer. A gap is rebuilt from the provider's session record. Each input carries its core record ID, and the broker writes it at most once.
-3. Only a process that really ended starts again, with the provider's resume option: in place from the worktree as it is, or on another worker from its checkpoint. Resume by ID was confirmed on 2026-11-30 for Claude Code and `codex exec`.
+2. A new session host reads again from the current turn's start, out of a bounded buffer, and a gap is rebuilt from the session record. The core stores each frame once by `incarnationId` and `seq`, and the broker writes each input once ([session replay](../../../specifications/coordination/hosts/session-replay.md)).
+3. Only a process that really ended starts again, with the provider's resume option: in place, or on another worker from its checkpoint. Resume by ID is confirmed for Claude Code and `codex exec`.
 4. A new broker takes over its predecessor's descriptors; a failed handover resumes each session from its last checkpoint.
 
 [Session processes](../../../specifications/coordination/hosts/session-processes.md) defines the broker, attaching, replay, provider support, failures, and their events.
