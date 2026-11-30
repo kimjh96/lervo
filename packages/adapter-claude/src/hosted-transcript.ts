@@ -127,7 +127,8 @@ export class ClaudeTranscriptDecoder {
         workingDirectory: text(line.cwd),
         structured: line.toolUseResult,
       });
-    if (line.type === "assistant") return this.assistant(content, createdAtMs);
+    if (line.type === "assistant")
+      return this.assistant(content, createdAtMs, message?.stop_reason === "end_turn");
     if (line.type === "system" && line.subtype === "compact_boundary")
       return [item(compacted(asRecord(line.compactMetadata)?.trigger), createdAtMs)];
     return [];
@@ -209,7 +210,16 @@ export class ClaudeTranscriptDecoder {
     return items;
   }
 
-  private assistant(content: unknown, createdAtMs: number): HostedTranscriptItem[] {
+  /**
+   * The agent's items of one transcript line. Claude Code writes a message's stop reason on each
+   * of its lines, so the text of a message that stopped with `end_turn` is what its turn ended
+   * with.
+   */
+  private assistant(
+    content: unknown,
+    createdAtMs: number,
+    endsTurn: boolean,
+  ): HostedTranscriptItem[] {
     if (!Array.isArray(content)) return [];
     const items: HostedTranscriptItem[] = [];
     for (const block of content.map(asRecord)) {
@@ -226,7 +236,10 @@ export class ClaudeTranscriptDecoder {
       }
       const value = text(block.text);
       if (block.type === "text" && value !== undefined && value.trim().length > 0)
-        items.push(item({ kind: "agent_message", text: value }, createdAtMs));
+        items.push({
+          ...item({ kind: "agent_message", text: value }, createdAtMs),
+          ...(endsTurn ? { endsTurn: true as const } : {}),
+        });
     }
     return items;
   }

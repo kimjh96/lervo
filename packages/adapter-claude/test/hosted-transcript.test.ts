@@ -254,6 +254,55 @@ describe("Claude Code transcripts", () => {
     }
   });
 
+  it("marks the message a turn ended with, and no message before it", async () => {
+    const configuration = await mkdtemp(join(tmpdir(), "lervo-claude-transcript-"));
+    try {
+      const path = claudeTranscriptPath(session, { CLAUDE_CONFIG_DIR: configuration });
+      await mkdir(join(path, ".."), { recursive: true });
+      const text = (value: string) => [{ type: "text", text: value }];
+      const turn = [
+        { type: "user", timestamp: at(1), message: { role: "user", content: "Run the tests." } },
+        // Claude Code writes a message's stop reason on each of its lines.
+        {
+          type: "assistant",
+          timestamp: at(2),
+          message: { stop_reason: "tool_use", content: text("Running them now.") },
+        },
+        {
+          type: "assistant",
+          timestamp: at(3),
+          message: { stop_reason: "end_turn", content: [{ type: "thinking", thinking: "…" }] },
+        },
+        {
+          type: "assistant",
+          timestamp: at(4),
+          message: { stop_reason: "end_turn", content: text("All 12 tests pass.") },
+        },
+      ];
+      await writeFile(path, turn.map((line) => JSON.stringify(line)).join("\n"));
+      const items = [];
+      for await (const item of readClaudeTranscript(session, { CLAUDE_CONFIG_DIR: configuration }))
+        items.push(item);
+      expect(items).toEqual([
+        {
+          content: { kind: "user_message", text: "Run the tests." },
+          createdAtMs: Date.parse(at(1)),
+        },
+        {
+          content: { kind: "agent_message", text: "Running them now." },
+          createdAtMs: Date.parse(at(2)),
+        },
+        {
+          content: { kind: "agent_message", text: "All 12 tests pass." },
+          createdAtMs: Date.parse(at(4)),
+          endsTurn: true,
+        },
+      ]);
+    } finally {
+      await rm(configuration, { recursive: true, force: true });
+    }
+  });
+
   it("reads nothing when Claude Code kept no transcript", async () => {
     const items = [];
     for await (const item of readClaudeTranscript(session, { CLAUDE_CONFIG_DIR: "/nonexistent" }))
