@@ -53,5 +53,7 @@ export function readCiTestLedgerFiles(ledger) {
     uncacheableReasons: file.uncacheableReasons ?? [],
     toolchainDigest: file.toolchainDigest ?? null,
     toolchainComponents: ledger.toolchain?.components ?? null,
+    // A partial ledger was salvaged from a cancelled shard: its failures count, its passes never.
+    partial: ledger.partial === true,
   }));
 }

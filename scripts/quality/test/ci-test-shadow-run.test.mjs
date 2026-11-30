@@ -48,16 +48,35 @@ const runOf = (id, overrides = {}) => ({
 describe("history trust", () => {
   it.each([
     [
-      "a push to main",
-      runOf(1, { event: "push", head_branch: "main" }),
-      shardJobs("failure"),
+      "a push to main that succeeded",
+      runOf(1, { event: "push", head_branch: "main", conclusion: "success" }),
+      shardJobs(),
       { use: true, trusted: true },
     ],
     [
-      "the daily audit of main",
-      runOf(1, { event: "schedule", head_branch: "main" }),
-      [],
+      "the daily audit of main that succeeded",
+      runOf(1, { event: "schedule", head_branch: "main", conclusion: "success" }),
+      shardJobs(),
       { use: true, trusted: true },
+    ],
+    // A1: a superseded main run is cancelled with partial ledgers; a failed shard is no proof.
+    [
+      "a cancelled push to main",
+      runOf(1, { event: "push", head_branch: "main", conclusion: "cancelled" }),
+      shardJobs("cancelled"),
+      { use: true, trusted: false },
+    ],
+    [
+      "a push to main with a failed shard",
+      runOf(1, { event: "push", head_branch: "main", conclusion: "failure" }),
+      shardJobs("failure"),
+      { use: true, trusted: false },
+    ],
+    [
+      "a successful push to main whose shard jobs are missing",
+      runOf(1, { event: "push", head_branch: "main", conclusion: "success" }),
+      [],
+      { use: true, trusted: false },
     ],
     ["a pull request whose shards all passed", runOf(1), shardJobs(), { use: true, trusted: true }],
     [

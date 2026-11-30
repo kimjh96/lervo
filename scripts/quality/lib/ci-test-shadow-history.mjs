@@ -10,8 +10,9 @@ import { readCiTestInputIndex } from "./ci-test-shadow-index.mjs";
 /**
  * Loads earlier Code quality runs for the shadow predictor (ADR-0565, Stage 2) through the
  * read-only Actions API. Only runs of this workflow in this repository count; forks never do.
- * A run is trusted when it verified `main` (a push or the daily audit) or when it is a pull request
- * whose four test shards all succeeded. Untrusted runs still load their ledgers, because a failure
+ * A run is trusted when it verified `main` (a push or the daily audit that succeeded with all four
+ * test shards passing) or when it is a pull request whose four test shards all succeeded.
+ * Untrusted runs still load their ledgers, because a failure
  * they recorded revokes reuse; a reused result only ever comes from a trusted run. Any API or
  * download failure makes the whole history incomplete, so every file reruns.
  */
@@ -105,12 +106,18 @@ export function classifyCiTestHistoryRun({ run, jobs, repository }) {
     run.head_repository?.full_name !== repository
   )
     return { use: false };
-  const verifiedMain = ["push", "schedule"].includes(run.event) && run.head_branch === "main";
   const succeeded = new Set(
     (jobs ?? []).filter((job) => job.conclusion === "success").map((job) => job.name),
   );
-  const pullRequestPassed =
-    run.event === "pull_request" && SHARD_JOBS.every((name) => succeeded.has(name));
+  const shardsPassed = SHARD_JOBS.every((name) => succeeded.has(name));
+  // A main run is cancelled when the next push supersedes it, and then holds partial ledgers;
+  // only a main run that finished with every shard passing verified the branch.
+  const verifiedMain =
+    ["push", "schedule"].includes(run.event) &&
+    run.head_branch === "main" &&
+    run.conclusion === "success" &&
+    shardsPassed;
+  const pullRequestPassed = run.event === "pull_request" && shardsPassed;
   return { use: true, trusted: verifiedMain || pullRequestPassed };
 }
 

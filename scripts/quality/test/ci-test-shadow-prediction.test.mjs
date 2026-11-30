@@ -112,6 +112,36 @@ it("revokes reuse after any unpassed result under the same toolchain within the 
   ).toBe(true);
 });
 
+// A2 on its own: even a run classified as trusted never lends a pass from a partial ledger.
+it("never reuses a pass from a partial ledger, even from a trusted run", () => {
+  expect(
+    shadow.predict([
+      shadow.historyRun({ trusted: true, files: [shadow.record({ partial: true })] }),
+    ]),
+  ).toEqual({ reuse: false, reason: "untrusted_history" });
+  // A full ledger of another trusted run is still a candidate beside it.
+  expect(
+    shadow.predict([
+      shadow.historyRun({ id: "2", files: [shadow.record({ partial: true })] }),
+      shadow.historyRun({ id: "1" }),
+    ]),
+  ).toEqual({ reuse: true, run: "1", tests: passed });
+});
+
+// A3: a cancelled shard's partial ledger carries the shard's G, so its failures still revoke.
+it("revokes reuse after a failure in a partial ledger under the same toolchain", () => {
+  const cancelled = shadow.historyRun({
+    id: "2",
+    trusted: false,
+    files: [shadow.record({ result: "failed", partial: true, observedAt: now - 2 * hour })],
+  });
+  expect(shadow.predict([shadow.historyRun(), cancelled])).toEqual({
+    reuse: false,
+    reason: "prior_failure",
+    run: "2",
+  });
+});
+
 it("tries candidates newest first and reports the newest candidate's reason", () => {
   const older = shadow.historyRun({
     id: "1",
