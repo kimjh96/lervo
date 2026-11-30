@@ -162,6 +162,40 @@ describe("knowledge write decisions", () => {
     });
   });
 
+  it("compares a request without a predecessor that was not applied, so it joins the same choice", () => {
+    const events: KnowledgeStoreEvent[] = [];
+    publish(events, request("req_a", 0, [["rule_a", "owner_rule", hash("a")]]));
+    // Another host's correction lands first; this host's first correction then conflicts.
+    const ledger = publish(events, request("req_other", 1, [["rule_a", "owner_rule", hash("o")]]));
+    expect(
+      decideKnowledgeWrite(
+        ledger,
+        request("req_first", 1, [["rule_a", "owner_rule", hash("b")]]),
+        "hub",
+      ),
+    ).toEqual({ outcome: "conflict", itemIds: ["rule_a"] });
+    // req_first was never applied, so it contributes nothing: the follow-up conflicts as well.
+    expect(
+      decideKnowledgeWrite(
+        ledger,
+        request("req_second", 1, [["rule_a", "owner_rule", hash("c")]], {
+          afterRequestIds: ["req_first"],
+        }),
+        "hub",
+      ),
+    ).toEqual({ outcome: "conflict", itemIds: ["rule_a"] });
+    // A follow-up that touches another rule is unaffected by the open conflict.
+    expect(
+      decideKnowledgeWrite(
+        ledger,
+        request("req_third", 2, [["rule_b", "owner_rule", hash("d")]], {
+          afterRequestIds: ["req_first"],
+        }),
+        "hub",
+      ),
+    ).toMatchObject({ outcome: "publish", version: 3 });
+  });
+
   it("rejects a derived write whose owner text changed and never records it as a conflict", () => {
     const events: KnowledgeStoreEvent[] = [];
     const ledger = publish(
