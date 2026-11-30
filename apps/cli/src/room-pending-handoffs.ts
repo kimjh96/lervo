@@ -37,23 +37,29 @@ export class PendingHandOffs {
     private readonly roomSends?: RoomSends,
   ) {}
 
-  /** Rereads an agent's pending starts and sends; a failed read keeps the last one. */
-  refresh(agentId: string): void {
+  /**
+   * Rereads an agent's pending starts and sends; a failed read keeps the last one. Settles once
+   * both reads settled, and never rejects.
+   */
+  refresh(agentId: string): Promise<void> {
     const { loadStarts, roomSends } = this;
+    const reads: Promise<void>[] = [];
     if (loadStarts !== undefined)
-      this.track(
+      reads.push(
         loadStarts(agentId).then(
           (starts) => void this.starts.set(agentId, starts),
           () => undefined,
         ),
       );
     if (roomSends !== undefined)
-      this.track(
+      reads.push(
         roomSends.load(agentId).then(
           (sends) => void this.sends.set(agentId, sends),
           () => undefined,
         ),
       );
+    for (const read of reads) this.track(read);
+    return Promise.all(reads).then(() => undefined);
   }
 
   /** The conversations `agentId` started that its finished turn opens, each once. */
