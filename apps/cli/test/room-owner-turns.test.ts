@@ -121,6 +121,66 @@ describe("the owner's turn the interface could not check for mentions", () => {
     ]);
   });
 
+  it("gives the turn once to an agent whose conversation the core had not loaded", () => {
+    // After the core restarts, every session's decoder opens again with its next request, and
+    // its conversation loads some tens of milliseconds later. Before, the owner's first turn
+    // then reached each agent it mentions twice: from the interface, and from the lead's end.
+    let id = 0;
+    const router = new RoomRouter(
+      () => 1_000_000,
+      () => `dlv_${++id}`,
+    );
+    router.know("s-yuna", context("agt_yuna"));
+    const text = "@Sena please hold the merge of 789. @Yuna keep the plan current.";
+    router.sent("s-sena", undefined, owner(text)); // the interface gives the turn to Sena first
+    router.know("s-sena", context("agt_sena"));
+    router.sent("s-yuna", undefined, owner(text)); // and to the lead last
+    expect(router.observe("s-yuna", said("The plan is current.")).deliveries).toEqual([]);
+  });
+
+  it("counts a session that received the turn through a decoder that does not route", () => {
+    const { router } = room();
+    const text = "@Sena please hold the merge of 789. @Yuna keep the plan current.";
+    router.ownerWrote("s-sena", owner(text));
+    // A delivered turn written the same way is another agent's message, and counts for nothing.
+    router.ownerWrote("s-sena", owner(`[Lervo room] From Eren (ADE Engineer):\n${turn}`));
+    router.sent("s-yuna", undefined, owner(text));
+    expect(router.observe("s-yuna", said("The plan is current.")).deliveries).toEqual([]);
+    router.sent("s-yuna", undefined, owner(turn));
+    expect(router.observe("s-yuna", said("On it.")).deliveries.map((item) => item.agentId)).toEqual(
+      ["agt_sena", "agt_eren"],
+    );
+  });
+
+  it("checks the lead's turn that ended before its own conversation loaded, once it loads", async () => {
+    let id = 0;
+    const router = new RoomRouter(
+      () => 1_000_000,
+      () => `dlv_${++id}`,
+    );
+    router.sent("s-yuna", undefined, owner(turn));
+    expect(router.observe("s-yuna", said("I will follow this up.")).deliveries).toEqual([]);
+    expect(router.hasLate("s-yuna")).toBe(true);
+
+    router.know("s-yuna", context("agt_yuna"));
+    const late = await router.routeLate("s-yuna");
+    expect(late.deliveries.map((item) => [item.agentId, item.text])).toEqual([
+      ["agt_sena", turn],
+      ["agt_eren", turn],
+    ]);
+    expect(router.hasLate("s-yuna")).toBe(false);
+    expect((await router.routeLate("s-yuna")).deliveries).toEqual([]);
+
+    // A turn that ended with no message is checked as well.
+    router.forget("s-yuna");
+    router.sent("s-yuna", undefined, owner("@Eren check the decoder."));
+    router.observe("s-yuna", [{ kind: "status", event: "turn_finished" }]);
+    router.know("s-yuna", context("agt_yuna"));
+    expect((await router.routeLate("s-yuna")).deliveries.map((item) => item.agentId)).toEqual([
+      "agt_eren",
+    ]);
+  });
+
   it("checks only the lead's session, and never a delivered turn taken for the owner's", () => {
     const { router } = room();
     // A member receives the owner's turn only when the interface routed it there.

@@ -9,7 +9,7 @@ import {
   createToolLinesStore,
   ToolLinesProvider,
 } from "../src/features/conversation/view/ToolLinesProvider";
-import { messagesFor } from "../src/i18n/catalog";
+import { everyMessage } from "./every-message";
 
 type ToolItem = Extract<ConversationItem, { kind: "tool_activity" }>;
 
@@ -18,7 +18,7 @@ const render = (item: ToolItem, opened: readonly string[] = []) =>
   renderToStaticMarkup(
     createElement(
       IntlProvider,
-      { locale: "en", messages: messagesFor("en") },
+      { locale: "en", messages: everyMessage },
       createElement(
         ToolLinesProvider,
         { conversation: {}, opened },
@@ -224,7 +224,7 @@ describe("tool lines", () => {
           IntlProvider,
           {
             locale: "en",
-            messages: messagesFor("en"),
+            messages: everyMessage,
             onError: () => missing.push(command),
           },
           createElement(

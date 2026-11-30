@@ -11,6 +11,17 @@ const repositoryRoot = resolve(import.meta.dirname, "../../..");
 const workflowPath = resolve(repositoryRoot, ".github/workflows/code-quality.yml");
 
 describe("code-quality workflow", () => {
+  it("keeps the scheduled run out of the push run's cancellation group", async () => {
+    // A daily run on main once cancelled the push run that release preparation admits.
+    const workflow = parse(await readFile(workflowPath, "utf8"));
+    assert.ok(workflow.on.schedule);
+    assert.equal(workflow.concurrency["cancel-in-progress"], true);
+    assert.match(
+      workflow.concurrency.group,
+      /^code-quality-\$\{\{ github\.workflow \}\}-\$\{\{ github\.ref \}\}\$\{\{ github\.event_name == 'schedule' && '-schedule' \|\| '' \}\}$/u,
+    );
+  });
+
   it("checks pull requests and direct main pushes against their exact base", async () => {
     const workflow = parse(await readFile(workflowPath, "utf8"));
     const steps = workflow.jobs.quality.steps;

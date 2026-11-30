@@ -13,8 +13,10 @@ use lervo_session_transport::token::{self, Token, create_private_directory};
 
 use crate::claims::Claims;
 use crate::connection;
+use crate::core_errors;
 use crate::diagnostics::{Diagnostics, Field, LOG_FILE_BYTES};
 use crate::host::Host;
+use crate::reports;
 use crate::resident;
 use lervo_session_core::ports::Core;
 use lervo_session_transport::paths::Layout;
@@ -71,6 +73,11 @@ pub async fn run<C: Core>(
         "host.started",
         &[("pid", Field::Number(u64::from(std::process::id())))],
     );
+    core.report_to(reports::into_log(diagnostics.clone()));
+    core.errors_to(core_errors::into_log(
+        layout.core_errors.clone(),
+        core_errors::LOG_FILE_BYTES,
+    ));
     let host = Arc::new(Host::new(
         core,
         codec,
@@ -80,6 +87,10 @@ pub async fn run<C: Core>(
         diagnostics.clone(),
         claims,
     ));
+    // Before any request, so the first resident process is asked to watch.
+    let watch = host.watch.clone();
+    host.core
+        .report_changes(Box::new(move |change| watch.lists(change)));
     if let Some(delivered) = host.take_deliveries() {
         tokio::spawn(Arc::clone(&host).deliver_all(delivered));
     }

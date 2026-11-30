@@ -1,5 +1,5 @@
 import type { ClientMessage, HostMessage } from "@lervo/session-host-contract";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   bindWorkspaces,
@@ -201,6 +201,134 @@ describe("the workspace binding", () => {
     status("idle", 4);
     expect(notified).toHaveLength(1);
     expect(useWorkspaceStore.getState().statuses).toEqual({ "session-a": "idle" });
+  });
+});
+
+describe("lists that change outside the app", () => {
+  const repositories = [{ projectId: "prj_1", name: "web" }];
+  const changed = (list: string): HostMessage => ({
+    kind: "notice",
+    code: "lists_changed",
+    parameters: { list },
+  });
+  const lists = (host: { sent: ClientMessage[] }) =>
+    host.sent.filter(
+      (message) => message.kind === "application.command" && message.command === "workspace.list",
+    ).length;
+  let unbind: () => void = () => undefined;
+  function bind(host: Awaited<ReturnType<typeof connected>>) {
+    unbind = bindWorkspaces({
+      client: host.client,
+      commands: host.commands,
+      lists: keptLists(),
+      notifier: { notify: () => undefined },
+      text: (kind, title) => ({ title, body: kind }),
+      isFocused: () => true,
+    });
+  }
+  afterEach(() => unbind());
+
+  it("drops a conversation the CLI retired, without a restart", async () => {
+    // On 2026-11-30 `lervo workspace retire` removed four sub-conversations, and the sidebar
+    // listed them until something else reloaded it.
+    const [kept, retired] = [
+      workspace("a", "web", "2026-11-23T01:00:00Z"),
+      workspace("b", "web", "2026-11-23T02:00:00Z"),
+    ];
+    const answers: Record<string, Record<string, unknown>> = {
+      "workspace.list": { workspaces: [retired, kept] },
+      "repository.list": { repositories },
+    };
+    const host = await connected(answers);
+    bind(host);
+    await flush();
+    expect(useWorkspaceStore.getState().workspaces).toEqual([retired, kept]);
+
+    answers["workspace.list"] = { workspaces: [kept] };
+    host.emit(changed("workspaces"));
+    await flush();
+    expect(useWorkspaceStore.getState().workspaces).toEqual([kept]);
+
+    // A conversation another session started appears the same way, and it arrives.
+    const begun = workspace("c", "web", "2026-11-23T03:00:00Z");
+    answers["workspace.list"] = { workspaces: [begun, kept] };
+    host.emit(changed("workspaces"));
+    await flush();
+    expect(useWorkspaceStore.getState().workspaces).toEqual([begun, kept]);
+    expect([...useWorkspaceStore.getState().arrived]).toEqual(["c"]);
+  });
+
+  it("leaves the lists alone when another list changed", async () => {
+    const host = await connected({
+      "workspace.list": { workspaces: [] },
+      "repository.list": { repositories },
+    });
+    bind(host);
+    await flush();
+    host.emit(changed("agents"));
+    host.emit({ kind: "notice", code: "core_outdated", parameters: { outdated: true } });
+    await flush();
+    expect(lists(host)).toBe(1);
+  });
+
+  it("loads twice for a burst of changes, never once per change", async () => {
+    const host = await connected({
+      "workspace.list": { workspaces: [] },
+      "repository.list": { repositories },
+    });
+    bind(host);
+    await flush();
+    expect(lists(host)).toBe(1);
+    for (let change = 0; change < 50; change += 1) host.emit(changed("workspaces"));
+    await flush();
+    await flush();
+    // One load starts with the first change; one more covers every change after it began.
+    expect(lists(host)).toBe(3);
+    host.emit(changed("workspaces"));
+    await flush();
+    expect(lists(host)).toBe(4);
+  });
+
+  it("loads a failed list again once the session host says the core answers", async () => {
+    // On 2026-11-30 the first list after a session host restart failed while the resident core
+    // was starting, and the sidebar kept that failure. The session host now asks the core again
+    // by itself and says every list changed once it answers.
+    const answers: Record<string, Record<string, unknown>> = {};
+    const host = await connected(answers);
+    bind(host);
+    await flush();
+    expect(useWorkspaceStore.getState()).toMatchObject({
+      loaded: false,
+      listFailure: "application_failed",
+    });
+    // Nothing is asked again while nothing changes: no timer runs.
+    await flush();
+    expect(lists(host)).toBe(1);
+
+    const listed = [workspace("a", "web", "2026-11-23T01:00:00Z")];
+    answers["workspace.list"] = { workspaces: listed };
+    answers["repository.list"] = { repositories };
+    host.emit(changed("workspaces"));
+    await flush();
+    expect(useWorkspaceStore.getState()).toMatchObject({
+      workspaces: listed,
+      loaded: true,
+      listFailure: null,
+    });
+    expect(lists(host)).toBe(2);
+  });
+
+  it("asks nothing after it is unbound", async () => {
+    const host = await connected({
+      "workspace.list": { workspaces: [] },
+      "repository.list": { repositories },
+    });
+    bind(host);
+    await flush();
+    unbind();
+    host.emit(changed("workspaces"));
+    await flush();
+    expect(lists(host)).toBe(1);
   });
 });
 

@@ -1,0 +1,132 @@
+{
+  "workspace.branch.action": [
+    {
+      "type": 0,
+      "value": "Copy branch "
+    },
+    {
+      "type": 1,
+      "value": "branch"
+    }
+  ],
+  "workspace.branch.copied": [
+    {
+      "type": 0,
+      "value": "Copied "
+    },
+    {
+      "type": 1,
+      "value": "branch"
+    }
+  ],
+  "workspace.retire.action": [
+    {
+      "type": 0,
+      "value": "Remove workspace"
+    }
+  ],
+  "workspace.retire.cancel": [
+    {
+      "type": 0,
+      "value": "Cancel"
+    }
+  ],
+  "workspace.retire.confirm": [
+    {
+      "type": 0,
+      "value": "Remove"
+    }
+  ],
+  "workspace.retire.failed.other": [
+    {
+      "type": 0,
+      "value": "The workspace could not be removed ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "workspace.retire.failed.session_stop_timeout": [
+    {
+      "type": 0,
+      "value": "The session did not stop in time. Try again."
+    }
+  ],
+  "workspace.retire.failed.workspace_changes_not_kept": [
+    {
+      "type": 0,
+      "value": "Lervo could not keep a copy of the changes, so it removed nothing."
+    }
+  ],
+  "workspace.retire.failed.workspace_has_changes": [
+    {
+      "type": 0,
+      "value": "This workspace has uncommitted changes."
+    }
+  ],
+  "workspace.retire.failed.workspace_in_use": [
+    {
+      "type": 0,
+      "value": "A process still runs in this workspace. Stop it and try again."
+    }
+  ],
+  "workspace.retire.failed.workspace_integration_pending": [
+    {
+      "type": 0,
+      "value": "A change from this workspace is waiting to be integrated. Remove it after it integrates."
+    }
+  ],
+  "workspace.retire.failed.workspace_nested_repository": [
+    {
+      "type": 0,
+      "value": "A nested repository or submodule here has work Lervo cannot keep. Commit and push it, or remove it, first."
+    }
+  ],
+  "workspace.retire.failed.workspace_worktree_unresolved": [
+    {
+      "type": 0,
+      "value": "This workspace's folder was moved or switched to another branch. Remove that folder, then try again."
+    }
+  ],
+  "workspace.retire.question": [
+    {
+      "type": 0,
+      "value": "Remove this workspace?"
+    }
+  ],
+  "workspace.retire.questionWithChanges": [
+    {
+      "type": 0,
+      "value": "Remove it with its changes? Lervo keeps them, not ignored files, for up to 14 days."
+    }
+  ],
+  "workspace.retire.removing": [
+    {
+      "type": 0,
+      "value": "Removing the workspace"
+    }
+  ],
+  "workspace.retire.stopping": [
+    {
+      "type": 0,
+      "value": "Stopping the session"
+    }
+  ],
+  "workspace.retire.withChanges": [
+    {
+      "type": 0,
+      "value": "Remove with changes"
+    }
+  ],
+  "workspaces.rename": [
+    {
+      "type": 0,
+      "value": "Rename"
+    }
+  ]
+}

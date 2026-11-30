@@ -9,14 +9,14 @@ import { ImageCache, imageCache, sentImages } from "../src/features/conversation
 import { ConversationImagesProvider } from "../src/features/conversation/view/ConversationImages";
 import { shownSize } from "../src/features/conversation/view/MessageImages";
 import { ConversationItemView } from "../src/features/conversation/view/renderers";
-import { messagesFor } from "../src/i18n/catalog";
+import { everyMessage } from "./every-message";
 import { encodings, fittedSize, MAX_IMAGE_SIDE, MIN_IMAGE_SIDE } from "../src/platform/images/plan";
 
 const render = (item: ConversationItem) =>
   renderToStaticMarkup(
     createElement(
       IntlProvider,
-      { locale: "en", messages: messagesFor("en") },
+      { locale: "en", messages: everyMessage },
       createElement(
         ConversationImagesProvider,
         { read: () => Promise.reject(new Error("not kept")) },

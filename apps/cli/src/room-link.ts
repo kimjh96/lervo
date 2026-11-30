@@ -201,7 +201,13 @@ export class RoomLink {
     deliveryId: string | undefined,
     events: readonly HostedDecodedEvent[],
   ): readonly HostedDecodedEvent[] {
-    if (sessionId === undefined || !this.delivering.has(decoderId)) return events;
+    if (sessionId === undefined || !this.delivering.has(decoderId)) {
+      // A session whose decoder does not route still received the owner's turn: the lead's
+      // turn must not give it to that agent a second time.
+      if (sessionId !== undefined && deliveryId === undefined)
+        this.router.ownerWrote(sessionId, events);
+      return events;
+    }
     // Each turn rereads its conversation, so an agent paused or retired since, by the interface
     // or the terminal, is no longer mentioned when this turn ends.
     void this.refresh(sessionId);

@@ -19,6 +19,8 @@ pub struct Layout {
     pub indexes: PathBuf,
     /// The diagnostics log, with one rotated file beside it.
     pub diagnostics: PathBuf,
+    /// The resident core's standard error, with one rotated file beside it.
+    pub core_errors: PathBuf,
     /// Where the session host claims each provider session it runs, so a second session host
     /// refuses it. Inside `root` for an isolated layout; the executable uses `shared_claims`, so
     /// every session host of the OS user sees the same claims whatever its state directory.
@@ -35,6 +37,7 @@ impl Layout {
             lock: root.join("session-host.lock"),
             indexes: root.join("conversations"),
             diagnostics: root.join("diagnostics.log"),
+            core_errors: root.join("core-stderr.log"),
             claims: root.join(CLAIMS),
             root,
         }

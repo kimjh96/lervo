@@ -4,6 +4,7 @@
 pub mod arguments;
 mod claims;
 mod connection;
+mod core_errors;
 mod diagnostics;
 mod dispatch;
 mod holders;
@@ -16,6 +17,7 @@ mod messages;
 mod native;
 mod rebuild;
 mod registry;
+mod reports;
 mod resident;
 mod rooms;
 pub mod serve;

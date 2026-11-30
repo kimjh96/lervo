@@ -40,6 +40,12 @@ pub(crate) fn from_link(error: &LinkError) -> Failure {
     }
 }
 
+/// Whether `failure` means that the resident process could not be reached at all, rather than
+/// that it refused, timed out, or was replaced by one that may not know the command.
+pub(crate) fn unreachable(failure: &Failure) -> bool {
+    failure.code == FailureCode::ApplicationUnavailable && failure.reason.is_none()
+}
+
 /// The failure for a command the running resident process has not advertised.
 pub(crate) fn unsupported() -> Failure {
     Failure::new(FailureCode::ApplicationUnavailable).because("command_unsupported")

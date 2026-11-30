@@ -1,5 +1,6 @@
 import { type ComponentProps, useEffect, useState } from "react";
 
+import { withMessages } from "../../../i18n/catalog";
 import type { WorkspaceHeader as Header } from "./WorkspaceHeader";
 
 type HeaderView = typeof Header;
@@ -10,7 +11,9 @@ type HeaderView = typeof Header;
 let loaded: HeaderView | null = null;
 let loading: Promise<HeaderView> | null = null;
 const load = (): Promise<HeaderView> =>
-  (loading ??= import("./WorkspaceHeader").then((module) => (loaded = module.WorkspaceHeader)));
+  (loading ??= withMessages("workspace-header", () => import("./WorkspaceHeader")).then(
+    (module) => (loaded = module.WorkspaceHeader),
+  ));
 
 /** Loads the header's chunk ahead of the first workspace. */
 export function preloadWorkspaceHeader(): void {

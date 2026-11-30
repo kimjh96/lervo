@@ -85,7 +85,7 @@ export function envelopeText(envelope: RoomEnvelope): string {
     envelope.reason === "answer"
       ? `\n\n${MARK} Continue your work with this answer.`
       : envelope.reason === "progress"
-        ? `\n\n${MARK} ${envelope.from} asked another agent before finishing what you asked. Its answer to you is still owed and comes with a later turn; continue with what this one says.`
+        ? `\n\n${MARK} ${envelope.from} asked another agent before finishing what you asked. Its answer to you is still owed and comes with a later turn; continue with what this one says. What you say now answers no one who waits for you, unless you mention them.`
         : envelope.reason === "start"
           ? `\n\n${MARK} You started this conversation for this work, and you lead it. Work here; mention @Name only when your work needs that agent's role or knowledge.`
           : envelope.reason === "report"

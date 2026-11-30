@@ -161,6 +161,19 @@ The convention check found that the session host kept no log: its standard error
   - a unit test fills the log past its bound and finds the oldest entries gone;
   - a test against a served host finds a broken handshake and a failed request recorded by code only.
 
+On 2026-11-30 two resident core processes ended, one between 10:34 and 10:36 KST and one near 03:05Z, with no crash report and no trace: the session host discarded their standard error and recorded nothing about their end. It now keeps each resident process's standard error in `core-stderr.log`, owner-only and bounded at 512 KiB, and records `core.exited` with the process ID, the generation, the exit code or signal, the uptime, the requests in flight, and whether the process ended on its own.
+
+- **Its tests:**
+  - core-link tests end the stand-in resident process by a failing command, by a signal, and by an upgrade, and find the exit code, the signal, the requests in flight, and the cause reported, with what the process wrote to standard error;
+  - session-host unit tests find the `core.exited` entry written with numbers and codes only, and the standard error log owner-only and within its bound after it rotates.
+
+On the same day teammates' answers to mentions were lost while the resident process restarted, and the log could not say whether a decoder had opened unrouted. It now records `decoder.unrouted`, with the session, the resident process's generation, and the reason, and `decoder.rerouted` once the decoder is routed again. A decoder also asks for its name and its route when it opens on a process that has advertised nothing yet, and a command sent right after a restart asks the new process instead of failing with `command_unsupported` ([core link](../specifications/execution/product-surfaces/ade-core-link.md), "Failure meaning").
+
+- **Its tests:**
+  - core-link tests end the stand-in resident process before any workspace list and in the middle of a turn, and find the decoder open named and routed on the new process and the turn's delivery performed;
+  - a core-link test opens a decoder unnamed on a process that answers its list late and finds it named in place in the middle of its turn, with both entries reported;
+  - a session-host unit test finds both entries written with identifiers and codes only.
+
 ### One session host per provider session
 
 On 2026-11-29, a session host serving from `/tmp` with its own lock ran a session. The owner then opened that conversation in the app, and the app's session host resumed it with a second `claude --resume`. The second provider's `SessionStart` ended the first one's running turn (`ending: session_start`). The app opens a conversation only when someone selects it, so the cause was two session hosts, not the app opening the conversation by itself. Session hosts now claim each provider session in one directory for the OS user, and a second session host refuses with `session_start_failed` and the reason `session_held_elsewhere` (session-host protocol, "Session claims").
@@ -207,6 +220,8 @@ On 2026-11-23 the owner tried the app built from `main` and found two problems.
 `apps/ade/scripts/check-bundle-size.mjs` runs in `pnpm ade:check` on every pull request. On 2026-11-23, after the terminal left and the start screen read the provider registry, the start screen loads 99.5 KB of gzip JavaScript against a 120 KB budget. The largest lazy chunk, the Markdown renderer, is 16 KB against 160 KB.
 
 On 2026-11-26 the start screen had grown to 121.1 KB, and the project switcher would have taken it to 124.4 KB. The conversation became one lazy chunk instead (`features/conversation/view/LazyConversation.tsx`), 23.6 KB gzip, which the frame loads right after the first paint, so opening a workspace never waits for it. The project list, its menu, and its name field are a second lazy chunk of 1.6 KB, loaded when the switcher is first pointed at. The start screen now loads 104.7 KB, with space motion included. Several lazy entries that import one another made Rolldown split shared modules into extra preloaded chunks, which cost more than they saved; one entry per surface avoids that.
+
+On 2026-11-30 the start screen loaded 122,873 of its 122,880 gzip bytes, and the product owner kept the budget. The whole compiled message catalog was in the start screen's bundle, although the start screen names 132 of its 483 messages. The catalog now compiles into a start catalog and one catalog for each lazily loaded view: the conversation (286 messages, 5.1 KB gzip), the workspace header, the agent sheets, the project sheet, and the project switcher's list. Each loads with its view's chunk, before the view can render. The start screen now loads 116,728 gzip bytes, 6,145 fewer.
 
 **The harness.** `apps/ade/scripts/measure-webview.mjs` runs the webview scenarios against the release shell and the scripted core of `session-host/examples/interface`, one window per scenario. Its header lists the builds it needs.
 
@@ -426,6 +441,16 @@ A newer app still met the session host that an older one started, because the se
 ### Restarting into a newer installed app
 
 On 2026-11-28 the owner expected the app to notice a newer installed version and offer Restart to update, instead of a manual quit and reopen. The shell now reads the installed bundle's version, and the sidebar footer offers Restart when it is newer than the running one. Restart relaunches the bundle and leaves the session host and its agents running ([protocol](../specifications/execution/product-surfaces/ade-session-host-protocol.md), "Restarting into a newer application"). Noticing a published version that is not installed yet waits for S3, which publishes signed bundles; until then a release has no bundle to download.
+
+### Lists that follow changes made outside the app
+
+On 2026-11-30 the owner's sidebar still listed four sub-conversations that `lervo workspace retire` had removed, and the day before an agent hired with `lervo agent hire` had shown only after a switch of projects. The app loaded its lists on a connection, after its own actions, and at a turn's end; nothing told it of a change made by the CLI, another session, or Lervo itself. The resident core now watches the hosted-launch records, the conversations' titles and pins, the project registry, and each project's agent registry and role sources. Three sources the lists also read are not watched and show at the next load: a conversation's workstream title, a project's profile, and Git's worktree list. It reports the list that changed, the session host passes that on as the `notice` `lists_changed`, and the interface loads that list again ([protocol](../specifications/execution/product-surfaces/ade-session-host-protocol.md), "Lists that change outside the interface"; [core link](../specifications/execution/product-surfaces/ade-core-link.md), "List changes"). Nothing is polled. A burst of writes is reported once per 100 ms per list, and the interface runs at most two loads for any burst.
+
+The same day, the first list after a session host restart had failed with `application_unavailable` while the resident core was starting, and nothing asked again. The session host now asks an unreachable core again by itself after 1, 2, and 4 seconds, and the interface loads its lists when the core answers. The interface runs no timer for either.
+
+The interface's part adds 225 gzip bytes to the start screen: it loads 116,956 bytes against 122,880, and `main` before it loaded 116,731. The conversation's chunk is 35.3 KB against 160 KB. Loading the team's binding as its own chunk was tried and cost 825 bytes more, because the split moved shared modules into extra preloaded chunks.
+
+Completion criteria: a conversation retired with the CLI leaves the sidebar without a restart; an agent hired with the CLI appears at once; a burst of changes costs a bounded number of loads; and a list that failed while the core was starting loads once the core answers. The tests are `apps/cli/test/core-link-list-changes.test.ts`, the watch and revival cases of `apps/ade/core-link/tests/core_link.rs`, `apps/ade/session-host/tests/serve.rs`, and `apps/ade/test/workspaces.test.ts` and `agent-team-changes.test.ts`. A resident core driven with the real CLI in an isolated state directory reported a hire, a retirement, an added role, and a replaced record file within 0.4 s of each command, reported 40 record rewrites in a row as one change, and reported nothing while every list was read five times.
 
 ### The owner's review of the installed app
 

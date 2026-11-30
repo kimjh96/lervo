@@ -2,22 +2,31 @@ import type { AgentSummary } from "@lervo/session-host-contract";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { mentionablesOf } from "../src/features/conversation/model/mentionables";
+import { routeFirstTurn } from "../src/features/conversation/model/room-first-turn";
 import type { RoomMembers } from "../src/features/conversation/model/room-members";
-import { routeFirstTurn, routeTurn } from "../src/features/conversation/model/room-routing";
+import { routeTurn } from "../src/features/conversation/model/room-routing";
 import { useRoomStore } from "../src/features/conversation/model/room-store";
 import { type ApplicationCommands, RequestFailure, type SessionHost } from "../src/ports";
 
-/** A core whose `room.route` answers `agents`, or fails with `failing`. */
-function core(answer: { agents?: string[]; failing?: string }) {
-  const calls: { command: string; input: Record<string, unknown> }[] = [];
+/**
+ * A core whose `room.route` answers `agents`, or fails with `failing`: every time, or only until
+ * a `workspace.list` with `recovers`, as a resident process does that the list starts again.
+ */
+function core(answer: { agents?: string[]; failing?: string; recovers?: boolean }) {
+  const calls: { command: string; input: Record<string, unknown> | undefined }[] = [];
+  let failing = answer.failing;
   const commands = {
-    async run(command: string, input: Record<string, unknown>) {
+    async run(command: string, input?: Record<string, unknown>) {
       calls.push({ command, input });
+      if (command === "workspace.list") {
+        if (answer.recovers === true) failing = undefined;
+        return { workspaces: [] };
+      }
       if (command === "room.route") {
-        if (answer.failing !== undefined) throw new RequestFailure(answer.failing);
+        if (failing !== undefined) throw new RequestFailure(failing);
         return { agents: answer.agents ?? [] };
       }
-      return { sessionId: `ses_${String(input.agentId)}` };
+      return { sessionId: `ses_${String(input?.agentId)}` };
     },
   };
   return { commands: commands as unknown as ApplicationCommands, calls };
@@ -92,10 +101,41 @@ describe("routing the owner's turn to the agents it mentions", () => {
       route({ host: host([]).host, commands: failing.commands, room: null }),
     ).resolves.toBe(false);
     expect(useRoomStore.getState().unrouted).toBe("application_unavailable");
+    // The check was asked again after a workspace list before the lead got the turn.
+    expect(failing.calls.map((call) => call.command)).toEqual([
+      "room.route",
+      "workspace.list",
+      "room.route",
+    ]);
     await expect(
       route({ host: host([]).host, commands: core({ agents: [] }).commands, room: null }),
     ).resolves.toBe(false);
     expect(useRoomStore.getState().unrouted).toBeNull();
+  });
+
+  it("asks again after a workspace list when the core was unavailable, and routes the turn", async () => {
+    const { commands, calls } = core({
+      agents: ["agt_arin"],
+      failing: "application_unavailable",
+      recovers: true,
+    });
+    const session = host(["ses_arin"]);
+    const members = room({ agt_arin: "ses_arin" });
+    await expect(route({ host: session.host, commands, room: members.room })).resolves.toBe(true);
+    expect(calls.map((call) => call.command)).toEqual([
+      "room.route",
+      "workspace.list",
+      "room.route",
+    ]);
+    expect(session.sent).toEqual(["ses_arin"]);
+    expect(useRoomStore.getState().unrouted).toBeNull();
+  });
+
+  it("does not ask again for a failure that asking again cannot change", async () => {
+    const { commands, calls } = core({ agents: ["agt_arin"], failing: "application_failed" });
+    await expect(route({ host: host([]).host, commands, room: null })).resolves.toBe(false);
+    expect(calls.map((call) => call.command)).toEqual(["room.route"]);
+    expect(useRoomStore.getState().unrouted).toBe("application_failed");
   });
 });
 
@@ -141,5 +181,26 @@ describe("routing a new conversation's first turn (ADR-0661)", () => {
     });
     expect(useRoomStore.getState().unrouted).toBe("command_unsupported");
     expect(calls.some((call) => call.command === "room.join")).toBe(false);
+  });
+
+  it("asks again after a workspace list when the core was unavailable, and joins the agent", async () => {
+    const { commands, calls } = core({
+      agents: ["agt_lead", "agt_arin"],
+      failing: "application_unavailable",
+      recovers: true,
+    });
+    await routeFirstTurn({
+      commands,
+      workspaceId: "wsp_1",
+      leadAgentId: "agt_lead",
+      text: "@Arin",
+    });
+    expect(calls.map((call) => call.command)).toEqual([
+      "room.route",
+      "workspace.list",
+      "room.route",
+      "room.join",
+    ]);
+    expect(useRoomStore.getState().unrouted).toBeNull();
   });
 });
