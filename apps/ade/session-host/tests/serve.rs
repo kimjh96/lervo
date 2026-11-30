@@ -39,6 +39,9 @@ struct FakeCore {
 /// The `room.join` arguments the fake core received: workspace, agent, and instruction.
 static JOINS: std::sync::Mutex<Vec<(String, String, String)>> = std::sync::Mutex::new(Vec::new());
 
+/// The running sessions each `room.join` named to the fake core, by workspace.
+static RUNNING: std::sync::Mutex<Vec<(String, Vec<String>)>> = std::sync::Mutex::new(Vec::new());
+
 /// The delivery each turn the decoder sent as a delivery carried, so a test can tell it from the
 /// owner's typed turn, which carries none.
 static DELIVERED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
@@ -165,6 +168,19 @@ impl StreamDecoder for LineDecoder {
                     ]),
                 }
             }
+            // Arin has two sessions in the conversation. The first turn joins it; the second
+            // names the session of its newest record, which does not run, while the first does.
+            if reply == "twin-first" || reply == "twin-again" {
+                let again = reply == "twin-again";
+                decoded.push(Decoded::Delivery(RoomDelivery {
+                    delivery_id: if again { "dlv_twin_2" } else { "dlv_twin_1" }.to_owned(),
+                    workspace_id: "wks_twin".to_owned(),
+                    agent_id: "agt_arin".to_owned(),
+                    session_id: again.then(|| "ses_twin_idle".to_owned()),
+                    source_session_id: None,
+                    text: if again { "two" } else { "one" }.to_owned(),
+                }));
+            }
             // The lead started a conversation of its own, which opens from its first turn.
             if reply == "start-own" {
                 decoded.push(Decoded::Delivery(RoomDelivery {
@@ -289,6 +305,11 @@ impl Core for FakeCore {
                 ConversationMode::Native,
                 "while read line; do printf 'reply:%s\\n' \"$line\"; done",
             ),
+            "wks_twin" => (
+                "ses_twin_lead",
+                ConversationMode::Native,
+                "while read line; do printf 'reply:%s\\n' \"$line\"; done",
+            ),
             "wks_lost" => (
                 "ses_lost_lead",
                 ConversationMode::Native,
@@ -347,6 +368,22 @@ impl Core for FakeCore {
             .lock()
             .unwrap()
             .push((text("workspaceId"), text("agentId"), text("instruction")));
+        let running: Vec<String> = arguments
+            .get("runningSessionIds")
+            .and_then(Value::as_array)
+            .map(|sessions| {
+                sessions
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let twins = {
+            let mut joins = RUNNING.lock().unwrap();
+            joins.push((text("workspaceId"), running.clone()));
+            joins.iter().filter(|join| join.0 == "wks_twin").count()
+        };
         // A paused agent cannot join; the core says why.
         if text("agentId") == "agt_tarin" {
             return Err(Failure {
@@ -372,6 +409,12 @@ impl Core for FakeCore {
                     "ses_lost_arin_2"
                 }
             }
+            // Arin's working session continues while it runs. Otherwise the join answers the
+            // session of Arin's newest record: the working one the first time, another after.
+            "wks_twin" if twins == 1 || running.iter().any(|s| s == "ses_twin_working") => {
+                "ses_twin_working"
+            }
+            "wks_twin" => "ses_twin_idle",
             _ => "ses_room_arin",
         };
         let script = if session_id == "ses_lost_arin" {
@@ -1440,6 +1483,90 @@ async fn gives_a_delivery_again_when_its_session_ended_before_writing_it() {
     assert_eq!(
         ["dlv_lost_1", "dlv_lost_2", "dlv_lost_3"].map(written),
         [1, 1, 1]
+    );
+
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn continues_an_agents_running_session_instead_of_starting_a_second_one() {
+    let directory = tempfile::tempdir().unwrap();
+    let (layout, stop, serving) = started(directory.path().join("host")).await;
+    let mut client = Client::connect(&layout).await;
+    client
+        .send(json!({"kind": "session.open", "requestId": "req_1", "workspaceId": "wks_twin"}))
+        .await;
+    let HostMessage::SessionOpenedMessage(_) = client.next_message().await else {
+        panic!("expected session.opened")
+    };
+    // Each turn of the lead's delivers one turn to Arin; the second names a session of Arin's
+    // that does not run.
+    for (request, text, expected) in [("req_2", "twin-first", 2), ("req_3", "twin-again", 4)] {
+        client
+            .send(json!({"kind": "session.send", "requestId": request, "sessionId": "ses_twin_lead", "text": text}))
+            .await;
+        let working = conversation_with(&mut client, "ses_twin_working", expected).await;
+        assert_eq!(working.len(), expected, "{text}: {working:?}");
+    }
+    // Both turns reached the session that runs, and no second session of Arin's started.
+    let mut working = conversation_of(&mut client, "ses_twin_working").await;
+    working.sort();
+    assert_eq!(
+        working,
+        ["agent:one", "agent:two", "peer:Elio:one", "peer:Elio:two"]
+    );
+    assert!(
+        conversation_of(&mut client, "ses_twin_idle")
+            .await
+            .is_empty()
+    );
+    let named = |count: usize| {
+        let joins = RUNNING.lock().unwrap();
+        let twin: Vec<_> = joins.iter().filter(|join| join.0 == "wks_twin").collect();
+        assert_eq!(twin.len(), count);
+        twin[count - 1].1.clone()
+    };
+    // The second join named the sessions that ran.
+    let mut running = named(2);
+    running.sort();
+    assert_eq!(running, ["ses_twin_lead", "ses_twin_working"]);
+
+    // The interface reopening Arin's lane joins without a turn, and gets the session that runs.
+    client
+        .send(json!({"kind": "application.command", "requestId": "req_4", "command": "room.join", "arguments": {"workspaceId": "wks_twin", "agentId": "agt_arin"}}))
+        .await;
+    loop {
+        if let HostMessage::SessionOpenedMessage(opened) = client.next_message().await {
+            assert_eq!(opened.session_id.as_str(), "ses_twin_working");
+            break;
+        }
+    }
+    assert!(named(3).contains(&"ses_twin_working".to_owned()));
+
+    // The owner's turn for Arin arrives as a join, because the interface's lane names a session
+    // that does not run. The core answers with the session that runs, which takes the turn as
+    // the owner's message: no new process starts from it.
+    client
+        .send(json!({"kind": "application.command", "requestId": "req_5", "command": "room.join", "arguments": {"workspaceId": "wks_twin", "agentId": "agt_arin", "instruction": "owner-turn"}}))
+        .await;
+    let mut working = conversation_with(&mut client, "ses_twin_working", 6).await;
+    working.sort();
+    assert_eq!(
+        working,
+        [
+            "agent:one",
+            "agent:owner-turn",
+            "agent:two",
+            "peer:Elio:one",
+            "peer:Elio:two",
+            "user:owner-turn"
+        ]
+    );
+    assert!(
+        conversation_of(&mut client, "ses_twin_idle")
+            .await
+            .is_empty()
     );
 
     stop.send(()).unwrap();

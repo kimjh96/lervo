@@ -5,8 +5,11 @@
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::sync::Arc;
 
-use lervo_session_core::ports::{CommandOutcome, ConversationMode, Core, RoomDelivery};
+use lervo_session_core::ports::{
+    CommandOutcome, ConversationMode, Core, Launch, RUNNING_SESSIONS, RoomDelivery,
+};
 use lervo_session_core::transcript::NoticeValue;
+use lervo_session_protocol::{HostMessage, Identifier};
 use serde_json::{Map, Value};
 use tokio::sync::mpsc;
 
@@ -15,6 +18,9 @@ use crate::host::Host;
 use crate::lifecycle::Role;
 use crate::messages;
 use crate::session::{Command, SessionHandle};
+
+/// Running sessions a `room.join` names, the newest first.
+const NAMED_RUNNING_SESSIONS: usize = 256;
 
 /// Performed deliveries the worker remembers, the oldest forgotten first.
 const REMEMBERED_DELIVERIES: usize = 1024;
@@ -105,6 +111,46 @@ impl<C: Core> Host<C> {
         }
     }
 
+    /// `room.join`'s arguments with the sessions this host runs (`RUNNING_SESSIONS`). An agent
+    /// may have several sessions in one conversation, and the join's launch names one of them:
+    /// naming those that run lets the core answer with the agent's running session, which this
+    /// host then reuses, instead of one that would start beside it.
+    pub(crate) fn joining(&self, mut arguments: Map<String, Value>) -> Map<String, Value> {
+        let mut running: Vec<(u32, String)> = self
+            .registry()
+            .sessions
+            .iter()
+            .filter(|(_, handle)| handle.is_running())
+            .map(|(session, handle)| (handle.channel, session.as_str().to_owned()))
+            .collect();
+        // Channels only grow, so the highest belong to the newest sessions.
+        running.sort_by_key(|(channel, _)| std::cmp::Reverse(*channel));
+        running.truncate(NAMED_RUNNING_SESSIONS);
+        let sessions = running.into_iter().map(|(_, session)| Value::from(session));
+        arguments.insert(RUNNING_SESSIONS.to_owned(), sessions.collect());
+        arguments
+    }
+
+    /// Starts the session of an agent that joins a conversation through the interface's
+    /// `room.join`, such as one the owner mentions or one the interface reopens, beside the
+    /// workspace's own session. Also answers whether a new process started from the launch's
+    /// initial input. It did not when
+    /// the launch's session already ran, which the join then only names, or when the launch
+    /// resumes a session and carries no input.
+    pub(crate) async fn start_joined(
+        &self,
+        request: &Identifier,
+        launch: &Launch,
+    ) -> (HostMessage, bool) {
+        let _serial = self.lifecycle.lock().await;
+        let ran = self.running_session(&launch.session_id).is_some();
+        let role = Role::Member {
+            initial_delivery: None,
+        };
+        let answer = self.start_as(request, launch, role).await;
+        (answer, !ran && launch.initial_input.is_some())
+    }
+
     /// The session's handle while its provider process runs.
     fn running_session(&self, session: &str) -> Option<SessionHandle> {
         let session = messages::identifier(session)?;
@@ -134,6 +180,7 @@ impl<C: Core> Host<C> {
         );
         arguments.insert("agentId".into(), Value::from(delivery.agent_id.as_str()));
         arguments.insert("instruction".into(), Value::from(delivery.text.as_str()));
+        let arguments = self.joining(arguments);
         let unavailable = || "room_session_unavailable".to_owned();
         let (launch, result) = match self.core.command("room.join", arguments).await {
             Ok(CommandOutcome {

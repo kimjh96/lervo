@@ -1,0 +1,57 @@
+//! What a core adapter tells the session host about itself, for its diagnostics log, rather than
+//! for an interface: reports of identifiers, counts, and codes, and its process's standard error.
+
+use std::sync::Arc;
+
+/// What a core adapter reports for the session host's diagnostics log (session-host protocol,
+/// "Privacy and failure"). A report holds identifiers, counts, and codes, never conversation
+/// text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CoreReport {
+    /// A stream decoder opened without the session's ID, or without routing its conversation's
+    /// mentions. Until it is routed, the turns it decodes deliver nothing to another agent, and a
+    /// turn delivered to it shows as the user's message.
+    DecoderUnrouted {
+        session_id: String,
+        /// Which start of the core's process the decoder opened on, counting from 1.
+        generation: u64,
+        /// Whether that process heard the session's ID, so it records the session's usage.
+        named: bool,
+        /// Why, as a code: what the process did not advertise, or that it could not be asked.
+        reason: &'static str,
+    },
+    /// A decoder that was reported unrouted is named to a process that routes. The core routes
+    /// it once it has loaded the decoder's conversation, shortly after.
+    DecoderRerouted {
+        session_id: String,
+        /// The process the decoder is routed on.
+        generation: u64,
+    },
+    /// The core's own process ended.
+    CoreExited {
+        /// The process's ID on this host, when the system gave one.
+        pid: Option<u32>,
+        /// Which start of the core's process it was, counting from 1.
+        generation: u64,
+        /// The code it exited with, or none when a signal ended it or its end was not observed.
+        exit_code: Option<i32>,
+        /// The signal that ended it, on a system that has signals.
+        signal: Option<i32>,
+        /// How long it ran, in milliseconds.
+        uptime_ms: u64,
+        /// The requests that waited for its answer and failed with it.
+        in_flight: u64,
+        /// Why it ended, as a code: on its own, let go by the session host, or killed.
+        cause: &'static str,
+    },
+}
+
+/// Where a core adapter sends its reports. It must not block: the adapter calls it while it
+/// serves a session.
+pub type CoreReports = Arc<dyn Fn(CoreReport) + Send + Sync>;
+
+/// Where a core adapter sends what its own process writes to standard error: the generation of
+/// the process and a chunk of bytes, in order for one process. The bytes may hold file paths and
+/// whatever else the process chose to say, so they are kept for diagnosis and never shown in an
+/// interface. It must not block.
+pub type CoreErrors = Arc<dyn Fn(u64, &[u8]) + Send + Sync>;

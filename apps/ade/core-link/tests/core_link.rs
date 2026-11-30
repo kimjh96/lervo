@@ -827,6 +827,40 @@ fn collected(reports: &std::path::Path, kind: &str) -> Vec<Value> {
 }
 
 #[tokio::test]
+async fn names_the_running_sessions_on_a_join_only_to_a_process_that_advertised_it() {
+    for (release, named) in [("joins", false), ("running", true)] {
+        let reports = std::env::temp_dir().join(format!(
+            "lervo-room-running-{release}-{}.log",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&reports);
+        // No workspace list comes first: the link asks the process what it advertises before it
+        // builds the request, so the first join after a restart names the sessions too.
+        let core = reporting(release, &reports);
+        let Value::Object(joining) = json!({
+            "workspaceId": "wsp_1",
+            "agentId": "agt_arin",
+            "runningSessionIds": ["ses_working"],
+        }) else {
+            unreachable!()
+        };
+        let joined = core.command("room.join", joining).await.unwrap();
+        assert_eq!(joined.result.get("agentId"), Some(&json!("agt_arin")));
+        let requests = collected(&reports, "core.command");
+        assert_eq!(requests.len(), 1, "{release}");
+        let arguments = &requests[0]["arguments"];
+        assert_eq!(arguments["agentId"], "agt_arin", "{release}");
+        let expected = if named {
+            json!(["ses_working"])
+        } else {
+            Value::Null
+        };
+        assert_eq!(arguments["runningSessionIds"], expected, "{release}");
+        let _ = std::fs::remove_file(&reports);
+    }
+}
+
+#[tokio::test]
 async fn routes_mentions_only_through_a_process_that_advertised_deliveries() {
     for (release, routed) in [("rooms", true), ("current", false)] {
         let reports = std::env::temp_dir().join(format!(

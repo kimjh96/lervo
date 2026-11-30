@@ -1,0 +1,30 @@
+//! The request and argument names a resident process advertises in `workspace.list`. The session
+//! host sends a request, or an argument of one, only to a process that advertised its name, because
+//! an older process ends the link on a request it cannot validate.
+
+/// Commands every resident process answers: those from before the core advertised its commands
+/// (the contract's `baseApplicationCommandNames`). Any other command goes only to a process that
+/// advertised it, because an older one ends the link on a request it cannot validate.
+pub(crate) const BASE_COMMANDS: [&str; 3] =
+    ["workspace.start", "workspace.list", "repository.list"];
+/// The session host's exit report, a core-link request that a resident process advertises in
+/// `workspace.list` beside its application commands.
+pub(crate) const SESSION_EXITED: &str = "session.exited";
+/// `decoder.open`'s `sessionId`, which a resident process advertises the same way. With it, the
+/// process records the usage of the session's turns.
+pub(crate) const DECODER_SESSION: &str = "decoder.session";
+/// `decoder.open`'s `deliveries`, `decoder.send`'s `deliveryId`, and the deliveries a decoded
+/// answer carries (Lervo ADE rooms). Without it, a session's mentions reach no other agent.
+pub(crate) const DECODER_DELIVERIES: &str = "decoder.deliveries";
+/// `decoder.interrupt`, which stops a native session's running turn. An older resident process
+/// ends the link on a request it cannot validate, so only one that advertised it hears it.
+pub(crate) const DECODER_INTERRUPT: &str = "decoder.interrupt";
+/// `decoder.send`'s `images`, which carry pictures in the user's message. An older resident
+/// process rejects the request, so only one that advertised it hears it.
+pub(crate) const DECODER_IMAGES: &str = "decoder.images";
+/// A core that advertises it shows the agents' questions with choices and answers them through
+/// `decoder.answer`, so this session host asks it to launch native sessions that ask that way.
+pub(crate) const DECODER_QUESTIONS: &str = "decoder.questions";
+/// A core that advertises it reads `room.join`'s `runningSessionIds` and continues the agent's
+/// session that runs. No other core hears the argument.
+pub(crate) const ROOM_RUNNING: &str = "room.running";

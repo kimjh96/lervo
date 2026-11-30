@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_d1e66841a6e6cb1a73883e8c"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Name the sessions the session host runs on a room join, for a resident core that continues an agent's running session instead of starting a second one"
