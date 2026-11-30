@@ -125,6 +125,11 @@ export interface HostedStreamDecoding {
 export interface HostedTranscriptItem {
   readonly content: HostedDecodedContent;
   readonly createdAtMs: number;
+  /**
+   * The agent message its turn ended with, when the provider's transcript says so. A reader that
+   * cannot tell omits it, so its absence never means the turn still runs.
+   */
+  readonly endsTurn?: true;
 }
 
 /**
