@@ -33,7 +33,7 @@ export async function readForeignWorktrees(
     const foreign: ForeignWorktree[] = [];
     for (const [workspaceId, branch] of [...branches].sort(([a], [b]) => a.localeCompare(b))) {
       if (foreign.length >= MAXIMUM_FOREIGN_WORKTREES) break;
-      if (worktreeIn(listing, repositoryRoot, branch) !== null) continue;
+      if ((await worktreeIn(listing, repositoryRoot, branch)) !== null) continue;
       if ((await absentWorktree(repositoryRoot, { branch })) === "foreign")
         foreign.push({ workspaceId, path: workspacePathFor(repositoryRoot, branch) });
     }

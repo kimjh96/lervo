@@ -1,7 +1,7 @@
 // `room.join` continues the session of an agent that runs, when the session host names it
 // (Lervo ADE rooms, "Several sessions of one agent"), and what a repeated join does.
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -16,6 +16,7 @@ import type { CoreLinkHandlers } from "../src/core-link-handlers.js";
 import {
   agentSessionRecords,
   hostedLaunchRecordsPath,
+  markHostedWorkspaceRetired,
   memberWorkspacesOf,
   recordHostedLaunch,
   roomSessionRecords,
@@ -292,6 +293,39 @@ describe("a session whose worktree checked out another branch", () => {
   });
 });
 
+describe("a workspaces home reached through a symbolic link", () => {
+  it("still finds a worktree that switched branches, and names it in no attention item", async () => {
+    const app = await repository();
+    // Git lists a worktree by its real path; the home below spells the same directory otherwise.
+    const actual = resolve(app.root, "..", "workspaces-actual");
+    const linked = resolve(app.root, "..", "workspaces-linked");
+    await mkdir(actual);
+    await symlink(actual, linked);
+    vi.stubEnv("LERVO_WORKSPACES_HOME", linked);
+    const lead = await registerAgent({
+      repositoryRoot: app.root,
+      roleId: "developer",
+      origin: "team",
+    });
+    const { workspaceId } = await startWorkspaceFromInstruction({
+      instruction: "Add a health check endpoint.",
+      repository: app.projectId,
+      participants: [lead.agentId],
+    });
+    const join = () => joinWorkspaceRoom({ workspaceId, agentId: lead.agentId });
+    const worktree = (await join()).launch.workingDirectory;
+    expect(worktree.startsWith(linked)).toBe(true);
+    await git(worktree, "switch", "--quiet", "-c", "lead-other-branch");
+
+    // Compared as written, the directory read as one the repository does not list.
+    expect((await join()).launch.workingDirectory).toBe(worktree);
+    expect((await listWorkspaces()).workspaces.map((workspace) => workspace.workspaceId)).toContain(
+      workspaceId,
+    );
+    expect(await readForeignWorktrees(app.root, app.projectId)).toEqual([]);
+  });
+});
+
 describe("a session the session host says runs", () => {
   it("is the answer even when its worktree cannot be found, and the answer says why", async () => {
     const { workspaceId, agentId, working } = await twoSessions();
@@ -312,6 +346,9 @@ describe("a session the session host says runs", () => {
       runningSessionIds,
     });
     expect(joined).toMatchObject({ sessionId: working, resumed: true, worktree: "missing" });
+    // Its launch names no directory, so nothing starts where a directory could be made meanwhile.
+    expect(joined.launch.workingDirectory).not.toBe(found.launch.workingDirectory);
+    await expect(stat(joined.launch.workingDirectory)).rejects.toMatchObject({ code: "ENOTDIR" });
     expect(await memberWorkspacesOf(path, workspaceId)).toEqual(before);
 
     // Once it runs no more, the member is prepared again, as before.
@@ -370,6 +407,12 @@ describe("a session the session host says runs", () => {
       blocking: false,
     });
     expect(item?.instruction).toContain("move it away");
+    // A retired workspace fails nothing, so its directory is the owner's to clear and no item.
+    const records = JSON.parse(await readFile(path, "utf8")) as unknown;
+    await markHostedWorkspaceRetired(path, before[0]!, new Date().toISOString());
+    expect(await readForeignWorktrees(root, projectId)).toEqual([]);
+    await writeFile(path, JSON.stringify(records), { mode: 0o600 });
+    expect(await readForeignWorktrees(root, projectId)).toEqual(foreign);
     // Moved away, it is a worktree that is gone: the member is prepared again, and no item stays.
     await rm(found.launch.workingDirectory, { recursive: true, force: true });
     expect(await readForeignWorktrees(root, projectId)).toEqual([]);

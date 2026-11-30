@@ -4,7 +4,7 @@
 // say whose worktree it is. On 2026-11-30 such a worktree read as gone: a conversation's turns
 // failed with `workspace_not_found`, and a member's next mention prepared a second workspace and
 // session beside the one that worked (GitHub issue 742).
-import { stat } from "node:fs/promises";
+import { realpath, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { CommandFailure } from "./command-error-output.js";
@@ -12,18 +12,29 @@ import { hostedLaunchRecordsPath } from "./hosted-launch-records.js";
 import { workspacePathFor } from "./workspace-start.js";
 import { listWorktrees, type WorktreeListing } from "./workspace-start-effects.js";
 
+/** A path as the file system resolves it, or as written when nothing stands there. */
+const real = (path: string): Promise<string> => realpath(path).catch(() => path);
+
 /**
  * The worktree of a session whose launch record names `branch`: the one at the path Lervo
  * derives from that branch, whatever it has checked out now; else the one that has the branch
  * checked out, as for a worktree made under another workspaces home; else null.
+ *
+ * Both sides are compared by real path. Git lists a worktree by its real path, and a workspaces
+ * home reached through a symbolic link derives another spelling of it: compared as written, a
+ * sound worktree that switched branches read as a directory the repository does not list.
  */
-export function worktreeIn(
+export async function worktreeIn(
   listing: WorktreeListing,
   repositoryRoot: string,
   branch: string,
-): string | null {
+): Promise<string | null> {
   const made = workspacePathFor(repositoryRoot, branch);
-  return listing.paths.has(made) ? made : (listing.byBranch.get(branch) ?? null);
+  if (listing.paths.has(made)) return made;
+  const actual = await real(made);
+  for (const listed of listing.paths)
+    if (listed === actual || (await real(listed)) === actual) return made;
+  return listing.byBranch.get(branch) ?? null;
 }
 
 /** The worktree of a session whose launch record names `branch`, from one worktree listing. */

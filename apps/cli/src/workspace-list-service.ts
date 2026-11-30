@@ -210,7 +210,9 @@ export async function listWorkspaces(): Promise<{ workspaces: WorkspaceSummary[]
     // A conversation whose worktree checked out another branch is still that conversation.
     const listing = await worktrees.get(record.projectId);
     const worktree =
-      listing === undefined ? null : worktreeIn(listing, repository.repositoryRoot, record.branch);
+      listing === undefined
+        ? null
+        : await worktreeIn(listing, repository.repositoryRoot, record.branch);
     if (worktree === null) continue;
     workspaces.push({
       workspaceId: record.workspaceId,

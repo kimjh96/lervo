@@ -29,7 +29,6 @@ import {
   startWorkspaceFromInstruction,
 } from "./workspace-launch-service.js";
 import { teamAgents } from "./workspace-participants.js";
-import { workspacePathFor } from "./workspace-start.js";
 import {
   absentWorktree,
   foreignWorktreeFailure,
@@ -214,12 +213,9 @@ export async function joinWorkspaceRoom(
     if (absent === "foreign") throw foreignWorktreeFailure(located.repositoryRoot, own);
     return joinAsMember(workspaceId, agentId, located, instructionArgument(arguments_));
   }
-  // The launch must not start anything in a directory that may hold the member's work: for a
-  // foreign one it names a path where no directory can be.
-  const workingDirectory =
-    absent === "foreign"
-      ? unstartableWorktreePath()
-      : workspacePathFor(located.repositoryRoot, own.branch);
+  // The launch must start nothing: not in a directory that may hold the member's work, and not
+  // at a path where one could be made meanwhile. It names a path where no directory can be.
+  const workingDirectory = unstartableWorktreePath();
   const joined = await continueSession(arguments_, own, { ...located, workingDirectory });
   return { ...joined, worktree: absent };
 }
