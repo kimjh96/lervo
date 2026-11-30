@@ -67,7 +67,7 @@ Every host and device goes by the name the owner gives it, everywhere: the Hosts
 ### Agent processes outlive the session host
 
 1. Each session's provider process runs under its own small shim, which is its parent and holds its pipes or terminal, outside any service's control group. A per-worker broker only starts and lists shims. Restarting or upgrading the session host, the ADE, the resident core, or the broker leaves agents running.
-2. A new session host reads again from the current turn's start; a turn longer than the buffer is rebuilt from the session record. The core decoder skips frames up to the `lastRecordedSeq` it stores with its records, and the broker writes each input once ([session replay](../../../specifications/coordination/hosts/session-replay.md)).
+2. A new session host resumes after the last frame the core committed, whose number and decoder state the core stores with its records; only a core more than the buffer behind loses frames. Effects leave through an outbox written with each new record, and the shim writes each input once ([session replay](../../../specifications/coordination/hosts/session-replay.md)).
 3. Only a process that really ended starts again, with the provider's resume option: in place, or on another worker from its checkpoint. Resume by ID is confirmed for Claude Code and `codex exec`.
 4. A new writer needs a higher core-issued generation, and every input the ended incarnation may have received is checked against the session record before resuming.
 

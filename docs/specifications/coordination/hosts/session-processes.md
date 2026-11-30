@@ -50,7 +50,7 @@ A shim holds at most its 8 MiB buffer and its journal, and the broker holds no b
 
 ## Inputs
 
-- **One write each.** Every input carries an `inputId`: the core record ID of the owner's message, the room delivery, or the card answer it carries. The shim writes an input at most once per incarnation, answers a repeated `inputId` with `duplicate`, and acknowledges each written input to the writer.
+- **One write each.** Every input carries `startsTurn` ([session replay](session-replay.md#the-turns-start)) and an `inputId`: the core record ID of the owner's message, the room delivery, or the card answer it carries. The shim writes an input at most once per incarnation, answers a repeated `inputId` with `duplicate`, and acknowledges each written input to the writer.
 - **The journal.** Before it writes an input, the shim appends the `inputId` to the input journal, an owner-only file beside its socket. The journal therefore lists every input the incarnation may have received.
 - **The marker.** Each adapter declares `inputMarker`:
   - `echo`: the provider echoes each input with an ID that Lervo gave it, which the decoder records. For Claude Code, `--replay-user-messages` is already on; whether a Lervo-given ID survives in the echo is checked in H12.
