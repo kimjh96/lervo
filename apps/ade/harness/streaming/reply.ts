@@ -134,8 +134,8 @@ export const reply = [
   closing,
 ].join("");
 
-/** The same generator the page and the driver use: a fixed sequence in [0, 1). */
-export function sequence(seed: number): () => number {
+/** A fixed sequence in [0, 1), so two runs cut the reply the same way. */
+function sequence(seed: number): () => number {
   let state = seed >>> 0;
   return () => {
     state = (Math.imul(state, 1664525) + 1013904223) >>> 0;

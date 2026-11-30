@@ -289,8 +289,7 @@ const harness = {
   reply,
 };
 
-export type Harness = typeof harness;
-(globalThis as { __harness?: Harness }).__harness = harness;
+(globalThis as { __harness?: typeof harness }).__harness = harness;
 
 const container = document.getElementById("root");
 if (container === null) throw new Error("harness/streaming/index.html has no #root element.");
