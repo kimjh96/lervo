@@ -1,5 +1,5 @@
 // ADR-0677: one lane of the context server. The server that owns the socket checked the request
-// and hands its connection here; the lane answers `A`, runs the hook once the client commits, and
+// and passes its connection here; the lane answers `A`, runs the hook once the client commits, and
 // tells the server when it holds nothing any more. It serves one request at a time, so the
 // session values it applies and the work a deadline abandoned stay its own.
 import type { Socket } from "node:net";
@@ -8,15 +8,21 @@ import type {
   TerminalContextLaneCommand,
   TerminalContextLaneMessage,
 } from "./terminal-context-lanes.js";
+import type { TerminalContextRequest } from "./terminal-context-request.js";
 import {
   serveAcceptedTerminalContext,
   type TerminalContextRunner,
 } from "./terminal-context-server.js";
 
-/** The lane's side of its IPC channel: `process` in a lane process. */
+/**
+ * The lane's side of its IPC channel: `process` in a lane process. `send` always gets a callback:
+ * without one, Node reports a closed channel as an `error` event, which ends a process that does
+ * not listen for it.
+ */
 export interface TerminalContextLaneChannel {
-  send(message: TerminalContextLaneMessage): void;
-  on(event: "message", listener: (message: unknown, socket?: unknown) => void): void;
+  send(message: TerminalContextLaneMessage, callback: (error: Error | null) => void): unknown;
+  on(event: "message", listener: (message: unknown, socket?: unknown) => void): unknown;
+  on(event: "error" | "disconnect", listener: () => void): unknown;
 }
 
 export interface TerminalContextLane {
@@ -25,6 +31,11 @@ export interface TerminalContextLane {
   finish(): Promise<void>;
 }
 
+/**
+ * Serves the requests the server passes over `channel`. A server that exits takes the channel
+ * with it. The lane then tells nobody, and still finishes the hook it holds and that hook's
+ * records: a committed client gets its answer.
+ */
 export function serveTerminalContextLane(input: {
   channel: TerminalContextLaneChannel;
   runner: Omit<TerminalContextRunner, "onAnswered" | "onOutcome">;
@@ -33,34 +44,36 @@ export function serveTerminalContextLane(input: {
 }): TerminalContextLane {
   let busy = false;
   let idle: (() => void) | null = null;
-  const send = (message: TerminalContextLaneMessage) => {
+  /** A connection the server passed, until the server says it closed its own copy. */
+  let passed: { socket: Socket; request: TerminalContextRequest; rest: Buffer } | null = null;
+  const send = (message: TerminalContextLaneMessage, failed?: () => void) => {
     try {
-      input.channel.send(message);
+      input.channel.send(message, (error) => {
+        if (error !== null && error !== undefined) failed?.();
+      });
     } catch {
-      // The server is gone; this lane finishes and exits when its channel disconnects.
+      failed?.();
     }
   };
-  input.channel.on("message", (value, socket) => {
-    const command = value as TerminalContextLaneCommand | null;
-    if (command?.type === "finish") return input.onFinish();
-    if (command?.type !== "request" || socket === undefined) return;
-    const connection = socket as Socket;
-    // The server hands a lane one request at a time; anything else is no request it can serve.
-    if (busy) return connection.destroy();
-    busy = true;
+  // The server holds no copy of the passed connection any more: answer `A` and serve it. Only
+  // from here can the client commit, so no other process reads its commit.
+  const serve = (late: Buffer) => {
+    if (passed === null) return;
+    const { socket, request, rest } = passed;
+    passed = null;
     serveAcceptedTerminalContext(
-      connection,
-      command.request,
-      Buffer.from(command.rest, "base64"),
+      socket,
+      request,
+      late.length === 0 ? rest : Buffer.concat([rest, late]),
       {
         ...input.runner,
         onAnswered: (kind, milliseconds) => send({ type: "answered", kind, milliseconds }),
-        onOutcome: (outcome, request) => {
-          if (outcome !== "served" || request === undefined) return;
+        onOutcome: (outcome, served) => {
+          if (outcome !== "served" || served === undefined) return;
           send(
-            request.launcher === undefined
-              ? { type: "served", kind: request.kind }
-              : { type: "served", kind: request.kind, launcher: request.launcher },
+            served.launcher === undefined
+              ? { type: "served", kind: served.kind }
+              : { type: "served", kind: served.kind, launcher: served.launcher },
           );
         },
       },
@@ -71,7 +84,27 @@ export function serveTerminalContextLane(input: {
         idle?.();
       },
     );
-    connection.resume();
+    socket.resume();
+  };
+  // A server that is gone closed its copy by exiting: the lane need not wait for its word.
+  const serverGone = () => serve(Buffer.alloc(0));
+  input.channel.on("error", serverGone);
+  input.channel.on("disconnect", serverGone);
+  input.channel.on("message", (value, socket) => {
+    const command = value as TerminalContextLaneCommand | null;
+    if (command?.type === "finish") return input.onFinish();
+    if (command?.type === "released") return serve(Buffer.from(command.rest, "base64"));
+    if (command?.type !== "request" || socket === undefined) return;
+    const connection = socket as Socket;
+    // The server hands a lane one request at a time; anything else is no request it can serve.
+    if (busy) return connection.destroy();
+    busy = true;
+    passed = {
+      socket: connection,
+      request: command.request,
+      rest: Buffer.from(command.rest, "base64"),
+    };
+    send({ type: "received" }, serverGone);
   });
   send({ type: "ready" });
   return {

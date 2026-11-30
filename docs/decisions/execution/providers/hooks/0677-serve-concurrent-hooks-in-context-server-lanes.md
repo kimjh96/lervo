@@ -30,6 +30,13 @@ So preparation itself holds the server, not only the records after an answer. On
 
   A lane whose work overran or did not drain exits. The server gives an overflowing request to the lowest-numbered free lane.
 
+- **Only one process holds a passed connection when the client commits.** Node keeps reading a passed handle in the sending process until the receiver acknowledges it, and drops what it reads. Review caught the server reading a client's `G` that way: the lane never saw the commit, and the client lost its answer after 10 s.
+  - The server keeps its own copy of the connection until the lane says it received one. Then the server closes its copy and tells the lane.
+  - The lane writes `A` only after that. The client commits only after `A`, so the server reads nothing of it.
+  - Bytes the server did read before it closed its copy go to the lane with that message.
+  - A lane that dies before it held the connection leaves the server's copy as the last one. The server closes it, and the client falls back before committing.
+  - A lane whose server is gone does not wait: the server's copy closed with the server.
+- **A lane outlives its server long enough to finish.** A server that exits takes the IPC channel with it. The lane passes a callback to every send and listens for the channel's errors, because Node otherwise ends a process that sends into a closed channel. It finishes the hook it holds and that hook's records, then exits with code 0.
 - **Lanes start on demand.** No lane runs on an idle host. The server starts a lane when a request finds the server and every running lane busy, up to two lanes.
   - That request is still declined `busy`, because the client waits only 500 ms for `A`. The new lane serves the hooks after it.
   - While a lane that an overflow started is loading, further declines start no other, so a burst starts one process.
@@ -76,32 +83,24 @@ Measured on the Mac on 2026-11-30 at a load average of 6 to 18. Both sides ran a
 - **The server's event loop still runs its own hook.** A Stop's synchronous `ps` and `sysctl` calls delay accepting the next connection, as before. In the two runs above, this server answered every probe connection within 85 ms, and the single server within 125 ms.
 - **The server still exits after its own overrun**, about 8% of served hooks on 2026-11-29, and the socket is gone until the follower restarts it. Its lanes finish and exit with it, so the next overflow starts a lane again. The restart no longer backs off.
 - **Why restart delays changed.** Review ran one session's hooks 430 ms apart with every 12th overrunning, against lanes whose restart delay doubled and whose pending restart held other lanes back. 93 of 150 hooks were declined, the longest stretch for 13.8 s. The same sequence as a test declined 66 of 150 before the change and 1 after it; with every 4th hook overrunning, 121 before and 1 after. Bounded follow-up: record each exit by cause (overrun, undrained work, or abandoned cached-base preparation), then decide whether a hook that drained completely past half the budget still needs to exit. Verify the change against `laneExits`, the server's restarts, and the stage observations on the Mac.
-- **Known limits, each a recorded follow-up.**
-  - A connection handed to a lane that died within a few milliseconds, before the server saw it close, stays open in the server until the server restarts. Its client waits 500 ms for `A` and falls back.
-  - Two processes that meet one stale cached-base hold in the same millisecond can both take it over, and then record one delivery twice.
-  - In one review run a committed client lost its answer once. It did not reproduce.
+- **The handoff costs no measurable time.** With real processes and a stand-in hook, a passed request got `A` after a median of 0.7 ms and a p95 of 2.6 ms, against 0.7 ms and 3.3 ms before the server waited for the lane. The client waits 500 ms.
+- **Known limit, a recorded follow-up.** Two processes that meet one stale cached-base hold in the same millisecond can both take it over, and then record one delivery twice.
 - The launcher does not change. Every launcher version is served by lanes.
 - `context-stats.json` keeps schema version 1. Its new fields are additive.
 
 ## Verification
 
 - `terminal-context-server.test.ts`: the server serves a hook itself while free, hands the next one to a lane with the bytes sent after its request line, declines when no lane is free, and finishes only after its own hook and its lanes.
-- `terminal-context-lane.test.ts`, with a real lane process:
-  - a held Stop occupies the server, and the next hook is declined as `busy`, with nothing run for it, and starts a lane;
-  - the lane then serves a hook while the Stop still holds the server;
-  - with both busy, the next hook is declined again;
-  - after both drained, the server takes the next hook itself.
-  - A handed request whose commit arrived with it runs once. A client that leaves before `G` runs nothing and frees the lane. A lane that overran does not report itself idle.
+- `terminal-context-lane.test.ts`, with a real lane process: a held Stop occupies the server, the next hook is declined and starts a lane, and the lane then serves a hook while the Stop still holds the server. The server read no byte of a connection after passing it.
+- `terminal-context-lane.test.ts`, over a real IPC channel to a process that exits:
+  - a lane finishes its hook and its records after its server exited, where it used to end with `ERR_IPC_CHANNEL_CLOSED`;
+  - a client that commits 110 ms after the server exited is served, with or without the server's release.
 - `terminal-context-lanes.test.ts`:
-  - no lane starts with the server, and an overflow starts the next one, one at a time, up to the count;
-  - a request goes to the lowest free ready lane;
-  - a lane is told to finish once unused for the idle time, is not restarted, and starts again on the next overflow;
-  - a failed handoff frees its lane;
-  - a lane that served and exits is replaced at once, however often, and holds no other lane back;
-  - a lane that failed before it served waits for the next overflow, longer each time;
+  - no lane starts with the server, and an overflow starts one lane at a time;
+  - an unused lane is told to finish, and starts again on the next overflow;
+  - a lane that served and exits is replaced at once, and one that failed before it served waits longer each time;
   - one session's 150 hooks, 430 ms apart, with every 12th or every 4th overrunning, are declined once, where the lane starts;
-  - finishing waits for every lane and restarts none.
+  - the server keeps its copy of a passed connection until the lane received its own, then closes it and passes on what it read, and a lane that died first leaves no copy open.
 - `terminal-context-supervisor.test.ts`: a server that exits with code 75 restarts after 200 ms eight times in a row, and one that fails still backs off.
-- `terminal-cached-base.test.ts`: two processes keeping one checkout record one delivery, a hold younger than a minute stands, and an older one is taken over. With the hold removed, the test fails.
-- `terminal-context-warmth.test.ts` and `terminal-context-stats.test.ts` cover the remembered checkouts, the per-lane counts, and the removal of stale temporaries.
-- The measurements under Consequences ran the built runtime as the server, restarted by a loop as the follower restarts it. Hooks went through the checkout's committed launcher.
+- `terminal-cached-base.test.ts`: two processes keeping one checkout record one delivery. With the hold removed, the test fails.
+- The memory measurements ran the built runtime as the server, restarted by a loop as the follower restarts it. Hooks went through the checkout's committed launcher.

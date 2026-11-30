@@ -101,6 +101,9 @@ export function serveAcceptedTerminalContext(
     done = true;
     settled(overran);
   };
+  // A lane gets the connection a moment after the server accepted it; a client that left
+  // meanwhile abandoned its request, and its close will not be seen again.
+  if (socket.destroyed) return settle();
   const commitTimer = setTimeout(() => socket.destroy(), COMMIT_WAIT_MILLISECONDS);
   socket.on("error", () => undefined);
   socket.on("close", () => {

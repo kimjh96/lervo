@@ -1,6 +1,9 @@
 import { EventEmitter } from "node:events";
 import type { ChildProcess } from "node:child_process";
-import { Socket } from "node:net";
+import { mkdtemp, rm } from "node:fs/promises";
+import { connect, createServer, Socket } from "node:net";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 
 import type { TerminalContextRequest } from "../src/terminal-context-request.js";
@@ -21,9 +24,11 @@ function fakeLanes() {
       sent: [],
       connected: true,
       exitCode: null,
-      send: (message: unknown, _handle?: unknown, callback?: (error: Error | null) => void) => {
+      // As `ChildProcess.send`: the callback is the last argument, after a handle and options.
+      send: (message: unknown, ...rest: unknown[]) => {
         child.sent.push(message);
-        callback?.(null);
+        const callback = rest.at(-1);
+        if (typeof callback === "function") (callback as (error: null) => void)(null);
         return true;
       },
       exit: () => {
@@ -38,13 +43,15 @@ function fakeLanes() {
 }
 
 const sockets: Socket[] = [];
+const pairs: (() => Promise<void>)[] = [];
 function socket() {
   const created = new Socket();
   sockets.push(created);
   return created;
 }
-afterEach(() => {
+afterEach(async () => {
   for (const each of sockets.splice(0)) each.destroy();
+  await Promise.all(pairs.splice(0).map((close) => close()));
 });
 
 const ready = (child: ChildProcess) => child.emit("message", { type: "ready" });
@@ -133,14 +140,99 @@ it("frees a lane whose handoff failed, so its client falls back and the lane ser
   const lanes = startTerminalContextLanes({ start, count: 1 });
   expect(hand(lanes)).toBe(false);
   ready(started[0]!);
-  started[0]!.send = ((_message: unknown, _handle: unknown, callback: (error: Error) => void) => {
-    callback(new Error("channel closed"));
+  started[0]!.send = ((...values: unknown[]) => {
+    (values.at(-1) as (error: Error) => void)(new Error("channel closed"));
     return false;
   }) as never;
   const handed = socket();
   expect(lanes.hand(handed, request, Buffer.alloc(0))).toBe(true);
   expect(handed.destroyed).toBe(true);
   expect(lanes.busy()).toBe(false);
+});
+
+/** A connected pair: the client end, and the end the server accepted and passes to a lane. */
+async function connectedPair() {
+  const root = await mkdtemp(resolve(tmpdir(), "lvpass-"));
+  const path = resolve(root, "pair.s");
+  let accepted!: (socket: Socket) => void;
+  const serverEnd = new Promise<Socket>((done) => (accepted = done));
+  const listener = createServer((accept) => accepted(accept));
+  await new Promise<void>((done) => listener.listen(path, done));
+  const client = connect(path);
+  await new Promise<void>((done) => client.once("connect", done));
+  const server = await serverEnd;
+  sockets.push(client, server);
+  pairs.push(async () => {
+    await new Promise<void>((done) => listener.close(() => done()));
+    await rm(root, { recursive: true, force: true });
+  });
+  return { client, server };
+}
+
+it("keeps its copy of a passed connection until the lane holds it, then closes it and says so", async () => {
+  const { start, started } = fakeLanes();
+  const releases: [number, number][] = [];
+  const lanes = startTerminalContextLanes({
+    start,
+    count: 1,
+    onRelease: (lane, bytesRead) => releases.push([lane, bytesRead]),
+  });
+  expect(hand(lanes)).toBe(false);
+  ready(started[0]!);
+  // A client that waits for `A`, as the launcher does: this process reads nothing after passing.
+  const waiting = await connectedPair();
+  expect(lanes.hand(waiting.server, request, Buffer.alloc(0))).toBe(true);
+  await new Promise((done) => setTimeout(done, 30));
+  // The copy stays open until the lane says it received its own.
+  expect(waiting.server.destroyed).toBe(false);
+  expect(started[0]!.sent).toHaveLength(1);
+  started[0]!.emit("message", { type: "received" });
+  expect(waiting.server.destroyed).toBe(true);
+  expect(started[0]!.sent.at(-1)).toEqual({ type: "released", rest: "" });
+  expect(releases).toEqual([[2, 0]]);
+  // A second `received` releases nothing twice.
+  started[0]!.emit("message", { type: "received" });
+  expect(started[0]!.sent).toHaveLength(2);
+  started[0]!.emit("message", { type: "idle" });
+  // A client that commits without waiting: what this process read meanwhile goes to the lane.
+  const early = await connectedPair();
+  expect(lanes.hand(early.server, request, Buffer.alloc(0))).toBe(true);
+  early.client.write("G");
+  await vi.waitFor(() => expect(early.server.readableLength).toBe(1));
+  started[0]!.emit("message", { type: "received" });
+  expect(started[0]!.sent.at(-1)).toEqual({ type: "released", rest: "Rw==" });
+  expect(releases).toEqual([
+    [2, 0],
+    [2, 1],
+  ]);
+});
+
+it("releases a passed connection whether or not anything watches the release", () => {
+  const { start, started } = fakeLanes();
+  // As the server runs it: with no `onRelease`.
+  const lanes = startTerminalContextLanes({ start, count: 1 });
+  expect(hand(lanes)).toBe(false);
+  ready(started[0]!);
+  const passed = socket();
+  expect(lanes.hand(passed, request, Buffer.alloc(0))).toBe(true);
+  started[0]!.emit("message", { type: "received" });
+  expect(passed.destroyed).toBe(true);
+  expect(started[0]!.sent.at(-1)).toEqual({ type: "released", rest: "" });
+});
+
+it("closes the connection it passed to a lane that died before it held it", () => {
+  const { start, started } = fakeLanes();
+  const lanes = startTerminalContextLanes({ start, count: 1 });
+  expect(hand(lanes)).toBe(false);
+  ready(started[0]!);
+  const passed = socket();
+  expect(lanes.hand(passed, request, Buffer.alloc(0))).toBe(true);
+  // The lane died without saying it received the connection: no copy is left open here, so the
+  // client sees the close and falls back before committing, and a fresh lane starts.
+  started[0]!.exit();
+  expect(passed.destroyed).toBe(true);
+  expect(lanes.busy()).toBe(false);
+  expect(start).toHaveBeenCalledTimes(2);
 });
 
 it("replaces a lane that served and exited at once, and holds no other lane back meanwhile", () => {
@@ -223,12 +315,9 @@ function behavingLanes(options: { loadMs: number; hookMs: number; overrunEvery: 
   const behaving = vi.fn((number: number) => {
     const child = start(number);
     const loading = setTimeout(() => ready(child), options.loadMs);
-    child.send = ((
-      message: { type: string },
-      _handle: unknown,
-      callback?: (error: null) => void,
-    ) => {
-      callback?.(null);
+    child.send = ((message: { type: string }, ...rest: unknown[]) => {
+      const callback = rest.at(-1);
+      if (typeof callback === "function") (callback as (error: null) => void)(null);
       if (message.type === "finish") {
         clearTimeout(loading);
         child.exit();

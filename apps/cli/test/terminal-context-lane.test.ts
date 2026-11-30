@@ -4,9 +4,12 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { connect, createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 
-import { serveTerminalContextLane } from "../src/terminal-context-lane.js";
+import {
+  serveTerminalContextLane,
+  type TerminalContextLaneChannel,
+} from "../src/terminal-context-lane.js";
 import { startTerminalContextLanes } from "../src/terminal-context-lanes.js";
 import {
   terminalContextEnvironment,
@@ -62,26 +65,34 @@ async function directory() {
 }
 
 /**
- * A lane process speaking the lane protocol: it answers `A`, waits for `G`, and answers once the
- * test's release file for its request exists, so a test can hold a lane busy.
+ * A lane process speaking the lane protocol: it says it received a passed connection, answers `A`
+ * once the server released its copy, waits for `G`, and answers once the test's release file for
+ * its request exists, so a test can hold a lane busy.
  */
 const LANE = `
 import { existsSync } from "node:fs";
 const lane = process.argv[2];
+let passed;
 process.on("message", (message, socket) => {
   if (message.type === "finish") process.exit(0);
-  socket.write("A");
-  socket.once("data", () => {
-    process.send({ type: "served", kind: message.request.kind });
+  if (message.type === "request") {
+    passed = { message, socket };
+    return process.send({ type: "received" });
+  }
+  if (message.type !== "released") return;
+  const { message: handed, socket: connection } = passed;
+  connection.write("A");
+  connection.once("data", () => {
+    process.send({ type: "served", kind: handed.request.kind });
     const answer = () => {
-      if (message.request.cwd !== "/hold" || existsSync(process.argv[3])) {
-        socket.end(JSON.stringify({ ok: true, stdout: "lane " + lane + "\\n", stderr: "", exitCode: 0, launches: [] }) + "\\n");
+      if (handed.request.cwd !== "/hold" || existsSync(process.argv[3])) {
+        connection.end(JSON.stringify({ ok: true, stdout: "lane " + lane + "\\n", stderr: "", exitCode: 0, launches: [] }) + "\\n");
         process.send({ type: "idle" });
       } else setTimeout(answer, 10);
     };
     answer();
   });
-  socket.resume();
+  connection.resume();
 });
 process.send({ type: "ready" });
 `;
@@ -94,6 +105,7 @@ it("serves one hook itself, and starts a lane process for the hooks that overflo
   let lanesReady!: () => void;
   const readiness = new Promise<void>((done) => (lanesReady = done));
   const starts: number[] = [];
+  const releases: number[] = [];
   const lanes = startTerminalContextLanes({
     count: 1,
     start: (lane) =>
@@ -101,6 +113,7 @@ it("serves one hook itself, and starts a lane process for the hooks that overflo
         stdio: ["ignore", "ignore", "inherit", "ipc"],
       }),
     onStart: (lane) => starts.push(lane),
+    onRelease: (_lane, bytesRead) => releases.push(bytesRead),
     onMessage: (lane, message) => {
       if (message.type === "ready") lanesReady();
       if (message.type === "served") served.push([lane, message.kind]);
@@ -175,22 +188,56 @@ it("serves one hook itself, and starts a lane process for the hooks that overflo
     [2, "prompt"],
     [1, "prompt"],
   ]);
+  // The server let go of the passed connection before the lane answered `A`, so it read nothing
+  // of what the client sent after that.
+  expect(releases).toEqual([0]);
 });
 
-/** A channel stand-in for the lane's side of IPC. */
+/**
+ * A channel stand-in for the lane's side of IPC. Closed, it answers a send as Node does: the
+ * callback gets the error, and without one the channel emits `error`.
+ */
 function channel() {
   const emitter = new EventEmitter();
   const sent: unknown[] = [];
+  let open = true;
+  let withoutCallback = 0;
   return {
     sent,
+    withoutCallback: () => withoutCallback,
     deliver: (message: unknown, socket?: Socket) => emitter.emit("message", message, socket),
-    channel: {
-      send: (message: unknown) => void sent.push(message),
-      on: (event: "message", listener: (message: unknown, socket?: unknown) => void) =>
-        void emitter.on(event, listener),
+    /** Passes a connection as the server does, and releases it once the lane says it holds it. */
+    pass(passedRequest: TerminalContextRequest, socket: Socket, rest = "", late = "") {
+      emitter.emit("message", { type: "request", request: passedRequest, rest }, socket);
+      expect(sent.at(-1)).toEqual({ type: "received" });
+      emitter.emit("message", { type: "released", rest: late });
     },
+    close() {
+      open = false;
+      emitter.emit("disconnect");
+    },
+    channel: {
+      send(message: unknown, callback?: (error: Error | null) => void) {
+        if (callback === undefined) withoutCallback += 1;
+        if (open) {
+          sent.push(message);
+          callback?.(null);
+          return true;
+        }
+        const error = new Error("Channel closed");
+        queueMicrotask(() =>
+          callback === undefined ? emitter.emit("error", error) : callback(error),
+        );
+        return false;
+      },
+      on: (event: string, listener: (...values: never[]) => void) =>
+        void emitter.on(event, listener as (...values: unknown[]) => void),
+    } as TerminalContextLaneChannel,
   };
 }
+
+const types = (sent: readonly unknown[]) =>
+  sent.map((message) => (message as { type: string }).type);
 
 /** A connected pair: the client end and the end the server would hand a lane. */
 async function connectedPair() {
@@ -227,11 +274,14 @@ it("runs a handed request once its client commits, and tells the server when it 
   let received = "";
   client.on("data", (chunk) => (received += chunk));
   const closed = new Promise<void>((done) => client.once("close", done));
-  // The request and its commit can arrive together: the server hands over the bytes it read.
-  lane.deliver(
-    { type: "request", request: request(), rest: Buffer.from("G").toString("base64") },
-    server,
-  );
+  // The lane says it holds the connection, and answers nothing before the server let go of its copy.
+  lane.deliver({ type: "request", request: request(), rest: "" }, server);
+  expect(lane.sent).toEqual([{ type: "ready" }, { type: "received" }]);
+  await new Promise((done) => setTimeout(done, 30));
+  expect(received).toBe("");
+  expect(ran).toEqual([]);
+  // A commit the server read before it let go arrives with the release, and counts.
+  lane.deliver({ type: "released", rest: Buffer.from("G").toString("base64") });
   await new Promise<void>((done) => {
     const wait = () => (ran.length > 0 ? done() : setTimeout(wait, 5));
     wait();
@@ -246,11 +296,9 @@ it("runs a handed request once its client commits, and tells the server when it 
   expect(received.slice(0, 1)).toBe("A");
   expect(JSON.parse(received.slice(1))).toMatchObject({ ok: true, stdout: "{}\n" });
   expect(served.busy()).toBe(false);
-  expect(lane.sent.slice(1).map((message) => (message as { type: string }).type)).toEqual([
-    "served",
-    "answered",
-    "idle",
-  ]);
+  expect(types(lane.sent)).toEqual(["ready", "received", "served", "answered", "idle"]);
+  // Every send carried a callback: without one, a closed channel would end the lane's process.
+  expect(lane.withoutCallback()).toBe(0);
   lane.deliver({ type: "finish" });
   expect(asked).toBe(1);
 });
@@ -270,7 +318,7 @@ it("frees the lane when a handed client leaves before committing, running nothin
   });
   const { client, server } = await connectedPair();
   client.on("data", () => client.destroy());
-  lane.deliver({ type: "request", request: request(), rest: "" }, server);
+  lane.pass(request(), server);
   await new Promise<void>((done) => {
     const wait = () =>
       lane.sent.some((message) => (message as { type: string }).type === "idle")
@@ -295,18 +343,109 @@ it("does not report a lane idle that overran, since it exits next", async () => 
   const { client, server } = await connectedPair();
   const closed = new Promise<void>((done) => client.once("close", done));
   client.resume();
-  lane.deliver(
-    { type: "request", request: request(), rest: Buffer.from("G").toString("base64") },
-    server,
-  );
+  lane.pass(request(), server, Buffer.from("G").toString("base64"));
   await closed;
   await new Promise<void>((done) => {
     const wait = () => (overruns.length > 0 ? done() : setTimeout(wait, 5));
     wait();
   });
-  expect(lane.sent.map((message) => (message as { type: string }).type)).toEqual([
-    "ready",
-    "served",
-    "answered",
-  ]);
+  expect(types(lane.sent)).toEqual(["ready", "received", "served", "answered"]);
+});
+
+/** A real IPC channel to a stand-in server process, which the test ends as an overrun ends one. */
+function serverProcess() {
+  const child = spawn(
+    process.execPath,
+    ["-e", "process.on('message', () => {}); setInterval(() => {}, 1000);"],
+    {
+      stdio: ["ignore", "ignore", "inherit", "ipc"],
+    },
+  );
+  cleanups.push(async () => void child.kill("SIGKILL"));
+  return {
+    channel: child as unknown as TerminalContextLaneChannel,
+    deliver: (message: unknown, socket?: Socket) => child.emit("message", message, socket),
+    /** Ends the server and waits until this side's channel is closed. */
+    exit: () =>
+      new Promise<void>((done) => {
+        child.once("disconnect", done);
+        child.kill("SIGKILL");
+      }),
+  };
+}
+
+it("finishes the hook it holds, and its records, after its server exited", async () => {
+  const server = serverProcess();
+  let recorded!: () => void;
+  const records = new Promise<boolean>((done) => (recorded = () => done(true)));
+  let wrote = false;
+  const lane = serveTerminalContextLane({
+    channel: server.channel,
+    runner: {
+      // Answered before its records, which continue while the lane stays busy (ADR-0636).
+      run: async () => ({
+        stdout: "{}\n",
+        stderr: "",
+        exitCode: 0,
+        overran: false,
+        drain: async () => (wrote = await records),
+      }),
+    },
+    onFinish: () => undefined,
+  });
+  const { client, server: passed } = await connectedPair();
+  let received = "";
+  client.on("data", (chunk) => {
+    received += chunk;
+    if (received === "A") client.write("G");
+  });
+  const closed = new Promise<void>((done) => client.once("close", done));
+  server.deliver({ type: "request", request: request(), rest: "" }, passed);
+  server.deliver({ type: "released", rest: "" });
+  await closed;
+  expect(JSON.parse(received.slice(1))).toMatchObject({ ok: true, stdout: "{}\n" });
+  // The server's own hook overran and it exited while this lane still records its hook.
+  await server.exit();
+  expect(lane.busy()).toBe(true);
+  recorded();
+  // Telling a server that is gone must not end the lane: the records are written, and it drains.
+  await lane.finish();
+  await new Promise((done) => setTimeout(done, 30));
+  expect(wrote).toBe(true);
+  expect(lane.busy()).toBe(false);
+});
+
+it("serves a client that commits after the server exited, with or without the server's release", async () => {
+  for (const released of [true, false]) {
+    const server = serverProcess();
+    const ran: TerminalContextRequest[] = [];
+    const lane = serveTerminalContextLane({
+      channel: server.channel,
+      runner: {
+        run: async (handed) => (
+          ran.push(handed),
+          { stdout: "{}\n", stderr: "", exitCode: 0, overran: false }
+        ),
+      },
+      onFinish: () => undefined,
+    });
+    const { client, server: passed } = await connectedPair();
+    let received = "";
+    client.on("data", (chunk) => (received += chunk));
+    const closed = new Promise<void>((done) => client.once("close", done));
+    server.deliver({ type: "request", request: request(), rest: "" }, passed);
+    if (released) server.deliver({ type: "released", rest: "" });
+    // The server exits, as after its own overrun. Its copy of the connection closes with it, so
+    // a lane still waiting for the release answers `A` on its own.
+    await server.exit();
+    await vi.waitFor(() => expect(received).toBe("A"));
+    // The client commits 110 ms later; the lane reports `served` into a closed channel.
+    await new Promise((done) => setTimeout(done, 110));
+    client.write("G");
+    await closed;
+    expect(JSON.parse(received.slice(1))).toMatchObject({ ok: true, stdout: "{}\n" });
+    expect(ran).toHaveLength(1);
+    await lane.finish();
+    expect(lane.busy()).toBe(false);
+  }
 });
