@@ -22,15 +22,25 @@ async function sources(directory = join(root, "src")): Promise<string[]> {
 }
 
 describe("the message catalog", () => {
-  it("keeps the compiled English catalog current", async () => {
+  it("keeps the compiled English catalogs current, and Lervo's command sentences out of the start screen's", async () => {
     const directory = await mkdtemp(join(tmpdir(), "lervo-ade-catalog-"));
     try {
-      const fresh = join(directory, "en.json");
-      await compileCatalog("en", fresh);
-      expect(
-        await readFile(join(root, "src/i18n/generated/en.json"), "utf8"),
-        "Run `pnpm --filter @lervo/ade generate` to recompile the catalog.",
-      ).toBe(await readFile(fresh, "utf8"));
+      await compileCatalog("en", directory);
+      for (const name of ["en.json", "en.conversation.json"])
+        expect(
+          await readFile(join(root, "src/i18n/generated", name), "utf8"),
+          "Run `pnpm --filter @lervo/ade generate` to recompile the catalog.",
+        ).toBe(await readFile(join(directory, name), "utf8"));
+      const [start, conversation] = await Promise.all(
+        ["en.json", "en.conversation.json"].map(
+          async (name) =>
+            Object.keys(JSON.parse(await readFile(join(directory, name), "utf8"))) as string[],
+        ),
+      );
+      // The start screen's bundle carries no command sentence, and nothing else leaves it.
+      expect(start?.filter((id) => id.startsWith("lervo.command."))).toEqual([]);
+      expect(conversation?.every((id) => id.startsWith("lervo.command."))).toBe(true);
+      expect(conversation?.length).toBeGreaterThan(100);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
