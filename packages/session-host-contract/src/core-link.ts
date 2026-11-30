@@ -149,10 +149,11 @@ export const transcriptReadRequestSchema = request(
  * whose `workspace.list` advertises `session.exited`, so an older core never receives it. The
  * core records `terminal.session.ended` unless the provider's own `SessionEnd` hook already did.
  *
- * The session host closes the run's decoder (`decoder.close`) before it sends the report. One
- * session runs again under a new decoder, so `decoderId` says which run ended; the session host
- * sends it only to a core that advertises `session.decoder`, and omits it for a run whose
- * decoder the core never opened.
+ * One session runs again under a new decoder, so `decoderId` says which run ended; the session
+ * host sends it only to a core that advertises `session.decoder`, and omits it for a run whose
+ * decoder the core never opened. Before the report, the session host closes the run's decoder
+ * (`decoder.close`) on a core that advertises `room.interrupted`, which says that the core
+ * closes a turn its session ended in as interrupted, without routing it.
  */
 export const sessionExitedRequestSchema = request(
   "SessionExitedRequest",

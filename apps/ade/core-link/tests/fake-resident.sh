@@ -10,7 +10,8 @@
 # choices and the reply "allow\n", and answers `decoder.answer` with "Blue\n". "joins" also
 # advertises `room.join`, and "running" `room.join` and `room.running`; both record each
 # `room.join` and answer it with a joined session.
-# "closing" also advertises `session.decoder`. Every release records each `decoder.close`.
+# "naming" also advertises `session.decoder`, and "closing" `session.decoder` and `room.interrupted`.
+# Every release records each `decoder.close`.
 # Its second argument, when given, is a file that collects every `session.exited`,
 # `decoder.open`, `decoder.send`, and `decoder.interrupt` it receives (an "older" release ends on a
 # `decoder.open` that names a session and on any `decoder.interrupt`),
@@ -75,7 +76,8 @@ while IFS= read -r line; do
           case "$release" in
             older) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[]}}\n' "$id" ;;
             rooms) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.deliveries"]}}\n' "$id" ;;
-            closing) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","session.decoder"]}}\n' "$id" ;;
+            naming) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","session.decoder"]}}\n' "$id" ;;
+            closing) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","session.decoder","room.interrupted"]}}\n' "$id" ;;
             joins) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","room.join"]}}\n' "$id" ;;
             running) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","room.join","room.running"]}}\n' "$id" ;;
             questions) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.questions"]}}\n' "$id" ;;

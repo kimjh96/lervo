@@ -57,6 +57,10 @@ const DECODER_DELIVERIES: &str = "decoder.deliveries";
 /// `decoder.interrupt`, which stops a native session's running turn. An older resident process
 /// ends the link on a request it cannot validate, so only one that advertised it hears it.
 const DECODER_INTERRUPT: &str = "decoder.interrupt";
+/// A core that advertises it closes a turn whose end it never saw as interrupted, without
+/// routing it. Every resident process answers `decoder.close`, but only such a core hears it
+/// when a session ends: any other would send the turn's last message as its answer.
+const ROOM_INTERRUPTED: &str = "room.interrupted";
 /// `decoder.send`'s `images`, which carry pictures in the user's message. An older resident
 /// process rejects the request, so only one that advertised it hears it.
 const DECODER_IMAGES: &str = "decoder.images";

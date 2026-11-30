@@ -215,8 +215,13 @@ async fn reports_an_exit_only_to_a_process_that_advertised_it() {
 }
 
 #[tokio::test]
-async fn closes_an_ended_sessions_decoder_and_names_it_in_the_exit_report() {
-    for (release, named) in [("current", false), ("closing", true)] {
+async fn closes_an_ended_sessions_decoder_and_names_it_only_where_a_process_advertised_each() {
+    // Closing and naming are advertised apart: `room.interrupted` and `session.decoder`.
+    for (release, closes, named) in [
+        ("current", false, false),
+        ("naming", false, true),
+        ("closing", true, true),
+    ] {
         let reports = std::env::temp_dir().join(format!(
             "lervo-decoder-close-{release}-{}.log",
             std::process::id()
@@ -238,12 +243,16 @@ async fn closes_an_ended_sessions_decoder_and_names_it_in_the_exit_report() {
         decoder.send("hi").await;
         let opened = collected(&reports, "decoder.open");
         let decoder_id = opened[0]["decoderId"].as_str().unwrap().to_owned();
+        // The decoder answers its ID whether or not its process hears the close. A process
+        // that did not advertise `room.interrupted` hears none: it would send an interrupted
+        // turn's last message as the turn's answer. Closing twice sends one request.
         assert_eq!(decoder.close().await.as_deref(), Some(decoder_id.as_str()));
-        // Closing twice sends one request: the core already forgot the decoder.
         assert_eq!(decoder.close().await.as_deref(), Some(decoder_id.as_str()));
         let closed = collected(&reports, "decoder.close");
-        assert_eq!(closed.len(), 1, "{release}");
-        assert_eq!(closed[0]["decoderId"], decoder_id.as_str());
+        assert_eq!(closed.len(), usize::from(closes), "{release}");
+        if let Some(close) = closed.first() {
+            assert_eq!(close["decoderId"], decoder_id.as_str());
+        }
 
         core.session_exited(&launch.session_id, Some(0), Some(&decoder_id))
             .await;
