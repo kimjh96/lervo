@@ -8,6 +8,7 @@ This specification holds the mechanics of [ADR-0687](../../decisions/knowledge/s
 - This page: writes, versions, conflicts, the unreachable Hub, and multiple hosts.
 - [Delivery](knowledge-store/delivery.md): what reaches an agent, when, within which bound, and where consequential actions are held.
 - [Events](knowledge-store/events.md): every event's fields, privacy, and failure meaning.
+- [Rule lifecycle](knowledge-store/rule-lifecycle.md): how an owner rule is sorted, weighted, measured, and consolidated, and its five states.
 - [Migration](knowledge-store/migration.md): the inventory, migration phases, authority precedence, repository checks, and rollback.
 - [Rollout](knowledge-store/rollout.md): the implementation pull requests and the documents each one updates.
 - [The baseline](../../evidence/quality/knowledge-store-baseline.md): the numbers before the change and the checks that end it.
