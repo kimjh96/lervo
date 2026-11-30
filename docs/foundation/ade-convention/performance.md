@@ -72,7 +72,7 @@ A conversation can grow without limit. No layer may hold or render all of it.
 - **Virtualized rendering.** The conversation list renders only visible items and a small overscan. Item heights are measured once and cached by item and width.
 - **Immutable history.** A completed message never renders again. Only the streaming tail updates.
 - **Frame-bound streaming.** Streamed deltas are coalesced to at most one UI update per animation frame.
-- **Deferred heavy content.** Large tool output starts collapsed and loads on demand. Markdown is parsed only for visible items and block by block: a block whose text is final is parsed and rendered once, so a complete item parses once, and the streaming one parses only its last block each frame. S1.6c measured the parser below a frame's budget even for a 163 KB message (4.5 ms), so it runs on the main thread; syntax highlighting, when it arrives, is measured the same way before it may join it. The Markdown renderer is its own chunk, loaded right after the interface starts.
+- **Deferred heavy content.** Large tool output starts collapsed and loads on demand. Markdown is parsed only for visible items and block by block: a block whose text is final is parsed and rendered once, so a complete item parses once, and the streaming one parses only its last block each frame and then once more, whole, when it finishes. S1.6c measured the parser below a frame's budget even for a 163 KB message (4.5 ms), so it runs on the main thread; syntax highlighting, when it arrives, is measured the same way before it may join it. The Markdown renderer is its own chunk, loaded right after the interface starts.
 
 ## Measurement
 
