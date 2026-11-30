@@ -6,7 +6,7 @@
 
 The `cli-release-preparation` group serializes effects without cancellation. The job retains actions, contents, and pull-request write permissions, full-history checkout, frozen installation, and Node 22.13.0. It contains no npm publication or staging command.
 
-Admission validates the workflow ID, repository, exact revision, branch, event, successful conclusion, aggregate job, and current remote main. Stale or unsupported observations perform no release mutation; API failures grant no authority. With no pending intent, planning additionally requires full source CI and skips unsupported light runs before dependency installation. Source release completion uses the source parent as an explicit base, including manual retries.
+Admission validates the workflow ID, repository, exact revision, branch, event, successful conclusion, aggregate job, and current remote main. Stale or unsupported observations perform no release mutation; API failures grant no authority. A rate-limited GitHub read during admission or release matrix planning, HTTP 403 "API rate limit exceeded" or a secondary limit or 429, waits 1, 2, 4 and 8 minutes and reads again, logging `github_api_rate_limited` each time. It then fails as before; any other API failure fails at once. With no pending intent, planning additionally requires full source CI and skips unsupported light runs before dependency installation. Source release completion uses the source parent as an explicit base, including manual retries.
 
 ## Generation and reviewed candidate
 

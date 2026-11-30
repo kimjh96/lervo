@@ -7,12 +7,12 @@ import {
   planReleaseMatrix,
   ReleaseMatrixPlanError,
 } from "../lib/cli-release-matrix-reuse.mjs";
+import { createGitHubApi } from "../lib/github-api-retry.mjs";
 
 const repositoryRoot = resolve(import.meta.dirname, "../../..");
 const git = (...args) =>
   execFileSync("git", args, { cwd: repositoryRoot, encoding: "utf8" }).trim();
-const githubApi = (path) =>
-  JSON.parse(execFileSync("gh", ["api", path], { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 }));
+const githubApi = createGitHubApi({ maxBuffer: 8 * 1024 * 1024 });
 
 try {
   const repository = process.env.GITHUB_REPOSITORY ?? "";
