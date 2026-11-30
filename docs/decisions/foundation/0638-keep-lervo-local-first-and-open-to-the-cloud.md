@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-11-26
 Part of: [ADR-0637](../execution/applications/0637-build-projects-agents-and-conversations-in-the-ade-on-the-core.md)
+Amended by: [ADR-0688](../coordination/hosts/0688-run-one-hub-per-organization-and-place-each-agent-on-a-worker.md) (proposed; the Hub becomes the original for conversations, rooms, agents, claims, leases, and checkpoints, and the node role becomes the worker role)
 Related: [ADR-0169](../distribution/0169-user-local-repository-registration-and-resolution.md), [ADR-0386](../coordination/conversations/0386-organization-teams-and-agent-identities.md), [ADR-0467](../knowledge/documents/0467-capture-owner-turns-semantically-in-the-knowledge-resident.md)
 
 ## Context

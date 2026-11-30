@@ -97,6 +97,10 @@ routes:
     path: release/packaging
     priority: 87
     description: "Scope carried from the legacy title terms: release; publish; publication; npm; package."
+  - id: coordination.hosts
+    path: coordination/hosts
+    priority: 86
+    description: "Where agents work: the organization's one Hub, workers, per-agent placement, turn checkpoints, device pairing, and network paths."
   - id: coordination.deliberation
     path: coordination/deliberation
     priority: 84
