@@ -48,7 +48,7 @@ it("refuses a branch set unless required discriminator values prove exclusivity"
   }
 });
 
-it("compiles every selected writer discriminator through schema 18", () => {
+it("compiles every selected writer discriminator through schema 19", () => {
   const ids = coordinateDataValidatorIds({ addSchema() {} }, schema());
   expect(Object.keys(ids)).toEqual([
     "v1",
@@ -69,5 +69,6 @@ it("compiles every selected writer discriminator through schema 18", () => {
     "v16",
     "v17",
     "v18",
+    "v19",
   ]);
 });
