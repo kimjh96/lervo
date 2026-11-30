@@ -2,24 +2,27 @@
 //! "List changes"): it asks each resident process to watch them, and asks an unreachable core
 //! again until it answers.
 
+use std::sync::{MutexGuard, PoisonError};
 use std::time::Instant;
 
 use lervo_session_protocol::core_link::CoreLinkResponse;
 use serde_json::json;
 
-use crate::{COMMAND_DEADLINE, CoreLink, lock, reviving};
+use crate::reviving::{self, Reviving};
+use crate::{COMMAND_DEADLINE, CoreLink};
 
 /// `changes.watch`, after which a resident process reports each list of the interface that
 /// changes outside the link. An older process ends the link on it, so only one that advertised
 /// it hears it.
-pub(crate) const CHANGES_WATCH: &str = "changes.watch";
+const CHANGES_WATCH: &str = "changes.watch";
 
 impl CoreLink {
     /// Asks the resident process of `generation` to report the lists that change outside the
-    /// link, once per process and without holding up the answer that advertised it. A process
-    /// that refuses or ends first is asked again at its next advertisement.
+    /// link, when it advertised that it can: once per process and without holding up the answer
+    /// that advertised it. A process that refuses or ends first is asked again at its next
+    /// advertisement.
     pub(crate) fn watch_changes(&self, generation: u64) {
-        if !self.link.begin_watch(generation) {
+        if !self.advertised_by(generation, CHANGES_WATCH) || !self.link.changes().ask(generation) {
             return;
         }
         let core = self.clone();
@@ -33,7 +36,7 @@ impl CoreLink {
                 )
                 .await;
             let armed = matches!(asked, Ok((CoreLinkResponse::CoreResultResponse(_), _)));
-            core.link.end_watch(generation, armed);
+            core.link.changes().answered(generation, armed);
         });
     }
 
@@ -44,7 +47,7 @@ impl CoreLink {
     /// as changed, through its watch once that runs, or here when it has none, and the
     /// interface loads them again.
     pub(crate) fn revive(&self) {
-        if !self.link.listening() || !lock(&self.reviving).begin(Instant::now()) {
+        if !self.link.changes().listening() || !self.reviving().begin(Instant::now()) {
             return;
         }
         let core = self.clone();
@@ -58,9 +61,13 @@ impl CoreLink {
                 }
             }
             if reached && core.advertiser_of(CHANGES_WATCH).is_none() {
-                core.link.report_every_list();
+                core.link.changes().every_list();
             }
-            lock(&core.reviving).end(reached, Instant::now());
+            core.reviving().end(reached, Instant::now());
         });
+    }
+
+    fn reviving(&self) -> MutexGuard<'_, Reviving> {
+        self.reviving.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }

@@ -43,6 +43,11 @@ export type HostedDecodedContent =
       readonly kind: "peer_message";
       readonly from: string;
       readonly text: string;
+      /** The conversation a turn crossed from, and how it relates to this one (ADR-0670). */
+      readonly origin?: {
+        readonly workspaceId: string;
+        readonly relation?: "parent" | "sub" | "own";
+      };
     }
   | {
       readonly kind: "lervo_notice";

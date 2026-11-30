@@ -3,18 +3,22 @@
 //! reaches over the core-link protocol.
 //!
 //! Requests that wait on the core time out, and a process that exits is started again on the next
-//! request, so the session host keeps serving its sessions whatever the core does.
+//! request, so the session host keeps serving its sessions whatever the core does. When the CLI
+//! is upgraded, new work moves to a process from the new executable while the old one finishes
+//! the turns it holds.
 
+mod changes;
 mod decoder;
 mod events;
 mod failures;
 mod link;
 mod lists;
+mod process;
 mod program;
 mod reviving;
 mod watching;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -28,8 +32,8 @@ use lervo_session_protocol::core_link::{CoreLinkCodec, CoreLinkResponse};
 use serde_json::{Map, Value, json};
 
 pub use decoder::LinkDecoder;
-use link::Link;
 pub use link::LinkError;
+use link::{Followed, Link, Route};
 use reviving::Reviving;
 
 /// How long a command such as `workspace.start` may take.
@@ -60,18 +64,16 @@ const DECODER_IMAGES: &str = "decoder.images";
 /// A core that advertises it shows the agents' questions with choices and answers them through
 /// `decoder.answer`, so this session host asks it to launch native sessions that ask that way.
 const DECODER_QUESTIONS: &str = "decoder.questions";
-/// The commands a resident process named in its last workspace list.
-struct Advertised {
-    generation: u64,
-    commands: BTreeSet<String>,
-}
+
+/// The commands each running resident process named in its last workspace list, by generation.
+type Advertised = BTreeMap<u64, BTreeSet<String>>;
 
 /// The Lervo core through the resident process.
 #[derive(Clone)]
 pub struct CoreLink {
     link: Arc<Link>,
     next_decoder: Arc<AtomicU64>,
-    advertised: Arc<Mutex<Option<Advertised>>>,
+    advertised: Arc<Mutex<Advertised>>,
     /// Whether the session host is trying an unreachable core again on its own.
     reviving: Arc<Mutex<Reviving>>,
 }
@@ -82,7 +84,7 @@ impl CoreLink {
         Ok(Self {
             link: Arc::new(Link::new(program, arguments, CoreLinkCodec::new()?)),
             next_decoder: Arc::new(AtomicU64::new(1)),
-            advertised: Arc::new(Mutex::new(None)),
+            advertised: Arc::new(Mutex::new(BTreeMap::new())),
             reviving: Arc::new(Mutex::new(Reviving::default())),
         })
     }
@@ -93,9 +95,10 @@ impl CoreLink {
             .map(|(response, _)| response)
     }
 
-    /// Sends `request`, only to the resident process of `generation` when one is given, and
-    /// answers with the generation that answered. With `refresh`, an outdated process is replaced
-    /// first; only base commands refresh, so a new process advertises its commands at once.
+    /// Sends `request`, only to the resident process of `generation` while it is current when one
+    /// is given, and answers with the generation that answered. With `refresh`, new work first
+    /// moves to the installed executable when it changed; only base commands refresh, so a new
+    /// process advertises its commands at once.
     async fn ask_on(
         &self,
         request: Value,
@@ -103,13 +106,25 @@ impl CoreLink {
         generation: Option<u64>,
         refresh: bool,
     ) -> Result<(CoreLinkResponse, u64), Failure> {
-        let Value::Object(request) = request else {
-            return Err(Failure::new(FailureCode::ApplicationFailed));
-        };
-        self.link
-            .request(request, deadline, generation, refresh)
+        let route = generation.map_or(Route::Current, Route::Only);
+        self.ask_along(request, deadline, route, refresh)
             .await
             .map_err(|error| failures::from_link(&error))
+    }
+
+    /// Sends `request` along `route`, keeping the link's own error, so a stream decoder can tell
+    /// that its process no longer runs.
+    async fn ask_along(
+        &self,
+        request: Value,
+        deadline: Duration,
+        route: Route,
+        refresh: bool,
+    ) -> Result<(CoreLinkResponse, u64), LinkError> {
+        let Value::Object(request) = request else {
+            return Err(LinkError::Unavailable);
+        };
+        self.link.request(request, deadline, route, refresh).await
     }
 
     async fn launch(&self, request: Value) -> Result<CommandOutcome, Failure> {
@@ -149,25 +164,35 @@ impl CoreLink {
 }
 
 impl CoreLink {
-    /// The generation of the resident process that advertised `command`, if any did.
-    fn advertiser_of(&self, command: &str) -> Option<u64> {
-        let advertised = self
-            .advertised
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        advertised
-            .as_ref()
-            .filter(|advertised| advertised.commands.contains(command))
-            .map(|advertised| advertised.generation)
-    }
-
-    /// The generation whose commands are recorded, if any.
-    fn advertised_generation(&self) -> Option<u64> {
+    fn advertised(&self) -> std::sync::MutexGuard<'_, Advertised> {
         self.advertised
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .as_ref()
-            .map(|advertised| advertised.generation)
+    }
+
+    /// The generation of the newest resident process that advertised anything, when it advertised
+    /// `command`. New work goes by it, so a command a newer process stopped advertising is never
+    /// sent on an older one's word.
+    fn advertiser_of(&self, command: &str) -> Option<u64> {
+        self.advertised()
+            .last_key_value()
+            .filter(|(_, commands)| commands.contains(command))
+            .map(|(generation, _)| *generation)
+    }
+
+    /// Whether the resident process of `generation` advertised `command`: a stream decoder asks
+    /// about its own process, which may be draining.
+    fn advertised_by(&self, generation: u64, command: &str) -> bool {
+        self.advertised()
+            .get(&generation)
+            .is_some_and(|commands| commands.contains(command))
+    }
+
+    /// The newest generation whose commands are recorded, if any.
+    fn advertised_generation(&self) -> Option<u64> {
+        self.advertised()
+            .last_key_value()
+            .map(|(generation, _)| *generation)
     }
 
     /// Asks the resident process of `generation`, or the one running now when `None`, for its
@@ -195,9 +220,10 @@ impl CoreLink {
         valid
     }
 
-    /// Records the commands a workspace list named. An older core names none.
+    /// Records the commands a workspace list named, and asks a process that named
+    /// `changes.watch` to watch the interface's lists. An older core names none.
     fn record_advertised(&self, generation: u64, result: &Map<String, Value>) {
-        let commands: BTreeSet<String> = result
+        let commands = result
             .get("commands")
             .and_then(Value::as_array)
             .map(|commands| {
@@ -208,17 +234,12 @@ impl CoreLink {
                     .collect()
             })
             .unwrap_or_default();
-        let watches = commands.contains(lists::CHANGES_WATCH);
-        *self
-            .advertised
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = Some(Advertised {
-            generation,
-            commands,
-        });
-        if watches {
-            self.watch_changes(generation);
-        }
+        let mut advertised = self.advertised();
+        // Only running processes' records stay, so the map is as small as the processes.
+        advertised.retain(|recorded, _| *recorded == generation || self.link.runs(*recorded));
+        advertised.insert(generation, commands);
+        drop(advertised);
+        self.watch_changes(generation);
     }
 }
 
@@ -298,25 +319,47 @@ impl Core for CoreLink {
         Ok(outcome)
     }
 
-    async fn outdated(&self) -> bool {
-        self.link.stale().await
+    /// Moves new work to a process from the installed executable when it changed and that
+    /// process answered its workspace list, whose commands are recorded at once, so newer
+    /// commands reach it before the interface's next list. Answers whether an outdated process
+    /// still takes new work, because the installed one could not start or did not answer.
+    async fn follow_install(&self) -> bool {
+        match self.link.follow(COMMAND_DEADLINE).await {
+            Followed::Current => false,
+            Followed::Swapped(generation, result) => {
+                self.record_advertised(generation, &result);
+                false
+            }
+            Followed::Outdated => true,
+        }
     }
 
     fn report_changes(&self, sink: ChangeSink) {
-        self.link.report_changes(sink);
+        self.link.changes().listen(sink);
     }
 
     /// Sends the report only to the resident process that advertised `session.exited`; an older
-    /// one ends the link on a request it cannot validate. The answer only says what was recorded.
+    /// one ends the link on a request it cannot validate. When a swap replaced that process
+    /// before the new one's commands were recorded, it asks the current one once and sends the
+    /// report there. The answer only says what was recorded.
     async fn session_exited(&self, session_id: &str, exit_code: Option<u8>) {
-        let Some(generation) = self.advertiser_of(SESSION_EXITED) else {
-            return;
-        };
         let request =
             json!({"kind": SESSION_EXITED, "sessionId": session_id, "exitCode": exit_code});
-        let _ = self
-            .ask_on(request, COMMAND_DEADLINE, Some(generation), false)
-            .await;
+        for _ in 0..2 {
+            let Some(generation) = self.advertiser_of(SESSION_EXITED) else {
+                return;
+            };
+            let route = Route::Only(generation);
+            match self
+                .ask_along(request.clone(), COMMAND_DEADLINE, route, false)
+                .await
+            {
+                Err(LinkError::Replaced) => {
+                    self.refresh_advertised(None, COMMAND_DEADLINE).await;
+                }
+                _ => return,
+            }
+        }
     }
 
     async fn transcript(
@@ -350,8 +393,4 @@ impl Core for CoreLink {
             }
         }
     }
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }

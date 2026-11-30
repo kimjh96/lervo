@@ -2003,6 +2003,9 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 500
+        },
+        "peerOrigin": {
+          "type": "boolean"
         }
       }
     },
@@ -2097,6 +2100,9 @@
           "$ref": "#/$defs/Identifier"
         },
         "deliveries": {
+          "type": "boolean"
+        },
+        "peerOrigin": {
           "type": "boolean"
         }
       }
@@ -2966,6 +2972,26 @@
         "text": {
           "type": "string",
           "maxLength": 262144
+        },
+        "origin": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "workspaceId"
+          ],
+          "properties": {
+            "workspaceId": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "relation": {
+              "type": "string",
+              "enum": [
+                "parent",
+                "sub",
+                "own"
+              ]
+            }
+          }
         }
       }
     },

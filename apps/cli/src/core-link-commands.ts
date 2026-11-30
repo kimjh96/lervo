@@ -17,6 +17,32 @@ export type CommandAnswer =
   | { readonly kind: "result"; readonly run: () => Promise<object> }
   | { readonly kind: "launch"; readonly run: () => Promise<Started> };
 
+/**
+ * The `core.result` that answers request `id` with what `started` prepared: its result, and the
+ * launch as the session host runs it. The settings file the core wrote itself stays out.
+ */
+export function startedAnswer(started: Started, id: number): object {
+  const { launch, ...result } = started;
+  return {
+    kind: "core.result",
+    id,
+    result,
+    launch: {
+      sessionId: started.sessionId,
+      workspaceId: started.workspaceId,
+      conversationMode: launch.mode,
+      provider: started.provider,
+      program: launch.program,
+      arguments: launch.arguments,
+      environment: launch.environment,
+      workingDirectory: launch.workingDirectory,
+      initialInput: launch.initialInput,
+      environmentRemove: launch.environmentRemove,
+      ...("transcript" in started ? { transcript: started.transcript } : {}),
+    },
+  };
+}
+
 type Arguments = Record<string, unknown>;
 
 /** An optional handler's answer, or `command_unsupported` from a core without the handler. */

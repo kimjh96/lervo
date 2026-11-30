@@ -27,6 +27,11 @@ impl Watching {
         true
     }
 
+    /// Whether the process of `generation` is the one asked last, whose reports count.
+    pub(crate) fn watches(&self, generation: u64) -> bool {
+        self.asked == Some(generation)
+    }
+
     /// Records the answer to the ask. True when the watch runs from `now`: what the interface
     /// read before it may be stale, so every list reloads once. A refusal lets the next
     /// advertisement ask again.

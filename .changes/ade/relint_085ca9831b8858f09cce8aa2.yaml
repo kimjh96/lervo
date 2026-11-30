@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_085ca9831b8858f09cce8aa2"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Move new work to an upgraded Lervo CLI at once while the old resident core finishes the turns it holds"

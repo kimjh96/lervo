@@ -5,6 +5,7 @@ import {
   epochMillisecondsSchema,
   identifierSchema,
   parametersSchema,
+  peerOriginSchema,
   sequenceSchema,
 } from "./primitives.js";
 import { imageMarksSchema } from "./image.js";
@@ -76,6 +77,8 @@ export const peerMessageItemSchema = {
     /** The sending session's name, as the provider reported it. */
     from: { type: "string", minLength: 1, maxLength: 128 },
     text: conversationTextSchema,
+    /** The conversation a turn crossed from, and how it relates to this one (ADR-0670). */
+    origin: peerOriginSchema,
   },
 } as const;
 

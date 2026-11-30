@@ -12,7 +12,7 @@ import {
 import { validateCoreLinkRequest } from "@lervo/session-host-contract";
 
 import { errorCode } from "./command-error-output.js";
-import { commandAnswer, type Started } from "./core-link-commands.js";
+import { commandAnswer, type Started, startedAnswer } from "./core-link-commands.js";
 import type { CoreLinkHandlers } from "./core-link-handlers.js";
 import { lines } from "./core-link-lines.js";
 import { ListChangeLink } from "./core-link-list-change-link.js";
@@ -180,7 +180,9 @@ export class CoreLinkServer {
               complete: page.complete,
               items: page.items.map((item) => ({
                 ...item,
-                content: this.annotated(roomTranscriptContent(item.content)),
+                content: this.annotated(
+                  roomTranscriptContent(item.content, request.peerOrigin === true),
+                ),
               })),
             }),
           ),
@@ -201,35 +203,11 @@ export class CoreLinkServer {
 
   private track(id: number, run: () => Promise<Started>): void {
     const task = run().then(
-      (started) => this.answer(started, id),
+      (started) => this.write(JSON.stringify(startedAnswer(started, id))),
       (error: unknown) => this.fail(id, error),
     );
     this.pending.add(task);
     void task.finally(() => this.pending.delete(task));
-  }
-
-  private answer(started: Started, id: number): void {
-    const { launch, ...result } = started;
-    this.write(
-      JSON.stringify({
-        kind: "core.result",
-        id,
-        result,
-        launch: {
-          sessionId: started.sessionId,
-          workspaceId: started.workspaceId,
-          conversationMode: launch.mode,
-          provider: started.provider,
-          program: launch.program,
-          arguments: launch.arguments,
-          environment: launch.environment,
-          workingDirectory: launch.workingDirectory,
-          initialInput: launch.initialInput,
-          environmentRemove: launch.environmentRemove,
-          ...("transcript" in started ? { transcript: started.transcript } : {}),
-        },
-      }),
-    );
   }
 
   private fail(id: number, error: unknown): void {
@@ -264,7 +242,7 @@ export class CoreLinkServer {
         // The session host names a decoder it opened unnamed: keep it, and record the turns it
         // already decoded. Their coordinates are deterministic, so nothing counts twice.
         this.decoderSessions.set(decoderId, request.sessionId);
-        this.rooms.opened(decoderId, request.sessionId, request.deliveries === true);
+        this.rooms.opened(decoderId, request.sessionId, ...roomReads(request));
         const pending = this.pendingUsage.get(decoderId) ?? [];
         this.pendingUsage.delete(decoderId);
         if (pending.length > 0 && reportsUsage(existing))
@@ -276,7 +254,7 @@ export class CoreLinkServer {
       this.pendingUsage.delete(decoderId);
       if (typeof request.sessionId === "string") {
         this.decoderSessions.set(decoderId, request.sessionId);
-        this.rooms.opened(decoderId, request.sessionId, request.deliveries === true);
+        this.rooms.opened(decoderId, request.sessionId, ...roomReads(request));
       } else this.decoderSessions.delete(decoderId);
       this.decoded(request.id, []);
     } catch (error) {
@@ -397,3 +375,7 @@ export class CoreLinkServer {
     return withoutShellOutput(this.handlers.annotate?.(content) ?? content);
   }
 }
+
+/** What a decoder's session host reads: deliveries (ADR-0657) and a peer's origin (ADR-0670). */
+const roomReads = (request: Request) =>
+  [request.deliveries === true, request.peerOrigin === true] as const;

@@ -82,6 +82,7 @@ export function sendHandOffs(
           role: self.roleName,
           message: send.text,
           recent: [],
+          source: workspaceId,
           ...(send.from === undefined
             ? { reason: "sent" as const }
             : {

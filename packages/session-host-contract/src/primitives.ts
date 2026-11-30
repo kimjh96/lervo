@@ -27,3 +27,17 @@ export const parametersSchema = {
     oneOf: [{ type: "string", maxLength: 256 }, { type: "integer" }, { type: "boolean" }],
   },
 } as const;
+
+/**
+ * The conversation a peer message crossed from (ADR-0670): its workspace, which the interface names
+ * and opens, and, for one agent's own conversations, how it relates to the receiving one.
+ */
+export const peerOriginSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["workspaceId"],
+  properties: {
+    workspaceId: identifierSchema,
+    relation: { type: "string", enum: ["parent", "sub", "own"] },
+  },
+} as const;
