@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_6f66c220b5f64e64244c523a"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The context server hands each checked hook to a lane process, so one long Stop or prompt no longer declines other sessions' prompts, Stops, and claims as busy. One lane always runs; up to two more start when hooks overflow and stop after five unused minutes."

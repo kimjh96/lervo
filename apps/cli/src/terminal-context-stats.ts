@@ -2,6 +2,7 @@
 // whether hooks were served, by which lane, and why any were declined (resident-context-socket.md).
 // It holds counts and times only.
 import { readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
 
 export const TERMINAL_CONTEXT_STATS_FILE = "context-stats.json";
 
@@ -19,7 +20,7 @@ function percentile(sorted: readonly number[], fraction: number): number {
 async function removeStaleTemporaries(directory: string, now: number): Promise<void> {
   for (const name of await readdir(directory)) {
     if (!TEMPORARY.test(name) || name === `context-stats.json.${process.pid}.tmp`) continue;
-    const path = `${directory}/${name}`;
+    const path = resolve(directory, name);
     const modified = await stat(path).then(
       (found) => found.mtimeMs,
       () => now,
@@ -35,14 +36,20 @@ export interface TerminalContextStats {
     request?: { kind: string; launcher?: string | undefined; lane?: number },
   ): void;
   answered(kind: string, milliseconds: number): void;
-  /** Notes a lane that exited, after an overrun or a crash, and was restarted. */
-  exited(lane: number): void;
+  /** Notes a lane process that started: the first lane, an overflow, or a restart. */
+  started(lane: number): void;
+  /** Notes a lane that ended: retired as unused, or exited after an overrun or a crash. */
+  ended(lane: number, exit: "retired" | "exited"): void;
   /** Resolves once the latest write landed, so an exit never cuts one short. */
   flush(): Promise<void>;
 }
 
-/** Writes the stats file in the current directory, the store; `lanes` is how many there are. */
-export function terminalContextStats(runtime: string, lanes: number): TerminalContextStats {
+/** Writes the stats file in `directory`, the store; `lanes` is the most that may run. */
+export function terminalContextStats(
+  runtime: string,
+  lanes: number,
+  directory: string,
+): TerminalContextStats {
   const stats = {
     schemaVersion: 1,
     runtime,
@@ -56,8 +63,12 @@ export function terminalContextStats(runtime: string, lanes: number): TerminalCo
     servedKinds: {} as Record<string, number>,
     /** Served hooks by the lane that ran them, `1` first. */
     servedLanes: {} as Record<string, number>,
-    /** Lane exits by lane; each one restarted. */
+    /** Lane process starts by lane: the first lane, each overflow start, and each restart. */
+    laneStarts: {} as Record<string, number>,
+    /** Lanes that exited on their own, after an overrun or a crash, by lane. */
     laneExits: {} as Record<string, number>,
+    /** Lanes after the first that the server stopped as unused, by lane. */
+    laneRetirements: {} as Record<string, number>,
     declined: {} as Record<string, number>,
     lastServedAt: null as string | null,
     /**
@@ -69,7 +80,7 @@ export function terminalContextStats(runtime: string, lanes: number): TerminalCo
       { count: number; p50: number; p95: number; last: number }
     >,
   };
-  void removeStaleTemporaries(".", Date.now()).catch(() => undefined);
+  void removeStaleTemporaries(directory, Date.now()).catch(() => undefined);
   const samples = new Map<string, number[]>();
   const count = (counts: Record<string, number>, key: string) => {
     counts[key] = (counts[key] ?? 0) + 1;
@@ -77,12 +88,12 @@ export function terminalContextStats(runtime: string, lanes: number): TerminalCo
   let writing = Promise.resolve();
   const write = () => {
     const bytes = `${JSON.stringify(stats)}\n`;
-    const temporary = `${TERMINAL_CONTEXT_STATS_FILE}.${process.pid}.tmp`;
+    const temporary = resolve(directory, `${TERMINAL_CONTEXT_STATS_FILE}.${process.pid}.tmp`);
     writing = writing
       .then(async () => {
         // Owner-only whatever mask a served hook applied meanwhile.
         await writeFile(temporary, bytes, { mode: 0o600 });
-        await rename(temporary, TERMINAL_CONTEXT_STATS_FILE);
+        await rename(temporary, resolve(directory, TERMINAL_CONTEXT_STATS_FILE));
       })
       .catch(() => undefined);
   };
@@ -109,8 +120,12 @@ export function terminalContextStats(runtime: string, lanes: number): TerminalCo
       };
       write();
     },
-    exited(lane) {
-      count(stats.laneExits, String(lane));
+    started(lane) {
+      count(stats.laneStarts, String(lane));
+      write();
+    },
+    ended(lane, exit) {
+      count(exit === "retired" ? stats.laneRetirements : stats.laneExits, String(lane));
       write();
     },
     flush: () => writing,

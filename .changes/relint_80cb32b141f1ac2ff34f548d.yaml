@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_80cb32b141f1ac2ff34f548d"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The context server hands each checked hook to one of three lane processes, so one long Stop or prompt no longer declines other sessions' prompts, Stops, and claims as busy; a lane restart leaves the socket up."

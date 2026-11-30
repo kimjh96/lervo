@@ -86,22 +86,23 @@ process.on("message", (message, socket) => {
 process.send({ type: "ready" });
 `;
 
-it("serves hooks at once in separate lane processes, and declines only when every lane is busy", async () => {
+it("starts a second lane process on the first overflow, then serves hooks at once", async () => {
   const root = await directory();
   await writeFile(resolve(root, "lane.mjs"), LANE);
   const release = resolve(root, "release");
   const served: [number, unknown][] = [];
-  let ready = 0;
-  let allReady!: () => void;
-  const readiness = new Promise<void>((done) => (allReady = done));
+  const readied = new Map<number, () => void>();
+  const readiness = [1, 2].map((lane) => new Promise<void>((done) => readied.set(lane, done)));
+  const starts: number[] = [];
   const lanes = startTerminalContextLanes({
     count: 2,
     start: (lane) =>
       spawn(process.execPath, [resolve(root, "lane.mjs"), String(lane), release], {
         stdio: ["ignore", "ignore", "inherit", "ipc"],
       }),
+    onStart: (lane) => starts.push(lane),
     onMessage: (lane, message) => {
-      if (message.type === "ready" && ++ready === 2) allReady();
+      if (message.type === "ready") readied.get(lane)?.();
       if (message.type === "served") served.push([lane, message.kind]);
     },
   });
@@ -119,28 +120,38 @@ it("serves hooks at once in separate lane processes, and declines only when ever
     await server.finish();
   });
   await server.ready;
-  await readiness;
-  // Two long hooks hold both lanes.
-  let accepted = 0;
-  let bothAccepted!: () => void;
-  const both = new Promise<void>((done) => (bothAccepted = done));
-  const onAccepted = () => ++accepted === 2 && bothAccepted();
-  const held = [
-    exchange(
+  await readiness[0];
+  expect(starts).toEqual([1]);
+  const hold = (patch: Partial<TerminalContextRequest> = {}) => {
+    let accepted!: () => void;
+    const acceptance = new Promise<void>((done) => (accepted = done));
+    const answer = exchange(
       socketPath,
-      JSON.stringify(request({ cwd: "/hold", kind: "stop", input: '{"hook_event_name":"Stop"}' })),
-      onAccepted,
-    ),
-    exchange(socketPath, JSON.stringify(request({ cwd: "/hold" })), onAccepted),
-  ];
-  await both;
-  expect(server.busy()).toBe(true);
-  // A third session's hook finds every lane busy; nothing ran for it.
+      JSON.stringify(request({ cwd: "/hold", ...patch })),
+      accepted,
+    );
+    return { acceptance, answer };
+  };
+  // A long Stop holds the only lane running.
+  const first = hold({ kind: "stop", input: '{"hook_event_name":"Stop"}' });
+  await first.acceptance;
+  // Another session's hook is declined, with nothing run for it, and starts the second lane.
   expect(await exchange(socketPath, JSON.stringify(request()))).toBe('{"declined":"busy"}\n');
-  expect(declined).toEqual(["busy"]);
+  expect(starts).toEqual([1, 2]);
+  await readiness[1];
+  // The second lane now takes a hook while the Stop still holds the first.
+  const second = hold();
+  await second.acceptance;
+  expect(server.busy()).toBe(true);
+  // Both lanes busy and no third lane allowed: declined again.
+  expect(await exchange(socketPath, JSON.stringify(request()))).toBe('{"declined":"busy"}\n');
+  expect(declined).toEqual(["busy", "busy"]);
+  expect(starts).toEqual([1, 2]);
   await writeFile(release, "");
-  const answers = (await Promise.all(held)).map((received) => JSON.parse(received.slice(1)).stdout);
-  expect(answers.sort()).toEqual(["lane 1\n", "lane 2\n"]);
+  const answers = (await Promise.all([first.answer, second.answer])).map(
+    (received) => JSON.parse(received.slice(1)).stdout,
+  );
+  expect(answers).toEqual(["lane 1\n", "lane 2\n"]);
   await new Promise<void>((done) => {
     const wait = () => (server.busy() ? setTimeout(wait, 5) : done());
     wait();

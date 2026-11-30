@@ -282,7 +282,7 @@ function enterStore(entry: string): string {
 export async function serveTerminalContext(entry: string): Promise<void> {
   const store = enterStore(entry);
   const hash = await runtimeHash(entry);
-  const stats = terminalContextStats(hash, TERMINAL_CONTEXT_LANE_COUNT);
+  const stats = terminalContextStats(hash, TERMINAL_CONTEXT_LANE_COUNT, store);
   const lanes = startTerminalContextLanes({
     start: (lane) =>
       spawn(process.execPath, [entry, "context-server", TERMINAL_CONTEXT_LANE_FLAG, String(lane)], {
@@ -296,7 +296,8 @@ export async function serveTerminalContext(entry: string): Promise<void> {
       if (message.type === "served") stats.outcome("served", { ...message, lane });
       else if (message.type === "answered") stats.answered(message.kind, message.milliseconds);
     },
-    onExit: (lane) => stats.exited(lane),
+    onStart: (lane) => stats.started(lane),
+    onExit: (lane, exit) => stats.ended(lane, exit),
   });
   const server = startTerminalContextServer({
     socketPath: TERMINAL_CONTEXT_SOCKET_NAME,
