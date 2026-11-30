@@ -239,7 +239,7 @@ A count that is not a non-negative integer, a `startLine` below 1, or a `kind` o
   - `application_failed`: the resident Lervo process reported a failure that the session host has no name for;
   - `application_unavailable`: the resident Lervo process is not running or not reachable;
   - `application_timeout`: the resident Lervo process did not answer within the request's deadline;
-  - `session_start_failed`: the provider's CLI exists, but its process could not start, for example because the system refused a PTY or a process. The `reason` parameter names the error kind. The reason `session_held_elsewhere` means that another session host runs the provider session, so nothing started ("Session claims");
+  - `session_start_failed`: the provider's CLI exists, but its process could not start, for example because the system refused a PTY or a process. The `reason` parameter names the error kind. The reason `session_held_elsewhere` means that another session host runs the provider session, so nothing started ("Session claims"). The reason `working_directory_missing` means that the launch's working directory is not a directory. The session host checks it before it starts the process and never creates it. Without the check, a PTY would start in the home directory, and a structured-stream process would be reported as a missing CLI;
   - `session_stop_timeout`: a conversation mode switch could not stop the running provider process in time. The session keeps running in its current mode.
   - `message_empty`: a `session.send` carried neither text nor images;
   - `image_not_found`: the session host keeps no image with the identity `image.read` named;

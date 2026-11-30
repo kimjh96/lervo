@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use lervo_session_stream::{StreamCommand, StreamProcess};
+use lervo_session_stream::{StreamCommand, StreamError, StreamProcess};
 
 fn shell(script: &str) -> StreamCommand {
     StreamCommand {
@@ -62,4 +62,19 @@ async fn keeps_named_variables_of_its_own_environment_from_the_child() {
     command.environment_remove = vec!["HOME".to_owned()];
     let mut process = StreamProcess::spawn(&command).unwrap();
     assert_eq!(all_output(&mut process).await, "home:unset");
+}
+
+#[tokio::test]
+async fn refuses_a_working_directory_that_is_not_a_directory() {
+    // A path under a file can never be a directory, as a launch to an unstartable worktree is.
+    let file = std::env::temp_dir().join(format!("lervo-stream-file-{}", std::process::id()));
+    std::fs::write(&file, "").unwrap();
+    let mut command = shell("pwd");
+    command.working_directory = file.join("worktree");
+    let refused = StreamProcess::spawn(&command);
+    assert!(matches!(
+        refused,
+        Err(StreamError::WorkingDirectoryMissing(path)) if path == file.join("worktree")
+    ));
+    std::fs::remove_file(&file).unwrap();
 }
