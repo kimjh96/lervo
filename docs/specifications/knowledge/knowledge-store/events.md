@@ -55,6 +55,11 @@ These events implement the rule lifecycle in [the rule lifecycle contract](rule-
 - **Required fields:** `projectId`, `ruleId`, `version`, `fromWeight`, `toWeight` (`required`, `normal`, or `reference`), `by` (`owner` or `lervo`), and `reason` (`stated`, `violations`, or `unused`).
 - **Failure meaning:** none. Each change is told to the owner after the fact with its undo.
 
+### `knowledge.notice.recorded`
+
+- **Required fields:** `projectId`, `noticeId`, `eventRefs` (the lifecycle events the line reports), `channel` (`learned_notice`, `ade_notice`, `lead_delivery`, or `none`), `state` (`shown` or `unseen`).
+- **Failure meaning:** absence means it is unknown whether the owner saw the line. `unseen` means no channel showed it within 24 hours after the lead's delivery was tried.
+
 ### `knowledge.rule.violation_observed`
 
 - **Required fields:** `projectId`, `ruleId`, `source` (`check_failed`, `review_finding`, or `owner_restated`), and `evidenceRef` (the check result ID, the review finding ID, or the owner turn's `turnDigest`).

@@ -13,7 +13,23 @@ The owner decided on 2026-11-30 that rules run without waiting for the owner, fo
 - is a versioned store write, so it can be undone without retyping any text;
 - is told to the owner after the fact in one line with its undo, such as "Merged 2 rules into 1 · undo: `lervo knowledge rules restore <rule-id>`."
 
-Nothing waits for the owner. When two owner statements conflict, the later one is in effect, and the owner is told which text it replaced ([writes and conflicts](../knowledge-store.md#writes-and-conflicts)). The owner changes any decision by saying so; that statement is evidence like any other.
+Nothing waits for the owner. The owner changes any decision by saying so; that statement is evidence like any other.
+
+### Evidence a decision needs
+
+- **No list alone.** A classifier's list of rules a statement replaces never decides anything; issue #830 deleted three unrelated rules that way. Superseding, merging, and retiring for a reason other than a missing scope each need the conflict check.
+- **The conflict check.** It runs independently for each pair of rules, with the two rules' full text, and returns whether they share a scope and whether they contradict, repeat, or are unrelated, with the sentences that show it. Its verdict and the digests of those sentences are the transition's evidence. It runs for every pair a decision would change, a rule kept in the owner's own words included.
+- **The later statement.** A newer owner statement supersedes an older rule only when capture sorted it as a standing rule and the conflict check found the two share a scope and contradict. A passing remark, a task instruction, or a decision never supersedes a rule. Two owner writes to the same rule item are a store conflict instead, and the later one in the writer's receipt order is in effect ([writes and conflicts](../knowledge-store.md#writes-and-conflicts)).
+- **Undo.** Every transition is a version. `lervo knowledge rules restore <rule-id>` returns a rule to its state and text before the transition, without retyping it.
+
+### How the owner is told
+
+Each transition produces one notice line with its undo. It reaches the owner through:
+
+1. the [learned notice](../../../decisions/execution/applications/0549-tell-the-owner-what-lervo-learned-after-development.md) at the start of the owner's next session;
+2. the ADE's bottom notice, when the ADE is open.
+
+`knowledge.notice.recorded` records whether each line was shown, and on which channel. A line not shown within 24 hours goes into the next session-start delivery of the conversation's lead, who tells the owner. Its notice record then names that channel. A line that reached no channel stays recorded as `unseen`, so a missing notice is a fact in the store, not a silence.
 
 ## Sorting at intake
 
@@ -33,7 +49,11 @@ Every active rule has a weight and a scope.
 - `normal`: delivered just before an action its scope matches.
 - `reference`: delivered only when an agent asks, through `lervo knowledge rules show` or a query.
 
-A rule starts as `normal`, or `required` when the owner's statement itself makes it mandatory, or `reference` when capture is unsure. Lervo raises a `normal` rule to `required` when it is broken three times in 30 days, and lowers a rule whose delivery is not used (see [Measurement](#measurement)). Each change is told after the fact with its undo.
+A rule starts as `normal`, or `required` when the owner's statement itself makes it mandatory, or `reference` when capture is unsure. Each weight change is told after the fact with its undo.
+
+- Lervo raises a `normal` rule to `required` only on violation evidence: three `knowledge.rule.violation_observed` events in 30 days, each naming its check result, review finding, or owner turn.
+- A `required` rule that Lervo raised returns to `normal` after 30 days without a violation, or when it is delivered and not used for 30 days. A `required` rule holds an agent only at the acknowledgement gate, which is a backstop under AGENTS.md invariant 10, not an admission gate. A raise that holds work by mistake is therefore bounded and undone.
+- A rule whose delivery is not used goes from `normal` to `reference` before it goes dormant (see [Measurement](#measurement)).
 
 Scope names paths, roles, phases (`design`, `implementation`, `review`), and actions (`edit`, `commit`, `push`, `merge`, `claim`). Delivery selects by scope, so an action receives the rules for that action only. A rule with no narrower scope applies to every action and is delivered once per session.
 
@@ -56,7 +76,7 @@ Each rule records, per session and in total:
 - how often a session proved it was used, through an acknowledgement or an action rationale that names it;
 - how often it was broken: a check it backs failed, a review finding cites it, or the owner corrected work by restating it.
 
-These counts stay separate, as invariant 3 requires, and none is inferred from another. The used share of delivered rules is reported per repository and per adapter. A low share means delivery selects badly, and the next change fixes selection rather than adding rules. A rule delivered and never used for 30 days goes dormant.
+These counts stay separate, as invariant 3 requires, and none is inferred from another. The used share is `used` over `loaded`, reported per rule, per repository, and per adapter; `used` counts only named evidence. A low share means delivery selects badly, and the next change fixes selection rather than adding rules. A rule delivered and never used for 30 days goes dormant.
 
 ## Consolidation
 
@@ -74,7 +94,8 @@ A repository that is created from, or moved from, another one imports the other 
 
 An agent's memory follows the same principle: it keeps what later work needs and nothing that only fills context.
 
-- It keeps results (a merged pull request, a verified fix), decisions, and owner feedback, each once. A repeat merges into the existing entry. It does not keep a note of every reply, so the per-turn conversation notes of ADR-0648 shrink to these three kinds.
+- It keeps results (a merged pull request, a verified fix), decisions, and owner feedback, each once, keyed by subject. A repeat merges into the existing entry.
+- The per-turn conversation notes of ADR-0648, written after every delivered turn, are removed. In their place, owner-turn capture writes a memory entry only when a turn produced a result, a decision, or owner feedback. A turn that produced none writes nothing.
 - It is delivered like a rule: before an action its scope matches, once per session, within the same budget.
 - It is measured like a rule, and an entry not used for 30 days goes dormant.
 

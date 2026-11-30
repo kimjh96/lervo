@@ -38,19 +38,19 @@ No other rule is delivered at session start, and skill bodies never are.
 
 The pre-tool hook delivers the rules and memories whose scope matches the action an agent is about to take, and that this session has not received yet:
 
-- before the first edit of a path, the rules for that path, role, and phase;
-- before a commit, push, merge, or claim, the rules for that action.
+- before the first edit of a path: a file write, an edit, or a command the adapter classifies as writing that path. The rules for that path, role, and phase are delivered.
+- before a commit, push, merge, or claim: the Git or `gh` command, or the `lervo` claim. The rules for that action are delivered.
 
 For Claude and Codex, `PreToolUse` context reaches the model only with the result of the tool that triggered the hook, after that tool ran. So when an action brings rules the session has not seen, the hook denies that one call with the rules as its reason, and the agent repeats the call after reading them. This costs one extra tool call per new scope per session. A session without a pre-tool hook gets them in its next prompt.
 
-Each delivery fits within 1,500 characters. Candidates are ordered by relevance: weight, how narrowly the scope matches, then the rule's used share of earlier deliveries. Rules that do not fit are named by ID with the command that reads them. PR 2 records the measured hit rate for both budgets in the baseline and changes them only from those numbers.
+Each delivery fits within 1,500 characters. Candidates are ordered by relevance: weight, how narrowly the scope matches, then the rule's used share of earlier deliveries. Rules that do not fit are named by ID with the command that reads them, and `knowledge.delivery.recorded` lists each one in `omittedRules` with reason `character_limit`. PR 2 records the measured hit rate for both budgets in the baseline and changes them only from those numbers.
 
 ### Once per session
 
 A rule or memory delivered to a session is not delivered to it again, with two exceptions:
 
 - its text changed since (see the next section);
-- the provider compacted the session's context, which the adapter observes. The session's delivered set then empties, and the next actions deliver again.
+- the provider compacted the session's context. The session's delivered set then empties, and the next actions deliver again. Each adapter declares its compaction signal. For Claude Code that is the `SessionStart` hook with `source: "compact"`. An adapter with no observable signal, Codex today, empties the delivered set when the session resumes. Until then, a compacted Codex session can miss a rule it was given earlier; the acknowledgement gate still holds its consequential actions on a changed rule set.
 
 ### Next tool call after a change
 

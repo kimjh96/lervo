@@ -75,7 +75,7 @@ Each repository has an authority in the store, `repository` or `store`, and that
 
 ### Events
 
-Sixteen events cover writes, conflicts, rule lifecycle, delivery, observed injection, acknowledgement, action checks, document proposals, dropped intake turns, and migration. [The events contract](../../../specifications/knowledge/knowledge-store/events.md) gives fields, privacy, and failure meaning. `injected` is recorded only from adapter evidence that the provider took the text into the model's context; otherwise it is `unknown`. `used` is recorded only when an acknowledgement or action rationale names the rule. Imported Git history keeps commit SHA and time and an identity hash, never an author name or email.
+Seventeen events cover writes, conflicts, rule lifecycle and its notices, delivery, observed injection, acknowledgement, action checks, document proposals, dropped intake turns, and migration. [The events contract](../../../specifications/knowledge/knowledge-store/events.md) gives fields, privacy, and failure meaning. `injected` is recorded only from adapter evidence that the provider took the text into the model's context; otherwise it is `unknown`. `used` is recorded only when an acknowledgement or action rationale names the rule. Imported Git history keeps commit SHA and time and an identity hash, never an author name or email.
 
 ### Rule lifecycle
 
