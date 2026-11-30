@@ -92,7 +92,7 @@ The list only shrinks.
 `lervo knowledge store restore --plan <planId>` records `phase: restored` with the store version it rolls back from. What else it does depends on the cleanup pull request:
 
 - **Not yet merged:** restore closes it, restores every backed-up file byte for byte in the checkout, and sets the store-side authority back to `repository`. The files never left the base branch.
-- **Already merged:** restore opens a pull request that reverts it, built from the backup. The store-side authority stays `store` until that revert reaches the base branch, then becomes `repository`. Readers never face a base branch without the files while the authority says `repository`. The store keeps its history, so a later apply starts from the same versions.
+- **Already merged:** restore opens a pull request that reverts it, built from the backup. The store-side authority stays `store` until that revert reaches the base branch; only then is `phase: restored` recorded and the authority becomes `repository`. Readers never face a base branch without the files while the authority says `repository`. The store keeps its history, so a later apply starts from the same versions.
 
 Inside the store, history is never rewritten. Restoring an old version writes its manifest again as a new version.
 

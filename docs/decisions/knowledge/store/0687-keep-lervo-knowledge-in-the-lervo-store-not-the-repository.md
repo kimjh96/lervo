@@ -33,9 +33,9 @@ The same commit updates every AGENTS.md line that names a moved path or command;
 
 ### One writer per store, a version on every write
 
-- **No Hub:** the host's local store writes. All checkouts and worktrees of the project on that host read it. The store is host-scoped under the Lervo home, not a checkout's `.lervo/data`.
+- **No Hub:** the local store writes. It is the repository's event store and CAS at its evidence root, the main checkout that every linked worktree already records into, so all of a checkout's worktrees read one store.
 - **Hub connected:** only the Hub writes. Each host keeps a read-only replica.
-- **Two hosts, no Hub:** each host is its own writer with its own history. The histories merge when the hosts join a Hub or one imports the other's export.
+- **Two hosts, or two separate checkouts, no Hub:** each is its own writer with its own history. The histories merge when the hosts join a Hub or one imports the other's export.
 
 Every accepted write is a new immutable version: a per-store integer and a manifest digest. A write request names its `baseVersion` and the host's own earlier requests not yet replicated back, so an owner's second correction never conflicts with the first. When an item's hash at the current version differs from its hash at that base and that chain, the request conflicts. A conflicting rebuildable item is applied in the order the writer receives requests. A Lervo-derived write, such as canonicalization, never overrides or conflicts with an owner statement; it is derived again from the new text. Conflicts are owner against owner only, and such a conflicting owner rule or correction is never applied silently: the published text stays in effect, the other text is delivered as "pending owner choice, not in effect," and attention shows `knowledge_store_conflict` until the owner picks one in conversation. Wall-clock capture time orders nothing. [The store contract](../../../specifications/knowledge/knowledge-store.md#writes-and-conflicts) applies the same rule to merges at Hub join and to imports.
 

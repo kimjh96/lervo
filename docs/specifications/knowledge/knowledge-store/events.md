@@ -5,13 +5,13 @@ As of: 2026-11-30
 
 These are the events of [the knowledge store](../knowledge-store.md) for [ADR-0687](../../../decisions/knowledge/store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md).
 
-Privacy for every event: events carry IDs, hashes, counts, and enumerated reasons only. Rule text, skill text, prompt text, command text, and author names or emails never enter an event. Content stays in CAS.
+Privacy for every event: events carry IDs, hashes, counts, and enumerated reasons only. A provider session, a turn, a checkout, and a document path appear only as their sha256 (`sessionDigest`, `turnDigest`, `checkoutDigest`, `documentPathDigest`). Rule text, skill text, prompt text, command text, and author names or emails never enter an event. Content stays in CAS.
 
 ## Writes
 
 ### `knowledge.version.published`
 
-- **Required fields:** `projectId`, `version`, `manifestDigest`, `baseVersion`, `writer` (`local` or `hub`), `ruleSetDigest`, and `itemChanges`, each with item ID, kind, and `added`, `changed`, or `removed`.
+- **Required fields:** `projectId`, `version`, `manifestDigest`, `baseVersion`, `requestId`, `writer` (`local` or `hub`), `ruleSetDigest`, and `itemChanges`, each with item ID, kind, `added`, `changed`, or `removed`, and the new `contentHash` (`null` for a removal).
 - **Failure meaning:** none. A write request without a matching version did not happen.
 
 ### `knowledge.write.held`
@@ -21,7 +21,7 @@ Privacy for every event: events carry IDs, hashes, counts, and enumerated reason
 
 ### `knowledge.write.failed`
 
-- **Required fields:** `projectId`, `requestId`, `origin` (`owner` or `lervo`), `failureCode` (including `base_superseded` for a Lervo-derived write whose owner text changed), `retryable`.
+- **Required fields:** `projectId`, `requestId`, `origin` (`owner` or `lervo`), `failureCode` (`base_superseded` for a Lervo-derived write whose owner text changed, `request_invalid`, `skill_name_taken`, or `content_invalid`), `retryable`.
 - **Failure meaning:** the write did not apply. A retryable failure retries with backoff; any other failure becomes attention that needs no owner action.
 
 ## Conflicts and merges
@@ -45,27 +45,27 @@ Privacy for every event: events carry IDs, hashes, counts, and enumerated reason
 
 ### `knowledge.delivery.recorded`
 
-- **Required fields:** `sessionId`, `agentId`, `turnId`, `version`, `trigger` (`session_start`, `prompt`, `tool_call`, or `gate`), `selectedRuleIds`, `loadedRuleIds`, `omittedRuleIds` each with a reason (`character_limit`, `not_applicable`), and `outputCharacters`.
+- **Required fields:** `sessionDigest`, `agentId`, `turnDigest`, `version`, `trigger` (`session_start`, `prompt`, `tool_call`, or `gate`), `selectedRuleIds`, `loadedRuleIds`, `omittedRules` each with its item ID and reason (`character_limit` or `not_applicable`), and `outputCharacters`.
 - **Failure meaning:** a turn without this record has an unknown delivery, never a delivered one.
 
 ### `knowledge.delivery.observed`
 
-- **Required fields:** `sessionId`, `turnId`, `version`, `injection` per loaded rule ID (`observed` or `unknown`), and `evidence` (an enumerated adapter evidence kind).
+- **Required fields:** `sessionDigest`, `turnDigest`, `version`, `observedRuleIds`, `unknownRuleIds`, and `evidence` (`provider_transcript_match`).
 - **Failure meaning:** absence means injection is unknown. An adapter that cannot observe injection never writes `observed`.
 
 ### `knowledge.delivery.acknowledged`
 
-- **Required fields:** `sessionId`, `agentId`, `version`, `ruleSetDigest`, `appliedRuleIds`.
+- **Required fields:** `sessionDigest`, `agentId`, `version`, `ruleSetDigest`, `appliedRuleIds`.
 - **Failure meaning:** none. It proves the agent saw the change; a rule is `used` only when this list or an action rationale names it.
 
 ### `knowledge.action.checked`
 
-- **Required fields:** `actor` (`agent` or `unmanaged`), `sessionId` when the actor is an agent, `checkoutId`, `action` (`commit`, `push`, `merge`, or `claim`), `enforcementPoint` (`provider_hook`, `git_hook`, or `lervo_cli`), `acknowledgedRuleSetDigest`, `currentRuleSetDigest`, `outcome` (`allowed`, `held`, or `failed_open`), and `versionVerification` (`verified` or `unverified`).
+- **Required fields:** `actor` (`agent` or `unmanaged`), `sessionDigest` when the actor is an agent, `checkoutDigest`, `action` (`commit`, `push`, `merge`, or `claim`), `enforcementPoint` (`provider_hook`, `git_hook`, or `lervo_cli`), `acknowledgedRuleSetDigest`, `currentRuleSetDigest`, `outcome` (`allowed`, `held`, or `failed_open`), and `versionVerification` (`verified` or `unverified`).
 - **Failure meaning:** `held` means the action did not run. `failed_open` means the gate could not reach Lervo within its timeout and let the action run. `unverified` means the Hub was unreachable and the action ran against the last replicated version. A failed-open hook that cannot write this event leaves no record; the next Lervo call on that checkout reports the gap.
 
 ### `knowledge.proposal.recorded`
 
-- **Required fields:** `projectId`, `proposalId`, `documentPath`, `kind` (`freshness` or `normalization`), `state` (`stored`, `offered`, `applied`, `declined`, or `aged`), `sessionId` for `offered`, `applied`, and `declined`, `commitSha` for `applied`, and `reasonCode` for `declined` (`out_of_scope`, `incorrect`, or `superseded`).
+- **Required fields:** `projectId`, `proposalId`, `documentPathDigest`, `kind` (`freshness` or `normalization`), `state` (`stored`, `offered`, `applied`, `declined`, or `aged`), `sessionDigest` for `offered`, `applied`, and `declined`, `commitSha` for `applied`, and `reasonCode` for `declined` (`out_of_scope`, `incorrect`, or `superseded`).
 - **Failure meaning:** none. `aged` also raises `knowledge_proposal_aged` attention.
 
 ## Intake
