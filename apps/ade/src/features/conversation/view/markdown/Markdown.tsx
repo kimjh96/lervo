@@ -1,8 +1,8 @@
 import type { Token, Tokens } from "marked";
-import { type ReactNode, useMemo } from "react";
+import { cloneElement, isValidElement, memo, type ReactNode, useState } from "react";
 
+import { BlockSplitter } from "./blocks";
 import { inline } from "./inline";
-import { lexBlocks } from "./lexer";
 import styles from "./Markdown.module.css";
 
 /**
@@ -10,10 +10,51 @@ import styles from "./Markdown.module.css";
  * that reads CJK text as its writers mean it). The lexer's tokens become React elements directly,
  * so no HTML string is ever injected: raw HTML in the text shows as text. Links show their text
  * in the link color with the address as a hint; they do not navigate the window.
+ *
+ * The text is read block by block, and a block whose text is final is read and drawn once. A
+ * `live` text still streams (ADE motion, "A reply streams"): only its last block is read again as
+ * it grows, with its open syntax drawn as closed, and a block that starts while the person
+ * watches fades in. The blocks a message first shows with, and the first block of a reply, which
+ * arrives with its row, show at once.
  */
-export default function Markdown(props: { text: string }) {
-  const tokens = useMemo(() => lexBlocks(props.text), [props.text]);
-  return <div className={styles.markdown}>{blocks(tokens)}</div>;
+export default function Markdown(props: { text: string; live?: boolean | undefined }) {
+  const live = props.live === true;
+  const [splitter] = useState(() => new BlockSplitter());
+  const split = splitter.split(props.text, live);
+  const [shownAtFirst] = useState(split.blocks.length);
+  return (
+    <div className={styles.markdown}>
+      {split.blocks.map((token, index) => (
+        // Blocks have no identity beyond their order within one message, which only grows.
+        <Block key={index} token={token} arrives={live && index > 0 && index >= shownAtFirst} />
+      ))}
+    </div>
+  );
+}
+
+/**
+ * One block of a message. A kept block is the same token on every render, so it never renders
+ * again. `arrives` counts only when the block first shows: it then fades in once, and the fade's
+ * class leaves with its end, so a block that changes its element later never fades again.
+ */
+const Block = memo(
+  function Block(props: { token: Token; arrives: boolean }) {
+    const [arriving, setArriving] = useState(props.arrives);
+    const element = block(props.token, 0);
+    if (!arriving || !isValidElement<ArrivingProps>(element)) return element;
+    const own = element.props.className;
+    return cloneElement(element, {
+      className: own === undefined ? styles.arriving : `${own} ${styles.arriving}`,
+      onAnimationEnd: () => setArriving(false),
+    });
+  },
+  (before, after) => before.token === after.token,
+);
+
+/** What a block's own element takes while it fades in. */
+interface ArrivingProps {
+  className?: string | undefined;
+  onAnimationEnd?: () => void;
 }
 
 function blocks(tokens: readonly Token[]): ReactNode[] {

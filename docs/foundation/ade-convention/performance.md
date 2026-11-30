@@ -72,7 +72,7 @@ A conversation can grow without limit. No layer may hold or render all of it.
 - **Virtualized rendering.** The conversation list renders only visible items and a small overscan. Item heights are measured once and cached by item and width.
 - **Immutable history.** A completed message never renders again. Only the streaming tail updates.
 - **Frame-bound streaming.** Streamed deltas are coalesced to at most one UI update per animation frame.
-- **Deferred heavy content.** Large tool output starts collapsed and loads on demand. Markdown is parsed only for visible items, once per complete item, and once per frame for the streaming one. S1.6c measured the parser below a frame's budget even for a 163 KB message (4.5 ms), so it runs on the main thread; syntax highlighting, when it arrives, is measured the same way before it may join it. The Markdown renderer is its own chunk, loaded right after the interface starts.
+- **Deferred heavy content.** Large tool output starts collapsed and loads on demand. Markdown is parsed only for visible items and block by block: a block whose text is final is parsed and rendered once, so a complete item parses once, and the streaming one parses only its last block each frame and then once more, whole, when it finishes. S1.6c measured the parser below a frame's budget even for a 163 KB message (4.5 ms), so it runs on the main thread; syntax highlighting, when it arrives, is measured the same way before it may join it. The Markdown renderer is its own chunk, loaded right after the interface starts.
 
 ## Measurement
 
@@ -84,7 +84,7 @@ A performance harness runs fixed scenarios on the owner's Mac and in WSL:
 - streaming at the provider's fastest rate;
 - a soak run of repeated workspace opening and closing.
 
-It records CPU, resident memory, JavaScript heap, frame times, long tasks, input latency, and disk writes. The interface's scenarios run in the release shell's webview through `apps/ade/scripts/measure-webview.mjs`, which the S1.6b section of the ADE roadmap describes. WebKit reports no JavaScript heap or long tasks, so the harness reports resident memory and frames over 50 ms instead. Cheap checks, such as bundle and binary size, run on every pull request. The full harness runs before each release, so continuous integration stays inexpensive.
+It records CPU, resident memory, JavaScript heap, frame times, long tasks, input latency, and disk writes. The interface's scenarios run in the release shell's webview through `apps/ade/scripts/measure-webview.mjs`, which the S1.6b section of the ADE roadmap describes. `apps/ade/scripts/measure-streaming.mjs` compares two builds of the conversation's own streaming work in a headless WebKit, without the shell or the session host, so it runs while the Mac is in use. WebKit reports no JavaScript heap or long tasks, so the harness reports resident memory and frames over 50 ms instead. Cheap checks, such as bundle and binary size, run on every pull request. The full harness runs before each release, so continuous integration stays inexpensive.
 
 ## Budgets
 

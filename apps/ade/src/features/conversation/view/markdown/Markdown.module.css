@@ -11,6 +11,18 @@
   margin: 0;
 }
 
+/* A block that starts while the reply streams fades in; it does not rise, because the view
+   follows the end (ADE motion, "A reply streams"). */
+.arriving {
+  animation: global(lervo-appear) var(--motion-duration-enter) var(--motion-easing-fade);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arriving {
+    animation: none;
+  }
+}
+
 .heading {
   font-weight: var(--font-weight-medium);
 }

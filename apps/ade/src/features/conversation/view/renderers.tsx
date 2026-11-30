@@ -72,12 +72,15 @@ function UserMessage({ item }: { item: Extract<ConversationItem, { kind: "user_m
   );
 }
 
-/** An agent's text as Markdown, as plain paragraphs until the renderer has loaded. */
-function AgentText(props: { text: string; className: string | undefined }) {
+/**
+ * An agent's text as Markdown, as plain paragraphs until the renderer has loaded. `live` says the
+ * text still streams.
+ */
+function AgentText(props: { text: string; className: string | undefined; live?: boolean }) {
   return (
     <div className={props.className}>
       <Suspense fallback={<Paragraphs text={props.text} className={undefined} />}>
-        <Markdown text={props.text} />
+        <Markdown text={props.text} live={props.live} />
       </Suspense>
     </div>
   );
@@ -100,7 +103,9 @@ function AgentMessage({ item }: { item: Extract<ConversationItem, { kind: "agent
   // own streaming items find an arrival time here.
   const arrivedAt = useConversationStore((store) => store.grownAt[item.itemId]);
   const text = usePacedText(item.text, arrivedAt);
-  return <AgentText text={text} className={styles.agent} />;
+  // The reply streams until its item completes and the pacer has shown all of it.
+  const live = item.state === "streaming" || text.length < item.text.length;
+  return <AgentText text={text} live={live} className={styles.agent} />;
 }
 
 function Question({ item }: { item: Extract<ConversationItem, { kind: "question" }> }) {
