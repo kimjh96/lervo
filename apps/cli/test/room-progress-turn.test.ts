@@ -14,9 +14,9 @@ import {
 import {
   applyRoutingChange,
   EMPTY_ROUTING_STATE,
-  readRoutingState,
   type RoutingState,
 } from "../src/room-routing-state.js";
+import { readRoutingState } from "../src/room-routing-read.js";
 import { RoomRoutingStore, type RoutingFile } from "../src/room-routing-store.js";
 
 const team = [
