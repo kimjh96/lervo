@@ -46,6 +46,23 @@ describe("a room's routing state", () => {
     expect(settled.owed.map((item) => item.waiting)).toEqual(["agt_arin"]);
   });
 
+  it("remembers that a waiting agent was told, until it asks again", () => {
+    const owed = { workspaceId: "wsp_1", agentId: "agt_ciel", waiting: "agt_elio", atMs: 1 };
+    const pair = { workspaceId: "wsp_1", agentId: "agt_ciel", waiting: "agt_elio" };
+    const told = apply([
+      { kind: "owe", owed },
+      { kind: "told", ...pair },
+    ]);
+    expect(told.owed).toEqual([{ ...owed, told: true }]);
+    expect(readRoutingState(told, 2).owed).toEqual([{ ...owed, told: true }]);
+    // A new question from the same agent starts over.
+    expect(apply([{ kind: "owe", owed: { ...owed, atMs: 3 } }], told).owed).toEqual([
+      { ...owed, atMs: 3 },
+    ]);
+    // Telling an agent that no longer waits changes nothing.
+    expect(apply([{ kind: "told", ...pair }])).toEqual(EMPTY_ROUTING_STATE);
+  });
+
   it("keeps a delivery until the session host sends it", () => {
     const delivery = { deliveryId: "dlv_1", depth: 2, from: "Elio", mention, atMs: 1 };
     const made = apply([{ kind: "made", delivery }]);

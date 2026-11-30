@@ -1,7 +1,9 @@
 /**
  * The core link: messages between the session host and the resident Lervo application process,
  * which the session host runs as its child and reaches over the child's standard streams, one
- * JSON message per line. The session host asks; the core answers each request by its `id`.
+ * JSON message per line. The session host asks; the core answers each request by its `id`. The
+ * one message that answers no request is `core.changed`, which a core sends only after
+ * `changes.watch`.
  */
 import type { FromSchema } from "json-schema-to-ts";
 
@@ -10,6 +12,7 @@ import { providerIdSchema } from "./application-workspace-results.js";
 import { codeSchema, epochMillisecondsSchema, identifierSchema } from "./primitives.js";
 import { decodedContentSchema, decodedEventSchema } from "./core-link-decoded.js";
 import { sentImagesSchema } from "./image.js";
+import { watchedListNames } from "./lists-changed.js";
 import { conversationModeSchema } from "./session.js";
 import { choiceAnswersSchema } from "./choices.js";
 
@@ -161,14 +164,23 @@ export const sessionExitedRequestSchema = request(
 );
 
 /**
+ * Asks the core to report, from now on, each list of the interface that changes outside this
+ * link: a `core.changed` message per change, with no `id`. The session host sends it only to a
+ * core whose `workspace.list` advertises `changes.watch`, once per resident process, so a core
+ * never sends a message an older session host cannot validate.
+ */
+export const changesWatchRequestSchema = request("ChangesWatchRequest", "changes.watch", {}, []);
+
+/**
  * Core-link requests and request fields beyond the base ones that a core advertises in
  * `workspace.list`'s `commands`, beside its application commands, so a session host sends them
  * only to a core that answers them. `decoder.session` names `decoder.open`'s `sessionId`,
  * `decoder.images` names `decoder.send`'s `images`, `workspace.participants` names
- * `workspace.start`'s `participants`, and `decoder.peer_origin` names the `peerOrigin` of
- * `decoder.open` and `transcript.read`. `room.interrupted` names no request: a core that
- * advertises it closes a delivered turn that shows no end as interrupted and routes nothing the
- * turn said, so a session host may close a decoder when its session's process ends.
+ * `workspace.start`'s `participants`, `decoder.peer_origin` names the `peerOrigin` of
+ * `decoder.open` and `transcript.read`, and `room.running` names `room.join`'s
+ * `runningSessionIds`. `room.interrupted` names no request: a core that advertises it closes a
+ * delivered turn that shows no end as interrupted and routes nothing the turn said, so a session
+ * host may close a decoder when its session's process ends.
  */
 export const advertisedCoreRequestNames = [
   "session.exited",
@@ -179,6 +191,8 @@ export const advertisedCoreRequestNames = [
   "decoder.deliveries",
   "decoder.questions",
   "decoder.peer_origin",
+  "changes.watch",
+  "room.running",
   "room.interrupted",
 ] as const;
 
@@ -187,6 +201,7 @@ export const coreLinkRequestSchemas = [
   coreOpenRequestSchema,
   transcriptReadRequestSchema,
   sessionExitedRequestSchema,
+  changesWatchRequestSchema,
   decoderOpenRequestSchema,
   decoderSendRequestSchema,
   decoderInterruptRequestSchema,
@@ -332,11 +347,31 @@ export const transcriptPageResponseSchema = {
   },
 } as const;
 
+/**
+ * A list the interface shows may differ from the core's last answer, because something outside
+ * this link changed what it reads: the CLI, another session, or Lervo itself. It answers no
+ * request, so it has no `id`, and it names only the list and the project, never a path or what
+ * changed. `workspaces` covers `workspace.list` and `repository.list`; `agents` covers one
+ * project's `agents.list`, or every project's when `projectId` is absent.
+ */
+export const coreChangedMessageSchema = {
+  title: "CoreChangedMessage",
+  type: "object",
+  additionalProperties: false,
+  required: ["kind", "list"],
+  properties: {
+    kind: { type: "string", enum: ["core.changed"] },
+    list: { type: "string", enum: watchedListNames },
+    projectId: identifierSchema,
+  },
+} as const;
+
 export const coreLinkResponseSchemas = [
   coreResultResponseSchema,
   coreFailedResponseSchema,
   decoderDecodedResponseSchema,
   transcriptPageResponseSchema,
+  coreChangedMessageSchema,
 ] as const;
 
 export const coreLinkResponseSchema = {

@@ -12,6 +12,7 @@ export const ROUTING_OWED_LIMIT = 512;
 export const ROUTING_DELIVERY_LIMIT = 256;
 export const ROUTING_RECEIPT_LIMIT = 256;
 export const ROUTING_ANSWERED_LIMIT = 1024;
+export const ROUTING_WORKED_LIMIT = 512;
 /** How long an entry is kept. Past it, an answer still owed or a turn still open is given up. */
 export const ROUTING_KEPT_MS = 24 * 60 * 60 * 1000;
 
@@ -23,6 +24,8 @@ export interface OwedAnswer {
   /** The agent that asked. */
   readonly waiting: string;
   readonly atMs: number;
+  /** A turn that asked another agent first already reached the waiting agent as progress. */
+  readonly told?: true;
 }
 
 /** A turn the router handed the session host, which has not sent it yet. */
@@ -37,6 +40,10 @@ export interface PendingDelivery {
   readonly mention?: RoomMention;
   /** A digest of the turn's text, which finds the turn's own line in the transcript. */
   readonly digest?: string;
+  /** The owner's own turn, which shows as the owner's message and needs no answer. */
+  readonly owner?: true;
+  /** Progress: the turn of an agent that owes the receiver an answer and asked another first. */
+  readonly progress?: true;
   readonly atMs: number;
 }
 
@@ -51,6 +58,8 @@ export interface DeliveredTurn {
   readonly deliveredAtMs: number;
   /** A digest of the delivered text, when the process that made the delivery kept one. */
   readonly digest?: string;
+  /** Progress delivered the turn, so its end keeps the answers its agent owes. */
+  readonly progress?: true;
   /** The claim of the process that is routing the turn's end, until the mention closes. */
   readonly claim?: TurnClaim;
 }
@@ -76,12 +85,26 @@ export interface AnsweredMention {
   readonly by?: string;
 }
 
+/** The session of an agent that worked last in a conversation: it began or ended a turn. */
+export interface WorkedSession {
+  readonly workspaceId: string;
+  readonly agentId: string;
+  readonly sessionId: string;
+  readonly atMs: number;
+}
+
 export interface RoutingState {
   readonly owed: readonly OwedAnswer[];
   readonly deliveries: readonly PendingDelivery[];
   readonly receipts: readonly DeliveredTurn[];
   /** Mentions whose delivered turn was routed, so no turn is routed twice. */
   readonly answered: readonly AnsweredMention[];
+  /**
+   * Each agent's session that worked last in each conversation, so a turn still reaches it
+   * after the process that saw it work ended. Bounded by count alone: an agent that rested a
+   * day is still reached in the session it worked in.
+   */
+  readonly worked: readonly WorkedSession[];
 }
 
 export const EMPTY_ROUTING_STATE: RoutingState = {
@@ -89,6 +112,7 @@ export const EMPTY_ROUTING_STATE: RoutingState = {
   deliveries: [],
   receipts: [],
   answered: [],
+  worked: [],
 };
 
 /** One change to the state, small enough to apply again to a newer copy of it. */
@@ -100,6 +124,13 @@ export type RoutingChange =
       readonly agentId: string;
       readonly waiting: string;
     }
+  | {
+      readonly kind: "told";
+      readonly workspaceId: string;
+      readonly agentId: string;
+      readonly waiting: string;
+    }
+  | { readonly kind: "worked"; readonly worked: WorkedSession }
   | { readonly kind: "made"; readonly delivery: PendingDelivery }
   | { readonly kind: "taken"; readonly deliveryId: string }
   | { readonly kind: "delivered"; readonly turn: DeliveredTurn }
@@ -151,6 +182,24 @@ export function applyRoutingChange(state: RoutingState, change: RoutingChange): 
             owed.waiting !== change.waiting,
         ),
       };
+    case "told":
+      return {
+        ...state,
+        owed: state.owed.map((owed) =>
+          owed.workspaceId === change.workspaceId &&
+          owed.agentId === change.agentId &&
+          owed.waiting === change.waiting
+            ? { ...owed, told: true as const }
+            : owed,
+        ),
+      };
+    case "worked": {
+      const { workspaceId, agentId } = change.worked;
+      const others = state.worked.filter(
+        (worked) => worked.workspaceId !== workspaceId || worked.agentId !== agentId,
+      );
+      return { ...state, worked: newest([...others, change.worked], ROUTING_WORKED_LIMIT) };
+    }
     case "made": {
       const others = state.deliveries.filter(
         (delivery) => delivery.deliveryId !== change.delivery.deliveryId,
@@ -260,7 +309,19 @@ function isOwed(value: unknown): value is OwedAnswer {
     text(owed.workspaceId) &&
     text(owed.agentId) &&
     text(owed.waiting) &&
-    time(owed.atMs)
+    time(owed.atMs) &&
+    (owed.told === undefined || owed.told === true)
+  );
+}
+
+function isWorked(value: unknown): value is WorkedSession {
+  const worked = record(value);
+  return (
+    worked !== null &&
+    text(worked.workspaceId) &&
+    text(worked.agentId) &&
+    text(worked.sessionId) &&
+    time(worked.atMs)
   );
 }
 
@@ -273,6 +334,8 @@ function isDelivery(value: unknown): value is PendingDelivery {
     text(delivery.from) &&
     time(delivery.atMs) &&
     (delivery.digest === undefined || text(delivery.digest)) &&
+    (delivery.owner === undefined || delivery.owner === true) &&
+    (delivery.progress === undefined || delivery.progress === true) &&
     (delivery.origin === undefined || isOrigin(delivery.origin)) &&
     (delivery.mention === undefined || isMention(delivery.mention))
   );
@@ -293,6 +356,7 @@ function isTurn(value: unknown): value is DeliveredTurn {
     text(turn.eventId) &&
     time(turn.deliveredAtMs) &&
     (turn.digest === undefined || text(turn.digest)) &&
+    (turn.progress === undefined || turn.progress === true) &&
     (turn.claim === undefined || isClaim(turn.claim)) &&
     isMention(turn.mention)
   );
@@ -336,5 +400,8 @@ export function readRoutingState(value: unknown, nowMs: number): RoutingState {
       list(file.answered, isAnswered).filter((answered) => kept(answered.atMs)),
       ROUTING_ANSWERED_LIMIT,
     ),
+    // Not dropped by age: an entry that is malformed is skipped, and without one the newest
+    // launch record decides, as before the state kept this.
+    worked: newest(list(file.worked, isWorked), ROUTING_WORKED_LIMIT),
   };
 }

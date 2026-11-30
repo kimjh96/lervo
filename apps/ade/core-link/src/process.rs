@@ -13,6 +13,8 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{ChildStderr, Command};
 use tokio::sync::{mpsc, oneshot};
 
+use crate::changes::Changes;
+use crate::events;
 use crate::exit::{self, Ended, Watched};
 use crate::program::ProgramIdentity;
 use crate::sinks::Sinks;
@@ -44,8 +46,9 @@ pub(crate) struct Process {
 }
 
 impl Process {
-    /// Starts `program` with `arguments` as generation `generation`, answering through `codec`.
-    /// Its standard error goes where `sinks` names, or nowhere, and its end is reported there.
+    /// Starts `program` with `arguments` as generation `generation`, answering through `codec`
+    /// and reporting the list changes it sends to `changes`. Its standard error goes where
+    /// `sinks` names, or nowhere, and its end is reported there.
     pub(crate) fn start(
         program: &str,
         arguments: &[String],
@@ -53,6 +56,7 @@ impl Process {
         generation: u64,
         identity: Option<ProgramIdentity>,
         sinks: &Arc<Sinks>,
+        changes: Arc<Changes>,
     ) -> std::io::Result<Self> {
         let errors = sinks.errors();
         let mut child = Command::new(program)
@@ -78,6 +82,8 @@ impl Process {
             codec,
             Arc::clone(&pending),
             Arc::clone(&alive),
+            generation,
+            changes,
         ));
         // A pipe nothing reads would stop the process once it is full, so it is read to its end.
         if let (Some(errors), Some(stderr)) = (errors, child.stderr.take()) {
@@ -189,6 +195,8 @@ async fn read(
     codec: Arc<CoreLinkCodec>,
     routes: Pending,
     alive: Arc<AtomicBool>,
+    generation: u64,
+    changes: Arc<Changes>,
 ) -> Ended {
     let mut reader = BufReader::new(stdout);
     let mut line = Vec::new();
@@ -216,7 +224,18 @@ async fn read(
         let Ok(response) = codec.decode_response(text.trim_end()) else {
             break;
         };
-        if let Some(answer) = lock(&routes).remove(&response_id(&response)) {
+        let id = match response {
+            // The one message that answers no request.
+            CoreLinkResponse::CoreChangedMessage(changed) => {
+                changes.heard(generation, events::list_change(changed));
+                continue;
+            }
+            CoreLinkResponse::CoreResultResponse(ref response) => response.id.get(),
+            CoreLinkResponse::CoreFailedResponse(ref response) => response.id.get(),
+            CoreLinkResponse::DecoderDecodedResponse(ref response) => response.id.get(),
+            CoreLinkResponse::TranscriptPageResponse(ref response) => response.id.get(),
+        };
+        if let Some(answer) = lock(&routes).remove(&id) {
             let _ = answer.send(response);
         }
     }
@@ -226,16 +245,9 @@ async fn read(
     let mut waiting = lock(&routes);
     let in_flight = waiting.len();
     waiting.clear();
+    drop(waiting);
+    changes.ended(generation);
     Ended { in_flight, broken }
-}
-
-fn response_id(response: &CoreLinkResponse) -> u64 {
-    match response {
-        CoreLinkResponse::CoreResultResponse(response) => response.id.get(),
-        CoreLinkResponse::CoreFailedResponse(response) => response.id.get(),
-        CoreLinkResponse::DecoderDecodedResponse(response) => response.id.get(),
-        CoreLinkResponse::TranscriptPageResponse(response) => response.id.get(),
-    }
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {

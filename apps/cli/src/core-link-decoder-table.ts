@@ -40,11 +40,15 @@ export class DecoderTable {
     return this.sessions.get(decoderId);
   }
 
-  /** Holds `decoder` under `decoderId`, in place of one already there. */
+  /**
+   * Holds `decoder` under `decoderId`, in place of one already there. A decoder that opens again
+   * without naming its session keeps the one it served: a session host that lost its record of
+   * this process's commands opens it so, and on 2026-11-30 a lead's mentions went unrouted for
+   * 25 minutes that way.
+   */
   open(decoderId: string, decoder: HostedStreamDecoder): void {
     this.decoders.delete(decoderId);
     this.decoders.set(decoderId, decoder);
-    this.sessions.delete(decoderId);
     this.heldUsage.delete(decoderId);
   }
 

@@ -12,11 +12,12 @@ import type { RepositorySummary, WorkspaceSummary } from "./workspace-list-servi
 import type { WorkspaceStartResult } from "./workspace-start.js";
 import type { WorkspaceRestoreResult } from "./workspace-restore.js";
 import type { WorkspaceOpenResult } from "./workspace-launch-service.js";
-import type { RoomJoinResult } from "./workspace-room.js";
+import type { RoomJoinKnowledge, RoomJoinResult } from "./workspace-room.js";
 import type { RoomContext } from "./room-router.js";
 import type { RoomAnswersResult } from "@lervo/session-host-contract";
 
 import type { ConversationNote } from "./conversation-notes.js";
+import type { ListChange, ListChangeWatch } from "./core-link-list-changes.js";
 import type { RoomEvent } from "./room-events.js";
 import type { DeliveredTurnEnd } from "./room-recovery.js";
 import type { DeliveredTurn } from "./room-routing-state.js";
@@ -55,7 +56,7 @@ export interface CoreLinkHandlers {
   /** Answers an agent command (Lervo ADE agents, "Core link"). */
   runAgentCommand?(command: string, arguments_: Record<string, unknown>): Promise<object>;
   /** Prepares an agent's session in a conversation (Lervo ADE rooms). */
-  joinRoom?(arguments_: Record<string, unknown>): Promise<RoomJoinResult>;
+  joinRoom?(arguments_: Record<string, unknown>, room?: RoomJoinKnowledge): Promise<RoomJoinResult>;
   /** What the core knows of a session's conversation, for routing its mentions. */
   loadRoomContext?(sessionId: string): Promise<RoomContext | null>;
   /** The file that keeps a room's routing state across a restart (Lervo ADE rooms). */
@@ -80,6 +81,11 @@ export interface CoreLinkHandlers {
   roomAnswers?(arguments_: Record<string, unknown>): Promise<RoomAnswersResult>;
   /** What the core recorded about turns of a workspace's hosted session. */
   summarizeTurns?(arguments_: Record<string, unknown>): Promise<object>;
+  /**
+   * Watches what the interface's lists read and reports each list that changes outside the link,
+   * until stopped (`changes.watch`).
+   */
+  watchListChanges?(report: (change: ListChange) => void): ListChangeWatch;
   /** Records a hosted session's process exit unless its own hook recorded the end. */
   recordSessionExit(sessionId: string, exitCode: number | null): Promise<{ status: string }>;
   /**

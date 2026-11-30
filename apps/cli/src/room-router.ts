@@ -2,13 +2,17 @@
 import type { HostedDecodedEvent } from "@lervo/adapter-contract";
 
 import type { ConversationNote } from "./conversation-notes.js";
+import { SessionActivity } from "./room-activity.js";
 import { deliveredTurnEvents } from "./room-delivered-turn.js";
-import type { RoomContext } from "./room-delivery.js";
+import type { RoomContext, RoomDelivery } from "./room-delivery.js";
+import { readEnvelope } from "./room-envelope.js";
 import type { RoomEvent } from "./room-events.js";
 import { RoomExchange, type Routed } from "./room-exchange.js";
 import { type HandOff, handOffOutput, sendHandOffs, startHandOffs } from "./room-handoffs.js";
-import { RoomLedger, type RoomMention, type RoomReceipt } from "./room-ledger.js";
-import type { DeliveredTurn, PendingDelivery } from "./room-routing-state.js";
+import { LateTurns } from "./room-late-turns.js";
+import { RoomLedger } from "./room-ledger.js";
+import { OwnerTurns } from "./room-owner-turns.js";
+import type { DeliveredTurn } from "./room-routing-state.js";
 import { RoomRoutingStore } from "./room-routing-store.js";
 import type { PendingSend } from "./room-sends.js";
 import type { PendingStart } from "./room-starts.js";
@@ -41,10 +45,14 @@ const NOTHING = (): Routed => ({ events: [], deliveries: [] });
 export class RoomRouter {
   private readonly contexts = new Map<string, RoomContext>();
   private readonly turns = new Map<string, SessionTurn>();
-  /** Turn ends that wait for their session's conversation to load, the newest per session. */
-  private readonly late = new Map<string, EndedTurn>();
+  /** Turn ends, and the owner's turns, that wait for their session's conversation to load. */
+  private readonly late = new LateTurns();
   private readonly ledger: RoomLedger;
   private readonly exchange: RoomExchange;
+  /** Which sessions work now, so a turn reaches the one of an agent's several that does. */
+  private readonly activity: SessionActivity;
+  /** Which agents each owner's turn reached, so one the interface could not check is routed. */
+  private readonly ownerTurns: OwnerTurns;
 
   constructor(
     private readonly now: () => number = Date.now,
@@ -57,8 +65,15 @@ export class RoomRouter {
     private readonly routing: RoomRoutingStore = new RoomRoutingStore(now),
   ) {
     this.ledger = new RoomLedger(now, record, note);
-    this.exchange = new RoomExchange(now, newId, this.ledger, routing, (code, parameters) =>
-      this.notice(code, parameters),
+    this.activity = new SessionActivity(now);
+    this.ownerTurns = new OwnerTurns(now);
+    this.exchange = new RoomExchange(
+      now,
+      newId,
+      this.ledger,
+      routing,
+      (code, parameters) => this.notice(code, parameters),
+      (workspaceId, agentId, sessions) => this.working(workspaceId, agentId, sessions),
     );
   }
 
@@ -122,7 +137,31 @@ export class RoomRouter {
   forget(sessionId: string): void {
     this.contexts.delete(sessionId);
     this.turns.delete(sessionId);
-    this.late.delete(sessionId);
+    this.late.forget(sessionId);
+    this.activity.forget(sessionId);
+  }
+
+  /**
+   * Of an agent's `sessions` in a conversation, the one a turn for the agent goes to: the one
+   * whose turn runs now; else the one the routing state keeps as the agent's last to work, which
+   * outlives this process; else the one whose turn ended last as this process decoded them.
+   * Null when none of that is known, and the launch records decide.
+   */
+  working(workspaceId: string, agentId: string, sessions: readonly string[]): string | null {
+    const worked = this.routing.lastWorked(workspaceId, agentId);
+    return (
+      this.activity.running(sessions) ??
+      (worked !== null && sessions.includes(worked) ? worked : null) ??
+      this.activity.working(sessions)
+    );
+  }
+
+  /**
+   * A session's process ended. No turn of it runs, and it stays the agent's session that
+   * worked last, so the agent's next turn is still sent to it and a join can continue it.
+   */
+  exited(sessionId: string): void {
+    this.activity.stopped(sessionId);
   }
 
   /**
@@ -135,6 +174,8 @@ export class RoomRouter {
     events: readonly HostedDecodedEvent[],
   ): HostedDecodedEvent[] {
     const context = this.contexts.get(sessionId);
+    this.activity.began(sessionId);
+    if (context !== undefined) this.routing.worked(context.workspaceId, context.agentId, sessionId);
     const delivery = deliveryId === undefined ? undefined : this.routing.take(deliveryId);
     // The session host holds a delivery until no turn runs, but writes the owner's words at
     // once. A delivered turn the owner speaks into goes on: it keeps its receipt, its depth,
@@ -143,20 +184,30 @@ export class RoomRouter {
     const running = earlier?.receipt === undefined ? undefined : earlier;
     const receipt =
       deliveryId !== undefined && delivery?.mention !== undefined
-        ? this.receive(sessionId, deliveryId, delivery, delivery.mention)
+        ? this.exchange.received(sessionId, deliveryId, delivery, delivery.mention)
         : running?.receipt;
+    const owned = deliveryId === undefined || delivery?.owner === true;
     this.turns.set(sessionId, {
       depth: delivery?.depth ?? running?.depth ?? 0,
       last: running?.last ?? null,
       streaming: running?.streaming ?? null,
       receipt,
+      ...(delivery?.progress === true ? { progress: true as const } : {}),
+      // The owner's turns of a session that had not ended its turn stay to be checked.
+      ...(owned ? { owner: [...(this.turns.get(sessionId)?.owner ?? [])] } : {}),
       ...(deliveryId !== undefined && delivery === undefined
         ? { awaiting: { deliveryId, atMs: this.now() } }
         : {}),
     });
     return events.flatMap((event): HostedDecodedEvent[] => {
       if (event.kind !== "item" || event.content.kind !== "user_message") return [event];
-      if (deliveryId !== undefined)
+      // A delivered turn a decoder took for the owner's is another agent's, never checked here.
+      // The owner's turn is kept by its session too: whose that is may not be loaded yet.
+      if (owned && readEnvelope(event.content.text) === null) {
+        this.ownerTurns.wrote(sessionId, event.content.text, context);
+        this.turns.get(sessionId)?.owner?.push(event.content.text);
+      }
+      if (deliveryId !== undefined && !owned)
         return deliveredTurnEvents(
           event,
           event.content.text,
@@ -180,27 +231,6 @@ export class RoomRouter {
     return turn;
   }
 
-  /** Records a mention's delivered turn, and keeps it open until its end is routed. */
-  private receive(
-    sessionId: string,
-    deliveryId: string,
-    delivery: PendingDelivery,
-    mention: RoomMention,
-    deliveredAtMs = this.now(),
-  ): RoomReceipt {
-    const receipt = this.ledger.delivered(sessionId, deliveryId, mention);
-    this.routing.delivered({
-      mentionId: receipt.mentionId,
-      sessionId,
-      depth: delivery.depth,
-      eventId: receipt.eventId,
-      mention,
-      deliveredAtMs,
-      ...(delivery.digest === undefined ? {} : { digest: delivery.digest }),
-    });
-    return receipt;
-  }
-
   /** The delivery a session's turn carried that this process did not know, or null. */
   awaiting(sessionId: string): string | null {
     return this.turns.get(sessionId)?.awaiting?.deliveryId ?? null;
@@ -219,7 +249,13 @@ export class RoomRouter {
     if (delivery === undefined) return;
     turn.depth = delivery.depth;
     if (delivery.mention !== undefined)
-      turn.receipt = this.receive(sessionId, deliveryId, delivery, delivery.mention, awaiting.atMs);
+      turn.receipt = this.exchange.received(
+        sessionId,
+        deliveryId,
+        delivery,
+        delivery.mention,
+        awaiting.atMs,
+      );
   }
 
   /**
@@ -275,6 +311,7 @@ export class RoomRouter {
     events: readonly HostedDecodedEvent[],
   ): Routed & { later: Promise<Routed>[] } {
     const context = this.contexts.get(sessionId);
+    this.activity.decoded(sessionId, events);
     const turn = this.taken(sessionId);
     const routed: Routed & { later: Promise<Routed>[] } = { events: [], deliveries: [], later: [] };
     for (const event of events) {
@@ -282,11 +319,17 @@ export class RoomRouter {
       followTurn(turn, event);
       if (event.kind !== "status" || event.event !== "turn_finished") continue;
       const ended = endTurn(turn);
-      if (ended === null) continue;
+      // The session that just ended a turn is the agent's session that worked last.
+      if (context !== undefined)
+        this.routing.worked(context.workspaceId, context.agentId, sessionId);
+      const owner = turn.owner ?? [];
+      delete turn.owner;
       if (context === undefined) {
-        this.late.set(sessionId, ended);
+        this.late.wait(sessionId, ended, owner);
         continue;
       }
+      routed.deliveries.push(...this.unchecked(context, owner, ended?.text ?? null));
+      if (ended === null) continue;
       const finished = this.settle(context, ended);
       if (finished instanceof Promise) routed.later.push(finished);
       else {
@@ -297,18 +340,48 @@ export class RoomRouter {
     return routed;
   }
 
+  /** The owner's turn was given to `agentId` with its join, as the interface routes it. */
+  ownerReached(workspaceId: string, text: string, agentId: string): void {
+    this.ownerTurns.reach(workspaceId, text, agentId);
+  }
+
+  /** The owner's turn was written to a session whose decoder does not route. */
+  ownerWrote(sessionId: string, events: readonly HostedDecodedEvent[]): void {
+    for (const event of events)
+      if (event.kind === "item" && event.content.kind === "user_message")
+        if (readEnvelope(event.content.text) === null)
+          this.ownerTurns.wrote(sessionId, event.content.text, this.contexts.get(sessionId));
+  }
+
+  /** The owner's turn for each agent a lead's turn never reached ({@link OwnerTurns.unreached}). */
+  private unchecked(
+    context: RoomContext,
+    owner: readonly string[],
+    said: string | null,
+  ): RoomDelivery[] {
+    return this.ownerTurns
+      .unreached(context, owner, said)
+      .map(([agentId, text]) => this.exchange.ownerTurn(context, agentId, text));
+  }
+
   /** Whether a turn of the session ended before its conversation loaded, and still waits. */
   hasLate(sessionId: string): boolean {
     return this.late.has(sessionId);
   }
 
-  /** Routes the turn end that waited for the session's conversation, once it is known. */
+  /** Routes what waited for the session's conversation, once it is known. */
   routeLate(sessionId: string): Routed | Promise<Routed> {
     const context = this.contexts.get(sessionId);
-    const ended = this.late.get(sessionId);
-    if (context === undefined || ended === undefined) return NOTHING();
-    this.late.delete(sessionId);
-    return this.settle(context, ended);
+    const late = context === undefined ? undefined : this.late.take(sessionId);
+    if (context === undefined || late === undefined) return NOTHING();
+    const owner = this.unchecked(context, late.owner, late.ended?.text ?? null);
+    const withOwner = (routed: Routed): Routed => ({
+      events: routed.events,
+      deliveries: [...owner, ...routed.deliveries],
+    });
+    if (late.ended === null) return withOwner(NOTHING());
+    const settled = this.settle(context, late.ended);
+    return settled instanceof Promise ? settled.then(withOwner) : withOwner(settled);
   }
 
   /**
@@ -335,15 +408,15 @@ export class RoomRouter {
     const running = this.turns.get(turn.sessionId);
     if (running?.receipt?.mentionId === turn.mentionId) delete running.receipt;
     // A turn end that waited for the conversation is this same turn's: the transcript speaks for it.
-    if (this.late.get(turn.sessionId)?.receipt?.mentionId === turn.mentionId)
-      this.late.delete(turn.sessionId);
+    this.late.recovered(turn.sessionId, turn.mentionId);
     const by = await this.routing.claim(turn.mentionId);
     if (text === null) return this.closing(turn.mentionId, by, NOTHING);
     const receipt = receiptOf(turn);
+    const progress = turn.progress === true ? { progress: true as const } : {};
     return this.closing(
       turn.mentionId,
       by,
-      () => this.exchange.route(context, { depth: turn.depth, receipt, text }),
+      () => this.exchange.route(context, { depth: turn.depth, receipt, text, ...progress }),
       () => this.ledger.answered(receipt, text),
     );
   }
@@ -356,8 +429,7 @@ export class RoomRouter {
   async interrupt(context: RoomContext, turn: DeliveredTurn): Promise<Routed> {
     const running = this.turns.get(turn.sessionId);
     if (running?.receipt?.mentionId === turn.mentionId) delete running.receipt;
-    if (this.late.get(turn.sessionId)?.receipt?.mentionId === turn.mentionId)
-      this.late.delete(turn.sessionId);
+    this.late.recovered(turn.sessionId, turn.mentionId);
     const by = await this.routing.claim(turn.mentionId);
     return this.closing(turn.mentionId, by, () =>
       this.exchange.interrupted(context, turn.mention.fromAgentId, turn.depth),

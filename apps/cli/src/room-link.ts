@@ -154,12 +154,23 @@ export class RoomLink {
     this.track(this.look(sessionId, "exit"));
   }
 
-  /**
-   * A session's process ended, as the session host reported: whatever turn it ran is over, so a
-   * delivered turn of it that is still open is read back from its transcript.
-   */
+  /** Of an agent's `sessions`, the one that works now or worked last, for a join's choice. */
+  working(workspaceId: string, agentId: string, sessions: readonly string[]): string | null {
+    return this.router.working(workspaceId, agentId, sessions);
+  }
+
+  /** A session's process ended: it no longer works, and a delivered turn of it is read back. */
   exited(sessionId: string): void {
+    this.router.exited(sessionId);
     this.track(this.look(sessionId, "exit"));
+  }
+
+  /** The interface asked an agent to join with the owner's turn: the turn reaches that agent. */
+  joining(arguments_: Record<string, unknown>): void {
+    const { workspaceId, agentId, instruction } = arguments_;
+    if (typeof workspaceId === "string" && typeof agentId === "string")
+      if (typeof instruction === "string")
+        this.router.ownerReached(workspaceId, instruction, agentId);
   }
 
   /** Reloads every routed session's conversation after an agent joined it. */
@@ -197,7 +208,13 @@ export class RoomLink {
     deliveryId: string | undefined,
     events: readonly HostedDecodedEvent[],
   ): readonly HostedDecodedEvent[] {
-    if (sessionId === undefined || !this.delivering.has(decoderId)) return events;
+    if (sessionId === undefined || !this.delivering.has(decoderId)) {
+      // A session whose decoder does not route still received the owner's turn: the lead's
+      // turn must not give it to that agent a second time.
+      if (sessionId !== undefined && deliveryId === undefined)
+        this.router.ownerWrote(sessionId, events);
+      return events;
+    }
     // Each turn rereads its conversation, so an agent paused or retired since, by the interface
     // or the terminal, is no longer mentioned when this turn ends.
     this.refresh(sessionId);

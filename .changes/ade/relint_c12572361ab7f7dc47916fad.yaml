@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c12572361ab7f7dc47916fad"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "An agent's output, and the end of its turn, is read again instead of dropped when Lervo restarts underneath the app while that output is being read"

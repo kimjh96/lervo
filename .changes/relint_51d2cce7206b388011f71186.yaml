@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_51d2cce7206b388011f71186"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A directory the repository does not list as a worktree fails a turn or join with workspace_worktree_foreign instead of reading as gone, and a room routing state file that cannot be read is set aside; lervo application attention shows both."

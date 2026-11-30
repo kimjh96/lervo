@@ -3,6 +3,7 @@ import { CommandFailure } from "./command-error-output.js";
 import { type CoreLinkHandlers, CoreLinkServer } from "./core-link-server.js";
 import { createHostedStreamDecoder, listHostedProviders } from "./hosted-session-adapters.js";
 import { runCoreLinkAgentCommand } from "./core-link-agent-commands.js";
+import { watchListChanges } from "./core-link-list-changes.js";
 import { runCoreLinkProjectCommand } from "./core-link-project-commands.js";
 import { runCoreLinkWorkspaceCommand } from "./core-link-workspace-commands.js";
 import { listRepositories, listWorkspaces } from "./workspace-list-service.js";
@@ -121,6 +122,8 @@ export async function serveCoreLinkOverStandardStreams(): Promise<number> {
     // Only the resident process keeps routing state: the handlers alone, as tests use them, do not.
     roomRouting: roomRoutingFile(roomRoutingPath()),
     readDeliveredTurn,
+    // Only the resident process watches: it lives as long as its session host listens.
+    watchListChanges: (report) => watchListChanges(report),
   };
   const server = new CoreLinkServer(handlers, (line) => {
     process.stdout.write(`${line}\n`);
