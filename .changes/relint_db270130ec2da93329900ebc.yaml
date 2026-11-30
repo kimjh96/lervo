@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_db270130ec2da93329900ebc"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Name lervo knowledge rules, skills, and ack among the Lervo commands a hosted tool line can show, so the ADE reads each as what Lervo did and the CLI's command list matches its usage text again."

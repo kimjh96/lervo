@@ -867,6 +867,10 @@
     "defaultMessage": "Set up Lervo in the repository",
     "description": "What Lervo did when the agent ran `lervo init`, as a quiet line in the conversation."
   },
+  "lervo.command.knowledge.ack": {
+    "defaultMessage": "Acknowledged the owner rules",
+    "description": "What Lervo did when the agent ran `lervo knowledge ack`, as a quiet line in the conversation."
+  },
   "lervo.command.knowledge.canonicalization.reopen": {
     "defaultMessage": "Reopened a knowledge canonicalization",
     "description": "What Lervo did when the agent ran `lervo knowledge canonicalization reopen`, as a quiet line in the conversation."
@@ -950,6 +954,14 @@
   "lervo.command.knowledge.revert": {
     "defaultMessage": "Reverted a knowledge change",
     "description": "What Lervo did when the agent ran `lervo knowledge revert`, as a quiet line in the conversation."
+  },
+  "lervo.command.knowledge.rules": {
+    "defaultMessage": "Read the owner rules",
+    "description": "What Lervo did when the agent ran `lervo knowledge rules`, as a quiet line in the conversation."
+  },
+  "lervo.command.knowledge.skills": {
+    "defaultMessage": "Read the learned skills",
+    "description": "What Lervo did when the agent ran `lervo knowledge skills`, as a quiet line in the conversation."
   },
   "lervo.command.knowledge.structure.delete": {
     "defaultMessage": "Deleted a document",
