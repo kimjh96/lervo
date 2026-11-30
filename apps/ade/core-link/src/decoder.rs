@@ -10,6 +10,7 @@ use lervo_session_core::transcript::{Content, Input};
 use lervo_session_protocol::core_link::CoreLinkResponse;
 use serde_json::{Value, json};
 
+mod close;
 mod open;
 
 use crate::advertised::Ask;
@@ -357,6 +358,10 @@ impl StreamDecoder for LinkDecoder {
 
     fn take_replies(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.replies)
+    }
+
+    async fn close(&mut self) -> Option<String> {
+        self.close_decoder().await
     }
 
     async fn output(&mut self, bytes: &[u8]) -> Vec<Decoded> {

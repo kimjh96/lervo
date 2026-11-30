@@ -15,6 +15,7 @@ mod failures;
 mod link;
 mod process;
 mod program;
+mod session_exit;
 mod sinks;
 
 use std::sync::Arc;
@@ -39,15 +40,14 @@ use sinks::Sinks;
 const COMMAND_DEADLINE: Duration = Duration::from_secs(120);
 /// How long decoding one chunk may take.
 const DECODE_DEADLINE: Duration = Duration::from_secs(30);
+/// How long closing an ended session's decoder may take. The session's end waits on it.
+const CLOSE_DEADLINE: Duration = Duration::from_secs(5);
 /// Bytes of provider output in one `decoder.output` request.
 const OUTPUT_CHUNK_BYTES: usize = 1024 * 1024;
 /// Commands every resident process answers: those from before the core advertised its commands
 /// (the contract's `baseApplicationCommandNames`). Any other command goes only to a process that
 /// advertised it, because an older one ends the link on a request it cannot validate.
 const BASE_COMMANDS: [&str; 3] = ["workspace.start", "workspace.list", "repository.list"];
-/// The session host's exit report, a core-link request that a resident process advertises in
-/// `workspace.list` beside its application commands.
-const SESSION_EXITED: &str = "session.exited";
 /// `decoder.open`'s `sessionId`, which a resident process advertises the same way. With it, the
 /// process records the usage of the session's turns.
 const DECODER_SESSION: &str = "decoder.session";
@@ -329,28 +329,14 @@ impl Core for CoreLink {
         self.sinks.errors_to(errors);
     }
 
-    /// Sends the report only to the resident process that advertised `session.exited`; an older
-    /// one ends the link on a request it cannot validate. When a swap replaced that process
-    /// before the new one's commands were recorded, it asks the current one once and sends the
-    /// report there. The answer only says what was recorded.
-    async fn session_exited(&self, session_id: &str, exit_code: Option<u8>) {
-        let request =
-            json!({"kind": SESSION_EXITED, "sessionId": session_id, "exitCode": exit_code});
-        for _ in 0..2 {
-            let Some(generation) = self.advertiser_of(SESSION_EXITED) else {
-                return;
-            };
-            let route = Route::Only(generation);
-            match self
-                .ask_along(request.clone(), COMMAND_DEADLINE, route, false)
-                .await
-            {
-                Err(LinkError::Replaced) => {
-                    let _ = self.refresh_advertised(None, COMMAND_DEADLINE).await;
-                }
-                _ => return,
-            }
-        }
+    async fn session_exited(
+        &self,
+        session_id: &str,
+        exit_code: Option<u8>,
+        decoder_id: Option<&str>,
+    ) {
+        self.report_session_exit(session_id, exit_code, decoder_id)
+            .await;
     }
 
     async fn transcript(
