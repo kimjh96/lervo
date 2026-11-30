@@ -3,7 +3,7 @@
 Status: `proposed`
 Decision date: 2026-11-30
 Changes: [AGENTS.md invariant 4](../../../../AGENTS.md#invariants) (what is canonical and where it lives)
-Supersedes on migration: [ADR-0610](../maintenance/0610-write-lervo-effects-only-on-the-base-branch-as-commits.md) (knowledge effects as base-branch commits), [ADR-0603](../maintenance/0603-derive-knowledge-publication-from-repository-policy-and-judge-it-by-content.md) and [ADR-0686](../maintenance/publication/0686-hold-knowledge-publication-merges-while-a-cli-release-is-in-flight.md) (the knowledge publication pull request and its merge holds), [ADR-0684](../documents/capture/0684-bound-the-owner-rule-folder-by-what-context-delivers.md) (the owner-rule folder bound)
+Supersedes on migration: [ADR-0610](../maintenance/0610-write-lervo-effects-only-on-the-base-branch-as-commits.md), [ADR-0603](../maintenance/0603-derive-knowledge-publication-from-repository-policy-and-judge-it-by-content.md), [ADR-0686](../maintenance/publication/0686-hold-knowledge-publication-merges-while-a-cli-release-is-in-flight.md), [ADR-0684](../documents/capture/0684-bound-the-owner-rule-folder-by-what-context-delivers.md) (effects as commits, the publication pull request and its holds, the rule folder bound)
 Amends: [repository knowledge exchange](../../../specs/repository-knowledge-compilation/validation-and-exchange.md#exchange) (a clean clone reproduces tracked knowledge without a Hub)
 Applies: [ADR-0561](../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (cross-check, reversible effect, notice), [ADR-0007](../../execution/providers/0007-provider-neutral-context-delivery.md) (provider-neutral context delivery)
 
@@ -17,7 +17,7 @@ That design costs three things, measured on 2026-11-30 (see [Baseline and verifi
 - **Lag.** On 2026-11-29 an accepted owner rule took a median 6h07m to reach `main`. Until then, agents on other branches never saw it.
 - **Repository post-processing.** Every Lervo effect is a commit, a publication pull request, and a merge that has to wait for releases (ADR-0686). On 2026-11-29 one such merge landed during a release freeze.
 
-The owner decided on 2026-11-30 that Lervo knowledge leaves the repository. This ADR records how.
+On 2026-11-30 the owner decided that Lervo knowledge leaves the repository.
 
 ## Decision
 
@@ -41,7 +41,7 @@ Stays in the repository:
 - Skills people wrote under `.agents/skills/` or `.claude/skills/`, untouched.
 - Repository policy: `.lervo/knowledge/policy.yaml`, `.lervo/knowledge/document-layout.yaml`, `.lervo/project.yaml`.
 
-The rule for any other item: if Lervo generated it and a person did not review it as a product document, it moves. If a person or a provider needs it at a repository path, it stays. Policy files stay because `pnpm docs:check` and CI read them without a store.
+Any other item moves if Lervo generated it and no person reviewed it as a product document, and stays if a person or a provider needs it at a repository path. Policy stays because `pnpm docs:check` and CI read it without a store.
 
 ### AGENTS.md invariant 4
 
@@ -63,7 +63,10 @@ The local store is host-scoped, under the Lervo home and keyed by project ID, bu
 
 Every accepted write produces a new version: a monotonically increasing integer per project and the SHA-256 digest of the version manifest. The manifest lists every item ID with its content hash. A version is immutable. The writer serializes writes; a write request names the version it was based on. Requests that touch different items apply in arrival order. When two requests change the same item, both apply in capture order and the later one wins; both versions remain in history.
 
-When a standalone project connects to a Hub for the first time, the Hub imports the local history and becomes the writer. If the Hub already holds a different history for the project, the Hub merges by item ID with the same later-capture-wins rule, records `knowledge.store.merged` with every item it resolved, and notifies the owner after the fact (ADR-0561).
+When a standalone project connects to a Hub for the first time, the Hub imports the local history and becomes the writer. If the Hub already holds a different history, it merges by item ID and records `knowledge.store.merged`:
+
+- **Rebuildable items** (catalog, normalization and canonicalization results, claims, relations, citations): the later capture wins, and the owner is told after the fact (ADR-0561).
+- **Owner rules and corrections** changed differently on both sides: never merged silently. Both texts stay in the store and are delivered to agents marked as conflicting, and attention shows a `knowledge_store_conflict` item until the owner picks one in conversation. Work continues meanwhile; the owner's words are never dropped.
 
 Intake, canonicalization, normalization, freshness, and practice learning still run where they run today. They stop writing files and commits. Each one sends a write request to the writer.
 
@@ -96,7 +99,7 @@ When the Hub is connected but unreachable:
 
 ### A fresh clone and a fresh host
 
-A fresh clone on a host that already has the project's store or replica reads that store. A fresh host without a Hub starts with an empty store: structural knowledge rebuilds from the repository's documents, and the session-start delivery says `no owner rules in this store`. Invariant 1 still holds, because local execution never needs the Hub. The sentence "a clone … can lint and query tracked publications and sidecars without a Hub" becomes "a clone can lint and query its structural projections without a Hub; owner knowledge comes from the store."
+A fresh clone on a host that already has the project's store or replica reads that store. A fresh host without a Hub starts with an empty store, and structural knowledge rebuilds from the repository's documents. The ADE, the CLI, and the session-start delivery say so plainly: "This host has no Lervo knowledge yet. Connect it to a Hub or import the store from another host." `lervo knowledge store export` and `import` move a store between hosts without a Hub. Invariant 1 still holds: local execution never needs the Hub. The exchange specification's clean-clone sentence narrows to structural projections.
 
 ### Repository checks and old records
 
@@ -104,7 +107,7 @@ Checks that read moved folders fail when the folder is missing in repository mod
 
 ### Events
 
-Eight events make every write, hold, delivery, acknowledgement, held action, and dropped intake turn countable: `knowledge.version.published`, `knowledge.write.held`, `knowledge.write.failed`, `knowledge.delivery.recorded`, `knowledge.delivery.acknowledged`, `knowledge.action.held`, `knowledge.intake.turn.dropped`, and `knowledge.store.merged`. [The knowledge store contract](../../../specifications/knowledge/knowledge-store.md#events) defines each one's required fields, privacy handling, and failure meaning. Events carry IDs and hashes only; rule text stays in CAS.
+Nine events make every write, hold, delivery, acknowledgement, held action, conflict, and dropped intake turn countable: `knowledge.version.published`, `knowledge.write.held`, `knowledge.write.failed`, `knowledge.delivery.recorded`, `knowledge.delivery.acknowledged`, `knowledge.action.held`, `knowledge.intake.turn.dropped`, `knowledge.store.merged`, and `knowledge.store.conflict.resolved`. [The knowledge store contract](../../../specifications/knowledge/knowledge-store.md#events) defines each one's required fields, privacy handling, and failure meaning. Events carry IDs and hashes only; rule text stays in CAS.
 
 `injected` is recorded only when the adapter observes that the provider accepted the hook output. `used` is recorded only when an acknowledgement or an action rationale names the rule ID; otherwise it stays `unknown`. Invariant 3 is unchanged: an acknowledgement proves the agent saw the change, not that a rule shaped the work.
 
@@ -132,7 +135,7 @@ The migration is complete for a repository when five checks pass there, defined 
 
 ## Implementation order
 
-Five pull requests, each reviewed by Orin with CLI release intent: the store and its events, delivery (with Juno), the Hub writer, writers redirected and publication removed, and the `lervo upgrade` migration step. Then the release (Sena) and one cleanup pull request per repository, lervo first. [The knowledge store contract](../../../specifications/knowledge/knowledge-store.md#implementation-order) lists what each contains.
+Five pull requests, each reviewed by Orin with CLI release intent: the store and its events, delivery (with Juno), the Hub writer, writers redirected and publication removed, and the `lervo upgrade` migration step. Then the release (Sena) and one cleanup pull request per repository, lervo first. [The knowledge store contract](../../../specifications/knowledge/knowledge-store.md#implementation-order) lists what each contains and the documents each one updates.
 
 ## Consequences
 
@@ -140,8 +143,3 @@ Five pull requests, each reviewed by Orin with CLI release intent: the store and
 - The repository no longer receives Lervo commits or publication pull requests. Release freezes no longer have to hold Lervo.
 - A repository read on GitHub no longer shows owner rules. They are read through Lervo.
 - A host without a Hub and without a store has no owner rules until the owner states them again or the host connects to a Hub.
-- About 1,500 tracked files leave the lervo repository.
-
-## Documents changed with the implementation
-
-Each pull request updates the specifications, architecture pages, and AGENTS.md lines it makes true; [the knowledge store contract](../../../specifications/knowledge/knowledge-store.md#documents-to-update) lists them.

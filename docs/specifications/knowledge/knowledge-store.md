@@ -46,8 +46,13 @@ Every event carries IDs and hashes only. Rule text, prompt text, and command tex
 
 ### `knowledge.store.merged`
 
-- **Required fields:** `projectId`, `fromHistories`, `resolvedItems`.
-- **Failure meaning:** none. It records how two histories became one when a standalone project joined a Hub that already had a history for it.
+- **Required fields:** `projectId`, `fromHistories`, `resolvedItems` (rebuildable items settled by later capture), `conflictItems` (owner rules and corrections changed differently on both sides).
+- **Failure meaning:** none. It records how two histories became one when a standalone project joined a Hub that already had a history for it. Each conflict item stays open as `knowledge_store_conflict` attention, and both texts are delivered marked as conflicting, until the owner picks one.
+
+### `knowledge.store.conflict.resolved`
+
+- **Required fields:** `projectId`, `itemId`, `chosenVersion`, `discardedVersion`, `resolvedBy` (`owner`).
+- **Failure meaning:** none. Only an owner statement resolves a conflict; the discarded text stays in history.
 
 ## Repository checks
 
@@ -82,7 +87,7 @@ Each step is its own pull request, reviewed by Orin, with CLI release intent.
 2. Delivery: the version on every delivery, the full set at session start, change injection at the next tool call, the consequential-action gate, and the adapter capability (with Juno).
 3. The Hub writer, read-only replicas, the write outbox, and the unreachable behavior.
 4. Writers redirected to the store: intake, canonicalization, normalization, freshness, and practice. Publication, its holds, and base catch-up removed.
-5. The `lervo upgrade` knowledge-store step: plan, apply, verify, restore, history import, the alias table, and store-mode CI lint.
+5. The `lervo upgrade` knowledge-store step, `lervo knowledge store export` and `import` for moving a store between hosts without a Hub, and the empty-store notice in the CLI and the ADE: plan, apply, verify, restore, history import, the alias table, and store-mode CI lint.
 
 Then the release (Sena) and one cleanup pull request per repository, lervo first.
 
