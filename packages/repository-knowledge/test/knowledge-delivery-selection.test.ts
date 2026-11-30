@@ -168,13 +168,20 @@ describe("knowledge delivery selection", () => {
     ]);
     expect(delivery.text).toContain(broad.ruleId);
     expect(delivery.text.length).toBeLessThanOrEqual(KNOWLEDGE_ACTION_CHARACTERS);
-    // An omitted rule was not delivered, so a later call brings it.
+    // A rule left out beside others comes with a later call; one too long for any is named once.
     const next = select(
       [broad, narrow, huge, required],
       { kind: "read", paths: ["apps/b.ts"] },
       delivery.session,
     );
     expect(next.loadedRuleIds).toEqual([broad.ruleId]);
+    expect(next.omittedRules).toEqual([]);
+    expect(next.text).not.toContain(huge.ruleId);
+    // A changed text is named again.
+    const longer = { ...huge, contentHash: "sha256:h2" };
+    expect(
+      select([longer], { kind: "read", paths: ["apps/b.ts"] }, next.session).omittedRules,
+    ).toEqual([{ itemId: huge.ruleId, reason: "character_limit" }]);
   });
 
   it("shows dormant and reference rules by a title line only", () => {

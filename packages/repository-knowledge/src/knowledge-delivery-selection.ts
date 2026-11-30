@@ -11,7 +11,10 @@ export const KNOWLEDGE_ACTION_CHARACTERS = 1500;
 
 /** What a session has received, which the next delivery leaves out (delivery, "Once per session"). */
 export interface KnowledgeDeliverySessionState {
-  /** Rule ID to the content hash the session received, full text or title line. */
+  /**
+   * Rule ID to the content hash the session received, full text or title line, or to
+   * `named:<hash>` for a rule too long for any delivery, which is named by ID once.
+   */
   delivered: Readonly<Record<string, string>>;
   /** Scopes whose call was denied once already; a scope is denied at most once per session. */
   deniedScopes: readonly string[];
@@ -40,6 +43,7 @@ export interface KnowledgeDeliverySelection {
 }
 
 const WEIGHT_ORDER = { required: 0, normal: 1, reference: 2 } as const;
+const NAMED = "named:";
 const MAXIMUM_DELIVERED = 256;
 const MAXIMUM_DENIED_SCOPES = 64;
 const OMITTED_LINE_RESERVE = 300;
@@ -132,7 +136,7 @@ export function selectKnowledgeDelivery(input: {
         remaining += 1;
       continue;
     }
-    if (received === rule.contentHash) {
+    if (received === rule.contentHash || received === `${NAMED}${rule.contentHash}`) {
       alreadyDelivered += 1;
       continue;
     }
@@ -195,6 +199,10 @@ export function selectKnowledgeDelivery(input: {
   const delivered = { ...session.delivered };
   for (const candidate of [...loaded, ...shown])
     delivered[candidate.rule.ruleId] = candidate.rule.contentHash;
+  // A rule too long for any delivery is named once; one left out beside others comes next time.
+  for (const candidate of omitted)
+    if (`${input.header}\n\n${fullBlock(candidate)}`.length > input.characterLimit)
+      delivered[candidate.rule.ruleId] = `${NAMED}${candidate.rule.contentHash}`;
   const nothing = loaded.length + shown.length + omitted.length === 0;
   const text = parts.filter((part) => part !== "").join("\n\n");
   return {

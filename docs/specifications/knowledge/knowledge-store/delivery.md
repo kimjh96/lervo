@@ -63,7 +63,7 @@ A prompt carries rules only until Lervo first observes the session's pre-tool ho
 
 A matching rule that is `dormant`, or `reference`, is not delivered in full: the delivery carries one line with its title, its state, and the command that reads it. When the agent reads it, the read is `loaded`, and a dormant rule returns to `active` (reason `used_again`). It counts as `used` only when an acknowledgement or action rationale names it, as invariant 3 requires. That is how dormant, imported, and unsure rules find their way back.
 
-Each delivery fits within 1,500 characters. Candidates are ordered by relevance: weight, how narrowly the scope matches, then the rule's used share of earlier deliveries. Rules that do not fit are named by ID with the command that reads them, and `knowledge.delivery.recorded` lists each one in `omittedRules` with reason `character_limit`. An omitted rule was not delivered, so the next call its scope matches brings it. Once delivery ships, the baseline records the measured hit rate for both budgets, and the budgets change only from those numbers.
+Each delivery fits within 1,500 characters. Candidates are ordered by relevance: weight, how narrowly the scope matches, then the rule's used share of earlier deliveries. Rules that do not fit are named by ID with the command that reads them, and `knowledge.delivery.recorded` lists each one in `omittedRules` with reason `character_limit`. A rule left out beside others was not delivered, so the next call its scope matches brings it. A rule too long for any delivery is named once per session, until its text changes. Once delivery ships, the baseline records the measured hit rate for both budgets, and the budgets change only from those numbers.
 
 ### Once per session
 
