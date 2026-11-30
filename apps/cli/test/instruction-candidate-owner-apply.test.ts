@@ -236,8 +236,9 @@ describe("applying captured owner rules under the convergence owner lease (ADR-0
       ...instruction,
       authority: "inferred",
       risk: "high",
+      operation: "replace",
       conflict: "possible",
-      statement: "Resolve Mac and WSL conflicts in the sync mechanism, never by parking a host.",
+      statement: `Resolve Mac and WSL conflicts in the sync mechanism, never by parking a host; this replaces ${wsl.candidate.ruleId}.`,
       replaces: [wsl.candidate.targetPath],
     });
     expect(
@@ -246,6 +247,10 @@ describe("applying captured owner rules under the convergence owner lease (ADR-0
     const { stdout } = await wsl.git("show", "--name-status", "--format=%s", "HEAD");
     expect(stdout).toContain("docs: apply an owner rule");
     expect(stdout).toContain(`D\t${wsl.candidate.targetPath}`);
+    // The deletion is named in the commit, not only missing from its diff (issue #830).
+    expect((await wsl.git("log", "-1", "--format=%B")).stdout).toContain(
+      `Lervo-Replaced-Rule: ${wsl.candidate.ruleId}`,
+    );
     expect((await wsl.git("status", "--porcelain")).stdout).not.toContain("docs/instructions");
   });
 });

@@ -47,6 +47,11 @@ export interface DurableInstructionPlan {
   targetPath: string | null;
   /** Generated rule paths the plan deletes because this rule replaces them. */
   replacedPaths: string[];
+  /**
+   * Generated rules the classifier listed as replaced that the rule neither declares nor names
+   * (issue #830). They stay; the caller reports them so a person can retire one on purpose.
+   */
+  heldReplacementPaths: string[];
   reasonIds: string[];
   operations: KnowledgeFileOperation[];
 }
@@ -214,6 +219,7 @@ export async function createDurableInstructionPlan(input: {
     ruleId: null,
     targetPath: null,
     replacedPaths: [],
+    heldReplacementPaths: [],
     reasonIds: reasons,
     operations: [],
   });
@@ -238,6 +244,8 @@ export async function createDurableInstructionPlan(input: {
     replaces: input.instruction.replaces ?? [],
     scopePaths: scope.paths,
     targetPath,
+    operation: input.instruction.operation,
+    text: [title, statement, ...input.instruction.exceptions].join("\n"),
   });
   const replacedPaths = replacements.operations.map((operation) => operation.path);
   const content = renderedInstruction({
@@ -270,6 +278,7 @@ export async function createDurableInstructionPlan(input: {
     ruleId,
     targetPath,
     replacedPaths,
+    heldReplacementPaths: replacements.heldPaths,
     reasonIds: [...new Set([...reasonIds, ...replacements.skippedReasonIds])].sort(),
     operations,
   };

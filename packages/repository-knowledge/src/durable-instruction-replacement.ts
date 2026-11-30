@@ -40,18 +40,35 @@ async function existing(root: string, path: string): Promise<string | null> {
   }
 }
 
+/** The rule ID of a generated rule's path: its file name without `.md`. */
+const ruleIdOf = (path: string): string => path.slice(path.lastIndexOf("/") + 1, -".md".length);
+
 /**
  * ADR-0561: a new owner rule replaces the older Lervo-generated rule it conflicts with when both
  * govern the same scope. User-owned instruction files are never deleted; a named rule that is not
  * generated, absent, or scoped differently is skipped and reported by reason.
+ *
+ * A classifier's `replaces` list alone never deletes a rule: on 2026-11-30 one listed three
+ * unrelated owner rules, and they were gone until someone noticed (issue #830). A rule is
+ * deleted only when the new rule declares the `replace` operation and its own text names the
+ * older rule's ID. Every other rule the list would delete stays, is returned in `heldPaths`, and
+ * is reported as `replacement_not_declared` or `replacement_not_named`.
  */
 export async function planDurableInstructionReplacements(input: {
   repositoryRoot: string;
   replaces: readonly string[];
   scopePaths: readonly string[];
   targetPath: string;
-}): Promise<{ operations: KnowledgeFileOperation[]; skippedReasonIds: string[] }> {
+  operation: string;
+  /** The new rule's title, statement, and exceptions, where a replaced rule must be named. */
+  text: string;
+}): Promise<{
+  operations: KnowledgeFileOperation[];
+  heldPaths: string[];
+  skippedReasonIds: string[];
+}> {
   const operations: KnowledgeFileOperation[] = [];
+  const heldPaths: string[] = [];
   const skipped = new Set<string>();
   const scope = JSON.stringify([...input.scopePaths].sort());
   for (const path of [...new Set(input.replaces)].sort()) {
@@ -69,6 +86,17 @@ export async function planDurableInstructionReplacements(input: {
       skipped.add("replacement_scope_differs");
       continue;
     }
+    const held =
+      input.operation !== "replace"
+        ? "replacement_not_declared"
+        : input.text.includes(ruleIdOf(path))
+          ? null
+          : "replacement_not_named";
+    if (held !== null) {
+      skipped.add(held);
+      heldPaths.push(path);
+      continue;
+    }
     operations.push({
       path,
       action: "delete",
@@ -79,5 +107,5 @@ export async function planDurableInstructionReplacements(input: {
       reason: "owner_rule_replaced",
     });
   }
-  return { operations, skippedReasonIds: [...skipped] };
+  return { operations, heldPaths, skippedReasonIds: [...skipped] };
 }

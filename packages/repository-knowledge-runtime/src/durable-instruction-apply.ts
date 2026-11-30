@@ -138,14 +138,21 @@ async function settleAppliedCandidate(input: {
 
 const GENERATED_RULE_PATH = /^docs\/instructions\/generated\/rule_[a-f0-9]{24}\.md$/u;
 
-/** Generated rules the candidate replaced that a prior apply already deleted. */
+/**
+ * Generated rules the candidate replaced that a prior apply already deleted. Only a rule the
+ * candidate declares it replaces and names counts, as when it was planned (issue #830).
+ */
 async function deletedReplacements(
   root: string,
   candidate: DurableInstructionCandidateInspection,
 ): Promise<string[]> {
   const deleted: string[] = [];
-  for (const path of candidate.instruction.replaces ?? []) {
+  const { instruction } = candidate;
+  if (instruction.operation !== "replace") return deleted;
+  const text = [instruction.title, instruction.statement, ...instruction.exceptions].join("\n");
+  for (const path of instruction.replaces ?? []) {
     if (!GENERATED_RULE_PATH.test(path) || path === candidate.targetPath) continue;
+    if (!text.includes(path.slice(path.lastIndexOf("/") + 1, -".md".length))) continue;
     const present = await access(resolve(root, path)).then(
       () => true,
       () => false,

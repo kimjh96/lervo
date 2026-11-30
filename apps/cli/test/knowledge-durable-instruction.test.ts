@@ -255,15 +255,39 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
     });
   });
 
+  it("keeps an older rule the new one lists as replaced but does not name (issue #830)", async () => {
+    const root = await repository();
+    const older = await intake(root, "Use Conventional Commits for every repository commit.", {
+      ...canonicalInstruction,
+      statement: "Use Conventional Commits for every repository commit.",
+    });
+    const request = "Exactly two lanes run on the machine; every other session holds.";
+    const newer = await intake(root, request, {
+      ...canonicalInstruction,
+      title: "Two lanes",
+      statement: request,
+      conflict: "possible",
+      replaces: [older.result!.targetPath!],
+    });
+    expect(newer.result).toMatchObject({
+      status: "applied",
+      replacedPaths: [],
+      heldReplacementPaths: [older.result!.targetPath],
+    });
+    expect(newer.result!.reasonIds).toContain("replacement_not_declared");
+    await expect(access(resolve(root, older.result!.targetPath!))).resolves.toBeUndefined();
+  });
+
   it("replaces a conflicting older rule, and retire undoes the newer one", async () => {
     const root = await repository();
     const older = await intake(root, "Use Conventional Commits for every repository commit.", {
       ...canonicalInstruction,
       statement: "Use Conventional Commits for every repository commit.",
     });
-    const newerRequest = "Use Conventional Commits with a package scope for every commit.";
+    const newerRequest = `Use Conventional Commits with a package scope for every commit, instead of ${older.result!.ruleId}.`;
     const newer = await intake(root, newerRequest, {
       ...canonicalInstruction,
+      operation: "replace",
       title: "Scoped conventional commits",
       statement: newerRequest,
       conflict: "possible",

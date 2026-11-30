@@ -54,20 +54,21 @@ async function commitOwnerRulePaths(input: {
   repositoryRoot: string;
   paths: readonly string[];
   subject: string;
-  trailer: string;
+  trailers: readonly string[];
 }): Promise<string | null> {
   const result = await commitKnowledgePaths({
     repositoryRoot: input.repositoryRoot,
     paths: input.paths,
     subject: input.subject,
-    trailers: [input.trailer],
+    trailers: [...input.trailers],
   });
   return result.status === "committed" ? result.after : null;
 }
 
 /**
  * Commits the applied rule file and the deletion of any generated rule it replaced. The commit is
- * the undo point: reverting it restores the replaced rule (ADR-0561).
+ * the undo point: reverting it restores the replaced rule (ADR-0561). Each replaced rule is named
+ * in a `Lervo-Replaced-Rule` trailer, so a deletion is never only a file missing from the diff.
  */
 export function commitAppliedInstructionCandidate(input: {
   repositoryRoot: string;
@@ -79,7 +80,12 @@ export function commitAppliedInstructionCandidate(input: {
     repositoryRoot: input.repositoryRoot,
     paths: [input.targetPath, ...(input.replacedPaths ?? [])],
     subject: OWNER_RULE_COMMIT_SUBJECT,
-    trailer: `Lervo-Instruction-Candidate: ${input.candidateId}`,
+    trailers: [
+      `Lervo-Instruction-Candidate: ${input.candidateId}`,
+      ...(input.replacedPaths ?? []).map(
+        (path) => `Lervo-Replaced-Rule: ${path.slice(path.lastIndexOf("/") + 1, -".md".length)}`,
+      ),
+    ],
   });
 }
 
@@ -93,7 +99,7 @@ export function commitRetiredInstruction(input: {
     repositoryRoot: input.repositoryRoot,
     paths: [input.path],
     subject: OWNER_RULE_RETIRE_COMMIT_SUBJECT,
-    trailer: `Lervo-Instruction-Rule: ${input.ruleId}`,
+    trailers: [`Lervo-Instruction-Rule: ${input.ruleId}`],
   });
 }
 
