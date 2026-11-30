@@ -8,6 +8,7 @@ import {
   conversationLeaseRegenerable,
   regenerateConversationLease,
 } from "./conversation-lease-regeneration.js";
+import type { HeldChangeReview } from "./conversation-held-change-review.js";
 import { readConversationPathHolders } from "./conversation-path-holders.js";
 import { assignmentPath, listAssignments, readAssignmentState } from "./assignment-state.js";
 import {
@@ -53,6 +54,8 @@ export interface ConversationClaimChunk {
   mode: ConversationClaimMode;
   claimantWorkspaceId?: string | null;
   changedPathHolders?: readonly ChangedPathHolder[];
+  /** What the holders' worktrees showed before the lock, applied to the records read under it. */
+  heldChangeReviews?: readonly HeldChangeReview[];
   now: Date;
   recordEvent: ConversationLeaseEventRecorder;
   /** Aborted when the claim's answer went out without it; a chunk not yet locked stops. */
@@ -124,6 +127,9 @@ export async function claimConversationChunk(
           claimantAgentId: input.claimantWorkspaceId === undefined ? null : input.agentId,
           assignments,
           now: input.now,
+          ...(input.heldChangeReviews === undefined
+            ? {}
+            : { heldChangeReviews: input.heldChangeReviews }),
         })),
       ...(input.claimantWorkspaceId === undefined
         ? {}

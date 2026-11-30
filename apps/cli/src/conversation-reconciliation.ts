@@ -23,6 +23,7 @@ import { claimWriterSessionId, type ClaimingConversation } from "./claim-convers
 import { CLAIM_STORE_BUSY_MS, deferralCode, guardBeforeLock } from "./claim-deferral.js";
 import { resolveClaimHolder } from "./claim-holder.js";
 import { groupPaths, refusalGroups } from "./claim-refusal-groups.js";
+import { reviewHeldChanges } from "./held-change-review.js";
 import {
   conversationLeaseEventRecorder,
   conversationLeaseEventsWritable,
@@ -152,6 +153,17 @@ async function reconcile(
     // set past its bound holds only top-level entries and cannot tell what still changes.
     const held = heldUncommittedPaths(recorded);
     const judged = !recorded.overflow && !held.overflow;
+    // Other holders' worktrees are looked at before the lock, as a claim does (#811).
+    const heldChangeReviews = judged
+      ? await reviewHeldChanges({
+          repositoryRoot,
+          claimantConversationId: conversation.workspaceId,
+          claimantAgentId: conversation.agentId,
+          paths: held.paths,
+          deadline: input.deadline,
+          now,
+        })
+      : [];
     const result = await widenConversationLease({
       repositoryRoot,
       assignmentId: conversation.assignmentId,
@@ -161,6 +173,7 @@ async function reconcile(
       paths: judged ? held.paths : [],
       mode: "reconcile",
       claimantWorkspaceId: conversation.workspaceId,
+      heldChangeReviews,
       regenerate: true,
       ...(judged ? { narrowing: { changedPaths: held.paths, revision: assignment.revision } } : {}),
       leaseHolderWorkspaceIds: conversationLeaseHolderWorkspaceIds(workspaces),

@@ -251,7 +251,7 @@ describe("a conversation's lease over time", () => {
       hookSpecificOutput: { permissionDecisionReason: string };
     };
     expect(refused.hookSpecificOutput.permissionDecisionReason).toContain(
-      "`src/c.ts` was changed by Arin (Developer), and that change was not committed as of Arin's last turn end.",
+      `\`src/c.ts\` has an uncommitted change by Arin (Developer): Lervo sees \`src/c.ts\` untracked in Arin's worktree \`${first.worktree}\`.`,
     );
 
     // The lead's next claim reacquires its lease under the next generation and keeps its paths.
