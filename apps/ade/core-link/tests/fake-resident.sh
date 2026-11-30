@@ -18,7 +18,8 @@
 # adds "<pid> exit".
 # A release written "@<file>" is read from that file at each start, so a test can change the
 # release between two starts. A release that starts with "late-" fails its first `workspace.list`
-# with `list_failed` and then behaves as the release named after the prefix.
+# with `list_failed` and then behaves as the release named after the prefix. One that starts with
+# "mute-" never answers a `workspace.list`.
 # A decoder routes once a `decoder.open` named it with `"deliveries":true` in this process; only
 # then does output "mention\n" carry its delivery. A `decoder.send` with a `deliveryId` shows the
 # turn as its sender's message, a `peer_message`, as a core that routes does.
@@ -33,6 +34,8 @@ lists="${5:-}"
 case "$release" in @*) release=$(cat "${release#@}") ;; esac
 late=""
 case "$release" in late-*) late=1; release="${release#late-}" ;; esac
+mute=""
+case "$release" in mute-*) mute=1; release="${release#mute-}" ;; esac
 opened=""
 routed=""
 [ -n "$starts" ] && printf '%s\n' "$$" >> "$starts"
@@ -60,6 +63,7 @@ while IFS= read -r line; do
         *fail*) printf '{"kind":"core.failed","id":%s,"code":"workspace_start_failed","stage":"workstream"}\n' "$id" ;;
         *'"workspace.list"'*)
           [ -n "$lists" ] && printf 'listed\n' >> "$lists"
+          [ -n "$mute" ] && continue
           if [ -n "$late" ]; then
             late=""
             printf '{"kind":"core.failed","id":%s,"code":"list_failed"}\n' "$id"

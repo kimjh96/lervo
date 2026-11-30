@@ -7,6 +7,7 @@ use lervo_session_protocol::core_link::CoreLinkResponse;
 use serde_json::{Value, json};
 
 use super::LinkDecoder;
+use crate::advertised::Ask;
 use crate::link::{LinkError, Route};
 use crate::{DECODE_DEADLINE, DECODER_DELIVERIES, DECODER_SESSION, failures};
 
@@ -68,7 +69,8 @@ impl LinkDecoder {
         // The process ended, or another became current, twice while this decoder opened.
         let mut unrouted = "process_replaced";
         for _ in 0..2 {
-            if self.core.learn_current(DECODE_DEADLINE).await.is_err() {
+            let learned = self.core.learn_current(DECODE_DEADLINE, Ask::Once).await;
+            if learned.is_err() {
                 unrouted = "advertisement_unknown";
                 break;
             }

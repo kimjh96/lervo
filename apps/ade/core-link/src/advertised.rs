@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use lervo_session_core::ports::{Failure, FailureCode};
 use lervo_session_protocol::core_link::CoreLinkResponse;
@@ -21,10 +21,22 @@ pub(crate) struct Advertisements {
     /// generation.
     commands: Mutex<BTreeMap<u64, BTreeSet<String>>>,
     /// Taken while the process running now is asked, so the decoders that open together after a
-    /// restart ask it once. It holds why the last asking failed, if it did.
-    learning: tokio::sync::Mutex<Option<Failure>>,
+    /// restart ask it once.
+    learning: tokio::sync::Mutex<()>,
     /// How many askings have finished, so one that waited on a failed asking does not repeat it.
     asked: AtomicU64,
+    /// The generation of the process whose last asking failed, and why.
+    failed: Mutex<Option<(u64, Failure)>>,
+}
+
+/// Whether a caller asks a process that already failed an asking.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Ask {
+    /// A stream decoder: it opens unnamed at once instead, so a process that does not answer
+    /// its list delays one decoder once, and the check repairs the rest.
+    Once,
+    /// A command, which cannot go on without the answer, and the 15-second check.
+    Again,
 }
 
 impl CoreLink {
@@ -69,28 +81,64 @@ impl CoreLink {
     }
 
     /// Makes the record describe the resident process running now: unless it already does, asks
-    /// that process for `workspace.list` within `deadline`, starting one first when none runs.
-    /// Callers that arrive together ask once, and one that waited on an asking that failed fails
-    /// the same way instead of asking again, so a process that cannot answer delays each of them
-    /// by one deadline at most.
-    pub(crate) async fn learn_current(&self, deadline: Duration) -> Result<(), Failure> {
+    /// that process for `workspace.list`, starting one first when none runs.
+    ///
+    /// `deadline` bounds the whole call, the wait for another caller's asking included, so a
+    /// caller never waits longer than its own deadline whatever deadline the asking in flight
+    /// has. Callers that arrive together ask once. With `Ask::Once`, a process that already
+    /// failed an asking is not asked or waited for at all, and a caller that waited on an asking
+    /// that failed fails the same way. With `Ask::Again` such a caller asks again with what is
+    /// left of its own deadline, which may be longer than the failed asking's.
+    pub(crate) async fn learn_current(&self, deadline: Duration, ask: Ask) -> Result<(), Failure> {
         if self.knows_current() {
             return Ok(());
         }
-        let asked = self.advertised.asked.load(Ordering::Acquire);
-        let mut failed = self.advertised.learning.lock().await;
-        if self.knows_current() {
-            return Ok(());
-        }
-        if self.advertised.asked.load(Ordering::Acquire) != asked
-            && let Some(failure) = failed.clone()
+        if ask == Ask::Once
+            && let Some(failure) = self.failed_current()
         {
             return Err(failure);
         }
-        let learned = self.refresh_advertised(None, deadline).await;
+        let asked = self.advertised.asked.load(Ordering::Acquire);
+        let began = Instant::now();
+        let Ok(_learning) = tokio::time::timeout(deadline, self.advertised.learning.lock()).await
+        else {
+            return Err(Failure::new(FailureCode::ApplicationTimeout));
+        };
+        if self.knows_current() {
+            return Ok(());
+        }
+        if ask == Ask::Once
+            && self.advertised.asked.load(Ordering::Acquire) != asked
+            && let Some(failure) = self.failed_current()
+        {
+            return Err(failure);
+        }
+        let remaining = deadline.saturating_sub(began.elapsed());
+        let learned = self.refresh_advertised(None, remaining).await;
         self.advertised.asked.fetch_add(1, Ordering::AcqRel);
-        *failed = learned.clone().err();
+        let failed = learned
+            .as_ref()
+            .err()
+            .map(|failure| (self.link.current_generation(), failure.clone()));
+        *self.failed() = failed;
         learned
+    }
+
+    fn failed(&self) -> MutexGuard<'_, Option<(u64, Failure)>> {
+        self.advertised
+            .failed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Why the last asking of the process running now failed, while that process still runs. A
+    /// process that ended is asked again, because asking is what starts the next one.
+    fn failed_current(&self) -> Option<Failure> {
+        let current = self.link.current_generation();
+        self.failed()
+            .as_ref()
+            .filter(|(generation, _)| *generation == current && self.link.runs(current))
+            .map(|(_, failure)| failure.clone())
     }
 
     /// Asks the resident process of `generation`, or the one running now when `None`, for its
@@ -142,5 +190,64 @@ impl CoreLink {
         // Only running processes' records stay, so the map is as small as the processes.
         advertised.retain(|recorded, _| *recorded == generation || self.link.runs(*recorded));
         advertised.insert(generation, commands);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // A failing setup step should stop the test at once, so this test module may unwrap.
+    #![allow(clippy::unwrap_used)]
+
+    use std::time::{Duration, Instant};
+
+    use lervo_session_core::ports::FailureCode;
+
+    use super::Ask;
+    use crate::CoreLink;
+
+    /// A stand-in that never answers `workspace.list`.
+    fn mute() -> CoreLink {
+        let program = format!("{}/tests/fake-resident.sh", env!("CARGO_MANIFEST_DIR"));
+        CoreLink::new(program, vec!["mute-rooms".to_owned()]).unwrap()
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn waits_for_anothers_asking_no_longer_than_its_own_deadline() {
+        // The 15-second check and commands ask with longer deadlines than a decoder has. Before,
+        // a decoder that arrived meanwhile waited for the whole asking in flight.
+        let core = mute();
+        let asking = core.clone();
+        let long = tokio::spawn(async move {
+            asking
+                .learn_current(Duration::from_secs(3), Ask::Again)
+                .await
+        });
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let began = Instant::now();
+        let short = core
+            .learn_current(Duration::from_millis(300), Ask::Again)
+            .await;
+        assert_eq!(short.unwrap_err().code, FailureCode::ApplicationTimeout);
+        assert!(began.elapsed() < Duration::from_millis(1500));
+
+        // Once the asking failed, a decoder neither asks that process again nor waits for an
+        // asking of it, and a caller that must know still asks.
+        assert_eq!(
+            long.await.unwrap().unwrap_err().code,
+            FailureCode::ApplicationTimeout
+        );
+        let checking = core.clone();
+        let check = tokio::spawn(async move {
+            checking
+                .learn_current(Duration::from_secs(2), Ask::Again)
+                .await
+        });
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let began = Instant::now();
+        let decoder = core.learn_current(Duration::from_secs(30), Ask::Once).await;
+        assert_eq!(decoder.unwrap_err().code, FailureCode::ApplicationTimeout);
+        assert!(began.elapsed() < Duration::from_millis(500));
+        assert!(check.await.unwrap().is_err());
     }
 }

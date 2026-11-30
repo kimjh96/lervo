@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 
 mod open;
 
+use crate::advertised::Ask;
 use crate::link::{LinkError, Pin, Route};
 use crate::{
     CoreLink, DECODE_DEADLINE, DECODER_DELIVERIES, DECODER_IMAGES, DECODER_INTERRUPT,
@@ -210,9 +211,10 @@ impl LinkDecoder {
         // advertised `decoder.session` opens again, named, and this turn's usage is recorded.
         // Likewise a decoder opened before its process advertised `decoder.deliveries` opens
         // again, routed, so the conversation's mentions start reaching other agents. The process
-        // running now is asked first when the record does not describe it.
+        // running now is asked first when the record does not describe it, unless it already
+        // failed an asking.
         if self.open && !(self.named && self.routed) && !self.holding() {
-            let _ = self.core.learn_current(DECODE_DEADLINE).await;
+            let _ = self.core.learn_current(DECODE_DEADLINE, Ask::Once).await;
             let renamed = !self.named && self.core.advertiser_of(DECODER_SESSION).is_some();
             let rerouted = !self.routed && self.core.advertiser_of(DECODER_DELIVERIES).is_some();
             if renamed || rerouted {

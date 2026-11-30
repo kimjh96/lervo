@@ -4,6 +4,11 @@
 //! On 2026-11-30 teammates' answers to mentions were lost while the resident process restarted.
 //! A decoder that opens unnamed or unrouted routes nothing: its finished turns deliver no mention
 //! and no answer, and a turn delivered to it shows as the owner's message.
+//!
+//! These tests show what the session host asks of a resident process. The stand-in routes a
+//! decoder as soon as a `decoder.open` says `deliveries: true`. The real core routes it only once
+//! it has loaded the decoder's conversation, after it answered the open, so a delivery asserted
+//! here in the request right after an open is one the real core may not produce yet.
 
 // A failing setup step should stop the test at once, so this test file may unwrap.
 #![allow(clippy::unwrap_used)]
@@ -11,6 +16,8 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+
+use std::time::Duration;
 
 use lervo_core_link::{CoreLink, LinkDecoder};
 use lervo_session_core::ports::{
@@ -306,14 +313,23 @@ async fn names_and_routes_an_unnamed_decoder_in_the_middle_of_its_turn() {
     };
     assert_eq!(resident.reported(), std::slice::from_ref(&unrouted));
 
-    // The session host's next check asks again. The turn's next output then names the decoder on
-    // the process that holds its turn, and the turn's end delivers.
+    // The session host's next check asks again, on its own time. Output that arrives once the
+    // answer is recorded names the decoder on the process that holds its turn, and the turn's
+    // end then delivers.
     assert!(!resident.core.follow_install().await);
-    let decoded = decoder.output(b"mention\n").await;
-    assert_eq!(deliveries(&decoded), 1, "{decoded:?}");
+    for _ in 0..500 {
+        decoder.output(b"{}\n").await;
+        if resident.collected("decoder.open").len() == 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
     let opened = resident.collected("decoder.open");
     assert_eq!(opened.len(), 2, "{opened:?}");
     assert_named_and_routed(&opened[1]);
+    assert_eq!(resident.listed(), 2);
+    let decoded = decoder.output(b"mention\n").await;
+    assert_eq!(deliveries(&decoded), 1, "{decoded:?}");
     assert_eq!(resident.started(), 1);
     let rerouted = CoreReport::DecoderRerouted {
         session_id: SESSION.to_owned(),
@@ -429,4 +445,37 @@ async fn decodes_output_again_when_its_process_ends_before_answering() {
     assert_eq!(opened.len(), 2, "{opened:?}");
     assert_named_and_routed(&opened[1]);
     assert_eq!(deliveries(&decoder.output(b"mention\n").await), 1);
+}
+
+#[tokio::test]
+async fn asks_a_process_that_failed_an_asking_only_once_for_its_decoders() {
+    let resident = Resident::new("failed-asking", "late-rooms");
+    let (mut first, mut second, mut third) =
+        (resident.decoder(), resident.decoder(), resident.decoder());
+    // The ones that waited on the failed asking open unnamed without asking again.
+    tokio::join!(first.send("hi"), second.send("hi"), third.send("hi"));
+    assert_eq!(resident.listed(), 1);
+    // A decoder that opens later does not ask that process either: the check does.
+    let (input, _) = resident.decoder().send("hi").await;
+    assert!(!input.is_empty(), "the decoder did not open");
+    assert_eq!(resident.listed(), 1);
+    let reported = resident.reported();
+    assert_eq!(reported.len(), 4, "{reported:?}");
+    assert!(reported.iter().all(|report| matches!(
+        report,
+        CoreReport::DecoderUnrouted {
+            named: false,
+            reason: "advertisement_unknown",
+            ..
+        }
+    )));
+    // A command still asks, because it cannot go on without the answer.
+    assert!(
+        resident
+            .core
+            .command("provider.list", Map::new())
+            .await
+            .is_ok()
+    );
+    assert_eq!(resident.listed(), 2);
 }

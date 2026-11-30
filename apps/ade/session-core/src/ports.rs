@@ -178,7 +178,8 @@ pub enum CoreReport {
         /// Why, as a code: what the process did not advertise, or that it could not be asked.
         reason: &'static str,
     },
-    /// A decoder that was reported unrouted is named and routed from now on.
+    /// A decoder that was reported unrouted is named to a process that routes. The core routes
+    /// it once it has loaded the decoder's conversation, shortly after.
     DecoderRerouted {
         session_id: String,
         /// The process the decoder is routed on.

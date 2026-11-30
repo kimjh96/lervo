@@ -29,7 +29,7 @@ use lervo_session_protocol::codec::CodecError;
 use lervo_session_protocol::core_link::{CoreLinkCodec, CoreLinkResponse};
 use serde_json::{Map, Value, json};
 
-use advertised::Advertisements;
+use advertised::{Advertisements, Ask};
 pub use decoder::LinkDecoder;
 pub use link::LinkError;
 use link::{Followed, Link, Route};
@@ -217,7 +217,7 @@ impl Core for CoreLink {
         let generation = if BASE_COMMANDS.contains(&command) {
             None
         } else {
-            self.learn_current(COMMAND_DEADLINE).await?;
+            self.learn_current(COMMAND_DEADLINE, Ask::Again).await?;
             Some(
                 self.advertiser_of(command)
                     .ok_or_else(failures::unsupported)?,
@@ -256,9 +256,11 @@ impl Core for CoreLink {
     /// still takes new work, because the installed one could not start or did not answer.
     ///
     /// A process that runs without a record, such as one a decoder started after the one before
-    /// it ended and that did not answer its workspace list in time, is asked again here. A decoder
-    /// that opened unnamed on it is then named within a check interval instead of at the
-    /// interface's next list. No process is started for it.
+    /// it ended and that did not answer its workspace list in time, is asked again from here,
+    /// within the decoder deadline. A decoder that opened unnamed on it is then named at its next
+    /// request instead of after the interface's next list. The asking runs on its own, so the
+    /// answer about the installed executable never waits for it, and no process is started for
+    /// it.
     async fn follow_install(&self) -> bool {
         let outdated = match self.link.follow(COMMAND_DEADLINE).await {
             Followed::Current => false,
@@ -268,8 +270,11 @@ impl Core for CoreLink {
             }
             Followed::Outdated => true,
         };
-        if self.link.runs(self.link.current_generation()) {
-            let _ = self.learn_current(COMMAND_DEADLINE).await;
+        if self.link.runs(self.link.current_generation()) && !self.knows_current() {
+            let core = self.clone();
+            tokio::spawn(async move {
+                let _ = core.learn_current(DECODE_DEADLINE, Ask::Again).await;
+            });
         }
         outdated
     }
