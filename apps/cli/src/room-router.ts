@@ -2,6 +2,7 @@
 import type { HostedDecodedEvent } from "@lervo/adapter-contract";
 
 import type { ConversationNote } from "./conversation-notes.js";
+import { SessionActivity } from "./room-activity.js";
 import { deliveredTurnEvents } from "./room-delivered-turn.js";
 import type { RoomContext } from "./room-delivery.js";
 import type { RoomEvent } from "./room-events.js";
@@ -45,6 +46,8 @@ export class RoomRouter {
   private readonly late = new Map<string, EndedTurn>();
   private readonly ledger: RoomLedger;
   private readonly exchange: RoomExchange;
+  /** Which sessions work now, so a turn reaches the one of an agent's several that does. */
+  private readonly activity: SessionActivity;
 
   constructor(
     private readonly now: () => number = Date.now,
@@ -57,8 +60,14 @@ export class RoomRouter {
     private readonly routing: RoomRoutingStore = new RoomRoutingStore(now),
   ) {
     this.ledger = new RoomLedger(now, record, note);
-    this.exchange = new RoomExchange(now, newId, this.ledger, routing, (code, parameters) =>
-      this.notice(code, parameters),
+    this.activity = new SessionActivity(now);
+    this.exchange = new RoomExchange(
+      now,
+      newId,
+      this.ledger,
+      routing,
+      (code, parameters) => this.notice(code, parameters),
+      (sessions) => this.activity.working(sessions),
     );
   }
 
@@ -123,6 +132,12 @@ export class RoomRouter {
     this.contexts.delete(sessionId);
     this.turns.delete(sessionId);
     this.late.delete(sessionId);
+    this.activity.forget(sessionId);
+  }
+
+  /** A session's process ended: it no longer works, whatever its last turn did. */
+  exited(sessionId: string): void {
+    this.activity.forget(sessionId);
   }
 
   /**
@@ -135,6 +150,7 @@ export class RoomRouter {
     events: readonly HostedDecodedEvent[],
   ): HostedDecodedEvent[] {
     const context = this.contexts.get(sessionId);
+    this.activity.began(sessionId);
     const delivery = deliveryId === undefined ? undefined : this.routing.take(deliveryId);
     // The session host holds a delivery until no turn runs, but writes the owner's words at
     // once. A delivered turn the owner speaks into goes on: it keeps its receipt, its depth,
@@ -245,6 +261,7 @@ export class RoomRouter {
     events: readonly HostedDecodedEvent[],
   ): Routed & { later: Promise<Routed>[] } {
     const context = this.contexts.get(sessionId);
+    this.activity.decoded(sessionId, events);
     const turn = this.taken(sessionId);
     const routed: Routed & { later: Promise<Routed>[] } = { events: [], deliveries: [], later: [] };
     for (const event of events) {

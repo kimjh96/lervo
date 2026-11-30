@@ -159,11 +159,9 @@ export class RoomLink {
     this.claims.forget(sessionId);
   }
 
-  /**
-   * A session's process ended, as the session host reported: whatever turn it ran is over, so a
-   * delivered turn of it that is still open is read back from its transcript.
-   */
+  /** A session's process ended: it no longer works, and a delivered turn of it is read back. */
   exited(sessionId: string): void {
+    this.router.exited(sessionId);
     this.track(this.look(sessionId, true));
   }
 

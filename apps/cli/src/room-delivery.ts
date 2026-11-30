@@ -17,6 +17,12 @@ export interface RoomContext {
   /** Each agent's session in the conversation; an agent without one joins on delivery. */
   readonly sessions: ReadonlyMap<string, string>;
   /**
+   * Every session each agent has in the conversation, oldest first by its newest launch record,
+   * when an agent may have several: a turn goes to the one that works now (Lervo ADE rooms,
+   * "Several sessions of one agent"). `sessions` names each agent's last.
+   */
+  readonly agentSessions?: ReadonlyMap<string, readonly string[]>;
+  /**
    * The conversation this one is a sub-conversation of, and the agent that started it there, whose
    * mentions here go up to it (ADR-0666).
    */
