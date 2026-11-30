@@ -41,7 +41,13 @@ The pre-tool hook delivers the rules and memories whose scope matches the action
 - when a session first reads or searches a path (`Read`, `Grep`, or a command the adapter classifies as reading it): the rules for that path, role, and phase. Claude Code edits an existing file only after reading it, so these rules are in context before the edit.
 - before a commit, push, merge, or claim: the Git or `gh` command, or the `lervo` claim. The rules for that action are delivered.
 
-For Claude and Codex, `PreToolUse` context reaches the model only with the result of the tool that triggered the hook, after that tool ran. That is why path rules ride on the first read. Where no read comes first, the hook denies the one call with the rules as its reason, and the agent repeats it after reading them: a `Write` of a new file, a shell command that changes a path it never read, and a commit, push, merge, or claim whose rules the session has not seen. That costs one extra tool call, once per scope per session. A session without a pre-tool hook gets the rules in its next prompt.
+For Claude and Codex, `PreToolUse` context reaches the model only with the result of the tool that triggered the hook, after that tool ran. That is why path rules ride on the first read. Where no read comes first, the hook denies the one call with the rules as its reason, and the agent repeats it after reading them: a `Write` of a new file, a shell command that changes a path it never read, and a commit, push, merge, or claim whose rules the session has not seen. The hook denies a call only when all of these hold:
+
+- the action's scope has a `required` or `normal` rule this session has not received; a scope with only `reference` rules, or only rules already received, never denies;
+- the session has not been denied for this scope before; a scope is denied at most once per session, and after that its rules ride on the next allowed call's context;
+- the deny reason carries the full text of those rules, so the repeated call follows them.
+
+That costs at most one extra tool call per scope per session. A session without a pre-tool hook gets the rules in its next prompt.
 
 A matching rule that is `dormant`, or `reference`, is not delivered in full: the delivery carries one line with its title, its state, and the command that reads it. When the agent reads it or names it in an acknowledgement, it is `used`, and a dormant rule returns to `active`. That is how dormant, imported, and unsure rules find their way back.
 
