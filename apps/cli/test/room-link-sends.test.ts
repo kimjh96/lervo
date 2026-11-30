@@ -5,7 +5,8 @@ import { join } from "node:path";
 import type { HostedDecodedEvent } from "@lervo/adapter-contract";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { RoomLink, roomTranscriptContent } from "../src/room-link.js";
+import { RoomLink } from "../src/room-link.js";
+import { roomTranscriptContent } from "../src/room-transcript-content.js";
 import { envelopeText } from "../src/room-envelope.js";
 import { RoomRouter } from "../src/room-router.js";
 import {

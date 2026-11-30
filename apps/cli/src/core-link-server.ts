@@ -17,7 +17,8 @@ import { lines } from "./core-link-lines.js";
 import { ListChangeLink } from "./core-link-list-change-link.js";
 import { DECODER_ROOM_WAIT_MS, ROOM_RESTORE_WAIT_MS, within } from "./core-link-wait.js";
 import { failedResponse, startedResponse } from "./core-link-responses.js";
-import { RoomLink, type RoomOutput, roomReads, roomTranscriptContent } from "./room-link.js";
+import { RoomLink, type RoomOutput, roomReads } from "./room-link.js";
+import { roomTranscriptContent } from "./room-transcript-content.js";
 import type { RoomDelivery } from "./room-router.js";
 import { TurnUsageQueue } from "./core-link-usage-queue.js";
 import { withoutShellOutput } from "./lervo-command-detail.js";
@@ -75,6 +76,7 @@ export class CoreLinkServer {
       handlers.roomRouting === undefined || handlers.readDeliveredTurn === undefined
         ? undefined
         : { file: handlers.roomRouting, readTurn: handlers.readDeliveredTurn },
+      handlers.turnChecks,
     );
   }
 

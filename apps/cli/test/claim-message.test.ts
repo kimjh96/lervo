@@ -31,6 +31,29 @@ describe("the refusal's message", () => {
     );
   });
 
+  it("names the holder's worktree, and the change Lervo saw there or that it could not look", () => {
+    const worktree = "/w/arin";
+    expect(
+      claimRefusalMessage({
+        code: "path_changed_unsealed",
+        paths: ["src"],
+        heldPaths: ["src/a.ts"],
+        holder: { ...arin, worktree, seen: { file: "src/a.ts", change: "deleted" } },
+      }),
+    ).toContain(
+      "`src/a.ts` (inside `src`) has an uncommitted change by Arin (Developer): Lervo sees `src/a.ts` deleted in Arin's worktree `/w/arin`.",
+    );
+    expect(
+      claimRefusalMessage({
+        code: "path_changed_unsealed",
+        paths: ["src/a.ts"],
+        holder: { ...arin, worktree, seen: null },
+      }),
+    ).toContain(
+      "`src/a.ts` was changed by Arin (Developer), and that change was not committed as of Arin's last turn end. Lervo could not look at Arin's worktree `/w/arin` just now.",
+    );
+  });
+
   it("names what the holder holds when it differs from the requested path", () => {
     const lease = { ...arin, kind: "lease" as const };
     expect(

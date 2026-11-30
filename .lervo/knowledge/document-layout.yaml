@@ -173,6 +173,10 @@ routes:
     path: execution/orchestration/improvement
     priority: 56
     description: "Scope carried from the legacy title terms: verified improvement; improvement effect; improvement observation; repeated verification failures."
+  - id: execution.orchestration.conversation-claims
+    path: execution/orchestration/conversation-claims
+    priority: 56
+    description: "How a conversation's claims are judged against other conversations' work: what a recorded change holds, what a refusal names, and checking a turn's changes again."
   - id: execution.orchestration.governed-work.resource-accounting
     path: execution/orchestration/governed-work/resource-accounting
     priority: 59

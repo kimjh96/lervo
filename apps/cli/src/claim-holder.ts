@@ -61,6 +61,7 @@ export async function resolveClaimHolder(input: {
     conversationTitle(input.workspaces, refusal.holderWorkspaceId),
   ]);
   const agent = agents?.find((item) => item.agentId === refusal.holderAgentId);
+  const changed = kind === "changed" ? changedAt(refusal, input.workspaces) : {};
   return {
     agentId: refusal.holderAgentId,
     displayName: agent === undefined ? refusal.holderAgentId : label(agent.displayName),
@@ -69,5 +70,23 @@ export async function resolveClaimHolder(input: {
     workspaceId: refusal.holderWorkspaceId,
     conversationTitle: title,
     kind,
+    ...changed,
+  };
+}
+
+/** Where a changed path's holder works, and what Lervo saw there when it looked. */
+function changedAt(
+  refusal: AssignmentPathRefusal,
+  workspaces: readonly AgentWorkspace[],
+): Pick<ClaimHolder, "worktree" | "seen"> {
+  const worktree =
+    refusal.seen?.worktree ??
+    (refusal.holderWorkspaceId === null
+      ? undefined
+      : newestConversationWorkspace(workspaces, refusal.holderWorkspaceId)?.ownerWorkspacePath);
+  return {
+    worktree: worktree ?? null,
+    seen:
+      refusal.seen === undefined ? null : { file: refusal.seen.file, change: refusal.seen.change },
   };
 }
