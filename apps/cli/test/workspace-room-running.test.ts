@@ -18,9 +18,12 @@ import {
   hostedLaunchRecordsPath,
   markHostedWorkspaceRetired,
   memberWorkspacesOf,
+  projectWorkspaceBranches,
   recordHostedLaunch,
   roomSessionRecords,
 } from "../src/hosted-launch-records.js";
+import { hostedWorkspaceRetireEffects } from "../src/hosted-workspace-retire-effects.js";
+import { retireHostedWorkspace } from "../src/hosted-workspace-retire.js";
 import { listWorkspaces } from "../src/workspace-list-service.js";
 import { runCli } from "../src/main.js";
 import { startWorkspaceFromInstruction } from "../src/workspace-launch-service.js";
@@ -418,6 +421,36 @@ describe("a session the session host says runs", () => {
     expect(await readForeignWorktrees(root, projectId)).toEqual([]);
     expect((await joinWorkspaceRoom(turn)).resumed).toBe(false);
   });
+});
+
+describe("a retired conversation", () => {
+  it("names neither its own directory nor a member's in the attention report", async () => {
+    const { root, projectId, workspaceId, agentId, working } = await twoSessions();
+    const path = hostedLaunchRecordsPath();
+    const [memberWorkspace] = await memberWorkspacesOf(path, workspaceId);
+    const member = (await joinWorkspaceRoom({ workspaceId, agentId, runningSessionIds: [working] }))
+      .launch.workingDirectory;
+    const [lead] = await roomSessionRecords(path, workspaceId);
+    const leadWorktree = (await joinWorkspaceRoom({ workspaceId, agentId: lead!.agentId! })).launch
+      .workingDirectory;
+
+    // Retiring the conversation retires its member's workspace with it, and marks both.
+    await retireHostedWorkspace(workspaceId, hostedWorkspaceRetireEffects(), {
+      discardChanges: true,
+      leaveWaitMs: 0,
+    });
+    const branches = await projectWorkspaceBranches(path, projectId);
+    expect(branches.has(workspaceId)).toBe(false);
+    expect(branches.has(memberWorkspace!)).toBe(false);
+
+    // A directory that outlives its worktree entry fails nothing, so it is no item.
+    for (const directory of [leadWorktree, member]) {
+      await mkdir(directory, { recursive: true });
+      await writeFile(resolve(directory, "left-behind.md"), "notes\n");
+    }
+    expect(await readForeignWorktrees(root, projectId)).toEqual([]);
+    // Two workspaces are prepared and both retired, each with its Git work.
+  }, 30_000);
 });
 
 describe("a conversation whose worktree the repository does not list", () => {
