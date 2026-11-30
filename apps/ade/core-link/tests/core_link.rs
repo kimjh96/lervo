@@ -372,7 +372,27 @@ fn following(program: &std::path::Path, starts: &std::path::Path) -> CoreLink {
 fn upgrade(program: &std::path::Path) {
     let mut text = std::fs::read_to_string(program).unwrap();
     text.push_str("# upgraded\n");
-    std::fs::write(program, text).unwrap();
+    replace(program, &text);
+}
+
+/// Puts `text` in place of the executable at `program`, as an installer renames a new file over
+/// the old one. The text reaches the file through `cp`, so this process never holds the new file
+/// open for writing: on Linux, a process started from a file that a forked child of another test
+/// still holds open for writing fails with `ETXTBSY`, which made follow checks flaky in CI.
+fn replace(program: &std::path::Path, text: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let name = program.file_name().unwrap().to_string_lossy().into_owned();
+    let source = program.with_file_name(format!("{name}.source"));
+    let staged = program.with_file_name(format!("{name}.staged"));
+    std::fs::write(&source, text).unwrap();
+    let copied = std::process::Command::new("cp")
+        .arg(&source)
+        .arg(&staged)
+        .status()
+        .unwrap();
+    assert!(copied.success());
+    std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::rename(&staged, program).unwrap();
 }
 
 fn started(starts: &std::path::Path) -> usize {
@@ -598,14 +618,14 @@ async fn keeps_the_old_process_when_the_new_executable_exits_at_once() {
     let core = following(&program, &starts);
     core.command("workspace.list", none()).await.unwrap();
     let complete = std::fs::read_to_string(&program).unwrap();
-    std::fs::write(&program, "#!/bin/sh\nexit 1\n").unwrap();
+    replace(&program, "#!/bin/sh\nexit 1\n");
     assert!(
         core.follow_install().await,
         "the outdated process still takes new work"
     );
     assert!(core.command("provider.list", none()).await.is_ok());
     assert_eq!(started(&starts), 1, "the outdated process kept serving");
-    std::fs::write(&program, format!("{complete}# upgraded\n")).unwrap();
+    replace(&program, &format!("{complete}# upgraded\n"));
     assert!(
         !core.follow_install().await,
         "a later check starts the installed one"
