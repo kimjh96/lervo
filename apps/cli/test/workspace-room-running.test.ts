@@ -194,20 +194,20 @@ describe("room.join for an agent with several sessions in the conversation", () 
   });
 });
 
-describe("room.join for a session the delivery names", () => {
-  it("continues the named session of the agent when none runs, and ignores any other name", async () => {
+/** What the resident core knows of the agent's sessions: the one that worked last, or none. */
+const knows = (sessionId: string | null) => ({ working: () => sessionId });
+
+describe("room.join when none of the agent's sessions runs", () => {
+  it("continues the session that worked last, and the newest record when the core knows none", async () => {
     const { workspaceId, agentId, working, newest } = await twoSessions();
-    // The delivery named the session that worked; it stopped, so the session host passes it on.
-    const named = await joinWorkspaceRoom({
-      workspaceId,
-      agentId,
-      instruction: "And on a 429 without the header?",
-      sessionId: working,
-    });
-    expect(named).toMatchObject({ sessionId: working, resumed: true });
+    // The working session stopped after ten idle minutes; the core still knows it worked last.
+    const joined = await joinWorkspaceRoom(
+      { workspaceId, agentId, instruction: "And on a 429 without the header?" },
+      knows(working),
+    );
+    expect(joined).toMatchObject({ sessionId: working, resumed: true });
     expect(await newest()).toBe(working);
 
-    // A session that is not the agent's here, and a name that is no string, are ignored.
     await recordHostedLaunch(hostedLaunchRecordsPath(), {
       ...(await roomSessionRecords(hostedLaunchRecordsPath(), workspaceId)).find(
         (record) => record.agentId === agentId,
@@ -215,37 +215,29 @@ describe("room.join for a session the delivery names", () => {
       sessionId: IDLE,
       preparedAt: new Date(Date.now() + 120_000).toISOString(),
     });
-    for (const sessionId of ["11111111-1111-4111-8111-111111111111", 7, null])
-      expect((await joinWorkspaceRoom({ workspaceId, agentId, sessionId })).sessionId).toBe(IDLE);
+    // A join without a turn, as the interface sends to reopen a lane, continues it too.
+    expect((await joinWorkspaceRoom({ workspaceId, agentId }, knows(working))).sessionId).toBe(
+      working,
+    );
+    await recordHostedLaunch(hostedLaunchRecordsPath(), {
+      ...(await roomSessionRecords(hostedLaunchRecordsPath(), workspaceId)).find(
+        (record) => record.agentId === agentId,
+      )!,
+      sessionId: IDLE,
+      preparedAt: new Date(Date.now() + 240_000).toISOString(),
+    });
+    // The core knows none of them, or names a session the agent does not have here.
+    for (const room of [knows(null), knows("11111111-1111-4111-8111-111111111111"), undefined])
+      expect((await joinWorkspaceRoom({ workspaceId, agentId }, room)).sessionId).toBe(IDLE);
   });
 
-  it("prefers a running session, and among several the named one, then the one that worked last", async () => {
+  it("prefers a session that runs over the one that worked last", async () => {
     const { workspaceId, agentId, working } = await twoSessions();
-    // One session runs and another is named: the running one is continued.
-    const one = await joinWorkspaceRoom({
-      workspaceId,
-      agentId,
-      runningSessionIds: [IDLE],
-      sessionId: working,
-    });
+    const one = await joinWorkspaceRoom(
+      { workspaceId, agentId, runningSessionIds: [IDLE] },
+      knows(working),
+    );
     expect(one.sessionId).toBe(IDLE);
-
-    // Both run: the named one, whatever the core knows.
-    const runningSessionIds = [IDLE, working];
-    const says = (sessionId: string | null) => ({ working: () => sessionId });
-    const named = await joinWorkspaceRoom(
-      { workspaceId, agentId, runningSessionIds, sessionId: working },
-      says(IDLE),
-    );
-    expect(named.sessionId).toBe(working);
-    // Both run and none is named: the one the core says worked last, else the one prepared last.
-    const worked = await joinWorkspaceRoom({ workspaceId, agentId, runningSessionIds }, says(IDLE));
-    expect(worked.sessionId).toBe(IDLE);
-    const unknown = await joinWorkspaceRoom(
-      { workspaceId, agentId, runningSessionIds },
-      says(null),
-    );
-    expect(unknown.sessionId).toBe(IDLE);
   });
 });
 
@@ -253,24 +245,27 @@ describe("a session whose worktree checked out another branch", () => {
   it("is still joined in that worktree, and no second workspace is prepared for its agent", async () => {
     const { workspaceId, agentId, working } = await twoSessions();
     const path = hostedLaunchRecordsPath();
-    const [member] = await agentSessionRecords(path, workspaceId, agentId);
     const before = await memberWorkspacesOf(path, workspaceId);
-    const joined = await joinWorkspaceRoom({ workspaceId, agentId, sessionId: working });
+    const runningSessionIds = [working];
+    const joined = await joinWorkspaceRoom({ workspaceId, agentId, runningSessionIds });
     const worktree = joined.launch.workingDirectory;
     // The agent switches branches in its own worktree, as it does to stack a second change.
     await git(worktree, "switch", "--quiet", "-c", "another-branch");
 
-    for (const request of [
-      { workspaceId, agentId, runningSessionIds: [working] },
-      { workspaceId, agentId, sessionId: working },
-      { workspaceId, agentId, instruction: "And on a 429 without the header?", sessionId: working },
-    ]) {
-      const again = await joinWorkspaceRoom(request);
+    const turn = "And on a 429 without the header?";
+    for (const [request, room] of [
+      [{ workspaceId, agentId, runningSessionIds }, undefined],
+      [{ workspaceId, agentId, instruction: turn, runningSessionIds }, undefined],
+      // Stopped since: the join follows what the core knows, and the record it wrote.
+      [{ workspaceId, agentId, instruction: turn }, knows(working)],
+      [{ workspaceId, agentId }, undefined],
+    ] as const) {
+      const again = await joinWorkspaceRoom(request, room);
       expect(again).toMatchObject({ sessionId: working, resumed: true });
       expect(again.launch.workingDirectory).toBe(worktree);
+      expect(again.worktree).toBeUndefined();
     }
     expect(await memberWorkspacesOf(path, workspaceId)).toEqual(before);
-    expect(member?.workspaceId).toBe(before[0]);
   });
 
   it("keeps its conversation listed and joinable when the lead's worktree switched branches", async () => {
@@ -288,20 +283,80 @@ describe("a session whose worktree checked out another branch", () => {
     expect((await listWorkspaces()).workspaces.map((workspace) => workspace.workspaceId)).toContain(
       workspaceId,
     );
-    const joined = await joinWorkspaceRoom({ workspaceId, agentId, sessionId: working });
+    const joined = await joinWorkspaceRoom({ workspaceId, agentId, runningSessionIds: [working] });
     expect(joined.sessionId).toBe(working);
   });
 });
 
+describe("a session the session host says runs", () => {
+  it("is the answer even when its worktree cannot be found, and the answer says why", async () => {
+    const { workspaceId, agentId, working } = await twoSessions();
+    const path = hostedLaunchRecordsPath();
+    const before = await memberWorkspacesOf(path, workspaceId);
+    const runningSessionIds = [working];
+    const found = await joinWorkspaceRoom({ workspaceId, agentId, runningSessionIds });
+    const [lead] = await roomSessionRecords(path, workspaceId);
+    const leadWorktree = (await joinWorkspaceRoom({ workspaceId, agentId: lead!.agentId! })).launch
+      .workingDirectory;
+    await git(leadWorktree, "worktree", "remove", "--force", found.launch.workingDirectory);
+
+    // The process still runs, so the session host keeps it and ignores the launch.
+    const joined = await joinWorkspaceRoom({
+      workspaceId,
+      agentId,
+      instruction: "And on a 429 without the header?",
+      runningSessionIds,
+    });
+    expect(joined).toMatchObject({ sessionId: working, resumed: true, worktree: "missing" });
+    expect(await memberWorkspacesOf(path, workspaceId)).toEqual(before);
+
+    // Once it runs no more, the member is prepared again, as before.
+    const again = await joinWorkspaceRoom({
+      workspaceId,
+      agentId,
+      instruction: "And on a 429 without the header?",
+    });
+    expect(again.sessionId).not.toBe(working);
+    expect(again.resumed).toBe(false);
+    expect(await memberWorkspacesOf(path, workspaceId)).toHaveLength(before.length + 1);
+  });
+
+  it("is not joined again as a member while it runs, though it reads only", async () => {
+    const { workspaceId } = await twoSessions();
+    const path = hostedLaunchRecordsPath();
+    const [lead] = await roomSessionRecords(path, workspaceId);
+    const repositoryRoot = (await joinWorkspaceRoom({ workspaceId, agentId: lead!.agentId! }))
+      .launch.workingDirectory;
+    const reader = await registerAgent({ repositoryRoot, roleId: "researcher", origin: "team" });
+    const READER = "00000000-0000-4000-8000-00000000cccc";
+    // A session from before members worked in their own workspaces: it reads the lead's.
+    const { participants: _participants, ...base } = lead!;
+    await recordHostedLaunch(path, {
+      ...base,
+      sessionId: READER,
+      agentId: reader.agentId,
+      access: "read",
+    });
+    const turn = { workspaceId, agentId: reader.agentId, instruction: "Check the header." };
+
+    const running = await joinWorkspaceRoom({ ...turn, runningSessionIds: [READER] });
+    expect(running).toMatchObject({ sessionId: READER, resumed: true });
+    // The upgrade to a member happens at a join where that session no longer runs.
+    const stopped = await joinWorkspaceRoom(turn);
+    expect(stopped.sessionId).not.toBe(READER);
+    expect(stopped.resumed).toBe(false);
+  });
+});
+
 describe("what the core advertises for room.join", () => {
-  it("names room.sessions in workspace.list's commands", async () => {
-    expect(advertisedCoreRequestNames).toContain("room.sessions");
+  it("names room.running in workspace.list's commands", async () => {
+    expect(advertisedCoreRequestNames).toContain("room.running");
     const handlers = {
       listWorkspaces: () => Promise.resolve({ workspaces: [] }),
     } as unknown as CoreLinkHandlers;
     const answer = commandAnswer(handlers, "workspace.list", {});
     const listed = (await answer.run()) as { commands: string[] };
-    expect(listed.commands).toContain("room.sessions");
+    expect(listed.commands).toContain("room.running");
   });
 });
 

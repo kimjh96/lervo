@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_12aa637240b967feba6133a5"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "room.join continues the agent's session that runs or the session a delivery named, advertised as room.sessions; a turn still reaches the session that worked last after it stopped or the core restarted; and a session's worktree is found whatever branch it has checked out."
