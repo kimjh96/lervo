@@ -12,6 +12,7 @@ import {
 } from "../src/terminal-context-request.js";
 import {
   startTerminalContextServer,
+  type TerminalContextLanes,
   type TerminalContextServer,
 } from "../src/terminal-context-server.js";
 
@@ -28,6 +29,7 @@ async function serverWith(
   run: (request: TerminalContextRequest) => Promise<TerminalContextAnswer>,
   onOverrun?: () => void,
   runLimitMs?: number,
+  lanes?: TerminalContextLanes,
 ) {
   // Short: a Unix socket path holds about a hundred bytes.
   const directory = await mkdtemp(resolve(tmpdir(), "lvctx-"));
@@ -39,6 +41,7 @@ async function serverWith(
     run,
     ...(onOverrun === undefined ? {} : { onOverrun }),
     ...(runLimitMs === undefined ? {} : { runLimitMs }),
+    ...(lanes === undefined ? {} : { lanes }),
   });
   await server.ready;
   current = server;
@@ -376,6 +379,50 @@ it("finishes the hook in flight before it stops, and accepts nothing meanwhile",
   expect(finished).toBe(false);
   release();
   expect(JSON.parse((await inFlight).slice(1))).toMatchObject({ ok: true, stdout: answer.stdout });
+  await finishing;
+  expect(finished).toBe(true);
+});
+
+it("hands a hook to its lanes only while it holds one itself, and finishes with them", async () => {
+  let release!: () => void;
+  const run = vi.fn(
+    () => new Promise<TerminalContextAnswer>((done) => (release = () => done(answer))),
+  );
+  let free = true;
+  let lanesFinished!: () => void;
+  const handed: TerminalContextRequest[] = [];
+  const lanes: TerminalContextLanes = {
+    hand: (socket, handedRequest, rest) => {
+      if (!free) return false;
+      handed.push(handedRequest);
+      // A lane would answer on the connection it was passed, with the bytes sent after the line.
+      socket.end(`lane ${rest.toString()}\n`);
+      return true;
+    },
+    busy: () => false,
+    finish: () => new Promise<void>((done) => (lanesFinished = done)),
+  };
+  const socketPath = await serverWith(run, undefined, undefined, lanes);
+  // Free, the server serves the hook itself: its lanes see nothing.
+  const own = exchange(socketPath, JSON.stringify(request()));
+  await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+  expect(handed).toEqual([]);
+  // While it holds that hook, the next one goes to a lane, with its commit if it came along.
+  const stop = request({ kind: "stop", input: stopInput });
+  expect(await exchange(socketPath, JSON.stringify(stop), true, true)).toBe("lane G\n");
+  expect(handed).toEqual([stop]);
+  // With no lane free, it is declined as before.
+  free = false;
+  expect(await exchange(socketPath, JSON.stringify(request()))).toBe('{"declined":"busy"}\n');
+  expect(run).toHaveBeenCalledTimes(1);
+  // Finishing waits for the server's own hook and for its lanes.
+  let finished = false;
+  const finishing = current.finish().then(() => (finished = true));
+  release();
+  expect(JSON.parse((await own).slice(1))).toMatchObject({ ok: true });
+  await new Promise((done) => setTimeout(done, 30));
+  expect(finished).toBe(false);
+  lanesFinished();
   await finishing;
   expect(finished).toBe(true);
 });
