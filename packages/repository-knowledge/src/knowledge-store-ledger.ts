@@ -76,7 +76,7 @@ export interface KnowledgeConflict {
 }
 
 export interface KnowledgeAcknowledgement {
-  sessionId: string;
+  sessionDigest: string;
   agentId: string;
   version: number;
   ruleSetDigest: string;
@@ -110,13 +110,26 @@ export type KnowledgeStoreEvent =
   | {
       type: "knowledge.delivery.acknowledged";
       payload: Omit<KnowledgeAcknowledgement, "acknowledgedAt"> & { occurredAt: string };
+    }
+  | {
+      type: "knowledge.migration.recorded";
+      payload: {
+        repositoryId: string;
+        planId: string;
+        phase: KnowledgeMigrationPhase;
+        occurredAt: string;
+      };
     };
+
+export type KnowledgeAuthority = "repository" | "store";
+export type KnowledgeMigrationPhase = "planned" | "applied" | "verified" | "restored";
 
 export const KNOWLEDGE_STORE_LEDGER_EVENT_TYPES = [
   "knowledge.version.published",
   "knowledge.store.conflict.recorded",
   "knowledge.store.conflict.resolved",
   "knowledge.delivery.acknowledged",
+  "knowledge.migration.recorded",
 ] as const;
 
 export interface KnowledgeStoreLedger {
@@ -134,6 +147,19 @@ export interface KnowledgeStoreLedger {
   conflicts: ReadonlyMap<string, readonly KnowledgeConflict[]>;
   /** The newest acknowledgement per session. */
   acknowledgements: ReadonlyMap<string, KnowledgeAcknowledgement>;
+  /**
+   * Who readers and writers use, per repository. Apply sets `store`; a restore sets `repository`
+   * again. A repository that never migrated is absent and reads as `repository`.
+   */
+  authorities: ReadonlyMap<string, KnowledgeAuthority>;
+}
+
+/** A repository's authority; one that never migrated keeps writing and reading the repository. */
+export function knowledgeAuthority(
+  ledger: Pick<KnowledgeStoreLedger, "authorities">,
+  repositoryId: string,
+): KnowledgeAuthority {
+  return ledger.authorities.get(repositoryId) ?? "repository";
 }
 
 /** The digest of a set of items: their sorted IDs, kinds, and content hashes. */
@@ -194,6 +220,7 @@ export function foldKnowledgeStore(events: readonly KnowledgeStoreEvent[]): Know
   const requestVersions = new Map<string, number>();
   const conflicts = new Map<string, KnowledgeConflict[]>();
   const acknowledgements = new Map<string, KnowledgeAcknowledgement>();
+  const authorities = new Map<string, KnowledgeAuthority>();
   for (const event of events) {
     switch (event.type) {
       case "knowledge.version.published": {
@@ -211,7 +238,15 @@ export function foldKnowledgeStore(events: readonly KnowledgeStoreEvent[]): Know
         break;
       }
       case "knowledge.store.conflict.recorded": {
-        const { occurredAt, ...rest } = event.payload;
+        const { occurredAt, itemId, publishedVersion, requestId, baseVersion } = event.payload;
+        const rest = {
+          itemId,
+          publishedVersion,
+          requestId,
+          baseVersion,
+          afterRequestIds: event.payload.afterRequestIds,
+          proposedContentHash: event.payload.proposedContentHash,
+        };
         const open = conflicts.get(rest.itemId) ?? [];
         if (!open.some((conflict) => conflict.requestId === rest.requestId))
           open.push({
@@ -227,13 +262,18 @@ export function foldKnowledgeStore(events: readonly KnowledgeStoreEvent[]): Know
         break;
       case "knowledge.delivery.acknowledged": {
         const { occurredAt, ...rest } = event.payload;
-        acknowledgements.set(rest.sessionId, {
+        acknowledgements.set(rest.sessionDigest, {
           ...rest,
           appliedRuleIds: [...rest.appliedRuleIds],
           acknowledgedAt: occurredAt,
         });
         break;
       }
+      case "knowledge.migration.recorded":
+        if (event.payload.phase === "applied") authorities.set(event.payload.repositoryId, "store");
+        else if (event.payload.phase === "restored")
+          authorities.set(event.payload.repositoryId, "repository");
+        break;
     }
   }
   return {
@@ -246,5 +286,6 @@ export function foldKnowledgeStore(events: readonly KnowledgeStoreEvent[]): Know
     requestVersions,
     conflicts,
     acknowledgements,
+    authorities,
   };
 }

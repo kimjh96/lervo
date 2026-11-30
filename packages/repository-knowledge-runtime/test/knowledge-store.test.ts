@@ -1,0 +1,196 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+
+import { FileSystemCas } from "@lervo/cas";
+import { SQLiteEventStore } from "@lervo/event-store-sqlite";
+import {
+  applyInitPlan,
+  createInitPlan,
+  loadProjectManifest,
+  resolveProjectPaths,
+} from "@lervo/project";
+import type { ProjectStorage } from "@lervo/project-storage";
+import { sha256, type KnowledgeWriteRequest } from "@lervo/repository-knowledge";
+import { afterEach, describe, expect, it } from "vitest";
+
+import {
+  acknowledgeKnowledge,
+  KnowledgeStoreError,
+  readKnowledgeContent,
+  readKnowledgeStore,
+  writeKnowledge,
+} from "../src/knowledge-store.js";
+
+const roots: string[] = [];
+const opened: ProjectStorage[] = [];
+afterEach(async () => {
+  await Promise.all(opened.splice(0).map((storage) => storage.close()));
+  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+});
+
+async function project(writableEventSchemaVersion: 18 | 19 = 19): Promise<ProjectStorage> {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-knowledge-store-"));
+  roots.push(root);
+  await applyInitPlan(await createInitPlan({ root, projectId: "prj_knowledge_store1" }));
+  const paths = resolveProjectPaths(root);
+  const manifest = await loadProjectManifest(root);
+  const events = await SQLiteEventStore.open({
+    path: paths.eventDatabase,
+    projectId: manifest.projectId,
+    writableEventSchemaVersion,
+  });
+  const artifacts = await FileSystemCas.open(paths.cas);
+  const storage: ProjectStorage = {
+    manifest,
+    paths,
+    events,
+    artifacts,
+    writableEventSchemaVersion,
+    close: async () => events.close(),
+  };
+  opened.push(storage);
+  return storage;
+}
+
+const ruleId = `rule_${"a".repeat(24)}`;
+const sessionDigest = `sha256:${"7".repeat(64)}`;
+const agentId = `agt_${"c".repeat(24)}`;
+const requestId = (letter: string) => `kwr_${letter.repeat(24)}`;
+
+function rule(text: string) {
+  const bytes = new TextEncoder().encode(`# Rule\n\n${text}\n`);
+  return { bytes, contentHash: sha256(bytes) };
+}
+
+function ownerWrite(
+  id: string,
+  baseVersion: number,
+  contentHash: string | null,
+  afterRequestIds: string[] = [],
+): KnowledgeWriteRequest {
+  return {
+    requestId: id,
+    origin: "owner",
+    baseVersion,
+    afterRequestIds,
+    changes: [{ itemId: ruleId, kind: "owner_rule", contentHash }],
+  };
+}
+
+describe("knowledge store over project storage (ADR-0687)", () => {
+  it("publishes a version, keeps its content in CAS, and replays a request as the same version", async () => {
+    const storage = await project();
+    const korean = rule("Respond to the owner in Korean.");
+    const input = {
+      request: ownerWrite(requestId("a"), 0, korean.contentHash),
+      contents: new Map([[korean.contentHash, korean.bytes]]),
+      writer: "local" as const,
+    };
+    expect(await writeKnowledge(storage, input)).toMatchObject({ outcome: "publish", version: 1 });
+    expect(await writeKnowledge(storage, input)).toEqual({
+      outcome: "already_applied",
+      version: 1,
+    });
+    const ledger = readKnowledgeStore(storage);
+    expect(ledger.version).toBe(1);
+    expect(ledger.items.get(ruleId)?.contentHash).toBe(korean.contentHash);
+    expect(new TextDecoder().decode(await readKnowledgeContent(storage, korean.contentHash))).toBe(
+      "# Rule\n\nRespond to the owner in Korean.\n",
+    );
+  });
+
+  it("records owner against owner as an open conflict and keeps the published text", async () => {
+    const storage = await project();
+    const first = rule("first");
+    const second = rule("second");
+    const third = rule("third");
+    const contents = new Map([
+      [first.contentHash, first.bytes],
+      [second.contentHash, second.bytes],
+      [third.contentHash, third.bytes],
+    ]);
+    await writeKnowledge(storage, {
+      request: ownerWrite(requestId("a"), 0, first.contentHash),
+      contents,
+      writer: "hub",
+    });
+    await writeKnowledge(storage, {
+      request: ownerWrite(requestId("b"), 1, second.contentHash),
+      contents,
+      writer: "hub",
+    });
+    expect(
+      await writeKnowledge(storage, {
+        request: ownerWrite(requestId("c"), 1, third.contentHash),
+        contents,
+        writer: "hub",
+      }),
+    ).toEqual({ outcome: "conflict", itemIds: [ruleId] });
+    const ledger = readKnowledgeStore(storage);
+    expect(ledger.items.get(ruleId)?.contentHash).toBe(second.contentHash);
+    expect(ledger.conflicts.get(ruleId)).toMatchObject([
+      { requestId: requestId("c"), publishedVersion: 2, proposedContentHash: third.contentHash },
+    ]);
+  });
+
+  it("refuses content that does not match the hash the request names", async () => {
+    const storage = await project();
+    const named = rule("named");
+    await expect(
+      writeKnowledge(storage, {
+        request: ownerWrite(requestId("a"), 0, named.contentHash),
+        contents: new Map([[named.contentHash, rule("other").bytes]]),
+        writer: "local",
+      }),
+    ).rejects.toMatchObject({ code: "knowledge_content_invalid" });
+    expect(readKnowledgeStore(storage).version).toBe(0);
+  });
+
+  it("acknowledges a version by its rule-set digest, including the empty store", async () => {
+    const storage = await project();
+    const empty = acknowledgeKnowledge(storage, {
+      sessionDigest,
+      agentId,
+      version: 0,
+      appliedRuleIds: [],
+    });
+    const korean = rule("Respond to the owner in Korean.");
+    await writeKnowledge(storage, {
+      request: ownerWrite(requestId("a"), 0, korean.contentHash),
+      contents: new Map([[korean.contentHash, korean.bytes]]),
+      writer: "local",
+    });
+    const acknowledged = acknowledgeKnowledge(storage, {
+      sessionDigest,
+      agentId,
+      version: 1,
+      appliedRuleIds: [ruleId, ruleId],
+    });
+    expect(acknowledged.ruleSetDigest).not.toBe(empty.ruleSetDigest);
+    expect(readKnowledgeStore(storage).acknowledgements.get(sessionDigest)).toMatchObject({
+      version: 1,
+      ruleSetDigest: acknowledged.ruleSetDigest,
+      appliedRuleIds: [ruleId],
+    });
+    expect(() =>
+      acknowledgeKnowledge(storage, { sessionDigest, agentId, version: 2, appliedRuleIds: [] }),
+    ).toThrow(KnowledgeStoreError);
+  });
+
+  it("writes nothing before the repository activates writer 19", async () => {
+    const storage = await project(18);
+    const korean = rule("Respond to the owner in Korean.");
+    await expect(
+      writeKnowledge(storage, {
+        request: ownerWrite(requestId("a"), 0, korean.contentHash),
+        contents: new Map([[korean.contentHash, korean.bytes]]),
+        writer: "local",
+      }),
+    ).rejects.toMatchObject({ code: "knowledge_store_inactive" });
+    expect(() =>
+      acknowledgeKnowledge(storage, { sessionDigest, agentId, version: 0, appliedRuleIds: [] }),
+    ).toThrow(KnowledgeStoreError);
+    expect(readKnowledgeStore(storage).version).toBe(0);
+  });
+});

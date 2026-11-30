@@ -248,7 +248,7 @@ describe("knowledge write decisions", () => {
       {
         type: "knowledge.delivery.acknowledged",
         payload: {
-          sessionId: "ses_1",
+          sessionDigest: "sha256:" + "7".repeat(64),
           agentId: "agt_1",
           version: 2,
           ruleSetDigest: hash("r"),
@@ -258,7 +258,9 @@ describe("knowledge write decisions", () => {
       },
     ];
     expect(foldKnowledgeStore(events).conflicts.get("rule_a")).toHaveLength(1);
-    expect(foldKnowledgeStore(events).acknowledgements.get("ses_1")?.ruleSetDigest).toBe(hash("r"));
+    expect(
+      foldKnowledgeStore(events).acknowledgements.get("sha256:" + "7".repeat(64))?.ruleSetDigest,
+    ).toBe(hash("r"));
     events.push({
       type: "knowledge.store.conflict.resolved",
       payload: {
