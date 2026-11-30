@@ -4,7 +4,12 @@ import { resolve } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { ensureTemplateRole, isRoleTemplateId, resolveRoleContract } from "../src/index.js";
+import {
+  ensureTemplateRole,
+  isRoleTemplateId,
+  resolveRoleContract,
+  roleSourceDirectories,
+} from "../src/index.js";
 
 const roots: string[] = [];
 
@@ -42,6 +47,12 @@ describe("role templates", () => {
     );
     expect(await ensureTemplateRole(worktree, "product-owner")).toBe("present");
     await expect(access(resolve(worktree, ".lervo/roles/product-owner.json"))).rejects.toThrow();
+    // A watcher of the worktree's roles watches both places a role can change.
+    expect(await roleSourceDirectories(worktree)).toEqual([
+      resolve(worktree, ".lervo/roles"),
+      resolve(main, ".lervo/roles"),
+    ]);
+    expect(await roleSourceDirectories(main)).toEqual([resolve(main, ".lervo/roles")]);
   });
 
   it("writes nothing for a built-in role or an unknown one", async () => {

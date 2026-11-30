@@ -19,6 +19,7 @@ import { RoomRoutingStore, type RoutingFile } from "../src/room-routing-store.js
 const team = [
   { agentId: "agt_elio", displayName: "Elio", roleName: "Product Owner" },
   { agentId: "agt_ciel", displayName: "Ciel", roleName: "Developer" },
+  { agentId: "agt_arin", displayName: "Arin", roleName: "Researcher" },
 ];
 
 function context(agentId: string): RoomContext {
@@ -111,6 +112,32 @@ describe("a room across a restart of the resident core", () => {
     const later = await start();
     expect(await ended(later.room.observe("s-ciel", said("One more thing.")))).toEqual([]);
     expect(notes).toHaveLength(1);
+  });
+
+  it("tells a waiting agent once when the turn asks another agent, and still answers after a restart", async () => {
+    const { start, notes } = host();
+    const before = await start();
+    const delivery = mentionCiel(before.room);
+    before.room.sent("s-ciel", delivery.deliveryId, owner(delivery.text));
+    // Ciel's turn approves and asks Elio nothing, but mentions another agent: on 2026-11-30 such
+    // turns kept their answers to the product owner owed, and a restart then erased them.
+    const asked = await ended(
+      before.room.observe("s-ciel", said("Approved. @Arin please update the notes.")),
+    );
+    expect(asked.map((item) => item.agentId)).toEqual(["agt_arin", "agt_elio"]);
+    expect(asked[1]?.text).toContain("Approved. @Arin please update the notes.");
+    expect(asked[1]?.text).toContain("Its answer to you is still owed");
+    await before.routing.sync();
+
+    const after = await start();
+    // Told once: another turn that asks an agent reaches Elio no more.
+    const again = await ended(after.room.observe("s-ciel", said("@Arin also the changelog.")));
+    expect(again.map((item) => item.agentId)).toEqual(["agt_arin"]);
+    // The answer stayed owed across the restart, and the turn that asks no one gives it.
+    const done = await ended(after.room.observe("s-ciel", said("All done.")));
+    expect(done.map((item) => item.agentId)).toEqual(["agt_elio"]);
+    expect(done[0]?.text).toContain("Continue your work with this answer.");
+    expect(notes.map((note) => note.text)).toEqual(["Approved. @Arin please update the notes."]);
   });
 
   it("records a delivery the session host sends only after the restart", async () => {

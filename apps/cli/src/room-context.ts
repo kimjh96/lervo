@@ -10,6 +10,7 @@ import {
   latestHostedLaunch,
   latestHostedLaunchOfSession,
   roomSessionRecords,
+  roomSessionsByAgent,
 } from "./hosted-launch-records.js";
 import { learnedEntries } from "./core-link-agent-context.js";
 import { clipAtWord } from "./conversation-note-text.js";
@@ -60,8 +61,10 @@ export async function loadRoomContext(sessionId: string): Promise<SessionRoom | 
     repositoryRoot: repository.repositoryRoot,
     provider: record.provider,
     agentId: record.agentId,
+    ...(lead?.agentId === undefined ? {} : { leadAgentId: lead.agentId }),
     team: await teamAgents(repository.repositoryRoot),
     sessions,
+    agentSessions: await roomSessionsByAgent(path, workspaceId),
     branches,
     ...(lead?.parent !== undefined && lead.startedBy !== undefined
       ? { parent: { workspaceId: lead.parent, startedBy: lead.startedBy } }

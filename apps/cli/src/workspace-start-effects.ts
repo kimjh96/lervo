@@ -269,23 +269,39 @@ export async function startWorkstreamIn(input: {
   }
 }
 
-/** Each checked-out branch's worktree, from one `git worktree list`. */
-export async function worktreesByBranch(root: string): Promise<Map<string, string>> {
-  const worktrees = new Map<string, string>();
+/** A repository's worktrees: each checked-out branch's, and every worktree's path. */
+export interface WorktreeListing {
+  readonly byBranch: Map<string, string>;
+  /** Every worktree, whatever it has checked out, a branch or a detached commit. */
+  readonly paths: Set<string>;
+}
+
+/** The repository's worktrees, from one `git worktree list`. */
+export async function listWorktrees(root: string): Promise<WorktreeListing> {
+  const byBranch = new Map<string, string>();
+  const paths = new Set<string>();
   try {
     const listing = await git(root, ["worktree", "list", "--porcelain"]);
     let path: string | null = null;
     for (const line of listing.split("\n")) {
-      if (line.startsWith("worktree ")) path = line.slice("worktree ".length);
+      if (line.startsWith("worktree ")) {
+        path = resolve(line.slice("worktree ".length));
+        paths.add(path);
+      }
       const branch = line.startsWith("branch refs/heads/")
         ? line.slice("branch refs/heads/".length)
         : null;
-      if (branch !== null && path !== null) worktrees.set(branch, resolve(path));
+      if (branch !== null && path !== null) byBranch.set(branch, path);
     }
   } catch {
     // A repository Git cannot read lists no worktrees.
   }
-  return worktrees;
+  return { byBranch, paths };
+}
+
+/** Each checked-out branch's worktree, from one `git worktree list`. */
+export async function worktreesByBranch(root: string): Promise<Map<string, string>> {
+  return (await listWorktrees(root)).byBranch;
 }
 
 /** The worktree that has `branch` checked out, or null. */

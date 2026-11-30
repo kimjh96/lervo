@@ -239,6 +239,39 @@ export interface GitIndexLockStaleAttentionItemV1 extends OperatingAttentionItem
 }
 
 /**
+ * A room routing state file the resident core could not read as a whole (Lervo ADE rooms, "When
+ * the routing state fails"). The core went on without it, so what a conversation's agents owed
+ * each other before then may not return. The core set the file aside instead of writing over it,
+ * and the item stands while that file does: it is the only record of what was lost, so only the
+ * owner removes it. One item per file set aside, at most five on a host.
+ */
+export interface RoomRoutingUnreadableAttentionItemV1 extends OperatingAttentionItemBaseV1 {
+  kind: "room_routing_unreadable";
+  state: "action_required";
+  /** The file set aside: an absolute path on this host. */
+  path: string;
+  /** When the file was set aside. */
+  since: string;
+  ageSeconds: number;
+}
+
+/**
+ * A directory that stands where a hosted conversation's worktree was made, and that the
+ * repository does not list as a worktree (Lervo ADE rooms, "A session's worktree"). Turns and
+ * joins that need the worktree fail with `workspace_worktree_foreign` while it stands, and Lervo
+ * prepares no second workspace beside it, because the directory may hold an agent's work. Only
+ * the owner restores or moves it. One item per workspace of this project, at most 16.
+ */
+export interface WorkspaceWorktreeForeignAttentionItemV1 extends OperatingAttentionItemBaseV1 {
+  kind: "workspace_worktree_foreign";
+  state: "action_required";
+  /** The directory: an absolute path on this host. */
+  path: string;
+  /** The conversation's workspace, or a member's workspace of a conversation. */
+  workspaceId: string;
+}
+
+/**
  * ADR-0685: a live resident `lervo` process, such as `application serve`, that loaded another CLI
  * version than the one installed on this host. Node never reloads a running program, so it keeps
  * the older code until it restarts. It hosts the owner's work, so only the owner chooses when;
@@ -326,6 +359,8 @@ export type OperatingAttentionItemV1 =
   | InstructionCaptureBlockedAttentionItemV1
   | HeldEffectAttentionItemV1
   | GitIndexLockStaleAttentionItemV1
+  | RoomRoutingUnreadableAttentionItemV1
+  | WorkspaceWorktreeForeignAttentionItemV1
   | CliResidentStaleAttentionItemV1
   | KnowledgeConvergenceOwnerAttentionItemV1
   | KnowledgePublicationAttentionItemV1

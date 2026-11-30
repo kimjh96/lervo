@@ -8,22 +8,26 @@
 //! the turns it holds.
 
 mod advertised;
+mod changes;
 mod decoder;
 mod events;
 mod exit;
 mod failures;
 mod link;
+mod lists;
 mod process;
 mod program;
+mod reviving;
 mod sinks;
+mod watching;
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lervo_session_core::ports::{
-    CommandOutcome, ConversationMode, Core, CoreErrors, CoreReport, CoreReports, Failure,
-    FailureCode, Launch, TranscriptPage,
+    ChangeSink, CommandOutcome, ConversationMode, Core, CoreErrors, CoreReport, CoreReports,
+    Failure, FailureCode, Launch, TranscriptPage,
 };
 use lervo_session_protocol::codec::CodecError;
 use lervo_session_protocol::core_link::{CoreLinkCodec, CoreLinkResponse};
@@ -33,6 +37,7 @@ use advertised::{Advertisements, Ask};
 pub use decoder::LinkDecoder;
 pub use link::LinkError;
 use link::{Followed, Link, Route};
+use reviving::Reviving;
 use sinks::Sinks;
 
 /// How long a command such as `workspace.start` may take.
@@ -73,6 +78,8 @@ pub struct CoreLink {
     /// Where the link reports what the diagnostics log keeps, and where its processes' standard
     /// error goes, once the session host said where.
     sinks: Arc<Sinks>,
+    /// Whether the session host is trying an unreachable core again on its own.
+    reviving: Arc<Mutex<Reviving>>,
 }
 
 impl CoreLink {
@@ -89,6 +96,7 @@ impl CoreLink {
             next_decoder: Arc::new(AtomicU64::new(1)),
             advertised: Arc::new(Advertisements::default()),
             sinks,
+            reviving: Arc::new(Mutex::new(Reviving::default())),
         })
     }
 
@@ -196,7 +204,8 @@ fn outcome(response: CoreLinkResponse) -> Result<CommandOutcome, Failure> {
             response.stage.map(|stage| stage.to_string()),
         )),
         CoreLinkResponse::DecoderDecodedResponse(_)
-        | CoreLinkResponse::TranscriptPageResponse(_) => {
+        | CoreLinkResponse::TranscriptPageResponse(_)
+        | CoreLinkResponse::CoreChangedMessage(_) => {
             Err(Failure::new(FailureCode::ApplicationFailed))
         }
     }
@@ -257,11 +266,15 @@ impl Core for CoreLink {
             arguments.insert("questions".to_owned(), Value::Bool(true));
         }
         let request = json!({"kind": "core.command", "command": command, "arguments": arguments});
-        let (outcome, answered_by) = if base {
-            self.launch_current(request, true).await?
+        let launched = if base {
+            self.launch_current(request, true).await
         } else {
-            self.launch_advertised(command, &request).await?
+            self.launch_advertised(command, &request).await
         };
+        if launched.as_ref().is_err_and(failures::unreachable) {
+            self.revive();
+        }
+        let (outcome, answered_by) = launched?;
         codec
             .validate_result(command, &outcome.result)
             .map_err(|_| failures::result_invalid())?;
@@ -306,6 +319,10 @@ impl Core for CoreLink {
             });
         }
         outdated
+    }
+
+    fn report_changes(&self, sink: ChangeSink) {
+        self.link.changes().listen(sink);
     }
 
     fn report_to(&self, reports: CoreReports) {
@@ -367,7 +384,8 @@ impl Core for CoreLink {
                 Err(failures::from_core(&response.code, None))
             }
             CoreLinkResponse::CoreResultResponse(_)
-            | CoreLinkResponse::DecoderDecodedResponse(_) => {
+            | CoreLinkResponse::DecoderDecodedResponse(_)
+            | CoreLinkResponse::CoreChangedMessage(_) => {
                 Err(Failure::new(FailureCode::ApplicationFailed))
             }
         }

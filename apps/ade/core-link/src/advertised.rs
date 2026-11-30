@@ -167,13 +167,15 @@ impl CoreLink {
                 Err(failures::from_core(&response.code, None))
             }
             CoreLinkResponse::DecoderDecodedResponse(_)
-            | CoreLinkResponse::TranscriptPageResponse(_) => {
+            | CoreLinkResponse::TranscriptPageResponse(_)
+            | CoreLinkResponse::CoreChangedMessage(_) => {
                 Err(Failure::new(FailureCode::ApplicationFailed))
             }
         }
     }
 
-    /// Records the commands a workspace list named. An older core names none.
+    /// Records the commands a workspace list named, and asks a process that named
+    /// `changes.watch` to watch the interface's lists. An older core names none.
     pub(crate) fn record_advertised(&self, generation: u64, result: &Map<String, Value>) {
         let commands = result
             .get("commands")
@@ -190,6 +192,8 @@ impl CoreLink {
         // Only running processes' records stay, so the map is as small as the processes.
         advertised.retain(|recorded, _| *recorded == generation || self.link.runs(*recorded));
         advertised.insert(generation, commands);
+        drop(advertised);
+        self.watch_changes(generation);
     }
 }
 

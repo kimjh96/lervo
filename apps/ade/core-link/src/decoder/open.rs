@@ -46,7 +46,8 @@ impl LinkDecoder {
                 Err(failures::from_core(&response.code, None))
             }
             CoreLinkResponse::CoreResultResponse(_)
-            | CoreLinkResponse::TranscriptPageResponse(_) => {
+            | CoreLinkResponse::TranscriptPageResponse(_)
+            | CoreLinkResponse::CoreChangedMessage(_) => {
                 Err(Failure::new(FailureCode::ApplicationFailed))
             }
         }

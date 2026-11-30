@@ -10,6 +10,7 @@ import {
   latestHostedLaunch,
   recordHostedLaunch,
   roomSessionRecords,
+  roomSessionsByAgent,
   memberWorkspacesOf,
   conversationsLedBy,
 } from "../src/hosted-launch-records.js";
@@ -112,6 +113,41 @@ describe("a conversation's agents in the launch records", () => {
     expect(await conversationsLedBy(path, "agt_bora")).toEqual([workspaceId]);
     // The member's own workspace still finds its record, as retiring and sealing need.
     expect((await latestHostedLaunch(path, memberWorkspace))?.room).toBe(workspaceId);
+  });
+});
+
+describe("an agent with several sessions in one conversation", () => {
+  it("lists each agent's sessions, oldest first by the session's newest record", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-hosted-several-"));
+    roots.push(root);
+    const path = resolve(root, "hosted-launches.json");
+    const workspaceId = `wsp_${"4".repeat(24)}`;
+    const member = (index: number, sessionId: string) => ({
+      ...record(index, `wsp_${String(index).padStart(24, "5")}`),
+      sessionId,
+      agentId: "agt_ciel",
+      room: workspaceId,
+    });
+    await recordHostedLaunch(path, { ...record(1, workspaceId), agentId: "agt_elio" });
+    await recordHostedLaunch(path, member(2, "ciel-first"));
+    await recordHostedLaunch(path, member(3, "ciel-working"));
+    await recordHostedLaunch(path, member(4, "ciel-third"));
+    // The first session is prepared again, such as when the interface reopens its lane.
+    await recordHostedLaunch(path, member(5, "ciel-first"));
+    // A session of another conversation is not this one's.
+    await recordHostedLaunch(path, { ...record(6), agentId: "agt_ciel" });
+
+    expect([...(await roomSessionsByAgent(path, workspaceId))]).toEqual([
+      ["agt_elio", ["session-1"]],
+      ["agt_ciel", ["ciel-working", "ciel-third", "ciel-first"]],
+    ]);
+    // The newest record alone names the session that was prepared last, which may sit idle.
+    expect(
+      (await roomSessionRecords(path, workspaceId)).map((item) => [item.agentId, item.sessionId]),
+    ).toEqual([
+      ["agt_elio", "session-1"],
+      ["agt_ciel", "ciel-first"],
+    ]);
   });
 });
 

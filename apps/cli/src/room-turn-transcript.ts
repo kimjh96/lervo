@@ -11,7 +11,7 @@ import { hostedLaunchRecordsPath, latestHostedLaunchOfSession } from "./hosted-l
 import { resolveHostedSessionAdapter } from "./hosted-session-adapters.js";
 import { type DeliveredTurnEnd, deliveredTurnEnd } from "./room-recovery.js";
 import type { DeliveredTurn } from "./room-routing-state.js";
-import { worktreeOfBranch } from "./workspace-start-effects.js";
+import { worktreeOfRecord } from "./workspace-worktree.js";
 
 /**
  * What the transcript of the turn's session says of it, or null when it cannot say: no launch
@@ -26,7 +26,7 @@ export async function readDeliveredTurn(turn: DeliveredTurn): Promise<DeliveredT
     projectId: record.projectId,
   }).catch(() => null);
   if (repository === null) return null;
-  const workingDirectory = await worktreeOfBranch(repository.repositoryRoot, record.branch);
+  const workingDirectory = await worktreeOfRecord(repository.repositoryRoot, record);
   if (workingDirectory === null) return null;
   const adapter = await resolveHostedSessionAdapter(record.provider);
   if (!hasTranscriptReader(adapter)) return null;
