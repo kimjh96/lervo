@@ -73,7 +73,7 @@ export class RoomRouter {
       this.ledger,
       routing,
       (code, parameters) => this.notice(code, parameters),
-      (sessions) => this.activity.working(sessions),
+      (workspaceId, agentId, sessions) => this.working(workspaceId, agentId, sessions),
     );
   }
 
@@ -141,9 +141,27 @@ export class RoomRouter {
     this.activity.forget(sessionId);
   }
 
-  /** A session's process ended: it no longer works, whatever its last turn did. */
+  /**
+   * Of an agent's `sessions` in a conversation, the one a turn for the agent goes to: the one
+   * whose turn runs now; else the one the routing state keeps as the agent's last to work, which
+   * outlives this process; else the one whose turn ended last as this process decoded them.
+   * Null when none of that is known, and the launch records decide.
+   */
+  working(workspaceId: string, agentId: string, sessions: readonly string[]): string | null {
+    const worked = this.routing.lastWorked(workspaceId, agentId);
+    return (
+      this.activity.running(sessions) ??
+      (worked !== null && sessions.includes(worked) ? worked : null) ??
+      this.activity.working(sessions)
+    );
+  }
+
+  /**
+   * A session's process ended. No turn of it runs, and it stays the agent's session that
+   * worked last, so the agent's next turn is still sent to it and a join can continue it.
+   */
   exited(sessionId: string): void {
-    this.activity.forget(sessionId);
+    this.activity.stopped(sessionId);
   }
 
   /**
@@ -157,6 +175,7 @@ export class RoomRouter {
   ): HostedDecodedEvent[] {
     const context = this.contexts.get(sessionId);
     this.activity.began(sessionId);
+    if (context !== undefined) this.routing.worked(context.workspaceId, context.agentId, sessionId);
     const delivery = deliveryId === undefined ? undefined : this.routing.take(deliveryId);
     // The session host holds a delivery until no turn runs, but writes the owner's words at
     // once. A delivered turn the owner speaks into goes on: it keeps its receipt, its depth,
@@ -270,6 +289,9 @@ export class RoomRouter {
       followTurn(turn, event);
       if (event.kind !== "status" || event.event !== "turn_finished") continue;
       const ended = endTurn(turn);
+      // The session that just ended a turn is the agent's session that worked last.
+      if (context !== undefined)
+        this.routing.worked(context.workspaceId, context.agentId, sessionId);
       const owner = turn.owner ?? [];
       delete turn.owner;
       if (context === undefined) {

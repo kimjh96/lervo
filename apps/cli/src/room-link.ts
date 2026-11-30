@@ -156,6 +156,11 @@ export class RoomLink {
     this.claims.forget(sessionId);
   }
 
+  /** Of an agent's `sessions`, the one that works now or worked last, for a join's choice. */
+  working(workspaceId: string, agentId: string, sessions: readonly string[]): string | null {
+    return this.router.working(workspaceId, agentId, sessions);
+  }
+
   /** A session's process ended: it no longer works, and a delivered turn of it is read back. */
   exited(sessionId: string): void {
     this.router.exited(sessionId);

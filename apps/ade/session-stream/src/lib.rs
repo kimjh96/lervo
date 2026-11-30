@@ -28,6 +28,10 @@ pub struct StreamCommand {
 pub enum StreamError {
     #[error("stream_spawn_failed: {0}")]
     Spawn(std::io::Error),
+    /// The working directory is not a directory. The system would report a missing directory as
+    /// a missing program, so the adapter tells them apart before it starts the process.
+    #[error("stream_working_directory_unavailable: {0}")]
+    WorkingDirectoryUnavailable(PathBuf),
     #[error("stream_io: {0}")]
     Io(#[from] std::io::Error),
     #[error("stream_input_closed")]
@@ -53,6 +57,11 @@ impl StreamProcess {
     /// Starts `command` with piped standard input and output. Standard error is discarded, so a
     /// provider that writes much there never blocks. The process is killed if this value drops.
     pub fn spawn(command: &StreamCommand) -> Result<Self, StreamError> {
+        if !command.working_directory.is_dir() {
+            return Err(StreamError::WorkingDirectoryUnavailable(
+                command.working_directory.clone(),
+            ));
+        }
         let mut builder = Command::new(&command.program);
         for name in &command.environment_remove {
             builder.env_remove(name);

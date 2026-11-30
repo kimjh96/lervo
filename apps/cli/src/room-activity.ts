@@ -38,9 +38,24 @@ export class SessionActivity {
     this.mark(sessionId, !turnEnd(last));
   }
 
-  /** The session's process ended, or its decoder closed: nothing is known of it any more. */
+  /** The session's decoder closed: nothing is known of it any more. */
   forget(sessionId: string): void {
     this.seen.delete(sessionId);
+  }
+
+  /**
+   * The session's process ended. No turn of it runs, and it stays the session whose turn ended
+   * when it last wrote, so the agent's next turn is still sent to the session that worked.
+   */
+  stopped(sessionId: string): void {
+    const seen = this.seen.get(sessionId);
+    if (seen !== undefined) seen.running = false;
+  }
+
+  /** The session of `candidates` whose turn runs now, the one that wrote last among several. */
+  running(candidates: readonly string[]): string | null {
+    const working = this.working(candidates);
+    return working !== null && this.seen.get(working)?.running === true ? working : null;
   }
 
   /**
