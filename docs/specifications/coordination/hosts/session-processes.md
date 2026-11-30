@@ -18,7 +18,7 @@ This page belongs to [the hosts contract](../hosts.md) for [ADR-0688](../../../d
 
 - **Frames.** The broker numbers each output frame with `incarnationId` and `seq`, from 0 for each process incarnation, and records each turn's `turnStartSeq` when it writes the turn's input.
 - **Where a new session host starts.** The session host keeps a cursor, `incarnationId` and `deliveredSeq`, written at every turn end and at most once per second between. After a restart it asks for `min(deliveredSeq + 1, turnStartSeq)`, so the decoder reads the current turn from its beginning.
-- **Duplicates.** The core stores each record derived from a frame once, under its `incarnationId` and `seq`, so a frame received twice is dropped.
+- **Duplicates.** The core decoder drops them, not the session host. It stores each session's `(incarnationId, lastRecordedSeq)` with the message records in the same transaction and skips frames at or below it, so a frame received twice is recorded once, even across a core restart.
 - **One writer.** A session has one writer at a time. A new writer attachment from a session host closes the previous writer's connection, so two session hosts never both write to one process. Observers may attach read-only.
 - **Disconnects.** The broker notices a closed client at once, even while the process is quiet, and keeps serving every other connection.
 
@@ -27,7 +27,7 @@ This page belongs to [the hosts contract](../hosts.md) for [ADR-0688](../../../d
 ### The output buffer
 
 - The broker keeps the last 8 MiB of each session's frames, and at most 256 MiB across sessions. The oldest frames go first.
-- When a client asks for a frame older than the oldest one buffered, including a turn start that was evicted, there is a gap. The session host rebuilds the turn's items from the provider's session record and continues at the oldest buffered frame. The process is not stopped for a gap.
+- When a turn's output is longer than the buffer, its `turnStartSeq` is evicted, and attaching to that turn is a gap. The session host rebuilds the turn's items from the provider's session record and continues at the oldest buffered frame. The process is not stopped for a gap.
 
 ### Input arrives once
 
