@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_90b9ec3d5817154ffa5be5b0"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "An owner rule deletes an older one only when it declares that it replaces it and names its rule ID; a rule the classifier merely listed as replaced stays and is reported, and each deletion is named in the rule's commit."
