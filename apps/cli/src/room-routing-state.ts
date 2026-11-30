@@ -39,6 +39,8 @@ export interface PendingDelivery {
   readonly mention?: RoomMention;
   /** A digest of the turn's text, which finds the turn's own line in the transcript. */
   readonly digest?: string;
+  /** The owner's own turn, which shows as the owner's message and needs no answer. */
+  readonly owner?: true;
   readonly atMs: number;
 }
 
@@ -247,6 +249,7 @@ function isDelivery(value: unknown): value is PendingDelivery {
     text(delivery.from) &&
     time(delivery.atMs) &&
     (delivery.digest === undefined || text(delivery.digest)) &&
+    (delivery.owner === undefined || delivery.owner === true) &&
     (delivery.origin === undefined || isOrigin(delivery.origin)) &&
     (delivery.mention === undefined || isMention(delivery.mention))
   );

@@ -17,6 +17,8 @@ export interface SessionTurn {
    * follow once the routing state is read again.
    */
   awaiting?: { readonly deliveryId: string; readonly atMs: number };
+  /** The owner's turns written to the session since its last turn ended. */
+  owner?: string[];
 }
 
 /** A turn that ended with a message, which the router routes once. */

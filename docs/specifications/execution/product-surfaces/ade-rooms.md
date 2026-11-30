@@ -30,6 +30,12 @@ Agents mention each other directly, choosing by role and by what each has learne
 ## Routing
 
 - **The owner's turn.** A turn that mentions agents goes to each mentioned agent. Any other turn goes to the lead. A mentioned agent that is not a participant joins first.
+- **The owner's turn the interface could not check.** The interface asks the core which agents the owner's turn mentions, and gives the turn to each. When that check fails, the turn reaches the lead alone, and before 2026-11-30 its mentions were lost: an agent the owner asked to hold a merge never heard of it. The core now routes such a turn itself when the lead's turn ends:
+  - It sees every session the owner's turn was written to, and every join the interface asked for with the turn as its instruction. The interface gives a checked turn to the other agents first and to the lead last, so by the lead's turn end the core knows whom the turn reached.
+  - Each agent the turn mentions and never reached receives it then, once, as the owner wrote it. It shows there as the owner's message, needs no answer, and leaves no mention record, as an owner's turn the interface routed leaves none.
+  - An agent the lead's own turn mentions is left to that mention, which recalls the owner's turn.
+  - The core remembers for ten minutes, in memory and by a digest of the text, that a turn reached an agent. The same words given to the lead again within that time reach no one twice. A core that ends before the lead's turn does loses the turn's mentions.
+  - Only the lead's session is checked. A delivered turn that a decoder took for the owner's is another agent's and is never routed this way.
 - **An agent's turn.** When an agent's turn ends, the core reads its final message for mentions. Each mentioned agent receives one turn: who mentioned it, the message, and the conversation's turns since that agent last spoke, at most 8 turns and 16 KiB. A mentioned agent that is not a participant joins first.
 - **Replies.** The answer to an agent's mention returns to the agent that mentioned, as a turn, even when the answer mentions no one. Naming the agent that asked is the answer to it, never a new question back. An owner's mention needs no return.
 - **A turn that asks another agent first.** Such a turn keeps the answer owed, and the agent's next turn that asks no one answers everyone still waiting. The turn also reaches each waiting agent once, as progress: it opens as an answer, and its closing line says that the answer is still owed and comes with a later turn. Later turns that ask other agents tell the waiting agent nothing more, and a new question from it starts over. Progress stays in its conversation: a waiting agent the turn would reach in another conversation, such as the agent that started a sub-conversation, is told nothing until the turn that asks no one ends, so a question meant for a teammate never arrives there as a report. Before 2026-11-30 the waiting agent heard nothing until some turn asked no one. Two agents then answered the product owner in turns that also mentioned a teammate, the answers stayed owed, and a restart of the core erased them.
@@ -122,11 +128,11 @@ What is not recovered yet:
 - A delivery the core made whose `decoder.decoded` answer the session host never read, because the answer came after the 30 second deadline or the process ended first. The core cannot tell it from a delivery that waits behind a running turn, so it does not offer it again. The session host must first ignore a `deliveryId` it already accepted.
 - A recovered delivery on a host where no session produces output. It waits, in memory, for the next decoder answer. A process that ends meanwhile loses it.
 - The conversation a report came from ("Sub-conversations"), which the core still keeps in memory. After a restart, the answer to a report joins the reporter in the parent conversation instead of going back down.
-- The owner's turn whose mention check failed. `room.route` fails with `application_unavailable` in two ways, and the core sees neither, so it can neither record the check nor repeat it:
+- The cause of a failed mention check. `room.route` fails with `application_unavailable` in two ways, and the core sees neither:
   - the resident process cannot start, or exits with the request waiting;
   - the session host holds no record that the running process advertised `room.route`, and refuses the request with `reason: command_unsupported` without sending it ([core link](ade-core-link.md), "Failure meaning"). That lasts from a process's start until a base command or a decoder records its commands, so it happens while the core runs.
 
-  The turn then reaches the lead alone, and the reply card says so. `room.route` only reads, so asking again is safe. The fix is the ADE's: ask `workspace.list`, which starts the process and records its commands, then ask `room.route` again before giving the turn to the lead alone.
+  The core routes the turn's mentions when the lead's turn ends ("Routing"), which is later than a checked turn reaches them. The interface can also ask `workspace.list`, which records the commands, and then ask `room.route` again; `room.route` only reads, so asking again is safe.
 
 - A delivery the session host could not perform because it refused `room.join` the same way. It shows as `room_delivery_failed` and is not tried again ("State, events, privacy, and failure meaning").
 
@@ -229,7 +235,7 @@ Work for a conversation a teammate already leads goes there rather than to a new
 
   - the routing state, `room-routing.json` beside the launch records, mode 0600, written whole and atomically under the file's lock. Entries older than 24 hours are dropped when the file is read, and each list drops its oldest entries past its bound. It holds:
     - `owed`, at most 512: `workspaceId`, `agentId` (the agent that was asked), `waiting` (the agent that asked), `atMs`, and `told` once a turn that asked another agent first reached the waiting agent as progress;
-    - `deliveries`, at most 256, each a turn the session host has not sent yet: `deliveryId`, `depth`, `from` (the sender's display name), `atMs`, and, when it has them, `mention`, `origin`, and `digest`, a SHA-256 digest of the turn's text with its white space collapsed;
+    - `deliveries`, at most 256, each a turn the session host has not sent yet: `deliveryId`, `depth`, `from` (the sender's display name), `atMs`, and, when it has them, `mention`, `origin`, `owner` for the owner's own turn, and `digest`, a SHA-256 digest of the turn's text with its white space collapsed;
     - `receipts`, at most 256, each a delivered turn whose end is not routed yet: `mentionId`, `sessionId`, `depth`, `eventId` (its `room.mention.delivered`), `mention`, `deliveredAtMs`, and the delivery's `digest` when it had one;
     - `answered`, at most 1,024: `mentionId`, `atMs`, and `by`, the claim that took the turn, a random ID of the claiming process and a counter, so no turn is routed twice.
 

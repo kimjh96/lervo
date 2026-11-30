@@ -86,6 +86,7 @@ function host(readTurn: () => Promise<DeliveredTurnEnd | null>) {
         projectId: "prj_0123456789abcdef",
         repositoryRoot: "/repo",
         provider: "claude",
+        leadAgentId: "agt_elio",
         agentId: Object.keys(sessions).find((agent) => sessions[agent] === sessionId) ?? "agt_elio",
         team,
         sessions: new Map(Object.entries(sessions)),
@@ -259,6 +260,32 @@ describe("the core link across a restart of the resident core", () => {
     ]);
     expect(deliveriesOf(written, 5).map((item) => item.agentId)).toEqual(["agt_ciel"]);
     expect(deliveriesOf(written, 6)).toEqual([]);
+  });
+
+  it("gives the owner's turn to an agent it mentions when only the lead received it", async () => {
+    const turn = "@Ciel please hold the merge.";
+    const { run } = host(() => Promise.resolve(null));
+    const unchecked = await run([
+      open(1, "dec_1", "agt_elio"),
+      { kind: "decoder.send", id: 2, decoderId: "dec_1", text: turn },
+      { kind: "decoder.output", id: 3, decoderId: "dec_1", data: data(said("On it.")) },
+    ]);
+    expect(deliveriesOf(unchecked.written, 3)).toMatchObject([{ agentId: "agt_ciel", text: turn }]);
+
+    // The interface that checked the turn joins the agent with it before the lead receives it.
+    const join = {
+      kind: "core.command",
+      id: 2,
+      command: "room.join",
+      arguments: { workspaceId, agentId: "agt_ciel", instruction: turn },
+    };
+    const checked = await run([
+      open(1, "dec_1", "agt_elio"),
+      join,
+      { kind: "decoder.send", id: 3, decoderId: "dec_1", text: turn },
+      { kind: "decoder.output", id: 4, decoderId: "dec_1", data: data(said("On it.")) },
+    ]);
+    expect(deliveriesOf(checked.written, 4)).toEqual([]);
   });
 
   it("never passes an item's turn-end mark to the session host", async () => {

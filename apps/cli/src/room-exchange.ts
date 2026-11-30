@@ -58,7 +58,7 @@ export class RoomExchange {
    * The session a turn for `agentId` goes to: of the agent's sessions in the conversation, the
    * one that works now; else its last by launch record; null when it has none and joins.
    */
-  private sessionOf(context: RoomContext, agentId: string): string | null {
+  sessionOf(context: RoomContext, agentId: string): string | null {
     const last = context.sessions.get(agentId) ?? null;
     const several = context.agentSessions?.get(agentId) ?? [];
     return (several.length > 1 ? this.working(several) : null) ?? last;
@@ -199,6 +199,22 @@ export class RoomExchange {
       digest: deliveryDigest(text),
       ...(mention === undefined ? {} : { mention }),
     });
+    return {
+      deliveryId,
+      workspaceId: context.workspaceId,
+      agentId,
+      sessionId: this.sessionOf(context, agentId),
+      text,
+    };
+  }
+
+  /**
+   * The owner's own turn for an agent it mentions, which the interface did not give it: the text
+   * as the owner wrote it, so the agent reads it as the owner's and owes no one an answer.
+   */
+  ownerTurn(context: RoomContext, agentId: string, text: string): RoomDelivery {
+    const deliveryId = this.newId();
+    this.routing.made({ deliveryId, depth: 0, from: OWNER, owner: true });
     return {
       deliveryId,
       workspaceId: context.workspaceId,
