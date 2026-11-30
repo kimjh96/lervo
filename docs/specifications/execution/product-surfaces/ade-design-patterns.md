@@ -1,7 +1,7 @@
 # Lervo ADE patterns and content
 
 Status: `active`
-As of: 2026-11-28
+As of: 2026-11-30
 
 This specification is the patterns and content chapter of the [design system](ade-design-system.md). A pattern says how the ADE handles one recurring situation, with the components, copy, and motion it uses. Content rules say how the ADE writes. Both follow the design language. Components and their rules are in the design system, colors and type in the [visual language](ade-visual-language.md), and timing in the [motion principles](ade-motion.md).
 
@@ -100,6 +100,10 @@ Every wait in Lervo follows one system, so the person always reads a wait the sa
 
 - **Desktop notifications** follow the status pattern and carry the workspace's title.
 - **Lervo notices** in a conversation state a condition and what continues, fade in once, and never interrupt.
+
+### An agent's Markdown
+
+- **One line shows less.** An agent's message and a question's text render Markdown, and emphasis beside Korean, Japanese, or Chinese text follows the CommonMark CJK-friendly amendment, so `**"quoted"**를` is bold. A place that holds one line reads only inline Markdown. A question's header shows plain text. An option's label shows plain text with inline code in the mono face, so bold never competes with the selected state. An option's description shows bold, italic, strikethrough, and inline code. None of them shows a link as more than its text, and a mark a place leaves out shows as its text without the symbols ([Lervo ADE sessions](ade-sessions.md), "Questions").
 
 ### Patterns still to come
 

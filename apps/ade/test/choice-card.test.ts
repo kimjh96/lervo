@@ -9,6 +9,7 @@ import {
   QuestionAnswers,
 } from "../src/features/conversation/view/questions-context";
 import { ConversationItemView } from "../src/features/conversation/view/renderers";
+import { answersOf, toggled } from "../src/features/conversation/model/questions";
 import { messagesFor } from "../src/i18n/catalog";
 
 const question = (choices: Choices): ConversationItem => ({
@@ -80,6 +81,19 @@ describe("a question's card and the agent's Markdown", () => {
     expect(html).toContain("# 1안 - 그대로");
     expect(html).not.toMatch(/<(?:strong|em|del)>/u);
     expect(html).not.toMatch(/[*~`]|example\.com/u);
+  });
+
+  it("answers with the label and the question as the agent wrote them", async () => {
+    const choices = one({
+      question: "**어느** 쪽인가요?",
+      options: [{ label: '**"그대로"**를 쓰기', description: "" }],
+    });
+    const html = await render(choices);
+    expect(html).toContain('"그대로"를 쓰기</span>');
+    expect(html).not.toContain("*");
+    // The card hands the label it was given to the choice, never the text it shows.
+    const chosen = new Map([[0, toggled([], '**"그대로"**를 쓰기', false)]]);
+    expect(answersOf(choices, chosen)).toEqual({ "**어느** 쪽인가요?": '**"그대로"**를 쓰기' });
   });
 
   it("shows an option's description with its emphasis and code, and a link as its text", async () => {

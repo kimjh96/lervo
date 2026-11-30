@@ -19,8 +19,8 @@ type Question = Choices["questions"][number];
 type Line = (text: string, marks: readonly InlineMark[]) => ReactNode;
 
 // What each line of the card shows of the agent's Markdown (Lervo ADE sessions, "Questions").
-// A header and a label name something, so they keep one weight and show only code. A description
-// is a sentence, so it keeps its emphasis. No line shows a link: the whole option is one target.
+// A header is plain. A label is plain but for code, so bold never competes with the selected
+// state. A description keeps its emphasis. A link shows as its text: the option is one target.
 const HEADER_MARKS: readonly InlineMark[] = [];
 const LABEL_MARKS: readonly InlineMark[] = ["code"];
 const DESCRIPTION_MARKS: readonly InlineMark[] = ["strong", "em", "del", "code"];

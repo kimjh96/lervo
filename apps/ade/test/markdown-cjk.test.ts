@@ -18,6 +18,7 @@ describe("emphasis beside CJK text", () => {
   });
 
   it.each([
+    ['**"NC"**를 받습니다', '<strong>"NC"</strong>를 받습니다'],
     ["**(준비 중)**는 어떤가요", "<strong>(준비 중)</strong>는 어떤가요"],
     ["**[문서](https://example.com)**를", "</span></strong>를"],
     ['*"기울임"*을 씁니다', '<em>"기울임"</em>을 씁니다'],
