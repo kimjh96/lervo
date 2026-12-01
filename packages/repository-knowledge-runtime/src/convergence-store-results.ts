@@ -17,6 +17,7 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { KnowledgeConvergenceRuntimeError } from "./failure.js";
+import { frozenListPathsAmong } from "./frozen-list-drops.js";
 import { readKnowledgeContent, readKnowledgeStore, writeKnowledge } from "./knowledge-store.js";
 import { withKnowledgeStoreAt } from "./knowledge-write-route.js";
 
@@ -64,9 +65,15 @@ const encode = (text: string) => new TextEncoder().encode(text);
 /**
  * The document proposal of one change: a small manifest, with the proposed bytes in the store's
  * CAS by hash, because a document may be larger than one store item. One item per document and
- * kind, so a newer proposal for a document replaces the one it supersedes.
+ * kind, so a newer proposal for a document replaces the one it supersedes. `frozenListRemovals`
+ * names the `.prettierignore` frozen-list lines applying it deletes in the same change, because
+ * that list only shrinks (migration.md "Prettier").
  */
-function proposalChange(kind: ProposalKind, change: ProposedFileChange) {
+function proposalChange(
+  kind: ProposalKind,
+  change: ProposedFileChange,
+  frozenListRemovals: readonly string[],
+) {
   const bytes = change.content === null ? null : encode(change.content);
   const manifest = encode(
     `${canonicalJson({
@@ -75,6 +82,7 @@ function proposalChange(kind: ProposalKind, change: ProposedFileChange) {
       documentPath: change.path,
       baseContentHash: change.baseContentHash,
       contentHash: bytes === null ? null : sha256(bytes),
+      frozenListRemovals,
     })}\n`,
   );
   const itemId = knowledgeProposalItemId(`${kind}:${change.path}`);
@@ -109,13 +117,23 @@ function requestId(kind: ProposalKind, baseVersion: number, batch: readonly Stor
 async function storeChanges(
   storage: KnowledgeStoreStorage,
   input: {
+    repositoryRoot: string;
     kind: ProposalKind;
     files: readonly ProposedFileChange[];
     records: readonly ProposedFileChange[];
     now: Date;
   },
 ): Promise<StoredConvergenceResult> {
-  const proposals = input.files.map((file) => ({ file, ...proposalChange(input.kind, file) }));
+  const listed = new Set(
+    await frozenListPathsAmong(
+      input.repositoryRoot,
+      input.files.map((file) => file.path),
+    ),
+  );
+  const proposals = input.files.map((file) => ({
+    file,
+    ...proposalChange(input.kind, file, listed.has(file.path) ? [file.path] : []),
+  }));
   for (const proposal of proposals)
     if (proposal.proposedBytes !== null) await storage.artifacts.put(proposal.proposedBytes);
   const records: StoreChange[] = input.records.map((record) => {
@@ -232,11 +250,17 @@ export function convergenceKnowledgeStoreAt(repositoryRoot: string): Convergence
     normalizationRecords: () => withKnowledgeStoreAt(repositoryRoot, readStoredRecords),
     storeNormalization: (plan, now) =>
       withKnowledgeStoreAt(repositoryRoot, (storage) =>
-        storeChanges(storage, { kind: "normalization", ...normalizationChanges(plan), now }),
+        storeChanges(storage, {
+          repositoryRoot,
+          kind: "normalization",
+          ...normalizationChanges(plan),
+          now,
+        }),
       ),
     storeCanonicalization: (drafts, now) =>
       withKnowledgeStoreAt(repositoryRoot, (storage) =>
         storeChanges(storage, {
+          repositoryRoot,
           kind: "canonicalization",
           files: drafts.map((draft) => ({
             path: draft.path,

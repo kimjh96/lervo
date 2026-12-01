@@ -13,6 +13,7 @@ import {
 import type { FreshnessStorage } from "./freshness-document-io.js";
 import { writeFreshnessCandidate } from "./freshness-state-store.js";
 import { readKnowledgeStore, writeKnowledge } from "./knowledge-store.js";
+import { frozenListPathsAmong } from "./frozen-list-drops.js";
 import { knowledgeOwnerWriteRoute, withKnowledgeStoreAt } from "./knowledge-write-route.js";
 
 /**
@@ -27,7 +28,11 @@ export async function routeVerifiedFreshness(
   const routed = await withKnowledgeStoreAt(root, async (storage) => {
     const route = knowledgeOwnerWriteRoute(storage);
     if (route.route !== "store") return route.route;
-    const bytes = new TextEncoder().encode(`${canonicalJson(candidate)}\n`);
+    // The verified candidate, with the frozen-list line applying it deletes (frozen-list-drops.ts).
+    const frozenListRemovals = await frozenListPathsAmong(root, [candidate.documentPath]);
+    const bytes = new TextEncoder().encode(
+      `${canonicalJson({ ...candidate, frozenListRemovals })}\n`,
+    );
     const contentHash = sha256(bytes);
     const itemId = knowledgeProposalItemId(candidate.candidateId);
     // The event names the proposal by the same digest as its store item.

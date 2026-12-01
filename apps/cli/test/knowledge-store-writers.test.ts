@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { access, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
@@ -18,8 +18,11 @@ import {
   knowledgeRuleProfileItemId,
   knowledgeSkillItemId,
   listDurableInstructionCandidates,
+  knowledgeFrozenListPaths,
   sha256,
   storeDurableInstructionCandidate,
+  withKnowledgeFrozenList,
+  withPolicyKnowledgeAuthority,
   type DocumentFreshnessCandidateV1,
   type GroundedDurableInstruction,
 } from "@lervo/repository-knowledge";
@@ -42,6 +45,12 @@ import {
 } from "../../../packages/repository-knowledge-runtime/src/knowledge-proposal-debt.js";
 import { knowledgeProposalAttentionItems } from "../src/knowledge-proposal-attention.js";
 import { attentionLervoDebt } from "../src/repository-health-lervo-debt.js";
+import { lintKnowledgeStoreMode } from "../../../packages/repository-knowledge/src/knowledge-store-lint.js";
+// The store-mode format check CI runs (scripts/quality/run-prettier.mjs), an untyped script.
+const formatOwnership = "../../../scripts/quality/lib/format-ownership.mjs";
+const { frozenFormatListProblems } = (await import(formatOwnership)) as {
+  frozenFormatListProblems(root: string, changedPaths: () => Promise<string[]>): Promise<string[]>;
+};
 import {
   convergenceWaitingStatus,
   runConvergenceByWriteRoute,
@@ -771,6 +780,7 @@ describe("derived writers routed by knowledgeOwnerWriteRoute (ADR-0687, rollout 
         documentPath: "docs/guide.md",
         baseContentHash: sha256("# Guide\n"),
         contentHash: sha256("# Guide\n\nNormalized.\n"),
+        frozenListRemovals: [],
       });
       // The proposed bytes are in the store's CAS by hash, so a large document fits.
       expect(
@@ -911,5 +921,76 @@ describe("derived writers routed by knowledgeOwnerWriteRoute (ADR-0687, rollout 
       );
       expect(manifest.contentHash).toBe(sha256("X\n"));
     });
+  });
+
+  it("names the frozen-list line a proposal to a listed path drops, so applying it passes CI", async () => {
+    const root = await clone();
+    await migrate(root);
+    // After the cleanup: store authority in the policy, and the frozen list naming the guide.
+    const frozen = withKnowledgeFrozenList("node_modules/\n", ["docs/guide.md", "docs/kept.md"]);
+    await mkdir(resolve(root, "docs"), { recursive: true });
+    await writeFile(resolve(root, ".prettierignore"), frozen);
+    const policy = resolve(root, ".lervo/knowledge/policy.yaml");
+    await writeFile(policy, withPolicyKnowledgeAuthority(await readFile(policy, "utf8"), "store"));
+    await writeFile(resolve(root, "docs/guide.md"), "# Guide\n");
+    await writeFile(resolve(root, "docs/kept.md"), "# Kept\n");
+    await writeFile(resolve(root, "docs/other.md"), "# Other\n");
+    const store = convergenceKnowledgeStoreAt(root);
+    const proposed = "# Guide\n\nNormalized.\n";
+    await store.storeNormalization(
+      {
+        operations: [
+          { path: "docs/guide.md", action: "update", content: proposed },
+          { path: "docs/other.md", action: "update", content: "# Other\n\nNormalized.\n" },
+        ],
+      } as never,
+      new Date("2026-12-01T09:00:00.000Z"),
+    );
+    const storage = await openProjectStorage(root);
+    try {
+      await routeVerifiedFreshness({ storage, now: () => new Date("2026-12-01T10:00:00.000Z") }, {
+        candidateId: `kfresh_${"0".repeat(22)}bb`,
+        documentPath: "docs/kept.md",
+        state: "verified",
+        updatedAt: "2026-12-01T09:00:00.000Z",
+      } as unknown as DocumentFreshnessCandidateV1);
+    } finally {
+      await storage.close();
+    }
+    const content = async (sourceId: string) =>
+      withStore(root, async (storage) =>
+        JSON.parse(
+          new TextDecoder().decode(
+            await readKnowledgeContent(
+              storage,
+              readKnowledgeStore(storage).items.get(knowledgeProposalItemId(sourceId))!.contentHash,
+            ),
+          ),
+        ),
+      );
+    const guide = await content("normalization:docs/guide.md");
+    expect(guide.frozenListRemovals).toEqual(["docs/guide.md"]);
+    expect((await content("normalization:docs/other.md")).frozenListRemovals).toEqual([]);
+    expect((await content(`kfresh_${"0".repeat(22)}bb`)).frozenListRemovals).toEqual([
+      "docs/kept.md",
+    ]);
+
+    // Applying the guide's proposal without its line fails the store-mode format check.
+    await writeFile(resolve(root, "docs/guide.md"), proposed);
+    expect(await frozenFormatListProblems(root, async () => ["docs/guide.md"])).toEqual([
+      "docs/guide.md changed but is still in the frozen list; delete its line.",
+    ]);
+    // Applied as the proposal names it, the same change deletes the line, and both checks pass.
+    const lines = frozen
+      .split("\n")
+      .filter((line) => !guide.frozenListRemovals.some((path: string) => line === `/${path}`));
+    await writeFile(resolve(root, ".prettierignore"), lines.join("\n"));
+    expect(
+      await frozenFormatListProblems(root, async () => ["docs/guide.md", ".prettierignore"]),
+    ).toEqual([]);
+    expect(knowledgeFrozenListPaths(lines.join("\n"))).toEqual(["docs/kept.md"]);
+    expect(
+      await lintKnowledgeStoreMode(root, { knowledge: { authority: "store" } } as never),
+    ).toEqual([]);
   });
 });
