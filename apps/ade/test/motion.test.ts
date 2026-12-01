@@ -24,6 +24,14 @@ describe("the motion check", () => {
     ]);
   });
 
+  it("lets only the scroll edges' mask lengths move among custom properties", () => {
+    const css = `
+      .a { transition: --scroll-edge-top var(--motion-duration-change) var(--motion-easing-fade); }
+      .b { transition: --row-height var(--motion-duration-change) var(--motion-easing-fade); }
+    `;
+    expect(motionViolations(css, "x.css")).toEqual(["x.css: transition moves --row-height"]);
+  });
+
   it("rejects literal durations and easings, layout transitions, and layout keyframes", () => {
     const css = `
       .a { transition: width 200ms ease; }

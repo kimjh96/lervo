@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_be10330b1e9f2133e397dde0"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Rule lifecycle: a byte change to an owner rule that no owner wrote, such as formatting or a migration import, moves only its scope; a dormant rule stays dormant and a weight Lervo raised stays."
