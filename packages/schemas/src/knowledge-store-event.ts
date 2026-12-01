@@ -163,7 +163,10 @@ export const knowledgeDeliveryRecordedEventPayloadSchema = payload(
   "knowledge-delivery-recorded",
   {
     sessionDigest,
-    /** `null` for a session no Lervo agent identity names, such as the owner's own terminal. */
+    /**
+     * `null` for a session no Lervo agent identity names, such as the owner's own terminal; from
+     * schema 20 only (`knowledgeStoreBeforeV20`).
+     */
     agentId: { anyOf: [workforceAgentIdSchema, { type: "null" }] },
     /** The adapter whose hook delivered, such as `claude`, so use is measured per adapter. */
     adapter: { type: "string", pattern: "^[a-z][a-z0-9-]{0,31}$" },
@@ -187,7 +190,8 @@ export const knowledgeDeliveryRecordedEventPayloadSchema = payload(
     outputCharacters: { type: "integer", minimum: 0 },
     occurredAt,
   },
-  // Schema 19 as shipped in 0.76.0 has neither; the schema 20 writer always records both.
+  // Schema 20 requires both and schema 19, as 0.76.0 shipped it, has neither
+  // (`knowledgeStoreBeforeV20`, `knowledgeStoreFromV20`).
   ["adapter", "decision"],
 );
 
