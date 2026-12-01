@@ -2,11 +2,18 @@
 // sessions, "The turn summary"). A hosted turn has no provider turn ID, so a turn is the session's
 // first prepared prompt context at or after the time the interface sent its message, and before
 // the next turn's. Every field comes from the repository's records, read on demand.
-import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
+import {
+  openKnowledgeStoreStorage,
+  openProjectStorage,
+  type ProjectStorage,
+} from "@lervo/project-storage";
+import { sha256 } from "@lervo/repository-knowledge";
+import { knowledgeStoreWritable } from "@lervo/repository-knowledge-runtime";
 import type { EventEnvelope } from "@lervo/schemas";
 import type { TurnSummary, TurnSummaryResult } from "@lervo/session-host-contract";
 
 import { CommandFailure } from "./command-error-output.js";
+import { knowledgeReading } from "./terminal-knowledge-hooks.js";
 import { terminalProviderSessionDigest } from "./terminal-event-coordinates.js";
 import { locateWorkspaceSession } from "./workspace-launch-service.js";
 
@@ -16,6 +23,8 @@ const MAX_TURNS = 20;
 const CLOCK_SKEW_MS = 5_000;
 const PAGE = 500;
 const MAX_SEARCHED_PATHS = 10;
+/** How long before its first prompt a session's start delivery is looked for. */
+const SESSION_START_REACH_MS = 60 * 60 * 1000;
 const WORKSPACE = /^[A-Za-z0-9_-]{1,64}$/u;
 
 type Payload = Record<string, unknown>;
@@ -68,9 +77,14 @@ function turnWindows(arguments_: Record<string, unknown>): {
   return { workspaceId, windows };
 }
 
+const timeOfFirstContext = (session: readonly EventEnvelope[]) => {
+  const first = session.find((event) => event.type === "terminal.context.prepared");
+  return first === undefined ? undefined : timeOf(first);
+};
+
 /** Every event of `types`, in the run when one is named, after `from`, oldest first. */
 function runEvents(
-  storage: ProjectStorage,
+  storage: Pick<ProjectStorage, "events">,
   runId: string | undefined,
   types: readonly string[],
   from = 0,
@@ -90,18 +104,47 @@ function runEvents(
   }
 }
 
+/** A session's owner-rule deliveries from the knowledge store (ADR-0687 delivery). */
+export interface KnowledgeDeliveryRecords {
+  readonly recorded: readonly EventEnvelope[];
+  readonly observed: readonly EventEnvelope[];
+  /**
+   * Whether the session's adapter can observe a delivery reach the model. Without it, a rule
+   * not observed is unknown, not unreached, so the summary leaves `reached` out.
+   */
+  readonly observable: boolean;
+}
+
+const ids = (value: unknown) =>
+  Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : [];
+
 /**
- * The owner rules a schema-15 context counted: how many Lervo prepared and left out. A context
- * without the counts, or whose rule catalog could not be read, has none.
+ * The owner rules the turn's deliveries carried: those delivered, those a character budget cut
+ * that no later delivery of the turn carried, and those its transcript shows reaching the model. A
+ * rule not yet due is in none. A turn with neither delivered nor cut rules has no counts.
  */
-function preparedOwnerRules(value: unknown): { prepared: number; omitted: number } | undefined {
-  if (typeof value !== "object" || value === null) return undefined;
-  const counts = value as Payload;
-  const prepared = count(counts.preparedCount);
-  const omitted = count(counts.omittedCount);
-  if (counts.status === "unavailable" || prepared === undefined || omitted === undefined)
-    return undefined;
-  return { prepared, omitted };
+function deliveredOwnerRules(
+  deliveries: readonly EventEnvelope[],
+  records: KnowledgeDeliveryRecords,
+): { prepared: number; omitted: number; reached?: number } | undefined {
+  const delivered = new Set(deliveries.flatMap((event) => ids(payload(event).loadedRuleIds)));
+  const cut = new Set(
+    deliveries.flatMap((event) =>
+      (Array.isArray(payload(event).omittedRules) ? (payload(event).omittedRules as Payload[]) : [])
+        .filter((rule) => rule.reason === "character_limit" && typeof rule.itemId === "string")
+        .map((rule) => rule.itemId as string),
+    ),
+  );
+  for (const ruleId of delivered) cut.delete(ruleId);
+  if (delivered.size === 0 && cut.size === 0) return undefined;
+  if (!records.observable) return { prepared: delivered.size, omitted: cut.size };
+  const turns = new Set(deliveries.map((event) => payload(event).turnDigest));
+  const reached = new Set(
+    records.observed
+      .filter((event) => turns.has(payload(event).turnDigest))
+      .flatMap((event) => ids(payload(event).observedRuleIds)),
+  );
+  return { prepared: delivered.size, omitted: cut.size, reached: reached.size };
 }
 
 function summary(
@@ -110,6 +153,7 @@ function summary(
   selected: readonly EventEnvelope[],
   change: EventEnvelope | undefined,
   usage: readonly EventEnvelope[],
+  ownerRules: ReturnType<typeof deliveredOwnerRules>,
 ): TurnSummary {
   const searched = selected.filter((event) => payload(event).origin === "agent_query");
   const given = selected.length - searched.length;
@@ -128,7 +172,6 @@ function summary(
     { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, costUsd: 0 as number | null },
   );
   const workstreamRevision = count(payload(context).workstreamRevision);
-  const ownerRules = preparedOwnerRules(payload(context).appliedInstructions);
   const finalRevision = count(outcome.finalWorkstreamRevision);
   const changedPaths = change === undefined ? undefined : count(payload(change).changedPathCount);
   const ending = text(outcome.ending);
@@ -172,6 +215,8 @@ export function summarizeSessionTurns(
     readonly session: readonly EventEnvelope[];
     readonly usage: readonly EventEnvelope[];
     readonly changes: readonly EventEnvelope[];
+    /** Absent when the knowledge store records no deliveries, as before its writer is at 20. */
+    readonly deliveries?: KnowledgeDeliveryRecords | undefined;
   },
   digest: string,
   windows: readonly TurnWindow[],
@@ -183,6 +228,10 @@ export function summarizeSessionTurns(
       timeOf(event) >= windows[0]!.startedAtMs - CLOCK_SKEW_MS,
   );
   const first = contexts[0];
+  const sessionFirst = records.session.find(
+    (event) =>
+      event.type === "terminal.context.prepared" && payload(event).providerSessionDigest === digest,
+  );
   const later = (events: readonly EventEnvelope[]) =>
     first === undefined ? [] : events.filter((event) => event.seq > first.seq);
   const usage = later(records.usage).filter(
@@ -212,7 +261,18 @@ export function summarizeSessionTurns(
         : changes.find((event) => payload(event).sourceEventId === observed.eventId);
     const end = next === undefined ? Number.POSITIVE_INFINITY : next - CLOCK_SKEW_MS;
     const used = usage.filter((event) => timeOf(event) >= timeOf(context) && timeOf(event) < end);
-    return summary(context, observed, selected, change, used);
+    // The session start's delivery comes before any prompt: it belongs to the session's first turn.
+    const opensSession = context.eventId === sessionFirst?.eventId;
+    const delivered = records.deliveries?.recorded.filter(
+      (event) =>
+        within(timeOf(event)) ||
+        (opensSession &&
+          payload(event).trigger === "session_start" &&
+          timeOf(event) <= timeOf(context)),
+    );
+    const ownerRules =
+      delivered === undefined ? undefined : deliveredOwnerRules(delivered, records.deliveries!);
+    return summary(context, observed, selected, change, used, ownerRules);
   });
   return { turns };
 }
@@ -249,6 +309,15 @@ export async function summarizeWorkspaceTurns(
     return summarizeSessionTurns(
       {
         session,
+        deliveries: await sessionDeliveries(
+          repositoryRoot,
+          previous.sessionId,
+          // The session start's delivery can precede its first prompt; an hour bounds the reach.
+          Math.min(
+            windows[0]!.startedAtMs,
+            timeOfFirstContext(session) ?? windows[0]!.startedAtMs,
+          ) - SESSION_START_REACH_MS,
+        ),
         usage:
           after === undefined
             ? []
@@ -263,5 +332,68 @@ export async function summarizeWorkspaceTurns(
     );
   } finally {
     await storage.close();
+  }
+}
+
+/**
+ * Events of `types` recorded at or after `sinceMs`, oldest first. A store that reads newest first
+ * stops at the first older page, so a request reads the recent records, not the whole history.
+ */
+function recentEvents(
+  store: Pick<ProjectStorage, "events">,
+  types: readonly string[],
+  sinceMs: number,
+): EventEnvelope[] {
+  const newestFirst = store.events.listNewestFirst?.bind(store.events);
+  if (newestFirst === undefined)
+    return runEvents(store, undefined, types).filter((event) => timeOf(event) >= sinceMs);
+  const events: EventEnvelope[] = [];
+  let beforeSeq: number | undefined;
+  for (;;) {
+    const page = newestFirst({
+      types,
+      limit: PAGE,
+      ...(beforeSeq === undefined ? {} : { beforeSeq }),
+    });
+    for (const event of page) {
+      if (timeOf(event) < sinceMs) return events.reverse();
+      events.push(event);
+    }
+    if (page.length < PAGE) return events.reverse();
+    beforeSeq = page.at(-1)!.seq;
+  }
+}
+
+/**
+ * The session's owner-rule deliveries in the project's knowledge store, or nothing while that store
+ * records none: a delivery is recorded only once the repository's writer is at schema 20.
+ */
+async function sessionDeliveries(
+  repositoryRoot: string,
+  providerSessionId: string,
+  sinceMs: number,
+): Promise<KnowledgeDeliveryRecords | undefined> {
+  const store = await openKnowledgeStoreStorage(repositoryRoot).catch(() => undefined);
+  if (store === undefined) return undefined;
+  try {
+    if (!knowledgeStoreWritable(store)) return undefined;
+    // The delivery records the provider session only as this digest.
+    const session = sha256(providerSessionId);
+    const types = ["knowledge.delivery.recorded", "knowledge.delivery.observed"];
+    const events = recentEvents(store, types, sinceMs).filter(
+      (event) => payload(event).sessionDigest === session,
+    );
+    const recorded = events.filter((event) => event.type === types[0]);
+    const observed = events.filter((event) => event.type === types[1]);
+    return {
+      recorded,
+      observed,
+      // An adapter Lervo reads transcripts for, or a session that already has an observation.
+      observable:
+        observed.length > 0 ||
+        recorded.some((event) => knowledgeReading(String(payload(event).adapter)) !== null),
+    };
+  } finally {
+    await store.close();
   }
 }

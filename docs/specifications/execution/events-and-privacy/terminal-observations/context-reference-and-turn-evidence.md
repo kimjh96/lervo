@@ -80,6 +80,8 @@ The screen also enforces the report's own consistency: an `unavailable` status h
 
 These counts say what Lervo prepared, never that the provider received or followed a rule, because provider injection stays `unobserved` and use stays `unknown`. Readers must say "prepared", never "applied" or "delivered". Below schema 15, the envelope refuses `appliedInstructions`, because the payload schema itself ignores the envelope version. Readers shipped first. The prompt hook records the object, in a schema-15 envelope, once the repository's writer selects schema 15 or later. Below that, the hook leaves the object out and writes schema 1, as before. A context without an instruction report has no object. Counts the screen refuses leave the object out rather than lose the turn's record.
 
+Since [ADR-0687 delivery](../../../knowledge/knowledge-store/delivery.md) a prompt carries only part of a turn's rules, so this object no longer feeds the ADE's turn summary. The summary counts the knowledge store's `knowledge.delivery.recorded` and `knowledge.delivery.observed` events for the turn instead ([ADE sessions](../../product-surfaces/ade-sessions.md)). Those events record a delivery the hook made and, separately, its observed reach.
+
 `terminal.turn.declared` retains an opaque declaration and context ID, exact repository revision, task mode, canonicalization and knowledge dispositions, deliberation disposition, optional completed-deliberation ID, and time.
 
 These terminal events exclude prompts, retrieval-query text, bodies, final responses, transcripts, summaries, raw coordinates, configuration, secrets, and absolute paths. Agent declarations do not prove internal reasoning.

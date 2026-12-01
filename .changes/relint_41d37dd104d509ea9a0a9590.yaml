@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_41d37dd104d509ea9a0a9590"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The ADE turn card counts the owner rules delivered and reached during the turn from the knowledge store, and no longer shows rules not yet due as cut."
