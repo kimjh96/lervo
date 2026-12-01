@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_1fe5592cf178ad2fb5f77d10"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Record knowledge delivery (ADR-0692): `lervo upgrade` moves the event writer to schema 20 once every reader, Hub included, reads it. Rollback floor: 0.77.0."
