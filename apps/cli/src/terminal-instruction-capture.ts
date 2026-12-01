@@ -7,6 +7,7 @@ import {
   recordPrecedingAgentTurn,
 } from "@lervo/repository-knowledge-runtime";
 
+import { readEnvelope } from "./room-envelope.js";
 import { lookUpSessionAgent } from "./session-agent.js";
 import type { TerminalWorkspaceBinding } from "./terminal-workspace-lifecycle.js";
 
@@ -32,8 +33,13 @@ export async function queueTerminalOwnerTurn(input: {
     now: input.now,
   });
   // ADR-0693: a turn typed into an agent's own session is addressed to that agent, whose reply
-  // preceded it; a correction of its own work can then become its memory rather than a rule.
-  const agent = await lookUpSessionAgent(input.provider, input.providerSessionId).catch(() => null);
+  // preceded it; a correction of its own work can then become its memory rather than a rule. A
+  // turn another agent or Lervo delivered as an envelope is never the owner's, so it is never
+  // addressed to the agent as the owner's feedback.
+  const agent =
+    readEnvelope(input.prompt) !== null
+      ? null
+      : await lookUpSessionAgent(input.provider, input.providerSessionId).catch(() => null);
   const result = await enqueueInstructionCapture({
     repositoryRoot: input.root,
     source: "terminal_prompt",

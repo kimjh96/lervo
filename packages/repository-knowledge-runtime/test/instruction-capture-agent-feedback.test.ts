@@ -9,6 +9,7 @@ import {
   createInitPlan,
   loadProjectManifest,
   readEffectNotices,
+  recordEffectNotice,
   resolveProjectPaths,
 } from "@lervo/project";
 import type { ProjectStorage } from "@lervo/project-storage";
@@ -24,6 +25,10 @@ import { runGovernedCaptureCall } from "../src/instruction-capture-assessment.js
 import type { QueuedInstructionCapture } from "../src/instruction-capture-queue.js";
 
 vi.mock("../src/instruction-capture-assessment.js", () => ({ runGovernedCaptureCall: vi.fn() }));
+vi.mock("@lervo/project", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@lervo/project")>();
+  return { ...actual, recordEffectNotice: vi.fn(actual.recordEffectNotice) };
+});
 const governed = vi.mocked(runGovernedCaptureCall);
 /** The independent feedback check's answer. */
 const crossCheck = {
@@ -181,5 +186,16 @@ describe("owner feedback about one agent's work (ADR-0693 decision 2)", () => {
     });
     crossCheck.says("failed");
     expect(await routeOwnerFeedbackToAgent(input(storage, "this_agent"))).toBeNull();
+  });
+
+  it("settles the correction as memory even when its notice cannot be written", async () => {
+    const storage = await project();
+    crossCheck.says("agree");
+    vi.mocked(recordEffectNotice).mockRejectedValueOnce(new Error("journal unwritable"));
+    // Settled as memory, so the resident never assesses the turn again into a rule as well.
+    expect(await routeOwnerFeedbackToAgent(input(storage, "this_agent"))).toEqual({
+      outcome: "agent_feedback",
+    });
+    expect((await readAgentMemory(storage, agentId)).entries).toHaveLength(1);
   });
 });

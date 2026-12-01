@@ -146,6 +146,8 @@ export async function enqueueInstructionCapture(input: {
     promptDigest,
     precedingDigest: precedingAgentTurn === null ? null : sha256(precedingAgentTurn),
     conversationEventId: conversation?.conversationEventId ?? null,
+    // The same words typed in the owner's terminal and in an agent's session are two turns.
+    ...(input.addressedAgentId == null ? {} : { addressedAgentId: input.addressedAgentId }),
   });
   const name = `${captureId}.json`;
   const directory = resolve(input.repositoryRoot, INSTRUCTION_CAPTURE_QUEUE_ROOT);
