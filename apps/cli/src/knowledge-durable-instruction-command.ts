@@ -6,6 +6,12 @@ import {
   listDurableInstructionCandidates,
   loadDurableInstructionCandidate,
 } from "@lervo/repository-knowledge";
+import {
+  generatedInstructionCapacity,
+  instructionHeldSentence,
+  withdrawInstructionCandidate,
+  type GeneratedInstructionCapacity,
+} from "@lervo/repository-knowledge-runtime";
 
 import {
   intakeDurableInstruction,
@@ -54,7 +60,23 @@ function formatCandidate(candidate: Awaited<ReturnType<typeof loadDurableInstruc
   ].join("\n");
 }
 
-function formatIntake(result: DurableInstructionIntakeResult): string {
+/**
+ * #834: the folder's limit and count when a stored rule could not be written because the folder is
+ * full, so intake says the rule is held instead of looking like success. Null otherwise.
+ */
+async function heldAtLimit(
+  repositoryRoot: string,
+  result: DurableInstructionIntakeResult,
+): Promise<GeneratedInstructionCapacity | null> {
+  if (result.status !== "stored" || result.candidate === null) return null;
+  const capacity = await generatedInstructionCapacity(repositoryRoot).catch(() => null);
+  return capacity !== null && capacity.ruleCount >= capacity.limit ? capacity : null;
+}
+
+function formatIntake(
+  result: DurableInstructionIntakeResult,
+  fullFolder: GeneratedInstructionCapacity | null,
+): string {
   const reasons = `reasons: ${result.reasonIds.join(", ") || "none"}`;
   if (result.status === "applied" || result.status === "current" || result.status === "stored") {
     const replaced =
@@ -66,9 +88,11 @@ function formatIntake(result: DurableInstructionIntakeResult): string {
         : `kept, not named as replaced: ${result.heldReplacementPaths.join(", ")} (retire one with lervo knowledge instruction retire <rule-id>)\n`;
     const commit = result.commitHash === null ? "" : `commit: ${result.commitHash}\n`;
     const state =
-      result.status === "stored"
-        ? "Stored the owner rule; the knowledge resident applies it on the convergence owner."
-        : `Stored the owner rule (${result.status}).`;
+      fullFolder !== null && result.candidate !== null
+        ? `Stored the owner rule as candidate ${result.candidate.candidateId}. ${instructionHeldSentence(fullFolder, result.candidate.candidateId)}`
+        : result.status === "stored"
+          ? "Stored the owner rule; the knowledge resident applies it on the convergence owner."
+          : `Stored the owner rule (${result.status}).`;
     return `${state}\nrule: ${result.ruleId}\ntarget: ${result.targetPath}\n${replaced}${held}${commit}fidelity: ${result.fidelity}\n${reasons}\nUndo with lervo knowledge instruction retire ${result.ruleId}.\n`;
   }
   if (result.status === "queued")
@@ -109,7 +133,12 @@ export async function runKnowledgeDurableInstruction(
       now: new Date(),
       services,
     });
-    io.stdout(parsed.values.json ? `${JSON.stringify(result, null, 2)}\n` : formatIntake(result));
+    const held = await heldAtLimit(repositoryRoot, result);
+    io.stdout(
+      parsed.values.json
+        ? `${JSON.stringify(held === null ? result : { ...result, heldAtLimit: held }, null, 2)}\n`
+        : formatIntake(result, held),
+    );
     return ["applied", "current", "stored", "queued"].includes(result.status) ? 0 : 1;
   }
   if (subcommand === "status") {
@@ -163,5 +192,42 @@ export async function runKnowledgeDurableInstruction(
     );
     return 0;
   }
-  throw new Error("The instruction command supports intake, status, retire, capture, and bridge.");
+  if (subcommand === "withdraw") return withdraw(args.slice(1), io);
+  throw new Error(
+    "The instruction command supports intake, status, retire, withdraw, capture, and bridge.",
+  );
+}
+
+/**
+ * `withdraw <candidate-id> [--restore]` (#834): takes a stored rule that is not applied yet out of
+ * the apply queue, keeping its bytes so `--restore` puts it back. The owner is told after the fact.
+ */
+async function withdraw(args: string[], io: CliIo): Promise<number> {
+  const parsed = parseArgs({
+    args,
+    strict: true,
+    allowPositionals: true,
+    options: { root: { type: "string" }, restore: { type: "boolean" }, json: { type: "boolean" } },
+  });
+  if (parsed.positionals.length !== 1)
+    throw new Error("Instruction withdraw requires one candidate ID.");
+  const repositoryRoot = (await resolveCommandRoots(resolve(io.cwd, parsed.values.root ?? ".")))
+    .evidenceRoot;
+  const candidateId = parsed.positionals[0]!;
+  const restore = parsed.values.restore === true;
+  const candidate = await withdrawInstructionCandidate({
+    repositoryRoot,
+    candidateId,
+    restore,
+    now: new Date(),
+  });
+  const title = candidate.instruction.title ?? candidate.ruleId;
+  io.stdout(
+    parsed.values.json
+      ? `${JSON.stringify({ schemaVersion: 1, status: restore ? "restored" : "withdrawn", candidateId, ruleId: candidate.ruleId }, null, 2)}\n`
+      : restore
+        ? `Restored candidate ${candidateId} (${title}); the knowledge resident applies it in its next cycle.\nUndo with lervo knowledge instruction withdraw ${candidateId}.\n`
+        : `Withdrew candidate ${candidateId} (${title}); it will not be applied.\nUndo with lervo knowledge instruction withdraw ${candidateId} --restore.\n`,
+  );
+  return 0;
 }

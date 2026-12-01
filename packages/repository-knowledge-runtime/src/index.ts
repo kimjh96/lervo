@@ -31,6 +31,13 @@ export {
   type KnowledgeRuleListing,
   type KnowledgeSkillEntry,
 } from "./knowledge-store-reads.js";
+export {
+  generatedInstructionCapacity,
+  INSTRUCTION_FOLDER_FULL_CODE,
+  instructionHeldSentence,
+  type GeneratedInstructionCapacity,
+} from "./instruction-capacity-hold.js";
+export { withdrawInstructionCandidate } from "./instruction-candidate-withdrawal.js";
 export { hostModelSelectionDirectory, readHostModelSelection } from "./model-selection-host.js";
 export { TERMINAL_SKILL_EVENT_SCHEMA_VERSION } from "./terminal-skill-events.js";
 export { runAutonomousKnowledgeWorker } from "./worker.js";

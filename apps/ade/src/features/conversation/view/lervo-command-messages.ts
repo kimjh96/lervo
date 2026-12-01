@@ -71,6 +71,7 @@ export const lervoCommandMessages: Readonly<Record<LervoCommandId, MessageDescri
   "knowledge instruction intake": { id: "lervo.command.knowledge.instruction.intake" },
   "knowledge instruction retire": { id: "lervo.command.knowledge.instruction.retire" },
   "knowledge instruction status": { id: "lervo.command.knowledge.instruction.status" },
+  "knowledge instruction withdraw": { id: "lervo.command.knowledge.instruction.withdraw" },
   "knowledge lint": { id: "lervo.command.knowledge.lint" },
   "knowledge materialize": { id: "lervo.command.knowledge.materialize" },
   "knowledge normalize": { id: "lervo.command.knowledge.normalize" },

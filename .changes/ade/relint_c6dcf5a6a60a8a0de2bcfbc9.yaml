@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_c6dcf5a6a60a8a0de2bcfbc9"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Show lervo knowledge instruction withdraw in a conversation as what Lervo did, instead of the raw command."

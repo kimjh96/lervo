@@ -42,6 +42,17 @@ The [ADR-0549 learned notice](../../../../decisions/execution/applications/0549-
 
 `lervo knowledge instruction retire <rule-id>` deletes one generated rule. On a Hub-coordinated owner, it commits the deletion with the subject `docs: retire an owner rule`. Reverting the owner-rule commit restores a replaced rule. `lervo knowledge instruction review`, its `--reviewer`, and its `--approval` are removed.
 
+### A rule the full folder holds
+
+Issue #834: when the generated-rule folder holds its limit ([ADR-0684](../../../../decisions/knowledge/documents/capture/0684-bound-the-owner-rule-folder-by-what-context-delivers.md)), a stored rule is held, not in force. Nothing is deleted to make room, and the hold never looks like success:
+
+- Intake prints `Held, not in force` with the folder's count, its limit, and the commands that make room. `--json` adds `heldAtLimit` with `limit` and `ruleCount`.
+- The first refusal records one learned-notice line, effect `owner_rule_hold_at_folder_limit`, with the count, the limit, and the withdraw command. A hold that only continues adds no line. A rule held again after it once applied is reported again.
+- Attention says `Held, not in force` for that candidate, and the compact prompt line counts the held candidates.
+- These surfaces are the host's own. On a Hub-coordinated project, they appear on the convergence owner, which applies candidates.
+
+`lervo knowledge instruction withdraw <candidate-id>` takes a stored candidate out of the apply queue before it is applied, such as one a later candidate replaces or one that repeats a written rule. It keeps the candidate's exact bytes under `.lervo/state/knowledge/withdrawn-instruction-candidates/`, at most 64. `--restore` puts it back with its original time. Each withdrawal and restore records a learned-notice line with its undo. A rule already applied is retired instead.
+
 ## Owner-turn capture
 
 The direct `UserPromptSubmit` hook performs no semantic grounding and reports `unmanaged_terminal_retrieval_only`. It only queues the owner's turn for [owner-turn instruction capture](../../../knowledge/instruction-capture.md). The knowledge resident assesses it off the critical path and stores a candidate of this same kind, with `captureSource` and `captureId`, only after an independent cross-check agrees.

@@ -20,6 +20,7 @@ import {
   restoreUncommittedRuleDeletions,
 } from "@lervo/repository-knowledge-runtime";
 import { MAXIMUM_GENERATED_INSTRUCTIONS } from "@lervo/context";
+import { readEffectNotices } from "@lervo/project";
 import { openProjectStorage } from "@lervo/project-storage";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -30,6 +31,7 @@ import {
 import { applyStoredInstructionCandidates } from "../src/durable-instruction-auto-apply.js";
 import { inspectInstructionCatalog } from "../src/instruction-catalog.js";
 import {
+  instructionCaptureAttentionItems,
   readInstructionCaptureAttention,
   instructionCaptureCompactLines,
 } from "../src/instruction-capture-attention.js";
@@ -430,6 +432,75 @@ describe("owner-stated rules the document layout refuses (#762)", () => {
     expect(await apply(62)).toEqual({ applied: 1, deferred: 0 });
     expect(await failure()).toBeUndefined();
     expect(await listDurableInstructionCandidates(wsl.root)).toEqual([]);
+  });
+
+  it("tells the recorder once that a rule is held at the limit, and lets it be withdrawn (#834)", async () => {
+    const wsl = await hubHost("owner");
+    const generated = resolve(wsl.root, "docs/instructions/generated");
+    await mkdir(generated, { recursive: true });
+    for (let index = 0; index < MAXIMUM_GENERATED_INSTRUCTIONS; index += 1)
+      await writeFile(
+        resolve(generated, `note-${String(index).padStart(2, "0")}.md`),
+        `# Note ${index}\n\nKeep this note.\n`,
+      );
+    await wsl.git("add", "-A");
+    await wsl.git("commit", "-q", "-m", "fill the generated rule directory");
+    const start = Date.parse("2026-11-30T00:00:00Z");
+    const apply = (minutes: number) =>
+      applyStoredInstructionCandidates({
+        repositoryRoot: wsl.root,
+        now: () => new Date(start + minutes * 60_000),
+      });
+    const { candidateId } = wsl.candidate;
+    const held = async () =>
+      (await readEffectNotices(wsl.root)).filter(
+        (notice) => notice.effect === "owner_rule_hold_at_folder_limit",
+      );
+
+    expect(await apply(0)).toEqual({ applied: 0, deferred: 1 });
+    // A continuing hold is reported once, after the fact, with the limit and the count.
+    expect(await apply(61)).toEqual({ applied: 0, deferred: 1 });
+    const notices = await held();
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toMatchObject({
+      targets: [candidateId, wsl.candidate.ruleId],
+      undo: `lervo knowledge instruction withdraw ${candidateId}`,
+    });
+    expect(notices[0]!.reason).toContain("holds 64 rules against its limit of 64");
+    expect(
+      formatLearnedNotice(
+        (await projectLearnedNotice({
+          root: wsl.root,
+          shownThrough: null,
+          now: new Date(start + 62 * 60_000),
+        }))!,
+      ),
+    ).toContain("applied owner rule hold at folder limit");
+
+    // Attention says the rule is held, not in force, instead of only waiting.
+    const attention = await readInstructionCaptureAttention(wsl.root);
+    const [item] = instructionCaptureAttentionItems(attention);
+    expect(item!.instruction).toContain("Held, not in force");
+    expect(instructionCaptureCompactLines(attention, false).join("\n")).toContain(
+      "1 held, not in force, because the owner-rule folder is at its limit of 64",
+    );
+
+    // Withdrawing takes it out of the queue, keeps its bytes, and is undone with --restore.
+    const quiet = { cwd: wsl.root, stdout: () => undefined, stderr: () => undefined };
+    expect(await runCli(["knowledge", "instruction", "withdraw", candidateId], quiet)).toBe(0);
+    expect(await listDurableInstructionCandidates(wsl.root)).toEqual([]);
+    expect((await readEffectNotices(wsl.root)).map((notice) => notice.effect)).toContain(
+      "owner_rule_candidate_withdrawal",
+    );
+    expect(
+      await runCli(["knowledge", "instruction", "withdraw", candidateId, "--restore"], quiet),
+    ).toBe(0);
+    const [restored] = await listDurableInstructionCandidates(wsl.root);
+    expect(restored?.candidateHash).toBe(wsl.candidate.candidateHash);
+    // Nothing is withdrawn any more, so a second restore has nothing to put back.
+    expect(
+      await runCli(["knowledge", "instruction", "withdraw", candidateId, "--restore"], quiet),
+    ).toBe(1);
   });
 
   it("records the layout a refusal met after another rule applied in the same pass", async () => {

@@ -11,6 +11,10 @@ export {
   removeDurableInstructionCandidate,
   storeDurableInstructionCandidate,
 } from "./durable-instruction-candidate-store.js";
+export {
+  restoreDurableInstructionCandidate,
+  withdrawDurableInstructionCandidate,
+} from "./durable-instruction-candidate-withdrawal.js";
 export { createWorkstreamSuccessorSnapshot } from "./workstream-snapshot.js";
 export * from "./agent-artifact-profile.js";
 export * from "./agent-artifact-summary.js";
