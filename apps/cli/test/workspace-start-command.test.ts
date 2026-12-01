@@ -192,6 +192,8 @@ describe("lervo workspace start and open", () => {
         displayName: "app",
         mark: null,
         root: app.repository,
+        // The project keeps its knowledge in the repository, so this host is not missing it.
+        knowledgeEmptyHost: false,
       },
     ]);
     expect((await listWorkspaces()).workspaces).toEqual([

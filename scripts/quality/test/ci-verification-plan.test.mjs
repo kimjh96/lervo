@@ -268,6 +268,42 @@ describe("release metadata verification", () => {
     expect(f.plan(pullRequest(edited))).toBe("exact");
   });
 
+  it("judges a stale-base pull request by its own changes on current main", async () => {
+    const f = await released();
+    f.git("branch", "-M", "main");
+    f.git("checkout", "--quiet", "-b", "feature");
+    const head = await f.commit({ "apps/cli/src/main.ts": "export const feature = true;\n" });
+    f.git("checkout", "--quiet", "main");
+    // A release merge lands after the pull request's recorded base and is tagged.
+    const prepared = await f.commit({
+      "apps/cli/package.json": '{"name":"@lervo/cli","version":"0.1.1"}\n',
+      "apps/cli/release-artifact-manifest.json": '{"version":"0.1.1"}\n',
+    });
+    f.git("tag", "-a", "v0.1.1", "-m", "Release @lervo/cli v0.1.1");
+    // The pull_request checkout merges the head into current main.
+    f.git("checkout", "--quiet", "--detach", prepared);
+    f.git("merge", "--quiet", "--no-ff", "-m", "merge feature", head);
+    const event = (base) => ({
+      eventName: "pull_request",
+      pull_request: { base: { sha: base }, head: { sha: head, ref: "feature" } },
+    });
+    // base..merge would include the release merge's manifest edit; the pull request's own diff
+    // against current main does not (pli_73fbf0b7).
+    expect(f.plan(event(f.release))).toBe("generated");
+    expect(f.plan(event(prepared))).toBe("generated");
+    // A pull request that itself edits the files stays exact.
+    f.git("checkout", "--quiet", "feature");
+    const editing = await f.commit({ "apps/cli/release-sbom.cdx.json": '{"edited":true}\n' });
+    f.git("checkout", "--quiet", "--detach", prepared);
+    f.git("merge", "--quiet", "--no-ff", "-m", "merge feature", editing);
+    expect(
+      f.plan({
+        eventName: "pull_request",
+        pull_request: { base: { sha: f.release }, head: { sha: editing, ref: "feature" } },
+      }),
+    ).toBe("exact");
+  });
+
   it("selects exact verification whenever the change, version, or tag is unknown", async () => {
     const f = await released();
     await f.commit({ "apps/cli/src/main.ts": "export const changed = true;\n" });
