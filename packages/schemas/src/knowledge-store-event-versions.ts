@@ -81,7 +81,8 @@ function whenType(type: string, payload: Record<string, unknown>) {
 /**
  * Schema 20 stays as 0.77.0 shipped it, and what agent memory adds starts at schema 21 (ADR-0693):
  * the memory fields of a delivery, an observation, and an acknowledgement, the `recall` trigger,
- * and item kinds beyond schema 20's closed set. From 21 a reader admits any kind of the pattern,
+ * and item kinds beyond schema 20's closed set. Convergence proposals (ADR-0687) add the
+ * `canonicalization` proposal kind at 21 too. From 21 a reader admits any kind of the pattern,
  * so a later kind folds as an opaque item; up to 20 the set stays closed.
  */
 export const knowledgeStoreBeforeV21 = {
@@ -100,6 +101,9 @@ export const knowledgeStoreBeforeV21 = {
       }),
       whenType("knowledge.delivery.acknowledged", {
         propertyNames: { not: { const: "appliedMemoryIds" } },
+      }),
+      whenType("knowledge.proposal.recorded", {
+        properties: { kind: { not: { const: "canonicalization" } } },
       }),
       whenType("knowledge.version.published", {
         properties: {
