@@ -100,6 +100,13 @@ Only a session with an agent identity (`LERVO_AGENT_ID`) receives memory, and on
   A prompt that only shares a word with an entry recalls nothing.
 
 - **Handoff.** When a prompt names an anchor or a subject that other agents' entries hold, the session also gets those entries' subject lines with their agent, origin, and conversation, never their text, once per session and at most three. This is how a mention that hands over work reaches the receiving agent.
+- **Against canon.** Canon wins over memory. The knowledge resident checks each `decision` and `feedback` entry against the active owner rules in force, two per cycle, through a governed no-capability call (`agent_memory_canon_check`). The call sees the entry and the rules, at most 24,000 characters of whole rules. An entry a rule decides differently gets a new version with `heldAgainstCanon` (the rule IDs, the rule-set digest, and the time):
+  - Its text reaches no one; a read, action, or prompt it matches records it as omitted with `against_canon`.
+  - Its own agent sees it first at session start, marked `(held: owner rule … decides differently; supersede it)`.
+  - Recording the subject again replaces it, and a rule change checks it again, which can release it.
+
+  A check that could not finish changes nothing and runs again in a later cycle. Each entry is checked once per rule set.
+
 - **Stale marks.** Before delivery, each anchor's state is read:
   - A file's content hash and a plan item's state are read fresh, because both are local.
   - A pull request and a tag need the forge or the remote, which no hook waits on. The knowledge resident checks them every 10 minutes through the shared anchor check, along with commitments' closes, and delivery uses that answer for 30 minutes.
@@ -132,6 +139,6 @@ lervo agent memory recall <query> [--conversation <wsp-id>] [--agent <agent-id>]
 
 These parts of ADR-0693 decision 3 and 4 are not implemented yet:
 
-- holding back an entry that a current owner rule or accepted decision contradicts (`against_canon`);
+- checking entries against accepted decision records as well as owner rules;
 - recall when semantic grounding classifies a prompt as asking about earlier work, because the terminal prompt hook runs no grounding stage;
 - routing owner feedback about one agent's work into that agent's `feedback` entry.

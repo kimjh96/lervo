@@ -34,7 +34,10 @@ export interface AgentMemorySelection {
   text: string;
   selectedMemoryIds: string[];
   loadedMemory: AgentMemoryLoad[];
-  omittedMemory: { itemId: string; reason: "character_limit" | "not_applicable" }[];
+  omittedMemory: {
+    itemId: string;
+    reason: "character_limit" | "not_applicable" | "against_canon";
+  }[];
   /** Item ID to the content hash whose text this delivery gave. */
   deliveredText: Record<string, string>;
 }
@@ -93,9 +96,21 @@ function waitNote(entry: AgentMemoryEntry): string {
   return ` (waiting on ${wait.event} ${on})`;
 }
 
+/** Whether an owner rule decides differently, so the entry is held back (ADR-0693). */
+function held(entry: AgentMemoryEntry): boolean {
+  return (entry.heldAgainstCanon ?? null) !== null;
+}
+
+function heldNote(entry: AgentMemoryEntry): string {
+  const ruleIds = entry.heldAgainstCanon?.ruleIds ?? [];
+  return held(entry)
+    ? ` (held: owner rule ${ruleIds.map((id) => id.slice(0, 13)).join(", ")} decides differently; supersede it)`
+    : "";
+}
+
 function mark(entry: AgentMemoryEntry, states: ReadonlyMap<string, AgentMemoryAnchorView>) {
   const notes = staleNotes(entry, states);
-  return `${waitNote(entry)}${notes.length === 0 ? "" : ` (stale: ${notes.join("; ")})`}`;
+  return `${heldNote(entry)}${waitNote(entry)}${notes.length === 0 ? "" : ` (stale: ${notes.join("; ")})`}`;
 }
 
 /**
@@ -111,14 +126,17 @@ export function selectAgentMemoryAtStart(input: {
 }): AgentMemorySelection {
   if (input.entries.length === 0) return EMPTY;
   // An actionable commitment first, a waiting one next (ADR-0695), then this conversation's.
+  // An entry canon holds back comes first, so its agent supersedes it.
   const rank = (stored: DeliverableAgentMemory) =>
-    stored.entry.kind === "commitment"
-      ? (stored.entry.waitsOn ?? null) === null
-        ? 0
-        : 1
-      : input.conversationId !== null && stored.entry.workspaceId === input.conversationId
-        ? 2
-        : 3;
+    held(stored.entry)
+      ? -1
+      : stored.entry.kind === "commitment"
+        ? (stored.entry.waitsOn ?? null) === null
+          ? 0
+          : 1
+        : input.conversationId !== null && stored.entry.workspaceId === input.conversationId
+          ? 2
+          : 3;
   const ordered = [...input.entries].sort(
     (left, right) => rank(left) - rank(right) || right.version - left.version,
   );
@@ -172,6 +190,11 @@ function textSelection(
   const deliveredText: Record<string, string> = {};
   let used = TEXT_HEADER.length;
   for (const stored of chosen) {
+    // Canon wins over memory: a held entry's text reaches no one.
+    if (held(stored.entry)) {
+      omitted.push({ itemId: stored.itemId, reason: "against_canon" });
+      continue;
+    }
     const block = `- ${stored.entry.kind} ${stored.entry.subject}${mark(stored.entry, states)}: ${stored.entry.text}`;
     if (used + 1 + block.length > characterLimit) {
       omitted.push({ itemId: stored.itemId, reason: "character_limit" });
@@ -297,7 +320,7 @@ export function selectAgentMemoryHandoff(input: {
       .filter((token) => token !== ""),
   );
   const chosen = input.entries
-    .filter((stored) => input.delivered[stored.itemId] === undefined)
+    .filter((stored) => input.delivered[stored.itemId] === undefined && !held(stored.entry))
     .filter(
       (stored) =>
         tokens.has(stored.entry.subject) ||
