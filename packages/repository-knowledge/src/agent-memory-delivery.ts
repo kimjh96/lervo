@@ -6,7 +6,12 @@
  * arrives marked stale with the current state beside it. Pure: callers read the store and the
  * anchors' states.
  */
-import type { AgentMemoryEntry, AgentMemoryWait } from "./agent-memory-entry.js";
+import {
+  agentMemoryCommitmentState,
+  type AgentMemoryEntry,
+  type AgentMemoryWait,
+  type AgentMemoryWaitCheck,
+} from "./agent-memory-entry.js";
 import { anchorKey, type Anchor } from "./anchor-check.js";
 import { knowledgeGlobMatch, type KnowledgeDeliveryTrigger } from "./knowledge-delivery-scope.js";
 
@@ -87,22 +92,33 @@ export function anchorLabel(anchor: Anchor): string {
 }
 
 /**
- * What a wait is on, as session start and the `Stop` gate name it (ADR-0696): `waiting on
- * ci_completed PR #886`, or the awaited agent for `room_answered`.
+ * What a wait is on, as the `Stop` gate names it (ADR-0696): `waiting on ci_completed PR #886`,
+ * or the awaited agent for `room_answered`.
  */
 export function agentMemoryWaitLabel(wait: AgentMemoryWait): string {
   const on = wait.anchor !== null ? anchorLabel(wait.anchor) : (wait.fromAgentId ?? "");
   return `waiting on ${wait.event} ${on}`;
 }
 
-function waitNote(entry: AgentMemoryEntry): string {
+/** Until event resume checks waits (ADR-0696 part 2), session start names every wait unchecked. */
+const NO_WAIT_CHECK = (): AgentMemoryWaitCheck => ({ unchecked: "no event check yet" });
+
+function waitNote(entry: AgentMemoryEntry, check: AgentMemoryWaitCheck | null): string {
   const wait = entry.waitsOn ?? null;
-  return wait === null ? "" : ` (${agentMemoryWaitLabel(wait)})`;
+  if (wait === null || check === null) return "";
+  const on = wait.anchor !== null ? anchorLabel(wait.anchor) : (wait.fromAgentId ?? "");
+  if ("unchecked" in check)
+    return ` (waiting on ${wait.event} ${on}, unchecked: ${check.unchecked})`;
+  return check.happened ? ` (${wait.event} ${on} happened)` : ` (waiting on ${wait.event} ${on})`;
 }
 
-function mark(entry: AgentMemoryEntry, states: ReadonlyMap<string, AgentMemoryAnchorView>) {
+function mark(
+  entry: AgentMemoryEntry,
+  states: ReadonlyMap<string, AgentMemoryAnchorView>,
+  check: AgentMemoryWaitCheck | null,
+) {
   const notes = staleNotes(entry, states);
-  return `${waitNote(entry)}${notes.length === 0 ? "" : ` (stale: ${notes.join("; ")})`}`;
+  return `${waitNote(entry, check)}${notes.length === 0 ? "" : ` (stale: ${notes.join("; ")})`}`;
 }
 
 /**
@@ -115,12 +131,20 @@ export function selectAgentMemoryAtStart(input: {
   conversationId: string | null;
   characterLimit: number;
   share?: number;
+  /** Checks what a commitment waits on; absent, every wait is named unchecked. */
+  checkWait?: (wait: AgentMemoryWait) => AgentMemoryWaitCheck;
 }): AgentMemorySelection {
   if (input.entries.length === 0) return EMPTY;
+  const checkWait = input.checkWait ?? NO_WAIT_CHECK;
+  const checks = new Map<string, AgentMemoryWaitCheck | null>();
+  for (const stored of input.entries) {
+    const wait = stored.entry.kind === "commitment" ? (stored.entry.waitsOn ?? null) : null;
+    checks.set(stored.itemId, wait === null ? null : checkWait(wait));
+  }
   // An actionable commitment first, a waiting one next (ADR-0696), then this conversation's.
   const rank = (stored: DeliverableAgentMemory) =>
     stored.entry.kind === "commitment"
-      ? (stored.entry.waitsOn ?? null) === null
+      ? agentMemoryCommitmentState(stored.entry, () => checks.get(stored.itemId)!) === "actionable"
         ? 0
         : 1
       : input.conversationId !== null && stored.entry.workspaceId === input.conversationId
@@ -135,7 +159,7 @@ export function selectAgentMemoryAtStart(input: {
   const omitted: AgentMemorySelection["omittedMemory"] = [];
   let used = START_HEADER.length;
   for (const stored of ordered) {
-    const line = `- ${stored.entry.kind} ${stored.entry.subject}${mark(stored.entry, input.states)}`;
+    const line = `- ${stored.entry.kind} ${stored.entry.subject}${mark(stored.entry, input.states, checks.get(stored.itemId) ?? null)}`;
     if (used + 1 + line.length > limit) {
       omitted.push({ itemId: stored.itemId, reason: "character_limit" });
       continue;
@@ -179,7 +203,7 @@ function textSelection(
   const deliveredText: Record<string, string> = {};
   let used = TEXT_HEADER.length;
   for (const stored of chosen) {
-    const block = `- ${stored.entry.kind} ${stored.entry.subject}${mark(stored.entry, states)}: ${stored.entry.text}`;
+    const block = `- ${stored.entry.kind} ${stored.entry.subject}${mark(stored.entry, states, (stored.entry.waitsOn ?? null) === null ? null : NO_WAIT_CHECK())}: ${stored.entry.text}`;
     if (used + 1 + block.length > characterLimit) {
       omitted.push({ itemId: stored.itemId, reason: "character_limit" });
       continue;

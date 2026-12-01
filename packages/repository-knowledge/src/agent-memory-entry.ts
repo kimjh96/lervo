@@ -47,8 +47,14 @@ export type AgentMemoryWaitEvent = (typeof AGENT_MEMORY_WAIT_EVENTS)[number];
 /**
  * What an open commitment waits on: an event and the anchor it happens on, such as `ci_completed`
  * on a pull request and its head. `room_answered` names the agent whose answer is awaited, and the
- * conversation, instead of an anchor. `since` is when the wait was recorded: an event after it ends
- * the wait.
+ * conversation, instead of an anchor. `since` is when the wait began: when the agent recorded it,
+ * or when the turn it was captured from started. Only `review_commented` and `room_answered` are
+ * events, so only one strictly after `since` ends the wait, and a review or comment the waiting
+ * agent's own sessions made never does. The rest are states and end it once they hold, whenever
+ * that happened (ADR-0696): `ci_completed` once the pull request's current head, or the anchor's
+ * `commit` when it names one, has at least one check and every check finished, so neither a run
+ * on an older head nor a head with no checks yet ends it; `pr_merged`, `pr_closed` (closed
+ * without merging), and `tag_published` once the pull request or tag is so.
  */
 export interface AgentMemoryWait {
   event: AgentMemoryWaitEvent;
@@ -173,18 +179,25 @@ function agentMemoryWaitProblem(entry: AgentMemoryEntry): string | null {
 }
 
 /**
+ * What one check of a wait found: whether the awaited event happened, or why the check could not
+ * finish. A check that could not finish is never read as either answer.
+ */
+export type AgentMemoryWaitCheck = { happened: boolean } | { unchecked: string };
+
+/**
  * Whether an open commitment can be acted on now (ADR-0696): it waits on nothing, or the event it
- * waits on already happened. `happened` answers from the recorded events; `unknown` keeps it
- * waiting, so the gate never refuses a turn on a wait it could not check.
+ * waits on already happened. An unchecked wait keeps it waiting, so the gate never refuses a turn
+ * on a wait it could not check; the caller keeps the check to name the wait as unchecked.
  */
 export function agentMemoryCommitmentState(
   entry: AgentMemoryEntry,
-  happened: (wait: AgentMemoryWait) => boolean | "unknown",
+  check: (wait: AgentMemoryWait) => AgentMemoryWaitCheck,
 ): "actionable" | "waiting" | "not_commitment" {
   if (entry.kind !== "commitment") return "not_commitment";
   const wait = entry.waitsOn ?? null;
   if (wait === null) return "actionable";
-  return happened(wait) === true ? "actionable" : "waiting";
+  const found = check(wait);
+  return "happened" in found && found.happened ? "actionable" : "waiting";
 }
 
 /** Whether `evidence` is of a kind that can prove a result once verified. */

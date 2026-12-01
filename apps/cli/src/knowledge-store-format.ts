@@ -2,11 +2,14 @@ import type {
   KnowledgeRuleListing,
   KnowledgeSkillEntry,
 } from "@lervo/repository-knowledge-runtime";
-import type { KnowledgeUseCount, KnowledgeUseMeasurement } from "@lervo/repository-knowledge";
+import {
+  KNOWLEDGE_STORE_EMPTY_HOST_NOTICE,
+  type KnowledgeUseCount,
+  type KnowledgeUseMeasurement,
+} from "@lervo/repository-knowledge";
 
-/** Shown wherever a migrated store has no owner rule yet (ADR-0687, "A fresh host"). */
-export const EMPTY_KNOWLEDGE_STORE_NOTICE =
-  "This host has no Lervo knowledge yet. Connect it to a Hub or import the store from another host.";
+/** Shown wherever this host holds none of a moved repository's knowledge (ADR-0687, "A fresh host"). */
+export const EMPTY_KNOWLEDGE_STORE_NOTICE = KNOWLEDGE_STORE_EMPTY_HOST_NOTICE;
 
 function versionLine(listing: KnowledgeRuleListing): string {
   return listing.authority === "repository"
@@ -17,9 +20,8 @@ function versionLine(listing: KnowledgeRuleListing): string {
 export function formatKnowledgeRules(listing: KnowledgeRuleListing): string {
   const lines = [versionLine(listing)];
   if (
-    listing.authority === "store" &&
-    listing.rules.length === 0 &&
-    listing.unreadable.length === 0
+    listing.emptyHost ||
+    (listing.authority === "store" && listing.rules.length === 0 && listing.unreadable.length === 0)
   )
     lines.push(EMPTY_KNOWLEDGE_STORE_NOTICE);
   for (const rule of listing.rules)

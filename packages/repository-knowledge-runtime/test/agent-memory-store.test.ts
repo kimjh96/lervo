@@ -115,6 +115,25 @@ describe("agent memory in the knowledge store (ADR-0693)", () => {
     expect(new Set(versions)).toEqual(new Set([21]));
   });
 
+  it("never lets a decision or correction silently end an open commitment", async () => {
+    const storage = await project();
+    await recordAgentMemory(storage, { entry: entry(), checkEvidence: verified });
+    for (const kind of ["decision", "feedback"] as const)
+      await expect(
+        recordAgentMemory(storage, {
+          entry: entry({ kind, closesOn: [], text: "Review needs the caller check." }),
+          checkEvidence: verified,
+        }),
+      ).rejects.toMatchObject({ code: "agent_memory_commitment_open" });
+    // A newer commitment replaces it, and its result closes it.
+    await recordAgentMemory(storage, {
+      entry: entry({ text: "Open it after the caller check lands." }),
+      checkEvidence: verified,
+    });
+    await recordAgentMemory(storage, { entry: result("Opened #888."), checkEvidence: verified });
+    expect((await readAgentMemory(storage, agentId)).entries[0]?.entry.kind).toBe("result");
+  });
+
   it("changes nothing for a repeat, and reads only the asking agent's entries", async () => {
     const storage = await project();
     await recordAgentMemory(storage, { entry: entry(), checkEvidence: verified });

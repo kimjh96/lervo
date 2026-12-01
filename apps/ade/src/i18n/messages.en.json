@@ -1019,6 +1019,34 @@
     "defaultMessage": "Read the learned skills",
     "description": "What Lervo did when the agent ran `lervo knowledge skills`, as a quiet line in the conversation."
   },
+  "lervo.command.knowledge.store.apply": {
+    "defaultMessage": "Moved the repository's knowledge to the store",
+    "description": "What Lervo did when the agent ran `lervo knowledge store apply`, as a quiet line in the conversation."
+  },
+  "lervo.command.knowledge.store.export": {
+    "defaultMessage": "Exported the knowledge store",
+    "description": "What Lervo did when the agent ran `lervo knowledge store export`, as a quiet line in the conversation."
+  },
+  "lervo.command.knowledge.store.import": {
+    "defaultMessage": "Imported a knowledge store",
+    "description": "What Lervo did when the agent ran `lervo knowledge store import`, as a quiet line in the conversation."
+  },
+  "lervo.command.knowledge.store.plan": {
+    "defaultMessage": "Planned moving the repository's knowledge to the store",
+    "description": "What Lervo did when the agent ran `lervo knowledge store plan`, as a quiet line in the conversation."
+  },
+  "lervo.command.knowledge.store.restore": {
+    "defaultMessage": "Restored the repository's knowledge from the store",
+    "description": "What Lervo did when the agent ran `lervo knowledge store restore`, as a quiet line in the conversation."
+  },
+  "lervo.command.knowledge.store.status": {
+    "defaultMessage": "Checked where the repository's knowledge is",
+    "description": "What Lervo did when the agent ran `lervo knowledge store status`, as a quiet line in the conversation."
+  },
+  "lervo.command.knowledge.store.verify": {
+    "defaultMessage": "Verified the move to the knowledge store",
+    "description": "What Lervo did when the agent ran `lervo knowledge store verify`, as a quiet line in the conversation."
+  },
   "lervo.command.knowledge.structure.delete": {
     "defaultMessage": "Deleted a document",
     "description": "What Lervo did when the agent ran `lervo knowledge structure delete`, as a quiet line in the conversation."

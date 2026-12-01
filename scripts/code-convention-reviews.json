@@ -129,6 +129,13 @@
       "disposition": "cohesive"
     },
     {
+      "path": "packages/repository-knowledge-runtime/src/index.ts",
+      "contentHash": "sha256:5e8ead03aa9512ca68c8d587444f8c1f1a50c4abf7f57df3f7aea08e1ab2d9ef",
+      "responsibility": "Repository knowledge runtime public surface",
+      "rationale": "A facade of named re-exports only, with no logic, so consumers import the runtime through one package contract. Each export names a current consumer; the knowledge store migration adds one entry per module it exposes.",
+      "disposition": "cohesive"
+    },
+    {
       "path": "packages/repository-knowledge-runtime/src/knowledge-publication.ts",
       "contentHash": "sha256:2c25e1152b9850c0a4d5fb5d39af7e62823d642379184016eb1e23d3cc31b6d6",
       "responsibility": "Knowledge publication orchestration",
@@ -186,9 +193,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/lint-query.ts",
-      "contentHash": "sha256:c0ce29b15ee826a08d9dd6e1a6db2858aa8b7e725f933fab8504a9836c1525a6",
+      "contentHash": "sha256:6c11993fc68cd5837ce1aa53b8ad42f9643d15e8c35ed0ea28f876d11396d6de",
       "responsibility": "Repository knowledge lifecycle lint",
-      "rationale": "Query behavior, safe publication access, and document drift findings were extracted; the rest validates manifests, layout, normalization, lineage, and semantic sidecars and composes drift and publication-root lint. Layout lint maps the shared evaluator's blocking findings to errors and capacity advisories to warnings (ADR-0583). The rewriter inspection gets lint's evidence sources only to share its scan (ADR-0582). Completeness admission stays in scan-completeness.ts.",
+      "rationale": "Query behavior, safe publication access, and document drift findings were extracted; the rest validates manifests, layout, normalization, lineage, and semantic sidecars and composes drift, publication-root, and store-mode lint (ADR-0687, knowledge-store-lint.ts). Layout lint maps the shared evaluator's blocking findings to errors and capacity advisories to warnings (ADR-0583). Completeness admission stays in scan-completeness.ts.",
       "disposition": "cohesive"
     },
     {
@@ -200,9 +207,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/types.ts",
-      "contentHash": "sha256:3cb09b15ae9fc8f758d51de34b5bea666db8d3a34a3b194f5e612d5bbd9d98f0",
+      "contentHash": "sha256:be95852a3c6f75980fb84c06ba776db39e2f51f0e4fd3cbd3f9be8bdc5632085",
       "responsibility": "Repository knowledge public contract types",
-      "rationale": "Declarative repository knowledge contracts share scan, source, projection, query, lint, impact, and migration coordinates without runtime decisions or effects, including coverage and skipped summaries, the scan-incomplete reason, the observed-only retention marker, and the ranker's withheld-concept exclusion. ADR-0560 removed the refresh-review candidate contract. Evaluation, admission, storage, and rendering stay in their owning modules.",
+      "rationale": "Declarative repository knowledge contracts share scan, source, projection, query, lint, impact, and migration coordinates without runtime decisions or effects, including coverage summaries, the scan-incomplete reason, the retention marker, the ranker's withheld-concept exclusion, and the policy's ADR-0687 knowledge authority. Evaluation, admission, storage, and rendering stay in their owning modules.",
       "disposition": "cohesive"
     },
     {

@@ -161,8 +161,11 @@ async function sortCommitments(
       if (outcome.outcome === "unchecked")
         unchecked.push({ itemId, subject: entry.subject, wait, reason: outcome.reason });
     }
+    // The entry's check shape (ADR-0693): an unchecked wait keeps the commitment waiting.
     const state = agentMemoryCommitmentState(entry, () =>
-      outcome.outcome === "ended" ? true : outcome.outcome === "waiting" ? false : "unknown",
+      outcome.outcome === "unchecked"
+        ? { unchecked: outcome.reason }
+        : { happened: outcome.outcome === "ended" },
     );
     if (state === "actionable")
       actionable.push({ itemId, subject: entry.subject, closesOn: entry.closesOn });
