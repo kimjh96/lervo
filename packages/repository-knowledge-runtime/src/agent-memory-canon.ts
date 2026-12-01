@@ -49,7 +49,7 @@ export interface AgentMemoryCanonResult {
 function fail(
   state: AgentMemoryCanonState,
   key: string,
-  reason: "check_failed" | "rules_over_cap",
+  reason: "check_failed" | "rules_over_cap" | "rules_unreadable",
   now: Date,
 ): void {
   const attempts = (state.failed[key]?.attempts ?? 0) + 1;
@@ -98,7 +98,11 @@ export async function checkAgentMemoryAgainstCanon(
   const carried = agentMemoryCanonRules(
     active.map((rule) => ({ ruleId: rule.ruleId, title: rule.title, text: rule.text })),
   );
-  const partial = carried.length < active.length;
+  // A rule that cannot be read is a rule the check did not see: like rules past the cap, it lets
+  // no `consistent` verdict settle, and the record of checks is not pruned against a digest it
+  // may have changed.
+  const unreadable = rules.unreadable.length > 0;
+  const partial = carried.length < active.length || unreadable;
   const state = await readAgentMemoryCanonState(root);
   const all = (await readAgentMemory(store, null)).entries;
   const candidates = all.filter((stored) => {
@@ -149,7 +153,12 @@ export async function checkAgentMemoryAgainstCanon(
       }
     // A consistent verdict over part of the rules settles nothing; a contradiction still holds.
     if (verdict === null || (partial && verdict.verdict === "consistent")) {
-      fail(state, key, verdict === null ? "check_failed" : "rules_over_cap", now);
+      fail(
+        state,
+        key,
+        verdict === null ? "check_failed" : unreadable ? "rules_unreadable" : "rules_over_cap",
+        now,
+      );
       result.failed += 1;
       continue;
     }
@@ -173,13 +182,23 @@ export async function checkAgentMemoryAgainstCanon(
       result.failed += 1;
       continue;
     }
-    result.checked += 1;
     delete state.failed[key];
+    // A newer version superseded the one checked; it is checked on its own, not counted here.
     if (applied === "superseded") continue;
+    result.checked += 1;
     state.checked[key] = verdict.verdict;
     if (heldAgainstCanon === null && !wasHeld) continue;
     if (heldAgainstCanon === null) result.released += 1;
     else result.held += 1;
+  }
+  if (unreadable) {
+    // Keep every key while a rule is unreadable: the digest that would prune them may be wrong.
+    await writeAgentMemoryCanonState(
+      root,
+      state,
+      new Set([...Object.keys(state.checked), ...Object.keys(state.failed)]),
+    );
+    return result;
   }
   await writeAgentMemoryCanonState(
     root,
