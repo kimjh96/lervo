@@ -11,9 +11,11 @@ import {
   CONVERSATION,
   caller,
   commitmentStateDirectory,
+  launchSession,
   memory,
   repository,
   run,
+  sessionOf,
   useCommitmentFixture,
 } from "./agent-commitment-fixture.js";
 
@@ -57,6 +59,19 @@ describe("lervo agent commitment (ADR-0696 part 1)", () => {
     );
     expect(closing).toMatchObject({ code: 1, output: { error: { code: "agent_not_caller" } } });
     expect(await memory(root, orin)).toMatchObject([{ kind: "commitment" }]);
+  });
+
+  it("finds a Codex agent started inside another provider's Claude session", async () => {
+    const { root, juno, orin } = await repository();
+    const thread = await launchSession(juno, "codex");
+    const add = ["add", "--subject", "release/0.78", "--closes-on", "pr:o/r#5"];
+    // The Codex session inherits the outer Claude session's variable; both sessions are looked up.
+    for (const outer of ["owner-terminal-session", sessionOf(orin)]) {
+      const inside = { ...caller(juno), CLAUDE_CODE_SESSION_ID: outer, CODEX_THREAD_ID: thread };
+      expect(await run(root, add, inside), outer).toMatchObject({ code: 0 });
+    }
+    expect(await memory(root, juno)).toMatchObject([{ kind: "commitment", text: "release/0.78" }]);
+    expect(await memory(root, orin)).toEqual([]);
   });
 
   it("adds, waits, and finishes a commitment, each written at once", async () => {

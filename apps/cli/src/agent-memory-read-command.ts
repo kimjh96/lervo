@@ -11,7 +11,8 @@ import {
   recordKnowledgeDelivery,
 } from "@lervo/repository-knowledge-runtime";
 
-import { writeCommandError } from "./command-error-output.js";
+import { callerAgent } from "./agent-memory-caller.js";
+import { CommandFailure, writeCommandError } from "./command-error-output.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
 
@@ -20,7 +21,6 @@ export const agentMemoryReadUsage = [
   "  lervo agent memory recall <query> [--conversation <wsp-id>] [--agent <agent-id>] [--session <provider-session-id>] [--root <path>] [--json]",
 ].join("\n");
 
-const AGENT_ID = /^agt_[a-f0-9]{24}$/u;
 const WORKSPACE_ID = /^wsp_[a-f0-9]{24}$/u;
 const RECALL_LIMIT = 5;
 const NON_CANONICAL = "Non-canonical: your own earlier memory, not a rule or a decision record.";
@@ -41,9 +41,10 @@ function detail(entry: AgentMemoryEntry, label: string): string {
 }
 
 /**
- * `lervo agent memory show` and `recall`: the asking agent's own entries. `show` lists subject
- * lines, or one subject's text; `recall` searches every version the agent wrote, replaced ones
- * included, and records what it returned as a `recall` delivery.
+ * `lervo agent memory show` and `recall`: the asking agent's own entries, from its own session,
+ * refused like `record` for anyone else. `show` lists subject lines, or one subject's text;
+ * `recall` searches every version the agent wrote, replaced ones included, and records what it
+ * returned as a `recall` delivery.
  */
 export async function runAgentMemoryReadCommand(
   args: string[],
@@ -65,14 +66,12 @@ export async function runAgentMemoryReadCommand(
       },
     });
     const [action, ...rest] = positionals;
-    const agentId = values.agent ?? environment.LERVO_AGENT_ID;
-    if (agentId === undefined || !AGENT_ID.test(agentId))
-      throw new AgentMemoryReadUsageError(
-        "Memory belongs to an agent; pass --agent or run it from the agent's session.",
-      );
     if (values.conversation !== undefined && !WORKSPACE_ID.test(values.conversation))
       throw new AgentMemoryReadUsageError("--conversation is a Lervo conversation ID.");
     const roots = await resolveCommandRoots(resolve(io.cwd, values.root ?? "."));
+    // Only the asking agent reads its memory (ADR-0693); `--agent` may only repeat it.
+    const caller = await callerAgent(values.agent, roots.evidenceRoot, environment);
+    const agentId = caller.agent.agentId;
     const storage = await openKnowledgeStoreStorage(roots.evidenceRoot);
     try {
       if (action === "show" && rest.length <= 1) {
@@ -98,8 +97,9 @@ export async function runAgentMemoryReadCommand(
           conversationId: values.conversation ?? null,
           limit: RECALL_LIMIT,
         });
-        const sessionId = values.session ?? environment.CLAUDE_CODE_SESSION_ID;
-        if (found.length > 0 && sessionId !== undefined && agentMemoryWritable(storage))
+        // The session the caller's launch record names, unless the agent names another.
+        const sessionId = values.session ?? caller.session.providerSessionId;
+        if (found.length > 0 && agentMemoryWritable(storage))
           recordKnowledgeDelivery(storage, {
             sessionDigest: sha256(sessionId),
             agentId,
@@ -138,6 +138,10 @@ export async function runAgentMemoryReadCommand(
   } catch (error) {
     if (error instanceof AgentMemoryReadUsageError || error instanceof TypeError) {
       io.stderr(`${error.message}\n${agentMemoryReadUsage}\n`);
+      return 1;
+    }
+    if (error instanceof CommandFailure && !json) {
+      io.stderr(`${error.code}: ${error.message}\n`);
       return 1;
     }
     writeCommandError(io, error, { json });

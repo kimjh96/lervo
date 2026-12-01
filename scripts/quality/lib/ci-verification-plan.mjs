@@ -38,6 +38,19 @@ export function createCiVerificationPlan({ repositoryRoot, event, expectedRevisi
   // ADR-0690: a pull request that adds release intent runs its tests like any other, because
   // batched releases merge it unprepared.
   const classification = classifyCiChanges(paths, !["push", "pull_request"].includes(eventName));
+  // A pull request's recorded base can predate main. Its merge commit's first parent is the main
+  // it would merge into, so release metadata judges only the pull request's own changes there,
+  // never a release merge that landed on main after the recorded base (pli_73fbf0b7).
+  const currentBase =
+    eventName === "pull_request" && paths !== null
+      ? pullRequestMergeBase(git, revision, event.pull_request?.head?.sha)
+      : null;
+  const metadataPaths =
+    currentBase === null
+      ? paths
+      : git(["diff", "--no-renames", "--name-only", "-z", currentBase, revision])
+          .split("\0")
+          .filter(Boolean);
   return {
     schemaVersion: 1,
     verificationContract: CI_VERIFICATION_CONTRACT,
@@ -48,11 +61,11 @@ export function createCiVerificationPlan({ repositoryRoot, event, expectedRevisi
     releaseMetadata: planReleaseMetadataVerification({
       git,
       revision,
-      paths,
+      paths: metadataPaths,
       pullRequest:
         eventName === "pull_request" && suppliedBase === baseRevision
           ? {
-              baseRevision,
+              baseRevision: currentBase ?? baseRevision,
               headRevision: event.pull_request?.head?.sha,
               headRef: event.pull_request?.head?.ref,
             }
@@ -60,4 +73,20 @@ export function createCiVerificationPlan({ repositoryRoot, event, expectedRevisi
     }),
     changedPathCount: paths?.length ?? null,
   };
+}
+
+// The first parent of a pull request's two-parent merge commit whose second parent is its head;
+// null for any other shape, which keeps the recorded base.
+function pullRequestMergeBase(git, revision, headRevision) {
+  if (!revisionPattern.test(headRevision ?? "")) return null;
+  try {
+    const [, first, second, ...rest] = git(["rev-list", "--parents", "-n", "1", revision])
+      .trim()
+      .split(" ");
+    return rest.length === 0 && second === headRevision && revisionPattern.test(first ?? "")
+      ? first
+      : null;
+  } catch {
+    return null;
+  }
 }

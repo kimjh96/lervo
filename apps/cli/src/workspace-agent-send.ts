@@ -49,6 +49,7 @@ export async function sendToConversation(
     );
   const { path, previous, workingDirectory, repositoryRoot } = await locateWorkspaceSession(
     options.workspaceId,
+    "resume",
   );
   const lead = (await roomSessionRecords(path, options.workspaceId)).find(
     (record) => isConversationLead(record, options.workspaceId) && record.agentId !== undefined,
