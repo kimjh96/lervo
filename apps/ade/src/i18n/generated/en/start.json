@@ -364,15 +364,7 @@
   "connection.notice.hubUnreachable.detail": [
     {
       "type": 0,
-      "value": "No answer from "
-    },
-    {
-      "type": 1,
-      "value": "hub"
-    },
-    {
-      "type": 0,
-      "value": " since "
+      "value": "Last heard at "
     },
     {
       "type": 1,
@@ -380,7 +372,7 @@
     },
     {
       "type": 0,
-      "value": ". Showing the last state; new rules wait."
+      "value": ". Showing that state; new rules wait."
     }
   ],
   "connection.notice.more": [

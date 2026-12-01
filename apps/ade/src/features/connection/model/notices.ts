@@ -12,7 +12,7 @@ export const START_FAILED_CODE = "session_host_unavailable";
 export type Notice =
   | { readonly kind: "startFailed"; readonly code: string }
   /** No producer yet: the ADE has no Hub connection state. The slot keeps its place and copy. */
-  | { readonly kind: "hubUnreachable"; readonly hub: string; readonly since: number }
+  | { readonly kind: "hubUnreachable"; readonly since: number }
   | { readonly kind: "restartFailed"; readonly code: string }
   /** One line for every pending update; `stopsTurns` when the session host restarts too. */
   | { readonly kind: "updated"; readonly stopsTurns: boolean }

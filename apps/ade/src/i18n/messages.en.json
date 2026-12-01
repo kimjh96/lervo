@@ -168,8 +168,8 @@
     "description": "Sidebar footer notice, with a caret: the Hub this project coordinates through has not answered. Keep it about 22 characters."
   },
   "connection.notice.hubUnreachable.detail": {
-    "defaultMessage": "No answer from {hub} since {since}. Showing the last state; new rules wait.",
-    "description": "The opened detail under \"Hub unreachable\": hub is the Hub's name, since the time of its last answer."
+    "defaultMessage": "Last heard at {since}. Showing that state; new rules wait.",
+    "description": "since is the time of the Hub's last answer"
   },
   "connection.notice.more": {
     "defaultMessage": "+{count}",

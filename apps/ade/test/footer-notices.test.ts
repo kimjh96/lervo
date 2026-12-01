@@ -100,7 +100,7 @@ describe("the sidebar footer's notices", () => {
   });
 
   it("ranks a Hub that stopped answering under a session host that cannot start", () => {
-    const hub: Notice = { kind: "hubUnreachable", hub: "Seoul", since: 0 };
+    const hub: Notice = { kind: "hubUnreachable", since: 0 };
     const start: Notice = { kind: "startFailed", code: "session_host_unavailable" };
     const update: Notice = { kind: "updated", stopsTurns: false };
     expect(footerLine([start, hub, update])).toMatchObject({ top: start, more: 2 });

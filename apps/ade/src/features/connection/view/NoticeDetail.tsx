@@ -26,7 +26,6 @@ function detailOf(notice: Notice) {
         <FormattedMessage
           id="connection.notice.hubUnreachable.detail"
           values={{
-            hub: notice.hub,
             since: <FormattedTime value={notice.since} hour="numeric" minute="2-digit" />,
           }}
         />
