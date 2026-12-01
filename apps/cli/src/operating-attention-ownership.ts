@@ -93,7 +93,7 @@ export function attributeOperatingAttention(
       break;
     case "git_index_lock_stale":
     case "room_routing_unreadable":
-    case "agent_memory_capture_skipped":
+    case "agent_memory_unattributed":
     case "workspace_worktree_foreign":
     case "cli_resident_stale":
       ({ actor, consequence, waitingSince, recommendation, inspectCommand } = ownerStep(item));
@@ -276,7 +276,7 @@ function ownerStep(
       kind:
         | "git_index_lock_stale"
         | "room_routing_unreadable"
-        | "agent_memory_capture_skipped"
+        | "agent_memory_unattributed"
         | "workspace_worktree_foreign"
         | "cli_resident_stale";
     }
@@ -291,8 +291,8 @@ function ownerStep(
       recommendation: `Restore ${item.path} as a worktree of the repository, or move it away`,
       inspectCommand: ATTENTION,
     };
-  // ADR-0693: a Stop cannot repair the host's launch records; only the owner can look at them.
-  if (item.kind === "agent_memory_capture_skipped")
+  // ADR-0693: a hook cannot repair the host's launch records; only the owner can look at them.
+  if (item.kind === "agent_memory_unattributed")
     return {
       actor: "owner",
       consequence: "owner_host_file",

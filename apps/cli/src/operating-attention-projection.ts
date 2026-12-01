@@ -24,8 +24,8 @@ import {
 } from "./document-freshness-attention.js";
 import { heldEffectAttentionItems, type HeldEffect } from "./held-effect-debt.js";
 import { gitIndexLockAttentionItems } from "./git-index-lock-attention.js";
-import { agentMemoryCaptureAttentionItems } from "./agent-memory-capture-attention.js";
-import type { AgentMemoryCaptureSkips } from "./agent-memory-capture-skips.js";
+import { agentMemoryUnattributedAttentionItems } from "./agent-memory-unattributed-attention.js";
+import type { AgentMemoryUnattributed } from "./memory-session-agent.js";
 import { roomRoutingAttentionItems, type UnreadableRouting } from "./room-routing-unreadable.js";
 import {
   foreignWorktreeAttentionItems,
@@ -241,8 +241,8 @@ export interface OperatingAttentionReportInput {
   unreadableRoomRouting?: readonly UnreadableRouting[] | null;
   /** Hosted workspaces whose worktree path holds what the repository does not list. */
   foreignWorktrees?: readonly ForeignWorktree[] | null;
-  /** ADR-0693: turns whose memory capture a `Stop` skipped because the launch records did not read. */
-  agentMemoryCaptureSkips?: AgentMemoryCaptureSkips | null;
+  /** ADR-0693: hooks that could not tell the agent because the launch records did not read. */
+  agentMemoryUnattributed?: AgentMemoryUnattributed | null;
   /** ADR-0695: the host's conversation sweep report; null when it could not be inspected. */
   conversationCleanup?: ReportReading | null;
   /** ADR-0685: live residents that run another CLI version than the installed one. */
@@ -288,7 +288,7 @@ export function createOperatingAttentionReport(
         ...gitIndexLockAttentionItems(input.staleGitIndexLock),
         ...roomRoutingAttentionItems(input.unreadableRoomRouting),
         ...foreignWorktreeAttentionItems(input.foreignWorktrees),
-        ...agentMemoryCaptureAttentionItems(input.agentMemoryCaptureSkips, input.observedAt),
+        ...agentMemoryUnattributedAttentionItems(input.agentMemoryUnattributed, input.observedAt),
         ...conversationCleanupAttentionItems(
           input.conversationCleanup,
           input.projectId,

@@ -44,7 +44,7 @@ import {
   openTurnTranscriptStart,
   sessionOpenTerminalTurn,
 } from "./terminal-open-turns.js";
-import { memoryAgentOfStop } from "./agent-memory-capture-skips.js";
+import { memorySessionAgent } from "./memory-session-agent.js";
 
 /** A git commit ID, or null for a revision that names none, such as a content digest. */
 function commitRevision(revision: string): string | null {
@@ -282,10 +282,11 @@ async function queueSettledTurn(turn: {
     enqueuedAt: input.occurredAt,
   });
   if (turn.writer < AGENT_MEMORY_EVENT_SCHEMA_VERSION) return;
-  const agent = await memoryAgentOfStop({
+  const agent = await memorySessionAgent({
     root: input.root,
     provider: input.provider,
     providerSessionId: input.hookInput.providerSessionId,
+    occasion: "capture",
     occurredAt: input.occurredAt,
     environment: input.environment,
   });

@@ -3,11 +3,8 @@ import { appendFile, writeFile } from "node:fs/promises";
 import { listAgentMemoryTurns } from "@lervo/repository-knowledge-runtime";
 import { expect, it } from "vitest";
 
-import { agentMemoryCaptureAttentionItems } from "../src/agent-memory-capture-attention.js";
-import {
-  memoryAgentOfStop,
-  readAgentMemoryCaptureSkips,
-} from "../src/agent-memory-capture-skips.js";
+import { agentMemoryUnattributedAttentionItems } from "../src/agent-memory-unattributed-attention.js";
+import { memorySessionAgent, readAgentMemoryUnattributed } from "../src/memory-session-agent.js";
 import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
 import { fixture, now, skillLine } from "./terminal-native-skill-fixture.js";
 
@@ -60,7 +57,7 @@ it("queues a served Stop as the session's own agent, whatever agent the server n
         held: null,
       }),
     ]);
-    expect(await readAgentMemoryCaptureSkips(f.root)).toBeNull();
+    expect(await readAgentMemoryUnattributed(f.root)).toBeNull();
   }
 });
 
@@ -71,7 +68,7 @@ it("queues nothing for the owner's own terminal, even served by an agent's serve
     if (agentless) await launch(f.userState);
     await f.stop(f.transcriptPath, servedBy(f.userState, juno));
     expect((await listAgentMemoryTurns(f.root, now)).turns).toEqual([]);
-    expect(await readAgentMemoryCaptureSkips(f.root)).toBeNull();
+    expect(await readAgentMemoryUnattributed(f.root)).toBeNull();
   }
 });
 
@@ -81,39 +78,42 @@ it("queues nothing and leaves attention when the launch records do not read", as
   await writeFile(path, "{ not json");
   await f.stop(f.transcriptPath, servedBy(f.userState, juno));
   expect((await listAgentMemoryTurns(f.root, now)).turns).toEqual([]);
-  const skips = await readAgentMemoryCaptureSkips(f.root);
-  expect(skips).toEqual({
+  const unattributed = await readAgentMemoryUnattributed(f.root);
+  expect(unattributed).toEqual({
     reason: "launch_records_unreadable",
     firstAt: now.toISOString(),
     lastAt: now.toISOString(),
-    count: 1,
+    captures: 1,
+    deliveries: 0,
   });
-  expect(agentMemoryCaptureAttentionItems(skips, now)).toEqual([
+  expect(agentMemoryUnattributedAttentionItems(unattributed, now)).toEqual([
     expect.objectContaining({
-      kind: "agent_memory_capture_skipped",
+      kind: "agent_memory_unattributed",
       reason: "launch_records_unreadable",
-      count: 1,
+      captures: 1,
+      deliveries: 0,
       requiresUserAction: true,
     }),
   ]);
   // Another skipped turn adds to the count; a Stop that reads the records clears it.
   const stop = (environment: NodeJS.ProcessEnv) =>
-    memoryAgentOfStop({
+    memorySessionAgent({
       root: f.root,
       provider: "claude",
       providerSessionId: "session",
+      occasion: "capture",
       occurredAt: new Date(now.getTime() + 1000).toISOString(),
       environment,
     });
   expect(await stop(servedBy(f.userState, juno))).toBeNull();
-  expect(await readAgentMemoryCaptureSkips(f.root)).toMatchObject({ count: 2 });
+  expect(await readAgentMemoryUnattributed(f.root)).toMatchObject({ captures: 2, deliveries: 0 });
   await writeFile(path, `{"schemaVersion":1,"records":[]}`);
   await launch(f.userState, orin);
   expect(await stop(servedBy(f.userState, juno))).toEqual({
     agentId: orin,
     conversationId: orinConversation,
   });
-  expect(await readAgentMemoryCaptureSkips(f.root)).toBeNull();
+  expect(await readAgentMemoryUnattributed(f.root)).toBeNull();
 });
 
 it("queues nothing before the writer selects schema 21", async () => {
