@@ -76,6 +76,7 @@ describe("terminal integration migration", () => {
       await readFile(resolve(root, ".claude/settings.json"), "utf8"),
     ).hooks;
     expect(Object.keys(claudeHooks).sort()).toEqual([
+      "PostToolUse",
       "PreToolUse",
       "SessionStart",
       "Stop",
@@ -88,6 +89,15 @@ describe("terminal integration migration", () => {
         matcher: "Read|Grep|Glob|Bash|Edit|Write|MultiEdit|NotebookEdit",
         hooks: [
           { type: "command", command: `${terminalHookCommand("claude")} --knowledge`, timeout: 10 },
+        ],
+      },
+    ]);
+    // ADR-0696 part 2: Claude's post-tool hook records a session's own forge events.
+    expect(claudeHooks.PostToolUse).toEqual([
+      {
+        matcher: "Bash",
+        hooks: [
+          { type: "command", command: `${terminalHookCommand("claude")} --observe`, timeout: 15 },
         ],
       },
     ]);

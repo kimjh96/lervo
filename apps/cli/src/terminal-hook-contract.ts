@@ -35,6 +35,19 @@ export interface ParsedPreToolUseInput {
 }
 
 /**
+ * A provider `PostToolUse` from the observation handler (ADR-0696 part 2): a tool call that ran,
+ * read only for the forge events its shell command made.
+ */
+export interface ParsedPostToolUseInput {
+  event: "PostToolUse";
+  providerSessionId: string;
+  toolName: string;
+  toolInput: unknown;
+  /** The session's working directory when the call was made. */
+  workingDirectory: string | null;
+}
+
+/**
  * A provider `SessionStart` (ADR-0562 section 4): a session started, resumed, cleared, or
  * compacted. It carries no prompt or turn, and it answers with the epoch's base block.
  */

@@ -11,6 +11,7 @@ import {
   unmanagedTerminalCoordinates,
 } from "./terminal-event-coordinates.js";
 import type {
+  ParsedPostToolUseInput,
   ParsedPreToolUseInput,
   UnmanagedTerminalCoordinates,
 } from "./terminal-hook-contract.js";
@@ -44,6 +45,7 @@ import { resolveTerminalRoots } from "./terminal-roots.js";
 import { answerClaimHook, unverifiedClaimAnswer } from "./write-claims.js";
 import { answerSessionStart } from "./terminal-session-start-hook.js";
 import { answerKnowledgeHook, knowledgeAgentId } from "./terminal-knowledge-hooks.js";
+import { answerObservationHook } from "./forge-observation-hook.js";
 
 /**
  * Claims at first write (Lervo ADE coordination). A claim that took the scheduler lock finishes
@@ -84,6 +86,20 @@ async function answerPreToolUse(
   return 0;
 }
 
+/** A tool call's hook: before the call, its claim or rules; after it, its forge events. */
+function answerToolHook(
+  handler: "claim" | "knowledge" | null,
+  input: ParsedPreToolUseInput | ParsedPostToolUseInput,
+  provider: TerminalIntegrationProvider,
+  io: CliIo,
+  observation: TerminalStageObservationPort,
+  startedAt: number,
+): Promise<number> {
+  return input.event === "PostToolUse"
+    ? answerObservationHook(input, provider, io)
+    : answerPreToolUse(handler, input, provider, io, observation, startedAt);
+}
+
 /**
  * What a hook that failed before answering prints: an empty answer, or for a claim handler, the
  * refusal of the write as unverified, never letting it through unchecked (ADR-0652). A knowledge
@@ -108,6 +124,7 @@ async function parseTerminalHookArguments(args: string[], io: CliIo) {
       contract: { type: "string" },
       claim: { type: "boolean" },
       knowledge: { type: "boolean" },
+      observe: { type: "boolean" },
     },
   });
   if (parsed.values.provider !== "codex" && parsed.values.provider !== "claude")
@@ -125,6 +142,9 @@ async function parseTerminalHookArguments(args: string[], io: CliIo) {
     throw new Error("A hook handler claims or delivers knowledge, not both.");
   if ((handler !== null) !== (input.event === "PreToolUse"))
     throw new Error("Only the claim and knowledge handlers answer PreToolUse.");
+  // ADR-0696 part 2: only the observation handler answers PostToolUse, and nothing else.
+  if ((parsed.values.observe === true) !== (input.event === "PostToolUse"))
+    throw new Error("Only the observation handler answers PostToolUse.");
   return {
     handler,
     provider,
@@ -167,8 +187,8 @@ async function executeTerminalHookCommand(
       parseTerminalHookArguments(args, io),
     );
     const { provider, contractId, input } = ingress;
-    if (input.event === "PreToolUse")
-      return answerPreToolUse(ingress.handler, input, provider, io, observation, startedAt);
+    if (input.event === "PreToolUse" || input.event === "PostToolUse")
+      return answerToolHook(ingress.handler, input, provider, io, observation, startedAt);
     if (input.event === "SessionStart") {
       await answerSessionStart(io, provider, input, startedAt);
       return 0;

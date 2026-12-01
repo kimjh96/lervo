@@ -1,0 +1,40 @@
+// The observation handler in a repository's provider settings (ADR-0696 part 2): one
+// `PostToolUse` group whose only handler runs Lervo's terminal hook with `--observe`, for the
+// tools that run shell commands, so a session's own `gh` and `git push` calls are recorded.
+import { mergeLervoHandlerGroup } from "./terminal-handler-group.js";
+import type { TerminalIntegrationProvider } from "./terminal-integration-contract.js";
+
+/**
+ * The tools each provider's post-tool hook sends for observation, matching the adapter's shell
+ * command reading. Codex has none yet; its sessions' forge events are found by the forge poll.
+ */
+export const OBSERVATION_HOOK_TOOLS: Readonly<
+  Partial<Record<TerminalIntegrationProvider, string>>
+> = { claude: "Bash" };
+/** Two bounded lookups at most; the handler never changes the call's outcome. */
+export const OBSERVATION_HOOK_TIMEOUT_SECONDS = 15;
+
+/** Whether `command` runs Lervo's terminal hook as the observation handler. */
+export function isObservationCommand(command: unknown): boolean {
+  return (
+    typeof command === "string" &&
+    /--provider\s+[a-z]+\s+--contract\s+\d+\s+--observe(?:\s|$)/u.test(command)
+  );
+}
+
+/** The settings `output` with Lervo's one observation group for `command`. */
+export function mergeObservationHandler(
+  output: string,
+  provider: TerminalIntegrationProvider,
+  command: string,
+): { content: string } | { blocker: "invalid_hook_shape" | "conflicting_lervo_hook" } {
+  const matcher = OBSERVATION_HOOK_TOOLS[provider];
+  if (matcher === undefined) return { content: output };
+  return mergeLervoHandlerGroup(output, {
+    event: "PostToolUse",
+    isLervoCommand: isObservationCommand,
+    command,
+    matcher,
+    timeoutSeconds: OBSERVATION_HOOK_TIMEOUT_SECONDS,
+  });
+}
