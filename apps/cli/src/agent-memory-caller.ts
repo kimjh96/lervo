@@ -1,0 +1,50 @@
+import { listAgents } from "@lervo/agent-workforce";
+
+import { CommandFailure } from "./command-error-output.js";
+import { commandProviderSession, lookUpSessionAgent, type SessionAgent } from "./session-agent.js";
+
+/**
+ * The agent calling a memory command: only an agent, as itself, from its own session (ADR-0693).
+ * The command's provider session must have a launch record naming an agent, and `LERVO_AGENT_ID`
+ * must name the same one (`agent_not_caller`); the owner's terminal has no such record. `--agent`
+ * may only repeat that agent. An unreadable record file refuses with its own reason instead of
+ * being taken for no record. The agent must be registered in the project.
+ */
+export async function callerAgent(
+  named: string | undefined,
+  root: string,
+  environment: NodeJS.ProcessEnv,
+): Promise<SessionAgent> {
+  const refuse = (message: string): never => {
+    throw new CommandFailure("agent_not_caller", message);
+  };
+  const session = commandProviderSession(environment);
+  const resolved =
+    session === null
+      ? ({ status: "none" } as const)
+      : await lookUpSessionAgent(session.provider, session.providerSessionId, environment);
+  if (resolved.status === "unreadable")
+    throw new CommandFailure(
+      "launch_records_unreadable",
+      "Lervo cannot read its launch records, so it cannot tell which agent this session runs as.",
+    );
+  if (resolved.status === "none")
+    return refuse(
+      "Only an agent uses its memory, as itself, from its own session; this session has no launch record naming an agent.",
+    );
+  const caller = resolved.agent.agentId;
+  if (environment.LERVO_AGENT_ID !== caller)
+    refuse(`This session runs as ${caller}; LERVO_AGENT_ID names another agent.`);
+  if (named !== undefined && named !== caller)
+    refuse("An agent uses only its own memory; --agent may only name the session's agent.");
+  const registered = await listAgents(root, { readOnly: true }).then(
+    (agents) => agents.some((agent) => agent.agentId === caller),
+    () => false,
+  );
+  if (!registered)
+    throw new CommandFailure(
+      "agent_not_registered",
+      `Agent ${caller} is not registered in this project.`,
+    );
+  return resolved.agent;
+}
