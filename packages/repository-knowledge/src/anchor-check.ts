@@ -142,10 +142,12 @@ export function createAnchorChecker(
    * nothing, so a tag made later, or a pull request opened later, is found once that time passed.
    * Calls made at once share one probe.
    */
-  const checkOf = (anchor: Anchor, key: string, limitMs: number): Promise<Checked> => {
+  const checkOf = (anchor: Anchor, key: string): Promise<Checked> => {
     const hit = cache.get(key);
     if (hit !== undefined && now() - hit.startedMs < cacheMs) return hit.checked;
-    const checked = within(limitMs, () => checkOne(anchor, options.probes, now)).catch(
+    // The shared probe runs under the probe's own limit, never under what is left of the call
+    // that happened to start it: an early timeout would be kept for every later call.
+    const checked = within(probeLimit, () => checkOne(anchor, options.probes, now)).catch(
       (error: unknown) => unverified(anchor, reasonOf(error), now()),
     );
     cache.delete(key);
@@ -162,8 +164,8 @@ export function createAnchorChecker(
         if (index >= ANCHOR_LIMIT) return unverified(anchor, "over_limit", started);
         const limit = Math.max(0, Math.min(probeLimit, callLimit - (now() - started)));
         // A check another call started keeps its own limit; this call waits no longer than its own.
-        return within(limit, () => checkOf(anchor, anchorKey(anchor), limit)).catch(
-          (error: unknown) => unverified(anchor, reasonOf(error), now()),
+        return within(limit, () => checkOf(anchor, anchorKey(anchor))).catch((error: unknown) =>
+          unverified(anchor, reasonOf(error), now()),
         );
       }),
     );

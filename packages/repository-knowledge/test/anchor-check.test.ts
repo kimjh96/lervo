@@ -193,6 +193,22 @@ describe("checking anchors against live state", () => {
     expect(await check([{ kind: "tag", name: "v0.77.0" }])).toMatchObject([{ verdict: "current" }]);
   });
 
+  it("never keeps the early timeout of a call that had little time left", async () => {
+    let clock = 1_000;
+    const slow = probes({
+      pullRequest: () =>
+        new Promise((resolve) =>
+          setTimeout(() => resolve({ state: "open", head: "ca2f5721c", commitOnBranch: null }), 40),
+        ),
+    });
+    const hurried = createAnchorChecker({ probes: slow, now: () => clock, callLimitMs: 10 });
+    expect(await hurried([pr(865)])).toMatchObject([{ verdict: "unverified", reason: "timeout" }]);
+    // The probe kept running under its own limit, so a later call gets its verdict.
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    clock += 1_000;
+    expect(await hurried([pr(865)])).toMatchObject([{ verdict: "current" }]);
+  });
+
   it("shares one probe between calls made at once", async () => {
     const counted = probes();
     const check = createAnchorChecker({ probes: counted, now: () => 1_000 });
