@@ -1,4 +1,4 @@
-import type { EventDraftV20 } from "@lervo/event-contract";
+import type { EventDraftV20, EventDraftV21 } from "@lervo/event-contract";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   decideKnowledgeWrite,
@@ -13,34 +13,24 @@ import {
   type KnowledgeWriter,
 } from "@lervo/repository-knowledge";
 
-/**
- * ADR-0687 events are read by every release that knows event schema 19, and written only at schema
- * 20 once a repository activates that writer. Schema 19 stays frozen as shipped in 0.76.0, so a
- * 0.76.0 reader never meets a field it refuses; it blocks activating 20 instead.
- */
-export const KNOWLEDGE_STORE_EVENT_SCHEMA_VERSION = 20;
+import {
+  KnowledgeStoreError,
+  requireMemoryWritable,
+  requireWritable,
+  storeEventSchemaVersion,
+} from "./knowledge-store-writability.js";
+
+export {
+  AGENT_MEMORY_EVENT_SCHEMA_VERSION,
+  agentMemoryWritable,
+  KNOWLEDGE_STORE_EVENT_SCHEMA_VERSION,
+  KnowledgeStoreError,
+  type KnowledgeStoreErrorCode,
+  knowledgeStoreWritable,
+} from "./knowledge-store-writability.js";
+
 const PAGE = 500;
 const MAXIMUM_ITEM_BYTES = 64 * 1024;
-
-export type KnowledgeStoreErrorCode =
-  | "knowledge_store_inactive"
-  | "knowledge_content_invalid"
-  | "knowledge_content_missing"
-  | "knowledge_acknowledgement_invalid"
-  | "knowledge_rule_missing"
-  | "knowledge_rule_change_refused"
-  /** Another write changed the rule's profile on every attempt; nothing was stored. */
-  | "knowledge_write_raced";
-
-export class KnowledgeStoreError extends Error {
-  constructor(
-    readonly code: KnowledgeStoreErrorCode,
-    message: string,
-  ) {
-    super(message);
-    this.name = "KnowledgeStoreError";
-  }
-}
 
 /** Reads every store event in sequence order and folds it; bounded pages, no whole-log read. */
 export function readKnowledgeStore(storage: KnowledgeStoreStorage): KnowledgeStoreLedger {
@@ -60,20 +50,7 @@ export function readKnowledgeStore(storage: KnowledgeStoreStorage): KnowledgeSto
   return foldKnowledgeStore(events);
 }
 
-/** Whether this repository's writer records knowledge store events (schema 20) yet. */
-export function knowledgeStoreWritable(storage: KnowledgeStoreStorage): boolean {
-  return (storage.writableEventSchemaVersion ?? 1) >= KNOWLEDGE_STORE_EVENT_SCHEMA_VERSION;
-}
-
-function requireWritable(storage: KnowledgeStoreStorage): void {
-  if (!knowledgeStoreWritable(storage))
-    throw new KnowledgeStoreError(
-      "knowledge_store_inactive",
-      "The knowledge store writes event schema 20, which this repository activates once every reader supports it (`lervo upgrade`).",
-    );
-}
-
-export type KnowledgeStoreEventType = Extract<EventDraftV20["type"], `knowledge.${string}`>;
+export type KnowledgeStoreEventType = Extract<EventDraftV21["type"], `knowledge.${string}`>;
 
 /** An event a write records in the same transaction as the version it publishes. */
 export interface KnowledgeVersionEvent {
@@ -91,7 +68,7 @@ function draft(
   type: KnowledgeStoreEventType,
   payload: Record<string, unknown>,
   identity: unknown = payload,
-): EventDraftV20 {
+): EventDraftV20 | EventDraftV21 {
   const id = sha256(JSON.stringify([type, identity])).slice(7, 39);
   return {
     eventId: `evt_${id}`,
@@ -99,12 +76,12 @@ function draft(
     runId: `run_${id}`,
     sessionId: `ses_${id}`,
     type,
-    schemaVersion: KNOWLEDGE_STORE_EVENT_SCHEMA_VERSION,
+    schemaVersion: storeEventSchemaVersion(storage),
     occurredAt: String(payload.occurredAt),
     actor: { kind: "system" },
     policyVersion: sha256("lervo.knowledge-store.v1"),
     payload,
-  } as EventDraftV20;
+  } as EventDraftV20 | EventDraftV21;
 }
 
 function append(
@@ -192,6 +169,8 @@ export async function writeKnowledge(
   },
 ): Promise<KnowledgeWriteDecision> {
   requireWritable(storage);
+  if (input.request.changes.some((change) => change.kind === "agent_memory"))
+    requireMemoryWritable(storage);
   for (const change of input.request.changes) {
     if (change.contentHash === null) continue;
     const bytes = input.contents.get(change.contentHash);
