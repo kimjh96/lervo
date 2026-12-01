@@ -264,7 +264,7 @@ async function captureTurn(
   // ADR-0693 decisions 4 and 5: what followed for the entries that reached the turn, and the
   // results its reverts undid, once the turn's own entries are written.
   const settled = async (captured: number, agreed: readonly ProposedAgentMemory[]) => {
-    await settleTurnEffects({ store: tools.store, turn, read, agreed, now });
+    await settleTurnEffects({ store: tools.store, turn, read, agreed, root, now });
     return { status: "settled" as const, captured, observed };
   };
   if (read.reply.trim() === "") return settled(0, []);

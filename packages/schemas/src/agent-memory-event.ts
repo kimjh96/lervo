@@ -20,8 +20,8 @@ export const knowledgeMemoryEffectRecordedEventPayloadSchema = {
     sessionDigest: sha256Schema,
     /** The turn's work digest, as captured entries name their source turn. */
     workDigest: sha256Schema,
-    /** The turn's verification steps: all passed, any failed, or none ran. */
-    checks: { enum: ["passed", "failed", "none"] },
+    /** The turn's verification steps: all passed, any failed, none ran, or some without an outcome. */
+    checks: { enum: ["passed", "failed", "none", "unknown"] },
     /** Whether the turn received a correction on the entry's subject. */
     corrected: { type: "boolean" },
     /** Whether the turn reverted a commit the entry rests on. */

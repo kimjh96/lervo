@@ -101,7 +101,7 @@ These events implement the rule lifecycle in [the rule lifecycle contract](rule-
 
 ### `knowledge.memory.effect_recorded`
 
-- **Required fields:** `itemId` (a `memory_` item), `agentId`, `sessionDigest` (sha256 of the provider session ID, as deliveries name it), `workDigest` (the turn's work digest), `checks` (`passed`, `failed`, or `none`: the turn's verification steps), `corrected` (whether the turn received a correction on the entry's subject), `reverted` (whether the turn reverted a commit the entry rests on). From schema 21 only.
+- **Required fields:** `itemId` (a `memory_` item), `agentId`, `sessionDigest` (sha256 of the provider session ID, as deliveries name it), `workDigest` (the turn's work digest), `checks` (`passed`, `failed`, `none`, or `unknown`: the turn's verification steps), `corrected` (whether the turn received a correction on the entry's subject), `reverted` (whether the turn reverted a commit the entry rests on). From schema 21 only.
 - **Where:** the host knowledge store. The knowledge resident writes one per entry whose text a delivery gave the turn's session, and per turn. Its ID comes from the entry and the turn, so reading the turn again adds nothing.
 - **Failure meaning:** absence means the effect is unknown, never that nothing followed. No state changes on it yet: an effect only makes a candidate for the independent cross-check, and dormancy by effect waits for a like-for-like baseline (ADR-0693 decision 4).
 

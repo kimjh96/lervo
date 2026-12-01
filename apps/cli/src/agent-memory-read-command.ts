@@ -42,11 +42,20 @@ function heldBy(entry: AgentMemoryEntry): string | null {
   return ruleIds === null ? null : ruleIds.join(", ");
 }
 
+/** A dormant entry says why wherever it is read (ADR-0693 decision 5). */
+function dormantNote(entry: AgentMemoryEntry): string {
+  const dormant = entry.dormant ?? null;
+  if (dormant === null) return "";
+  return dormant.reason === "reverted"
+    ? ` (dormant: revert ${dormant.revertCommit.slice(0, 12)} undid it)`
+    : ` (dormant: ${dormant.reason})`;
+}
+
 function detail(entry: AgentMemoryEntry, label: string): string {
   const held = heldBy(entry);
   return [
     held === null
-      ? `${label} ${entry.kind} ${entry.subject}`
+      ? `${label} ${entry.kind} ${entry.subject}${dormantNote(entry)}`
       : `Held ${entry.kind} ${entry.subject} (owner rule ${held} decides differently; supersede it)`,
     entry.text,
     `Source: ${source(entry)}.`,
@@ -127,7 +136,7 @@ export async function runAgentMemoryReadCommand(
         else if (chosen.length === 0) io.stdout("No memory entries.\n");
         else if (rest[0] === undefined)
           io.stdout(
-            `${NON_CANONICAL}\n${chosen.map((s) => `- ${s.entry.kind} ${s.entry.subject}${heldBy(s.entry) === null ? "" : " (held)"}`).join("\n")}\n`,
+            `${NON_CANONICAL}\n${chosen.map((s) => `- ${s.entry.kind} ${s.entry.subject}${heldBy(s.entry) === null ? "" : " (held)"}${dormantNote(s.entry)}`).join("\n")}\n`,
           );
         else io.stdout(`${NON_CANONICAL}\n${detail(chosen[0]!.entry, "Current")}\n`);
         return 0;
