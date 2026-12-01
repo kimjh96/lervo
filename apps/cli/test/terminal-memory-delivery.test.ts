@@ -1,12 +1,15 @@
 import { execFile } from "node:child_process";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { runAgentCommand } from "../src/agent-command.js";
 import { runAgentMemoryCommand } from "../src/agent-memory-command.js";
 import { runAgentMemoryReadCommand } from "../src/agent-memory-read-command.js";
+import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
 import { deliverPromptMemory } from "../src/terminal-memory-delivery.js";
 import { deliveries, io, repository, sessionStart, tool } from "./knowledge-delivery-fixture.js";
 
@@ -14,15 +17,51 @@ import { deliveries, io, repository, sessionStart, tool } from "./knowledge-deli
 /** The agent each repository hires; only a registered agent records its memory. */
 let agentId = "";
 const here = `wsp_${"d".repeat(24)}`;
-afterEach(() => vi.unstubAllEnvs());
+/** The user state directory holding the hosted launch record of the agent's session. */
+let stateDirectory = "";
+const sessionId = "0f8a2c1e-9b7d-4e3f-8a6b-5c4d3e2f1a0b";
+// The test runs as the owner, not as whichever agent session runs the suite.
+beforeEach(() => {
+  for (const name of ["LERVO_AGENT_ID", "LERVO_CONVERSATION_ID", "CLAUDE_CODE_SESSION_ID"])
+    vi.stubEnv(name, "");
+});
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  if (stateDirectory !== "") await rm(stateDirectory, { recursive: true, force: true });
+  stateDirectory = "";
+});
+
+/** Records the hosted launch of the agent's Claude session; only that session uses its memory. */
+async function launchSession(): Promise<void> {
+  stateDirectory = await mkdtemp(resolve(tmpdir(), "lervo-memory-delivery-state-"));
+  await recordHostedLaunch(hostedLaunchRecordsPath(sessionEnvironment()), {
+    schemaVersion: 1,
+    workspaceId: here,
+    sessionId,
+    provider: "claude",
+    projectId: "prj_agentmemory01",
+    branch: "lervo/agent-memory",
+    conversationMode: "native",
+    argumentDigest: `sha256:${"0".repeat(64)}`,
+    settingsDigest: null,
+    mcpConfigDigest: null,
+    preparedAt: new Date().toISOString(),
+    agentId,
+  });
+}
+
+/** The environment of the agent's hosted Claude session. */
+const sessionEnvironment = (): Record<string, string> => ({
+  LERVO_AGENT_ID: agentId,
+  LERVO_CONVERSATION_ID: here,
+  LERVO_USER_STATE_DIRECTORY: stateDirectory,
+  CLAUDE_CODE_SESSION_ID: sessionId,
+});
 
 async function remember(root: string, args: string[]) {
   const output = io(root);
   expect(
-    await runAgentMemoryCommand(["record", ...args], output.value, {
-      LERVO_AGENT_ID: agentId,
-      LERVO_CONVERSATION_ID: here,
-    }),
+    await runAgentMemoryCommand(["record", ...args], output.value, sessionEnvironment()),
     output.stderr.join(""),
   ).toBe(0);
 }
@@ -35,6 +74,7 @@ async function agentRepository() {
     hired.stderr.join(""),
   ).toBe(0);
   agentId = (JSON.parse(hired.stdout.join("")) as { agentId: string }).agentId;
+  await launchSession();
   await remember(root, [
     "--kind",
     "decision",
