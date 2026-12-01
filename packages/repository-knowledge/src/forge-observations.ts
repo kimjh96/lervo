@@ -31,26 +31,6 @@ export interface ForgeObservation {
   readonly ownAccount?: boolean;
 }
 
-/** A review or comment on a pull request with the agent that wrote it, as a wait reads it. */
-export interface AttributedComment {
-  readonly pullRequest: { readonly repository: string; readonly number: number };
-  readonly at: string;
-  /** Null when no Lervo agent's session is known to have written it. */
-  readonly authorAgentId: string | null;
-  /**
-   * Where the author came from: `hook` when a session's hook named it, which a null author leaves
-   * unattributed; `poll` when only the forge saw it, which a null author makes anyone's.
-   */
-  readonly source: "hook" | "poll";
-}
-
-/**
- * How long after a comment's creation its session's hook may record it. `gh` returns once the
- * forge has the comment, and the hook runs right after; a slow hook stays well inside this.
- */
-export const HOOK_RECORD_WINDOW_MS = 120_000;
-/** How far the forge's clock may run ahead of the host's. */
-const CLOCK_SKEW_MS = 10_000;
 /** Observations kept: the newest 512, none older than 7 days. */
 export const FORGE_OBSERVATION_LIMIT = 512;
 export const FORGE_OBSERVATION_AGE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -127,16 +107,40 @@ export function parseForgeObservation(value: unknown): ForgeObservation | null {
 }
 
 /**
- * The records to keep after `added` joins `kept`: a poll record once per forge ID, none older than
- * 7 days, and the newest 512, oldest dropped first.
+ * The observation log as the host keeps it: its records, oldest first, and what its bound did.
+ */
+export interface ForgeObservationLog {
+  readonly observations: readonly ForgeObservation[];
+  /**
+   * The newest `occurredAt` of a hook record the bound ever dropped, or null. A polled comment of
+   * the shared forge account no later than this may be one whose hook record is gone.
+   */
+  readonly hookEvictedThrough: string | null;
+  /**
+   * The oldest `since` of an open `review_commented` wait, which event resume keeps current, or
+   * null. A hook record after it outlives the 7-day bound while the log is under 512 records.
+   */
+  readonly keepHooksAfter: string | null;
+}
+
+export const EMPTY_FORGE_OBSERVATION_LOG: ForgeObservationLog = {
+  observations: [],
+  hookEvictedThrough: null,
+  keepHooksAfter: null,
+};
+
+/**
+ * The log after `added` joins it: a poll record once per forge ID, nothing older than 7 days
+ * except a hook record after `keepHooksAfter`, and the newest 512, oldest dropped first. Each
+ * hook record dropped moves `hookEvictedThrough` forward.
  */
 export function retainForgeObservations(
-  kept: readonly ForgeObservation[],
+  log: ForgeObservationLog,
   added: readonly ForgeObservation[],
   now: Date,
-): ForgeObservation[] {
+): ForgeObservationLog {
   const polled = new Set(
-    kept.flatMap((record) => (record.forgeId === undefined ? [] : [record.forgeId])),
+    log.observations.flatMap((record) => (record.forgeId === undefined ? [] : [record.forgeId])),
   );
   const fresh = added.filter((record) => {
     if (record.forgeId === undefined) return true;
@@ -145,91 +149,23 @@ export function retainForgeObservations(
     return true;
   });
   const oldest = now.getTime() - FORGE_OBSERVATION_AGE_MS;
-  return [...kept, ...fresh]
-    .filter((record) => Date.parse(record.occurredAt) >= oldest)
-    .sort((left, right) => Date.parse(left.occurredAt) - Date.parse(right.occurredAt))
-    .slice(-FORGE_OBSERVATION_LIMIT);
-}
-
-/**
- * The reviews and comments a wait reads, each with its author agent; none is filtered by who wrote
- * it. A poll record the forge account wrote takes the agent of the hook record made within the
- * window after it, the nearest first, each hook record used once. One with no such record yet,
- * still inside the window, is left for the next evaluation; past the window, no session recorded
- * it, and it is anyone's. A hook record no poll record matched still counts: its session made it.
- */
-export function attributedComments(
-  observations: readonly ForgeObservation[],
-  now: Date,
-): AttributedComment[] {
-  const comments = observations.filter(
-    (record) => record.event === "review_commented" && record.anchor.kind === "pull_request",
+  const keepAfter = log.keepHooksAfter === null ? null : Date.parse(log.keepHooksAfter);
+  const kept = (record: ForgeObservation) =>
+    Date.parse(record.occurredAt) >= oldest ||
+    (record.source === "hook" && keepAfter !== null && Date.parse(record.occurredAt) > keepAfter);
+  const all = [...log.observations, ...fresh].sort(
+    (left, right) => Date.parse(left.occurredAt) - Date.parse(right.occurredAt),
   );
-  const hooks = comments.filter((record) => record.source === "hook");
-  const unused = new Set(hooks.keys());
-  const attributed: AttributedComment[] = [];
-  const polled = comments
-    .filter((record) => record.source === "poll")
-    .sort((left, right) => Date.parse(left.occurredAt) - Date.parse(right.occurredAt));
-  for (const record of polled) {
-    const pullRequest = pullRequestOf(record);
-    const at = record.occurredAt;
-    if (record.ownAccount !== true) {
-      attributed.push({ pullRequest, at, authorAgentId: null, source: "poll" });
-      continue;
-    }
-    const createdMs = Date.parse(at);
-    let match: number | null = null;
-    for (const index of unused) {
-      const hook = hooks[index]!;
-      if (!samePullRequest(pullRequestOf(hook), pullRequest)) continue;
-      const after = Date.parse(hook.occurredAt) - createdMs;
-      if (after < -CLOCK_SKEW_MS || after > HOOK_RECORD_WINDOW_MS) continue;
-      const best = match === null ? null : Date.parse(hooks[match]!.occurredAt) - createdMs;
-      if (best === null || Math.abs(after) < Math.abs(best)) match = index;
-    }
-    if (match !== null) {
-      unused.delete(match);
-      attributed.push({ pullRequest, at, authorAgentId: hooks[match]!.agentId, source: "hook" });
-    } else if (now.getTime() - createdMs > HOOK_RECORD_WINDOW_MS)
-      attributed.push({ pullRequest, at, authorAgentId: null, source: "poll" });
-  }
-  for (const index of unused) {
-    const hook = hooks[index]!;
-    attributed.push({
-      pullRequest: pullRequestOf(hook),
-      at: hook.occurredAt,
-      authorAgentId: hook.agentId,
-      source: "hook",
-    });
-  }
-  return attributed.sort((left, right) => Date.parse(left.at) - Date.parse(right.at));
-}
-
-/**
- * The reviews and comments on one pull request, as a `review_commented` wait reads them: every
- * one, attributed, with where its author came from.
- */
-export function reviewCommentsOn(
-  observations: readonly ForgeObservation[],
-  pullRequest: { readonly repository: string; readonly number: number },
-  now: Date,
-): { at: string; authorAgentId: string | null; source: "hook" | "poll" }[] {
-  return attributedComments(observations, now)
-    .filter((comment) => samePullRequest(comment.pullRequest, pullRequest))
-    .map(({ at, authorAgentId, source }) => ({ at, authorAgentId, source }));
-}
-
-function pullRequestOf(record: ForgeObservation): AttributedComment["pullRequest"] {
-  const anchor = record.anchor as Extract<ForgeObservationAnchor, { kind: "pull_request" }>;
-  return { repository: anchor.repository, number: anchor.number };
-}
-
-function samePullRequest(
-  left: AttributedComment["pullRequest"],
-  right: AttributedComment["pullRequest"],
-): boolean {
-  return (
-    left.number === right.number && left.repository.toLowerCase() === right.repository.toLowerCase()
-  );
+  const observations = all.filter(kept).slice(-FORGE_OBSERVATION_LIMIT);
+  const retained = new Set(observations);
+  const dropped = all.filter((record) => !retained.has(record));
+  let hookEvictedThrough = log.hookEvictedThrough;
+  for (const record of dropped)
+    if (
+      record.source === "hook" &&
+      (hookEvictedThrough === null ||
+        Date.parse(record.occurredAt) > Date.parse(hookEvictedThrough))
+    )
+      hookEvictedThrough = record.occurredAt;
+  return { observations, hookEvictedThrough, keepHooksAfter: log.keepHooksAfter };
 }

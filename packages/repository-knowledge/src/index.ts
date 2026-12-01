@@ -22,6 +22,7 @@ export * from "./anchor-check.js";
 export * from "./anchor-find.js";
 export * from "./forge-command-events.js";
 export * from "./forge-observations.js";
+export * from "./forge-comment-attribution.js";
 export * from "./agent-memory-entry.js";
 export * from "./agent-memory-ref.js";
 export * from "./agent-memory-capture-contract.js";

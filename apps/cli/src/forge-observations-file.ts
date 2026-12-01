@@ -6,9 +6,11 @@
 import { dirname, resolve } from "node:path";
 
 import {
+  EMPTY_FORGE_OBSERVATION_LOG,
   parseForgeObservation,
   retainForgeObservations,
   type ForgeObservation,
+  type ForgeObservationLog,
 } from "@lervo/repository-knowledge";
 import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-knowledge-runtime";
 
@@ -23,36 +25,74 @@ export function forgeObservationsPath(environment: NodeJS.ProcessEnv = process.e
   return resolve(dirname(hostedLaunchRecordsPath(environment)), "forge-observations.json");
 }
 
+const TIME = (value: unknown): value is string =>
+  typeof value === "string" && Number.isFinite(Date.parse(value));
+
 /**
- * Every kept observation, oldest first: none when the file does not exist yet, and null when it
- * cannot be read or holds a record that is not one, which leaves review waits unchecked.
+ * The kept log: no records when the file does not exist yet, and null when it cannot be read or
+ * holds a record that is not one, which leaves review waits unchecked.
  */
-export async function readForgeObservations(path: string): Promise<ForgeObservation[] | null> {
+export async function readForgeObservations(path: string): Promise<ForgeObservationLog | null> {
   const file = await readPrivateJsonFile(path, MAX_FILE_BYTES);
-  if (file.status === "absent") return [];
+  if (file.status === "absent") return EMPTY_FORGE_OBSERVATION_LOG;
   if (file.status !== "read") return null;
-  const records = (file.value as { observations?: unknown } | null)?.observations;
-  if (!Array.isArray(records)) return null;
-  const observations = records.map(parseForgeObservation);
-  return observations.every((record) => record !== null) ? observations : null;
+  const value = file.value as {
+    observations?: unknown;
+    hookEvictedThrough?: unknown;
+    keepHooksAfter?: unknown;
+  } | null;
+  if (!Array.isArray(value?.observations)) return null;
+  const observations = value.observations.map(parseForgeObservation);
+  const hookEvictedThrough = value.hookEvictedThrough ?? null;
+  const keepHooksAfter = value.keepHooksAfter ?? null;
+  if (
+    !observations.every((record) => record !== null) ||
+    (hookEvictedThrough !== null && !TIME(hookEvictedThrough)) ||
+    (keepHooksAfter !== null && !TIME(keepHooksAfter))
+  )
+    return null;
+  return { observations, hookEvictedThrough, keepHooksAfter };
 }
 
 /**
- * Adds observations and rewrites the file to its bound under the file's lock. A file that cannot
- * be read is replaced: it is a cache, and the records it lost were never more than what the
- * resumed records and the next poll recover.
+ * Applies `change` to the log and rewrites the file to its bound under the file's lock. A file
+ * that cannot be read is replaced, with its watermark at `now`: every record it held is gone, so
+ * a polled comment of the shared account from before then may be one whose hook record was lost.
  */
+function updateForgeObservations(
+  path: string,
+  now: Date,
+  change: (log: ForgeObservationLog) => ForgeObservationLog,
+  added: readonly ForgeObservation[],
+): Promise<void> {
+  return withPrivateFileLock(path, async () => {
+    const log = (await readForgeObservations(path)) ?? {
+      ...EMPTY_FORGE_OBSERVATION_LOG,
+      hookEvictedThrough: now.toISOString(),
+    };
+    const kept = retainForgeObservations(change(log), added, now);
+    await writePrivateJsonFile(path, { schemaVersion: 1, ...kept });
+  });
+}
+
+/** Adds observations to the host's log. */
 export function recordForgeObservations(
   path: string,
   added: readonly ForgeObservation[],
   now = new Date(),
 ): Promise<void> {
   if (added.length === 0) return Promise.resolve();
-  return withPrivateFileLock(path, async () => {
-    const kept = (await readForgeObservations(path)) ?? [];
-    await writePrivateJsonFile(path, {
-      schemaVersion: 1,
-      observations: retainForgeObservations(kept, added, now),
-    });
-  });
+  return updateForgeObservations(path, now, (log) => log, added);
+}
+
+/**
+ * Sets the oldest `since` of an open `review_commented` wait, so the bound keeps the hook records
+ * after it while the log is under its cap; null when no review wait is open.
+ */
+export function keepForgeHookRecordsAfter(
+  path: string,
+  since: string | null,
+  now = new Date(),
+): Promise<void> {
+  return updateForgeObservations(path, now, (log) => ({ ...log, keepHooksAfter: since }), []);
 }

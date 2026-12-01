@@ -7,7 +7,6 @@ import {
   type AgentMemoryWaitEvent,
   type AnchorState,
   type PullRequestCiSummary,
-  type PullRequestNow,
 } from "@lervo/repository-knowledge";
 
 /**
@@ -32,14 +31,14 @@ export interface ResumedCommitmentRecord {
  */
 export interface ObservedReviewComment {
   readonly at: string;
-  /** The agent whose session made it, as its `PostToolUse` hook saw; null when no agent is known. */
+  /** The agent whose session made it, as its `PostToolUse` hook saw; null when seen only by polling. */
   readonly authorAgentId: string | null;
   /**
-   * Where the author came from. `poll`: only the forge saw it, so a null author is anyone's and
-   * ends the wait. `hook`: a session's hook saw it, so a null author, a session without a launch
-   * record, could be the holder's own and leaves the wait unchecked.
+   * Seen only by polling as the forge account Lervo's sessions share, no later than the newest hook
+   * record the observation file's bound dropped: it may be a holder's own whose record is gone, so
+   * it neither ends the wait nor counts as anyone's.
    */
-  readonly source: "hook" | "poll";
+  readonly unattributed?: true;
 }
 
 /**
@@ -66,11 +65,11 @@ export interface CommitmentWaitInput {
   readonly wait: AgentMemoryWait;
   /** The anchor check's answers, keyed by `anchorKey`; a pull request's may carry its CI. */
   readonly anchorStates: ReadonlyMap<string, AnchorState>;
-  /** For `review_commented` and `room_answered`: the records event resume wrote. */
+  /** For `room_answered`: the records event resume wrote. */
   readonly resumed: readonly ResumedCommitmentRecord[];
   /**
    * For `review_commented`: every review and comment observed on the wait's pull request; null
-   * when the forge observations could not be read, which leaves the wait unchecked.
+   * when the forge observations could not be read.
    */
   readonly comments: readonly ObservedReviewComment[] | null;
   readonly history: readonly CommitmentHistoryVersion[];
@@ -152,20 +151,17 @@ function holderPeriods(input: CommitmentWaitInput, holder: string): HolderPeriod
 
 /**
  * A review or comment ends the wait when it came strictly after `since` and no holder made it
- * while it held the commitment. One seen only by polling has no author, and ends it. Event
- * resume's `agent.commitment.resumed` record, decided here before it was written, ends it too.
+ * while it held the commitment. One seen only by polling has no author, and ends it.
  */
 function reviewOutcome(input: CommitmentWaitInput, holder: string | null): CommitmentWaitOutcome {
-  if (resumedSince(input)) return ENDED;
   if (input.comments === null) return unchecked("observations_unreadable");
   const since = Date.parse(input.wait.since);
-  const after = input.comments.filter((comment) => Date.parse(comment.at) > since);
-  if (after.some((comment) => comment.authorAgentId === null && comment.source === "poll"))
-    return ENDED;
-  const unattributed = after.some((comment) => comment.authorAgentId === null);
-  const attributed = after.filter((comment) => comment.authorAgentId !== null);
-  const undecided = unattributed ? unchecked("observation_unattributed") : WAITING;
-  if (attributed.length === 0) return undecided;
+  const all = input.comments.filter((comment) => Date.parse(comment.at) > since);
+  const after = all.filter((comment) => comment.unattributed !== true);
+  if (after.some((comment) => comment.authorAgentId === null)) return ENDED;
+  // A comment that may be a holder's own, its hook record dropped, never ends the wait.
+  const undecided = after.length === all.length ? WAITING : unchecked("observation_unattributed");
+  if (after.length === 0) return undecided;
   // A chain cut at the history bound may hide an earlier holder's period: never an end.
   if (!input.historyComplete) return unchecked("handoff_chain_unreadable");
   const periods = holder === null ? [] : holderPeriods(input, holder);
@@ -173,7 +169,7 @@ function reviewOutcome(input: CommitmentWaitInput, holder: string | null): Commi
     periods.some(
       (period) => period.agentId === comment.authorAgentId && period.start <= at && at < period.end,
     );
-  return attributed.some((comment) => !own(comment, Date.parse(comment.at))) ? ENDED : undecided;
+  return after.some((comment) => !own(comment, Date.parse(comment.at))) ? ENDED : undecided;
 }
 
 /** A state wait's outcome from the anchor check's answer for the wait's anchor. */
@@ -190,25 +186,24 @@ function stateOutcome(input: CommitmentWaitInput): CommitmentWaitOutcome {
   if (now.kind !== "pull_request") return WAITING;
   if (wait.event === "pr_merged") return now.pullRequest.state === "merged" ? ENDED : WAITING;
   if (wait.event === "pr_closed") return now.pullRequest.state === "closed" ? ENDED : WAITING;
-  return ciOutcome(input, now.pullRequest);
+  return ciOutcome(input, now.pullRequest.ci);
 }
 
 /**
  * `ci_completed` is a state of one head: the anchor's `commit`, else the current head. Checks that
- * finished before `since` end it; a run on another commit never does, and is unchecked with
- * `checks_other_commit`. Checks that could not be read are `checks_unreadable`. A head with no
- * checks waits, and is unchecked with `no_checks` once 10 minutes passed since the wait began.
+ * finished before `since` end it; a run on an older head does not. A head with no checks waits,
+ * and is unchecked with `no_checks` once 10 minutes passed since the wait began. Until the anchor
+ * check reads CI, the wait waits.
  */
-function ciOutcome(input: CommitmentWaitInput, pullRequest: PullRequestNow): CommitmentWaitOutcome {
-  const ci = pullRequest.ci;
-  // A merged or closed pull request's checks are not read.
+function ciOutcome(
+  input: CommitmentWaitInput,
+  ci: PullRequestCiSummary | undefined,
+): CommitmentWaitOutcome {
   if (ci === undefined) return WAITING;
-  if (ci === null) return unchecked("checks_unreadable");
   const anchor = input.wait.anchor;
-  const commit = (anchor?.kind === "pull_request" ? anchor.commit : undefined) ?? pullRequest.head;
-  // Another commit's result never ends the wait.
-  if (!ci.headSha.toLowerCase().startsWith(commit.toLowerCase()))
-    return unchecked("checks_other_commit");
+  const named = anchor?.kind === "pull_request" ? anchor.commit : undefined;
+  if (named !== undefined && !ci.headSha.toLowerCase().startsWith(named.toLowerCase()))
+    return WAITING;
   if (ci.checkCount === 0)
     return input.now.getTime() - Date.parse(input.wait.since) >= NO_CHECKS_MS
       ? unchecked("no_checks")
@@ -216,8 +211,8 @@ function ciOutcome(input: CommitmentWaitInput, pullRequest: PullRequestNow): Com
   return ci.allCompleted ? ENDED : WAITING;
 }
 
-/** Whether event resume recorded the awaited event for this item after the wait began. */
-function resumedSince(input: CommitmentWaitInput): boolean {
+/** Whether event resume recorded the awaited answer for this item after the wait began. */
+function answered(input: CommitmentWaitInput): boolean {
   const since = Date.parse(input.wait.since);
   return input.resumed.some(
     (record) =>
@@ -235,8 +230,7 @@ function resumedSince(input: CommitmentWaitInput): boolean {
  * - `pr_merged`, `pr_closed`, `tag_published`, and `ci_completed` are states, from the anchor
  *   check, so a state that held before the wait began still ends it;
  * - `review_commented` ends on an observed review or comment after `since` that no holder made
- *   while it held the commitment, or on the `agent.commitment.resumed` record event resume wrote
- *   once this function said so;
+ *   while it held the commitment;
  * - `room_answered` ends on a matching `agent.commitment.resumed` record from the awaited agent.
  *
  * A wait the function cannot decide yet waits: it neither blocks a turn nor passes it unchecked.
@@ -253,6 +247,6 @@ export function commitmentWaitOutcome(input: CommitmentWaitInput): CommitmentWai
     case "review_commented":
       return reviewOutcome(input, holder);
     case "room_answered":
-      return resumedSince(input) ? ENDED : WAITING;
+      return answered(input) ? ENDED : WAITING;
   }
 }

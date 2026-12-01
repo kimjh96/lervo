@@ -30,10 +30,7 @@ export interface PullRequestCiSummary {
   readonly headSha: string;
   /** How many checks the forge reports on it; none yet right after a push. */
   readonly checkCount: number;
-  /**
-   * Whether every check finished, passed or failed: no check run is unfinished and no commit
-   * status is `PENDING` or `EXPECTED`. False when there are none.
-   */
+  /** Whether every check finished, passed or failed. */
   readonly allCompleted: boolean;
   /** Once all finished: `failure` if any did not pass, else `success`; null before. */
   readonly conclusion: "success" | "failure" | null;
@@ -46,12 +43,8 @@ export interface PullRequestNow {
   readonly mergeCommit?: string;
   /** Whether the commit the anchor named is on the pull request's branch; null when not asked. */
   readonly commitOnBranch: boolean | null;
-  /**
-   * The checks on the commit a `ci_completed` wait names. Read for an open pull request only, so
-   * absent otherwise; null when the forge's answer could not be read as checks, such as for a
-   * commit a force-push removed.
-   */
-  readonly ci?: PullRequestCiSummary | null;
+  /** The checks on the commit a `ci_completed` wait names, when a probe read them. */
+  readonly ci?: PullRequestCiSummary;
 }
 
 export type AnchorNow =

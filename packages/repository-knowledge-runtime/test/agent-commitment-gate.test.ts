@@ -228,9 +228,7 @@ describe("the Stop gate's commitment check (ADR-0696 part 1)", () => {
       },
     ] as const;
     const comments = (waited: AgentMemoryWait) =>
-      waited.event === "review_commented"
-        ? [{ at: now.toISOString(), authorAgentId: null, source: "poll" as const }]
-        : [];
+      waited.event === "review_commented" ? [{ at: now.toISOString(), authorAgentId: null }] : [];
     const checked = await gate(storage, [prState(9, "open"), prState(8, "open")], {
       resumed,
       comments,

@@ -36,13 +36,20 @@ Event resume keeps what it saw happen on the forge in `forge-observations.json`,
   - `source`: `hook` or `poll`.
   - `occurredAt`: when the hook ran, or when the forge says the review or comment was made.
   - `forgeId` and `ownAccount`, for `poll` records only: the review's or comment's forge ID, so a later poll adds it once, and whether the forge account Lervo's sessions post as wrote it.
-- **Bound.** At most 512 records, none older than 7 days, oldest dropped first.
+- **Bound.** At most 512 records, oldest dropped first. A record older than 7 days is dropped too, except a `hook` record after `keepHooksAfter`, while the file is under 512 records.
+- **`keepHooksAfter`.** The oldest `since` of an open `review_commented` wait, which event resume keeps current, or null when none is open. A holder's own review after `since` keeps its `hook` record as long as the wait is open.
+- **`hookEvictedThrough`.** The newest `occurredAt` of a `hook` record the bound ever dropped, or null. Only a dropped `hook` record can leave a polled comment without the record that names its agent, so dropped `poll` records do not move it. A file that cannot be read is replaced at the next write, with `hookEvictedThrough` set to that time, because every record it held is gone.
 - **Privacy.** A record holds identifiers, enumerated names, and times. It never holds command text, a review's or comment's body, or a provider session ID.
-- **Attribution.** Every agent posts through one forge account. A `poll` record that account wrote takes the agent of the `hook` record made in the 2 minutes after it on the same pull request, nearest first, each `hook` record used once. This is decided when a wait is evaluated, not when the poll first saw the comment. So a poll that runs before the hook has written its record cannot end the agent's own wait: a comment of the account with no `hook` record yet waits for the next evaluation. Past 2 minutes, no session recorded it, and it counts as anyone's. A `poll` record another account wrote counts as anyone's.
+- **Attribution.** Every agent posts through one forge account. A `poll` record that account wrote takes the agent of the `hook` record made in the 2 minutes after it on the same pull request, nearest first, each `hook` record used once. This is decided when a wait is evaluated, not when the poll first saw the comment. So a poll that runs before the hook has written its record cannot end the agent's own wait. A comment of the shared account with no `hook` record:
+  - no later than `hookEvictedThrough`, is `unattributed`: it may be a holder's own whose record the bound dropped, so it leaves the wait unchecked with `observation_unattributed` rather than ending it;
+  - still inside the 2 minutes, waits for the next evaluation;
+  - otherwise, no session recorded it, and it counts as anyone's.
+
+  A `poll` record of another account, such as the owner's own, counts as anyone's. A `hook` record no poll record matched counts as its session's agent's, or as anyone's for a session without a launch record, such as the owner's own terminal.
+
 - **Failure meaning.**
   - A missing file holds no observations.
-  - A file that cannot be read, or that holds a record that is not one, leaves every `review_commented` wait unchecked with `observations_unreadable`. It never ends one. The next write replaces it, and the records it lost come back only through a later poll.
-  - A `hook` record whose session has no launch record cannot be ruled out as the holder's own. It leaves the wait unchecked with `observation_unattributed` rather than ending it.
+  - A file that cannot be read, or that holds a record that is not one, leaves every `review_commented` wait unchecked with `observations_unreadable`. It never ends one.
 
 ## Forge polling
 

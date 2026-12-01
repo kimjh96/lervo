@@ -5,7 +5,11 @@ import { join } from "node:path";
 import type { ForgeObservation } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { readForgeObservations, recordForgeObservations } from "../src/forge-observations-file.js";
+import {
+  keepForgeHookRecordsAfter,
+  readForgeObservations,
+  recordForgeObservations,
+} from "../src/forge-observations-file.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -30,7 +34,11 @@ const review = (agentId: string | null, occurredAt: string): ForgeObservation =>
 
 describe("the forge observation file", () => {
   it("reads a missing file as no observations", async () => {
-    expect(await readForgeObservations(await file())).toEqual([]);
+    expect(await readForgeObservations(await file())).toEqual({
+      observations: [],
+      hookEvictedThrough: null,
+      keepHooksAfter: null,
+    });
   });
 
   it("keeps what every session's hook adds, oldest first, without command or body text", async () => {
@@ -39,13 +47,15 @@ describe("the forge observation file", () => {
       recordForgeObservations(path, [review(juno, "2026-12-01T10:00:02.000Z")], now),
       recordForgeObservations(path, [review(null, "2026-12-01T10:00:01.000Z")], now),
     ]);
-    expect(await readForgeObservations(path)).toEqual([
+    expect((await readForgeObservations(path))?.observations).toEqual([
       review(null, "2026-12-01T10:00:01.000Z"),
       review(juno, "2026-12-01T10:00:02.000Z"),
     ]);
     expect(Object.keys(JSON.parse(await readFile(path, "utf8")))).toEqual([
       "schemaVersion",
       "observations",
+      "hookEvictedThrough",
+      "keepHooksAfter",
     ]);
   });
 
@@ -59,8 +69,27 @@ describe("the forge observation file", () => {
       { mode: 0o600 },
     );
     expect(await readForgeObservations(path)).toBeNull();
-    // The next record replaces the unreadable cache.
+    // The next record replaces the unreadable cache, and every record it lost is behind the
+    // watermark, so a comment of the shared account from before now is never anyone's.
     await recordForgeObservations(path, [review(juno, "2026-12-01T10:00:03.000Z")], now);
-    expect(await readForgeObservations(path)).toEqual([review(juno, "2026-12-01T10:00:03.000Z")]);
+    expect(await readForgeObservations(path)).toEqual({
+      observations: [review(juno, "2026-12-01T10:00:03.000Z")],
+      hookEvictedThrough: now.toISOString(),
+      keepHooksAfter: null,
+    });
+  });
+
+  it("keeps hook records after the oldest open review wait past 7 days", async () => {
+    const path = await file();
+    await keepForgeHookRecordsAfter(path, "2026-11-20T00:00:00.000Z", now);
+    await recordForgeObservations(path, [review(juno, "2026-11-21T00:00:00.000Z")], now);
+    expect((await readForgeObservations(path))?.observations).toHaveLength(1);
+    // Once no review wait is open, the old record goes and the watermark marks it.
+    await keepForgeHookRecordsAfter(path, null, now);
+    expect(await readForgeObservations(path)).toEqual({
+      observations: [],
+      hookEvictedThrough: "2026-11-21T00:00:00.000Z",
+      keepHooksAfter: null,
+    });
   });
 });

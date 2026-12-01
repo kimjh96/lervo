@@ -196,7 +196,7 @@ function pullRequestNow(
   const nodes = pull.headCommit?.nodes;
   const checked = commit !== undefined && COMMIT.test(commit) ? named : nodes?.at(-1)?.commit;
   // An open pull request's checks are read; a commit the forge does not know has none to read.
-  const ci = state !== "open" ? undefined : checked == null ? null : ciOfCommit(checked);
+  const ci = state !== "open" || checked == null ? null : ciOfCommit(checked);
   return {
     state,
     head,
@@ -204,7 +204,7 @@ function pullRequestNow(
       ? { mergeCommit: pull.mergeCommit.oid.toLowerCase() }
       : {}),
     commitOnBranch: null,
-    ...(ci === undefined ? {} : { ci }),
+    ...(ci === null ? {} : { ci }),
   };
 }
 
