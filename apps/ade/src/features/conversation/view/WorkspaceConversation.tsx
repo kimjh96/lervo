@@ -4,7 +4,7 @@ import { useIntl } from "react-intl";
 import { useShallow } from "zustand/react/shallow";
 
 import { type PreparedImage, useApplicationCommands, useSessionHost } from "../../../ports";
-import { useHostIsCurrent } from "../../connection";
+import { useHostKnows } from "../../connection";
 import { isRunning, useWorkspaceStore, visibleStatus } from "../../workspaces";
 import { activityOf } from "../model/activity";
 import { ConversationController } from "../model/controller";
@@ -73,9 +73,9 @@ export function WorkspaceConversation(props: {
   );
   const activity = useConversationStore(useShallow((store) => activityOf(store.window)));
   const starting = sessionId === null;
-  // A session host older than the application ends the connection on `session.interrupt`, and
-  // only a core that advertises `decoder.interrupt` can stop a turn.
-  const hostIsCurrent = useHostIsCurrent();
+  // Only a session host that knows `session.interrupt`, and a core that advertises
+  // `decoder.interrupt`, can stop a turn.
+  const hostStops = useHostKnows("interrupt");
   const coreStops = useWorkspaceStore(
     (store) => store.advertisedCommands?.includes("decoder.interrupt") === true,
   );
@@ -99,7 +99,9 @@ export function WorkspaceConversation(props: {
     if (await room.route(text)) return;
     return source.send(text, sentImages(images));
   };
-  // Only a core that advertises `decoder.images` carries images, through a current session host.
+  // Only a core that advertises `decoder.images` carries images, through a session host that knows
+  // them.
+  const hostTakesImages = useHostKnows("images");
   const coreTakesImages = useWorkspaceStore(
     (store) => store.advertisedCommands?.includes("decoder.images") === true,
   );
@@ -135,12 +137,13 @@ export function WorkspaceConversation(props: {
   const workingLine = room.workingLine(starting || working ? label : null);
   // Only a core that advertises `decoder.questions` shows choices and answers them, through a
   // session host that knows `session.answer`. A joined agent's question goes to its own session.
+  const hostAnswers = useHostKnows("answers");
   const coreAnswers = useWorkspaceStore(
     (store) => store.advertisedCommands?.includes("decoder.questions") === true,
   );
   const answer = useMemo(
     () =>
-      sessionId === null || !hostIsCurrent || !coreAnswers
+      sessionId === null || !hostAnswers || !coreAnswers
         ? undefined
         : async (itemId: string, questionId: string, answers: Readonly<Record<string, string>>) => {
             await host.request({
@@ -150,7 +153,7 @@ export function WorkspaceConversation(props: {
               answers: { ...answers },
             });
           },
-    [host, sessionId, hostIsCurrent, coreAnswers],
+    [host, sessionId, hostAnswers, coreAnswers],
   );
   return (
     <ConversationPane
@@ -159,11 +162,11 @@ export function WorkspaceConversation(props: {
       paused={room.pause}
       draftKey={workspaceId === null ? undefined : `reply:${workspaceId}`}
       waiting={starting ? intl.formatMessage({ id: "conversation.reply.starting" }) : undefined}
-      onStop={working && !starting && !stopping && hostIsCurrent && coreStops ? stop : undefined}
+      onStop={working && !starting && !stopping && hostStops && coreStops ? stop : undefined}
       continues={firstMessage !== undefined}
       summarize={summarize}
       onSend={send}
-      acceptsImages={hostIsCurrent && coreTakesImages}
+      acceptsImages={hostTakesImages && coreTakesImages}
       mentionables={room.mentionables}
       onAnswer={answer}
       queuedSince={queuedSince}

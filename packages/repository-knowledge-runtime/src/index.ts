@@ -10,6 +10,7 @@ export {
   type PlanLedgerErrorCode,
 } from "./plan-ledger-store.js";
 export { closePlanItemsFromAssessment } from "./plan-ledger-closure.js";
+export { createAnchorProbes, type AnchorProbeOptions } from "./anchor-probes.js";
 export {
   KNOWLEDGE_STORE_EVENT_SCHEMA_VERSION,
   knowledgeStoreWritable,
