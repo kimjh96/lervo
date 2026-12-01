@@ -12,15 +12,16 @@ import {
   type AgentMemoryWait,
   type AgentMemoryWaitCheck,
 } from "./agent-memory-entry.js";
+import {
+  agentMemoryMark,
+  heldAgainstCanon,
+  noAgentMemoryWaitCheck,
+  type AgentMemoryAnchorView,
+} from "./agent-memory-marks.js";
 import { anchorKey, type Anchor } from "./anchor-check.js";
 import { knowledgeGlobMatch, type KnowledgeDeliveryTrigger } from "./knowledge-delivery-scope.js";
 
-/** An anchor's state as delivery shows it; `unknown` when no check finished. */
-export interface AgentMemoryAnchorView {
-  state: "current" | "stale" | "unknown";
-  /** The current state beside a stale anchor, such as `merged`, or a new head. */
-  note: string | null;
-}
+export { anchorLabel, type AgentMemoryAnchorView } from "./agent-memory-marks.js";
 
 export interface DeliverableAgentMemory {
   itemId: string;
@@ -83,62 +84,9 @@ export function agentMemoryAnchorView(
   return views.includes("unknown") ? "unknown" : "current";
 }
 
-function staleNotes(entry: AgentMemoryEntry, states: ReadonlyMap<string, AgentMemoryAnchorView>) {
-  return entry.anchors.flatMap((anchor) => {
-    const view = states.get(anchorKey(anchor));
-    return view?.state === "stale" ? [`${anchorLabel(anchor)} ${view.note ?? "moved"}`] : [];
-  });
-}
-
-export function anchorLabel(anchor: Anchor): string {
-  switch (anchor.kind) {
-    case "pull_request":
-      return `PR #${anchor.number}`;
-    case "plan_item":
-      return anchor.itemId.slice(0, 12);
-    case "tag":
-      return anchor.name;
-    case "file":
-      return anchor.path;
-  }
-}
-
-/** Until event resume checks waits (ADR-0696 part 2), session start names every wait unchecked. */
-const NO_WAIT_CHECK = (): AgentMemoryWaitCheck => ({ unchecked: "no event check yet" });
-
-function waitNote(entry: AgentMemoryEntry, check: AgentMemoryWaitCheck | null): string {
-  const wait = entry.waitsOn ?? null;
-  if (wait === null || check === null) return "";
-  const on = wait.anchor !== null ? anchorLabel(wait.anchor) : (wait.fromAgentId ?? "");
-  if ("unchecked" in check)
-    return ` (waiting on ${wait.event} ${on}, unchecked: ${check.unchecked})`;
-  return check.happened ? ` (${wait.event} ${on} happened)` : ` (waiting on ${wait.event} ${on})`;
-}
-
 /** Whether evidence put the entry to rest (ADR-0693 decision 5); it is never delivered. */
 function dormant(entry: AgentMemoryEntry): boolean {
   return (entry.dormant ?? null) !== null;
-}
-
-/** Whether an owner rule decides differently, so the entry is held back (ADR-0693). */
-function held(entry: AgentMemoryEntry): boolean {
-  return (entry.heldAgainstCanon ?? null) !== null;
-}
-
-function heldNote(entry: AgentMemoryEntry): string {
-  const ruleIds = entry.heldAgainstCanon?.ruleIds ?? [];
-  return held(entry)
-    ? ` (held: owner rule ${ruleIds.map((id) => id.slice(0, 13)).join(", ")} decides differently; supersede it)`
-    : "";
-}
-
-function mark(
-  entry: AgentMemoryEntry,
-  states: ReadonlyMap<string, AgentMemoryAnchorView>,
-  check: AgentMemoryWaitCheck | null,
-) {
-  const notes = staleNotes(entry, states);
-  return `${heldNote(entry)}${waitNote(entry, check)}${notes.length === 0 ? "" : ` (stale: ${notes.join("; ")})`}`;
 }
 
 /**
@@ -156,7 +104,7 @@ export function selectAgentMemoryAtStart(input: {
 }): AgentMemorySelection {
   const awake = input.entries.filter((stored) => !dormant(stored.entry));
   if (awake.length === 0) return EMPTY;
-  const checkWait = input.checkWait ?? NO_WAIT_CHECK;
+  const checkWait = input.checkWait ?? noAgentMemoryWaitCheck;
   const checks = new Map<string, AgentMemoryWaitCheck | null>();
   for (const stored of awake) {
     const wait = stored.entry.kind === "commitment" ? (stored.entry.waitsOn ?? null) : null;
@@ -165,7 +113,7 @@ export function selectAgentMemoryAtStart(input: {
   // An actionable commitment first, a waiting one next (ADR-0696), then this conversation's.
   // An entry canon holds back comes first, so its agent supersedes it.
   const rank = (stored: DeliverableAgentMemory) =>
-    held(stored.entry)
+    heldAgainstCanon(stored.entry)
       ? -1
       : stored.entry.kind === "commitment"
         ? agentMemoryCommitmentState(stored.entry, () => checks.get(stored.itemId)!) ===
@@ -184,7 +132,7 @@ export function selectAgentMemoryAtStart(input: {
   const omitted: AgentMemorySelection["omittedMemory"] = [];
   let used = START_HEADER.length;
   for (const stored of ordered) {
-    const line = `- ${stored.entry.kind} ${stored.entry.subject}${canonNote(stored)}${mark(stored.entry, input.states, checks.get(stored.itemId) ?? null)}`;
+    const line = `- ${stored.entry.kind} ${stored.entry.subject}${canonNote(stored)}${agentMemoryMark(stored.entry, input.states, checks.get(stored.itemId) ?? null)}`;
     if (used + 1 + line.length > limit) {
       omitted.push({ itemId: stored.itemId, reason: "character_limit" });
       continue;
@@ -235,13 +183,13 @@ function textSelection(
   let used = TEXT_HEADER.length;
   for (const stored of chosen) {
     // Canon wins over memory: a held entry's text reaches no one.
-    if (held(stored.entry)) {
+    if (heldAgainstCanon(stored.entry)) {
       omitted.push({ itemId: stored.itemId, reason: "against_canon" });
       continue;
     }
     // A handed-over entry's text arrives as for the agent's own (ADR-0693), saying whose it is.
     const whose = handedOver(stored, delivered) ? ` (handed over: ${stored.entry.agentId}'s)` : "";
-    const block = `- ${stored.entry.kind} ${stored.entry.subject}${whose}${canonNote(stored)}${mark(stored.entry, states, (stored.entry.waitsOn ?? null) === null ? null : NO_WAIT_CHECK())}: ${stored.entry.text}`;
+    const block = `- ${stored.entry.kind} ${stored.entry.subject}${whose}${canonNote(stored)}${agentMemoryMark(stored.entry, states, (stored.entry.waitsOn ?? null) === null ? null : noAgentMemoryWaitCheck())}: ${stored.entry.text}`;
     if (used + 1 + block.length > characterLimit) {
       omitted.push({ itemId: stored.itemId, reason: "character_limit" });
       continue;
@@ -372,7 +320,7 @@ export function selectAgentMemoryHandoff(input: {
     .filter(
       (stored) =>
         input.delivered[stored.itemId] === undefined &&
-        !held(stored.entry) &&
+        !heldAgainstCanon(stored.entry) &&
         !dormant(stored.entry),
     )
     .filter(

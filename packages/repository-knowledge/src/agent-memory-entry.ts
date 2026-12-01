@@ -102,9 +102,16 @@ export interface AgentMemoryEntry {
   heldAgainstCanon?: { ruleIds: string[]; ruleSetDigest: string; checkedAt: string } | null;
   /**
    * Set when evidence shows the entry no longer holds (ADR-0693 decision 5), such as a result a
-   * revert undid. A dormant entry is not delivered; recall still finds it.
+   * revert undid. A dormant entry is not delivered; `lervo agent memory recall` still finds it,
+   * marked dormant. For a revert, `revertCommit` is the revert itself and `revertedCommits` the
+   * result's commits it undid; reverting that revert wakes the entry.
    */
-  dormant?: { reason: "reverted"; revertCommit: string; at: string } | null;
+  dormant?: {
+    reason: "reverted";
+    revertCommit: string;
+    revertedCommits: string[];
+    at: string;
+  } | null;
   /** `agent` when written; `role` and `repository` only after it rises (ADR-0693 decision 8). */
   level: "agent";
   recordedAt: string;
