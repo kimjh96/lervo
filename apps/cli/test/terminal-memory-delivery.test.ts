@@ -1,6 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
@@ -10,8 +9,17 @@ import { runAgentCommand } from "../src/agent-command.js";
 import { runAgentMemoryCommand } from "../src/agent-memory-command.js";
 import { runAgentMemoryReadCommand } from "../src/agent-memory-read-command.js";
 import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
+import { agentMemoryUnattributedAttentionItems } from "../src/agent-memory-unattributed-attention.js";
+import { readAgentMemoryUnattributed } from "../src/memory-session-agent.js";
 import { deliverPromptMemory } from "../src/terminal-memory-delivery.js";
-import { deliveries, io, repository, sessionStart, tool } from "./knowledge-delivery-fixture.js";
+import {
+  deliveries,
+  hook,
+  io,
+  repository,
+  sessionStart,
+  tool,
+} from "./knowledge-delivery-fixture.js";
 
 // ADR-0693: an agent's own memory through the same hooks as owner rules.
 /** The agent each repository hires; only a registered agent records its memory. */
@@ -25,19 +33,18 @@ beforeEach(() => {
   for (const name of ["LERVO_AGENT_ID", "LERVO_CONVERSATION_ID", "CLAUDE_CODE_SESSION_ID"])
     vi.stubEnv(name, "");
 });
-afterEach(async () => {
+afterEach(() => {
   vi.unstubAllEnvs();
-  if (stateDirectory !== "") await rm(stateDirectory, { recursive: true, force: true });
-  stateDirectory = "";
 });
 
-/** Records the hosted launch of the agent's Claude session; only that session uses its memory. */
-async function launchSession(): Promise<void> {
-  stateDirectory = await mkdtemp(resolve(tmpdir(), "lervo-memory-delivery-state-"));
+/** Records the hosted launch of an agent's Claude session; only that session uses its memory. */
+async function launchSession(session = sessionId, agent = agentId): Promise<void> {
+  // The fixture's own user state directory, which its hooks and the knowledge store read too.
+  stateDirectory = process.env.LERVO_USER_STATE_DIRECTORY!;
   await recordHostedLaunch(hostedLaunchRecordsPath(sessionEnvironment()), {
     schemaVersion: 1,
     workspaceId: here,
-    sessionId,
+    sessionId: session,
     provider: "claude",
     projectId: "prj_agentmemory01",
     branch: "lervo/agent-memory",
@@ -46,8 +53,21 @@ async function launchSession(): Promise<void> {
     settingsDigest: null,
     mcpConfigDigest: null,
     preparedAt: new Date().toISOString(),
-    agentId,
+    agentId: agent,
   });
+}
+
+/** The hooks' own session in the fixture, which the agent's launch record may name. */
+const hookSession = "session-1";
+const other = `agt_${"e".repeat(24)}`;
+
+/**
+ * Hooks run as a served hook does: with the context server's environment, which names the agent
+ * that started the server, or none, and never the session's own agent.
+ */
+function servedBy(agent: string | null): void {
+  vi.stubEnv("LERVO_AGENT_ID", agent ?? "");
+  vi.stubEnv("LERVO_CONVERSATION_ID", "");
 }
 
 /** The environment of the agent's hosted Claude session. */
@@ -103,8 +123,9 @@ async function agentRepository() {
 describe("agent memory through terminal hooks (ADR-0693)", () => {
   it("starts an agent session with subject lines, then gives text where its scope matches", async () => {
     const root = await agentRepository();
-    vi.stubEnv("LERVO_AGENT_ID", agentId);
-    vi.stubEnv("LERVO_CONVERSATION_ID", here);
+    await launchSession(hookSession);
+    // The server was started from another agent's session; the session's record names this one.
+    servedBy(other);
     const start = (await sessionStart(root, "startup")).hookSpecificOutput!.additionalContext!;
     expect(start).toContain("Your memory (non-canonical");
     expect(start).toContain("- commitment review/888\n- decision apps/layout");
@@ -132,15 +153,60 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
     expect(
       recorded.find((delivery) => delivery.trigger === "tool_call" && "loadedMemory" in delivery),
     ).toMatchObject({ loadedMemory: [expect.objectContaining({ form: "text" })] });
+    expect(recorded.every((delivery) => delivery.agentId === agentId)).toBe(true);
   });
 
-  it("gives the owner's own terminal no memory", async () => {
+  it("recalls on a served prompt as the session's own agent", async () => {
     const root = await agentRepository();
-    vi.stubEnv("LERVO_AGENT_ID", "");
+    await promisify(execFile)("git", [
+      "-C",
+      root,
+      "remote",
+      "add",
+      "origin",
+      "https://github.com/o/r.git",
+    ]);
+    await launchSession(hookSession);
+    servedBy(null);
+    const prompt = await hook(root, [], {
+      hook_event_name: "UserPromptSubmit",
+      prompt: "Where is PR #888 now?",
+      cwd: root,
+    });
+    expect(prompt.hookSpecificOutput?.additionalContext).toContain(
+      "commitment review/888: Ask Orin to review the schema pull request.",
+    );
+  });
+
+  it("gives the owner's own terminal no memory, even served by the agent's server", async () => {
+    const root = await agentRepository();
+    // The hooks' session has no launch record; the server's environment names the agent.
+    servedBy(agentId);
     const start = (await sessionStart(root, "startup")).hookSpecificOutput?.additionalContext ?? "";
     expect(start).not.toContain("Your memory");
     const read = await tool(root, "Read", { file_path: resolve(root, "apps/a.ts") });
     expect(read.hookSpecificOutput?.additionalContext ?? "").not.toContain("Keep one command");
+    expect(await readAgentMemoryUnattributed(root)).toBeNull();
+  });
+
+  it("delivers no memory and raises attention when the launch records do not read", async () => {
+    const root = await agentRepository();
+    await launchSession(hookSession);
+    await writeFile(hostedLaunchRecordsPath(sessionEnvironment()), "{ not json");
+    servedBy(agentId);
+    const start = (await sessionStart(root, "startup")).hookSpecificOutput?.additionalContext ?? "";
+    expect(start).not.toContain("Your memory");
+    const read = await tool(root, "Read", { file_path: resolve(root, "apps/a.ts") });
+    expect(read.hookSpecificOutput?.additionalContext ?? "").not.toContain("Keep one command");
+    const unattributed = await readAgentMemoryUnattributed(root);
+    expect(unattributed).toMatchObject({
+      reason: "launch_records_unreadable",
+      captures: 0,
+      deliveries: 2,
+    });
+    expect(agentMemoryUnattributedAttentionItems(unattributed, new Date())).toEqual([
+      expect.objectContaining({ kind: "agent_memory_unattributed", deliveries: 2 }),
+    ]);
   });
 
   it("recalls on a prompt that names an anchor, and not on one that only shares a word", async () => {
@@ -190,21 +256,45 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
     const read = async (args: string[]) => {
       const output = io(root);
       expect(
-        await runAgentMemoryReadCommand(args, output.value, {
-          LERVO_AGENT_ID: agentId,
-          CLAUDE_CODE_SESSION_ID: "session-show",
-        }),
+        await runAgentMemoryReadCommand(args, output.value, sessionEnvironment()),
         output.stderr.join(""),
       ).toBe(0);
       return output.stdout.join("");
     };
     expect(await read(["show"])).toContain("- decision apps/layout");
-    expect(await read(["show", "apps/layout"])).toContain(
+    expect(await read(["show", "apps/layout", "--agent", agentId])).toContain(
       "Keep one command per module under apps.",
     );
     const recalled = await read(["recall", "orin", "review"]);
     expect(recalled).toContain("Non-canonical");
     expect(recalled).toContain(`agent_record in ${here}`);
     expect((await deliveries(root)).at(-1)).toMatchObject({ trigger: "recall", adapter: "cli" });
+  });
+
+  it("shows and recalls nothing for anyone but the session's own agent", async () => {
+    const root = await agentRepository();
+    const refused = async (environment: NodeJS.ProcessEnv, args: string[]) => {
+      const output = io(root);
+      expect(await runAgentMemoryReadCommand(args, output.value, environment)).toBe(1);
+      expect(output.stdout.join("")).toBe("");
+      return output.stderr.join("");
+    };
+    for (const args of [["show"], ["recall", "orin"]]) {
+      // The owner's terminal, even naming the agent.
+      expect(await refused({}, [...args, "--agent", agentId])).toContain("agent_not_caller");
+      // An agent asking for another agent's memory.
+      expect(await refused(sessionEnvironment(), [...args, "--agent", other])).toContain(
+        "agent_not_caller",
+      );
+      // An environment naming the agent from a session Lervo did not launch for it.
+      expect(
+        await refused({ ...sessionEnvironment(), CLAUDE_CODE_SESSION_ID: "session-other" }, args),
+      ).toContain("agent_not_caller");
+    }
+    await writeFile(hostedLaunchRecordsPath(sessionEnvironment()), "{ not json");
+    expect(await refused(sessionEnvironment(), ["show"])).toContain("launch_records_unreadable");
+    expect(await refused(sessionEnvironment(), ["recall", "orin"])).toContain(
+      "launch_records_unreadable",
+    );
   });
 });
