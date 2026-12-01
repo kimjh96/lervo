@@ -1,5 +1,5 @@
 export const readableEventSchemaVersions = [
-  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
+  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
 ] as const;
 /** An event schema version that every reader of this release accepts. */
 export type EventSchemaVersion = (typeof readableEventSchemaVersions)[number];
@@ -37,3 +37,10 @@ export const knowledgeStoreEventSchemaVersion = 19 as const;
  * no 0.76.0 reader is ever asked to admit them (ADR-0687).
  */
 export const knowledgeStoreWriteEventSchemaVersion = 20 as const;
+/**
+ * The writer version agent memory needs (ADR-0693): the `agent_memory` item kind, the memory fields
+ * of delivery, observation, and acknowledgement, and a read of item kind open to a pattern, so a
+ * later kind needs neither a new schema nor a new writer activation. Repository upgrades converge
+ * on it, and nothing writes memory before a repository selects it.
+ */
+export const agentMemoryEventSchemaVersion = 21 as const;
