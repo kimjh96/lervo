@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_db907fe38f91b9c6cb48dcb6"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "The sidebar footer shows one notice line with +N for the rest and opens their details in place; one Restart covers an app update and a session host restart together."
