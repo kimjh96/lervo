@@ -5,7 +5,10 @@ import { Presence } from "../../../ui/Presence";
 import type { Notice, NoticeKind } from "../model/notices";
 import styles from "./FooterNotices.module.css";
 
-/** Each kind's short sentence: about 18 characters beside an action, 22 without. */
+/**
+ * Each kind's short sentence. One that does not fit beside its action is not shortened: the action
+ * wraps to a second row (`FooterNotices.module.css`, `.line`).
+ */
 const sentences: Readonly<Record<NoticeKind, { id: string }>> = {
   startFailed: { id: "connection.notice.startFailed" },
   hubUnreachable: { id: "connection.notice.hubUnreachable" },
