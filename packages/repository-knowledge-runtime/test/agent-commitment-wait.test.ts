@@ -2,6 +2,7 @@ import {
   EMPTY_FORGE_OBSERVATION_LOG,
   retainForgeObservations,
   reviewCommentsOn,
+  unknownSessionWindow,
   agentMemoryHandOffText,
   agentMemoryItemId,
   anchorKey,
@@ -412,6 +413,36 @@ describe("whether a commitment's wait ended (ADR-0696)", () => {
       toolUseId: "toolu_curl",
     };
     expect(outcome([owner, review, curl])).toEqual({
+      outcome: "unchecked",
+      reason: "observation_unattributed",
+    });
+  });
+
+  it("never ends a wait on a comment inside a window of a session whose launch record did not read", () => {
+    const wait = waitOn("review_commented");
+    const pull = { kind: "pull_request" as const, repository: "o/r", number: 908 };
+    const review: ForgeObservation = {
+      anchor: pull,
+      event: "review_commented",
+      agentId: null,
+      source: "poll",
+      occurredAt: at(5),
+      forgeId: "PRR_unknown",
+      ownAccount: true,
+    };
+    // The session may be the holder's own: an unreadable launch record is never no record.
+    const unknown = { ...unknownSessionWindow(at(3), "toolu_unknown"), endedAt: at(7) };
+    const outcome = (observations: ForgeObservation[]) =>
+      commitmentWaitOutcome(
+        input(wait, {
+          comments: reviewCommentsOn(
+            { ...EMPTY_FORGE_OBSERVATION_LOG, observations },
+            { repository: "o/r", number: 908 },
+          ),
+        }),
+      );
+    expect(outcome([review])).toEqual({ outcome: "ended" });
+    expect(outcome([review, unknown])).toEqual({
       outcome: "unchecked",
       reason: "observation_unattributed",
     });
