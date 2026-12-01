@@ -70,7 +70,15 @@ A `required` rule never goes dormant by itself. No transition deletes a rule's t
 
 ### Where the lifecycle is stored
 
-Each owner rule has one `rule_profile` item in the store, `profile_<the rule's digest>`, holding its state, weight, scope, and why it last changed. A change is a new version of that item, so it never touches the rule's text, and `knowledge.rule.state_changed` or `knowledge.rule.weight_changed` names that version and the change's evidence. Until a rule has a profile, its state, weight, and scope are what its frontmatter says. Delivery reads the profile over the frontmatter. `lervo knowledge rules restore <rule-id>` returns a rule to `active` as the owner, with its text unchanged. While a repository holds its own rules, their lifecycle is not stored, and a change is refused with that reason.
+Each owner rule has one `rule_profile` item in the store, `profile_<the rule's digest>`, holding its state, weight, scope, and why it last changed, with the content hash of the rule text it was decided on. A change is a new version of that item, so it never touches the rule's text. `knowledge.rule.state_changed` or `knowledge.rule.weight_changed` names that version and the change's evidence and is recorded in the same transaction as the version, so neither exists without the other. A retried change that was already applied finds that event and records no second one.
+
+Until a rule has a profile, its state, weight, and scope are what its frontmatter says. Delivery reads the profile over the frontmatter while the rule's text is the one the profile was decided on. Once the owner rewrites the rule, the new text's scope and weight apply, except a weight Lervo raised on violations; the state Lervo decided and why stay.
+
+Each evidence reference counts once. A raise to `required` names three distinct `knowledge.rule.violation_observed` events of that rule from the last 30 days, and the store checks each before the change.
+
+`lervo knowledge rules restore <rule-id>` returns a rule to `active`, with its text unchanged. From the owner's own terminal it is recorded as `by: owner`. From an agent session (a Lervo agent or conversation, or a provider session), it is recorded as `by: lervo` and needs `--evidence <evt_…|sha256:…>`, such as the digest of the owner turn that asked for it, so an agent's action is never recorded as the owner's.
+
+While a repository holds its own rules, their lifecycle is not stored, and a change is refused with that reason.
 
 The `rule_profile` item kind is part of event schema 20 ([events](events.md)), the only schema the store writes at. Schema 19, as 0.76.0 shipped it, refuses it, and a 0.76.0 reader blocks the writer from activating 20. A profile version leaves the rule-set digest, the hash of the owner rules' text, unchanged.
 

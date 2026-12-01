@@ -69,8 +69,10 @@ export type KnowledgeRuleChangeRefusal =
   | "transition_invalid"
   /** A superseded rule names the rule that supersedes it, and not itself. */
   | "successor_required"
-  /** Lervo raises a weight to `required` only on three observed violations. */
+  /** Lervo raises a weight to `required` only on three distinct observed violations. */
   | "violations_required"
+  /** A violation reference is not a `knowledge.rule.violation_observed` of this rule in 30 days. */
+  | "violations_unverified"
   /** Lervo lowers only a weight it raised itself. */
   | "not_raised_by_lervo"
   /** Nothing would change. */
@@ -90,6 +92,33 @@ const EVIDENCE_REF = /^(?:evt_[A-Za-z0-9_]{1,64}|sha256:[a-f0-9]{64})$/u;
 
 /** Three `knowledge.rule.violation_observed` events within 30 days raise `normal` to `required`. */
 export const KNOWLEDGE_RULE_RAISE_VIOLATIONS = 3;
+export const KNOWLEDGE_RULE_VIOLATION_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** What the store holds under one event ID, as far as a violation check needs it. */
+export interface KnowledgeRuleEvidenceEvent {
+  type: string;
+  payload: { ruleId?: unknown; occurredAt?: unknown };
+}
+
+/**
+ * The violation references that are not a `knowledge.rule.violation_observed` of this rule within
+ * the 30 days before `now`. A raise to `required` names only verified ones, because `required` is
+ * the weight that holds commits for an acknowledgement.
+ */
+export function unverifiedKnowledgeRuleViolations(
+  ruleId: string,
+  evidenceRefs: readonly string[],
+  lookup: (eventId: string) => KnowledgeRuleEvidenceEvent | null,
+  now: Date,
+): string[] {
+  return [...new Set(evidenceRefs)].filter((ref) => {
+    const event = lookup(ref);
+    if (event === null || event.type !== "knowledge.rule.violation_observed") return true;
+    if (event.payload.ruleId !== ruleId) return true;
+    const age = now.getTime() - Date.parse(String(event.payload.occurredAt));
+    return !(age >= 0 && age <= KNOWLEDGE_RULE_VIOLATION_WINDOW_MS);
+  });
+}
 
 /** The reasons that lead to each state, and the states each may leave. */
 const STATE_REASONS: Readonly<
@@ -188,8 +217,10 @@ function decideWeight(
  */
 export function decideKnowledgeRuleChange(
   rule: KnowledgeRuleLifecycle,
-  request: KnowledgeRuleChangeRequest,
+  input: KnowledgeRuleChangeRequest,
 ): KnowledgeRuleChangeDecision {
+  // Each reference counts once.
+  const request = { ...input, evidenceRefs: [...new Set(input.evidenceRefs)] };
   if (request.by === "lervo" && request.evidenceRefs.length === 0)
     return refused("evidence_required");
   if (!request.evidenceRefs.every((ref) => EVIDENCE_REF.test(ref)))

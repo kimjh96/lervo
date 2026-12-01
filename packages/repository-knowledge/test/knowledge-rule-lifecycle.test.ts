@@ -2,11 +2,15 @@ import { describe, expect, it } from "vitest";
 
 import {
   conflictPairsToCheck,
+  currentKnowledgeRuleProfile,
   decideFromConflictCheck,
   decideKnowledgeRuleChange,
+  initialKnowledgeRuleProfile,
+  knowledgeRuleProfile,
   scopeDormancyRequests,
   scopeGoneRequests,
   sha256,
+  unverifiedKnowledgeRuleViolations,
   verifiedConflictEvidence,
   type KnowledgeRuleLifecycle,
   type KnowledgeRuleScopeState,
@@ -158,6 +162,103 @@ describe("rule state and weight changes (ADR-0687, rule lifecycle)", () => {
     expect(lower({ ...active, weight: "required" })).toEqual({
       outcome: "refused",
       refusal: "not_raised_by_lervo",
+    });
+  });
+});
+
+describe("evidence and the rule text a profile was decided on (ADR-0687, rule lifecycle)", () => {
+  it("counts each reference once, so one violation named three times raises nothing", () => {
+    expect(
+      decideKnowledgeRuleChange(active, {
+        kind: "weight",
+        toWeight: "required",
+        reason: "violations",
+        by: "lervo",
+        evidenceRefs: ["evt_1", "evt_1", "evt_1"],
+      }),
+    ).toEqual({ outcome: "refused", refusal: "violations_required" });
+  });
+
+  it("verifies each violation is this rule's, recorded, and within 30 days", () => {
+    const now = new Date("2026-12-01T10:00:00.000Z");
+    const events = new Map([
+      [
+        "evt_recent",
+        {
+          type: "knowledge.rule.violation_observed",
+          payload: { ruleId: "rule_a", occurredAt: "2026-11-30T10:00:00.000Z" },
+        },
+      ],
+      [
+        "evt_other",
+        {
+          type: "knowledge.rule.violation_observed",
+          payload: { ruleId: "rule_b", occurredAt: "2026-11-30T10:00:00.000Z" },
+        },
+      ],
+      [
+        "evt_old",
+        {
+          type: "knowledge.rule.violation_observed",
+          payload: { ruleId: "rule_a", occurredAt: "2026-10-31T09:59:59.000Z" },
+        },
+      ],
+      [
+        "evt_ack",
+        {
+          type: "knowledge.acknowledged",
+          payload: { ruleId: "rule_a", occurredAt: "2026-11-30T10:00:00.000Z" },
+        },
+      ],
+    ]);
+    const lookup = (eventId: string) => events.get(eventId) ?? null;
+    expect(
+      unverifiedKnowledgeRuleViolations(
+        "rule_a",
+        ["evt_recent", "evt_recent", "evt_other", "evt_old", "evt_ack", "evt_missing"],
+        lookup,
+        now,
+      ),
+    ).toEqual(["evt_other", "evt_old", "evt_ack", "evt_missing"]);
+  });
+
+  it("lets a rewritten rule's scope and stated weight win, and keeps what Lervo decided", () => {
+    const before = knowledgeRuleProfile(
+      "rule_a",
+      "---\nlervo:\n  durableInstruction:\n    scope:\n      paths: [apps/**]\n---\n\n# Rule\n\nText.\n",
+      sha256("before"),
+    )!;
+    const after = knowledgeRuleProfile(
+      "rule_a",
+      "---\nlervo:\n  durableInstruction:\n    weight: reference\n    scope:\n      paths: [packages/**]\n---\n\n# Rule\n\nNew text.\n",
+      sha256("after"),
+    )!;
+    const dormant = {
+      ...initialKnowledgeRuleProfile(before),
+      state: "dormant" as const,
+      dormantBecause: "scope_unmatched" as const,
+    };
+    // The same text: the profile holds.
+    expect(currentKnowledgeRuleProfile(before, dormant)).toBe(dormant);
+    expect(currentKnowledgeRuleProfile(after, dormant)).toMatchObject({
+      basedOn: sha256("after"),
+      state: "dormant",
+      dormantBecause: "scope_unmatched",
+      weight: "reference",
+      scope: { paths: ["packages/**"] },
+    });
+    // A weight Lervo raised on violations stays until Lervo lowers it.
+    const raised = {
+      ...dormant,
+      state: "active" as const,
+      dormantBecause: null,
+      weight: "required" as const,
+      raisedByLervo: true,
+    };
+    expect(currentKnowledgeRuleProfile(after, raised)).toMatchObject({
+      weight: "required",
+      raisedByLervo: true,
+      scope: { paths: ["packages/**"] },
     });
   });
 });

@@ -16,7 +16,10 @@ export interface KnowledgeRuleConflictVerdict {
   relation: "contradict" | "repeat" | "unrelated";
   /** The sentences that show the relation, each quoted from the rule it names. */
   citations: readonly { ruleId: string; sentence: string }[];
-  /** Names the check that produced this verdict, such as its event ID or model run. */
+  /**
+   * The event ID (`evt_…`) of the check that produced this verdict. It becomes the change's first
+   * evidence reference, which takes only an event ID or a sha256 digest, so a model run ID is refused.
+   */
   checkRef: string;
 }
 

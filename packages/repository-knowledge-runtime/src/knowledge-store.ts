@@ -100,16 +100,24 @@ function requireWritable(storage: KnowledgeStoreStorage): void {
     );
 }
 
-function append(
+export type KnowledgeStoreEventType = Extract<EventDraftV20["type"], `knowledge.${string}`>;
+
+/** An event a write records in the same transaction as the version it publishes. */
+export interface KnowledgeVersionEvent {
+  type: KnowledgeStoreEventType;
+  /** The payload without `occurredAt`, which the write sets. */
+  payload: Record<string, unknown>;
+}
+
+/** A store event draft, its ID derived from its type and payload so a repeat is the same event. */
+function draft(
   storage: KnowledgeStoreStorage,
-  type: Extract<EventDraftV20["type"], `knowledge.${string}`>,
+  type: KnowledgeStoreEventType,
   payload: Record<string, unknown>,
-): string {
+): EventDraftV20 {
   const id = sha256(JSON.stringify([type, payload])).slice(7, 39);
-  const eventId = `evt_${id}`;
-  if (storage.events.get(eventId)) return eventId;
-  storage.events.append({
-    eventId,
+  return {
+    eventId: `evt_${id}`,
     projectId: storage.manifest.projectId,
     runId: `run_${id}`,
     sessionId: `ses_${id}`,
@@ -119,8 +127,17 @@ function append(
     actor: { kind: "system" },
     policyVersion: sha256("lervo.knowledge-store.v1"),
     payload,
-  });
-  return eventId;
+  } as EventDraftV20;
+}
+
+function append(
+  storage: KnowledgeStoreStorage,
+  type: KnowledgeStoreEventType,
+  payload: Record<string, unknown>,
+): string {
+  const event = draft(storage, type, payload);
+  if (!storage.events.get(event.eventId)) storage.events.append(event);
+  return event.eventId;
 }
 
 /**
@@ -135,6 +152,8 @@ export async function writeKnowledge(
     contents: ReadonlyMap<string, Uint8Array>;
     writer: KnowledgeWriter;
     now?: Date;
+    /** Events the published version carries, recorded in one transaction with it. */
+    withVersion?: (version: number) => readonly KnowledgeVersionEvent[];
   },
 ): Promise<KnowledgeWriteDecision> {
   requireWritable(storage);
@@ -183,17 +202,29 @@ export async function writeKnowledge(
           occurredAt,
         });
       }
-      append(storage, "knowledge.version.published", {
-        projectId: storage.manifest.projectId,
-        version: decision.version,
-        manifestDigest: decision.manifestDigest,
-        baseVersion: decision.baseVersion,
-        requestId: input.request.requestId,
-        writer: decision.writer,
-        ruleSetDigest: decision.ruleSetDigest,
-        itemChanges: decision.itemChanges,
-        occurredAt,
-      });
+      {
+        const events = [
+          draft(storage, "knowledge.version.published", {
+            projectId: storage.manifest.projectId,
+            version: decision.version,
+            manifestDigest: decision.manifestDigest,
+            baseVersion: decision.baseVersion,
+            requestId: input.request.requestId,
+            writer: decision.writer,
+            ruleSetDigest: decision.ruleSetDigest,
+            itemChanges: decision.itemChanges,
+            occurredAt,
+          }),
+          ...(input.withVersion?.(decision.version) ?? []).map((event) =>
+            draft(storage, event.type, { ...event.payload, occurredAt }),
+          ),
+        ];
+        // A version and the events it carries are one write: neither is recorded without the other.
+        storage.events.transact((transaction) => {
+          for (const event of events)
+            if (!storage.events.get(event.eventId)) transaction.append(event);
+        });
+      }
       break;
     case "rejected":
       append(storage, "knowledge.write.failed", {
@@ -327,48 +358,4 @@ export function recordKnowledgeDeliveryObservation(
     evidence: "provider_transcript_match",
     occurredAt: now.toISOString(),
   });
-}
-
-/** One recorded rule change, as `knowledge.rule.state_changed` or `weight_changed` keeps it. */
-export type KnowledgeRuleChangeRecord =
-  | {
-      kind: "state";
-      ruleId: string;
-      version: number;
-      fromState: string | null;
-      toState: string;
-      by: "owner" | "lervo";
-      reason: string;
-      supersededBy: string | null;
-      evidenceRefs: readonly string[];
-    }
-  | {
-      kind: "weight";
-      ruleId: string;
-      version: number;
-      fromWeight: string;
-      toWeight: string;
-      by: "owner" | "lervo";
-      reason: string;
-      evidenceRefs: readonly string[];
-    };
-
-/** Records a rule change that a published version made; returns its event ID. */
-export function recordKnowledgeRuleChange(
-  storage: KnowledgeStoreStorage,
-  change: KnowledgeRuleChangeRecord,
-  now: Date = new Date(),
-): string {
-  requireWritable(storage);
-  const { kind, ...fields } = change;
-  return append(
-    storage,
-    kind === "state" ? "knowledge.rule.state_changed" : "knowledge.rule.weight_changed",
-    {
-      projectId: storage.manifest.projectId,
-      ...fields,
-      evidenceRefs: [...new Set(change.evidenceRefs)],
-      occurredAt: now.toISOString(),
-    },
-  );
 }

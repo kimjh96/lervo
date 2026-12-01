@@ -10,6 +10,7 @@ import {
   measureKnowledgeStoreUse,
   restoreKnowledgeRule,
   readKnowledgeRule,
+  type KnowledgeRuleRestorer,
   readKnowledgeSkill,
 } from "@lervo/repository-knowledge-runtime";
 
@@ -20,11 +21,12 @@ import {
   formatKnowledgeSkills,
   formatKnowledgeUse,
 } from "./knowledge-store-format.js";
+import { PROVIDER_SESSION_VARIABLES } from "./terminal-open-turns.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
 
 export const knowledgeStoreUsage = [
-  "  lervo knowledge rules [show <rule-id> | usage | restore <rule-id>] [--root <path>] [--json]",
+  "  lervo knowledge rules [show <rule-id> | usage | restore <rule-id> [--evidence <evt_…|sha256:…>...]] [--root <path>] [--json]",
   "  lervo knowledge skills [show <name>] [--root <path>] [--json]",
   "  lervo knowledge ack --version <n> [--applied <rule-id>...] [--session <provider-session-id>] [--agent <agent-id>] [--root <path>] [--json]",
 ].join("\n");
@@ -32,6 +34,27 @@ export const knowledgeStoreUsage = [
 const AGENT_ID = /^agt_[a-f0-9]{24}$/u;
 
 class KnowledgeStoreUsageError extends Error {}
+
+/**
+ * Who runs `rules restore`. A command an agent runs (a Lervo agent or conversation, or a provider
+ * session) restores as Lervo and must name its evidence; only the owner's own terminal restores
+ * as the owner, whose statement needs none.
+ */
+function knowledgeRuleRestorer(
+  environment: NodeJS.ProcessEnv,
+  evidence: readonly string[],
+): KnowledgeRuleRestorer {
+  const agent =
+    ["LERVO_AGENT_ID", "LERVO_CONVERSATION_ID", "CLAUDECODE"].some(
+      (variable) => environment[variable] !== undefined,
+    ) || PROVIDER_SESSION_VARIABLES.some(([, variable]) => environment[variable] !== undefined);
+  if (!agent) return { by: "owner" };
+  if (evidence.length === 0)
+    throw new KnowledgeStoreUsageError(
+      "An agent session restores a rule as Lervo: name the evidence with --evidence <evt_…|sha256:…>, such as the digest of the owner turn that asked for it.",
+    );
+  return { by: "lervo", evidenceRefs: evidence };
+}
 
 /**
  * The provider session this command runs in. Claude Code names it in its environment; a provider
@@ -60,7 +83,11 @@ async function withStorage<T>(
 }
 
 /** `lervo knowledge rules [show <rule-id>]`: the owner rules readers use now, with the version. */
-export async function runKnowledgeRules(args: string[], io: CliIo): Promise<number> {
+export async function runKnowledgeRules(
+  args: string[],
+  io: CliIo,
+  environment: NodeJS.ProcessEnv = process.env,
+): Promise<number> {
   const json = args.includes("--json");
   try {
     const { values, positionals } = parseArgs({
@@ -70,6 +97,7 @@ export async function runKnowledgeRules(args: string[], io: CliIo): Promise<numb
       options: {
         root: { type: "string" },
         json: { type: "boolean" },
+        evidence: { type: "string", multiple: true },
       },
     });
     const [action, ruleId] = positionals;
@@ -96,9 +124,10 @@ export async function runKnowledgeRules(args: string[], io: CliIo): Promise<numb
       return 0;
     }
     if (action === "restore" && ruleId !== undefined && positionals.length === 2) {
-      // The owner undoes a lifecycle change: the rule is active again, its text unchanged.
+      // Undoes a lifecycle change: the rule is active again, its text unchanged.
+      const restorer = knowledgeRuleRestorer(environment, values.evidence ?? []);
       const restored = await withStorage(io, values.root, (input) =>
-        restoreKnowledgeRule(input.storage, { ruleId }),
+        restoreKnowledgeRule(input.storage, { ruleId, restorer }),
       );
       io.stdout(
         json
