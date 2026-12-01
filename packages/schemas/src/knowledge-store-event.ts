@@ -42,23 +42,38 @@ const version = { type: "integer", minimum: 0 } as const;
 const contentHash = { anyOf: [sha256Schema, { type: "null" }] } as const;
 /** sha256 of the provider session id; the id itself never leaves the host. */
 const sessionDigest = sha256Schema;
-const itemKind = {
-  enum: [
-    "owner_rule",
-    "learned_skill",
-    "catalog_entry",
-    "normalization_result",
-    "canonicalization_result",
-    "claim",
-    "relation",
-    "citation",
-    "document_proposal",
-    "lifecycle_baseline",
-    // A rule's lifecycle profile (ADR-0687 rule lifecycle), from schema 20 only
-    // (`knowledgeStoreBeforeV20`).
-    "rule_profile",
-  ],
-} as const;
+/** The item kinds schema 20 knows, a closed set as 0.77.0 shipped it (`knowledgeStoreBeforeV21`). */
+export const knowledgeStoreItemKindsV20 = [
+  "owner_rule",
+  "learned_skill",
+  "catalog_entry",
+  "normalization_result",
+  "canonicalization_result",
+  "claim",
+  "relation",
+  "citation",
+  "document_proposal",
+  "lifecycle_baseline",
+  // A rule's lifecycle profile (ADR-0687 rule lifecycle), from schema 20 only
+  // (`knowledgeStoreBeforeV20`).
+  "rule_profile",
+] as const;
+/**
+ * The item kinds a writer of this release may publish: schema 20's and, from schema 21, an agent's
+ * memory entry (ADR-0693). A writer checks a kind against this list before it publishes.
+ */
+export const knowledgeStoreWritableItemKinds = [
+  ...knowledgeStoreItemKindsV20,
+  "agent_memory",
+] as const;
+/**
+ * From schema 21 a reader admits any kind of this shape, so a kind a later release adds folds as an
+ * opaque item without a new schema or writer activation (ADR-0693). Schemas 19 and 20 keep their
+ * closed sets through `knowledgeStoreBeforeV20` and `knowledgeStoreBeforeV21`.
+ */
+const itemKind = { type: "string", pattern: "^[a-z][a-z0-9_]{0,47}$" } as const;
+/** Memory entries a delivery or an observation names (ADR-0693), from schema 21 only. */
+const memoryIds = itemIds;
 const occurredAt = timestampSchema;
 
 function payload<const Id extends string, const Properties extends Record<string, unknown>>(
@@ -175,7 +190,7 @@ export const knowledgeDeliveryRecordedEventPayloadSchema = payload(
     adapter: { type: "string", pattern: "^[a-z][a-z0-9-]{0,31}$" },
     turnDigest: sha256Schema,
     version,
-    trigger: { enum: ["session_start", "prompt", "tool_call", "gate"] },
+    trigger: { enum: ["session_start", "prompt", "tool_call", "gate", "recall"] },
     /** `deny` refused the call with the loaded rules as its reason; it ran after a repeat. */
     decision: { enum: ["context", "deny"] },
     selectedRuleIds: itemIds,
@@ -191,22 +206,64 @@ export const knowledgeDeliveryRecordedEventPayloadSchema = payload(
       },
     },
     outputCharacters: { type: "integer", minimum: 0 },
+    /**
+     * From schema 21 (ADR-0693): the agent memory entries the delivery chose, those it gave the
+     * session, each as its subject line or its text with its anchors' state, and those it left out.
+     * `recall` is a delivery an agent asked for; `against_canon` is an entry an owner rule or an
+     * accepted decision overrides.
+     */
+    selectedMemoryIds: memoryIds,
+    loadedMemory: {
+      type: "array",
+      maxItems: 256,
+      items: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          itemId,
+          form: { enum: ["subject", "text"] },
+          anchors: { enum: ["none", "current", "stale", "unknown"] },
+        },
+        required: ["itemId", "form", "anchors"],
+      },
+    },
+    omittedMemory: {
+      type: "array",
+      maxItems: 256,
+      items: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          itemId,
+          reason: { enum: ["character_limit", "not_applicable", "against_canon"] },
+        },
+        required: ["itemId", "reason"],
+      },
+    },
     occurredAt,
   },
   // Schema 20 requires both and schema 19, as 0.76.0 shipped it, has neither
-  // (`knowledgeStoreBeforeV20`, `knowledgeStoreFromV20`).
-  ["adapter", "decision"],
+  // (`knowledgeStoreBeforeV20`, `knowledgeStoreFromV20`). The memory fields are schema 21's
+  // (`knowledgeStoreBeforeV21`).
+  ["adapter", "decision", "selectedMemoryIds", "loadedMemory", "omittedMemory"],
 );
 
-export const knowledgeDeliveryObservedEventPayloadSchema = payload("knowledge-delivery-observed", {
-  sessionDigest,
-  turnDigest: sha256Schema,
-  version,
-  observedRuleIds: itemIds,
-  unknownRuleIds: itemIds,
-  evidence: { enum: ["provider_transcript_match"] },
-  occurredAt,
-});
+export const knowledgeDeliveryObservedEventPayloadSchema = payload(
+  "knowledge-delivery-observed",
+  {
+    sessionDigest,
+    turnDigest: sha256Schema,
+    version,
+    observedRuleIds: itemIds,
+    unknownRuleIds: itemIds,
+    /** From schema 21: loaded memory entries the transcript shows, or does not (ADR-0693). */
+    observedMemoryIds: memoryIds,
+    unknownMemoryIds: memoryIds,
+    evidence: { enum: ["provider_transcript_match"] },
+    occurredAt,
+  },
+  ["observedMemoryIds", "unknownMemoryIds"],
+);
 
 export const knowledgeDeliveryAcknowledgedEventPayloadSchema = payload(
   "knowledge-delivery-acknowledged",
@@ -216,8 +273,11 @@ export const knowledgeDeliveryAcknowledgedEventPayloadSchema = payload(
     version,
     ruleSetDigest: sha256Schema,
     appliedRuleIds: itemIds,
+    /** From schema 21: the memory entries the agent says it applied (ADR-0693). */
+    appliedMemoryIds: memoryIds,
     occurredAt,
   },
+  ["appliedMemoryIds"],
 );
 
 export const knowledgeActionCheckedEventPayloadSchema = payload(
