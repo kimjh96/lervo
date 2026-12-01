@@ -67,9 +67,10 @@ export function initialKnowledgeRuleProfile(
 
 /**
  * The rule's lifecycle now. A profile decided on the rule's current text holds. Once the owner
- * rewrites the rule, the owner's statement wins for what the text states: its scope and its
- * weight follow the new text, except a weight Lervo raised on violations. The lifecycle fields
- * Lervo owns (state, why it is dormant, superseded, or retired, and the raise) stay as decided.
+ * rewrites the rule, the rewrite is the owner stating it again, and the owner can change any
+ * decision by saying so: the state, scope, and weight follow the new text, so a dormant,
+ * superseded, or retired rule the owner rewrites is delivered again. Only a weight Lervo raised on
+ * violations stays, and only while the new text names no weight of its own.
  */
 export function currentKnowledgeRuleProfile(
   rule: KnowledgeRuleProfile,
@@ -77,11 +78,11 @@ export function currentKnowledgeRuleProfile(
 ): StoredKnowledgeRuleProfile {
   if (stored === null || stored.ruleId !== rule.ruleId) return initialKnowledgeRuleProfile(rule);
   if (stored.basedOn === rule.contentHash) return stored;
+  const keepRaise = stored.raisedByLervo && rule.weightStated !== true;
   return {
-    ...stored,
-    basedOn: rule.contentHash,
-    scope: rule.scope,
-    weight: stored.raisedByLervo ? stored.weight : rule.weight,
+    ...initialKnowledgeRuleProfile(rule),
+    weight: keepRaise ? stored.weight : rule.weight,
+    raisedByLervo: keepRaise,
   };
 }
 

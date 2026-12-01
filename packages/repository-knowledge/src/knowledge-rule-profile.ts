@@ -30,6 +30,8 @@ export interface KnowledgeRuleProfile {
   text: string;
   contentHash: string;
   weight: KnowledgeRuleWeight;
+  /** Whether the rule's own text names its weight, rather than reading as `normal` by default. */
+  weightStated?: boolean;
   scope: KnowledgeRuleScope;
   state: KnowledgeRuleState;
   dormantBecause: KnowledgeRuleDormancy | null;
@@ -108,6 +110,7 @@ export function knowledgeRuleProfile(
     text,
     contentHash,
     weight: oneOf(fields.weight, WEIGHTS, "normal"),
+    weightStated: WEIGHTS.includes(fields.weight as KnowledgeRuleWeight),
     scope: {
       // The top-level `paths` list is the scope applied instruction preparation already reads.
       paths: [...new Set([...list<string>(metadata.paths), ...list<string>(scope.paths)])]

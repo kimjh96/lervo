@@ -222,7 +222,7 @@ describe("evidence and the rule text a profile was decided on (ADR-0687, rule li
     ).toEqual(["evt_other", "evt_old", "evt_ack", "evt_missing"]);
   });
 
-  it("lets a rewritten rule's scope and stated weight win, and keeps what Lervo decided", () => {
+  it("lets the owner's rewrite of a rule decide its state, scope, and stated weight again", () => {
     const before = knowledgeRuleProfile(
       "rule_a",
       "---\nlervo:\n  durableInstruction:\n    scope:\n      paths: [apps/**]\n---\n\n# Rule\n\nText.\n",
@@ -233,6 +233,12 @@ describe("evidence and the rule text a profile was decided on (ADR-0687, rule li
       "---\nlervo:\n  durableInstruction:\n    weight: reference\n    scope:\n      paths: [packages/**]\n---\n\n# Rule\n\nNew text.\n",
       sha256("after"),
     )!;
+    const unweighted = knowledgeRuleProfile(
+      "rule_a",
+      "---\nlervo:\n  durableInstruction:\n    scope:\n      paths: [packages/**]\n---\n\n# Rule\n\nOther text.\n",
+      sha256("unweighted"),
+    )!;
+    expect([after.weightStated, unweighted.weightStated]).toEqual([true, false]);
     const dormant = {
       ...initialKnowledgeRuleProfile(before),
       state: "dormant" as const,
@@ -240,14 +246,28 @@ describe("evidence and the rule text a profile was decided on (ADR-0687, rule li
     };
     // The same text: the profile holds.
     expect(currentKnowledgeRuleProfile(before, dormant)).toBe(dormant);
+    // A rewrite is the owner stating the rule again: it is active, with the new scope and weight.
     expect(currentKnowledgeRuleProfile(after, dormant)).toMatchObject({
       basedOn: sha256("after"),
-      state: "dormant",
-      dormantBecause: "scope_unmatched",
+      state: "active",
+      dormantBecause: null,
       weight: "reference",
       scope: { paths: ["packages/**"] },
     });
-    // A weight Lervo raised on violations stays until Lervo lowers it.
+    for (const inactive of [
+      { ...dormant, state: "superseded" as const, dormantBecause: null, supersededBy: "rule_b" },
+      {
+        ...dormant,
+        state: "retired" as const,
+        dormantBecause: null,
+        retiredBecause: "scope_gone" as const,
+      },
+    ])
+      expect(currentKnowledgeRuleProfile(after, inactive)).toMatchObject({
+        state: "active",
+        supersededBy: null,
+        retiredBecause: null,
+      });
     const raised = {
       ...dormant,
       state: "active" as const,
@@ -255,7 +275,13 @@ describe("evidence and the rule text a profile was decided on (ADR-0687, rule li
       weight: "required" as const,
       raisedByLervo: true,
     };
+    // A weight the owner writes wins over one Lervo raised on violations.
     expect(currentKnowledgeRuleProfile(after, raised)).toMatchObject({
+      weight: "reference",
+      raisedByLervo: false,
+    });
+    // A rewrite that names no weight keeps the raise, which Lervo may still lower.
+    expect(currentKnowledgeRuleProfile(unweighted, raised)).toMatchObject({
       weight: "required",
       raisedByLervo: true,
       scope: { paths: ["packages/**"] },
