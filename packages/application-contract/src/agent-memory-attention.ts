@@ -4,18 +4,22 @@ import type { OperatingAttentionItemBaseV1 } from "./operating-attention.js";
 /**
  * Hooks that could not tell which agent a session runs as (ADR-0693): the hosted launch records
  * did not read, so a `Stop` captured nothing and a session start, action, or prompt delivered no
- * memory, rather than guess. The item stands until a later hook reads the records again. One item
- * per checkout.
+ * memory, rather than guess. `action_required` while the records still do not read. Once a hook
+ * reads them again the item stays `informational` for seven days, saying what was lost, because
+ * the missed turns' memory is never recovered. One item per checkout.
  */
 export interface AgentMemoryUnattributedAttentionItemV1 extends OperatingAttentionItemBaseV1 {
   kind: "agent_memory_unattributed";
-  state: "action_required";
+  state: "action_required" | "informational";
   reason: "launch_records_unreadable";
-  /** The newest such hook. */
+  /** The first and the newest such hook. */
+  firstAt: string;
   since: string;
   ageSeconds: number;
-  /** Turns whose memory was not captured since the records last read. */
+  /** When a hook read the records again, or null while they still do not read. */
+  recoveredAt: string | null;
+  /** Turns whose memory was not captured. */
   captures: number;
-  /** Hook answers that carried no memory since the records last read. */
+  /** Hook answers that carried no memory. */
   deliveries: number;
 }

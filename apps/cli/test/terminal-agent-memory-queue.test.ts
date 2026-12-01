@@ -83,37 +83,89 @@ it("queues nothing and leaves attention when the launch records do not read", as
     reason: "launch_records_unreadable",
     firstAt: now.toISOString(),
     lastAt: now.toISOString(),
+    recoveredAt: null,
     captures: 1,
     deliveries: 0,
   });
   expect(agentMemoryUnattributedAttentionItems(unattributed, now)).toEqual([
     expect.objectContaining({
       kind: "agent_memory_unattributed",
+      state: "action_required",
       reason: "launch_records_unreadable",
       captures: 1,
       deliveries: 0,
       requiresUserAction: true,
     }),
   ]);
-  // Another skipped turn adds to the count; a Stop that reads the records clears it.
-  const stop = (environment: NodeJS.ProcessEnv) =>
+});
+
+it("keeps the record of turns it lost once the launch records read again, for a week", async () => {
+  const f = await fixture(false, "claude", true, true, 21);
+  const path = hostedLaunchRecordsPath({ LERVO_USER_STATE_DIRECTORY: f.userState });
+  const at = (minutes: number) => new Date(now.getTime() + minutes * 60_000);
+  const stop = (minutes: number) =>
     memorySessionAgent({
       root: f.root,
       provider: "claude",
       providerSessionId: "session",
       occasion: "capture",
-      occurredAt: new Date(now.getTime() + 1000).toISOString(),
-      environment,
+      occurredAt: at(minutes).toISOString(),
+      environment: servedBy(f.userState, juno),
     });
-  expect(await stop(servedBy(f.userState, juno))).toBeNull();
-  expect(await readAgentMemoryUnattributed(f.root)).toMatchObject({ captures: 2, deliveries: 0 });
+  await writeFile(path, "{ not json");
+  expect(await stop(0)).toBeNull();
+  expect(await stop(1)).toBeNull();
+  // The records read again: the session's agent is back, and the loss stays on record.
   await writeFile(path, `{"schemaVersion":1,"records":[]}`);
   await launch(f.userState, orin);
-  expect(await stop(servedBy(f.userState, juno))).toEqual({
-    agentId: orin,
-    conversationId: orinConversation,
+  expect(await stop(2)).toEqual({ agentId: orin, conversationId: orinConversation });
+  const recovered = await readAgentMemoryUnattributed(f.root);
+  expect(recovered).toMatchObject({
+    firstAt: at(0).toISOString(),
+    recoveredAt: at(2).toISOString(),
+    captures: 2,
   });
+  // A later readable Stop keeps the first recovery time.
+  await stop(3);
+  expect(await readAgentMemoryUnattributed(f.root)).toEqual(recovered);
+  expect(agentMemoryUnattributedAttentionItems(recovered, at(3))).toEqual([
+    expect.objectContaining({
+      state: "informational",
+      recoveredAt: at(2).toISOString(),
+      captures: 2,
+      requiresUserAction: false,
+    }),
+  ]);
+  // A week after recovery the item is gone, and the next readable Stop removes the record.
+  const week = 7 * 24 * 60 + 3;
+  expect(agentMemoryUnattributedAttentionItems(recovered, at(week))).toEqual([]);
+  await stop(week);
   expect(await readAgentMemoryUnattributed(f.root)).toBeNull();
+});
+
+it("adds a miss after recovery to the earlier loss", async () => {
+  const f = await fixture(false, "claude", true, true, 21);
+  const path = hostedLaunchRecordsPath({ LERVO_USER_STATE_DIRECTORY: f.userState });
+  const stop = (minutes: number) =>
+    memorySessionAgent({
+      root: f.root,
+      provider: "claude",
+      providerSessionId: "session",
+      occasion: "capture",
+      occurredAt: new Date(now.getTime() + minutes * 60_000).toISOString(),
+      environment: servedBy(f.userState, juno),
+    });
+  await writeFile(path, "{ not json");
+  await stop(0);
+  await writeFile(path, `{"schemaVersion":1,"records":[]}`);
+  await stop(1);
+  await writeFile(path, "{ not json");
+  await stop(2);
+  expect(await readAgentMemoryUnattributed(f.root)).toMatchObject({
+    firstAt: now.toISOString(),
+    recoveredAt: null,
+    captures: 2,
+  });
 });
 
 it("queues nothing before the writer selects schema 21", async () => {

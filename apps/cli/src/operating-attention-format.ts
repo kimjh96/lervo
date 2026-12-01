@@ -42,7 +42,7 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
   room_routing_unreadable: (item) =>
     `${item.path} · set aside · ${Math.floor(item.ageSeconds / 60)} minutes old · since ${item.since}`,
   agent_memory_unattributed: (item) =>
-    `${item.reason} · ${item.captures} not captured · ${item.deliveries} not delivered · latest ${item.since}`,
+    `${item.reason} · ${item.captures} not captured · ${item.deliveries} not delivered · from ${item.firstAt} · ${item.recoveredAt === null ? `latest ${item.since}` : `recovered ${item.recoveredAt}`}`,
   workspace_worktree_foreign: (item) =>
     `${item.path} · not a worktree of the repository · ${item.workspaceId}`,
   cli_resident_stale: (item) =>
