@@ -12,6 +12,12 @@ export interface ConversationSweepInput {
   /** No removal starts after this; the rest wait for the next sweep. */
   deadline: Date;
   now: Date;
+  /**
+   * Conversations the owner is reading, by workspace ID, as the ADE last reported them to the
+   * resident core; the sweep never removes one. Empty from the host resident, which sweeps only
+   * while no resident core runs, so no ADE shows anything.
+   */
+  shown: ReadonlySet<string>;
   /** The absolute path of `gh`, or null when this host has none; then `judgedBy` is `main_only`. */
   gh: string | null;
   /**

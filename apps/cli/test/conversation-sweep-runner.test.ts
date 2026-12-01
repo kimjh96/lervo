@@ -91,6 +91,7 @@ describe("runConversationSweep", () => {
     expect(outcome).toMatchObject({ status: "swept" });
     expect(sweep.inputs[0]).toMatchObject({
       dryRun: false,
+      shown: new Set(),
       limit: 20,
       gh: "/opt/homebrew/bin/gh",
       deadline: new Date("2026-12-01T12:05:00Z"),
@@ -122,12 +123,15 @@ describe("runConversationSweep", () => {
     await expect(
       runConversationSweep(early, {
         caller: "cli",
+        shown: new Set(["wsp_open"]),
         minimumGapMs: 0,
         reportPath,
         now: at("2026-12-01T12:10:00Z"),
         locateGh: withGh,
       }),
     ).resolves.toMatchObject({ status: "swept" });
+    // What the ADE shows reaches the sweep, which never removes it.
+    expect(early.inputs[0]?.shown).toEqual(new Set(["wsp_open"]));
   });
 
   it("lets one sweep run on a host at a time", async () => {

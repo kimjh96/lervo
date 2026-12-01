@@ -47,6 +47,11 @@ export interface SweepRunOptions {
   caller: SweepCaller;
   /** List what a sweep would remove and keep; nothing is removed and the report is not written. */
   dryRun?: boolean;
+  /**
+   * Conversations the ADE shows, which the sweep never removes. The resident core passes what
+   * the ADE last reported; it must not call the runner before the ADE's first report.
+   */
+  shown?: ReadonlySet<string>;
   /** The least time since the last sweep; the owner's own `lervo workspace sweep` passes 0. */
   minimumGapMs?: number;
   reportPath?: string;
@@ -232,6 +237,7 @@ async function sweepHeld(
       limit: SWEEP_LIMIT,
       deadline: new Date(start.getTime() + SWEEP_BUDGET_MS),
       now: start,
+      shown: options.shown ?? new Set(),
       gh,
       workstreamCopies: workstreamCopiesDirectory(path),
       onRemoved,
