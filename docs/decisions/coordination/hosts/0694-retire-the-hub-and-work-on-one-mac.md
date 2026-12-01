@@ -41,7 +41,7 @@ Each of these already has a defined no-Hub path. AGENTS.md invariant 1 requires 
       - the WSL units;
       - the Hub deployment;
       - the ADE's Hub line.
-   2. Before anything stops, every project a WSL `lervo-node-*` unit serves is confirmed to have a Mac checkout with a running resident. A project without one gets a Mac checkout first, or its pause is reported. None stops silently.
+   2. Before anything stops, every project a WSL `lervo-node-*` unit serves is confirmed to have a Mac checkout with a running resident. The owner decides which of those projects move to the Mac. A project that does not move has its pause reported as attention. None stops silently. A repository whose only copy is on the WSL disk, with no remote, is backed up to a recorded location before WSL stops.
    3. Every open owner-rule candidate on the Hub exchange is applied or resolved.
    4. The WSL residents stop, which ends the WSL host's lease, so two hosts never converge one project at once.
    5. The Mac switches each project to `standalone` and verifies one resident cycle per project. Convergence pauses for minutes between steps 4 and 5.
