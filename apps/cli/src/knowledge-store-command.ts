@@ -21,7 +21,7 @@ import {
   formatKnowledgeSkills,
   formatKnowledgeUse,
 } from "./knowledge-store-format.js";
-import { PROVIDER_SESSION_VARIABLES } from "./terminal-open-turns.js";
+import { terminalConfirmation, type TerminalConfirmation } from "./terminal-confirmation.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
 
@@ -36,24 +36,27 @@ const AGENT_ID = /^agt_[a-f0-9]{24}$/u;
 class KnowledgeStoreUsageError extends Error {}
 
 /**
- * Who runs `rules restore`. A command an agent runs (a Lervo agent or conversation, or a provider
- * session) restores as Lervo and must name its evidence; only the owner's own terminal restores
- * as the owner, whose statement needs none.
+ * Who `rules restore` is recorded as (rule lifecycle, "Restore"). By default the restore is Lervo's
+ * and must name its evidence. It is the owner's only when a person at an interactive terminal
+ * answers `yes` to the confirmation; no environment variable decides it, because an agent can run
+ * in a session without the variables Lervo knows, and no flag skips the question.
  */
-function knowledgeRuleRestorer(
-  environment: NodeJS.ProcessEnv,
+async function knowledgeRuleRestorer(
+  ruleId: string,
   evidence: readonly string[],
-): KnowledgeRuleRestorer {
-  const agent =
-    ["LERVO_AGENT_ID", "LERVO_CONVERSATION_ID", "CLAUDECODE"].some(
-      (variable) => environment[variable] !== undefined,
-    ) || PROVIDER_SESSION_VARIABLES.some(([, variable]) => environment[variable] !== undefined);
-  if (!agent) return { by: "owner" };
-  if (evidence.length === 0)
+  confirm: TerminalConfirmation,
+): Promise<KnowledgeRuleRestorer> {
+  if (evidence.length > 0) return { by: "lervo", evidenceRefs: evidence };
+  const answer = await confirm(
+    `Restore owner rule ${ruleId} to active, recorded as your own decision? Type yes to confirm: `,
+  );
+  if (answer === null)
     throw new KnowledgeStoreUsageError(
-      "An agent session restores a rule as Lervo: name the evidence with --evidence <evt_…|sha256:…>, such as the digest of the owner turn that asked for it.",
+      "Without an interactive terminal, a restore is recorded as Lervo and needs its evidence: name it with --evidence <evt_…|sha256:…>, such as the digest of the owner turn that asked for it. Nothing was changed.",
     );
-  return { by: "lervo", evidenceRefs: evidence };
+  if (!answer)
+    throw new KnowledgeStoreUsageError("The restore was not confirmed. Nothing was changed.");
+  return { by: "owner" };
 }
 
 /**
@@ -86,7 +89,7 @@ async function withStorage<T>(
 export async function runKnowledgeRules(
   args: string[],
   io: CliIo,
-  environment: NodeJS.ProcessEnv = process.env,
+  confirm: TerminalConfirmation = terminalConfirmation,
 ): Promise<number> {
   const json = args.includes("--json");
   try {
@@ -125,7 +128,7 @@ export async function runKnowledgeRules(
     }
     if (action === "restore" && ruleId !== undefined && positionals.length === 2) {
       // Undoes a lifecycle change: the rule is active again, its text unchanged.
-      const restorer = knowledgeRuleRestorer(environment, values.evidence ?? []);
+      const restorer = await knowledgeRuleRestorer(ruleId, values.evidence ?? [], confirm);
       const restored = await withStorage(io, values.root, (input) =>
         restoreKnowledgeRule(input.storage, { ruleId, restorer }),
       );

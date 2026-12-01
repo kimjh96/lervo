@@ -27,7 +27,7 @@ import {
   readKnowledgeStore,
   writeKnowledge,
 } from "@lervo/repository-knowledge-runtime";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { runEventContractCommand } from "../src/event-contract-command.js";
 import { EMPTY_KNOWLEDGE_STORE_NOTICE } from "../src/knowledge-store-format.js";
@@ -36,6 +36,7 @@ import {
   runKnowledgeRules,
   runKnowledgeSkills,
 } from "../src/knowledge-store-command.js";
+import type { TerminalConfirmation } from "../src/terminal-confirmation.js";
 import type { CliIo } from "../src/types.js";
 
 const execute = promisify(execFile);
@@ -153,6 +154,10 @@ async function migrate(root: string, rules: Map<string, string>) {
     await storage.close();
   }
 }
+
+const yes: TerminalConfirmation = async () => true;
+const no: TerminalConfirmation = async () => false;
+const noTerminal: TerminalConfirmation = async () => null;
 
 describe("lervo knowledge rules, skills, and ack (ADR-0687)", () => {
   it("reads the repository's rule files until the repository migrates", async () => {
@@ -355,8 +360,8 @@ describe("the rule lifecycle in the store (ADR-0687, rule lifecycle)", () => {
       await storage.close();
     }
     const restore = io(root);
-    // The owner's own terminal: no agent or provider session in the environment.
-    expect(await runKnowledgeRules(["restore", ruleId, "--json"], restore.value, {})).toBe(0);
+    // A person at an interactive terminal confirms the restore as their own decision.
+    expect(await runKnowledgeRules(["restore", ruleId, "--json"], restore.value, yes)).toBe(0);
     expect(JSON.parse(restore.stdout.join(""))).toMatchObject({ ruleId, state: "active" });
     const changes = (await events(root))
       .filter((event) => event.type === "knowledge.rule.state_changed")
@@ -384,7 +389,7 @@ describe("the rule lifecycle in the store (ADR-0687, rule lifecycle)", () => {
   it("refuses lifecycle changes while the repository holds its rules", async () => {
     const root = await repository();
     const restore = io(root);
-    expect(await runKnowledgeRules(["restore", ruleId], restore.value, {})).toBe(1);
+    expect(await runKnowledgeRules(["restore", ruleId], restore.value, yes)).toBe(1);
     expect(restore.stderr.join("")).toContain("still holds its owner rules");
   });
 
@@ -409,30 +414,48 @@ describe("the rule lifecycle in the store (ADR-0687, rule lifecycle)", () => {
       },
     });
 
-  it("records an agent session's restore as Lervo, and only with evidence", async () => {
+  it("records a restore as Lervo with evidence, and as the owner only on a confirmed terminal", async () => {
     const root = await repository();
     await migrate(root, new Map([[ruleId, scoped]]));
-    await withStore(root, sleep);
-    const agent = { LERVO_AGENT_ID: agentId };
-    const refused = io(root);
-    expect(await runKnowledgeRules(["restore", ruleId], refused.value, agent)).toBe(1);
-    expect(refused.stderr.join("")).toContain("--evidence");
-    const provider = io(root);
-    expect(
-      await runKnowledgeRules(["restore", ruleId], provider.value, { CODEX_THREAD_ID: "thread" }),
-    ).toBe(1);
-    const turn = sha256("owner turn asking for the restore");
-    const restored = io(root);
-    expect(
-      await runKnowledgeRules(["restore", ruleId, "--evidence", turn], restored.value, agent),
-    ).toBe(0);
-    expect(
+    const changes = async () =>
       (await events(root))
         .filter((event) => event.type === "knowledge.rule.state_changed")
-        .map((event) => event.payload),
-    ).toMatchObject([
+        .map((event) => event.payload);
+    const restore = async (args: string[], confirm: TerminalConfirmation) => {
+      const output = io(root);
+      const status = await runKnowledgeRules(["restore", ruleId, ...args], output.value, confirm);
+      return { status, stderr: output.stderr.join("") };
+    };
+    await withStore(root, sleep);
+
+    // No terminal and no evidence: an agent with no identity variables, a script, or a pipe.
+    // Whatever the environment holds, the restore is refused, never recorded as the owner's.
+    const unmanaged = await restore([], noTerminal);
+    expect(unmanaged.status).toBe(1);
+    expect(unmanaged.stderr).toContain("--evidence");
+    expect(unmanaged.stderr).toContain("Nothing was changed");
+    expect(await changes()).toHaveLength(1);
+
+    // A terminal where the person answers no changes nothing either.
+    const declined = await restore([], no);
+    expect(declined.status).toBe(1);
+    expect(declined.stderr).toContain("not confirmed");
+    expect(await changes()).toHaveLength(1);
+
+    // Evidence makes it Lervo's restore, without asking, whoever runs it.
+    const turn = sha256("owner turn asking for the restore");
+    const asked = vi.fn(noTerminal);
+    expect((await restore(["--evidence", turn], asked)).status).toBe(0);
+    expect(asked).not.toHaveBeenCalled();
+    await withStore(root, sleep);
+
+    // Only a person who types yes at the terminal records the owner's decision.
+    expect((await restore([], yes)).status).toBe(0);
+    expect(await changes()).toMatchObject([
       { toState: "dormant", by: "lervo" },
       { toState: "active", by: "lervo", reason: "restored", evidenceRefs: [turn] },
+      { toState: "dormant", by: "lervo" },
+      { toState: "active", by: "owner", reason: "restored", evidenceRefs: [] },
     ]);
   });
 
