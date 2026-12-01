@@ -11,6 +11,8 @@ export {
 } from "./plan-ledger-store.js";
 export { closePlanItemsFromAssessment } from "./plan-ledger-closure.js";
 export { createAnchorProbes, type AnchorProbeOptions } from "./anchor-probes.js";
+// The `gh` the forge poll runs, with the owner's login-shell PATH, as publication runs it.
+export { ghRunner } from "./knowledge-publication-github-cli.js";
 export {
   acknowledgeKnowledge,
   AGENT_MEMORY_EVENT_SCHEMA_VERSION,

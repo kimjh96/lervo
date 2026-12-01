@@ -93,7 +93,7 @@ export interface CommitmentGatePorts {
 }
 
 /** The `agent.commitment.resumed` records event resume wrote, newest first and bounded. */
-function resumedIn(project: ProjectStorage): ResumedCommitmentRecord[] {
+export function resumedIn(project: ProjectStorage): ResumedCommitmentRecord[] {
   const events = project.events;
   const records =
     events.listNewestFirst?.({ types: ["agent.commitment.resumed"], limit: RESUMED_RECORDS }) ??

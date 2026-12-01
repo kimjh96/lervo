@@ -17,7 +17,8 @@ import { lines } from "./core-link-lines.js";
 import { ListChangeLink } from "./core-link-list-change-link.js";
 import { DECODER_ROOM_WAIT_MS, ROOM_RESTORE_WAIT_MS, within } from "./core-link-wait.js";
 import { failedResponse, startedResponse } from "./core-link-responses.js";
-import { RoomLink, type RoomOutput, roomReads } from "./room-link.js";
+import { coreLinkRooms } from "./core-link-rooms.js";
+import { type RoomLink, type RoomOutput, roomReads } from "./room-link.js";
 import { roomTranscriptContent } from "./room-transcript-content.js";
 import type { RoomDelivery } from "./room-router.js";
 import { TurnUsageQueue } from "./core-link-usage-queue.js";
@@ -59,28 +60,7 @@ export class CoreLinkServer {
       this.handlers.recordTurnUsage(sessionId, accounting, usage),
     );
     this.changes = new ListChangeLink(handlers.watchListChanges, write);
-    this.rooms = new RoomLink(
-      handlers.loadRoomContext,
-      (task) => this.wait(task),
-      handlers.pendingStarts,
-      undefined,
-      handlers.recordRoomEvents,
-      handlers.writeConversationNote,
-      handlers.pendingSends === undefined || handlers.settleSend === undefined
-        ? undefined
-        : {
-            load: handlers.pendingSends,
-            settle: handlers.settleSend,
-            ...(handlers.noteOwnerTurn === undefined ? {} : { ownerSpoke: handlers.noteOwnerTurn }),
-          },
-      handlers.roomRouting === undefined || handlers.readDeliveredTurn === undefined
-        ? undefined
-        : { file: handlers.roomRouting, readTurn: handlers.readDeliveredTurn },
-      handlers.turnChecks,
-      handlers.takeCommitmentNotices === undefined
-        ? undefined
-        : (agentId, workspaceId) => handlers.takeCommitmentNotices!(agentId, workspaceId),
-    );
+    this.rooms = coreLinkRooms(handlers, (task) => this.wait(task));
   }
 
   /** Serves until the input ends or a malformed line arrives, then lets running commands finish. */
