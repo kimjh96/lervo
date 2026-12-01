@@ -20,9 +20,15 @@ import {
 } from "@lervo/repository-knowledge";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import {
+  agentMemoryCanonKey,
+  readAgentMemoryCanonState,
+  writeAgentMemoryCanonState,
+} from "../src/agent-memory-canon-state.js";
 import { riseAgentMemory } from "../src/agent-memory-rise.js";
 import { readAgentMemory, recordAgentMemory } from "../src/agent-memory-store.js";
 import { runGovernedCaptureCall } from "../src/instruction-capture-assessment.js";
+import { readDeliverableKnowledgeRules } from "../src/knowledge-store-reads.js";
 
 vi.mock("../src/instruction-capture-assessment.js", () => ({ runGovernedCaptureCall: vi.fn() }));
 const governed = vi.mocked(runGovernedCaptureCall);
@@ -200,6 +206,120 @@ describe("learning as a team (ADR-0693 decision 8)", () => {
     expect(
       await riseAgentMemory(context(storage), storage, { roles: async () => roles }),
     ).toMatchObject({ rose: 0 });
+  });
+
+  it("raises nothing from lessons that cite the same evidence", async () => {
+    const storage = await project();
+    const shared = { kind: "pull_request" as const, repository: "o/r", number: 900 };
+    const cite = (turn: string) => ({
+      origin: "turn_capture" as const,
+      sessionDigest: null,
+      workDigest: sha256(turn),
+      evidence: [shared],
+    });
+    await remember(
+      storage,
+      lesson(noel, "build/hook-bundle", "turn-1", { source: cite("turn-1") }),
+    );
+    await remember(
+      storage,
+      lesson(haru, "runtime/bundle-check", "turn-2", { source: cite("turn-2") }),
+    );
+    answer({
+      agent_memory_rise: {
+        schemaVersion: 1,
+        groups: [
+          {
+            indexes: [0, 1],
+            subject: "build/hook-bundle",
+            text: "Build it first.",
+            shape: "procedure",
+          },
+        ],
+      },
+      agent_memory_rise_check: { schemaVersion: 1, verdicts: [{ index: 0, verdict: "agree" }] },
+    });
+    // One event two agents saw is not a lesson.
+    expect(
+      await riseAgentMemory(context(storage), storage, { roles: async () => roles }),
+    ).toMatchObject({ rose: 0 });
+  });
+
+  it("never writes a rise onto a lesson already there, such as one the owner retired", async () => {
+    const storage = await project();
+    await remember(storage, lesson(noel, "build/hook-bundle", "turn-1"));
+    await remember(storage, lesson(haru, "runtime/bundle-check", "turn-2"));
+    const retired = await remember(storage, {
+      ...lesson(noel, "build/hook-bundle", "turn-0"),
+      level: "role",
+      source: { origin: "rise", sessionDigest: null, workDigest: null, evidence: [] },
+      rise: {
+        role: "core-engineer",
+        sources: [`memory_${"1".repeat(24)}`, `memory_${"2".repeat(24)}`],
+        shape: "procedure",
+        at: now.toISOString(),
+      },
+      dormant: { reason: "retired", at: now.toISOString() },
+    } as AgentMemoryEntry);
+    answer({
+      agent_memory_rise: {
+        schemaVersion: 1,
+        groups: [
+          {
+            indexes: [0, 1],
+            subject: "build/hook-bundle",
+            text: "Build it first.",
+            shape: "procedure",
+          },
+        ],
+      },
+      agent_memory_rise_check: { schemaVersion: 1, verdicts: [{ index: 0, verdict: "agree" }] },
+    });
+    expect(
+      await riseAgentMemory(context(storage), storage, { roles: async () => roles }),
+    ).toMatchObject({ rose: 0 });
+    const still = (await readAgentMemory(storage, null)).entries.find(
+      (entry) => entry.itemId === retired.itemId,
+    );
+    expect(still?.entry.dormant).toMatchObject({ reason: "retired" });
+  });
+
+  it("offers a lasting team lesson once, and only after the check against canon settled it", async () => {
+    const storage = await project();
+    const root = storage.paths.repositoryRoot;
+    const lasting = await remember(storage, {
+      ...lesson(noel, "review/ask-twice", "turn-9"),
+      kind: "decision",
+      level: "repository",
+      source: { origin: "rise", sessionDigest: null, workDigest: null, evidence: [] },
+      rise: {
+        role: null,
+        sources: [`memory_${"1".repeat(24)}`, `memory_${"2".repeat(24)}`],
+        shape: "instruction",
+        at: new Date(now.getTime() - 15 * 86_400_000).toISOString(),
+      },
+    } as AgentMemoryEntry);
+    const run = (at: Date) =>
+      riseAgentMemory({ ...context(storage), now: () => at }, storage, {
+        roles: async () => roles,
+      });
+    // Not checked against the owner rules yet: no offer, and no claim of a check that never ran.
+    expect(await run(now)).toMatchObject({ offered: 0 });
+    const stored = (await readAgentMemory(storage, null)).entries.find(
+      (entry) => entry.itemId === lasting.itemId,
+    )!;
+    const rules = await readDeliverableKnowledgeRules(storage, root);
+    const state = await readAgentMemoryCanonState(root);
+    state.checked[agentMemoryCanonKey(stored, rules.ruleSetDigest)] = "consistent";
+    await writeAgentMemoryCanonState(root, state);
+    const later = new Date(now.getTime() + 7 * 3_600_000);
+    expect(await run(later)).toMatchObject({ offered: 1 });
+    expect((await readEffectNotices(root)).at(-1)).toMatchObject({
+      effect: "agent_memory_rule_offer",
+      crossCheck: { reviewers: ["check against owner rules"] },
+    });
+    // Once, even after the notice journal moved on.
+    expect(await run(new Date(later.getTime() + 7 * 3_600_000))).toMatchObject({ offered: 0 });
   });
 
   it("reads only a group of at least two agents' lessons", () => {
