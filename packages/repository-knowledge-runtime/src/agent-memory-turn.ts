@@ -72,7 +72,7 @@ function git(root: string, args: string[]): Promise<{ ok: boolean; out: string }
 
 const REVERT_LINE = /This reverts (?:commit )?([0-9a-fA-F]{7,40})\b/gu;
 /** Commits whose committer time falls this far outside the turn still count as its own. */
-const CLOCK_SLACK_MS = 60_000;
+const CLOCK_SKEW_MS = 60_000;
 
 /**
  * The turn's own commits, newest first and bounded, and the reverts among them. Only commits on
@@ -94,8 +94,8 @@ export async function turnCommits(
     `${before}..${after}`,
   ]);
   if (!log.ok) return none;
-  const started = Date.parse(turn.startedAt) - CLOCK_SLACK_MS;
-  const ended = Date.parse(turn.enqueuedAt) + CLOCK_SLACK_MS;
+  const started = Date.parse(turn.startedAt) - CLOCK_SKEW_MS;
+  const ended = Date.parse(turn.enqueuedAt) + CLOCK_SKEW_MS;
   const commits: string[] = [];
   const pairs: AgentMemoryTurnRead["reverts"] = [];
   for (const record of log.out.split("\u0001")) {
