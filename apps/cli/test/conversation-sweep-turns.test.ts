@@ -55,19 +55,20 @@ describe("when each session's last turn ended", () => {
         ["a", 1],
       ]),
     );
-    const last = lastTurnsByDigest(history.events, now);
-    expect(last).toEqual(
-      new Map([
+    const turnsRead = lastTurnsByDigest(history.events, now);
+    expect(turnsRead).toEqual({
+      last: new Map([
         ["a", Date.parse(daysAgo(1))],
         ["b", Date.parse(daysAgo(2))],
       ]),
-    );
+      complete: true,
+    });
     // It reads back to the first event outside the window, not the 30-day-old one before it.
     expect(history.read()).toBe(5);
   });
 
   it("names a conversation's newest turn, a new conversation's listing, or the window's start", () => {
-    const last = new Map([["a", Date.parse(daysAgo(1))]]);
+    const last = { last: new Map([["a", Date.parse(daysAgo(1))]]), complete: true };
     expect(lastTurnEndedAt(last, ["a", "b"], null, now)).toBe(daysAgo(1));
     // No turn yet, listed an hour ago: not quiet.
     const hourAgo = new Date(now - 60 * 60 * 1000).toISOString();
@@ -76,5 +77,14 @@ describe("when each session's last turn ended", () => {
     expect(lastTurnEndedAt(last, ["c"], daysAgo(20), now)).toBe(
       new Date(now - TURN_WINDOW_MS).toISOString(),
     );
+  });
+
+  it("says when the page bound stopped it, and then takes a session it never reached as just used", () => {
+    // 40 full pages of one busy session's turns, all within the window.
+    const busy = Array.from({ length: 40 * 500 + 1 }, (): [string, number] => ["busy", 1]);
+    const read = lastTurnsByDigest(store(turns(busy)).events, now);
+    expect(read.complete).toBe(false);
+    expect(lastTurnEndedAt(read, ["quiet"], null, now)).toBe(new Date(now).toISOString());
+    expect(lastTurnEndedAt(read, ["busy"], null, now)).toBe(daysAgo(1));
   });
 });

@@ -142,4 +142,13 @@ describe("what a conversation's worktree holds", () => {
       unrebuildableIgnored: 1,
     });
   });
+
+  it("finds a commit a hard reset left that no branch or remote holds", async () => {
+    const worktree = await conversation("reset");
+    commit(worktree, "dropped");
+    git(worktree, "reset", "-q", "--hard", "main");
+    const facts = await worktreeFacts(root, worktree, "lervo/reset-abcdef");
+    expect(facts.worktree.unpushed).toBe(false);
+    expect(facts.worktree.reflogOnly).toBe(true);
+  });
 });

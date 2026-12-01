@@ -15,8 +15,21 @@ const MAXIMUM_PAGES = 40;
 
 type TurnEvents = Pick<EventStore, "list" | "listNewestFirst">;
 
-/** Pages of `terminal.turn.observed`, newest first, falling back to forward pages when needed. */
-function* newestFirst(events: TurnEvents): Generator<EventEnvelope[]> {
+/** The newest turn of each session digest the sweep read, and whether it read the whole window. */
+export interface LastTurns {
+  last: Map<string, number>;
+  /**
+   * False when the page bound stopped the read before the window's start. A digest it did not
+   * reach may have had a turn the read never saw.
+   */
+  complete: boolean;
+}
+
+/**
+ * Pages of `terminal.turn.observed`, newest first, falling back to forward pages when needed.
+ * Answers false when it stopped at the page bound with more to read.
+ */
+function* newestFirst(events: TurnEvents): Generator<EventEnvelope[], boolean> {
   const types = ["terminal.turn.observed"];
   if (events.listNewestFirst !== undefined) {
     let beforeSeq: number | undefined;
@@ -26,12 +39,12 @@ function* newestFirst(events: TurnEvents): Generator<EventEnvelope[]> {
         limit: PAGE,
         ...(beforeSeq === undefined ? {} : { beforeSeq }),
       });
-      if (found.length === 0) return;
+      if (found.length === 0) return true;
       yield found;
-      if (found.length < PAGE) return;
+      if (found.length < PAGE) return true;
       beforeSeq = found.at(-1)!.seq;
     }
-    return;
+    return false;
   }
   // A store without the newest-first read pages forward through the whole history once.
   const all: EventEnvelope[] = [];
@@ -43,46 +56,53 @@ function* newestFirst(events: TurnEvents): Generator<EventEnvelope[]> {
     afterSeq = found.at(-1)!.seq;
   }
   yield all.reverse();
+  return true;
 }
 
 /**
  * The newest `occurredAt` of each session digest's turns within the window before `now`, in
- * epoch milliseconds. A digest absent from the map has had no turn in the window.
+ * epoch milliseconds. A digest absent from `last` has had no turn in the window, when the read
+ * is `complete`.
  */
-export function lastTurnsByDigest(events: TurnEvents, now: number): Map<string, number> {
+export function lastTurnsByDigest(events: TurnEvents, now: number): LastTurns {
   const from = now - TURN_WINDOW_MS;
   const last = new Map<string, number>();
-  for (const page of newestFirst(events)) {
-    for (const event of page) {
+  const pages = newestFirst(events);
+  for (;;) {
+    const next = pages.next();
+    if (next.done === true) return { last, complete: next.value };
+    for (const event of next.value) {
       const at = Date.parse(event.occurredAt);
       if (!Number.isFinite(at)) continue;
       // Newest first: everything after the first old event is older still.
-      if (at < from) return last;
+      if (at < from) return { last, complete: true };
       const digest = (event.payload as Record<string, unknown>).providerSessionDigest;
       if (typeof digest !== "string") continue;
       if ((last.get(digest) ?? 0) < at) last.set(digest, at);
     }
   }
-  return last;
 }
 
 /**
  * When a conversation's last turn ended: the newest turn of any of its sessions in the window.
  * With none, its newest launch's `listedAt` when that falls inside the window, so a conversation
  * that has not run a turn yet is not taken for an old one; otherwise a time at the window's start,
- * so it counts as quieter than the longest wait.
+ * so it counts as quieter than the longest wait. When the read stopped short and found no turn of
+ * the conversation, a turn it never reached may be recent, so the conversation counts as just
+ * used and waits; the sweep never takes an unread history for a quiet one.
  */
 export function lastTurnEndedAt(
-  lastTurns: ReadonlyMap<string, number>,
+  turns: LastTurns,
   digests: readonly string[],
   listedAt: string | null,
   now: number,
 ): string {
   let newest: number | null = null;
   for (const digest of digests) {
-    const at = lastTurns.get(digest);
+    const at = turns.last.get(digest);
     if (at !== undefined && (newest === null || at > newest)) newest = at;
   }
+  if (newest === null && !turns.complete) newest = now;
   if (newest === null && listedAt !== null) {
     const listed = Date.parse(listedAt);
     if (Number.isFinite(listed) && listed > now - TURN_WINDOW_MS) newest = listed;

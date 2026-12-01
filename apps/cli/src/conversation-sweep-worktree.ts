@@ -27,6 +27,7 @@ const OPERATIONS = [
 ];
 const COMMIT = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u;
 const CHECKOUT = /^checkout: moving from (\S+) to (\S+)$/u;
+const RESET = "reset: moving to ";
 
 /** What the sweep needs from a worktree, beyond the rules' own facts. */
 export interface WorktreeFacts {
@@ -63,17 +64,29 @@ const refExists = (root: string, ref: string) =>
     () => false,
   );
 
-/** The worktree's `HEAD` reflog: the branches it checked out, and the detached commits it left. */
+/**
+ * The worktree's `HEAD` reflog: the branches it checked out, and the commits `HEAD` left that only
+ * this reflog may reach, by leaving a detached `HEAD` or by a reset.
+ */
 async function checkouts(worktree: string): Promise<{ branches: string[]; left: string[] }> {
-  const log = await runGit(worktree, ["reflog", "show", "--format=%gs", "HEAD"]).catch(() => "");
+  const log = await runGit(worktree, ["reflog", "show", "--format=%H %gs", "HEAD"]).catch(() => "");
+  // Newest first: the entry after a reset names the commit `HEAD` was on before it.
+  const entries = lines(log).map((line) => {
+    const space = line.indexOf(" ");
+    return { commit: line.slice(0, space), subject: line.slice(space + 1) };
+  });
   const branches = new Set<string>();
   const left = new Set<string>();
-  for (const line of lines(log)) {
-    const match = CHECKOUT.exec(line);
+  for (const [index, { subject }] of entries.entries()) {
+    if (subject.startsWith(RESET)) {
+      const before = entries[index + 1]?.commit;
+      if (before !== undefined && COMMIT.test(before)) left.add(before);
+      continue;
+    }
+    const match = CHECKOUT.exec(subject);
     if (match === null) continue;
     const [, from = "", to = ""] = match;
     for (const name of [from, to]) if (!COMMIT.test(name)) branches.add(name);
-    // Leaving a detached `HEAD` can leave commits only this reflog reaches.
     if (COMMIT.test(from)) left.add(from);
   }
   return { branches: [...branches], left: [...left] };
