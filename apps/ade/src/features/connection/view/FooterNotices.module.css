@@ -25,6 +25,48 @@
   background: var(--color-surface-hover);
 }
 
+/* A notice whose sentence fills the line alone takes two rows: the whole sentence first, then "+N"
+   and the action, aligned with the sentence. It never ends in an ellipsis. */
+.line[data-rows="two"] {
+  flex-wrap: wrap;
+  row-gap: var(--space-2);
+  height: auto;
+  padding-block: var(--space-2);
+}
+
+.line[data-rows="two"] > .summary {
+  flex-basis: 100%;
+  min-height: var(--size-control-sm);
+}
+
+.line[data-rows="two"] .text {
+  overflow: visible;
+  line-height: var(--type-meta-line-height);
+  white-space: normal;
+}
+
+/* A sentence that wraps in the narrowest sidebar keeps its dot on its first line. */
+.line[data-rows="two"] > .summary {
+  align-items: flex-start;
+  padding-block-start: calc(
+    (var(--size-control-sm) - var(--type-meta-size) * var(--type-meta-line-height)) / 2
+  );
+}
+
+.line[data-rows="two"] .dot {
+  margin-block-start: calc(
+    (var(--type-meta-size) * var(--type-meta-line-height) - var(--size-dot-attention)) / 2
+  );
+}
+
+.second {
+  display: flex;
+  flex-basis: 100%;
+  gap: var(--space-6);
+  align-items: center;
+  padding-inline-start: calc(var(--size-dot-attention) + var(--space-6));
+}
+
 /* The part of the line that opens its details: everything but the action. */
 .summary {
   display: flex;
