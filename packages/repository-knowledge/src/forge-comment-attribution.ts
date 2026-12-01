@@ -30,6 +30,11 @@ export interface AttributedReviewComment {
    * hook record left: it may be a holder's own, so it neither ends a wait nor counts as anyone's.
    */
   readonly unattributed?: true;
+  /**
+   * Polled as the shared account's, past the window, with no hook record: anyone's, unless a
+   * holder's sessions run through a provider that records none of its own forge calls.
+   */
+  readonly sharedAccount?: true;
 }
 
 /**
@@ -37,7 +42,7 @@ export interface AttributedReviewComment {
  * wrote takes the agent of the hook record made within 2 minutes after it, nearest first, each
  * hook record used once. With none: no later than the log's eviction watermark, it is
  * unattributed; still inside the window, it waits for the next evaluation; otherwise no session
- * recorded it, and it is anyone's. A poll record of another account is anyone's, and a hook record
+ * that records its calls made it, and it is marked `sharedAccount`. A poll record of another account is anyone's, and a hook record
  * no poll record matched counts as its session's.
  */
 export function reviewCommentsOn(
@@ -73,7 +78,7 @@ export function reviewCommentsOn(
     } else if (evictedMs !== null && createdMs <= evictedMs)
       comments.push({ at, authorAgentId: null, unattributed: true });
     else if (now.getTime() - createdMs > HOOK_RECORD_WINDOW_MS)
-      comments.push({ at, authorAgentId: null });
+      comments.push({ at, authorAgentId: null, sharedAccount: true });
   }
   for (const index of unused) {
     const hook = hooks[index]!;

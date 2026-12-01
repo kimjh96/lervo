@@ -19,6 +19,7 @@ import {
   checkCommitmentGate,
   createAgentMemoryEvidenceCheck,
   createAnchorProbes,
+  readAgentMemory,
   readPlanLedger,
   type CommitmentGateCheck,
   type GateCommitment,
@@ -42,7 +43,9 @@ import {
   recordCommitmentNotice,
   type CommitmentNotice,
 } from "./commitment-notices.js";
+import { agentsRecordingNoCalls } from "./forge-observation-hook.js";
 import { forgeObservationsPath, readForgeObservations } from "./forge-observations-file.js";
+import { hostedLaunchRecordsPath } from "./hosted-launch-records.js";
 import { providerSessionDigest } from "./hosted-session-events.js";
 import { lookUpSessionAgent, type SessionAgentLookup } from "./session-agent.js";
 
@@ -118,6 +121,14 @@ export function defaultCommitmentGatePorts(
     check: async (storage, project, input) => {
       const readLedger = () => readPlanLedger(project);
       const observations = await readForgeObservations(forgeObservationsPath(environment));
+      const agents = await readAgentMemory(storage, null).then(
+        ({ entries }) => entries.map(({ entry }) => entry.agentId),
+        () => [],
+      );
+      const unrecordedAgents = await agentsRecordingNoCalls(
+        agents,
+        hostedLaunchRecordsPath(environment),
+      );
       return checkCommitmentGate({
         storage,
         agentId: input.agentId,
@@ -134,6 +145,7 @@ export function defaultCommitmentGatePorts(
           readPlanLedger: readLedger,
         }),
         resumed: resumedIn(project),
+        unrecordedAgents,
         // ADR-0696 part 2: every review and comment observed on the wait's pull request.
         comments: (wait) =>
           observations === null

@@ -134,8 +134,9 @@ describe("review comment attribution", () => {
     // Polling saw Juno's comment before Juno's hook recorded it: it does not count yet.
     expect(read([poll(at(10))])).toEqual([]);
     expect(read([poll(at(10)), hook(juno, at(31))])).toEqual([{ at: at(10), authorAgentId: juno }]);
-    // Past the window no session recorded it, so it is anyone's.
-    expect(on([poll(at(10))])).toEqual([{ at: at(10), authorAgentId: null }]);
+    // Past the window no recording session made it: the shared account's, anyone's unless a holder
+    // records none of its calls.
+    expect(on([poll(at(10))])).toEqual([{ at: at(10), authorAgentId: null, sharedAccount: true }]);
   });
 
   it("calls the account's comment unattributed when the bound dropped its hook record", () => {

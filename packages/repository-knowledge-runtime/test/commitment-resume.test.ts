@@ -26,7 +26,9 @@ import {
   decideCommitmentResumes,
   forgeWaits,
   oldestReviewSince,
+  pollableWaits,
   polledAnchors,
+  settledCiWaits,
 } from "../src/commitment-resume.js";
 
 const roots: string[] = [];
@@ -157,6 +159,7 @@ describe("event resume's decision (ADR-0696 part 2)", () => {
         wait.anchor?.kind === "pull_request" && wait.anchor.number === 8
           ? [{ at: "2026-12-01T11:10:00.000Z", authorAgentId: juno }]
           : null,
+      unrecordedAgents: new Set(),
       now,
     });
     // Juno's review ends Orin's wait; PR 9 merged ends Juno's.
@@ -167,5 +170,41 @@ describe("event resume's decision (ADR-0696 part 2)", () => {
     expect(
       decision.unchecked.map(({ commitment, reason }) => [commitment.subject, reason]),
     ).toEqual([["review/6", "observations_unreadable"]]);
+  });
+
+  it("stops polling a resumed wait and a CI wait on a pull request that ended", async () => {
+    const storage = await project();
+    for (const entry of [
+      commitment("merge/9", waitOn("pr_merged", pr(9))),
+      commitment("ci/4", waitOn("ci_completed", pr(4))),
+    ])
+      await recordAgentMemory(storage, { entry, checkEvidence: verified });
+    const waits = await forgeWaits(storage);
+    if (waits.status !== "read") throw new Error(waits.status);
+    const resumed = [
+      {
+        itemId: agentMemoryItemId(juno, "merge/9"),
+        event: "pr_merged" as const,
+        fromAgentId: null,
+        occurredAt: "2026-12-01T11:30:00.000Z",
+      },
+    ];
+    const decision = await decideCommitmentResumes({
+      storage,
+      waits,
+      anchorStates: new Map([prState(4, "merged")]),
+      resumed,
+      comments: () => [],
+      unrecordedAgents: new Set(),
+      now,
+    });
+    expect(decision.unchecked.map(({ reason }) => reason)).toEqual(["pull_request_ended"]);
+    // Nothing is left to poll, so the poll stops.
+    expect(pollableWaits(waits.waiting, resumed, settledCiWaits(decision))).toEqual([]);
+    expect(
+      pollableWaits(waits.waiting, [], new Set())
+        .map((wait) => wait.subject)
+        .sort(),
+    ).toEqual(["ci/4", "merge/9"]);
   });
 });

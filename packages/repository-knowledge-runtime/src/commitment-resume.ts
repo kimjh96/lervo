@@ -82,6 +82,34 @@ export function polledAnchors(waiting: readonly ForgeWaitingCommitment[]): Polle
   return [...polled.values()];
 }
 
+/** A wait's identity across decisions: its item and when it began. */
+const waitKey = (commitment: ForgeWaitingCommitment) =>
+  `${commitment.itemId}@${commitment.wait.since}`;
+
+/** The `ci_completed` waits a decision left unchecked, which a later poll does not change. */
+export function settledCiWaits(decision: CommitmentResumeDecision): Set<string> {
+  return new Set(
+    decision.unchecked
+      .filter(({ commitment }) => commitment.wait.event === "ci_completed")
+      .map(({ commitment }) => waitKey(commitment)),
+  );
+}
+
+/**
+ * The waits the next poll still reads: none already resumed after it began, and no `ci_completed`
+ * wait the last decision left unchecked, such as one on a merged pull request. With none left,
+ * polling stops.
+ */
+export function pollableWaits(
+  waiting: readonly ForgeWaitingCommitment[],
+  resumed: readonly ResumedCommitmentRecord[],
+  settled: ReadonlySet<string>,
+): ForgeWaitingCommitment[] {
+  return waiting.filter(
+    (commitment) => !alreadyResumed(commitment, resumed) && !settled.has(waitKey(commitment)),
+  );
+}
+
 /** The oldest `since` of an open `review_commented` wait, or null when none is open. */
 export function oldestReviewSince(waiting: readonly ForgeWaitingCommitment[]): string | null {
   const since = waiting
@@ -99,6 +127,8 @@ export interface CommitmentResumeInput {
   readonly resumed: readonly ResumedCommitmentRecord[];
   /** The reviews and comments on a wait's pull request; null when they could not be read. */
   readonly comments: (wait: AgentMemoryWait) => readonly ObservedReviewComment[] | null;
+  /** Agents whose sessions record none of their own forge calls. */
+  readonly unrecordedAgents: ReadonlySet<string>;
   readonly now: Date;
 }
 
@@ -149,6 +179,7 @@ export async function decideCommitmentResumes(
       comments: input.comments(commitment.wait),
       history: history.versions,
       historyComplete: history.complete,
+      unrecordedAgents: input.unrecordedAgents,
       now: input.now,
     });
     if (outcome.outcome === "ended") ended.push(commitment);

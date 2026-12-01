@@ -1,15 +1,25 @@
 import type { ForgeObservation } from "@lervo/repository-knowledge";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import {
+  agentsRecordingNoCalls,
   githubRepositoryOf,
   observeForgeCommand,
   type ForgeObservationHookPorts,
 } from "../src/forge-observation-hook.js";
+import { recordHostedLaunch, type HostedLaunchRecord } from "../src/hosted-launch-records.js";
 import { parseTerminalHookIngress } from "../src/terminal-hook-input.js";
 import type { ParsedPostToolUseInput } from "../src/terminal-hook-contract.js";
 
 const orin = `agt_${"b".repeat(24)}`;
+const roots: string[] = [];
+afterEach(async () => {
+  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+});
 const at = "2026-12-01T10:00:00.000Z";
 
 function ports(overrides: Partial<ForgeObservationHookPorts> = {}) {
@@ -123,5 +133,32 @@ describe("the PostToolUse observation hook", () => {
     expect(githubRepositoryOf("https://github.com/kimjh96/lervo.git\n")).toBe("kimjh96/lervo");
     expect(githubRepositoryOf("git@github.com:kimjh96/lervo.git")).toBe("kimjh96/lervo");
     expect(githubRepositoryOf("https://gitlab.com/a/b")).toBeNull();
+  });
+
+  it("names the agents whose newest session records none of its own forge calls", async () => {
+    const root = await mkdtemp(join(tmpdir(), "lervo-unrecorded-"));
+    roots.push(root);
+    const path = join(root, "hosted-launches.json");
+    const launch = (agentId: string, provider: string, index: number): HostedLaunchRecord => ({
+      schemaVersion: 1,
+      workspaceId: `wsp_${"c".repeat(24)}`,
+      sessionId: `session-${index}`,
+      provider,
+      projectId: "prj_0123456789abcdef",
+      branch: `lervo/work-${index}`,
+      conversationMode: "native",
+      argumentDigest: `sha256:${"a".repeat(64)}`,
+      settingsDigest: null,
+      mcpConfigDigest: null,
+      preparedAt: new Date(index * 1000).toISOString(),
+      agentId,
+    });
+    const juno = `agt_${"a".repeat(24)}`;
+    await recordHostedLaunch(path, launch(orin, "codex", 1));
+    await recordHostedLaunch(path, launch(juno, "codex", 2));
+    // Juno's newest session runs Claude Code, whose Bash calls the hook reads.
+    await recordHostedLaunch(path, launch(juno, "claude", 3));
+    const nobody = `agt_${"d".repeat(24)}`;
+    expect(await agentsRecordingNoCalls([orin, juno, nobody, orin], path)).toEqual(new Set([orin]));
   });
 });

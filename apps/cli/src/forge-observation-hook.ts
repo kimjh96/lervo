@@ -16,6 +16,7 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { forgeObservationsPath, recordForgeObservations } from "./forge-observations-file.js";
+import { hostedLaunchRecordsPath, latestHostedLaunchOfAgent } from "./hosted-launch-records.js";
 import { sessionAgentOf, type SessionAgent } from "./session-agent.js";
 import type { ParsedPostToolUseInput } from "./terminal-hook-contract.js";
 import type { CliIo } from "./types.js";
@@ -24,6 +25,23 @@ import type { CliIo } from "./types.js";
 const readers: ReadonlyMap<string, ShellCommandReading> = new Map([
   ["claude", claudeShellCommands],
 ]);
+
+/**
+ * Of `agentIds`, those whose newest session runs through a provider whose shell commands Lervo
+ * cannot read, so their own forge calls leave no hook record (Codex today). A comment of the
+ * shared account on their commitments is never taken as anyone's (ADR-0696, commitment waits).
+ */
+export async function agentsRecordingNoCalls(
+  agentIds: Iterable<string>,
+  path = hostedLaunchRecordsPath(),
+): Promise<Set<string>> {
+  const unrecorded = new Set<string>();
+  for (const agentId of new Set(agentIds)) {
+    const launch = await latestHostedLaunchOfAgent(path, agentId);
+    if (launch !== null && !readers.has(launch.provider)) unrecorded.add(agentId);
+  }
+  return unrecorded;
+}
 
 /** Commands that cannot make a forge event skip every lookup. */
 const MAY_ACT_ON_FORGE = /\bgh\b[\s\S]*\bpr\b|\bgit\b[\s\S]*\bpush\b/u;

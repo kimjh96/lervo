@@ -286,6 +286,68 @@ describe("whether a commitment's wait ended (ADR-0696)", () => {
     });
   });
 
+  it("leaves a shared-account comment unattributed while a holder's sessions record no calls", () => {
+    const wait = waitOn("review_commented");
+    const sharedComment: ObservedReviewComment = {
+      at: at(5),
+      authorAgentId: null,
+      sharedAccount: true,
+    };
+    const outcome = (
+      unrecordedAgents: ReadonlySet<string>,
+      chain: [string, string, number][] = [],
+    ) =>
+      commitmentWaitOutcome(
+        input(wait, {
+          comments: [sharedComment],
+          unrecordedAgents,
+          itemId: agentMemoryItemId(chain.at(-1)?.[1] ?? juno, subject),
+          history: history(chain.at(-1)?.[1] ?? juno, wait, chain),
+        }),
+      );
+    // Juno, the holder, records its own calls: the comment is anyone's, such as Orin's review.
+    expect(outcome(new Set())).toEqual({ outcome: "ended" });
+    expect(outcome(new Set([orin]))).toEqual({ outcome: "ended" });
+    // Juno's sessions record none of its calls: it may be Juno's own.
+    expect(outcome(new Set([juno]))).toEqual({
+      outcome: "unchecked",
+      reason: "observation_unattributed",
+    });
+    // An earlier holder that records nothing makes it unattributed too.
+    expect(outcome(new Set([juno]), [[juno, haru, 10]])).toEqual({
+      outcome: "unchecked",
+      reason: "observation_unattributed",
+    });
+    // Another agent's attributed review still ends it.
+    expect(
+      commitmentWaitOutcome(
+        input(wait, {
+          comments: [sharedComment, { at: at(6), authorAgentId: orin }],
+          unrecordedAgents: new Set([juno]),
+        }),
+      ),
+    ).toEqual({ outcome: "ended" });
+  });
+
+  it("keeps a review wait event resume ended, after the log dropped its comment", () => {
+    const wait = waitOn("review_commented");
+    const resumed = (occurredAt: string) => [
+      {
+        itemId: agentMemoryItemId(juno, subject),
+        event: "review_commented" as const,
+        fromAgentId: null,
+        occurredAt,
+      },
+    ];
+    expect(commitmentWaitOutcome(input(wait, { comments: [], resumed: resumed(at(5)) }))).toEqual({
+      outcome: "ended",
+    });
+    // A record from before the wait began ends nothing.
+    expect(commitmentWaitOutcome(input(wait, { comments: [], resumed: resumed(at(-5)) }))).toEqual({
+      outcome: "waiting",
+    });
+  });
+
   it("calls a review wait whose hand-off chain was cut at the history bound unchecked", () => {
     const wait = waitOn("review_commented");
     const cut = (comments: ObservedReviewComment[]) =>
