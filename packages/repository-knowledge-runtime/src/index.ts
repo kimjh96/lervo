@@ -39,7 +39,7 @@ export {
   type GeneratedInstructionCapacity,
 } from "./instruction-capacity-hold.js";
 export {
-  InstructionCandidateAppliedError,
+  InstructionWithdrawalRefusedError,
   withdrawInstructionCandidate,
 } from "./instruction-candidate-withdrawal.js";
 export { hostModelSelectionDirectory, readHostModelSelection } from "./model-selection-host.js";

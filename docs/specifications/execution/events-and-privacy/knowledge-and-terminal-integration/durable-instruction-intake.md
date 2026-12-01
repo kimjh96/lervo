@@ -51,7 +51,12 @@ Issue #834: when the generated-rule folder holds its limit ([ADR-0684](../../../
 - Attention says `Held, not in force` for that candidate, and the compact prompt line counts the held candidates.
 - These surfaces are the host's own. On a Hub-coordinated project, they appear on the convergence owner, which applies candidates.
 
-`lervo knowledge instruction withdraw <candidate-id>` takes a stored candidate out of the apply queue before it is applied, such as one a later candidate replaces or one that repeats a written rule. It keeps the candidate's exact bytes under `.lervo/state/knowledge/withdrawn-instruction-candidates/`. `--restore` puts it back with its original time; only the newest 64 withdrawals are kept, so an older one cannot be restored. Each withdrawal and restore records a learned-notice line with its undo. Withdrawal and apply hold the same lock per candidate. A candidate whose rule an apply already wrote cannot be withdrawn, even while its commit is pending: its apply was recorded, or its target file holds the text it proposes. Withdrawal refuses it and names `lervo knowledge instruction retire <rule-id>`.
+`lervo knowledge instruction withdraw <candidate-id>` takes a stored candidate out of the apply queue before it is applied, such as one a later candidate replaces or one that repeats a written rule. It keeps the candidate's exact bytes under `.lervo/state/knowledge/withdrawn-instruction-candidates/`. `--restore` puts it back with its original time; only the newest 64 withdrawals are kept, so an older one cannot be restored. Each withdrawal and restore records a learned-notice line with its undo. Withdrawal and apply hold the same lock per candidate.
+
+Withdrawal and restore work on a single-host project only. On a Hub-coordinated project, every host keeps its own copy of a candidate until the exchange resolves it, so a withdrawal on one host would not reach the host that applies it. Such a project refuses both, says why, and changes nothing. Cross-host withdrawal is plan item `pli_5aa35704a6ccf2d8e30fa359`. Withdrawal also refuses two other cases and changes nothing:
+
+- **Already applied.** An apply of this candidate was recorded, which happens before its commit settles, so the candidate cannot be withdrawn even while the commit is pending. The refusal names `lervo knowledge instruction retire <rule-id>`.
+- **Already in force.** The target file already holds the text the candidate proposes, but no apply of it was recorded, so an earlier rule says the same. Retiring would delete the rule in force, so the refusal says the candidate settles on its own at the next apply instead.
 
 ## Owner-turn capture
 

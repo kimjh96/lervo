@@ -2,7 +2,8 @@
 // withdrawal never lands between an apply's write and its settle, and an apply never starts on a
 // candidate a withdrawal is moving. A lock whose holder process is gone is taken over.
 import { constants } from "node:fs";
-import { lstat, mkdir, open, readFile, rm } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { lstat, mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { durableInstructionCandidateId } from "./durable-instruction-candidate.js";
@@ -50,6 +51,25 @@ async function abandoned(path: string): Promise<boolean> {
   }
 }
 
+/**
+ * Removes an abandoned lock without removing a newer one: two waiters may both find the same dead
+ * holder, so the lock moves aside under a unique name first, and only the file that was judged
+ * abandoned is removed. A live lock moved by mistake goes back.
+ */
+async function takeOver(path: string): Promise<void> {
+  const judged = await lstat(path).catch(() => null);
+  if (judged === null) return;
+  const aside = `${path}.${process.pid}.${randomUUID()}.stale`;
+  try {
+    await rename(path, aside);
+  } catch {
+    return;
+  }
+  const moved = await lstat(aside).catch(() => null);
+  if (moved !== null && moved.ino !== judged.ino) await rename(aside, path).catch(() => undefined);
+  else await rm(aside, { force: true });
+}
+
 /** Runs `work` holding the candidate's lock; waits for another holder up to `waitMs`. */
 export async function withDurableInstructionCandidateLock<T>(
   repositoryRoot: string,
@@ -74,7 +94,7 @@ export async function withDurableInstructionCandidateLock<T>(
       );
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-      if (await abandoned(path)) await rm(path, { force: true });
+      if (await abandoned(path)) await takeOver(path);
       else if (Date.now() >= deadline)
         throw new RepositoryKnowledgeError(
           "knowledge_materialization_busy",

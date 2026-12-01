@@ -161,6 +161,11 @@ async function hubHost(role: "owner" | "waiting_owner") {
   return { root, candidate, git };
 }
 
+/** A repository with no Hub coordination: candidates are applied, and withdrawn, here alone. */
+async function singleHost(root: string): Promise<void> {
+  await rm(resolve(root, ".lervo/state/knowledge/convergence-owner-host.json"), { force: true });
+}
+
 async function storeOwnerStatedCandidate(root: string, statement: GroundedDurableInstruction) {
   const catalog = await inspectInstructionCatalog({
     repositoryRoot: root,
@@ -488,7 +493,22 @@ describe("owner-stated rules the document layout refuses (#762)", () => {
       "1 held, not in force, because the owner-rule folder is at its limit of 64",
     );
 
-    // Withdrawing takes it out of the queue, keeps its bytes, and is undone with --restore.
+    // A Hub-coordinated project keeps a copy of the candidate on every host, so a withdrawal here
+    // would not reach the others: it is refused and changes nothing.
+    const refused: string[] = [];
+    expect(
+      await runCli(["knowledge", "instruction", "withdraw", candidateId], {
+        cwd: wsl.root,
+        stdout: () => undefined,
+        stderr: (message) => refused.push(message),
+      }),
+    ).toBe(1);
+    expect(refused.join("")).toContain("through the Hub exchange");
+    expect(refused.join("")).toContain("Nothing was changed");
+    expect(await listDurableInstructionCandidates(wsl.root)).toHaveLength(1);
+    await singleHost(wsl.root);
+
+    // On a single host, withdrawing takes it out of the queue, keeps its bytes, and is undone.
     const quiet = { cwd: wsl.root, stdout: () => undefined, stderr: () => undefined };
     expect(await runCli(["knowledge", "instruction", "withdraw", candidateId], quiet)).toBe(0);
     expect(await listDurableInstructionCandidates(wsl.root)).toEqual([]);
@@ -555,12 +575,17 @@ describe("owner-stated rules the document layout refuses (#762)", () => {
     expect(formatLearnedNotice(notice!)).toContain("applied owner rule hold at folder limit");
   });
 
-  it("refuses to withdraw a rule whose file is written while its commit is pending (#834)", async () => {
+  it("refuses to withdraw a rule an apply wrote while its commit is pending (#834)", async () => {
     const wsl = await hubHost("owner");
-    const { candidateId, targetPath, proposedMarkdown, ruleId } = wsl.candidate;
-    // An apply wrote the rule file, and its commit did not happen yet.
-    await mkdir(resolve(wsl.root, "docs/instructions/generated"), { recursive: true });
-    await writeFile(resolve(wsl.root, targetPath), proposedMarkdown);
+    await singleHost(wsl.root);
+    const { candidateId, ruleId } = wsl.candidate;
+    // A Git lock makes the rule commit fail after the apply wrote and recorded the rule.
+    const lock = resolve(wsl.root, ".git/index.lock");
+    await writeFile(lock, "");
+    expect(
+      await applyStoredInstructionCandidates({ repositoryRoot: wsl.root, now: () => new Date() }),
+    ).toEqual({ applied: 0, deferred: 1 });
+    await rm(lock);
     const stderr: string[] = [];
     expect(
       await runCli(["knowledge", "instruction", "withdraw", candidateId], {
@@ -573,6 +598,25 @@ describe("owner-stated rules the document layout refuses (#762)", () => {
     expect(
       (await listDurableInstructionCandidates(wsl.root)).map((item) => item.candidateId),
     ).toEqual([candidateId]);
+  });
+
+  it("does not offer retire for a candidate that repeats a rule already in force (#834)", async () => {
+    const wsl = await hubHost("owner");
+    await singleHost(wsl.root);
+    const { candidateId, targetPath, proposedMarkdown } = wsl.candidate;
+    await mkdir(resolve(wsl.root, "docs/instructions/generated"), { recursive: true });
+    await writeFile(resolve(wsl.root, targetPath), proposedMarkdown);
+    const stderr: string[] = [];
+    expect(
+      await runCli(["knowledge", "instruction", "withdraw", candidateId], {
+        cwd: wsl.root,
+        stdout: () => undefined,
+        stderr: (message) => stderr.push(message),
+      }),
+    ).toBe(1);
+    expect(stderr.join("")).toContain("already in force with this text");
+    expect(stderr.join("")).not.toContain("retire the rule");
+    expect(await listDurableInstructionCandidates(wsl.root)).toHaveLength(1);
   });
 
   it("says a rule is held at intake only when it would add a file to the full folder (#834)", async () => {
