@@ -1,18 +1,17 @@
 // The way back from a knowledge store migration (migration.md "Rollback"). When the cleanup pull
 // request has not merged and no owner rule changed in the store since apply, restore closes the
 // cleanup and records the restore at once. Otherwise it opens one pull request that reverts the
-// merged cleanup and writes back every owner rule the store changed since apply, and records the
-// restore only once that pull request merges. Store history is never rewritten.
+// merged cleanup and writes back every owner rule and learned skill the store changed since apply,
+// and records the restore only once that pull request merges. Only paths on the plan's base branch
+// are written: an item that lived only in a publication pull request goes back with that pull
+// request when restore reopens it. Store history is never rewritten.
 import { lstat, mkdir, readFile, readlink, symlink, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
-import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
-  knowledgeItemHashAt,
   knowledgeStoreMigrationAppliedVersion,
   knowledgeStoreMigrationCycle,
   sha256,
-  type KnowledgeStoreLedger,
   type KnowledgeStoreMigrationPlan,
 } from "@lervo/repository-knowledge";
 
@@ -42,10 +41,14 @@ import {
   recordKnowledgeStoreMigrationPhase,
   type KnowledgeStoreMigrationBackupFile,
 } from "./knowledge-store-migration-records.js";
+import {
+  knowledgeChangedSinceApply,
+  type KnowledgeRestoreCarry,
+  type KnowledgeRestoreNotCarried,
+} from "./knowledge-store-migration-restore-carry.js";
 import { readKnowledgeContent, readKnowledgeStore } from "./knowledge-store.js";
 
 const SYMLINK_MODE = "120000";
-const RULE_DIRECTORY = "docs/instructions/generated";
 
 type BackupFile = KnowledgeStoreMigrationBackupFile & { bytes: Uint8Array };
 
@@ -60,64 +63,66 @@ export type KnowledgeStoreMigrationRestoreResult =
       reopenedPublicationPullRequests: number[];
       /** Publication pull requests GitHub would not reopen, such as one whose head moved. */
       notReopenedPublicationPullRequests: number[];
+      /**
+       * Files only those pull requests held; never written to the checkout. Their bytes stay in
+       * the store's history and in the closed pull request.
+       */
+      notReopenedPublicationFiles: string[];
+      /** Items the store changed since apply that the repository does not get back, and why. */
+      notCarriedItems: KnowledgeRestoreNotCarried[];
     }
   | {
       state: "restore_opened" | "restore_pending";
       planId: string;
       pullRequest: KnowledgeStoreMigrationPullRequest;
-      /** Owner rules the store changed since apply, which the pull request writes back. */
+      /** Owner rules whose text or lifecycle the store changed since apply; the pull request writes each. */
       carriedRuleIds: string[];
+      /** Learned skills the store wrote or removed since apply; the pull request writes each. */
+      carriedSkills: string[];
+      notCarriedItems: KnowledgeRestoreNotCarried[];
     };
 
-/** An owner rule the store changed after apply: its new text, or `null` when it was removed. */
-interface CarriedRule {
-  ruleId: string;
-  contentHash: string | null;
-}
-
-/** Owner rules whose text in the store differs from what this cycle's apply left. */
-function rulesChangedSinceApply(
-  ledger: KnowledgeStoreLedger,
-  appliedVersion: number,
-): CarriedRule[] {
-  const ruleIds = new Set(
-    ledger.versions
-      .slice(appliedVersion)
-      .flatMap((version) => version.itemChanges)
-      .filter((change) => change.kind === "owner_rule")
-      .map((change) => change.itemId),
+/**
+ * The paths the plan read from its base branch: base-tree items, and every companion, which
+ * planning takes only from the base tree, even for an item a publication pull request added or
+ * changed. Such an item's own path is not one; that pull request carries it.
+ */
+function baseTreePaths(plan: KnowledgeStoreMigrationPlan): Set<string> {
+  return new Set(
+    plan.items.flatMap((item) => [
+      ...(item.from.source === "base_tree" ? [item.path] : []),
+      ...item.companions,
+    ]),
   );
-  return [...ruleIds]
-    .sort()
-    .map((ruleId) => ({ ruleId, contentHash: ledger.items.get(ruleId)?.contentHash ?? null }))
-    .filter(
-      (rule) => rule.contentHash !== knowledgeItemHashAt(ledger, rule.ruleId, appliedVersion),
-    );
 }
 
 /**
- * The backed-up files, or on a host without the backup, such as one that imported the store,
- * the same bytes from the store's CAS and the plan's base revision.
+ * The backed-up files of the plan's base branch, or on a host without the backup, such as one
+ * that imported the store, the same bytes from the store's CAS and the plan's base revision.
  */
 async function backedUpFiles(
   context: KnowledgeStoreMigrationContext,
   plan: KnowledgeStoreMigrationPlan,
 ): Promise<BackupFile[]> {
+  const onBase = baseTreePaths(plan);
   try {
-    return await readKnowledgeStoreMigrationBackup({
+    const backup = await readKnowledgeStoreMigrationBackup({
       projectId: context.storage.manifest.projectId,
       planId: plan.planId,
     });
+    return backup.filter((file) => onBase.has(file.path));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
   const items = await Promise.all(
-    plan.items.map(async (item) => ({
-      path: item.path,
-      contentHash: item.contentHash,
-      mode: "100644",
-      bytes: await readKnowledgeContent(context.storage, item.contentHash),
-    })),
+    plan.items
+      .filter((item) => onBase.has(item.path))
+      .map(async (item) => ({
+        path: item.path,
+        contentHash: item.contentHash,
+        mode: "100644",
+        bytes: await readKnowledgeContent(context.storage, item.contentHash),
+      })),
   );
   const companions = plan.items.flatMap((item) => item.companions);
   if (companions.length === 0) return items;
@@ -175,30 +180,34 @@ async function restoreMissingFiles(repositoryRoot: string, files: readonly Backu
   return { restoredFiles, keptFiles };
 }
 
-/** What the restore pull request writes: the backup after a merged cleanup, and changed rules. */
-async function restoreChanges(
-  storage: KnowledgeStoreStorage,
-  plan: KnowledgeStoreMigrationPlan,
+/**
+ * What the restore pull request writes: the base branch's backed-up files after a merged cleanup,
+ * then what the store changed since apply over them.
+ */
+function restoreChanges(
   files: readonly BackupFile[] | null,
-  carried: readonly CarriedRule[],
-): Promise<KnowledgeCleanupChanges> {
+  carry: KnowledgeRestoreCarry,
+): KnowledgeCleanupChanges {
   const write = new Map<string, { bytes: Uint8Array; mode: string }>();
   for (const file of files ?? []) write.set(file.path, { bytes: file.bytes, mode: file.mode });
-  const planned = new Set(plan.items.map((item) => item.path));
-  const remove: string[] = [];
-  for (const rule of carried) {
-    const path = `${RULE_DIRECTORY}/${rule.ruleId}.md`;
-    if (rule.contentHash !== null)
-      write.set(path, {
-        bytes: await readKnowledgeContent(storage, rule.contentHash),
-        mode: "100644",
-      });
-    else if (planned.has(path)) {
-      write.delete(path);
-      remove.push(path);
-    }
-  }
-  return { remove, write };
+  for (const [path, file] of carry.write) write.set(path, file);
+  for (const path of carry.remove) write.delete(path);
+  return { remove: carry.remove, write };
+}
+
+function carriesAnything(carry: KnowledgeRestoreCarry): boolean {
+  return carry.write.size > 0 || carry.remove.length > 0;
+}
+
+/** The files of the publication pull requests restore could not reopen; nothing else holds them. */
+function publicationFilesOf(plan: KnowledgeStoreMigrationPlan, pullRequests: readonly number[]) {
+  return plan.items
+    .filter(
+      (item) =>
+        item.from.source === "publication_pull_request" &&
+        pullRequests.includes(item.from.pullRequest),
+    )
+    .map((item) => item.path);
 }
 
 /**
@@ -221,14 +230,19 @@ export async function restoreKnowledgeStoreMigration(
   const plan = await readKnowledgeStoreMigrationPlan(storage, record);
   if (ledger.appliedPlans.get(storage.manifest.projectId) !== options.planId) {
     if (record.phases.at(-1)?.phase === "restored")
-      return restored(options.planId, { restoredFiles: [], keptFiles: [] }, null);
+      return restored(plan, { restoredFiles: [], keptFiles: [] }, null, []);
     throw new KnowledgeStoreMigrationError(
       "knowledge_store_migration_not_applied",
       `Plan ${options.planId} is not the plan this repository's store authority came from.`,
     );
   }
   const cycle = knowledgeStoreMigrationCycle(record);
-  const carried = rulesChangedSinceApply(ledger, knowledgeStoreMigrationAppliedVersion(record)!);
+  const carry = await knowledgeChangedSinceApply(
+    storage,
+    ledger,
+    plan,
+    knowledgeStoreMigrationAppliedVersion(record)!,
+  );
   const finish = async (checkout: { restoredFiles: string[]; keptFiles: string[] }) => {
     const publication = await reopenImportedPublicationPullRequests({ plan, forge: context.forge });
     // `restoredFromVersion` names the store version the repository leaves; the store keeps every
@@ -239,7 +253,7 @@ export async function restoreKnowledgeStoreMigration(
       { phase: "restored", storeVersion: ledger.version, restoredFromVersion: ledger.version },
       clock(context),
     );
-    return restored(options.planId, checkout, publication);
+    return restored(plan, checkout, publication, carry.notCarried);
   };
   const cleanup = await context.forge.pullRequest(knowledgeCleanupBranch(options.planId, cycle));
   const closeCleanup = async () => {
@@ -249,7 +263,7 @@ export async function restoreKnowledgeStoreMigration(
         `Lervo is restoring this repository's knowledge to the repository (plan ${options.planId}).`,
       );
   };
-  if (cleanup?.state !== "merged" && carried.length === 0) {
+  if (cleanup?.state !== "merged" && !carriesAnything(carry)) {
     await closeCleanup();
     return finish(
       await restoreMissingFiles(context.repositoryRoot, await backedUpFiles(context, plan)),
@@ -258,14 +272,13 @@ export async function restoreKnowledgeStoreMigration(
   const branch = knowledgeRestoreBranch(options.planId, cycle);
   const opened = await context.forge.pullRequest(branch);
   if (opened?.state === "merged") return finish({ restoredFiles: [], keptFiles: [] });
-  const carriedRuleIds = carried.map((rule) => rule.ruleId);
+  const carried = {
+    carriedRuleIds: carry.ruleIds,
+    carriedSkills: carry.skills,
+    notCarriedItems: carry.notCarried,
+  };
   if (opened?.state === "open")
-    return {
-      state: "restore_pending",
-      planId: options.planId,
-      pullRequest: opened,
-      carriedRuleIds,
-    };
+    return { state: "restore_pending", planId: options.planId, pullRequest: opened, ...carried };
   if (cleanup?.state === "merged" && cleanup.mergeCommit === null)
     throw new KnowledgeStoreMigrationError(
       "knowledge_store_migration_not_applied",
@@ -284,40 +297,77 @@ export async function restoreKnowledgeStoreMigration(
       "chore: restore Lervo knowledge to the repository",
       "",
       `Restores the files plan ${options.planId} moved to the Lervo store, byte for byte,`,
-      "and writes back each owner rule the store changed since the move.",
+      "and writes back each owner rule and learned skill the store changed since the move,",
+      "with the lifecycle the store delivers each rule under.",
     ].join("\n"),
-    changes: await restoreChanges(
-      storage,
-      plan,
-      merged ? await backedUpFiles(context, plan) : null,
-      carried,
-    ),
+    changes: restoreChanges(merged ? await backedUpFiles(context, plan) : null, carry),
   });
   const pullRequest = await context.forge.createPullRequest({
     headBranch: branch,
     baseBranch: plan.baseBranch,
     title: "chore: restore Lervo knowledge to the repository",
-    body: [
-      "## Summary",
-      "",
-      `Returns this repository's knowledge from the Lervo store (plan \`${options.planId}\`).${merged ? " It reverts the merged cleanup and writes every moved file back byte for byte from its backup." : ""}${carriedRuleIds.length === 0 ? "" : ` It writes back ${carriedRuleIds.length} owner rule(s) stated or changed in the store since the move: ${carriedRuleIds.join(", ")}.`}`,
-      "",
-      `The store authority stays \`store\` until this merges; then \`lervo knowledge store restore --plan ${options.planId}\` records the restore and returns the repository to \`repository\` authority.`,
-    ].join("\n"),
+    body: restorePullRequestBody(options.planId, merged, carry),
   });
-  return { state: "restore_opened", planId: options.planId, pullRequest, carriedRuleIds };
+  return { state: "restore_opened", planId: options.planId, pullRequest, ...carried };
+}
+
+function restorePullRequestBody(
+  planId: string,
+  merged: boolean,
+  carry: KnowledgeRestoreCarry,
+): string {
+  const notCarried = new Map<string, number>();
+  for (const item of carry.notCarried)
+    notCarried.set(item.reason, (notCarried.get(item.reason) ?? 0) + 1);
+  return [
+    "## Summary",
+    "",
+    `Returns this repository's knowledge from the Lervo store (plan \`${planId}\`).${merged ? " It reverts the merged cleanup and writes every file moved from the base branch back byte for byte from its backup." : ""}`,
+    ...(carry.ruleIds.length === 0
+      ? []
+      : [
+          "",
+          `It writes back ${carry.ruleIds.length} owner rule(s) whose text or lifecycle changed in the store since the move, with the state and weight the store delivers each under in its frontmatter: ${carry.ruleIds.join(", ")}.`,
+        ]),
+    ...(carry.skills.length === 0
+      ? []
+      : [
+          "",
+          `It writes back ${carry.skills.length} learned skill(s) the store changed since the move: ${carry.skills.join(", ")}.`,
+        ]),
+    ...(notCarried.size === 0
+      ? []
+      : [
+          "",
+          "The store changed these since the move and keeps them in its history; this pull request does not write them:",
+          "",
+          ...[...notCarried].sort().map(([reason, count]) => `- \`${reason}\`: ${count}`),
+          ...(notCarried.has("in_publication_pull_request")
+            ? [
+                "",
+                "An item counted as `in_publication_pull_request` was removed in the store, but the publication pull request it came from still holds it. Restore reopens that pull request, and merging it brings the item back.",
+              ]
+            : []),
+        ]),
+    "",
+    `The store authority stays \`store\` until this merges; then \`lervo knowledge store restore --plan ${planId}\` records the restore and returns the repository to \`repository\` authority.`,
+  ].join("\n");
 }
 
 function restored(
-  planId: string,
+  plan: KnowledgeStoreMigrationPlan,
   checkout: { restoredFiles: string[]; keptFiles: string[] },
   publication: { reopened: number[]; notReopened: number[] } | null,
+  notCarriedItems: KnowledgeRestoreNotCarried[],
 ): KnowledgeStoreMigrationRestoreResult {
+  const notReopened = publication?.notReopened ?? [];
   return {
     state: "restored",
-    planId,
+    planId: plan.planId,
     ...checkout,
     reopenedPublicationPullRequests: publication?.reopened ?? [],
-    notReopenedPublicationPullRequests: publication?.notReopened ?? [],
+    notReopenedPublicationPullRequests: notReopened,
+    notReopenedPublicationFiles: publicationFilesOf(plan, notReopened),
+    notCarriedItems,
   };
 }
