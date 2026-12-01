@@ -1502,6 +1502,12 @@
       "value": "Changed an agent's image"
     }
   ],
+  "lervo.command.agent.memory.record": [
+    {
+      "type": 0,
+      "value": "Recorded to an agent's memory"
+    }
+  ],
   "lervo.command.agent.model": [
     {
       "type": 0,
