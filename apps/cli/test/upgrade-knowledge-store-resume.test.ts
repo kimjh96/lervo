@@ -33,11 +33,11 @@ afterEach(async () => {
 
 const repository = () => storeRepository(roots);
 
-function run() {
+function run(): Parameters<typeof applyKnowledgeStoreStep>[1] {
   return {
-    appliedStages: [] as string[],
+    appliedStages: [],
     skippedStages: [],
-    notices: [] as { stage: string; summary: string; undo: string }[],
+    notices: [],
     confirmExclusion: async () => undefined,
   };
 }
