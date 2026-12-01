@@ -10,6 +10,7 @@ import {
   listQueuedInstructionCaptures,
   readAgentMemory,
   readKnowledgeStore,
+  recordAgentMemory,
 } from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -294,28 +295,56 @@ describe("lervo agent memory record (ADR-0693)", () => {
     expect(refused.stderr.join("")).toContain("agent_memory_invalid");
   });
 
-  it("promotes a memory entry to owner-rule capture, its text as the owner's turn", async () => {
+  it("promotes only the owner's routed correction, and only from the owner's terminal", async () => {
     const { root } = await repository();
-    const recorded = io(root);
+    const record = async (origin: "owner_feedback" | "agent_record", subject: string) => {
+      const storage = await openKnowledgeStoreStorage(root, { home: stateDirectory });
+      try {
+        return (
+          await recordAgentMemory(storage, {
+            entry: {
+              schemaVersion: 1,
+              agentId,
+              workspaceId: null,
+              subject,
+              kind: "feedback",
+              text: "Ask before merging.",
+              scope: { paths: [], actions: [] },
+              source: { origin, sessionDigest: null, workDigest: null, evidence: [] },
+              anchors: [],
+              closesOn: [],
+              level: "agent",
+              recordedAt: "2026-12-01T10:00:00.000Z",
+            },
+            checkEvidence: async () => ({ verdict: "verified" }),
+          })
+        ).itemId;
+      } finally {
+        await storage.close();
+      }
+    };
+    const routed = await record("owner_feedback", "merge/ask-first");
+    const agents = await record("agent_record", "merge/own-words");
+    const owner = {};
+    // An agent session never promotes, and an agent's own words never become an owner rule.
+    const fromAgent = io(root);
     expect(
-      await runAgentMemoryCommand(
-        [
-          "record",
-          "--kind",
-          "feedback",
-          "--subject",
-          "merge/ask-first",
-          "--text",
-          "Ask before merging.",
-          "--json",
-        ],
-        recorded.value,
+      await runAgentMemoryPromoteCommand(
+        ["promote", routed, "--json"],
+        fromAgent.value,
         environment,
       ),
-    ).toBe(0);
-    const { itemId } = JSON.parse(recorded.stdout.join("")) as { itemId: string };
+    ).toBe(1);
+    expect(JSON.parse(fromAgent.stdout.join(""))).toMatchObject({ error: { code: "owner_only" } });
+    const ownWords = io(root);
+    expect(
+      await runAgentMemoryPromoteCommand(["promote", agents, "--json"], ownWords.value, owner),
+    ).toBe(1);
+    expect(JSON.parse(ownWords.stdout.join(""))).toMatchObject({
+      error: { code: "memory_not_owner_feedback" },
+    });
     const promoted = io(root);
-    expect(await runAgentMemoryPromoteCommand(["promote", itemId], promoted.value)).toBe(0);
+    expect(await runAgentMemoryPromoteCommand(["promote", routed], promoted.value, owner)).toBe(0);
     expect(promoted.stdout.join("")).toContain("as a rule for every agent");
     expect(await listQueuedInstructionCaptures(root)).toEqual([
       expect.objectContaining({
@@ -326,11 +355,22 @@ describe("lervo agent memory record (ADR-0693)", () => {
     ]);
     const missing = io(root);
     expect(
-      await runAgentMemoryPromoteCommand(["promote", `memory_${"0".repeat(24)}`], missing.value),
+      await runAgentMemoryPromoteCommand(
+        ["promote", `memory_${"0".repeat(24)}`],
+        missing.value,
+        owner,
+      ),
+    ).toBe(1);
+    // Retiring is the owner's act too.
+    const agentRetires = io(root);
+    expect(
+      await runAgentMemoryPromoteCommand(["retire", agents], agentRetires.value, environment),
     ).toBe(1);
     const retired = io(root);
-    expect(await runAgentMemoryPromoteCommand(["retire", itemId], retired.value)).toBe(0);
-    expect((await stored(root)).memory[0]?.entry.dormant).toMatchObject({ reason: "retired" });
+    expect(await runAgentMemoryPromoteCommand(["retire", agents], retired.value, owner)).toBe(0);
+    expect(
+      (await stored(root)).memory.find((item) => item.itemId === agents)?.entry.dormant,
+    ).toMatchObject({ reason: "retired" });
   });
 
   it("refuses with launch_records_unreadable when the launch records cannot be read", async () => {
