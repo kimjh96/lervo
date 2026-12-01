@@ -1,9 +1,14 @@
-import { readdir, readFile } from "node:fs/promises";
+import { lstat, readdir, readFile } from "node:fs/promises";
 import { posix, resolve } from "node:path";
 
 import { parse } from "yaml";
 
 const normalizationRoot = ".lervo/knowledge/document-normalizations";
+const policyPath = ".lervo/knowledge/policy.yaml";
+const prettierIgnore = ".prettierignore";
+// The Lervo-managed block the knowledge store cleanup writes (migration.md "Prettier").
+const frozenBegin = "# lervo:begin knowledge-format-frozen schema=1";
+const frozenEnd = "# lervo:end knowledge-format-frozen";
 const documentManifestRoot = ".lervo/documents";
 const legacyDocumentRegistry = ".lervo/documents.yaml";
 
@@ -18,6 +23,8 @@ function validRepositoryPath(path) {
   );
 }
 
+// B2: while the repository holds its knowledge, a missing normalization folder fails instead of
+// reading as no records, which would let Prettier rewrite every reviewed output.
 async function normalizationRecordPaths(repositoryRoot) {
   try {
     const entries = await readdir(resolve(repositoryRoot, normalizationRoot), {
@@ -29,9 +36,68 @@ async function normalizationRecordPaths(repositoryRoot) {
       .map((entry) => resolve(entry.parentPath, entry.name))
       .sort();
   } catch (error) {
-    if (error?.code === "ENOENT") return [];
+    if (error?.code === "ENOENT")
+      throw new Error(
+        `${normalizationRoot} is missing while this repository holds its knowledge (knowledge.authority: repository).`,
+        { cause: error },
+      );
     throw error;
   }
+}
+
+/** `store` once the cleanup pull request set `knowledge.authority: store`; otherwise `repository`. */
+export async function repositoryKnowledgeAuthority(repositoryRoot) {
+  try {
+    const policy = parse(await readFile(resolve(repositoryRoot, policyPath), "utf8"));
+    return policy?.knowledge?.authority === "store" ? "store" : "repository";
+  } catch (error) {
+    if (error?.code === "ENOENT") return "repository";
+    throw error;
+  }
+}
+
+/** The paths the frozen-list block of `.prettierignore` lists, or null when it has none. */
+export async function frozenFormatPaths(repositoryRoot) {
+  let text;
+  try {
+    text = await readFile(resolve(repositoryRoot, prettierIgnore), "utf8");
+  } catch (error) {
+    if (error?.code === "ENOENT") return null;
+    throw error;
+  }
+  const lines = text.split("\n");
+  const begin = lines.indexOf(frozenBegin);
+  const end = lines.indexOf(frozenEnd);
+  if (begin < 0 || end < begin) return null;
+  return lines
+    .slice(begin + 1, end)
+    .filter((line) => line !== "" && !line.startsWith("#"))
+    .map((line) => line.replace(/^\//u, ""));
+}
+
+/**
+ * Store mode: a listed path that changed must leave the list in the same change, and a listed path
+ * that no longer exists must leave it too; the list only shrinks. `changedPaths` reads the paths
+ * changed since the merge base with main in CI, or staged locally, only in store mode.
+ */
+export async function frozenFormatListProblems(repositoryRoot, changedPaths) {
+  if ((await repositoryKnowledgeAuthority(repositoryRoot)) !== "store") return [];
+  const frozen = await frozenFormatPaths(repositoryRoot);
+  if (frozen === null) return [`${prettierIgnore} has no ${frozenBegin} block.`];
+  const changed = new Set(await changedPaths());
+  const problems = [];
+  for (const path of frozen) {
+    if (changed.has(path))
+      problems.push(`${path} changed but is still in the frozen list; delete its line.`);
+    else if (
+      !(await lstat(resolve(repositoryRoot, path)).then(
+        () => true,
+        () => false,
+      ))
+    )
+      problems.push(`${path} is in the frozen list but no longer exists; delete its line.`);
+  }
+  return problems;
 }
 
 async function registryRecords(repositoryRoot) {
@@ -80,6 +146,7 @@ async function registryRecords(repositoryRoot) {
 
 export async function lervoLifecycleOwnedFormatPaths(repositoryRoot) {
   const paths = new Set();
+  const store = (await repositoryKnowledgeAuthority(repositoryRoot)) === "store";
   for (const record of await registryRecords(repositoryRoot)) {
     const mode = record?.ownership?.mode;
     if (
@@ -88,6 +155,11 @@ export async function lervoLifecycleOwnedFormatPaths(repositoryRoot) {
     )
       throw new Error("Invalid Lervo document ownership record.");
     if (mode !== "user") paths.add(record.path);
+  }
+  // In store mode the normalization records left the repository; the frozen list keeps their paths.
+  if (store) {
+    for (const path of (await frozenFormatPaths(repositoryRoot)) ?? []) paths.add(path);
+    return paths;
   }
   for (const recordPath of await normalizationRecordPaths(repositoryRoot)) {
     const record = parse(await readFile(recordPath, "utf8"));

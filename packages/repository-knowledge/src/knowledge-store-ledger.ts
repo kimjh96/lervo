@@ -136,12 +136,32 @@ export type KnowledgeStoreEvent =
         repositoryId: string;
         planId: string;
         phase: KnowledgeMigrationPhase;
+        itemCount: number;
+        planDigest: string;
+        storeVersion: number;
+        restoredFromVersion?: number;
+        checks?: { checkId: string; result: "passed" | "failed" }[];
         occurredAt: string;
       };
     };
 
 export type KnowledgeAuthority = "repository" | "store";
 export type KnowledgeMigrationPhase = "planned" | "applied" | "verified" | "restored";
+
+/** One migration plan's record in the store: its document and every phase it reached. */
+export interface KnowledgeStoreMigrationRecord {
+  planId: string;
+  repositoryId: string;
+  planDigest: string;
+  itemCount: number;
+  /** Each recorded phase in order, with the store version it named and when. */
+  phases: {
+    phase: KnowledgeMigrationPhase;
+    storeVersion: number;
+    occurredAt: string;
+    checks?: { checkId: string; result: "passed" | "failed" }[];
+  }[];
+}
 
 export const KNOWLEDGE_STORE_LEDGER_EVENT_TYPES = [
   "knowledge.version.published",
@@ -171,6 +191,10 @@ export interface KnowledgeStoreLedger {
    * again. A repository that never migrated is absent and reads as `repository`.
    */
   authorities: ReadonlyMap<string, KnowledgeAuthority>;
+  /** Every migration plan recorded in this store, by plan ID. */
+  migrations: ReadonlyMap<string, KnowledgeStoreMigrationRecord>;
+  /** Per repository, the plan whose apply set its current `store` authority. */
+  appliedPlans: ReadonlyMap<string, string>;
 }
 
 /** A repository's authority; one that never migrated keeps writing and reading the repository. */
@@ -267,6 +291,8 @@ export function foldKnowledgeStore(events: readonly KnowledgeStoreEvent[]): Know
   const conflicts = new Map<string, KnowledgeConflict[]>();
   const acknowledgements = new Map<string, KnowledgeAcknowledgement>();
   const authorities = new Map<string, KnowledgeAuthority>();
+  const migrations = new Map<string, KnowledgeStoreMigrationRecord>();
+  const appliedPlans = new Map<string, string>();
   for (const event of events) {
     switch (event.type) {
       case "knowledge.version.published": {
@@ -315,11 +341,31 @@ export function foldKnowledgeStore(events: readonly KnowledgeStoreEvent[]): Know
         });
         break;
       }
-      case "knowledge.migration.recorded":
-        if (event.payload.phase === "applied") authorities.set(event.payload.repositoryId, "store");
-        else if (event.payload.phase === "restored")
-          authorities.set(event.payload.repositoryId, "repository");
+      case "knowledge.migration.recorded": {
+        const { repositoryId, planId, phase } = event.payload;
+        const record = migrations.get(planId) ?? {
+          planId,
+          repositoryId,
+          planDigest: event.payload.planDigest,
+          itemCount: event.payload.itemCount,
+          phases: [],
+        };
+        record.phases.push({
+          phase,
+          storeVersion: event.payload.storeVersion,
+          occurredAt: event.payload.occurredAt,
+          ...(event.payload.checks === undefined ? {} : { checks: [...event.payload.checks] }),
+        });
+        migrations.set(planId, record);
+        if (phase === "applied") {
+          authorities.set(repositoryId, "store");
+          appliedPlans.set(repositoryId, planId);
+        } else if (phase === "restored") {
+          authorities.set(repositoryId, "repository");
+          appliedPlans.delete(repositoryId);
+        }
         break;
+      }
     }
   }
   return {
@@ -333,5 +379,7 @@ export function foldKnowledgeStore(events: readonly KnowledgeStoreEvent[]): Know
     conflicts,
     acknowledgements,
     authorities,
+    migrations,
+    appliedPlans,
   };
 }
