@@ -27,6 +27,19 @@ import { locateGh } from "./gh-executable.js";
 
 /** The least time between two sweeps a resident starts. */
 export const SWEEP_GAP_MS = 30 * 60 * 1000;
+/**
+ * How soon a sweep looks again while a conversation waits only on a pull request: a known deadline
+ * for outside state, which no local change announces, not an idle timer (ADR-0695, ADR-0602).
+ */
+export const PULL_REQUEST_RECHECK_MS = 6 * 60 * 60 * 1000;
+
+/** The next time to sweep: the sweep's own deadline, or sooner while pull requests are open. */
+export function nextCheckOf(result: ConversationSweepResult, start: Date): string | null {
+  if (result.waitingOnPullRequests === 0) return result.nextCheckAt;
+  const recheck = new Date(start.getTime() + PULL_REQUEST_RECHECK_MS).toISOString();
+  return result.nextCheckAt === null || result.nextCheckAt > recheck ? recheck : result.nextCheckAt;
+}
+
 /** Conversations one sweep removes at most. */
 export const SWEEP_LIMIT = 20;
 /** How long one sweep may start removals, so it never holds up the resident that runs it. */
@@ -117,6 +130,7 @@ function recordSweep(
     gh: string | null;
     result: ConversationSweepResult;
     recorded: ReadonlySet<string>;
+    startedAt: Date;
     finishedAt: Date;
   },
 ): ConversationCleanupReport {
@@ -137,7 +151,7 @@ function recordSweep(
       bytesFreed: result.removed.reduce((total, entry) => total + entry.bytes, 0),
       stoppedBy: result.stoppedBy,
     },
-    nextCheckAt: result.nextCheckAt,
+    nextCheckAt: nextCheckOf(result, input.startedAt),
     removed: retainRemoved([...report.removed, ...removed], finishedAt),
     kept: nextKept(report.kept, result.kept, finishedAt),
     // A finished sweep settles a failed one and shows this host's rules are current.
@@ -260,6 +274,7 @@ async function sweepHeld(
         gh,
         result,
         recorded,
+        startedAt: start,
         finishedAt: finished,
       });
       ({ removed: before } = current);

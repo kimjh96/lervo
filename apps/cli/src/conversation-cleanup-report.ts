@@ -217,7 +217,7 @@ export function nextKept(
 export function restoreCommand(entry: RemovedConversation): string {
   const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
   const target = entry.branchDeleted
-    ? `--detach ${quote(entry.path)} ${entry.head}`
+    ? `--detach ${quote(entry.path)} ${quote(entry.head)}`
     : `${quote(entry.path)} ${quote(entry.branch)}`;
   const worktree = `git -C ${quote(entry.repositoryRoot)} worktree add ${target}`;
   if (entry.workstreamCopy === null) return worktree;

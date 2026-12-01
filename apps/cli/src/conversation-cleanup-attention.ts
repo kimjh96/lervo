@@ -41,7 +41,7 @@ const CAUSE_TEXT: Readonly<Record<CleanupCause, string>> = {
   older_rules:
     "A resident running an older Lervo skipped the conversation sweep, because newer rules swept this host. Restart that resident when you choose so it runs the installed version.",
   report_unreadable:
-    "Lervo cannot read conversation-cleanup.json, so no conversation sweep runs: the rules version it records is unknown. Look at the file, then remove it; the next sweep starts a new one.",
+    "Lervo cannot read conversation-cleanup.json, so no conversation sweep runs: the rules version it records is unknown. Move the file aside rather than deleting it: it holds the 30 days of restore commands for removed conversations, and its rules version keeps an older Lervo from sweeping. The next sweep then starts a new report at its own rules version.",
 };
 
 function cleanedItem(

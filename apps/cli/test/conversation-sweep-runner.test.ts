@@ -17,7 +17,11 @@ import type {
   ConversationSweepResult,
   RemovedConversation,
 } from "../src/conversation-sweep-contract.js";
-import { runConversationSweep, SWEEP_GAP_MS } from "../src/conversation-sweep-runner.js";
+import {
+  nextCheckOf,
+  runConversationSweep,
+  SWEEP_GAP_MS,
+} from "../src/conversation-sweep-runner.js";
 
 let directory: string;
 let reportPath: string;
@@ -52,6 +56,7 @@ function result(overrides: Partial<ConversationSweepResult> = {}): ConversationS
     kept: [],
     stoppedBy: null,
     nextCheckAt: null,
+    waitingOnPullRequests: 0,
     ...overrides,
   };
 }
@@ -106,7 +111,7 @@ describe("runConversationSweep", () => {
       notices: {},
     });
     expect(written.removed[0]?.restore).toBe(
-      "git -C '/work/lervo' worktree add --detach '/work/lervo-fix' 0123456789abcdef0123456789abcdef01234567",
+      "git -C '/work/lervo' worktree add --detach '/work/lervo-fix' '0123456789abcdef0123456789abcdef01234567'",
     );
 
     // Within the gap a resident's sweep does nothing; the owner's own sweep passes no gap.
@@ -428,5 +433,27 @@ describe("runConversationSweep", () => {
       locateGh: withGh,
     });
     await expect(readFile(reportPath, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("looks again within 6 hours while a conversation waits only on a pull request", async () => {
+    const start = new Date("2026-12-01T12:00:00Z");
+    expect(nextCheckOf(result(), start)).toBeNull();
+    expect(nextCheckOf(result({ waitingOnPullRequests: 2 }), start)).toBe(
+      "2026-12-01T18:00:00.000Z",
+    );
+    // An earlier deadline of its own stays.
+    expect(
+      nextCheckOf(
+        result({ waitingOnPullRequests: 1, nextCheckAt: "2026-12-01T13:00:00.000Z" }),
+        start,
+      ),
+    ).toBe("2026-12-01T13:00:00.000Z");
+    await runConversationSweep(fakeSweep(result({ waitingOnPullRequests: 1 })), {
+      caller: "application_serve",
+      reportPath,
+      now: () => start,
+      locateGh: withGh,
+    });
+    expect((await report()).nextCheckAt).toBe("2026-12-01T18:00:00.000Z");
   });
 });

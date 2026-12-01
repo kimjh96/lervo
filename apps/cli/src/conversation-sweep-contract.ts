@@ -81,6 +81,11 @@ export interface ConversationSweepResult {
    * such as when its quiet period ends, or null when none will (ADR-0602: one known deadline).
    */
   nextCheckAt: string | null;
+  /**
+   * Conversations idle and recoverable but for an open pull request. A merge on GitHub changes
+   * nothing local, so while any waits, the runner looks again within `PULL_REQUEST_RECHECK_MS`.
+   */
+  waitingOnPullRequests: number;
 }
 
 export interface ConversationSweep {

@@ -209,7 +209,7 @@ const CLEANUP_RECOVERY: Readonly<Record<string, string>> = {
   sweep_failed: "Retry the conversation sweep on the next sweep",
   sweep_interrupted: "Continue on the next sweep; lervo workspace sweep acknowledge clears this",
   older_rules: "Skip sweeps until the older resident restarts on the installed version",
-  report_unreadable: "Look at conversation-cleanup.json, then remove it",
+  report_unreadable: "Move conversation-cleanup.json aside, keeping its restore commands",
 };
 
 /** ADR-0695: who acts on the conversation sweep's items, and what they do. */
