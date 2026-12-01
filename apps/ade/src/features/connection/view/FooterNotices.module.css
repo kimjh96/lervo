@@ -8,9 +8,10 @@
   border-block-start: 1px solid var(--color-border-subtle);
 }
 
-/* A status dot, a short sentence, at most "+N", then one action or the caret. When the sentence
-   does not fit beside them (`useLineWraps` measures it), "+N" and the action or caret move together
-   to a second row, aligned with the sentence; nothing ends in an ellipsis (Mira, 2026-12-01). */
+/* A status dot, a short sentence with "+N" right after it, then one action or the caret. When the
+   sentence and "+N" do not fit beside the action (`useLineWraps` measures it), the action alone
+   moves to a second row, aligned with the sentence; nothing ends in an ellipsis (Mira,
+   2026-12-01). */
 .line {
   position: relative;
   display: flex;
@@ -42,27 +43,19 @@
   cursor: pointer;
 }
 
-.head,
-.tail {
+.head {
   position: relative;
   display: flex;
+  flex: 1 1 0;
   gap: var(--space-6);
   align-items: center;
+  min-width: 0;
   min-height: var(--size-control-sm);
   pointer-events: none;
 }
 
-.head {
-  flex: 1 1 0;
-  min-width: 0;
-}
-
-.tail {
-  flex: none;
-}
-
-/* A sentence alone on its row, in the narrowest sidebar, wraps; a word wider than its row breaks
-   with a hyphen. The dot stays on the sentence's first line. */
+/* A sentence too long for the narrowest sidebar wraps, with "+N" after its last word; a word wider
+   than its row breaks with a hyphen. The dot stays on the sentence's first line. */
 .line[data-wraps] > .head {
   flex-basis: 100%;
   align-items: flex-start;
@@ -74,8 +67,16 @@
   );
 }
 
-.line[data-wraps] > .tail {
-  padding-inline-start: calc(var(--size-dot-attention) + var(--space-6));
+/* The action, or the caret, ends the first row, or starts the second under the sentence. */
+.action,
+.caret {
+  position: relative;
+  margin-inline-start: auto;
+}
+
+.line[data-wraps] > .action,
+.line[data-wraps] > .caret {
+  margin-inline-start: calc(var(--size-dot-attention) + var(--space-6));
 }
 
 .toggle:focus-visible,
@@ -121,13 +122,23 @@
   }
 }
 
-/* The sentence is never cut: it fits beside "+N" and the action, or takes its own row. */
+/* The sentence is never cut: it fits beside the action, or the action takes its own row. */
 .text {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
   line-height: var(--type-meta-line-height);
   overflow-wrap: break-word;
   hyphens: auto;
+}
+
+/* "+N" follows the sentence's last word, with the line's gap before it. */
+.count {
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.count .more {
+  margin-inline-start: var(--space-6);
 }
 
 /* The whole sentence on one row, off the flow and unseen, which `useLineWraps` measures. */
@@ -140,6 +151,7 @@
 
 .more {
   display: inline-block;
+  white-space: nowrap;
   padding-inline: var(--space-4);
   border-radius: var(--radius-full);
   color: var(--color-text-secondary);
@@ -171,6 +183,7 @@
 
 .caret {
   display: inline-grid;
+  pointer-events: none;
   flex: none;
   place-items: center;
   width: var(--size-control-sm);

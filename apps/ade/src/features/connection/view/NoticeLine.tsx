@@ -1,4 +1,4 @@
-import { useId, useRef } from "react";
+import { type RefObject, useId, useRef } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 
 import { ChevronDownIcon } from "../../../ui/icons";
@@ -10,7 +10,7 @@ import { useLineWraps } from "./line-fit";
 
 /**
  * Each kind's short sentence. One that does not fit beside its "+N" and action is never shortened:
- * those move to a second row (`useLineWraps`).
+ * the action moves to a second row (`useLineWraps`).
  */
 const sentences: Readonly<Record<NoticeKind, { id: string }>> = {
   startFailed: { id: "connection.notice.startFailed" },
@@ -45,12 +45,12 @@ function actionOf(notice: Notice): { id: string } | null {
 
 /**
  * One sidebar footer notice (owner-confirmed mockup, 2026-11-30): a status dot, a short sentence,
- * at most "+N", then one small outlined action or a caret. When the sentence does not fit beside
- * them, "+N" and the action or caret move together to a second row, aligned with the sentence, and
- * the line's height opens like a disclosure. Pressing the line opens what it leaves out under it,
- * in place (ADE motion, "Disclosure"); a wait or a passing line has nothing to open. The press
- * target spans the whole line under its content, so the layout can move parts between rows; its
- * name is the sentence and "+N".
+ * "+N" right after it, then one small outlined action or a caret. When the sentence and "+N" do
+ * not fit beside the action, the action alone moves to a second row, aligned with the sentence,
+ * and the line's height opens like a disclosure; "+N" stays after the sentence's last word.
+ * Pressing the line opens what it leaves out under it, in place (ADE motion, "Disclosure"); a wait
+ * or a passing line has nothing to open. The press target spans the whole line under its content,
+ * so the action can move between rows; its name is the sentence and "+N".
  */
 export function NoticeLine(props: {
   notice: Notice;
@@ -64,16 +64,15 @@ export function NoticeLine(props: {
   const intl = useIntl();
   const { notice, more, open } = props;
   const action = actionOf(notice);
-  const ids = useId();
-  // DOM IDs for the press target's name, not message IDs.
-  const textId = `${ids}-text`;
-  const moreId = `${ids}-more`;
-  // A line whose "+N" and action move to a second row, or back, opens or closes like a disclosure.
+  // A DOM ID for the press target's name, not a message ID.
+  const textId = `${useId()}-text`;
+  // A line whose action moves to a second row, or back, opens or closes like a disclosure.
   const line = useResizeSpace<HTMLDivElement>();
   const dot = useRef<HTMLSpanElement>(null);
   const sentence = useRef<HTMLSpanElement>(null);
-  const tail = useRef<HTMLSpanElement>(null);
-  const wraps = useLineWraps({ line, dot, sentence, tail });
+  const count = useRef<HTMLSpanElement>(null);
+  const control = useRef<HTMLElement>(null);
+  const wraps = useLineWraps({ line, dot, sentence, more: count, control });
   const words = <FormattedMessage {...sentences[notice.kind]} />;
   return (
     <div
@@ -88,7 +87,7 @@ export function NoticeLine(props: {
           type="button"
           className={styles.toggle}
           aria-expanded={open}
-          aria-labelledby={`${textId} ${moreId}`}
+          aria-labelledby={textId}
           onClick={props.onToggle}
         />
       )}
@@ -96,39 +95,43 @@ export function NoticeLine(props: {
         <span ref={dot} className={styles.dot} data-tone={tones[notice.kind]} />
         <span id={textId} className={styles.text}>
           {words}
+          <span ref={count} className={styles.count}>
+            <Presence as="span">
+              {more > 0 ? (
+                <span
+                  className={styles.more}
+                  aria-label={intl.formatMessage(
+                    { id: "connection.notice.moreLabel" },
+                    { count: more },
+                  )}
+                >
+                  <FormattedMessage id="connection.notice.more" values={{ count: more }} />
+                </span>
+              ) : null}
+            </Presence>
+          </span>
         </span>
         <span ref={sentence} className={styles.measure} aria-hidden="true">
           {words}
         </span>
       </span>
-      <span ref={tail} className={styles.tail}>
-        <Presence as="span">
-          {more > 0 ? (
-            <span
-              id={moreId}
-              className={styles.more}
-              aria-label={intl.formatMessage(
-                { id: "connection.notice.moreLabel" },
-                { count: more },
-              )}
-            >
-              <FormattedMessage id="connection.notice.more" values={{ count: more }} />
-            </span>
-          ) : null}
-        </Presence>
-        {/* motion: Fixed parts */}
-        {action === null ? (
-          props.onToggle === undefined ? null : (
-            <span className={styles.caret} data-open={open ? "" : undefined}>
-              <ChevronDownIcon size="sm" />
-            </span>
-          )
-        ) : (
-          <button type="button" className={styles.action} onClick={() => props.onAction(notice)}>
-            <FormattedMessage {...action} />
-          </button>
-        )}
-      </span>
+      {/* motion: Fixed parts */}
+      {action === null ? (
+        props.onToggle === undefined ? null : (
+          <span ref={control} className={styles.caret} data-open={open ? "" : undefined}>
+            <ChevronDownIcon size="sm" />
+          </span>
+        )
+      ) : (
+        <button
+          ref={control as RefObject<HTMLButtonElement | null>}
+          type="button"
+          className={styles.action}
+          onClick={() => props.onAction(notice)}
+        >
+          <FormattedMessage {...action} />
+        </button>
+      )}
     </div>
   );
 }
