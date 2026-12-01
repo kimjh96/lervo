@@ -116,22 +116,22 @@ Each correction that becomes memory is named in the after-the-fact notice as `ow
 Every 6 hours, the knowledge resident looks for lessons that hold beyond one agent (ADR-0693 decision 8).
 
 - **What can rise.** Only an awake `decision` or `feedback` entry with no anchors, not held against canon and not already risen. A `result`, a `commitment`, and an entry tied to one event never rise.
-- **To the role.** For each role, two governed no-capability calls run over at most 16 of its agents' newest lessons:
+- **To the role.** Only the team's active agents count: Lervo's own maintenance agents and retired agents never make a lesson the team's. For each role, two governed no-capability calls run over at most 16 of its agents' newest lessons:
   - `agent_memory_rise` proposes groups of lessons from at least two agents that state one general lesson.
   - `agent_memory_rise_check`, an independent check, gives one verdict per group.
 
-  A group the check agrees with, whose members come from different turns, becomes one `role` entry. Its item derives from the role and the subject, its text is the shared lesson, its scope is the members' scope, and it carries `origin: rise`.
+  A group the check agrees with, whose members come from different turns and cite no evidence in common, becomes one `role` entry; two entries citing the same pull request describe one event, not a lesson. A rise is never written onto a lesson already on that item, whatever its state, so it never rewrites a lesson, revives one the owner retired, or releases one canon holds back. Its item derives from the role and the subject, its text is the shared lesson, its scope is the members' scope, and it carries `origin: rise`.
 
 - **To the repository.** Role lessons of at least two roles rise the same way to one `repository` entry.
 - **Notice and undo.** Each rise is a versioned write named in the after-the-fact notice as `agent_memory_rose`. Its undo is `lervo agent memory retire <memory-id>`. The entries it rose from are not changed, so retiring it leaves them as they were. Nothing waits for the owner.
 - **Reach.** A `role` entry reaches the sessions of every agent of that role, and a `repository` entry every agent's. Each still arrives non-canonical, marked `(lesson of every <role> agent)` or `(lesson of the whole team)`. It is checked against canon like any decision, and never carries `required` weight. Handoff shows only agents' own entries.
-- **Growth.** A `repository` lesson still awake and consistent with canon 14 days after it rose is offered once in the notice:
+- **Growth.** A `repository` lesson still awake 14 days after it rose, and that the check against canon settled as consistent, is offered once per version in the notice, which names that check; an unsettled lesson waits. The offers made are kept in `.lervo/state/knowledge/agent-memory/offers.json`, not left to the notice journal's window:
   - an `instruction` as `agent_memory_rule_offer`, which the owner accepts with `lervo agent memory promote <memory-id>`;
   - a `procedure` as `agent_memory_skill_candidate`.
 
-  Either is declined with `lervo agent memory retire`. A lesson becomes an owner rule only when the owner states it.
+  Either is declined with `lervo agent memory retire`. A lesson becomes an owner rule only when the owner states it or runs `promote`.
 
-- **Retire.** `lervo agent memory retire <memory-id>` gives any entry a `dormant` version with the reason `retired`. A dormant entry is no longer delivered, and recording its subject again brings it back.
+- **Retire.** `lervo agent memory retire <memory-id>` gives any entry a `dormant` version with the reason `retired`. A dormant entry is no longer delivered, and recording its subject again brings it back. `retire` and `promote` are the owner's acts alone: a session that carries `LERVO_AGENT_ID` or whose launch record names an agent is refused with `owner_only`. `promote` takes the owner's routed correction or a team lesson, and refuses an agent's own entry with `memory_not_owner_feedback`.
 
 ## Results Lervo observes
 
