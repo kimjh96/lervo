@@ -25,7 +25,11 @@ import { NoticeLine } from "./NoticeLine";
  * a notice arrives, fades out and closes when the last leaves, and crossfades when the top notice
  * changes (ADE motion, "Coming and going", "Changing in place").
  */
-export function FooterNotices() {
+export function FooterNotices(props: {
+  /** The core reports the current project's Lervo knowledge missing on this host. */
+  knowledgeEmpty: boolean;
+}) {
+  const { knowledgeEmpty } = props;
   const state = useConnectionStore((store) => store.state);
   const update = useConnectionStore((store) => store.update);
   const appUpdate = useConnectionStore((store) => store.appUpdate);
@@ -33,8 +37,8 @@ export function FooterNotices() {
   const replacement = useHostReplacement();
   const line = useAfterWait(
     useMemo(
-      () => footerLine(footerNotices({ state, update, appUpdate })),
-      [state, update, appUpdate],
+      () => footerLine(footerNotices({ state, update, appUpdate, knowledgeEmpty })),
+      [state, update, appUpdate, knowledgeEmpty],
     ),
   );
   useSettledRestart(update.kind === "restarted");

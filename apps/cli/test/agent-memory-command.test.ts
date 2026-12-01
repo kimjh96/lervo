@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
+import { sha256 } from "@lervo/repository-knowledge";
 import {
   listQueuedInstructionCaptures,
   readAgentMemory,
@@ -54,14 +55,21 @@ let environment: Record<string, string> = {};
 const sessionOf = (agent: string) => `0f8a2c1e-9b7d-4e3f-8a6b-${agent.slice(-12)}`;
 
 /** Records the hosted launch of `agent`'s Claude session, which names the agent it runs as. */
-async function launchSession(agent: string): Promise<void> {
+async function launchSession(
+  agent: string,
+  session: { provider: "claude" | "codex"; id: string; conversation: string } = {
+    provider: "claude",
+    id: sessionOf(agent),
+    conversation: `wsp_${"d".repeat(24)}`,
+  },
+): Promise<void> {
   await recordHostedLaunch(
     hostedLaunchRecordsPath({ LERVO_USER_STATE_DIRECTORY: stateDirectory }),
     {
       schemaVersion: 1,
-      workspaceId: `wsp_${"d".repeat(24)}`,
-      sessionId: sessionOf(agent),
-      provider: "claude",
+      workspaceId: session.conversation,
+      sessionId: session.id,
+      provider: session.provider,
       projectId: "prj_agentmemory01",
       branch: "lervo/agent-memory",
       conversationMode: "native",
@@ -390,6 +398,27 @@ describe("lervo agent memory record (ADR-0693)", () => {
     expect(
       (await stored(root)).memory.find((item) => item.itemId === agents)?.entry.dormant,
     ).toMatchObject({ reason: "retired" });
+  });
+
+  it("records from a Codex session started inside a Claude session, as its launch record says", async () => {
+    const { root } = await repository();
+    // A session host restarted inside a Claude session passes that session's variable on.
+    const conversation = `wsp_${"e".repeat(24)}`;
+    await launchSession(agentId, { provider: "codex", id: "thread-codex", conversation });
+    const codex = io(root);
+    expect(
+      await runAgentMemoryCommand(
+        ["record", "--kind", "decision", "--subject", "codex/x", "--text", "y"],
+        codex.value,
+        { ...environment, CLAUDE_CODE_SESSION_ID: "outer-claude", CODEX_THREAD_ID: "thread-codex" },
+      ),
+      codex.stderr.join(""),
+    ).toBe(0);
+    // The session and conversation come from the launch record, not the environment.
+    expect((await stored(root)).memory[0]?.entry).toMatchObject({
+      workspaceId: conversation,
+      source: { sessionDigest: sha256("thread-codex") },
+    });
   });
 
   it("refuses with launch_records_unreadable when the launch records cannot be read", async () => {
