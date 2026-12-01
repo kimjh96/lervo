@@ -17,6 +17,7 @@ import {
   type ProposedAgentMemory,
 } from "@lervo/repository-knowledge";
 
+import { cacheAgentMemoryAnchorStates, residentAnchors } from "./agent-memory-anchors.js";
 import { closeFulfilledCommitments, recordClosedPlanItem } from "./agent-memory-closure.js";
 import { createAgentMemoryEvidenceCheck } from "./agent-memory-evidence.js";
 import {
@@ -60,9 +61,9 @@ export const AGENT_MEMORY_CROSS_CHECK_STAGE = "agent_memory_cross_check";
 const TURNS_PER_CYCLE = 2;
 /** A turn held this often for its own failure is abandoned, and counted; a deferral never counts. */
 const MAXIMUM_ATTEMPTS = 3;
-/** How often commitments are checked against the forge, the plan, and tags. */
-const CLOSURE_INTERVAL_MS = 10 * 60_000;
-const CLOSURE_STATE = ".lervo/state/knowledge/agent-memory";
+/** How often entries' anchors are checked against the forge, the plan, and tags. */
+const ANCHOR_INTERVAL_MS = 10 * 60_000;
+const ANCHOR_STATE = ".lervo/state/knowledge/agent-memory";
 
 export type AgentMemoryCycleResult =
   | { status: "unavailable" | "idle" }
@@ -271,14 +272,14 @@ async function captureTurn(
   return { status: "settled", captured: recorded.captured, observed };
 }
 
-/** Whether commitments are due for a check, and marks this check when they are. */
-async function closureDue(root: string, now: Date): Promise<boolean> {
-  const state = (await readPrivate(resolve(root, CLOSURE_STATE, "closure.json"))) as {
+/** Whether anchors are due for a check, and marks this check when they are. */
+async function anchorsDue(root: string, now: Date): Promise<boolean> {
+  const state = (await readPrivate(resolve(root, ANCHOR_STATE, "closure.json"))) as {
     checkedAt?: unknown;
   } | null;
   const last = typeof state?.checkedAt === "string" ? Date.parse(state.checkedAt) : NaN;
-  if (now.getTime() - last < CLOSURE_INTERVAL_MS) return false;
-  await writePrivate(root, CLOSURE_STATE, "closure.json", { checkedAt: now.toISOString() });
+  if (now.getTime() - last < ANCHOR_INTERVAL_MS) return false;
+  await writePrivate(root, ANCHOR_STATE, "closure.json", { checkedAt: now.toISOString() });
   return true;
 }
 
@@ -335,15 +336,23 @@ export async function runAgentMemoryCycle(
         result.observed += outcome.observed;
       }
     }
-    if (await closureDue(root, now))
-      result.closed = await closeFulfilledCommitments({
-        storage: store,
-        checkAnchors: createAnchorChecker({
+    if (await anchorsDue(root, now)) {
+      // One check serves both: commitments close on it, and delivery marks stale entries from it.
+      const anchors = residentAnchors((await readAgentMemory(store, null)).entries);
+      if (anchors.length > 0) {
+        const checkAnchors = createAnchorChecker({
           probes: createAnchorProbes({ repositoryRoot: root, readPlanLedger: readLedger }),
-        }),
-        checkEvidence: tools.checkEvidence,
-        now,
-      });
+        });
+        const states = await checkAnchors(anchors);
+        await cacheAgentMemoryAnchorStates(root, states, now);
+        result.closed = await closeFulfilledCommitments({
+          storage: store,
+          checkAnchors: async () => states,
+          checkEvidence: tools.checkEvidence,
+          now,
+        });
+      }
+    }
     const idle = turns.length === 0 && expired === 0 && result.closed === 0;
     return idle ? { status: "idle" } : { status: "completed", ...result };
   } finally {

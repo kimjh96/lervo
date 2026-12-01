@@ -81,7 +81,7 @@ export function io(root: string, stdin = "") {
 }
 
 /** A committed repository with three owner rule files and its writer at event schema 20. */
-export async function repository(): Promise<string> {
+export async function repository(schema: 20 | 21 = 20): Promise<string> {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-knowledge-delivery-"));
   roots.push(root);
   await applyInitPlan(await createInitPlan({ root, projectId: "prj_knowledgedeliv1" }));
@@ -100,7 +100,7 @@ export async function repository(): Promise<string> {
   const plan = io(root, evidence.stdout.join(""));
   expect(
     await runEventContractCommand(
-      ["activate", "--stdin", "--schema-version", "20", "--json"],
+      ["activate", "--stdin", "--schema-version", String(schema), "--json"],
       plan.value,
     ),
   ).toBe(0);
@@ -108,7 +108,7 @@ export async function repository(): Promise<string> {
   const applied = io(root, evidence.stdout.join(""));
   expect(
     await runEventContractCommand(
-      ["activate", "--stdin", "--schema-version", "20", "--apply", planId, "--json"],
+      ["activate", "--stdin", "--schema-version", String(schema), "--apply", planId, "--json"],
       applied.value,
     ),
   ).toBe(0);

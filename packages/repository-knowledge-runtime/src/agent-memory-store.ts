@@ -210,6 +210,7 @@ export async function recordAgentMemory(
 
 export interface StoredAgentMemory {
   itemId: string;
+  contentHash: string;
   entry: AgentMemoryEntry;
   /** The store version in which this entry became current. */
   version: number;
@@ -238,7 +239,7 @@ export async function readAgentMemory(
     }
     if (agentId !== null && entry.agentId !== agentId) continue;
     const version = ledger.history.get(item.itemId)?.at(-1)?.version ?? ledger.version;
-    entries.push({ itemId: item.itemId, entry, version });
+    entries.push({ itemId: item.itemId, contentHash: item.contentHash, entry, version });
   }
   entries.sort((left, right) => right.version - left.version);
   return { entries, unreadable };

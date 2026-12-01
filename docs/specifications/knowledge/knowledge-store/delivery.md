@@ -36,6 +36,8 @@ Within 2,000 characters, in this order:
 
 No other rule is delivered at session start, and skill bodies never are.
 
+An agent session also receives its own memory's subject lines within what the rules leave, and its entries' text later, by scope or by what its prompt names ([agent memory entries](agent-memory-entries.md#delivery)).
+
 ### Before an action
 
 The pre-tool hook delivers the rules and memories whose scope matches the action an agent is about to take, and that this session has not received yet:

@@ -23,6 +23,7 @@ export * from "./anchor-find.js";
 export * from "./agent-memory-entry.js";
 export * from "./agent-memory-ref.js";
 export * from "./agent-memory-capture-contract.js";
+export * from "./agent-memory-delivery.js";
 export * from "./agent-artifact-summary.js";
 export * from "./apply.js";
 export * from "./artifact-paths.js";
