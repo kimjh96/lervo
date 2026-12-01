@@ -102,7 +102,7 @@ export async function tellKnowledgeChange(input: {
   occasion: KnowledgeChangeOccasion;
   characterLimit: number;
 }): Promise<{ text: string; shownRuleIds: string[]; session: TerminalKnowledgeSession }> {
-  const changes = knowledgeRuleChanges(input.rules.rules, input.session);
+  const changes = knowledgeRuleChanges(input.rules.rules, input.session, input.rules.unreadable);
   const composed = composeKnowledgeChange({
     header: knowledgeVersionLine(input.rules),
     version: input.rules.version,

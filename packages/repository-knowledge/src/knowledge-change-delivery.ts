@@ -21,15 +21,18 @@ export interface KnowledgeRuleChange {
 /**
  * The rules in `session` whose text changed, or that were removed, superseded, or retired since the
  * session received them. A rule the session has not received yet is not a change to it: delivery
- * brings it before the reads and actions its scope covers.
+ * brings it before the reads and actions its scope covers. A rule in `unreadable`, whose file or
+ * profile could not be read, is no change either: whether it changed is unknown, never guessed.
  */
 export function knowledgeRuleChanges(
   rules: readonly KnowledgeRuleProfile[],
   session: Pick<KnowledgeDeliverySessionState, "delivered">,
+  unreadable: readonly string[] = [],
 ): KnowledgeRuleChange[] {
   const byId = new Map(rules.map((rule) => [rule.ruleId, rule]));
   const changes: KnowledgeRuleChange[] = [];
   for (const [ruleId, received] of Object.entries(session.delivered)) {
+    if (unreadable.includes(ruleId)) continue;
     const earlierHash = received.startsWith(NAMED) ? received.slice(NAMED.length) : received;
     const current = byId.get(ruleId);
     if (current === undefined || current.state === "superseded" || current.state === "retired")

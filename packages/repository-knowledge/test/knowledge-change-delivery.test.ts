@@ -52,6 +52,12 @@ describe("the change a session has not acknowledged (delivery, Next tool call af
     ]);
   });
 
+  it("never reports a rule that could not be read as removed", () => {
+    expect(
+      knowledgeRuleChanges([kept], { delivered }, [pathRule, gone]).map((change) => change.ruleId),
+    ).toEqual([]);
+  });
+
   it("tells a tool call the earlier and current text, the touched paths, and that it already ran", () => {
     const changes = knowledgeRuleChanges([nowPath, kept], { delivered });
     const told = composeKnowledgeChange({

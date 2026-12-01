@@ -94,7 +94,7 @@ A session is compared from its acknowledgement, or else its baseline ([Acknowled
 - The paths this turn wrote, and the paths the checkout has staged, that fall in a changed rule's earlier or current scope. A rule without paths covers all of them. This is a candidate list, not a finding.
 - For a session the gate holds, how to acknowledge.
 
-A rule the session has not received is not a change to it. Delivery brings it before the reads and actions its scope covers, including the same call, by the selection above. A change with no received rule, such as a new rule or a lifecycle change, still tells the session that the rules changed.
+A rule whose file or lifecycle profile cannot be read is not reported as changed or removed, because whether it changed is unknown. A rule the session has not received is not a change to it. Delivery brings it before the reads and actions its scope covers, including the same call, by the selection above. A change with no received rule, such as a new rule or a lifecycle change, still tells the session that the rules changed.
 
 The change shares the call's 1,500-character budget. A change that does not fit is named by ID and comes with the next call, and the session is marked told only once every change fit. The session's delivered set takes each change it was told. While the repository holds its rules, the hook keeps the text of each rule file it delivers in this host's content store, so the earlier text stays readable after the file changes. A change whose earlier text this host no longer has says so.
 
