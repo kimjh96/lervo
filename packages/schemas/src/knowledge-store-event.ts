@@ -159,27 +159,37 @@ export const knowledgeStoreMergedEventPayloadSchema = payload("knowledge-store-m
   occurredAt,
 });
 
-export const knowledgeDeliveryRecordedEventPayloadSchema = payload("knowledge-delivery-recorded", {
-  sessionDigest,
-  agentId: workforceAgentIdSchema,
-  turnDigest: sha256Schema,
-  version,
-  trigger: { enum: ["session_start", "prompt", "tool_call", "gate"] },
-  selectedRuleIds: itemIds,
-  loadedRuleIds: itemIds,
-  omittedRules: {
-    type: "array",
-    maxItems: 256,
-    items: {
-      type: "object",
-      additionalProperties: false,
-      properties: { itemId, reason: { enum: ["character_limit", "not_applicable"] } },
-      required: ["itemId", "reason"],
+export const knowledgeDeliveryRecordedEventPayloadSchema = payload(
+  "knowledge-delivery-recorded",
+  {
+    sessionDigest,
+    /** `null` for a session no Lervo agent identity names, such as the owner's own terminal. */
+    agentId: { anyOf: [workforceAgentIdSchema, { type: "null" }] },
+    /** The adapter whose hook delivered, such as `claude`, so use is measured per adapter. */
+    adapter: { type: "string", pattern: "^[a-z][a-z0-9-]{0,31}$" },
+    turnDigest: sha256Schema,
+    version,
+    trigger: { enum: ["session_start", "prompt", "tool_call", "gate"] },
+    /** `deny` refused the call with the loaded rules as its reason; it ran after a repeat. */
+    decision: { enum: ["context", "deny"] },
+    selectedRuleIds: itemIds,
+    loadedRuleIds: itemIds,
+    omittedRules: {
+      type: "array",
+      maxItems: 256,
+      items: {
+        type: "object",
+        additionalProperties: false,
+        properties: { itemId, reason: { enum: ["character_limit", "not_applicable"] } },
+        required: ["itemId", "reason"],
+      },
     },
+    outputCharacters: { type: "integer", minimum: 0 },
+    occurredAt,
   },
-  outputCharacters: { type: "integer", minimum: 0 },
-  occurredAt,
-});
+  // Schema 19 as shipped in 0.76.0 has neither; the schema 20 writer always records both.
+  ["adapter", "decision"],
+);
 
 export const knowledgeDeliveryObservedEventPayloadSchema = payload("knowledge-delivery-observed", {
   sessionDigest,

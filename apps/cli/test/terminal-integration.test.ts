@@ -981,11 +981,12 @@ describe("compact terminal prompt context", () => {
         ),
       );
       expect(activation.preparationQuality).toMatchObject({
+        // ADR-0687: the prompt's own packing prepares no rule; knowledge delivery brings them.
         instructions: {
           scope: "applied_owner_rules",
-          status: "complete",
-          preparedCount: 1,
-          omittedCount: 0,
+          status: "incomplete",
+          preparedCount: 0,
+          omittedCount: 1,
           delivery: "unobserved",
         },
         retrieval: "not_run",

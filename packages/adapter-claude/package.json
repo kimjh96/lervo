@@ -14,6 +14,10 @@
       "types": "./dist/hosted-claims.d.ts",
       "default": "./dist/hosted-claims.js"
     },
+    "./knowledge": {
+      "types": "./dist/knowledge-reading.d.ts",
+      "default": "./dist/knowledge-reading.js"
+    },
     "./no-capability-json": {
       "types": "./dist/no-capability-json-invocation.d.ts",
       "default": "./dist/no-capability-json-invocation.js"

@@ -9,6 +9,7 @@ import { inspectEventWriterCoordinate } from "@lervo/project";
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
 import { roomBlock } from "./room-context.js";
+import { knowledgeAgentId } from "./terminal-knowledge-hooks.js";
 import { terminalProviderSessionDigest } from "./terminal-event-coordinates.js";
 import { TERMINAL_HOOK_BUDGET_MS, withinTerminalDeadline } from "./terminal-hook-budget.js";
 import type { ParsedSessionStartInput } from "./terminal-hook-contract.js";
@@ -101,6 +102,7 @@ export async function answerSessionStart(
         }))),
         provider,
         session: input,
+        agentId: knowledgeAgentId(process.env),
         deadline: startedAt + TERMINAL_HOOK_BUDGET_MS,
         now: new Date(),
       }),

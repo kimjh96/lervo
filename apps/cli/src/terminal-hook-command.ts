@@ -39,6 +39,7 @@ import type { CliIo, CliServices } from "./types.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import { answerClaimHook, unverifiedClaimAnswer } from "./write-claims.js";
 import { answerSessionStart } from "./terminal-session-start-hook.js";
+import { answerKnowledgeHook, knowledgeAgentId } from "./terminal-knowledge-hooks.js";
 
 /**
  * Claims at first write (Lervo ADE coordination). A claim that took the scheduler lock finishes
@@ -65,9 +66,24 @@ async function answerClaimAndSettle(
   await Promise.all(locked);
 }
 
+/** A `PreToolUse` answer: a write's claim, or the rules the call's scope selects (ADR-0687). */
+async function answerPreToolUse(
+  handler: "claim" | "knowledge" | null,
+  input: ParsedPreToolUseInput,
+  provider: TerminalIntegrationProvider,
+  io: CliIo,
+  observation: TerminalStageObservationPort,
+  startedAt: number,
+): Promise<number> {
+  if (handler === "knowledge") await answerKnowledgeHook(input, provider, io);
+  else await answerClaimAndSettle(input, provider, io, observation, startedAt);
+  return 0;
+}
+
 /**
  * What a hook that failed before answering prints: an empty answer, or for a claim handler, the
- * refusal of the write as unverified, never letting it through unchecked (ADR-0652).
+ * refusal of the write as unverified, never letting it through unchecked (ADR-0652). A knowledge
+ * handler fails open (ADR-0687): the call runs without the rules.
  */
 function failedHookAnswer(args: readonly string[], failureReason: string): string {
   const at = args.indexOf("--provider");
@@ -87,6 +103,7 @@ async function parseTerminalHookArguments(args: string[], io: CliIo) {
       provider: { type: "string" },
       contract: { type: "string" },
       claim: { type: "boolean" },
+      knowledge: { type: "boolean" },
     },
   });
   if (parsed.values.provider !== "codex" && parsed.values.provider !== "claude")
@@ -96,10 +113,16 @@ async function parseTerminalHookArguments(args: string[], io: CliIo) {
     throw new Error("Unsupported terminal integration contract.");
   if (io.stdin === undefined) throw new Error("Provider hook input is unavailable.");
   const input = parseTerminalHookIngress(await io.stdin());
-  // The claim handler alone answers PreToolUse, so the launcher can defer it unread.
-  if ((parsed.values.claim === true) !== (input.event === "PreToolUse"))
-    throw new Error("Only the claim handler answers PreToolUse.");
+  // Only the claim and knowledge handlers answer PreToolUse, so the launcher can defer a claim
+  // unread; each handler is its own provider hook entry.
+  const handler: "claim" | "knowledge" | null =
+    parsed.values.claim === true ? "claim" : parsed.values.knowledge === true ? "knowledge" : null;
+  if (parsed.values.claim === true && parsed.values.knowledge === true)
+    throw new Error("A hook handler claims or delivers knowledge, not both.");
+  if ((handler !== null) !== (input.event === "PreToolUse"))
+    throw new Error("Only the claim and knowledge handlers answer PreToolUse.");
   return {
+    handler,
     provider,
     contractId:
       parsed.values.contract === "2"
@@ -171,13 +194,12 @@ async function executeTerminalHookCommand(
   const observation = services.createTerminalStageObservation(TERMINAL_HOOK_BUILD_DIGEST);
   const timing = budgetTerminalStages(observation, startedAt);
   try {
-    const { provider, contractId, input } = await timing.measure("ingress_integrity", () =>
+    const ingress = await timing.measure("ingress_integrity", () =>
       parseTerminalHookArguments(args, io),
     );
-    if (input.event === "PreToolUse") {
-      await answerClaimAndSettle(input, provider, io, observation, startedAt);
-      return 0;
-    }
+    const { provider, contractId, input } = ingress;
+    if (input.event === "PreToolUse")
+      return answerPreToolUse(ingress.handler, input, provider, io, observation, startedAt);
     if (input.event === "SessionStart") {
       await answerSessionStart(io, provider, input, startedAt);
       return 0;
@@ -259,6 +281,7 @@ async function executeTerminalHookCommand(
           contractId,
           occurredAt,
           deadlineMs: startedAt + TERMINAL_HOOK_BUDGET_MS,
+          agentId: knowledgeAgentId(process.env),
           ...(answer === undefined
             ? {}
             : {

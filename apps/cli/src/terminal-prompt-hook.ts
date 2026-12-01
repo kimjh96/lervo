@@ -23,9 +23,52 @@ import { writeLearnedNoticeCursor } from "./learned-notice-state.js";
 import { markTurnGovernanceShown } from "./turn-governance.js";
 import { recordPreparedTerminalContext } from "./terminal-turn-observation.js";
 import { launchTerminalTurnSettlements } from "./terminal-turn-settlement-lease.js";
+import { promptKnowledge } from "./terminal-knowledge-hooks.js";
 import type { UnmanagedTerminalCoordinates } from "./terminal-hook-contract.js";
 import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
 import type { TerminalWorkspaceBinding } from "./terminal-workspace-contract.js";
+
+/**
+ * The prompt's context and, for a session whose pre-tool hook never ran, its owner rules
+ * (ADR-0687): no tool call will bring them, so the prompt does, once each.
+ */
+async function promptContextWithKnowledge(input: {
+  root: string;
+  executionRoot: string;
+  prompt: string;
+  provider: TerminalIntegrationProvider;
+  providerSessionId: string;
+  workspaceBinding: TerminalWorkspaceBinding | null;
+  timing: TerminalStageObservationPort;
+  observationId: string;
+  agentId: string | null;
+  deadlineMs: number;
+  occurredAt: string;
+}): Promise<PreparedTerminalPromptContext> {
+  const [assembled, knowledge] = await Promise.all([
+    prepareTerminalPromptContext({
+      root: input.root,
+      executionRoot: input.executionRoot,
+      prompt: input.prompt,
+      provider: input.provider,
+      workspaceBinding: input.workspaceBinding,
+      timing: input.timing,
+      observationId: input.observationId,
+    }),
+    promptKnowledge({
+      evidenceRoot: input.root,
+      executionRoot: input.executionRoot,
+      provider: input.provider,
+      providerSessionId: input.providerSessionId,
+      agentId: input.agentId,
+      deadline: input.deadlineMs,
+      now: new Date(input.occurredAt),
+    }),
+  ]);
+  return knowledge === null
+    ? assembled
+    : { ...assembled, additionalContext: `${assembled.additionalContext}\n\n${knowledge}` };
+}
 
 export async function prepareAndRecordTerminalPrompt({
   root,
@@ -41,6 +84,7 @@ export async function prepareAndRecordTerminalPrompt({
   contractId,
   occurredAt,
   deadlineMs,
+  agentId = null,
   deliver,
 }: {
   /** The repository the turn's evidence, queues, and shared state belong to. */
@@ -58,6 +102,8 @@ export async function prepareAndRecordTerminalPrompt({
   contractId: "lervo_terminal_hooks_v1" | "lervo_terminal_hooks_v2";
   occurredAt: string;
   deadlineMs: number;
+  /** The Lervo agent the session runs as, or null for the owner's own terminal. */
+  agentId?: string | null;
   /** ADR-0636: receives the prepared context before it is recorded, when the caller can deliver it. */
   deliver?: (additionalContext: string) => void;
 }): Promise<string> {
@@ -66,14 +112,18 @@ export async function prepareAndRecordTerminalPrompt({
   const transcriptAbsent =
     transcript === null ? await absentTerminalTranscript(provider, transcriptPath) : null;
   const prepared = await timing.measure("context_assembly", () =>
-    prepareTerminalPromptContext({
+    promptContextWithKnowledge({
       root,
       executionRoot,
-      prompt: prompt,
+      prompt,
       provider,
+      providerSessionId,
       workspaceBinding,
       timing,
       observationId,
+      agentId,
+      deadlineMs,
+      occurredAt,
     }),
   );
   // A fresh clone has no generated knowledge; say so instead of implying no matches.

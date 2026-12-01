@@ -1,0 +1,174 @@
+// Knowledge delivery through terminal hooks (ADR-0687, delivery): reads the owner rules of the
+// current authority and the session's delivered set, lets core choose what to deliver, then keeps
+// the session's state and records what was selected, loaded, and omitted.
+import { lstat, realpath } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
+
+import { openKnowledgeStoreStorage } from "@lervo/project-storage";
+import {
+  selectKnowledgeDelivery,
+  sha256,
+  type KnowledgeDeliveryTrigger,
+  type TerminalIntegrationProvider,
+} from "@lervo/repository-knowledge";
+import {
+  knowledgeStoreWritable,
+  readDeliverableKnowledgeRules,
+  recordKnowledgeDelivery,
+  type DeliverableKnowledgeRules,
+} from "@lervo/repository-knowledge-runtime";
+
+import {
+  readTerminalKnowledgeSession,
+  writeTerminalKnowledgeSession,
+  type TerminalKnowledgeSession,
+} from "./terminal-knowledge-session.js";
+
+/** A tool call's effect before its paths are made repository-relative. */
+export type TerminalKnowledgeCall =
+  | { kind: "session_start" }
+  | { kind: "prompt" }
+  | { kind: "read" | "write"; paths: readonly string[] }
+  | { kind: "action"; action: "commit" | "push" | "merge" | "claim" };
+
+export interface TerminalKnowledgeAnswer {
+  decision: "context" | "deny" | "none";
+  text: string;
+}
+
+const NOTHING: TerminalKnowledgeAnswer = { decision: "none", text: "" };
+
+/**
+ * A path relative to the checkout with forward slashes, `/` after a directory, or null outside it.
+ * A path that does not exist yet, such as a new file, is a file.
+ */
+/**
+ * The path with links resolved, as the provider may name it: Claude Code passes `/private/tmp/…`
+ * for a checkout under `/tmp`. A path that does not exist yet, such as a new file, resolves its
+ * nearest existing parent.
+ */
+async function realPath(path: string): Promise<string> {
+  const found = await realpath(path).catch(() => null);
+  if (found !== null) return found;
+  const parent = dirname(path);
+  return parent === path ? path : join(await realPath(parent), basename(path));
+}
+
+async function repositoryPath(executionRoot: string, path: string): Promise<string | null> {
+  const real = await realPath(path);
+  const inside = relative(await realPath(executionRoot), real);
+  // The checkout itself: only a rule for every path covers a search of all of it.
+  if (inside === "") return "./";
+  if (inside.startsWith("..") || isAbsolute(inside)) return null;
+  const portable = inside.split(sep).join("/");
+  const stats = await lstat(real).catch(() => null);
+  return stats?.isDirectory() === true ? `${portable}/` : portable;
+}
+
+async function trigger(
+  executionRoot: string,
+  call: TerminalKnowledgeCall,
+): Promise<KnowledgeDeliveryTrigger> {
+  if (call.kind !== "read" && call.kind !== "write") return call;
+  const paths = await Promise.all(call.paths.map((path) => repositoryPath(executionRoot, path)));
+  return {
+    kind: call.kind,
+    paths: paths.filter((path): path is string => path !== null),
+  };
+}
+
+function header(rules: DeliverableKnowledgeRules): string {
+  const line = `Lervo knowledge v${rules.version} (${rules.ruleSetDigest})`;
+  return rules.authority === "store"
+    ? `${line}.`
+    : `${line}; owner rules come from this repository's rule files until it moves to the store.`;
+}
+
+/**
+ * Delivers knowledge for `calls`, in order, within `characterLimit` each, and keeps the session's
+ * state. `session` adjusts the state first: it empties it after a compaction, or marks that the
+ * session's pre-tool hook ran. A repository with no readable store delivers nothing; the caller's
+ * own context still goes out.
+ */
+export async function deliverTerminalKnowledge(input: {
+  evidenceRoot: string;
+  executionRoot: string;
+  provider: TerminalIntegrationProvider;
+  providerSessionId: string;
+  calls: readonly TerminalKnowledgeCall[];
+  characterLimit: number;
+  /** Names the turn or tool call in the record; only its digest is kept. */
+  occasion: string;
+  agentId: string | null;
+  now: Date;
+  session?: (current: TerminalKnowledgeSession) => TerminalKnowledgeSession;
+}): Promise<TerminalKnowledgeAnswer> {
+  let storage;
+  try {
+    storage = await openKnowledgeStoreStorage(input.evidenceRoot);
+  } catch {
+    return NOTHING;
+  }
+  try {
+    const rules = await readDeliverableKnowledgeRules(storage, input.executionRoot);
+    const stored = await readTerminalKnowledgeSession(
+      input.evidenceRoot,
+      input.provider,
+      input.providerSessionId,
+    );
+    let session = input.session?.(stored) ?? stored;
+    const versionLine = header(rules);
+    const texts: string[] = [];
+    let denied = false;
+    for (const call of input.calls) {
+      const selection = selectKnowledgeDelivery({
+        header: versionLine,
+        rules: rules.rules,
+        trigger: await trigger(input.executionRoot, call),
+        actor: { role: null, phase: null },
+        session,
+        characterLimit: input.characterLimit,
+      });
+      session = { ...session, ...selection.session };
+      if (selection.decision === "none") continue;
+      denied ||= selection.decision === "deny";
+      // One version line per answer, however many calls it covers.
+      texts.push(
+        texts.length === 0 ? selection.text : selection.text.slice(versionLine.length).trim(),
+      );
+      if (selection.selectedRuleIds.length > 0 && knowledgeStoreWritable(storage))
+        recordKnowledgeDelivery(
+          storage,
+          {
+            sessionDigest: sha256(input.providerSessionId),
+            agentId: input.agentId,
+            adapter: input.provider,
+            turnDigest: sha256(`${input.providerSessionId}\0${input.occasion}`),
+            version: rules.version,
+            trigger:
+              call.kind === "session_start" || call.kind === "prompt" ? call.kind : "tool_call",
+            decision: selection.decision === "deny" ? "deny" : "context",
+            selectedRuleIds: selection.selectedRuleIds,
+            loadedRuleIds: selection.loadedRuleIds,
+            omittedRules: selection.omittedRules,
+            outputCharacters: selection.text.length,
+          },
+          input.now,
+        );
+    }
+    if (session !== stored)
+      await writeTerminalKnowledgeSession(
+        input.evidenceRoot,
+        input.provider,
+        input.providerSessionId,
+        session,
+      );
+    if (texts.length === 0) return NOTHING;
+    return {
+      decision: denied ? "deny" : "context",
+      text: texts.filter((text) => text !== "").join("\n\n"),
+    };
+  } finally {
+    await storage.close();
+  }
+}

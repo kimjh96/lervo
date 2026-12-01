@@ -7,6 +7,7 @@ import {
   acknowledgeKnowledge,
   listKnowledgeRules,
   listKnowledgeSkills,
+  measureKnowledgeStoreUse,
   readKnowledgeRule,
   readKnowledgeSkill,
 } from "@lervo/repository-knowledge-runtime";
@@ -16,12 +17,13 @@ import {
   formatKnowledgeRule,
   formatKnowledgeRules,
   formatKnowledgeSkills,
+  formatKnowledgeUse,
 } from "./knowledge-store-format.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
 
 export const knowledgeStoreUsage = [
-  "  lervo knowledge rules [show <rule-id>] [--root <path>] [--json]",
+  "  lervo knowledge rules [show <rule-id> | usage] [--root <path>] [--json]",
   "  lervo knowledge skills [show <name>] [--root <path>] [--json]",
   "  lervo knowledge ack --version <n> [--applied <rule-id>...] [--session <provider-session-id>] [--agent <agent-id>] [--root <path>] [--json]",
 ].join("\n");
@@ -81,8 +83,21 @@ export async function runKnowledgeRules(args: string[], io: CliIo): Promise<numb
       );
       return 0;
     }
+    if (action === "usage" && positionals.length === 1) {
+      const use = await withStorage(io, values.root, async (input) =>
+        measureKnowledgeStoreUse(input.storage),
+      );
+      io.stdout(
+        json
+          ? `${JSON.stringify({ schemaVersion: 1, ...use }, null, 2)}\n`
+          : formatKnowledgeUse(use),
+      );
+      return 0;
+    }
     if (action !== "show" || ruleId === undefined || positionals.length !== 2)
-      throw new KnowledgeStoreUsageError(`Specify \`rules\` or \`rules show <rule-id>\`.`);
+      throw new KnowledgeStoreUsageError(
+        `Specify \`rules\`, \`rules show <rule-id>\`, or \`rules usage\`.`,
+      );
     const rule = await withStorage(io, values.root, (input) =>
       readKnowledgeRule(input.storage, input.executionRoot, ruleId),
     );

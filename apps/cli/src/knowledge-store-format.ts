@@ -2,6 +2,7 @@ import type {
   KnowledgeRuleListing,
   KnowledgeSkillEntry,
 } from "@lervo/repository-knowledge-runtime";
+import type { KnowledgeUseCount, KnowledgeUseMeasurement } from "@lervo/repository-knowledge";
 
 /** Shown wherever a migrated store has no owner rule yet (ADR-0687, "A fresh host"). */
 export const EMPTY_KNOWLEDGE_STORE_NOTICE =
@@ -51,4 +52,36 @@ export function formatKnowledgeSkills(input: {
     ...input.skills.map((skill) => `  ${skill.name}  ${skill.description}`),
     "Read one in full with `lervo knowledge skills show <name>`.",
   ].join("\n")}\n`;
+}
+
+function share(count: KnowledgeUseCount): string {
+  const used =
+    count.usedShare === null
+      ? "unknown"
+      : `${count.used}/${count.loaded} rule loads (${Math.round(count.usedShare * 100)}%)`;
+  return count.loadedUnacknowledged === 0
+    ? used
+    : `${used}; ${count.loadedUnacknowledged} more in sessions with no acknowledgement`;
+}
+
+/**
+ * The used share per repository, adapter, and rule. A rule load is one rule delivered in full to
+ * one session. `used` counts only rules an acknowledgement named, and only sessions that recorded
+ * an acknowledgement count at all, so a share is unknown until they exist, never zero.
+ */
+export function formatKnowledgeUse(use: KnowledgeUseMeasurement): string {
+  const lines = [
+    `Owner rules used, of rule loads in acknowledged sessions: ${share(use.repository)}.`,
+    "A rule load is one rule delivered in full to one session. Used counts only rules an acknowledgement named (`lervo knowledge ack --applied <rule-id>`).",
+  ];
+  for (const [adapter, count] of Object.entries(use.byAdapter))
+    lines.push(`  ${adapter}: ${share(count)}`);
+  for (const [ruleId, count] of Object.entries(use.byRule))
+    lines.push(`${ruleId}: ${share(count)}`);
+  const named = Object.entries(use.namedWithoutDelivery);
+  if (named.length > 0)
+    lines.push(
+      `Named without a delivery in that session: ${named.map(([ruleId, sessions]) => `${ruleId} (${sessions})`).join(", ")}.`,
+    );
+  return `${lines.join("\n")}\n`;
 }

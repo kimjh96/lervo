@@ -28,43 +28,41 @@ const rules = {
   c: "# Use Korean for owner-facing responses.\n\nRespond to the owner in Korean.\n",
 };
 
-it("names owner rules whose bodies do not fit beside a crowded preamble", async () => {
-  const root = await repositoryWithRules(rules);
-  // A synchronous turn-declaration contract leaves little room in the 4 KiB compact envelope.
-  const prepared = await prepareTerminalInstructionPreamble({
-    root,
-    preamble: `Lervo compact terminal context.\n${"Declare the turn last. ".repeat(140)}`,
-    maximumBytes: 4096,
-    prompt: "한국어로 답변해",
-    sourceSnapshotId: "ksnap_fixture",
-  });
-  expect(prepared.report.status).toBe("incomplete");
-  expect(prepared.report.omittedCount).toBeGreaterThan(0);
-  expect(prepared.preamble).toContain("Owner rules omitted for space still apply");
-  for (const title of [
-    "Keep hosts aligned",
-    "Maintain knowledge automatically",
-    "Use Korean for owner-facing responses",
-  ])
-    expect(prepared.preamble).toContain(title);
-  expect(Buffer.byteLength(prepared.preamble)).toBeLessThanOrEqual(4096);
-});
-
-it("adds no omission line when every owner rule body fits", async () => {
+it("leaves owner rules to knowledge delivery and reports that the prompt prepared none (ADR-0687)", async () => {
   const root = await repositoryWithRules(rules);
   const prepared = await prepareTerminalInstructionPreamble({
     root,
     preamble: "Lervo compact terminal context.",
     maximumBytes: 4096,
     prompt: "status",
+    optionalLines: ["Find pointer one.", "Find pointer two."],
     sourceSnapshotId: "ksnap_fixture",
   });
-  expect(prepared.report).toMatchObject({ status: "complete", preparedCount: 3, omittedCount: 0 });
-  expect(prepared.preamble).not.toContain("Owner rules omitted for space");
-  expect(prepared.preamble).toContain("Respond to the owner in Korean.");
+  expect(prepared.report.preparedCount).toBe(0);
+  expect(prepared.report.status).not.toBe("complete");
+  for (const text of ["Respond to the owner in Korean.", "Keep hosts aligned", "omitted for space"])
+    expect(prepared.preamble).not.toContain(text);
+  expect(prepared.optionalLineCount).toBe(2);
+  expect(prepared.preamble).toBe(
+    "Lervo compact terminal context.\n\nFind pointer one.\nFind pointer two.",
+  );
 });
 
-it("prepares owner rules for a prompt with no text without recording a contract failure (ADR-0635)", async () => {
+it("adds optional lines whole and only while they fit", async () => {
+  const root = await repositoryWithRules(rules);
+  const prepared = await prepareTerminalInstructionPreamble({
+    root,
+    preamble: `Lervo compact terminal context.\n${"Declare the turn last. ".repeat(160)}`,
+    maximumBytes: 4096,
+    prompt: "status",
+    optionalLines: ["x".repeat(200), "y".repeat(200)],
+    sourceSnapshotId: "ksnap_fixture",
+  });
+  expect(prepared.optionalLineCount).toBe(1);
+  expect(Buffer.byteLength(prepared.preamble)).toBeLessThanOrEqual(4096);
+});
+
+it("observes a prompt with no text without recording a contract failure (ADR-0635)", async () => {
   const root = await repositoryWithRules(rules);
   for (const prompt of ["", "  \n"]) {
     const prepared = await prepareTerminalInstructionPreamble({
@@ -75,6 +73,5 @@ it("prepares owner rules for a prompt with no text without recording a contract 
       sourceSnapshotId: "ksnap_fixture",
     });
     expect(JSON.stringify(prepared.quality)).not.toContain("context_contract_invalid");
-    expect(prepared.preamble).toContain("Respond to the owner in Korean.");
   }
 });

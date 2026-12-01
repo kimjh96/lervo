@@ -166,7 +166,8 @@ const defaultPorts: TerminalCachedBasePorts = {
     return newest !== null && !isConversationWorkspace(newest);
   },
   prepare: (evidenceRoot, executionRoot, deadline) =>
-    prepareTerminalBaseParts(evidenceRoot, deadline, 2048, executionRoot),
+    // ADR-0687: a prompt's rules come from knowledge delivery, per session, not the shared base.
+    prepareTerminalBaseParts(evidenceRoot, deadline, 0, executionRoot),
   openStorage: openProjectStorage,
 };
 
