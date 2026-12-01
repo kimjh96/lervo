@@ -136,7 +136,8 @@ async function parseTerminalHookArguments(args: string[], io: CliIo) {
   const input = parseTerminalHookIngress(await io.stdin());
   // Only the claim, knowledge, and observation handlers answer a tool call, so the launcher can
   // defer a claim unread; each handler is its own provider hook entry. The observation handler
-  // (ADR-0696 part 2) answers both ends of a call, and it alone answers PostToolUse.
+  // (ADR-0696 part 2) answers both ends of a call, and it alone answers PostToolUse and
+  // PostToolUseFailure.
   const flags = (["claim", "knowledge", "observe"] as const).filter(
     (flag) => parsed.values[flag] === true,
   );

@@ -162,8 +162,11 @@ export function claudeSessionSettings(command: string, terminal?: HostedTerminal
       ],
     };
     hooks[event.name] = [...(hooks[event.name] ?? []), handler];
-    // The observation handler records a call's start as well as its end (ADR-0696 part 2).
-    if (event.name === "PostToolUse") hooks.PreToolUse = [...(hooks.PreToolUse ?? []), handler];
+    // The observation handler records a call's start, and closes it on a failed end too
+    // (ADR-0696 part 2).
+    if (event.name === "PostToolUse")
+      for (const also of ["PreToolUse", "PostToolUseFailure"])
+        hooks[also] = [...(hooks[also] ?? []), handler];
   }
   return `${JSON.stringify({ hooks }, null, 2)}\n`;
 }

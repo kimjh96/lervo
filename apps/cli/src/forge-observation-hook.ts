@@ -71,6 +71,8 @@ export async function observeForgeCommand(
   const occurredAt = ports.now().toISOString();
   if (input.event === "PostToolUse" && input.toolUseId !== null)
     if (await ports.close(input.toolUseId, occurredAt)) return [];
+  // A failed call only closes its records; one that left none recorded nothing to close.
+  if (input.event === "PostToolUse" && input.failed) return [];
   // A start with no tool call to close it is left to the call's end.
   if (input.event === "PreToolUse" && input.toolUseId === null) return [];
   const directory = input.workingDirectory ?? fallbackDirectory;

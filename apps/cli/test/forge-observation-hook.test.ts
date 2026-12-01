@@ -51,6 +51,7 @@ const call = (
   toolUseId: string | null = null,
 ): ParsedPostToolUseInput => ({
   event: "PostToolUse",
+  failed: false,
   providerSessionId: session,
   toolName: "Bash",
   toolInput: { command, description: "x" },
@@ -87,6 +88,7 @@ describe("the PostToolUse observation hook", () => {
       toolInput: { command: "gh pr merge 1" },
       toolUseId: null,
       workingDirectory: "/work",
+      failed: false,
     });
   });
 
@@ -116,6 +118,34 @@ describe("the PostToolUse observation hook", () => {
     ).toEqual([]);
     expect(fake.closed).toEqual([{ toolUseId: "toolu_1", endedAt: at }]);
     expect(fake.recorded).toHaveLength(1);
+  });
+
+  it("closes a failed call's open record, and records nothing for one that left none", async () => {
+    const fake = ports();
+    const command = "gh pr comment 908 -b x && false";
+    await observeForgeCommand(start(command, "toolu_2"), "claude", "/w", fake.value);
+    const failed = { ...call(command, "orin-session", "toolu_2"), failed: true };
+    expect(await observeForgeCommand(failed, "claude", "/w", fake.value)).toEqual([]);
+    expect(fake.closed).toEqual([{ toolUseId: "toolu_2", endedAt: at }]);
+    // A failed call whose start left no record posts nothing to count: no end-only record.
+    const unknown = { ...call(command, "orin-session", "toolu_3"), failed: true };
+    expect(await observeForgeCommand(unknown, "claude", "/w", fake.value)).toEqual([]);
+    expect(fake.recorded).toHaveLength(1);
+  });
+
+  it("parses a PostToolUseFailure as a failed end", () => {
+    expect(
+      parseTerminalHookIngress(
+        JSON.stringify({
+          hook_event_name: "PostToolUseFailure",
+          session_id: "s1",
+          tool_name: "Bash",
+          tool_input: { command: "gh pr comment 1 -b x" },
+          tool_use_id: "toolu_4",
+          error: "exit 1",
+        }),
+      ),
+    ).toMatchObject({ event: "PostToolUse", failed: true, toolUseId: "toolu_4" });
   });
 
   it("records a call at its end when its start left no record, and opens none without an ID", async () => {

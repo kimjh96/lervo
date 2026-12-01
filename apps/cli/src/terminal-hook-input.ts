@@ -60,7 +60,8 @@ export function parseTerminalHookIngress(
     parsed?.hook_event_name !== "Stop" &&
     parsed?.hook_event_name !== "SessionStart" &&
     parsed?.hook_event_name !== "PreToolUse" &&
-    parsed?.hook_event_name !== "PostToolUse"
+    parsed?.hook_event_name !== "PostToolUse" &&
+    parsed?.hook_event_name !== "PostToolUseFailure"
   )
     throw new Error("Unsupported provider hook event.");
   if (
@@ -69,7 +70,11 @@ export function parseTerminalHookIngress(
     parsed.session_id.length > 512
   )
     throw new Error("The provider session coordinate is missing or invalid.");
-  if (parsed.hook_event_name === "PreToolUse" || parsed.hook_event_name === "PostToolUse") {
+  if (
+    parsed.hook_event_name === "PreToolUse" ||
+    parsed.hook_event_name === "PostToolUse" ||
+    parsed.hook_event_name === "PostToolUseFailure"
+  ) {
     if (typeof parsed.tool_name !== "string" || !/^[A-Za-z][\w-]{0,127}$/u.test(parsed.tool_name))
       throw new Error("The provider tool name is missing or invalid.");
     const workingDirectory =
@@ -79,9 +84,11 @@ export function parseTerminalHookIngress(
       !parsed.cwd.includes("\0")
         ? parsed.cwd
         : null;
-    if (parsed.hook_event_name === "PostToolUse")
+    if (parsed.hook_event_name !== "PreToolUse")
       return {
         event: "PostToolUse",
+        // A call that failed ends too; `PostToolUseFailure` closes what its start opened.
+        failed: parsed.hook_event_name === "PostToolUseFailure",
         providerSessionId: parsed.session_id,
         toolName: parsed.tool_name,
         toolInput: parsed.tool_input,

@@ -30,7 +30,7 @@ async function folder(files: Record<string, string>): Promise<string> {
 
 /**
  * Settings running `command` for `events`; `PostToolUse` runs it as the observation handler, which
- * also answers `PreToolUse`, as Lervo writes it.
+ * also answers `PreToolUse` and `PostToolUseFailure`, as Lervo writes it.
  */
 const settings = (events: string[], command = projectCommand) => {
   const observe = [
@@ -43,6 +43,7 @@ const settings = (events: string[], command = projectCommand) => {
           ? [
               ["PreToolUse", observe],
               ["PostToolUse", observe],
+              ["PostToolUseFailure", observe],
             ]
           : [[event, [{ hooks: [{ type: "command", command, timeout: 30 }] }]]],
       ),
@@ -169,6 +170,12 @@ describe("the terminal hooks a hosted session adds", () => {
             },
           ],
           PostToolUse: [
+            {
+              matcher: "Bash",
+              hooks: [{ type: "command", command: `${projectCommand} --observe` }],
+            },
+          ],
+          PostToolUseFailure: [
             {
               matcher: "Bash",
               hooks: [{ type: "command", command: `${projectCommand} --observe` }],

@@ -1,7 +1,7 @@
-// The observation handler in a repository's provider settings (ADR-0696 part 2): a `PreToolUse`
-// and a `PostToolUse` group whose only handler runs Lervo's terminal hook with `--observe`, for the
-// tools that run shell commands, so a session's own `gh` and `git push` calls are recorded from
-// their start to their end.
+// The observation handler in a repository's provider settings (ADR-0696 part 2): a `PreToolUse`,
+// a `PostToolUse`, and a `PostToolUseFailure` group whose only handler runs Lervo's terminal hook
+// with `--observe`, for the tools that run shell commands, so a session's own `gh` and `git push`
+// calls are recorded from their start to their end, whether they succeed or fail.
 import { parse, type ParseError } from "jsonc-parser";
 
 import { mergeLervoHandlerGroup } from "./terminal-handler-group.js";
@@ -15,6 +15,8 @@ import { isObject } from "./terminal-integration-files.js";
 export const OBSERVATION_HOOK_TOOLS: Readonly<
   Partial<Record<TerminalIntegrationProvider, string>>
 > = { claude: "Bash" };
+/** The events the observation handler answers: a call's start, its end, and a failed end. */
+export const OBSERVATION_HOOK_EVENTS = ["PreToolUse", "PostToolUse", "PostToolUseFailure"] as const;
 /** Two bounded lookups at most; the handler never changes the call's outcome. */
 export const OBSERVATION_HOOK_TIMEOUT_SECONDS = 15;
 
@@ -28,7 +30,8 @@ export function isObservationCommand(command: unknown): boolean {
 
 /**
  * The settings `output` with Lervo's observation groups for `command`: one at `PreToolUse`, which
- * records a call's start, and one at `PostToolUse`, which records its end.
+ * records a call's start, one at `PostToolUse`, which records its end, and one at
+ * `PostToolUseFailure`, which closes the records of a call that failed.
  */
 export function mergeObservationHandler(
   output: string,
@@ -38,7 +41,7 @@ export function mergeObservationHandler(
   const matcher = OBSERVATION_HOOK_TOOLS[provider];
   if (matcher === undefined) return { content: output };
   let content = output;
-  for (const event of ["PreToolUse", "PostToolUse"] as const) {
+  for (const event of OBSERVATION_HOOK_EVENTS) {
     const merged = mergeLervoHandlerGroup(content, {
       event,
       isLervoCommand: isObservationCommand,
@@ -53,11 +56,11 @@ export function mergeObservationHandler(
 }
 
 /**
- * Whether a session's settings files already run the observation handler for `matcher` at both
- * ends of a call, so a hosted session does not add a second one.
+ * Whether a session's settings files already run the observation handler for `matcher` at each of
+ * its events, so a hosted session does not add a second one.
  */
 export function observationHandlerCovered(settings: readonly string[], matcher: string): boolean {
-  const runs = (event: "PreToolUse" | "PostToolUse") =>
+  const runs = (event: (typeof OBSERVATION_HOOK_EVENTS)[number]) =>
     settings.some((text) => {
       const errors: ParseError[] = [];
       const root: unknown = parse(text, errors, { allowTrailingComma: true });
@@ -74,5 +77,5 @@ export function observationHandlerCovered(settings: readonly string[], matcher: 
         )
       );
     });
-  return runs("PreToolUse") && runs("PostToolUse");
+  return OBSERVATION_HOOK_EVENTS.every(runs);
 }

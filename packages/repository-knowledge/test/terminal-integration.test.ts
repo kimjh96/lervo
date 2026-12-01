@@ -77,6 +77,7 @@ describe("terminal integration migration", () => {
     ).hooks;
     expect(Object.keys(claudeHooks).sort()).toEqual([
       "PostToolUse",
+      "PostToolUseFailure",
       "PreToolUse",
       "SessionStart",
       "Stop",
@@ -99,7 +100,8 @@ describe("terminal integration migration", () => {
         ],
       },
     ]);
-    // ADR-0696 part 2: Claude's post-tool hook records a session's own forge events.
+    // ADR-0696 part 2: Claude's post-tool hooks record a session's own forge events.
+    expect(claudeHooks.PostToolUseFailure).toEqual(claudeHooks.PostToolUse);
     expect(claudeHooks.PostToolUse).toEqual([
       {
         matcher: "Bash",

@@ -7,7 +7,7 @@ import { FORMAT } from "./terminal-integration-contract.js";
 import { isObject } from "./terminal-integration-files.js";
 
 export interface LervoHandlerGroup {
-  readonly event: "PreToolUse" | "PostToolUse";
+  readonly event: "PreToolUse" | "PostToolUse" | "PostToolUseFailure";
   /** Whether a handler's command runs this Lervo handler, through any launcher. */
   readonly isLervoCommand: (command: unknown) => boolean;
   readonly command: string;
