@@ -110,7 +110,7 @@ A repository that is created from, or moved from, another one imports the other 
 
 ## Agent memory
 
-An agent's memory follows the same principle: it keeps what later work needs and nothing that only fills context.
+An agent's memory follows the same principle: it keeps what later work needs and nothing that only fills context. [ADR-0693](../../../decisions/knowledge/store/0693-keep-agent-memory-as-merged-entries-in-the-knowledge-store.md) (proposed) sets how entries are written, delivered, and measured.
 
 - It keeps results (a merged pull request, a verified fix), decisions, and owner feedback, each once, keyed by subject. A repeat merges into the existing entry.
 - The per-turn conversation notes of ADR-0648, written after every delivered turn, are removed. In their place, owner-turn capture writes a memory entry only when a turn produced a result, a decision, or owner feedback. A turn that produced none writes nothing.
