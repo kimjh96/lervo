@@ -388,7 +388,7 @@ describe("applying owner-stated rules without a review command (ADR-0545)", () =
 });
 
 describe("owner-stated rules the document layout refuses (#762)", () => {
-  it("parks a capacity refusal until the layout changes or an hour passes", async () => {
+  it("parks nothing: a capacity refusal is attempted again every cycle (ADR-0687, B5)", async () => {
     const wsl = await hubHost("owner");
     const generated = resolve(wsl.root, "docs/instructions/generated");
     await mkdir(generated, { recursive: true });
@@ -410,34 +410,30 @@ describe("owner-stated rules the document layout refuses (#762)", () => {
       (await readInstructionApplyFailures(wsl.root)).get(wsl.candidate.candidateId);
 
     expect(await apply(0)).toEqual({ applied: 0, deferred: 1 });
-    const refused = await failure();
-    expect(refused).toEqual({
+    expect(await failure()).toEqual({
       code: "document_directory_file_capacity_exceeded",
       firstFailedAt: "2026-11-30T00:00:00.000Z",
       lastFailedAt: "2026-11-30T00:00:00.000Z",
       attempts: 1,
-      layoutCapacityKey: expect.stringMatching(/^sha256:[a-f0-9]{64}$/u),
       // #834: the folder-full hold began with this refusal.
       capacityHoldSince: "2026-11-30T00:00:00.000Z",
     });
 
-    // The same layout refuses it again, so the cycle does not attempt it.
+    // The same layout refuses it again, and the next cycle still attempts it: nothing parks.
     expect(await apply(5)).toEqual({ applied: 0, deferred: 1 });
-    expect(await failure()).toEqual(refused);
-
-    // The hourly bound still retries an unchanged layout once.
-    expect(await apply(61)).toEqual({ applied: 0, deferred: 1 });
-    expect(await failure()).toMatchObject({
+    expect(await failure()).toEqual({
+      code: "document_directory_file_capacity_exceeded",
+      firstFailedAt: "2026-11-30T00:00:00.000Z",
+      lastFailedAt: "2026-11-30T00:05:00.000Z",
       attempts: 2,
-      lastFailedAt: "2026-11-30T01:01:00.000Z",
-      layoutCapacityKey: refused!.layoutCapacityKey,
+      capacityHoldSince: "2026-11-30T00:00:00.000Z",
     });
 
-    // Freeing a slot changes the capacity hash, so the next cycle applies the rule.
+    // Freeing a slot lets the very next cycle apply the rule.
     await rm(resolve(generated, "note-00.md"));
     await wsl.git("add", "-A");
     await wsl.git("commit", "-q", "-m", "free a slot");
-    expect(await apply(62)).toEqual({ applied: 1, deferred: 0 });
+    expect(await apply(6)).toEqual({ applied: 1, deferred: 0 });
     expect(await failure()).toBeUndefined();
     expect(await listDurableInstructionCandidates(wsl.root)).toEqual([]);
   });

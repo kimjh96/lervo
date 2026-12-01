@@ -7,9 +7,13 @@ export function practiceResumeAt(error: unknown, now: Date): string | null {
       Date.parse(`${now.toISOString().slice(0, 10)}T00:00:00Z`) + 86_400_000,
     ).toISOString();
   if (
-    ["provider_not_admitted", "foreground_pending", "practice_reader_activation_pending"].includes(
-      reason,
-    ) ||
+    [
+      "provider_not_admitted",
+      "foreground_pending",
+      "practice_reader_activation_pending",
+      // ADR-0687: this checkout's event writer cannot write the knowledge store yet.
+      "knowledge_writer_upgrade_pending",
+    ].includes(reason) ||
     [
       "provider_not_admitted",
       "knowledge_provider_paused",

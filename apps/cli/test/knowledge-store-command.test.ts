@@ -26,6 +26,7 @@ import {
   readKnowledgeRuleProfile,
   readKnowledgeStore,
   writeKnowledge,
+  writeOwnerKnowledgeRule,
   recordKnowledgeRuleViolation,
 } from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -460,39 +461,104 @@ describe("the rule lifecycle in the store (ADR-0687, rule lifecycle)", () => {
     ]);
   });
 
-  it("delivers a rule the owner rewrote after Lervo made it dormant, with its new scope and weight", async () => {
+  it("delivers a rule the owner rewrote after Lervo made it dormant, with the change recorded in its version", async () => {
     const root = await repository();
     await migrate(root, new Map([[ruleId, scoped]]));
     await withStore(root, async (storage) => {
       await sleep(storage);
-      const rewritten = new TextEncoder().encode(
-        "---\nlervo:\n  durableInstruction:\n    weight: required\n    scope:\n      paths: [packages/**]\n---\n\n# Keep CLI modules small\n\nSplit by responsibility, in packages too.\n",
-      );
-      const contentHash = sha256(rewritten);
-      const base = readKnowledgeStore(storage).version;
-      await writeKnowledge(storage, {
-        request: {
-          requestId: `kwr_${"9".repeat(24)}`,
-          origin: "owner",
-          baseVersion: base,
-          afterRequestIds: [],
-          changes: [{ itemId: ruleId, kind: "owner_rule", contentHash }],
-        },
-        contents: new Map([[contentHash, rewritten]]),
-        writer: "local",
+      const rewritten =
+        "---\nlervo:\n  durableInstruction:\n    weight: required\n    scope:\n      paths: [packages/**]\n---\n\n# Keep CLI modules small\n\nSplit by responsibility, in packages too.\n";
+      const written = await writeOwnerKnowledgeRule(storage, {
+        statementId: "kinstruction_rewrite",
+        ruleId,
+        text: rewritten,
+        supersedes: [],
       });
+      expect(written.outcome).toBe("publish");
+      const version = (written as { version: number }).version;
       const delivered = (await readDeliverableKnowledgeRules(storage, root)).rules.find(
         (rule) => rule.ruleId === ruleId,
       );
       // The rewrite is the owner stating the rule again: Lervo's dormancy ends, and the text
       // decides scope and weight, so the rule is delivered again.
       expect(delivered).toMatchObject({
-        contentHash,
+        contentHash: sha256(rewritten),
         weight: "required",
         scope: { paths: ["packages/**"] },
         state: "active",
         dormantBecause: null,
       });
+      // pli_bfba1327: the owner's statement is recorded in the version that publishes it.
+      const changes = storage.events
+        .list({ afterSeq: 0, limit: 500 })
+        .filter((event) => event.type.startsWith("knowledge.rule."))
+        .map((event): Record<string, unknown> => ({ type: event.type, ...event.payload }));
+      expect(changes.filter((change) => change.version === version)).toEqual([
+        expect.objectContaining({
+          type: "knowledge.rule.state_changed",
+          fromState: "dormant",
+          toState: "active",
+          by: "owner",
+          reason: "stated",
+          evidenceRefs: [],
+        }),
+        expect.objectContaining({
+          type: "knowledge.rule.weight_changed",
+          fromWeight: "normal",
+          toWeight: "required",
+          by: "owner",
+          reason: "stated",
+        }),
+      ]);
+      // The same statement again is the same request: no second version, no second event.
+      expect(
+        await writeOwnerKnowledgeRule(storage, {
+          statementId: "kinstruction_rewrite",
+          ruleId,
+          text: rewritten,
+          supersedes: [],
+        }),
+      ).toEqual({ outcome: "already_applied", version });
+    });
+  });
+
+  it("keeps a dormant rule dormant through a byte change no owner wrote (pli_7a29c70d)", async () => {
+    const root = await repository();
+    await migrate(root, new Map([[ruleId, scoped]]));
+    await withStore(root, async (storage) => {
+      await sleep(storage);
+      // A formatter or a migration import changes the bytes, and the scope the text names.
+      const formatted = new TextEncoder().encode(
+        "---\nlervo:\n  durableInstruction:\n    weight: reference\n    scope:\n      paths: [packages/**]\n---\n\n# Keep CLI modules small\n\nSplit by responsibility.\n\n",
+      );
+      const contentHash = sha256(formatted);
+      await writeKnowledge(storage, {
+        request: {
+          requestId: `kwr_${"9".repeat(24)}`,
+          origin: "lervo",
+          baseVersion: readKnowledgeStore(storage).version,
+          afterRequestIds: [],
+          changes: [{ itemId: ruleId, kind: "owner_rule", contentHash }],
+        },
+        contents: new Map([[contentHash, formatted]]),
+        writer: "local",
+      });
+      const delivered = (await readDeliverableKnowledgeRules(storage, root)).rules.find(
+        (rule) => rule.ruleId === ruleId,
+      );
+      // Only the scope follows the text; the state and the weight stay as decided.
+      expect(delivered).toMatchObject({
+        contentHash,
+        state: "dormant",
+        dormantBecause: "scope_unmatched",
+        weight: "normal",
+        scope: { paths: ["packages/**"] },
+      });
+      expect(
+        storage.events
+          .list({ afterSeq: 0, limit: 500 })
+          .filter((event) => event.type === "knowledge.rule.state_changed"),
+      ).toHaveLength(1);
     });
   });
 
