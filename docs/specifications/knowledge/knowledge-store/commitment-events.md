@@ -33,7 +33,7 @@ Event resume and one session per task (ADR-0695 parts 2 and 3) record these two.
 ### `agent.commitment.resumed`
 
 - **Required fields:** `agentId`, `itemId`, `event` (one of the six wait events), `anchor` (a pull request or a tag in the anchor check's shape, or `null` for `room_answered`), `fromAgentId` and `conversationId` (for `room_answered`; `null` otherwise), and `deliveryId`. Every key is always present, with `null` where a field does not apply.
-- **Failure meaning:** the session that held the commitment is gone, and the delivery goes to the agent's session that worked last, as any turn does. The `Stop` gate reads this record as the end of a `ci_completed`, `review_commented`, or `room_answered` wait when its `itemId` and `event` match the wait, it is newer than the wait's `since`, and, for `room_answered`, its `fromAgentId` is the awaited agent.
+- **Failure meaning:** the session that held the commitment is gone, and the delivery goes to the agent's session that worked last, as any turn does. This record ends only a `room_answered` wait: when its `itemId` and `event` match the wait, it is newer than the wait's `since`, and its `fromAgentId` is the awaited agent. It never ends another wait. `ci_completed` is decided from the CI summary on the pull request's state in the anchor check (`anchorStates`), and `review_commented` from the observed reviews and comments, through the walk of the commitment's holders ([agent commitments and the Stop gate](agent-commitments.md#the-stop-gate)).
 
 ### `room.mention.redirected`
 
