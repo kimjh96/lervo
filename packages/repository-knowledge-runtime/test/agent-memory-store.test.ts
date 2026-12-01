@@ -186,6 +186,32 @@ describe("agent memory in the knowledge store (ADR-0693)", () => {
     expect((await readAgentMemory(storage, receiver)).entries[0]?.entry.kind).toBe("commitment");
   });
 
+  it("refuses a hand-off once the receiver's commitment already closed", async () => {
+    const storage = await project();
+    const receiver = `agt_${"f".repeat(24)}`;
+    const handedAt = "2026-12-01T11:00:00.000Z";
+    await recordAgentMemory(storage, { entry: entry(), checkEvidence: verified });
+    await recordAgentMemory(storage, {
+      entry: entry({ agentId: receiver, recordedAt: handedAt }),
+      checkEvidence: verified,
+    });
+    await recordAgentMemory(storage, {
+      entry: { ...result("Opened #888."), agentId: receiver, recordedAt: handedAt },
+      checkEvidence: verified,
+    });
+    await expect(
+      recordAgentMemory(storage, {
+        entry: entry({ kind: "decision", closesOn: [], text: "Handed.", recordedAt: handedAt }),
+        checkEvidence: verified,
+        handoff: { receiverId: receiver },
+      }),
+    ).rejects.toMatchObject({ code: "agent_memory_handoff_unmatched" });
+    // The giver gets out by its own result, or a new commitment.
+    expect(
+      await recordAgentMemory(storage, { entry: result("Opened #888."), checkEvidence: verified }),
+    ).toMatchObject({ outcome: "recorded" });
+  });
+
   it("changes nothing for a repeat, and reads only the asking agent's entries", async () => {
     const storage = await project();
     await recordAgentMemory(storage, { entry: entry(), checkEvidence: verified });
