@@ -65,6 +65,11 @@ export async function frozenFormatPaths(repositoryRoot) {
     if (error?.code === "ENOENT") return null;
     throw error;
   }
+  return frozenFormatPathsIn(text);
+}
+
+/** The paths a `.prettierignore` text's frozen-list block lists, or null when it has none. */
+export function frozenFormatPathsIn(text) {
   const lines = text.split("\n");
   const begin = lines.indexOf(frozenBegin);
   const end = lines.indexOf(frozenEnd);
@@ -79,15 +84,27 @@ export async function frozenFormatPaths(repositoryRoot) {
  * Store mode: a listed path that changed must leave the list in the same change, and a listed path
  * that no longer exists must leave it too; the list only shrinks. `changedPaths` reads the paths
  * changed since the merge base with main in CI, or staged locally, only in store mode.
+ * `baseFrozenPaths` reads the list at that base, or null when the base has no block. The change
+ * that writes the list, the cleanup pull request, is its snapshot: what it changes, such as the
+ * documents whose inbound links it rewrites, is listed as it leaves them, so only a path the base
+ * already listed must leave the list when it changes.
  */
-export async function frozenFormatListProblems(repositoryRoot, changedPaths) {
+export async function frozenFormatListProblems(
+  repositoryRoot,
+  changedPaths,
+  baseFrozenPaths = () => frozenFormatPaths(repositoryRoot),
+) {
   if ((await repositoryKnowledgeAuthority(repositoryRoot)) !== "store") return [];
   const frozen = await frozenFormatPaths(repositoryRoot);
   if (frozen === null) return [`${prettierIgnore} has no ${frozenBegin} block.`];
   const changed = new Set(await changedPaths());
+  const base = await baseFrozenPaths();
+  const listedAtBase = base === null ? new Set() : new Set(base);
   const problems = [];
   for (const path of frozen) {
-    if (changed.has(path))
+    if (base !== null && !listedAtBase.has(path))
+      problems.push(`${path} was added to the frozen list, which only shrinks; delete its line.`);
+    else if (listedAtBase.has(path) && changed.has(path))
       problems.push(`${path} changed but is still in the frozen list; delete its line.`);
     else if (
       !(await lstat(resolve(repositoryRoot, path)).then(

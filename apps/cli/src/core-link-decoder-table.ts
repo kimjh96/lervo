@@ -4,7 +4,12 @@
 // a session's earlier decoder when its next one opens, and, at the bound, the decoder of a
 // session whose process ended. Without that a process refused `decoder.open` after its 256th
 // session.
-import type { HostedStreamDecoder, HostedTurnUsage } from "@lervo/adapter-contract";
+import {
+  reportsBackground,
+  type HostedBackgroundTask,
+  type HostedStreamDecoder,
+  type HostedTurnUsage,
+} from "@lervo/adapter-contract";
 
 /** Sessions remembered as ended; the oldest are dropped past it. */
 const EXITED_KEPT = 1024;
@@ -15,6 +20,8 @@ export class DecoderTable {
   private readonly sessions = new Map<string, string>();
   /** Sessions whose process the session host reported as ended, oldest first. */
   private readonly exited = new Set<string>();
+  /** Decoders whose session host shows the provider's background work (`decoder.open`'s `background`). */
+  private readonly background = new Set<string>();
   /** Usage of decoders opened before their session was named, by decoder. */
   private readonly heldUsage = new Map<string, HostedTurnUsage[]>();
 
@@ -83,9 +90,26 @@ export class DecoderTable {
       .map(([other]) => other);
   }
 
+  /** Whether the decoder's session host asked for its background work, as it opened it last. */
+  showBackground(decoderId: string, shown: boolean): void {
+    if (shown) this.background.add(decoderId);
+    else this.background.delete(decoderId);
+  }
+
+  /**
+   * The provider's background tasks, when the decoder's session host asked for them and its
+   * output changed them; null otherwise. A decoder that cannot observe them reports nothing.
+   */
+  takeBackground(decoderId: string): readonly HostedBackgroundTask[] | null {
+    const decoder = this.decoders.get(decoderId);
+    if (!this.background.has(decoderId) || decoder === undefined) return null;
+    return reportsBackground(decoder) ? decoder.takeBackground() : null;
+  }
+
   /** Forgets the decoder, and answers the session it served. */
   close(decoderId: string): string | undefined {
     const sessionId = this.sessions.get(decoderId);
+    this.background.delete(decoderId);
     this.decoders.delete(decoderId);
     this.sessions.delete(decoderId);
     this.heldUsage.delete(decoderId);

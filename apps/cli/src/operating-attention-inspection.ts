@@ -29,6 +29,7 @@ import { observeCliResidents } from "./cli-resident-inspection.js";
 import { roomRoutingPath } from "./room-routing-store.js";
 import { readUnreadableRouting } from "./room-routing-unreadable.js";
 import { readForeignWorktrees } from "./workspace-worktree-attention.js";
+import { readCommitmentGateAttention } from "./commitment-gate-attention.js";
 import {
   conversationCleanupReportPath,
   readConversationCleanupReport,
@@ -74,6 +75,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       unreadableRoomRouting,
       foreignWorktrees,
       skippedGitHooks,
+      unreadableLaunchRecordsGate,
       agentMemoryUnattributed,
       conversationCleanup,
     ] = await Promise.all([
@@ -122,6 +124,10 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       readUnreadableRouting(roomRoutingPath(), observedAt),
       readForeignWorktrees(input.repositoryRoot, storage.manifest.projectId),
       readSkippedKnowledgeGitHooks(input.repositoryRoot),
+      Promise.resolve().then(
+        () => readCommitmentGateAttention(storage.events, observedAt),
+        () => null,
+      ),
       readAgentMemoryUnattributed(input.repositoryRoot).catch(() => null),
       readConversationCleanupReport(conversationCleanupReportPath()).catch(() => null),
     ]);
@@ -172,6 +178,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       heldEffects,
       staleGitIndexLock: gitIndexLock,
       unreadableRoomRouting,
+      unreadableLaunchRecordsGate,
       foreignWorktrees,
       skippedGitHooks,
       agentMemoryUnattributed,

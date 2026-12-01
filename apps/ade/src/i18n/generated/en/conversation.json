@@ -1412,6 +1412,30 @@
       "value": "activity"
     }
   ],
+  "lervo.command.agent.commitment.add": [
+    {
+      "type": 0,
+      "value": "Took on a commitment"
+    }
+  ],
+  "lervo.command.agent.commitment.done": [
+    {
+      "type": 0,
+      "value": "Finished a commitment"
+    }
+  ],
+  "lervo.command.agent.commitment.hand": [
+    {
+      "type": 0,
+      "value": "Handed a commitment to another agent"
+    }
+  ],
+  "lervo.command.agent.commitment.wait": [
+    {
+      "type": 0,
+      "value": "Recorded what a commitment waits on"
+    }
+  ],
   "lervo.command.agent.context.handoff": [
     {
       "type": 0,
@@ -3026,6 +3050,72 @@
     {
       "type": 0,
       "value": "a closed conversation"
+    }
+  ],
+  "room.commitmentGateUnchecked": [
+    {
+      "type": 1,
+      "value": "agent"
+    },
+    {
+      "type": 0,
+      "value": "'s turn ended without Lervo checking its commitments ("
+    },
+    {
+      "type": 1,
+      "value": "reason"
+    },
+    {
+      "type": 0,
+      "value": ")"
+    }
+  ],
+  "room.commitmentUnfinished": [
+    {
+      "type": 1,
+      "value": "agent"
+    },
+    {
+      "type": 0,
+      "value": " ended a turn after 3 refusals with "
+    },
+    {
+      "type": 6,
+      "value": "count",
+      "options": {
+        "one": {
+          "value": [
+            {
+              "type": 7
+            },
+            {
+              "type": 0,
+              "value": " commitment"
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 7
+            },
+            {
+              "type": 0,
+              "value": " commitments"
+            }
+          ]
+        }
+      },
+      "offset": 0,
+      "pluralType": "cardinal"
+    },
+    {
+      "type": 0,
+      "value": " it could still do: "
+    },
+    {
+      "type": 1,
+      "value": "items"
     }
   ],
   "room.conversationStarted": [

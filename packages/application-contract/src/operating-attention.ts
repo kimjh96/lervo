@@ -1,4 +1,5 @@
 import type { AgentMemoryUnattributedAttentionItemV1 } from "./agent-memory-attention.js";
+import type { CommitmentGateUncheckedAttentionItemV1 } from "./commitment-gate-attention.js";
 import type {
   ConversationCleanupDegradedAttentionItemV1,
   ConversationsCleanedAttentionItemV1,
@@ -383,6 +384,7 @@ export type OperatingAttentionItemV1 =
   | HeldEffectAttentionItemV1
   | GitIndexLockStaleAttentionItemV1
   | RoomRoutingUnreadableAttentionItemV1
+  | CommitmentGateUncheckedAttentionItemV1
   | AgentMemoryUnattributedAttentionItemV1
   | WorkspaceWorktreeForeignAttentionItemV1
   | GitHookSkippedUserOwnedAttentionItemV1
