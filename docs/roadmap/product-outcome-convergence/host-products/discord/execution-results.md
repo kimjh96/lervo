@@ -2,7 +2,9 @@
 
 Part of [Discord remote continuation](../discord.md).
 
-State: `delivery required`.
+State: `retired`.
+
+[ADR-0673](../../../../decisions/execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md) removed Discord and retired the Discord-first roadmap. Lervo no longer ships this capability, and no installed Discord acceptance is pending. The general rule that a published result preserves the verified response without a fixed completion preface continues in the [contextual communication contract](../../../../specifications/execution/outcome-supervision/communication.md). The text below is historical.
 
 Return managed execution completion, failure, and publication-approved results to the originating Discord thread. Keep exact delivery, run, workstream, and assignment coordinates in durable internal evidence, outside the conversational body.
 
@@ -18,8 +20,8 @@ The bounded implementation:
 
 Successful publication preserves the verified response without a fixed completion preface. Rejection, execution failure, invalid evidence, blocked writing, evaluator failure, and oversized output return fixed safe status rather than raw material.
 
-Local tests cover contextual Korean text, the exact 2,000-character boundary, and failed transport followed by restart. Retry reuses the prepared outbound, result bytes, and writing evaluation without rereading or executing the work. This remote-command delivery path does not yet establish the new supervision owner's acceptance-to-publication connection.
+Local tests covered contextual Korean text, the exact 2,000-character boundary, and failed transport followed by restart. Retry reused the prepared outbound, result bytes, and writing evaluation without rereading or executing the work.
 
-The outcome remains `delivery required` until the installed always-on Node completes one real Discord Gateway to Hub to managed provider to originating-thread round trip while the source Mac is offline. Simulated Gateway, restart, and packed-consumer tests do not satisfy this external acceptance boundary.
+The real Discord Gateway to Hub to managed provider to originating-thread round trip was never observed before the removal and is no longer required.
 
 See [ADR-0383](../../../../decisions/coordination/conversations/0383-durable-conversation-execution-result-return.md).

@@ -4,7 +4,7 @@
 - Decision date: 2026-09-08
 - Amended by: [ADR-0452](../../foundation/0452-open-collaboration-by-default-with-authority-at-consequential-effects.md), [ADR-0453](agent-organization/0453-act-for-the-owner-through-a-principal-mandate.md)
 
-Partially superseded by [ADR-0673](../../execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md) (Discord identities of hired agents).
+Partially superseded by [ADR-0673](../../execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md) (Discord identities of hired agents, the `lervo organization bind-runtime` transition, and the Node's start-up refusal on `discordConversation.organization` bindings). Lervo no longer ships `lervo organization bind-runtime`; `lervo organization bind-team` binds a team without a Node configuration. A Node ignores leftover Discord configuration keys with a warning and never refuses to start because of them.
 
 ## Context
 
@@ -61,6 +61,8 @@ Repository-local organization state is append-only event history:
 Raw Discord application, guild, and channel IDs remain deployment configuration. Organization events retain only stable hashes of external principals and coordinates plus Lervo IDs; they exclude credentials, display names, messages, prompts, and provider-native session IDs. A repository team binding is immutable. Membership, channel, deployment, and deliberation transitions fail closed on stale revisions, mismatched role hashes, duplicate active principals, missing active parents, or invalid lifecycle order.
 
 `lervo organization bind-runtime` is the explicit owner-authorized transition deriving these bindings from current hired-agent and Node configuration. A Node deployment with `discordConversation.organization` replays organization history at startup and refuses to start unless repository identity, team, agent, exact role, provider policy, external principal, deployment configuration, and every configured channel match. Omitting that block preserves backward-compatible standalone deployments without claiming organization membership.
+
+> **Superseded by [ADR-0673](../../execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md).** The previous paragraph is historical. `lervo organization bind-runtime` no longer exists, and `lervo organization bind-team` binds a team without a Node configuration. The Node ignores `discordConversation` and `discordConversations` with a `node_config_discord_ignored` warning and never refuses to start because of them. Stored organization events stay readable.
 
 ## Consequences
 
