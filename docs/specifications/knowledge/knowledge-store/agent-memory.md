@@ -22,7 +22,7 @@ Lervo's agents work as a team on one repository, under an owner who decides and 
 
 1. **Learn as a team, not one agent.**
    - An agent's entry stays its own until it proves useful beyond it.
-   - An entry that holds across agents rises a level: from the agent, to its role, to the repository. It holds when agents of the role keep repeating entries on its subject, or when another agent received it and applied it. At each level, delivery reaches only the agents the level covers.
+   - A lesson that holds across agents rises a level: from the agent, to its role, to the repository. Only decisions and feedback rise. Results, commitments, and entries tied to one event stay with their agent, because two agents recording one merge is not a lesson. A lesson holds when two agents repeat it from different turns and evidence, when two others apply it independently, or when one applies it and the cross-check judges it general. At each level, delivery reaches only the agents the level covers, and a risen entry stays non-canonical.
    - This is the per-branch, per-family, and global layering of evolving playbooks. The difference is that the levels follow the team's structure, and an entry rises on evidence that the independent cross-check confirms, not by curation alone.
 2. **Grow into rules and skills.** An entry that keeps reaching the model and keeps holding becomes a candidate for something more durable:
    - a skill candidate, when it is a procedure, under the existing skill learning ([ADR-0543](../../../decisions/knowledge/repository/canonicalization/patterns/0543-learn-portable-skills-from-practice-in-the-knowledge-resident.md));
@@ -33,17 +33,32 @@ Lervo's agents work as a team on one repository, under an owner who decides and 
 4. **Judge by effect.**
    - Every entry's delivery, reach, and use are recorded.
    - The turns an entry reached are compared with what followed: did their checks pass, and was the work corrected or redone?
-   - An entry whose turns are corrected on its subject is contradicted. An entry delivered often with no effect becomes a dormancy candidate once that comparison is measurable.
+   - The comparison is like for like: turns whose scope matched the entry but that did not receive it, because it was already delivered or the budget cut it. Turns on other subjects are no baseline, and a flaky test is noise.
+   - An effect signal only makes a candidate for the independent cross-check. Records start now; dormancy by effect waits for the baseline.
    - Memory is kept for changing outcomes, not for being large. This goes past validity windows: a fact can be valid and still useless.
 5. **The same memory on every provider and host.**
    - Memory lives in the project's knowledge store, not in a provider's private memory. Claude and Codex sessions of the same agent read the same entries.
-   - The Hub writer extends this across hosts ([ADR-0687](../../../decisions/knowledge/store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md)).
+   - Delivery starts after the Hub writer ([ADR-0687](../../../decisions/knowledge/store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md)), so an agent on the Mac and on WSL reads the same memory. Hosts are coordinated, never restricted to one.
    - Lervo never writes into provider memory.
 
 Two further choices follow from Lervo's invariants rather than from the references:
 
 - **Bound to live state.** An entry can anchor to a pull request head, a plan item, a tag, or a file hash. Delivery checks the anchor and marks a moved one stale. A validity window only says when a fact stopped holding; an anchor checks it against the repository now.
 - **Outside the turn.** Capture, cross-check, and curation run in the knowledge resident after the turn. They never spend the working agent's context or time. In Letta, by contrast, the agent spends its own context managing its memory.
+
+## Against core outcomes
+
+ADR-0693 measured against [core outcomes](../../../product/vision/core-outcomes.md):
+
+- **Closes:**
+  - Hermes immediate memory for an agent's own work, extending [ADR-0467](../../../decisions/knowledge/documents/0467-capture-owner-turns-semantically-in-the-knowledge-resident.md)'s owner-turn capture to agents.
+  - Hermes conversation recall over memory entries, marked non-canonical.
+  - [ADR-0458](../../../decisions/execution/orchestration/improvement/0458-learn-from-single-observations-and-run-standing-autonomy.md)'s single-observation candidate, for agent memory.
+- **Goes beyond the references:** [what Lervo does better](#what-lervo-does-better).
+- **Does not close:**
+  - Recall over the raw messages of a conversation. ADR-0458's message corpus stays open: message text stays in the providers' transcripts, and entries carry what later work needs.
+  - Portable skill learning ([ADR-0543](../../../decisions/knowledge/repository/canonicalization/patterns/0543-learn-portable-skills-from-practice-in-the-knowledge-resident.md)), which this reuses the `Stop` work record from but does not change.
+  - Progressive disclosure of documents, skills, and tools, beyond rules and memory.
 
 ## Kept from the earlier conditions
 
