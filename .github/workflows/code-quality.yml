@@ -472,6 +472,13 @@ jobs:
         env:
           LERVO_CI_TEST_LEDGER_DIRECTORY: ${{ runner.temp }}/lervo-ci-test-ledger
         run: pnpm test --maxWorkers=2 --testTimeout=30000 --config=scripts/quality/ci-vitest.config.mjs --shard=${{ matrix.shard }}/4
+      - name: Salvage the test input ledger of a cancelled shard
+        # A cancelled shard never reaches the end of its run, where the full ledger is written; this
+        # writes a partial ledger from the results it recorded so far. It never fails the shard.
+        if: env.REUSED_RUN == '' && always() && env.LERVO_CI_TEST_LEDGER != 'off'
+        continue-on-error: true
+        timeout-minutes: 5
+        run: node scripts/quality/ci-test-ledger-salvage.mjs "${RUNNER_TEMP}/lervo-ci-test-ledger"
       - name: Publish the test input ledger
         # Failed and cancelled shards have ledgers too; a missing or failed upload never fails the shard.
         if: env.REUSED_RUN == '' && always() && env.LERVO_CI_TEST_LEDGER != 'off'

@@ -71,6 +71,17 @@ export default { root: ${JSON.stringify(root)}, cacheDir: ${JSON.stringify(resol
     expect(file.processes.complete).toBeGreaterThanOrEqual(2);
     expect(file.uncacheableReasons).not.toContain("module_graph_unavailable");
     expect(file.uncacheableReasons).not.toContain("unobserved_child");
+    // While the run went on, the reporter kept what a cancelled shard's salvage needs: the start
+    // with the same G, and one result line per finished file.
+    const start = JSON.parse(await readFile(resolve(scratch, "ledger/start.json"), "utf8"));
+    expect(start).toEqual({ toolchain: ledger.toolchain, shard: { index: 1, count: 1 } });
+    const lines = (await readFile(resolve(scratch, "ledger/results.jsonl"), "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    expect(lines).toEqual([
+      expect.objectContaining({ file: fixture, result: "passed", tests: file.tests }),
+    ]);
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }

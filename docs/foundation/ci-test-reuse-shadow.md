@@ -65,7 +65,7 @@ A process reads a variable by its name, so a closure is `run_environment_read` w
 
 ## History
 
-The job lists every completed Code quality run of this repository created in the last 30 hours, skipping the current run, forks and other workflows. A run is trusted when it verified `main` (a push or the daily audit) or when it is a pull request whose four test shards all succeeded. Untrusted runs still load their ledgers, because a failure they recorded revokes reuse. Trusted runs also load their input index. A ledger or index naming another run, or an index for another revision, is a load failure.
+The job lists every completed Code quality run of this repository created in the last 30 hours, skipping the current run, forks and other workflows. A run is trusted when it verified `main` (a push or the daily audit that concluded `success` with all four test shards passing) or when it is a pull request whose four test shards all succeeded. A superseded main run is cancelled, so it is not trusted. Untrusted runs still load their ledgers, because a failure they recorded revokes reuse. Trusted runs also load their input index. A ledger or index naming another run, or an index for another revision, is a load failure.
 
 Loading fails closed. Each of the following makes the history incomplete and every file `history_incomplete`:
 
@@ -73,6 +73,8 @@ Loading fails closed. Each of the following makes the history incomplete and eve
 - a run whose artifacts or jobs cannot be read;
 - a shard whose `Run tests` step ran without a ledger artifact, which includes runs with the ledger switched off;
 - a download or a ledger that fails to read.
+
+A cancelled shard has a partial ledger, salvaged after its tests from the results it recorded so far ([ADR-0691](../decisions/execution/verification/0691-salvage-partial-test-ledgers-from-cancelled-shards.md)). Its failures revoke reuse like any other, and none of its passes is a reuse candidate, whatever the run's trust.
 
 Loading reads eight runs at a time and tries a GitHub server error or rate limit twice more, after 5 and 20 seconds. It first lists what every run published. When that already makes the history incomplete, it downloads nothing, because an incomplete history reruns every file whatever the other runs hold. On 2026-11-30, serial loading of 118 runs took 19 minutes of the 25-minute step deadline and ended incomplete; the same window now loads in about a minute.
 
@@ -84,7 +86,7 @@ Loading reads eight runs at a time and tries a GitHub server error or rate limit
 | --------------------------- | ------------------------------------------------------------------------------ |
 | `history_incomplete`        | A run of the window failed to load.                                            |
 | `no_history`                | No loaded run recorded the file, or none had finished when this run started.   |
-| `untrusted_history`         | Only untrusted runs recorded the file.                                         |
+| `untrusted_history`         | Only untrusted runs or partial ledgers recorded the file.                      |
 | `history_expired`           | The newest trusted record is older than 24 hours, or has no time.              |
 | `ledger_outdated`           | The record comes from a version 1 ledger.                                      |
 | `toolchain_changed`         | G differs; the detail names the differing components.                          |
