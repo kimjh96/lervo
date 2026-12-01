@@ -4,7 +4,12 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
-import { applyInitPlan, createInitPlan } from "@lervo/project";
+import {
+  applyInitPlan,
+  createInitPlan,
+  readEffectNotices,
+  recordEffectNotice,
+} from "@lervo/project";
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import { sha256 } from "@lervo/repository-knowledge";
 import {
@@ -21,6 +26,11 @@ import { runAgentMemoryPromoteCommand } from "../src/agent-memory-promote-comman
 import { runEventContractCommand } from "../src/event-contract-command.js";
 import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
 import type { CliIo } from "../src/types.js";
+
+vi.mock("@lervo/project", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@lervo/project")>();
+  return { ...actual, recordEffectNotice: vi.fn(actual.recordEffectNotice) };
+});
 
 const execute = promisify(execFile);
 const roots: string[] = [];
@@ -351,8 +361,17 @@ describe("lervo agent memory record (ADR-0693)", () => {
     expect(JSON.parse(ownWords.stdout.join(""))).toMatchObject({
       error: { code: "memory_not_owner_feedback" },
     });
+    // A notice that cannot be written stops the promote before anything is queued.
+    vi.mocked(recordEffectNotice).mockRejectedValueOnce(new Error("journal unwritable"));
+    const unnoticed = io(root);
+    expect(await runAgentMemoryPromoteCommand(["promote", routed], unnoticed.value, owner)).toBe(1);
+    expect(await listQueuedInstructionCaptures(root)).toEqual([]);
     const promoted = io(root);
     expect(await runAgentMemoryPromoteCommand(["promote", routed], promoted.value, owner)).toBe(0);
+    expect((await readEffectNotices(root)).at(-1)).toMatchObject({
+      effect: "agent_memory_promoted",
+      targets: [routed],
+    });
     expect(promoted.stdout.join("")).toContain("as a rule for every agent");
     expect(await listQueuedInstructionCaptures(root)).toEqual([
       expect.objectContaining({
