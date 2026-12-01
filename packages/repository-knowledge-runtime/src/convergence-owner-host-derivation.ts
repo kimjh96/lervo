@@ -132,8 +132,9 @@ async function readMarker(root: string): Promise<DerivationMarker | null> {
 /**
  * Derives and writes this checkout's owner-host configuration when Lervo owns it. Hub mode is
  * chosen only after a probe proves the candidate coordinates are usable for this project, so a
- * working standalone host never degrades into `unverifiable`. Publication is enabled only in Hub
- * mode and only when the host's own `gh` session can serve it.
+ * working standalone host never degrades into `unverifiable`. Publication is enabled for a host
+ * that owns the repository, proven Hub or standalone (ADR-0694), and only when the host's own `gh`
+ * session can serve it; a host held read-only on unproven coordinates gains none (ADR-0471).
  */
 export async function deriveConvergenceOwnerHost(input: {
   root: string;
@@ -216,8 +217,10 @@ export async function deriveConvergenceOwnerHost(input: {
   // ADR-0473: a derived publication setting is probed again on the same interval, so a remote
   // whose default branch changed, or a base derived from a stale local ref, is corrected. A failed
   // probe keeps the current setting, and fixed default roots become the delegation scope.
+  // ADR-0694: a standalone host owns the repository too, so it publishes like a proven Hub host.
+  const owns = chosen !== null || unproven === null;
   const probeDue =
-    chosen !== null &&
+    owns &&
     (marker?.publicationProbedAt === null ||
       marker?.publicationProbedAt === undefined ||
       input.now.getTime() - Date.parse(marker.publicationProbedAt) >=
@@ -227,7 +230,7 @@ export async function deriveConvergenceOwnerHost(input: {
     current?.publication === undefined
       ? undefined
       : migrateDerivedKnowledgePublicationSettings(current.publication);
-  const derived = chosen === null ? undefined : (probed ?? kept);
+  const derived = owns ? (probed ?? kept) : undefined;
   const publication =
     derived === undefined
       ? undefined
@@ -270,12 +273,7 @@ export async function deriveConvergenceOwnerHost(input: {
     ...(unproven !== null && (await ownTokenAbsent(unproven.hub, input.project?.projectId))
       ? { credentialAbsent: true as const }
       : {}),
-    publication:
-      desired.coordination.mode !== "hub"
-        ? "not_applicable"
-        : desired.publication === undefined
-          ? "unavailable"
-          : "configured",
+    publication: desired.publication === undefined ? "unavailable" : "configured",
   };
 }
 

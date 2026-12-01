@@ -231,6 +231,54 @@ describe("owner-host derivation", () => {
     });
   });
 
+  it("publishes from a standalone owner as from a proven Hub owner (ADR-0694)", async () => {
+    const root = await checkout();
+    let probes = 0;
+    const probe = async () => {
+      probes += 1;
+      return publication;
+    };
+    const standalone = await derive(root, { candidates: [], publication: probe });
+    expect(standalone).toEqual({
+      derivation: { status: "derived", mode: "standalone", source: "none" },
+      hubFailure: null,
+      publication: "configured",
+    });
+    expect((await readConvergenceOwnerHost(root))?.config).toMatchObject({
+      coordination: { mode: "standalone" },
+      publication,
+    });
+    // The setting is probed again on the same six-hour interval as a Hub owner's.
+    await derive(root, { candidates: [], publication: probe });
+    expect(probes).toBe(1);
+    await derive(root, {
+      candidates: [],
+      publication: probe,
+      now: new Date("2026-10-06T06:00:00.000Z"),
+    });
+    expect(probes).toBe(2);
+    // Without an origin or an authenticated gh, the standalone owner reports it unavailable.
+    const bare = await checkout();
+    expect(
+      (await derive(bare, { candidates: [], publication: async () => null })).publication,
+    ).toBe("unavailable");
+  });
+
+  it("gives a host held read-only on unproven coordinates no publication (ADR-0471)", async () => {
+    const root = await checkout();
+    let probes = 0;
+    const refused = await derive(root, {
+      probe: async () => ({ failureCode: "hub_unreachable", httpStatus: null }),
+      publication: async () => {
+        probes += 1;
+        return publication;
+      },
+    });
+    expect(probes).toBe(0);
+    expect(refused.publication).toBe("unavailable");
+    expect((await readConvergenceOwnerHost(root))?.config.publication).toBeUndefined();
+  });
+
   it("never rewrites an operator-written configuration", async () => {
     const root = await checkout();
     await writeHostConfig(root, { hostId: `hst_${"3".repeat(32)}`, label: "mac", mode: "hub" });
