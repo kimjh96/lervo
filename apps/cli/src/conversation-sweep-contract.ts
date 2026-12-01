@@ -13,6 +13,12 @@ export type ShownConversations = (workspaceId: string) => boolean;
 /** For a caller that knows no ADE runs: the host resident while no resident core lives. */
 export const noConversationShown: ShownConversations = () => false;
 
+/**
+ * For a caller that cannot know what the ADE shows, such as `lervo workspace sweep` while a
+ * resident core lives: every conversation counts as shown, so the sweep removes nothing.
+ */
+export const everyConversationShown: ShownConversations = () => true;
+
 /** What one sweep may do. */
 export interface ConversationSweepInput {
   /** List what a sweep would remove and keep, and change nothing. */

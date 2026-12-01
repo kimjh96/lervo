@@ -15,6 +15,7 @@ import {
   type ConversationSweep,
   type ConversationSweepInput,
   type ConversationSweepResult,
+  everyConversationShown,
   noConversationShown,
   type RemovedConversation,
 } from "../src/conversation-sweep-contract.js";
@@ -527,5 +528,17 @@ describe("runConversationSweep", () => {
       locateGh: withGh,
     });
     expect((await report()).removed).toHaveLength(2);
+  });
+
+  it("hands a caller that cannot know what the ADE shows a lookup that keeps every conversation", async () => {
+    const sweep = fakeSweep(result());
+    await runConversationSweep(sweep, {
+      caller: "cli",
+      isShown: everyConversationShown,
+      reportPath,
+      locateGh: withGh,
+    });
+    const isShown = sweep.inputs[0]!.isShown;
+    expect(["wsp_a", "wsp_b"].map((workspaceId) => isShown(workspaceId))).toEqual([true, true]);
   });
 });
