@@ -166,6 +166,16 @@ describe("agent memory in the knowledge store (ADR-0693)", () => {
       { recordedAt: "2026-12-01T11:00:01.000Z" },
       { text: "Something else." },
       { closesOn: [] },
+      // From commitment waits on, what it waits on must match too.
+      {
+        waitsOn: {
+          event: "room_answered" as const,
+          anchor: null,
+          fromAgentId: `agt_${"9".repeat(24)}`,
+          conversationId: null,
+          since: handedAt,
+        },
+      },
     ]) {
       await recordAgentMemory(storage, {
         entry: entry({ agentId: receiver, recordedAt: handedAt, ...differs }),
