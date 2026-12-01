@@ -10,6 +10,7 @@ import {
   type AttachmentPorts,
   Attachments,
   nothing,
+  type Waiting,
 } from "../model/attachments";
 import {
   type SizeUnit,
@@ -95,25 +96,30 @@ export function useAttachments(options: {
     restore: (taken: { images: readonly PreparedImage[]; files: readonly AttachedFile[] }) =>
       attachments.restore(cardKey, taken),
     /** What waits, as the card's tray shows it. */
-    tray: (intl: IntlShape): { images: TrayImage[]; files: TrayFile[] } => ({
-      images: waiting.images.map((item, index) => ({
-        key: `image-${item.id}`,
-        src: item.preview,
-        preparing: item.image === undefined,
-        removeLabel: intl.formatMessage(
-          { id: "conversation.images.remove" },
-          { number: index + 1 },
-        ),
-        alt:
-          item.image === undefined
-            ? intl.formatMessage({ id: "conversation.images.preparing" }, { number: index + 1 })
-            : intl.formatMessage(
-                { id: "conversation.images.attached" },
-                { number: index + 1, width: item.image.width, height: item.image.height },
-              ),
-      })),
-      files: waiting.files.map(({ id, file }) => trayFile(intl, `file-${id}`, file)),
-    }),
+    tray: (intl: IntlShape) => trayOf(intl, waiting),
+  };
+}
+
+/** What waits in a card as its tray shows it: images as their previews, then files as chips. */
+export function trayOf(
+  intl: IntlShape,
+  waiting: Waiting,
+): { images: TrayImage[]; files: TrayFile[] } {
+  return {
+    images: waiting.images.map((item, index) => ({
+      key: `image-${item.id}`,
+      src: item.preview,
+      preparing: item.image === undefined,
+      removeLabel: intl.formatMessage({ id: "conversation.images.remove" }, { number: index + 1 }),
+      alt:
+        item.image === undefined
+          ? intl.formatMessage({ id: "conversation.images.preparing" }, { number: index + 1 })
+          : intl.formatMessage(
+              { id: "conversation.images.attached" },
+              { number: index + 1, width: item.image.width, height: item.image.height },
+            ),
+    })),
+    files: waiting.files.map(({ id, file }) => trayFile(intl, `file-${id}`, file)),
   };
 }
 
