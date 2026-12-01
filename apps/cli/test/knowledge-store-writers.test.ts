@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
@@ -626,78 +626,28 @@ describe("derived writers routed by knowledgeOwnerWriteRoute (ADR-0687, rollout 
     }
   });
 
-  it("stores a verified freshness change as a proposal and leaves the document alone", async () => {
+  it("leaves a freshness change verified in the checkout under store authority", async () => {
+    // Under store authority freshness runs in the convergence view, and harvest proposes its
+    // change; the checkout itself is never written, and no proposal comes from it.
     const root = await clone();
-    const guide = "# Guide\n\nOld text.\n";
-    await mkdir(resolve(root, "docs"), { recursive: true });
-    await writeFile(resolve(root, "docs/guide.md"), guide);
-    await execute("git", [
-      "-C",
-      root,
-      "-c",
-      "user.name=T",
-      "-c",
-      "user.email=t@lervo.invalid",
-      "add",
-      "-A",
-    ]);
-    await execute("git", [
-      "-C",
-      root,
-      "-c",
-      "user.name=T",
-      "-c",
-      "user.email=t@lervo.invalid",
-      "commit",
-      "-qm",
-      "docs: guide",
-    ]);
     await migrate(root);
     const storage = await openProjectStorage(root);
     try {
-      const start = guide.indexOf("Old text.");
       const candidate = {
         candidateId: `kfresh_${"0".repeat(22)}aa`,
         documentPath: "docs/guide.md",
-        operation: "edit",
         state: "verified",
-        beforeBytesRef: (await storage.artifacts.put(new TextEncoder().encode(guide))).uri,
-        hunks: [
-          {
-            hunkId: "h1",
-            range: { startByte: start, endByte: start + "Old text.".length },
-            replacement: "New text.",
-          },
-        ],
-        pendingHunkIds: ["h1"],
-        updatedAt: "2026-12-01T09:00:00.000Z",
       } as unknown as DocumentFreshnessCandidateV1;
-      const routed = await routeVerifiedFreshness(
-        { storage, now: () => new Date("2026-12-01T10:00:00.000Z") },
-        candidate,
-      );
-      expect(routed).toMatchObject({ state: "suggested" });
+      expect(
+        await routeVerifiedFreshness(
+          { storage, now: () => new Date("2026-12-01T10:00:00.000Z") },
+          candidate,
+        ),
+      ).toBe(candidate);
       await withStore(root, async (store) => {
-        const [proposal] = await readDocumentProposals(store, readKnowledgeStore(store));
-        expect(proposal).toMatchObject({
-          path: "docs/guide.md",
-          baseHash: sha256(guide),
-          contentHash: sha256("# Guide\n\nNew text.\n"),
-          kinds: ["freshness"],
-        });
-        expect(
-          store.events
-            .list({ afterSeq: 0, limit: 500, types: ["knowledge.proposal.recorded"] })
-            .map((event) => event.payload),
-        ).toEqual([
-          expect.objectContaining({
-            kind: "freshness",
-            state: "stored",
-            documentPathDigest: sha256("docs/guide.md"),
-          }),
-        ]);
+        expect(await readDocumentProposals(store, readKnowledgeStore(store))).toEqual([]);
       });
-      expect(await readFile(resolve(root, "docs/guide.md"), "utf8")).toBe(guide);
+      expect(await exists(resolve(root, "docs/guide.md"))).toBe(false);
     } finally {
       await storage.close();
     }

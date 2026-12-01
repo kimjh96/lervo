@@ -70,7 +70,7 @@ describe("lervo upgrade --knowledge-store after an interrupted apply", () => {
   it("resumes an apply stopped after `applied` under the same plan and finishes it once", async () => {
     const root = await repository();
     const forge = new FakeForge();
-    const options = { forge, restoreReady: true };
+    const options = { forge, restoreReady: true, proposalOfferingReady: true };
     forge.failCreate = true;
     const first = await inspectKnowledgeStoreStage(root, true, options);
     expect(first).toMatchObject({ disposition: "safe_apply", requested: true });
@@ -109,7 +109,7 @@ describe("lervo upgrade --knowledge-store after an interrupted apply", () => {
   it("applies the posted plan when the store moved on after it was planned", async () => {
     const root = await repository();
     const forge = new FakeForge();
-    const options = { forge, restoreReady: true };
+    const options = { forge, restoreReady: true, proposalOfferingReady: true };
     // Sena posts the plan; another write moves the store before the upgrade runs.
     const storage = await openKnowledgeStoreStorage(root);
     let posted: string;
@@ -120,6 +120,7 @@ describe("lervo upgrade --knowledge-store after an interrupted apply", () => {
         storage,
         forge,
         restoreReady: true,
+        proposalOfferingReady: true,
       };
       posted = (await planKnowledgeStoreMigration(context, { record: true })).plan.planId;
       const other = new TextEncoder().encode("catalog\n");

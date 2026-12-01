@@ -17,6 +17,8 @@ const COMMANDS: Record<string, string> = {
     "nothing to do by hand: convergence changed an owner rule or learned skill file, which only its own writer changes; restate the rule to Lervo if the change is wanted",
   knowledge_store_view_stays_effect:
     "review the change in the repository: convergence changed a Lervo-managed file that stays in the repository, which no pull request would pick up as a proposal",
+  knowledge_store_view_generated_effect:
+    "review the change in the repository: convergence changed a file the ownership registry marks Lervo-generated outside every knowledge root, which no pull request would pick up as a proposal",
   knowledge_store_view_path_unknown:
     "report it to the Lervo maintainers: convergence wrote a .lervo path the migration inventory does not name, so harvest left it out",
   knowledge_store_view_item_too_large:

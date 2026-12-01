@@ -50,8 +50,18 @@ describe("the lervo upgrade knowledge-store stage", () => {
       disposition: "lervo_debt",
       reason: "knowledge_store_restore_pending",
     });
-    // A checkout whose writer is below schema 21 cannot store convergence results.
+    // Proposals wait for the commit gate that offers them.
     expect(await inspectKnowledgeStoreStage(root, true, { restoreReady: true })).toMatchObject({
+      disposition: "lervo_debt",
+      reason: "knowledge_store_proposal_offering_pending",
+    });
+    // A checkout whose writer is below schema 21 cannot store convergence results.
+    expect(
+      await inspectKnowledgeStoreStage(root, true, {
+        restoreReady: true,
+        proposalOfferingReady: true,
+      }),
+    ).toMatchObject({
       disposition: "lervo_debt",
       reason: "knowledge_store_writer_pending",
     });

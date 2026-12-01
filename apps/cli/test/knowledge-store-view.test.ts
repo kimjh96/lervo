@@ -15,16 +15,27 @@ import {
   readKnowledgeOwnerWriteRoute,
   readKnowledgeStore,
   readKnowledgeStoreViewSkips,
+  writeKnowledge,
 } from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { runConvergenceByWriteRoute } from "../../../packages/repository-knowledge-runtime/src/convergence-write-route.js";
 import { routeVerifiedFreshness } from "../../../packages/repository-knowledge-runtime/src/freshness-store-proposal.js";
-import { readDocumentProposals } from "../../../packages/repository-knowledge-runtime/src/knowledge-store-document-proposal.js";
+import {
+  documentProposalItemId,
+  encodeDocumentProposal,
+  readDocumentProposals,
+} from "../../../packages/repository-knowledge-runtime/src/knowledge-store-document-proposal.js";
 import { lintKnowledgeAuthorityAgreement } from "../../../packages/repository-knowledge-runtime/src/knowledge-authority-agreement.js";
 import { readKnowledgeItemPaths } from "../../../packages/repository-knowledge-runtime/src/knowledge-store-item-paths.js";
 import { retireKnowledgeStoreView } from "../../../packages/repository-knowledge-runtime/src/knowledge-store-view-convergence.js";
-import { harvestKnowledgeStoreView } from "../../../packages/repository-knowledge-runtime/src/knowledge-store-view-harvest.js";
+import {
+  harvestKnowledgeStoreView,
+  planKnowledgeStoreViewHarvest,
+  writeKnowledgeStoreViewHarvest,
+} from "../../../packages/repository-knowledge-runtime/src/knowledge-store-view-harvest.js";
+import { writeFreshnessCandidate } from "../../../packages/repository-knowledge-runtime/src/freshness-state-store.js";
+import { runDocumentFreshnessCycleByWriteRoute } from "../../../packages/repository-knowledge-runtime/src/freshness-write-route.js";
 import { knowledgeStoreViewOf } from "../../../packages/repository-knowledge-runtime/src/knowledge-store-view-location.js";
 import { syncKnowledgeStoreView } from "../../../packages/repository-knowledge-runtime/src/knowledge-store-view-sync.js";
 import { readKnowledgeStoreViewAttention } from "../src/knowledge-store-view-attention.js";
@@ -60,6 +71,7 @@ async function moved(): Promise<string> {
       storage,
       forge,
       restoreReady: true,
+      proposalOfferingReady: true,
     };
     const { plan } = await planKnowledgeStoreMigration(context, { record: true });
     await applyKnowledgeStoreMigration(context, { planId: plan.planId });
@@ -251,63 +263,120 @@ describe("convergence under store authority", () => {
 
   it("keeps freshness and convergence changes to one document, in either order", async () => {
     const root = await moved();
-    const freshness = async () => {
-      const storage = await openProjectStorage(root);
-      try {
-        const source = new TextEncoder().encode(GUIDE);
-        const before = "Old second line.";
-        const start = GUIDE.indexOf(before);
-        const candidate = {
-          candidateId: `kfresh_${sha256(String(Math.random())).slice(7, 31)}`,
-          documentPath: "docs/guide.md",
-          operation: "edit",
-          state: "verified",
-          beforeBytesRef: (await storage.artifacts.put(source)).uri,
-          hunks: [
-            {
-              hunkId: "h1",
-              range: { startByte: start, endByte: start + before.length },
-              replacement: "Fresh second line.",
-            },
-          ],
-          pendingHunkIds: ["h1"],
-          updatedAt: now().toISOString(),
-        } as unknown as DocumentFreshnessCandidateV1;
-        return await routeVerifiedFreshness({ storage, now }, candidate);
-      } finally {
-        await storage.close();
-      }
+    const viewPath = (location: { viewRoot: string }) => join(location.viewRoot, "docs/guide.md");
+    // Freshness applies in the view as it does under repository authority; its record names the
+    // bytes it applied, which tells harvest the change is freshness's.
+    const freshnessApplies = async (location: { viewRoot: string }, text: string) => {
+      await writeFile(viewPath(location), text);
+      await writeFreshnessCandidate(location.viewRoot, {
+        schemaVersion: 1,
+        hunks: [],
+        candidateId: `kfresh_${sha256(text).slice(7, 31)}`,
+        documentPath: "docs/guide.md",
+        appliedHash: sha256(text),
+        state: "applied",
+        updatedAt: now().toISOString(),
+      } as unknown as DocumentFreshnessCandidateV1);
     };
-    // Convergence first, then freshness on top of its proposal.
+    // Convergence first, then freshness on what the view now holds.
     let location = await sync(root);
-    await writeFile(
-      join(location.viewRoot, "docs/guide.md"),
+    await writeFile(viewPath(location), "# Guide\n\nNew first line.\n\nOld second line.\n");
+    await harvestOnly(root, location);
+    location = await sync(root);
+    expect(await readFile(viewPath(location), "utf8")).toBe(
       "# Guide\n\nNew first line.\n\nOld second line.\n",
     );
-    await harvestOnly(root, location);
-    expect(await freshness()).toMatchObject({ state: "suggested" });
-    expect(await proposals(root)).toEqual([
-      expect.objectContaining({
-        kinds: ["canonicalization", "freshness"],
-        text: "# Guide\n\nNew first line.\n\nFresh second line.\n",
-      }),
-    ]);
-    // Freshness first, then convergence on top of it: the view's base already holds both.
-    location = await sync(root);
-    expect(await readFile(join(location.viewRoot, "docs/guide.md"), "utf8")).toBe(
-      "# Guide\n\nNew first line.\n\nFresh second line.\n",
-    );
-    await writeFile(
-      join(location.viewRoot, "docs/guide.md"),
-      "# Guide v2\n\nNew first line.\n\nFresh second line.\n",
-    );
+    await freshnessApplies(location, "# Guide\n\nNew first line.\n\nFresh second line.\n");
     await harvestOnly(root, location);
     expect(await proposals(root)).toEqual([
       expect.objectContaining({
         baseHash: sha256(GUIDE),
-        text: "# Guide v2\n\nNew first line.\n\nFresh second line.\n",
+        kinds: ["canonicalization", "freshness"],
+        text: "# Guide\n\nNew first line.\n\nFresh second line.\n",
       }),
     ]);
+    // Then convergence again, on top of freshness's change.
+    location = await sync(root);
+    await writeFile(viewPath(location), "# Guide v2\n\nNew first line.\n\nFresh second line.\n");
+    await harvestOnly(root, location);
+    expect(await proposals(root)).toEqual([
+      expect.objectContaining({ text: "# Guide v2\n\nNew first line.\n\nFresh second line.\n" }),
+    ]);
+  });
+
+  it("leaves a group another writer changed since it was read, and derives it again on top", async () => {
+    const root = await moved();
+    const location = await sync(root);
+    await writeFile(join(location.viewRoot, "docs/guide.md"), "# Guide\n\nMine.\n");
+    const plan = await withStore(root, (store) =>
+      planKnowledgeStoreViewHarvest({ location, storage: store, now }),
+    );
+    // Another checkout on the same commit stores its proposal for the same document first.
+    await withStore(root, async (store) => {
+      const theirs = new TextEncoder().encode("# Guide\n\nTheirs.\n");
+      await store.artifacts.put(theirs);
+      await store.artifacts.put(new TextEncoder().encode(GUIDE));
+      const encoded = encodeDocumentProposal({
+        schemaVersion: 1,
+        path: "docs/guide.md",
+        baseHash: sha256(GUIDE),
+        contentHash: sha256(theirs),
+        checkoutDigest: sha256("another checkout"),
+        kinds: ["canonicalization"],
+      });
+      await writeKnowledge(store, {
+        request: {
+          requestId: `kwr_${"9".repeat(24)}`,
+          origin: "lervo",
+          baseVersion: readKnowledgeStore(store).version,
+          afterRequestIds: [],
+          changes: [
+            {
+              itemId: documentProposalItemId("docs/guide.md", sha256(GUIDE)),
+              kind: "document_proposal",
+              contentHash: sha256(encoded),
+            },
+          ],
+        },
+        contents: new Map([[sha256(encoded), encoded]]),
+        writer: "local",
+      });
+    });
+    expect(
+      await withStore(root, (store) =>
+        writeKnowledgeStoreViewHarvest({ storage: store, plan, now }),
+      ),
+    ).toMatchObject({ status: "stored", raced: 1, proposals: 0 });
+    expect(await proposals(root)).toEqual([
+      expect.objectContaining({ text: "# Guide\n\nTheirs.\n" }),
+    ]);
+    // The view moves to the other writer's proposal, where convergence derives its change again.
+    expect(await readFile(join((await sync(root)).viewRoot, "docs/guide.md"), "utf8")).toBe(
+      "# Guide\n\nTheirs.\n",
+    );
+  });
+
+  it("runs freshness in the view under store authority, and not at all below writer 21", async () => {
+    const root = await moved();
+    const location = await sync(root);
+    const candidate = { candidateId: `kfresh_${"1".repeat(24)}` } as DocumentFreshnessCandidateV1;
+    const viewStorage = await openProjectStorage(location.viewRoot);
+    const checkout = await openProjectStorage(root);
+    try {
+      // In the view the route is `repository`: freshness applies there, and harvest proposes it.
+      expect(await routeVerifiedFreshness({ storage: viewStorage, now }, candidate)).toBeNull();
+      // In the checkout itself it never writes; the candidate waits unchanged.
+      expect(await routeVerifiedFreshness({ storage: checkout, now }, candidate)).toBe(candidate);
+      const lagging = { ...checkout, writableEventSchemaVersion: 20 } as typeof checkout;
+      expect(
+        await runDocumentFreshnessCycleByWriteRoute({
+          context: { storage: lagging, now } as never,
+        }),
+      ).toEqual({ status: "yielded" });
+    } finally {
+      await viewStorage.close();
+      await checkout.close();
+    }
   });
 
   it("runs convergence in the view under store authority and retires the view after a restore", async () => {

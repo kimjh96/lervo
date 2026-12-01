@@ -35,7 +35,7 @@ export interface KnowledgeStoreStage {
 export type KnowledgeStoreStageOptions = Partial<
   Pick<
     KnowledgeStoreMigrationContext,
-    "forge" | "now" | "convergenceProposalsStored" | "restoreReady"
+    "forge" | "now" | "convergenceProposalsStored" | "restoreReady" | "proposalOfferingReady"
   >
 >;
 
