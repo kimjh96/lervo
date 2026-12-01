@@ -16,39 +16,91 @@ This memo proposes the fix for GitHub issue 734 (plan item `pli_b0fbb2e0`). It a
 
 ### 1. The core holds a busy session's deliveries and gives them as one turn
 
-- The core already knows when a session's turn runs, from what it decoded ("Several sessions of one agent"). It already keeps pending deliveries in the routing state across restarts.
-- A delivery the router makes for a session whose turn runs is kept in the routing state as `held` for that session. It is not handed to the session host.
-- At that session's `turn_finished`, the decoder answer that routes the turn also takes every delivery held for it. Those become **one** delivery, the batch. A single held delivery is a batch of one, so its anchors are checked too.
-- The session host's queue stays as it is. It still catches the race where the core believed the session idle and the session host had already started a turn, such as the owner speaking. That case is rare and needs no new protocol.
-- A held delivery whose session never ends its turn is released by the existing settle points: decoder close or release, session exit, or the session's next delivery. It goes to the session host as an ordinary delivery. Nothing is held past `ROUTING_KEPT_MS`.
+- The core knows when a session's turn runs from what it decoded ("Several sessions of one agent").
+- **What is held.** The router's own deliveries to a session whose turn runs: mentions, answers, progress, the cut-off notice, the paused summary, and crossings. They are kept in the routing state as `held` for that session and are not handed to the session host. The owner's turns, conversation starts, and `lervo workspace send` work are never held. They keep their own paths and go to the session host's queue as they do today.
+- **When it goes.** At the session's `turn_finished`, every delivery held for it becomes **one** delivery, the batch. A single held delivery is a batch of one, so its anchors are checked too. The batch rides the turn's decoder answer once that answer settles (`settled` in `room-link.ts`): the turn's events go out at once, and the batch follows the anchor check.
+- **The session stays busy until the batch is handed over.** From `turn_finished` until the batch's decoder answer is written, the session is `releasing`. For routing, `releasing` counts as running, so a mention made during the anchor check is held too and joins the batch. The batch is assembled after the check, from everything held at that moment. Anchors of messages that joined late are checked in a second, cache-served pass within the same 10-second limit. Once the core hands the batch over, it counts the session as running, as it does for any turn the session host writes. A `room.failed` for the batch makes the session idle again.
+- **The hold limit.** A session that holds deliveries and has written no output for 5 minutes, while the core still believes its turn runs, releases them as a batch. That covers a `turn_finished` the core missed, such as a cut-off turn or a decoder that never saw the end. A released batch joins the deliveries that ride the next decoder answer of any session, as recovered deliveries do today, at most 16 per answer. Releasing early is safe: the session host's queue still holds the batch behind a turn that really runs. The existing settle points (decoder close or release, session exit) also release at once. Nothing is held past `ROUTING_KEPT_MS`.
+- The session host's queue is unchanged. It still catches the race where the core believed the session idle while the session host had already started a turn, such as the owner speaking.
 
 Why the core and not the session host:
 
 - The anchor check needs the repository, the plan ledger, and the forge. Those are in the core, not in the session host.
 - Receipts, owed answers, and depth are core records. Merging in the session host would need a second protocol for "one write, several deliveries".
-- The session host stays provider-neutral and unchanged, apart from decoding a batch echo (section 4).
+- The session host stays provider-neutral and unchanged.
 
-### 2. Newest first, current state first
+### 2. A held message's text across a restart
 
-The batch text, top to bottom:
+The routing store never holds message text, and this memo keeps it that way. A held delivery keeps metadata only:
 
-1. A Lervo line: `N messages arrived while your last turn ran. Newest first. Where two conflict, the newer one holds.` When any anchor came back `unverified`, this line also says which check did not finish and why, such as `PR #865 was not checked: the forge did not answer in 10 seconds.`
-2. **Current state**: one line per distinct anchor the messages name, from the anchor check (section 3). For example: `PR #865: open, head ca2f5721c (checked 08:23:10Z).` This comes before any message, so the agent reads what is true now before reading what was asked earlier.
-3. Each message as its own block, newest first, opened by the existing first line (`[Lervo room] From <name> (<role>):` or `[Lervo room] Answer from ...`), followed by marks:
-   - `sent 08:11:06Z`;
-   - `followed by a later message from <name> above` when the same sender has a newer message in the batch. Lervo cannot tell from the text alone whether the later message replaces the earlier one. So it says only that the later one exists, and the header line says that the newer one holds;
-   - `about PR #865 head e8fb9354a: moved, head is now ca2f5721c and e8fb9354a is no longer on the branch` for each anchor that moved or closed.
-4. The recalled conversation, once for the whole batch, within the existing 8 turns and 16 KiB. Recall starts after the oldest message's own turn, so the messages are not repeated in it.
+- the sender and the source session;
+- the source conversation;
+- the reason;
+- a digest of the sender's message alone, not of the envelope;
+- when it was made.
 
-Acknowledgement-only messages are not dropped. Lervo cannot tell an acknowledgement from a short answer without judging meaning. In a batch, though, each one costs a few lines instead of a full turn.
+The text stays in memory while the process runs. After a restart, the core rebuilds each held message before the batch goes out:
 
-### 3. One anchor check, shared with memory delivery
+- **Mentions, answers, progress, and crossings.** The message is the final message of the sender's turn. The core reads the source session's transcript, as turn recovery already does, and takes the last agent message whose digest matches.
+- **The cut-off notice and the paused summary.** These are Lervo's own text, made again from the sender's name.
+- **Failure meaning.** When the transcript cannot be read, or no message matches, the batch carries a Lervo line in that message's place: `Lervo restarted and could not read back <name>'s message sent at <time>. Ask <name> for it if you need it.` The mention closes as `room.mention.failed` with a new code, `held_text_unreadable`. An answer the sender owed the receiver is settled, as for a cut-off turn. Nothing is dropped without a line.
+
+### 3. The batch envelope
+
+The first line stays a delivered turn's first line, so every reader that exists today keeps working.
+
+```text
+[Lervo room] From Yuna (Product Owner):
+<the newest message>
+
+[Lervo room] Waited: 3 messages arrived while your last turn ran. This one is the newest; older ones follow, newest first. Where two from one sender in one conversation conflict, the later one holds.
+PR #865 was not checked: the forge did not answer in 10 seconds.
+Current state, checked 08:23:10Z:
+- PR #865: open, head ca2f5721c.
+- pli_b0fbb2e0: in progress.
+
+[Lervo room] From Orin (Adversarial Reviewer), sent 08:19:38Z in wsp_f51ec551:
+Marks: names commit e8fb9354a, which is not the head of PR #865 and is no longer on its branch.
+<message>
+
+[Lervo room] Answer from Yuna (Product Owner), sent 08:11:06Z in wsp_91cfa555:
+Marks: Yuna wrote again later in this conversation (above).
+<message>
+
+[Lervo room] Earlier in this conversation:
+- ...
+
+[Lervo room] <one guide line for the batch>
+```
+
+- **Order.** The newest message comes first, then the `Waited:` block, then the older messages, newest first. The first line has to be a sender line for the readers below. So the `Waited:` block opens right after the newest message, and a check that did not finish is its first line after the count. That is the top of everything Lervo adds.
+- **The marker.** `[Lervo room] Waited:` marks a batch. An older message's first line is `[Lervo room] From|Answer from <name> (<role>), sent <time> in <conversation>:`. Its own `Marks:` line follows when it has marks. Every message names its source conversation, because crossings can bring messages from several conversations into one session.
+- **The core's readers.**
+  - A routed decoder knows the batch it encoded, so it decodes the echo from its records, not from the text: one `lervo_notice` `room_waited` with the count, then one `peer_message` per message, newest first.
+  - `readEnvelope` reads the first line as today and learns the `Waited:` block and the older first lines. So an unrouted echo after a core restart shows every message as its sender's.
+  - `ownerWrote` and `unchecked()` never see a batch as the owner's turn, because `readEnvelope` returns the sender for it.
+- **Older readers.** An interface or core from before this change matches the first line. It shows the newest message as its sender's and drops everything after the first blank line before `[Lervo room]`, as it does with recall today. No part of a batch shows as the owner's message.
+- **Sources.** A batch has no single trailing `Sent from conversation` line. The source is on each message's first line. An older reader therefore shows the newest message without its origin line. Nothing else is lost.
+- **The guide line** says to answer each sender here, that the answer returns to whoever waits for it, and that messages from another conversation are answered by mentioning their sender, as for a crossing.
+
+### 4. Marks and bounds
+
+- **Later message.** An older message is marked when the same sender has a newer message in the batch from the same source conversation. The product owner decided this on 2026-12-01 ("Decisions from review"). Lervo cannot tell from the text whether the later message replaces the earlier one. It says only that a later one exists, and the `Waited:` line says the later one holds where they conflict.
+- **Anchors.** A message is marked for each anchor it names that is `moved`, `closed`, or `unverified`. A commit is reported as what the message named, never as what it was: "names commit X, which is not the head of PR N". The same commit may be a base or a merge commit.
+- **Recall.** Once for the batch, from the target session's own conversation only. It ends before the oldest batched message and leaves out the batch's own messages, within the existing 8 turns and 16 KiB.
+- **Size.**
+  - A batch carries at most 12 messages in full and 32 KiB of message text.
+  - Beyond either limit, the oldest messages are cut to their first line, their marks, and `(<n> characters left out; read it in the conversation)`.
+  - Beyond 24 messages, the oldest are only counted, by sender: `and 5 older messages from Juno and Mira`. Their mentions still close with the batch's receipt.
+- Acknowledgement-only messages are not dropped. Lervo cannot tell an acknowledgement from a short answer without judging meaning. In a batch, though, each one costs a few lines instead of a full turn.
+
+### 5. One anchor check, shared with memory delivery
 
 One function decides whether an anchor still names current state. Room batches use it first. ADR-0693 memory delivery reuses it unchanged.
 
 ```ts
 type Anchor =
-  | { kind: "pull_request"; repository: string; number: number; head?: string }
+  | { kind: "pull_request"; repository: string; number: number; commit?: string }
   | { kind: "plan_item"; itemId: string }
   | { kind: "tag"; name: string; commit?: string }
   | { kind: "file"; path: string; sha256: string };
@@ -62,56 +114,69 @@ type AnchorState =
 function checkAnchors(anchors: readonly Anchor[], probes: AnchorProbes): Promise<AnchorState[]>;
 ```
 
-| Anchor       | `current`                                           | `moved`                                                                              | `closed`                                       |
-| ------------ | --------------------------------------------------- | ------------------------------------------------------------------------------------ | ---------------------------------------------- |
-| pull request | open, and head equals `head` (or no head was named) | open, head differs. `now` says whether the old head is still in the branch's history | merged (with merge commit) or closed           |
-| plan item    | `open` or `in_progress`                             | `superseded`. `now` names the item that replaced it                                  | `done` or `cancelled`, with the closing reason |
-| tag          | points at `commit` (or none was named)              | points at another commit                                                             | deleted                                        |
-| file         | content hash equals `sha256`                        | hash differs                                                                         | the path is gone                               |
+| Anchor       | `current`                                               | `moved`                                                                                  | `closed`                                       |
+| ------------ | ------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| pull request | open, and its head is `commit` (or no commit was named) | open, and its head is another commit. `now` says whether `commit` is still on the branch | merged (with merge commit) or closed           |
+| plan item    | `open` or `in_progress`                                 | `superseded`. `now` names the item that replaced it                                      | `done` or `cancelled`, with the closing reason |
+| tag          | points at `commit` (or none was named)                  | points at another commit                                                                 | deleted, for an anchor that named a commit     |
+| file         | content hash equals `sha256`                            | hash differs                                                                             | the path is gone                               |
 
-- **`unverified` is a fourth verdict, by owner rule.** Lervo never passes a check it could not finish (`rule_71ba2fb3`). When the forge is unreachable, `gh` has no credentials, or a probe times out, the anchor is `unverified` with the reason. The batch then shows `PR #865: not checked (forge unreachable)`. A missing credential is reported, not waited on: the plan and file checks still run.
-- **Location.** The types and the verdict logic live in `@lervo/repository-knowledge`, next to the plan ledger, which both the CLI and the knowledge runtime already depend on. Probes are ports: the plan ledger, git for tags and files, and a forge port for pull requests. The forge port's first implementation calls `gh` from `@lervo/repository-knowledge-runtime`. No provider adapter is involved.
-- **Bounds.** At most 16 distinct anchors per call. Probes run concurrently, each with a 5-second limit and 10 seconds for the call. One verdict per anchor is cached for 60 seconds in the process, so a batch for three agents at one turn end asks the forge once. The check delays the batch's turn by at most the call's limit.
-- **Finding anchors in a message.** Extraction is deterministic, as for ADR-0538 prompt anchors, and makes no provider call:
-  - a pull request as `PR #N`, `pull request N`, or a `/pull/N` URL in this project's repository;
-  - its head as a 7- to 40-character hex commit in the same paragraph as exactly one pull request, written as `head <sha>` or `` `<sha>` ``;
-  - plan items as `pli_<hex>` of 8 or more characters, resolved by unique prefix;
-  - tags as `v<major>.<minor>.<patch>`.
-  - A bare `#N` names nothing, because it may be an issue. File anchors are not extracted from messages; memory entries carry them explicitly.
+- **`unverified` is a fourth verdict, by owner rule.** Lervo never passes a check it could not finish (`rule_71ba2fb3`). Reasons are `timeout`, `forge_unreachable`, `forge_unavailable` (no `gh`, or no credentials), and `ambiguous`. A missing credential is reported, not waited on: the plan, tag, and file checks still run.
+- **A forge Lervo cannot use.** When `gh` is missing from the resident core's `PATH` or has no credentials, Lervo records one `anchor_forge_unavailable` item in `lervo application attention`, which names the cause and what clears it. The batch then says it once, in one line: `Pull requests were not checked: Lervo cannot reach GitHub here (see attention).` It does not repeat an `unverified` line per pull request.
+- **Location.** The types and the verdict logic live in `@lervo/repository-knowledge`, next to the plan ledger, which both the CLI and the knowledge runtime already depend on. Probes are ports: the plan ledger, git for tags and files, and a forge port for pull requests and issue numbers. The forge port's first implementation calls `gh` from `@lervo/repository-knowledge-runtime`. No provider adapter is involved.
+- **Bounds.** At most 16 distinct anchors per call. Probes run concurrently, each with a 5-second limit and 10 seconds for the call. Every verdict, `unverified` included, is cached for 60 seconds in the process. So a GitHub outage costs 10 seconds once, not once per batch, and a batch for three agents at one turn end asks the forge once.
+- **Finding anchors in a message.** Extraction is deterministic, as for ADR-0538 prompt anchors, and makes no provider call. The forge resolves what extraction cannot decide.
+  - Pull requests:
+    - `PR #N`, `pull request N`, or a `/pull/N` URL in this project's repository;
+    - a bare `#N`, which the forge resolves. GitHub numbers issues and pull requests in one sequence, and `issues/N` carries a `pull_request` key exactly when N is a pull request. An issue anchors nothing. A forge that cannot answer makes it `unverified`.
+  - A commit: a 7- to 40-character hex string in the same paragraph as exactly one pull request, as `head <sha>` or `` `<sha>` ``. It is the commit the message named, not a claimed head.
+  - Plan items: `pli_<hex>` of 8 or more characters, resolved by unique prefix. A prefix that matches more than one item is `unverified` (`ambiguous`).
+  - Tags: `v<major>.<minor>.<patch>`. A version string with no tag is dropped, not marked `closed`, because version strings show up in unrelated text.
+  - File anchors are not extracted from messages. Memory entries carry them explicitly.
 
-### 4. Receipts, answers, echoes
+### 6. Receipts and answers
 
-- **Receipts.** The batch is one delivered turn with one receipt per message. Each receipt keeps its own `mentionId`, sender, and depth, and they share the batch's `sessionId` and digest. The turn's end closes every mention in it under one claim, so no message is routed twice and none is left open.
-- **Answers.** The end of a batch turn answers each sender that waits for an answer. This is the existing "answers everyone still waiting" rule, so no new rule is needed. Its depth is the largest of the batch's depths. A batch is `progress` only when every message in it is progress.
-- **Echoes.** The decoder decodes the batch echo as one `peer_message` per block, newest first, preceded by one `lervo_notice` (`room_batch`, with the count). The interface's `user_message` reader already splits at a blank line before another `[Lervo room]` line. Because the batch's first message block keeps the existing first line, an older interface shows at least the newest message as its sender's.
+- **Receipts.** The batch is one delivered turn with one receipt per message. Each receipt keeps its own `mentionId`, sender, and depth, and they share the batch's `batchId`, `sessionId`, and digest. The batch's newest receipt carries the claim. The turn's end is routed once under that claim, and every other mention of the batch closes in the same write. So no message is routed twice and none is left open. Transcript recovery looks for a batch by its digest once, not once per receipt.
+- **Answers.** The end of a batch turn answers each sender that waits for an answer. This is the existing "answers everyone still waiting" rule. Its depth is the largest of the batch's depths. A batch is `progress` only when every message in it is progress.
 
-### 5. Events, privacy, and failure meaning
+### 7. Events, privacy, and failure meaning
 
 - `room.mention.delivered` gains an optional `batch`: `{ batchId, position, size }`. Older readers ignore it.
-- A new `room.anchor.checked` event records, per batch, the anchors and their verdicts: kind, identifier, verdict, and reason when unverified. It holds no message text. A plan item title, a file path, and a pull request number are already in the routing records' privacy class. A forge error message is reduced to a reason code.
-- **Failure meaning.** A batch whose anchor check fails goes out on time, with each anchor marked `unverified` and its reason. The check never holds a delivery back past its limit, and it never marks an anchor `current` that it did not check.
+- `room.mention.failed` gains the code `held_text_unreadable` (section 2).
+- A new `room.anchor.checked` event records, per batch, the anchors and their verdicts: kind, identifier, verdict, and reason when unverified. It holds no message text. A plan item ID, a file path, and a pull request number are already in the routing records' privacy class. A forge error message is reduced to a reason code.
+- **Failure meaning.** A batch whose anchor check fails goes out within the limit, with each anchor marked `unverified` and its reason. The check never holds a delivery back past its limit, and it never marks an anchor `current` that it did not check.
 
 ## What changes for the session host
 
-Only the echo decoding of a batch in the decoder, which is core code. The Rust `waiting` queue, `room.delivered`, and `room.failed` stay as they are. Eren reviews the echo shape for the interface reader.
+Nothing in Rust. The `waiting` queue, `room.delivered`, and `room.failed` stay as they are. The interface's reader (`apps/ade/src/features/conversation/model/delivered.ts`) learns the batch envelope, as `readEnvelope` does. Eren reviews it.
 
 ## Verification
 
 - Router test: three mentions made while the target's turn runs produce no delivery until the turn ends. Then one delivery holds the three messages, newest first, with three receipts.
+- Router test: a mention made while the batch's anchor check runs joins the batch. It never goes out alone ahead of it.
+- Router test: with no output from the session for 5 minutes, held deliveries go out as a batch on another session's decoder answer.
 - Router test: the end of the batch turn answers each waiting sender once, and a second process claiming the same turn routes nothing.
-- Restart test: held deliveries survive a core restart and go out at the session's next turn end or settle point.
-- Anchor tests per kind and verdict, including a force-pushed head (`moved`, old head not in history), a merged pull request (`closed`), a superseded plan item, and a forge timeout (`unverified`).
-- Replay of PR 865's timeline from GitHub: messages naming `944d43f17`, `ca773d257`, and `e8fb9354a`, delivered after `ca2f5721c`, are each marked moved, with the current head first.
+- Restart test: held deliveries survive a core restart, and their text is read back from the sender's transcript. A message that cannot be read back arrives as the Lervo line, with `held_text_unreadable` recorded.
+- Envelope tests: `readEnvelope` and the interface reader read a batch, and an older reader shows its newest message as the sender's. No batch reads as an owner's turn.
+- Anchor tests per kind and verdict:
+  - a force-pushed head (`moved`, the named commit is not on the branch);
+  - a merged pull request (`closed`);
+  - a bare `#N` that is an issue (no anchor);
+  - a superseded plan item;
+  - an ambiguous plan prefix;
+  - a version string with no tag (dropped);
+  - a forge timeout (`unverified`, then served from the cache).
+- Replay of PR 865's timeline from GitHub: messages naming `944d43f17`, `ca773d257`, and `e8fb9354a`, delivered after `ca2f5721c`, are each marked as naming a commit that is not the head, with the current head in the `Waited:` block.
 
 ## Also in this stream
 
-- **`pli_65d2e4dea` (answers lost on 2026-11-30).** PRs 797, 802, 805, 806, 809, 810, and 812 are merged. The memo's implementation keeps their receipts and claims. The finding and its children can close with those merge commits as evidence.
-- **`pli_15857f49` (an answer crosses down only from the agent the report went to).** A held patch exists. It lands as its own small `fix(cli)` PR with its router test, before the batch work, because both touch `room-exchange.ts`.
+- **`pli_65d2e4dea` (answers lost on 2026-11-30).** PRs 797, 802, 805, 806, 809, 810, and 812 are merged. The implementation keeps their receipts and claims. The finding and its children are closed with those merge commits.
+- **`pli_15857f49` (an answer crosses down only from the agent the report went to).** PR 870, before the batch work, because both touch `room-exchange.ts`.
 - **Out of scope:** showing a queued mention in the ADE room (`pli_9ad378f3`, issue 751) and read receipts for the lead. Both need the `held` state this memo adds, and they follow it.
 
 ## Decisions from review
 
 The product owner decided both questions on 2026-12-01:
 
-1. **"Followed by a later message" stays inside one conversation.** A sender who writes to the same agent in two conversations is not marked across them. Each conversation has its own context, so a later message in another conversation does not replace an earlier one here.
-2. **A worst-case delay of 10 seconds is accepted.** Answering about a head that is gone costs more than waiting 10 seconds for the forge. When a probe times out and an anchor is `unverified`, the batch's first line says so, with the reason, before the current state.
+1. **"Followed by a later message" stays inside one conversation.** A sender who writes to the same agent in two conversations is not marked across them. Each conversation has its own context, so a later message in another conversation does not replace an earlier one here. A batch belongs to one target session and can hold messages from several conversations, so the mark is computed per sender and source conversation (Orin's review).
+2. **A worst-case delay of 10 seconds is accepted.** Answering about a head that is gone costs more than waiting 10 seconds for the forge. When a check does not finish, the `Waited:` block says so, with the reason, before the current state (section 3).
