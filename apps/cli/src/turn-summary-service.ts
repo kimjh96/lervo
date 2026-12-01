@@ -22,6 +22,8 @@ const MAX_TURNS = 20;
 const CLOCK_SKEW_MS = 5_000;
 const PAGE = 500;
 const MAX_SEARCHED_PATHS = 10;
+/** How long before its first prompt a session's start delivery is looked for. */
+const SESSION_START_REACH_MS = 60 * 60 * 1000;
 const WORKSPACE = /^[A-Za-z0-9_-]{1,64}$/u;
 
 type Payload = Record<string, unknown>;
@@ -73,6 +75,11 @@ function turnWindows(arguments_: Record<string, unknown>): {
     );
   return { workspaceId, windows };
 }
+
+const timeOfFirstContext = (session: readonly EventEnvelope[]) => {
+  const first = session.find((event) => event.type === "terminal.context.prepared");
+  return first === undefined ? undefined : timeOf(first);
+};
 
 /** Every event of `types`, in the run when one is named, after `from`, oldest first. */
 function runEvents(
@@ -214,6 +221,10 @@ export function summarizeSessionTurns(
       timeOf(event) >= windows[0]!.startedAtMs - CLOCK_SKEW_MS,
   );
   const first = contexts[0];
+  const sessionFirst = records.session.find(
+    (event) =>
+      event.type === "terminal.context.prepared" && payload(event).providerSessionDigest === digest,
+  );
   const later = (events: readonly EventEnvelope[]) =>
     first === undefined ? [] : events.filter((event) => event.seq > first.seq);
   const usage = later(records.usage).filter(
@@ -243,7 +254,15 @@ export function summarizeSessionTurns(
         : changes.find((event) => payload(event).sourceEventId === observed.eventId);
     const end = next === undefined ? Number.POSITIVE_INFINITY : next - CLOCK_SKEW_MS;
     const used = usage.filter((event) => timeOf(event) >= timeOf(context) && timeOf(event) < end);
-    const delivered = records.deliveries?.recorded.filter((event) => within(timeOf(event)));
+    // The session start's delivery comes before any prompt: it belongs to the session's first turn.
+    const opensSession = context.eventId === sessionFirst?.eventId;
+    const delivered = records.deliveries?.recorded.filter(
+      (event) =>
+        within(timeOf(event)) ||
+        (opensSession &&
+          payload(event).trigger === "session_start" &&
+          timeOf(event) <= timeOf(context)),
+    );
     const ownerRules =
       delivered === undefined
         ? undefined
@@ -285,7 +304,15 @@ export async function summarizeWorkspaceTurns(
     return summarizeSessionTurns(
       {
         session,
-        deliveries: await sessionDeliveries(repositoryRoot, previous.sessionId),
+        deliveries: await sessionDeliveries(
+          repositoryRoot,
+          previous.sessionId,
+          // The session start's delivery can precede its first prompt; an hour bounds the reach.
+          Math.min(
+            windows[0]!.startedAtMs,
+            timeOfFirstContext(session) ?? windows[0]!.startedAtMs,
+          ) - SESSION_START_REACH_MS,
+        ),
         usage:
           after === undefined
             ? []
@@ -304,12 +331,42 @@ export async function summarizeWorkspaceTurns(
 }
 
 /**
+ * Events of `types` recorded at or after `sinceMs`, oldest first. A store that reads newest first
+ * stops at the first older page, so a request reads the recent records, not the whole history.
+ */
+function recentEvents(
+  store: Pick<ProjectStorage, "events">,
+  types: readonly string[],
+  sinceMs: number,
+): EventEnvelope[] {
+  const newestFirst = store.events.listNewestFirst?.bind(store.events);
+  if (newestFirst === undefined)
+    return runEvents(store, undefined, types).filter((event) => timeOf(event) >= sinceMs);
+  const events: EventEnvelope[] = [];
+  let beforeSeq: number | undefined;
+  for (;;) {
+    const page = newestFirst({
+      types,
+      limit: PAGE,
+      ...(beforeSeq === undefined ? {} : { beforeSeq }),
+    });
+    for (const event of page) {
+      if (timeOf(event) < sinceMs) return events.reverse();
+      events.push(event);
+    }
+    if (page.length < PAGE) return events.reverse();
+    beforeSeq = page.at(-1)!.seq;
+  }
+}
+
+/**
  * The session's owner-rule deliveries in the project's knowledge store, or nothing while that store
  * records none: a delivery is recorded only once the repository's writer is at schema 20.
  */
 async function sessionDeliveries(
   repositoryRoot: string,
   providerSessionId: string,
+  sinceMs: number,
 ): Promise<KnowledgeDeliveryRecords | undefined> {
   const store = await openKnowledgeStoreStorage(repositoryRoot).catch(() => undefined);
   if (store === undefined) return undefined;
@@ -317,13 +374,13 @@ async function sessionDeliveries(
     if (!knowledgeStoreWritable(store)) return undefined;
     // The delivery records the provider session only as this digest.
     const session = sha256(providerSessionId);
-    const ofSession = (type: string) =>
-      runEvents(store, undefined, [type]).filter(
-        (event) => payload(event).sessionDigest === session,
-      );
+    const types = ["knowledge.delivery.recorded", "knowledge.delivery.observed"];
+    const events = recentEvents(store, types, sinceMs).filter(
+      (event) => payload(event).sessionDigest === session,
+    );
     return {
-      recorded: ofSession("knowledge.delivery.recorded"),
-      observed: ofSession("knowledge.delivery.observed"),
+      recorded: events.filter((event) => event.type === types[0]),
+      observed: events.filter((event) => event.type === types[1]),
     };
   } finally {
     await store.close();

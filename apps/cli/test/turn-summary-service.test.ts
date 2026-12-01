@@ -162,13 +162,25 @@ describe("turn summaries from a session's records", () => {
   it("counts the owner rules delivered and reached in each turn, not rules not yet due", () => {
     const context = (id: string, atMs: number) =>
       event("terminal.context.prepared", atMs, { providerSessionDigest: digest }, id);
-    const [a, b, c, d] = ["a", "b", "c", "d"].map((letter) => `rule_${letter.repeat(24)}`);
+    const [a, b, c, d] = ["a", "b", "c", "d"].map((letter) => `rule_${letter.repeat(24)}`) as [
+      string,
+      string,
+      string,
+      string,
+    ];
     const delivery = (
       atMs: number,
       turnDigest: string,
       loadedRuleIds: string[],
       omittedRules: { itemId: string; reason: string }[] = [],
-    ) => event("knowledge.delivery.recorded", atMs, { turnDigest, loadedRuleIds, omittedRules });
+      trigger = "tool_call",
+    ) =>
+      event("knowledge.delivery.recorded", atMs, {
+        turnDigest,
+        trigger,
+        loadedRuleIds,
+        omittedRules,
+      });
     const reached = (turnDigest: string, observedRuleIds: string[]) =>
       event("knowledge.delivery.observed", 99_000, { turnDigest, observedRuleIds });
     const result = summarizeSessionTurns(
@@ -203,6 +215,25 @@ describe("turn summaries from a session's records", () => {
     expect(result.turns.map((turn) => turn?.given.ownerRules)).toEqual([
       { prepared: 3, omitted: 1, reached: 2 },
       undefined,
+      undefined,
+    ]);
+    // The session start's delivery precedes the first prompt and counts in the session's first
+    // turn only; a later turn's window never takes it.
+    const opening = summarizeSessionTurns(
+      {
+        session: [context("evt_s1", 50_000), context("evt_s2", 70_000)],
+        usage: [],
+        changes: [],
+        deliveries: {
+          recorded: [delivery(40_000, "t0", [a], [], "session_start")],
+          observed: [reached("t0", [a])],
+        },
+      },
+      digest,
+      [50_000, 70_000].map((startedAtMs) => ({ startedAtMs })),
+    );
+    expect(opening.turns.map((turn) => turn?.given.ownerRules)).toEqual([
+      { prepared: 1, omitted: 0, reached: 1 },
       undefined,
     ]);
     // Without the knowledge store's records, Lervo shows no rule counts rather than a guess.
