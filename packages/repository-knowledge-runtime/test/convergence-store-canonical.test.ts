@@ -72,6 +72,7 @@ async function approvedBatch(draftPaths: string[]) {
   };
   const stored: unknown[] = [];
   const knowledgeStore: ConvergenceKnowledgeStore = {
+    version: async () => 0,
     normalizationRecords: async () => [],
     storeNormalization: async () => {
       throw new Error("not expected");

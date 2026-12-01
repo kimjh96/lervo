@@ -24,6 +24,8 @@ const RECORD_DIRECTORY = ".lervo/knowledge/document-normalizations/";
 
 /** Where convergence keeps its results while the store holds the repository's knowledge. */
 export interface ConvergenceKnowledgeStore {
+  /** The store's current version; any stored result changes it. */
+  version(): Promise<number>;
   /** The store's normalization records; they replace the checkout's record files. */
   normalizationRecords(): Promise<StoredDocumentNormalizationRecord[]>;
   /** A reviewed normalization plan as proposals and records; no repository byte is written. */
@@ -94,9 +96,14 @@ function recordItemId(path: string): string {
   return knowledgeStoreMigrationItemId("normalization_result", path)!;
 }
 
-function requestId(kind: ProposalKind, batch: readonly StoreChange[]): string {
+/**
+ * One write's request ID. It names the version it was decided on, so storing X, then Y, then X
+ * again is three writes; without it the third would read as the first, already applied, and the
+ * store would keep Y (Orin, #922). The same changes on the same version stay one request.
+ */
+function requestId(kind: ProposalKind, baseVersion: number, batch: readonly StoreChange[]): string {
   const changes = batch.map(({ itemId, contentHash }) => ({ itemId, contentHash }));
-  return `kwr_${sha256(canonicalJson({ convergence: kind, changes })).slice(7, 31)}`;
+  return `kwr_${sha256(canonicalJson({ convergence: kind, baseVersion, changes })).slice(7, 31)}`;
 }
 
 async function storeChanges(
@@ -126,11 +133,12 @@ async function storeChanges(
   for (let offset = 0; offset < changes.length; offset += KNOWLEDGE_STORE_MIGRATION_BATCH) {
     const batch = changes.slice(offset, offset + KNOWLEDGE_STORE_MIGRATION_BATCH);
     const batchProposals = proposals.filter((proposal) => batch.includes(proposal.item));
+    const baseVersion = readKnowledgeStore(storage).version;
     const decision = await writeKnowledge(storage, {
       request: {
-        requestId: requestId(input.kind, batch),
+        requestId: requestId(input.kind, baseVersion, batch),
         origin: "lervo",
-        baseVersion: readKnowledgeStore(storage).version,
+        baseVersion,
         afterRequestIds: [],
         changes: batch.map(({ itemId, kind, contentHash }) => ({ itemId, kind, contentHash })),
       },
@@ -219,6 +227,8 @@ function normalizationChanges(plan: DocumentNormalizationPlan) {
 /** Convergence results of the repository at `repositoryRoot`, kept in its host store. */
 export function convergenceKnowledgeStoreAt(repositoryRoot: string): ConvergenceKnowledgeStore {
   return {
+    version: () =>
+      withKnowledgeStoreAt(repositoryRoot, async (storage) => readKnowledgeStore(storage).version),
     normalizationRecords: () => withKnowledgeStoreAt(repositoryRoot, readStoredRecords),
     storeNormalization: (plan, now) =>
       withKnowledgeStoreAt(repositoryRoot, (storage) =>

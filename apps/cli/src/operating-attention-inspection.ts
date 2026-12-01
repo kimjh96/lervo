@@ -10,6 +10,7 @@ import {
 import { readDocumentFreshnessAttention } from "./document-freshness-attention.js";
 import { readHeldEffectsWithRepositoryHold } from "./held-effect-debt.js";
 import { readStaleGitIndexLock } from "./git-index-lock-attention.js";
+import { pendingKnowledgeProposalsAt } from "@lervo/repository-knowledge-runtime";
 import { readInstructionCaptureAttention } from "./instruction-capture-attention.js";
 import { readKnowledgeConvergenceAttention } from "./knowledge-convergence-attention.js";
 import { createOperatingAttentionReport } from "./operating-attention-projection.js";
@@ -72,6 +73,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       unreadableRoomRouting,
       foreignWorktrees,
       conversationCleanup,
+      pendingKnowledgeProposals,
     ] = await Promise.all([
       input.cachedSourcesOnly
         ? readHealthWorkstream(storage)
@@ -118,6 +120,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       readUnreadableRouting(roomRoutingPath(), observedAt),
       readForeignWorktrees(input.repositoryRoot, storage.manifest.projectId),
       readConversationCleanupReport(conversationCleanupReportPath()).catch(() => null),
+      pendingKnowledgeProposalsAt(input.repositoryRoot),
     ]);
     const workstream = workstreamObservation.snapshot;
     const workstreamFreshness =
@@ -164,6 +167,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       instructionCapture,
       knowledgeConvergence: convergence,
       heldEffects,
+      pendingKnowledgeProposals,
       staleGitIndexLock: gitIndexLock,
       unreadableRoomRouting,
       foreignWorktrees,

@@ -49,11 +49,23 @@ import { verifyConvergenceEffect } from "./stage-verification.js";
 import { KnowledgeConvergenceRuntimeError } from "./failure.js";
 import type { ConvergenceRuntimeContext } from "./stage-context.js";
 import { convergenceSourceObservation } from "./source-observation.js";
+import { storeAuthorityMayWrite } from "./store-authority-write-boundary.js";
+
+/** Whether the store's authority, if it holds the knowledge, lets Lervo write this plan. */
+async function storeAuthorityAllows(
+  context: ConvergenceRuntimeContext,
+  plan: Parameters<typeof lifecycleChangedPaths>[0],
+): Promise<boolean> {
+  return (
+    context.knowledgeStore === undefined ||
+    storeAuthorityMayWrite(context.storage.paths.repositoryRoot, lifecycleChangedPaths(plan))
+  );
+}
 
 /**
  * Bootstrap and layout precede any semantic or normalization stage. One exact plan per continuation.
- * ADR-0687: under the store's authority Lervo writes no repository byte on its own, so neither a
- * layout move nor an instruction bootstrap applies; lifecycle verification reports it pending.
+ * ADR-0687: under the store's authority Lervo writes no file Git tracks, so a layout move or an
+ * instruction bootstrap that would applies no longer; lifecycle verification reports it pending.
  */
 export async function prepareConvergenceLifecycle(
   context: ConvergenceRuntimeContext,
@@ -91,7 +103,7 @@ export async function prepareConvergenceLifecycle(
   await observeDocumentDeferrals({ repositoryRoot: root, layout });
   const plan =
     bootstrap.status !== "not_applicable" ? bootstrap : layout.status !== "current" ? layout : null;
-  if (plan === null || context.knowledgeStore !== undefined) return null;
+  if (plan === null || !(await storeAuthorityAllows(context, plan))) return null;
   if (plan.status === "blocked")
     return waitingConvergenceStage({
       artifacts: context.storage.artifacts,

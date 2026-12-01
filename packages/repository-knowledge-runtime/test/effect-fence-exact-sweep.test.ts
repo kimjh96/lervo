@@ -45,8 +45,9 @@ const FULL_CONVERGENCE_FENCES: Record<string, number> = {
   // The approved subset candidate.
   "normalization-review-stage.ts": 1,
   "normalization-apply-stage.ts": 1,
-  // Ordered lifecycle apply and asset settlement.
-  "lifecycle-final.ts": 2,
+  // Ordered lifecycle apply, then asset settlement.
+  "lifecycle-ordered-effect.ts": 1,
+  "lifecycle-final.ts": 1,
   "stage-verification.ts": 1,
 };
 

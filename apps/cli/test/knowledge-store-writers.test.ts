@@ -37,6 +37,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { convergenceKnowledgeStoreAt } from "../../../packages/repository-knowledge-runtime/src/convergence-store-results.js";
 import {
+  pendingKnowledgeProposalsAt,
+  withPendingKnowledgeProposals,
+} from "../../../packages/repository-knowledge-runtime/src/knowledge-proposal-debt.js";
+import { knowledgeProposalAttentionItems } from "../src/knowledge-proposal-attention.js";
+import { attentionLervoDebt } from "../src/repository-health-lervo-debt.js";
+import {
   convergenceWaitingStatus,
   runConvergenceByWriteRoute,
 } from "../../../packages/repository-knowledge-runtime/src/convergence-write-route.js";
@@ -835,5 +841,75 @@ describe("derived writers routed by knowledgeOwnerWriteRoute (ADR-0687, rollout 
       expect(ledger.version).toBe(later.storeVersion);
     });
     expect(await exists(resolve(root, "docs/a.md"))).toBe(false);
+  });
+
+  it("shows stored proposals no document holds yet as Lervo debt, until each is applied", async () => {
+    const root = await clone();
+    // While the repository holds its knowledge there is no store debt to show.
+    expect(await pendingKnowledgeProposalsAt(root)).toBeNull();
+    await migrate(root);
+    const store = convergenceKnowledgeStoreAt(root);
+    const proposed = "# Guide\n\nNormalized.\n";
+    await store.storeNormalization(
+      { operations: [{ path: "docs/guide.md", action: "create", content: proposed }] } as never,
+      new Date("2026-12-01T09:00:00.000Z"),
+    );
+    await store.storeCanonicalization(
+      [{ path: "docs/specs/new.md", beforeHash: null, content: "# New\n" }],
+      new Date("2026-12-01T09:05:00.000Z"),
+    );
+    const pending = await pendingKnowledgeProposalsAt(root);
+    expect(pending).toEqual({
+      count: 2,
+      byKind: { freshness: 0, normalization: 1, canonicalization: 1 },
+      oldestSince: "2026-12-01T09:00:00.000Z",
+    });
+    const [item] = knowledgeProposalAttentionItems(pending);
+    expect(item).toMatchObject({
+      kind: "knowledge_proposal_pending",
+      state: "lervo_debt",
+      count: 2,
+      since: "2026-12-01T09:00:00.000Z",
+    });
+    expect(attentionLervoDebt(item!)).toEqual({
+      source: "knowledge_proposal_pending",
+      reason: "knowledge_proposal_offer_pending",
+      since: null,
+    });
+    const status = await withPendingKnowledgeProposals(
+      { state: "current" } as never,
+      root,
+      new Date("2026-12-01T10:00:00.000Z"),
+    );
+    expect(status.pendingProposals).toEqual({
+      count: 2,
+      byKind: { freshness: 0, normalization: 1, canonicalization: 1 },
+      oldestAgeMilliseconds: 60 * 60_000,
+    });
+    // A pull request that applies the proposed bytes clears that proposal from the debt.
+    await mkdir(resolve(root, "docs/specs"), { recursive: true });
+    await writeFile(resolve(root, "docs/guide.md"), proposed);
+    await writeFile(resolve(root, "docs/specs/new.md"), "# New\n");
+    expect(await pendingKnowledgeProposalsAt(root)).toBeNull();
+  });
+
+  it("stores X, then Y, then X again as three results, keeping X", async () => {
+    const root = await clone();
+    await migrate(root);
+    const store = convergenceKnowledgeStoreAt(root);
+    const at = new Date("2026-12-01T09:00:00.000Z");
+    const draft = (content: string) => [{ path: "docs/a.md", beforeHash: null, content }];
+    await store.storeCanonicalization(draft("X\n"), at);
+    await store.storeCanonicalization(draft("Y\n"), at);
+    await store.storeCanonicalization(draft("X\n"), at);
+    await withStore(root, async (storage) => {
+      const item = readKnowledgeStore(storage).items.get(
+        knowledgeProposalItemId("canonicalization:docs/a.md"),
+      )!;
+      const manifest = JSON.parse(
+        new TextDecoder().decode(await readKnowledgeContent(storage, item.contentHash)),
+      );
+      expect(manifest.contentHash).toBe(sha256("X\n"));
+    });
   });
 });

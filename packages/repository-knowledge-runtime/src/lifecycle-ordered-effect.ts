@@ -1,7 +1,7 @@
 // The ordered lifecycle effects of lifecycle verification: an instruction bridge update, then the
 // structural knowledge migration, each reviewed or bounded to the delegation's roots, applied as
 // its own commit (ADR-0561, ADR-0610). Under the store's authority (ADR-0687) only a plan that
-// writes Lervo's private state applies; any other waits, and currency reports it pending.
+// writes no file Git tracks applies; any other waits, and currency reports it pending.
 import {
   canonicalJson,
   sha256,
@@ -45,12 +45,14 @@ import { convergenceSourceObservation } from "./source-observation.js";
 import type { ConvergenceRuntimeContext } from "./stage-context.js";
 import { completeConvergenceStage } from "./stage-receipt.js";
 import { verifyConvergenceEffect } from "./stage-verification.js";
+import { storeAuthorityMayWrite } from "./store-authority-write-boundary.js";
 import { withConvergenceAssignment, type ConvergenceAssignmentAuthority } from "./workforce.js";
 
 /**
  * The next ordered plan: a pending bridge not parked at its exact bytes, else a migration with
- * changes. ADR-0687: under the store's authority only Lervo's own private state may still be
- * written, so a plan that changes repository bytes is not applied, and currency reports it pending.
+ * changes. ADR-0687: under the store's authority Lervo writes only files Git neither tracks nor
+ * would track, such as its private state and an ignored `docs/knowledge/` projection, so a fresh
+ * clone rebuilds them; a plan that changes a tracked file is not applied, and currency reports it.
  */
 async function nextOrderedLifecyclePlan(
   context: ConvergenceRuntimeContext,
@@ -75,12 +77,11 @@ async function nextOrderedLifecyclePlan(
     : migration.operations.some((operation) => operation.action !== "unchanged")
       ? migration
       : null;
-  return context.knowledgeStore === undefined ||
-    plan?.operations.every(
-      (operation) => operation.action === "unchanged" || operation.path.startsWith(".lervo/state/"),
-    )
-    ? plan
-    : null;
+  if (plan === null || context.knowledgeStore === undefined) return plan;
+  const changed = plan.operations
+    .filter((operation) => operation.action !== "unchanged")
+    .map((operation) => operation.path);
+  return (await storeAuthorityMayWrite(root, changed)) ? plan : null;
 }
 
 /** Records an applied ordered effect once the repository lints valid and its suites verify. */

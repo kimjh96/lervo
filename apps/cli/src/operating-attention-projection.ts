@@ -14,7 +14,10 @@ import {
   type CanonicalizationCandidateInspection,
   type WorkstreamFreshness,
 } from "@lervo/repository-knowledge";
-import type { StaleGitIndexLock } from "@lervo/repository-knowledge-runtime";
+import type {
+  PendingKnowledgeProposals,
+  StaleGitIndexLock,
+} from "@lervo/repository-knowledge-runtime";
 import type { WorkstreamSnapshot } from "@lervo/schemas";
 import type { RepositoryReplicaOpenDivergence } from "@lervo/sync";
 
@@ -23,6 +26,7 @@ import {
   type DocumentFreshnessAttentionInput,
 } from "./document-freshness-attention.js";
 import { heldEffectAttentionItems, type HeldEffect } from "./held-effect-debt.js";
+import { knowledgeProposalAttentionItems } from "./knowledge-proposal-attention.js";
 import { gitIndexLockAttentionItems } from "./git-index-lock-attention.js";
 import { roomRoutingAttentionItems, type UnreadableRouting } from "./room-routing-unreadable.js";
 import {
@@ -209,6 +213,23 @@ function lifecycleAttentionItems(lifecycle: {
   }));
 }
 
+/** Items of the sources that each project one kind from their own reading alone. */
+function sourceAttentionItems(input: Parameters<typeof createOperatingAttentionReport>[0]) {
+  return [
+    ...heldEffectAttentionItems(input.heldEffects ?? []),
+    ...knowledgeProposalAttentionItems(input.pendingKnowledgeProposals),
+    ...gitIndexLockAttentionItems(input.staleGitIndexLock),
+    ...roomRoutingAttentionItems(input.unreadableRoomRouting),
+    ...foreignWorktreeAttentionItems(input.foreignWorktrees),
+    ...conversationCleanupAttentionItems(
+      input.conversationCleanup,
+      input.projectId,
+      input.observedAt,
+    ),
+    ...cliResidentAttentionItems(input.cliResidents),
+  ];
+}
+
 export function createOperatingAttentionReport(input: {
   projectId: string;
   workstream: WorkstreamSnapshot | null;
@@ -232,6 +253,8 @@ export function createOperatingAttentionReport(input: {
   knowledgeConvergence?: KnowledgeConvergenceAttentionInput | null;
   /** ADR-0561 foreground effects Lervo holds as its own debt. */
   heldEffects?: readonly HeldEffect[];
+  /** ADR-0687 stored proposals no document holds yet; null while none waits. */
+  pendingKnowledgeProposals?: PendingKnowledgeProposals | null;
   /** A Git index lock no Git command holds; every Lervo commit fails until the owner removes it. */
   staleGitIndexLock?: StaleGitIndexLock | null;
   /** The room routing state files the resident core could not read and set aside. */
@@ -275,16 +298,7 @@ export function createOperatingAttentionReport(input: {
         ...(input.knowledgeConvergence === undefined || input.knowledgeConvergence === null
           ? []
           : knowledgeConvergenceAttentionItems(input.knowledgeConvergence)),
-        ...heldEffectAttentionItems(input.heldEffects ?? []),
-        ...gitIndexLockAttentionItems(input.staleGitIndexLock),
-        ...roomRoutingAttentionItems(input.unreadableRoomRouting),
-        ...foreignWorktreeAttentionItems(input.foreignWorktrees),
-        ...conversationCleanupAttentionItems(
-          input.conversationCleanup,
-          input.projectId,
-          input.observedAt,
-        ),
-        ...cliResidentAttentionItems(input.cliResidents),
+        ...sourceAttentionItems(input),
       ].map((item) => [item.itemId, attributeOperatingAttention(item, input.observedAt)]),
     ).values(),
   ]);

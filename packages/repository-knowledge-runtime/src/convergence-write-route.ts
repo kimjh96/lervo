@@ -20,6 +20,7 @@ import {
   readKnowledgeOwnerWriteRoute,
   type KnowledgeOwnerWriteRoute,
 } from "./knowledge-write-route.js";
+import { withPendingKnowledgeProposals } from "./knowledge-proposal-debt.js";
 import { inspectConvergenceDebt } from "./status.js";
 
 /** The store could not be read, so where convergence may write is unknown; it does not guess. */
@@ -54,7 +55,8 @@ export async function runConvergenceByWriteRoute(
   const root = storage.paths.repositoryRoot;
   const route = await readKnowledgeOwnerWriteRoute(root).catch(() => null);
   if (route?.route === "repository") return run(undefined);
-  if (route?.route === "store") return run(convergenceKnowledgeStoreAt(root));
+  if (route?.route === "store")
+    return withPendingKnowledgeProposals(await run(convergenceKnowledgeStoreAt(root)), root);
   return convergenceWaitingStatus((await inspectConvergenceDebt(storage)).status, route);
 }
 

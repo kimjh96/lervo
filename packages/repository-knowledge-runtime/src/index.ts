@@ -76,6 +76,10 @@ export {
 } from "./knowledge-store-migration-restore.js";
 export { readKnowledgeAliases } from "./knowledge-store-migration-aliases.js";
 export { ghKnowledgeStoreMigrationForge } from "./knowledge-store-migration-forge.js";
+export {
+  pendingKnowledgeProposalsAt,
+  type PendingKnowledgeProposals,
+} from "./knowledge-proposal-debt.js";
 export { lintKnowledgeAuthorityAgreement } from "./knowledge-authority-agreement.js";
 export {
   exportKnowledgeStore,

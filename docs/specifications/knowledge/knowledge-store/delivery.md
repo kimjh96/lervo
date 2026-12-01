@@ -119,6 +119,7 @@ The owner delegated this decision to the product owner, who made it on 2026-11-3
 - A freshness, normalization, or canonical proposal is offered when the session's staged change includes the document it is about. The commit gate or the Stop hook reads the staged paths, so no pre-edit hook is needed.
 - The agent applies the proposal as a separate commit in the same pull request, or declines it with a reason code.
 - A proposal left unapplied for 7 days raises `knowledge_proposal_aged` attention.
+- Until this offer exists (plan item `pli_17d6f7f9`), each stored proposal whose document lacks the proposed bytes counts in `knowledge_proposal_pending` Lervo debt ([the store contract](../knowledge-store.md#stores-and-writers)).
 - Each step is recorded as `knowledge.proposal.recorded`, so check 5 can count proposals offered, applied, declined, and aged.
 
 ## Observing injection and use

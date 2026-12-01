@@ -94,3 +94,36 @@ it(
     expect(scan.calls).toBe(afterFirst);
   },
 );
+
+it(
+  "reads the store's records only when the store's version moved (ADR-0687)",
+  { timeout: 60_000 },
+  async () => {
+    const f = await fixture(true);
+    fixtures.push(f);
+    let version = 4;
+    let reads = 0;
+    const discover = cycleScopedConvergenceDiscovery(f.root, f, {
+      version: async () => version,
+      normalizationRecords: async () => {
+        reads += 1;
+        return [];
+      },
+      storeNormalization: async () => {
+        throw new Error("not expected");
+      },
+      storeCanonicalization: async () => {
+        throw new Error("not expected");
+      },
+    });
+    await discover();
+    await discover();
+    expect(reads).toBe(1);
+    // A stored result moves the version, which reads the records and observes again.
+    version = 5;
+    const scans = scan.calls;
+    await discover();
+    expect(reads).toBe(2);
+    expect(scan.calls).toBeGreaterThan(scans);
+  },
+);

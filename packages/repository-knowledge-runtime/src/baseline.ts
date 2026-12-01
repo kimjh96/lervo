@@ -277,7 +277,7 @@ function materializationCursor(events: OutboxStore) {
  * Stage and assignment events only refresh the cheap event half, which previously repeated the
  * complete scan and currency inspection after every stage and kept a resident near one core.
  * Under the store's authority (ADR-0687) a stored result settles a document without touching the
- * repository, so the store's records are part of the key.
+ * repository, so the store's version is part of the key.
  */
 export function cycleScopedConvergenceDiscovery(
   root: string,
@@ -288,8 +288,9 @@ export function cycleScopedConvergenceDiscovery(
   let last: { key: string; baseline: KnowledgeConvergenceBaseline } | null = null;
   const materialization = materializationCursor(events);
   return async () => {
-    const storedRecords = await knowledgeStore?.normalizationRecords();
-    const storedKey = storedRecords === undefined ? "" : sha256(canonicalJson(storedRecords));
+    // The store's version is cheap to read; its records are read only when the key misses.
+    const storeVersion = await knowledgeStore?.version();
+    const storedKey = storeVersion === undefined ? "" : `store:${storeVersion}`;
     let repositoryKey: string | null;
     let digest: string | undefined;
     try {
@@ -305,7 +306,11 @@ export function cycleScopedConvergenceDiscovery(
     const observation =
       repositoryKey !== null && repository?.key === repositoryKey
         ? repository.observation
-        : await observeStableConvergenceRepository(root, digest, storedRecords);
+        : await observeStableConvergenceRepository(
+            root,
+            digest,
+            await knowledgeStore?.normalizationRecords(),
+          );
     repository = repositoryKey === null ? null : { key: repositoryKey, observation };
     const baseline = await discoverConvergenceBaseline(root, events, artifacts, observation);
     last = key === null ? null : { key, baseline };

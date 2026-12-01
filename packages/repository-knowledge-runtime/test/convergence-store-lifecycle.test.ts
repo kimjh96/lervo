@@ -58,6 +58,12 @@ vi.mock("../src/lifecycle-effect-hold.js", async (load) => ({
   ...(await load<typeof import("../src/lifecycle-effect-hold.js")>()),
   applyLifecycleEffect: vi.fn(async () => ({ receipt: {}, commit: null })),
 }));
+// The checkout's ignore rules, as `git check-ignore` reads them in a migrated repository.
+vi.mock("../src/store-authority-write-boundary.js", () => ({
+  storeAuthorityMayWrite: vi.fn(async (_root: string, paths: string[]) =>
+    paths.every((path) => path.startsWith(".lervo/state/") || path.startsWith("docs/knowledge/")),
+  ),
+}));
 vi.mock("../src/workforce.js", () => ({
   withConvergenceAssignment: vi.fn(async (input: { run(authority: unknown): unknown }) =>
     input.run({
@@ -79,6 +85,7 @@ vi.mock("../src/source-observation.js", () => ({
 
 const record = { path: ".lervo/knowledge/document-normalizations/aa/r.yaml", content: "r\n" };
 const knowledgeStore: ConvergenceKnowledgeStore = {
+  version: async () => 0,
   normalizationRecords: async () => [record],
   storeNormalization: async () => {
     throw new Error("not expected");
@@ -103,7 +110,11 @@ const context = (store?: ConvergenceKnowledgeStore) => ({
 beforeEach(() => {
   vi.mocked(createKnowledgeInstructionBootstrapPlan)
     .mockReset()
-    .mockResolvedValue({ status: "blocked", planId: "kbootstrap_1" } as never);
+    .mockResolvedValue({
+      status: "blocked",
+      planId: "kbootstrap_1",
+      operations: [{ path: "AGENTS.md", action: "update" }],
+    } as never);
   vi.mocked(createRepositoryLayoutMigrationPlan)
     .mockReset()
     .mockResolvedValue({ status: "current" } as never);
@@ -133,6 +144,17 @@ it("applies no layout or bootstrap plan before assessment under the store's auth
   expect(
     await prepareConvergenceLifecycle(context(knowledgeStore) as never, state as never, () => {}),
   ).toBeNull();
+});
+
+it("still takes a prefix plan of files Git ignores under the store's authority", async () => {
+  vi.mocked(createKnowledgeInstructionBootstrapPlan).mockResolvedValue({
+    status: "blocked",
+    planId: "kbootstrap_1",
+    operations: [{ path: "docs/knowledge/index.md", action: "create" }],
+  } as never);
+  expect(
+    await prepareConvergenceLifecycle(context(knowledgeStore) as never, state as never, () => {}),
+  ).toEqual(expect.objectContaining({ waiting: true, reason: "knowledge_lifecycle_blocked" }));
 });
 
 it("reports a bridge it may not write as pending lifecycle work, reading the store's records", async () => {
@@ -167,10 +189,14 @@ it("reports a bridge it may not write as pending lifecycle work, reading the sto
   });
 });
 
-it("still applies a plan that writes only Lervo's private state", async () => {
+it("still applies a plan that writes only files Git ignores", async () => {
   vi.mocked(createKnowledgeMigrationPlan).mockResolvedValue({
     planId: "kplan_1",
-    operations: [{ path: ".lervo/state/knowledge/current/structural/a.yaml", action: "create" }],
+    operations: [
+      { path: ".lervo/state/knowledge/current/structural/a.yaml", action: "create" },
+      { path: "docs/knowledge/index.md", action: "create" },
+      { path: "README.md", action: "unchanged" },
+    ],
   } as never);
   const result = (await verifyConvergenceLifecycle(
     context(knowledgeStore) as never,

@@ -229,6 +229,22 @@ export interface HeldEffectAttentionItemV1 extends OperatingAttentionItemBaseV1 
 }
 
 /**
+ * ADR-0687: under the store's authority, stored document proposals whose documents do not hold the
+ * proposed bytes yet. No commit gate offers them yet, and convergence reads their documents as
+ * settled, so the wait is Lervo debt with its count and oldest age, never owner work. One item per
+ * repository; absent while none waits.
+ */
+export interface KnowledgeProposalPendingAttentionItemV1 extends OperatingAttentionItemBaseV1 {
+  kind: "knowledge_proposal_pending";
+  state: "lervo_debt";
+  reasonCode: "knowledge_proposal_offer_pending";
+  count: number;
+  byKind: { freshness: number; normalization: number; canonicalization: number };
+  /** When the oldest pending proposal was stored. */
+  since: string;
+}
+
+/**
  * A Git index lock no Git command holds: empty, older than ten minutes, while no `git` process
  * runs. Every Lervo commit in the repository fails until it is gone, and it never clears by
  * itself. The lock belongs to the owner's repository, so Lervo never deletes it; the instruction
@@ -365,6 +381,7 @@ export type OperatingAttentionItemV1 =
   | InstructionCaptureBlockedAttentionItemV1
   | HeldEffectAttentionItemV1
   | GitIndexLockStaleAttentionItemV1
+  | KnowledgeProposalPendingAttentionItemV1
   | RoomRoutingUnreadableAttentionItemV1
   | WorkspaceWorktreeForeignAttentionItemV1
   | CliResidentStaleAttentionItemV1

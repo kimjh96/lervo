@@ -15,10 +15,14 @@ import { withVerificationFailureStatus } from "./verification-failure-status.js"
 import { readMaintenanceObservation } from "./maintenance-observation.js";
 import { convergenceKnowledgeStoreAt } from "./convergence-store-results.js";
 import { readKnowledgeOwnerWriteRoute } from "./knowledge-write-route.js";
+import { withPendingKnowledgeProposals } from "./knowledge-proposal-debt.js";
 
 /**
- * The store's normalization records once the store holds the repository's knowledge (ADR-0687);
- * otherwise, or when the store cannot be read, the checkout's own record files are read.
+ * The store's normalization records once the store holds the repository's knowledge (ADR-0687).
+ * While the repository holds it, or when the route cannot be read at all, `undefined` reads the
+ * checkout's record files. Once the route says `store`, a store whose records cannot be read fails
+ * the inspection instead: the checkout's files are no longer the records, so reading them would
+ * report debt that is not there.
  */
 async function storedRecordsByAuthority(repositoryRoot: string) {
   const route = await readKnowledgeOwnerWriteRoute(repositoryRoot).catch(() => null);
@@ -26,6 +30,17 @@ async function storedRecordsByAuthority(repositoryRoot: string) {
   return {
     storedRecords: await convergenceKnowledgeStoreAt(repositoryRoot).normalizationRecords(),
   };
+}
+
+/** Under the store's authority, the status with the proposals that still wait to be applied. */
+function withStoreDebt(
+  status: KnowledgeConvergenceStatus,
+  stored: Awaited<ReturnType<typeof storedRecordsByAuthority>>,
+  repositoryRoot: string,
+): Promise<KnowledgeConvergenceStatus> {
+  return stored === undefined
+    ? Promise.resolve(status)
+    : withPendingKnowledgeProposals(status, repositoryRoot);
 }
 
 /**
@@ -43,28 +58,33 @@ export async function inspectConvergenceDebt(
     if ((error as { code?: string }).code !== "knowledge_recovery_required") throw error;
     return { status: convergenceRecoveryStatus(storage), baselineCurrent: false };
   }
+  const stored = await storedRecordsByAuthority(storage.paths.repositoryRoot);
   const baseline = await discoverConvergenceBaseline(
     storage.paths.repositoryRoot,
     storage.events,
     storage.artifacts,
-    await storedRecordsByAuthority(storage.paths.repositoryRoot),
+    stored,
   );
-  const status = await withVerificationFailureStatus(
-    storage,
-    await withVerificationChangesStatus(
+  const status = await withStoreDebt(
+    await withVerificationFailureStatus(
       storage,
-      await withParkedSourcesStatus(
+      await withVerificationChangesStatus(
         storage,
-        await withNormalizationScopeGap(
+        await withParkedSourcesStatus(
           storage,
-          inspectKnowledgeConvergenceStatus({
-            events: storage.events,
-            baseline,
-            writableEventSchemaVersion: storage.writableEventSchemaVersion ?? 1,
-          }),
+          await withNormalizationScopeGap(
+            storage,
+            inspectKnowledgeConvergenceStatus({
+              events: storage.events,
+              baseline,
+              writableEventSchemaVersion: storage.writableEventSchemaVersion ?? 1,
+            }),
+          ),
         ),
       ),
     ),
+    stored,
+    storage.paths.repositoryRoot,
   );
   return {
     status,

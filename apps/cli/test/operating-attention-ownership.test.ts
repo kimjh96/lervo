@@ -164,6 +164,16 @@ describe("attention authority at consequential effects", () => {
       ageSeconds: 3600,
       since: healthNow.toISOString(),
     },
+    knowledge_proposal_pending: {
+      ...base,
+      kind: "knowledge_proposal_pending",
+      state: "lervo_debt",
+      itemId: "knowledge_proposal_pending",
+      reasonCode: "knowledge_proposal_offer_pending",
+      count: 2,
+      byKind: { freshness: 0, normalization: 1, canonicalization: 1 },
+      since: healthNow.toISOString(),
+    },
     room_routing_unreadable: {
       ...base,
       kind: "room_routing_unreadable",

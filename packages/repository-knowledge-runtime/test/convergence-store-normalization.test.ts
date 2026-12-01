@@ -67,6 +67,7 @@ beforeEach(() => {
 function knowledgeStore() {
   const stored: unknown[] = [];
   const store: ConvergenceKnowledgeStore = {
+    version: async () => 0,
     normalizationRecords: async () => [record],
     storeNormalization: async (planned) => {
       stored.push(planned);
