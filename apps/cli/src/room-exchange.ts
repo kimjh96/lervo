@@ -123,9 +123,7 @@ export class RoomExchange {
     // conversation, such as the agent that started this sub-conversation, would read a question
     // meant for someone else as a report; it hears when the turn that asks no one ends.
     const targets = turn.targets.filter(
-      (target) =>
-        target.reason !== "progress" ||
-        !this.crossings.crosses(context, target.agentId, ended.delivery),
+      (target) => target.reason !== "progress" || !this.crossings.crosses(context, target.agentId),
     );
     for (const id of turn.settled) this.routing.settle(context.workspaceId, self.agentId, id);
     for (const target of targets)
@@ -156,7 +154,7 @@ export class RoomExchange {
       room.deliveredAt.push(now);
       // A report goes up to the agent that started this sub-conversation, and the answer to a
       // report goes back down, never joining a copy of the agent here (ADR-0666).
-      const crossing = this.crossings.crossing(context, agent.agentId, ended.delivery);
+      const crossing = this.crossings.crossing(context, agent.agentId);
       if (crossing !== null) {
         const { code, workspace } = crossing.line;
         events.push(this.notice(code, { agent: agent.displayName, workspace }));
@@ -304,8 +302,6 @@ export class RoomExchange {
     depth: number,
   ): RoomDelivery {
     const deliveryId = this.newId();
-    if (crossing.reason === "report")
-      this.crossings.reportDelivered(crossing, from.agentId, agentId, deliveryId);
     this.routing.made({ deliveryId, depth, from: from.displayName, origin: crossing.origin });
     return { deliveryId, workspaceId: crossing.workspaceId, agentId, sessionId: null, text };
   }
