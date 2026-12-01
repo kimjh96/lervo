@@ -11,6 +11,7 @@ export interface RetainedRecord {
   readonly access?: "read";
   readonly room?: string;
   readonly retiredAt?: string;
+  readonly swept?: { readonly state: "retiring" | "retired" };
 }
 
 /** One session's records: each launch of the same session in the same place. */
@@ -49,6 +50,11 @@ function dropOldest<T>(records: readonly T[], limit: number, keep: (index: numbe
     excess -= 1;
     return false;
   });
+}
+
+/** Whether the owner retired the record's workspace, or the sweep finished removing it. */
+function retired(record: RetainedRecord | undefined): boolean {
+  return record?.retiredAt !== undefined || record?.swept?.state === "retired";
 }
 
 /** Whether a record is its conversation's lead: its own workspace's writer, neither member nor reader. */
@@ -107,10 +113,6 @@ export function retainRecords<T extends RetainedRecord>(
   const latest = records.filter((_record, index) => sessions.has(index));
   if (latest.length <= limit) return { kept: latest, evicted: [] };
   const places = lastOf(latest, placeKey);
-  const open = dropOldest(
-    latest,
-    limit,
-    (index) => places.has(index) && latest[index]?.retiredAt === undefined,
-  );
+  const open = dropOldest(latest, limit, (index) => places.has(index) && !retired(latest[index]));
   return dropIdlestConversations(open, limit);
 }
