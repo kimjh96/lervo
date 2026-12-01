@@ -5,7 +5,11 @@
 import { recentWithin, type RoomTurn } from "./room-envelope.js";
 
 const MARK = "[Lervo room]";
-/** Messages carried in full, and the message text they may hold together. */
+/**
+ * Messages carried in full, and the message text they may hold together. The newest message
+ * counts toward the bytes but is never cut. Older messages are taken newest first, so once one is
+ * cut, a smaller older one can still be carried whole.
+ */
 export const WAITED_FULL = 12;
 export const WAITED_BYTES = 32 * 1024;
 /** Messages shown at all; older ones are only counted. */
@@ -40,6 +44,15 @@ export interface WaitedBatch {
   /** The target's own conversation since it last spoke, before the oldest message. */
   readonly recent: readonly RoomTurn[];
 }
+
+/**
+ * A message's words as a batch carries them. A quoted `[Lervo room]` line after a blank line is
+ * set off by one space, so no reader takes it for a block of the batch: the newest message would
+ * otherwise end there, and a quoted older-message header would credit words to someone who never
+ * sent them.
+ */
+const words = (message: WaitedMessage): string =>
+  message.message.trim().replaceAll(`\n\n${MARK} `, `\n\n ${MARK} `);
 
 const time = (ms: number): string => `${new Date(ms).toISOString().slice(11, 19)}Z`;
 const quoted = (title: string): string => JSON.stringify(title);
@@ -86,7 +99,7 @@ export function waitedText(batch: WaitedBatch): string {
         ]),
   ].join("\n");
 
-  const blocks = [`${senderLine(newest, "")}\n${newest.message.trim()}`, waited];
+  const blocks = [`${senderLine(newest, "")}\n${words(newest)}`, waited];
   let bytes = Buffer.byteLength(newest.message);
   older.slice(0, WAITED_SHOWN - 1).forEach((message, index) => {
     const head = senderLine(
@@ -99,7 +112,7 @@ export function waitedText(batch: WaitedBatch): string {
     const size = Buffer.byteLength(message.message);
     if (index + 1 < WAITED_FULL && bytes + size <= WAITED_BYTES) {
       bytes += size;
-      lines.push(message.message.trim());
+      lines.push(words(message));
     } else {
       lines.push(
         `(${message.message.trim().length} characters left out. Ask ${message.from} to repeat it if you need it.)`,
@@ -134,6 +147,12 @@ export interface ReadWaited {
 }
 
 const FIRST = /^\[Lervo room\] (?:From|Answer from) (.+) \((.+)\):$/u;
+/** Lervo's own blocks after the messages, which end what a reader takes as messages. */
+const TRAILERS = [
+  `${MARK} And `,
+  `${MARK} Earlier in this conversation:`,
+  `${MARK} Answer each sender here;`,
+];
 const OLDER = /^\[Lervo room\] (?:From|Answer from) (.+) \((.+)\), sent \d\d:\d\d:\d\dZ in .+:$/u;
 
 /**
@@ -152,9 +171,16 @@ export function readWaited(text: string): ReadWaited[] | null {
   if (newest === null) return null;
   const read: ReadWaited[] = [{ from: newest[1] as string, message: first.slice(newline + 1) }];
   for (const block of blocks.slice(2)) {
+    if (TRAILERS.some((trailer) => block.startsWith(trailer))) break;
     const lines = block.split("\n");
     const head = OLDER.exec(lines[0] ?? "");
-    if (head === null) continue;
+    if (head === null) {
+      // Words the writer did not set off, as in a batch from before it did: they belong to the
+      // message they follow, never to a sender of their own.
+      const last = read.pop() as ReadWaited;
+      read.push({ from: last.from, message: `${last.message}\n\n${block}` });
+      continue;
+    }
     const body = lines.slice(1);
     if (body[0]?.startsWith("Marks: ") === true) body.shift();
     read.push({ from: head[1] as string, message: body.join("\n") });
