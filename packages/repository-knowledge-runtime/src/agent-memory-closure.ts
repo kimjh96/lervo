@@ -55,6 +55,7 @@ function closedResult(
       evidence: [evidence],
     },
     closesOn: [],
+    waitsOn: null,
     recordedAt: now.toISOString(),
   };
 }
