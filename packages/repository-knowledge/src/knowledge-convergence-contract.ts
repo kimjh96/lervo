@@ -131,6 +131,8 @@ export interface KnowledgeConvergenceStatus {
   pendingProposals?: {
     count: number;
     byKind: { freshness: number; normalization: number; canonicalization: number };
+    /** Pending at least seven days, which raises `knowledge_proposal_aged`. */
+    aged: number;
     oldestAgeMilliseconds: number;
   };
   /**

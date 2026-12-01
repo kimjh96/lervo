@@ -230,17 +230,20 @@ export interface HeldEffectAttentionItemV1 extends OperatingAttentionItemBaseV1 
 
 /**
  * ADR-0687: under the store's authority, stored document proposals whose documents do not hold the
- * proposed bytes yet. No commit gate offers them yet, and convergence reads their documents as
- * settled, so the wait is Lervo debt with its count and oldest age, never owner work. One item per
- * repository; absent while none waits.
+ * proposed bytes yet. The commit gate and Stop offer each one when a change touches its document,
+ * and convergence reads their documents as settled, so the wait is Lervo debt with its count and
+ * oldest age, never owner work. Once one has waited seven days, the reason is
+ * `knowledge_proposal_aged`. One item per repository; absent while none waits.
  */
 export interface KnowledgeProposalPendingAttentionItemV1 extends OperatingAttentionItemBaseV1 {
   kind: "knowledge_proposal_pending";
   state: "lervo_debt";
-  reasonCode: "knowledge_proposal_offer_pending";
+  reasonCode: "knowledge_proposal_offer_pending" | "knowledge_proposal_aged";
   count: number;
   byKind: { freshness: number; normalization: number; canonicalization: number };
-  /** When the oldest pending proposal was stored. */
+  /** Pending proposals waiting at least seven days. */
+  aged: number;
+  /** When the oldest pending proposal's current lifetime began. */
   since: string;
 }
 

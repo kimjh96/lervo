@@ -12,6 +12,10 @@ import type { KnowledgeConvergenceStatus } from "@lervo/repository-knowledge";
 import { loadConvergenceDelegation } from "./delegation.js";
 import { materializationTransactionState } from "./materialization-transaction.js";
 import {
+  settleKnowledgeProposals,
+  type KnowledgeProposalSettlement,
+} from "./knowledge-proposal-settlement.js";
+import {
   harvestKnowledgeStoreView,
   KNOWLEDGE_STORE_VIEW_WRITER_SCHEMA,
   type KnowledgeStoreViewHarvest,
@@ -61,6 +65,7 @@ export async function removeKnowledgeStoreView(
 export interface KnowledgeStoreViewTurn {
   status: KnowledgeConvergenceStatus;
   harvest: KnowledgeStoreViewHarvest;
+  proposals: KnowledgeProposalSettlement;
 }
 
 /**
@@ -81,13 +86,20 @@ export async function runConvergenceInKnowledgeStoreView(
       storage: knowledge,
       now,
     });
+    // A commit that applied a proposal settles it, and the per-document cap prunes; the view's
+    // base then drops what the store no longer holds. A failed settlement is tried next turn.
+    const settled = await settleKnowledgeProposals({
+      storage: knowledge,
+      root: storage.paths.repositoryRoot,
+      now: now(),
+    }).catch(() => ({ applied: 0, aged: 0, pruned: 0 }));
     // Move the view to what the store now holds within this turn, so the next harvest compares
     // with the proposals as stored, and a raced group is derived again on the other writer's.
-    if (result.status === "stored")
+    if (result.status === "stored" || settled.applied + settled.pruned > 0)
       await syncKnowledgeStoreView(storage.paths.repositoryRoot, knowledge);
-    return result;
+    return { result, settled };
   });
-  return { status, harvest };
+  return { status, harvest: harvest.result, proposals: harvest.settled };
 }
 
 /**

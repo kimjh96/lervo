@@ -114,6 +114,23 @@ export function documentProposalPending(
   return proposal.baseHash === committedHash;
 }
 
+/**
+ * When a proposal's current lifetime began: the first version that stored it after its last
+ * removal. Later changes accumulate in the same item and never restart the wait, so its age and
+ * `aged` count from here. `null` when the store does not hold it.
+ */
+export function documentProposalLifetime(
+  ledger: Pick<KnowledgeStoreLedger, "history" | "versions">,
+  itemId: string,
+): { version: number; since: string } | null {
+  let start: number | null = null;
+  for (const entry of ledger.history.get(itemId) ?? [])
+    if (entry.contentHash === null) start = null;
+    else start ??= entry.version;
+  const since = ledger.versions.find((entry) => entry.version === start)?.publishedAt;
+  return start === null || since === undefined ? null : { version: start, since };
+}
+
 /** The bytes a proposal names, read from the store's CAS; `null` for a deletion. */
 export async function readDocumentProposalContent(
   storage: KnowledgeStoreStorage,

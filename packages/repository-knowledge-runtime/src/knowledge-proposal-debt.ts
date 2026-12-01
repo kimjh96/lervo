@@ -1,9 +1,9 @@
 // Stored proposals no one has applied yet (ADR-0687, knowledge-store.md "Convergence under store
 // authority"). Under the store's authority, harvest keeps freshness, normalization, and
-// canonicalization results as document proposals, and no commit gate offers them yet (plan item
-// `pli_17d6f7f9`). While a proposal waits, its document reads as settled in the convergence view,
-// so the wait is shown as Lervo debt with its count and oldest age instead of hiding behind a
-// current state.
+// canonicalization results as document proposals, which the commit gate and Stop offer when a
+// change touches their documents. While a proposal waits, its document reads as settled in the
+// convergence view, so the wait is shown as Lervo debt with its count, oldest age, and the count
+// waiting seven days, instead of hiding behind a current state.
 import { realpath } from "node:fs/promises";
 
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
@@ -14,6 +14,7 @@ import {
 } from "@lervo/repository-knowledge";
 
 import {
+  documentProposalLifetime,
   documentProposalPending,
   readDocumentProposals,
   type DocumentProposalKind,
@@ -26,9 +27,14 @@ export interface PendingKnowledgeProposals {
   count: number;
   /** Proposals by the writer that last contributed to each. */
   byKind: Record<DocumentProposalKind, number>;
-  /** When the oldest pending proposal was last stored. */
+  /** Pending proposals waiting at least seven days, which raise `knowledge_proposal_aged`. */
+  aged: number;
+  /** When the oldest pending proposal's current lifetime began. */
   oldestSince: string;
 }
+
+/** A proposal pending this long is `aged` (delivery.md "Proposals for repository documents"). */
+export const KNOWLEDGE_PROPOSAL_AGED_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
  * Every stored proposal still pending in the checkout at `repositoryRoot`, whose committed bytes
@@ -38,6 +44,7 @@ export interface PendingKnowledgeProposals {
 export async function readPendingKnowledgeProposals(
   storage: KnowledgeStoreStorage,
   repositoryRoot: string,
+  now: Date = new Date(),
 ): Promise<PendingKnowledgeProposals | null> {
   const ledger = readKnowledgeStore(storage);
   const proposals = await readDocumentProposals(storage, ledger);
@@ -51,16 +58,20 @@ export async function readPendingKnowledgeProposals(
     canonicalization: 0,
   };
   let oldest: string | null = null;
+  let aged = 0;
   for (const proposal of proposals) {
     const bytes = committed.get(proposal.path);
     if (!documentProposalPending(proposal, bytes === undefined ? null : sha256(bytes))) continue;
     byKind[proposal.kinds.at(-1) ?? "canonicalization"] += 1;
-    const version = ledger.history.get(proposal.itemId)?.at(-1)?.version;
-    const since = ledger.versions.find((entry) => entry.version === version)?.publishedAt ?? null;
+    const since = documentProposalLifetime(ledger, proposal.itemId)?.since ?? null;
+    if (since !== null && now.getTime() - Date.parse(since) >= KNOWLEDGE_PROPOSAL_AGED_MS)
+      aged += 1;
     if (since !== null && (oldest === null || since < oldest)) oldest = since;
   }
   const count = byKind.freshness + byKind.normalization + byKind.canonicalization;
-  return count === 0 ? null : { count, byKind, oldestSince: oldest ?? new Date(0).toISOString() };
+  return count === 0
+    ? null
+    : { count, byKind, aged, oldestSince: oldest ?? new Date(0).toISOString() };
 }
 
 /**
@@ -70,11 +81,12 @@ export async function readPendingKnowledgeProposals(
  */
 export async function pendingKnowledgeProposalsAt(
   repositoryRoot: string,
+  now: Date = new Date(),
 ): Promise<PendingKnowledgeProposals | null> {
   const root = await realpath(repositoryRoot).catch(() => repositoryRoot);
   return withKnowledgeStoreAt(root, async (storage) =>
     knowledgeAuthority(readKnowledgeStore(storage), storage.manifest.projectId) === "store"
-      ? readPendingKnowledgeProposals(storage, root)
+      ? readPendingKnowledgeProposals(storage, root, now)
       : null,
   ).catch(() => null);
 }
@@ -85,13 +97,14 @@ export async function withPendingKnowledgeProposals(
   repositoryRoot: string,
   now: Date = new Date(),
 ): Promise<KnowledgeConvergenceStatus> {
-  const pending = await pendingKnowledgeProposalsAt(repositoryRoot);
+  const pending = await pendingKnowledgeProposalsAt(repositoryRoot, now);
   if (pending === null) return status;
   return {
     ...status,
     pendingProposals: {
       count: pending.count,
       byKind: pending.byKind,
+      aged: pending.aged,
       oldestAgeMilliseconds: Math.max(0, now.getTime() - Date.parse(pending.oldestSince)),
     },
   };

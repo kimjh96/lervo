@@ -72,9 +72,28 @@ export type { KnowledgeStoreMigrationContext } from "./knowledge-store-migration
 export { knowledgeStoreViewLocation } from "./knowledge-store-view-location.js";
 export { readKnowledgeStoreViewSkips } from "./knowledge-store-view-skips.js";
 export {
+  KNOWLEDGE_PROPOSAL_AGED_MS,
   pendingKnowledgeProposalsAt,
   type PendingKnowledgeProposals,
 } from "./knowledge-proposal-debt.js";
+export {
+  formatKnowledgeProposalOffer,
+  listKnowledgeProposals,
+  offerKnowledgeProposals,
+  type KnowledgeProposalOfferLine,
+  type KnowledgeProposalOfferResult,
+} from "./knowledge-proposal-offer.js";
+export {
+  applyKnowledgeProposal,
+  declineKnowledgeProposal,
+  type KnowledgeProposalApplication,
+} from "./knowledge-proposal-resolution.js";
+export { KnowledgeProposalError } from "./knowledge-proposal-outcome.js";
+export {
+  MAXIMUM_PROPOSALS_PER_DOCUMENT,
+  settleKnowledgeProposals,
+  type KnowledgeProposalSettlement,
+} from "./knowledge-proposal-settlement.js";
 export {
   KNOWLEDGE_STORE_CONVERGENCE_PROPOSALS_STORED,
   knowledgeStoreMigrationGate,
