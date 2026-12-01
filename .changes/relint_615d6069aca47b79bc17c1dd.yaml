@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_615d6069aca47b79bc17c1dd"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Rooms: only the turn that a sub-conversation's report started answers it below; a new request to the reporter stays in the conversation where it was asked."
