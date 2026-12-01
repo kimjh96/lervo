@@ -8,7 +8,7 @@ import {
   requestKnowledgeResidentCycle,
 } from "@lervo/repository-knowledge-runtime";
 
-import { requireOwnerTerminal } from "./agent-memory-caller.js";
+import { noticeOwnerAct, requireOwnerTerminal } from "./agent-memory-caller.js";
 import { CommandFailure, writeCommandError } from "./command-error-output.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
@@ -78,6 +78,12 @@ export async function runAgentMemoryPromoteCommand(
       now: new Date(),
     });
     if (queued.status === "queued") await requestKnowledgeResidentCycle(roots.evidenceRoot);
+    if (queued.status === "queued" || queued.status === "already_queued")
+      await noticeOwnerAct(roots.evidenceRoot, environment, {
+        kind: "promote",
+        itemId,
+        undo: "lervo knowledge instruction retire <the rule it produces>",
+      });
     io.stdout(
       json
         ? `${JSON.stringify({ schemaVersion: 1, itemId, capture: queued }, null, 2)}\n`
