@@ -113,6 +113,12 @@ const CACHE_ENTRIES = 512;
 /** A verdict, or no verdict at all for an anchor that names nothing, such as an issue number. */
 type Checked = AnchorState | null;
 
+/** One anchor's check, in flight or done, and when it started. */
+interface CacheEntry {
+  readonly startedMs: number;
+  readonly checked: Promise<Checked>;
+}
+
 /**
  * Checks anchors against live state, at most `ANCHOR_LIMIT` per call; the rest are `unverified`
  * (`over_limit`). Probes run concurrently. An anchor that names nothing is left out: a bare `#N`
@@ -125,22 +131,24 @@ export function createAnchorChecker(
   const probeLimit = options.probeLimitMs ?? PROBE_LIMIT_MS;
   const callLimit = options.callLimitMs ?? CALL_LIMIT_MS;
   const cacheMs = options.cacheMs ?? CACHE_MS;
-  const cache = new Map<string, Checked>();
+  const cache = new Map<string, CacheEntry>();
 
-  const cached = (key: string): Checked | undefined => {
+  /**
+   * The check of one anchor: the one in flight or still fresh, else a new one. A result is kept,
+   * from when its check started, for `cacheMs`, whatever it was: a verdict, `unverified`, or
+   * nothing, so a tag made later, or a pull request opened later, is found once that time passed.
+   * Calls made at once share one probe.
+   */
+  const checkOf = (anchor: Anchor, key: string, limitMs: number): Promise<Checked> => {
     const hit = cache.get(key);
-    if (hit === undefined) return undefined;
-    if (hit !== null && now() - hit.checkedAtMs >= cacheMs) {
-      cache.delete(key);
-      return undefined;
-    }
-    return hit;
-  };
-  const keep = (key: string, checked: Checked): void => {
-    // A left-out anchor names nothing now; it is asked again after the cache's time anyway.
+    if (hit !== undefined && now() - hit.startedMs < cacheMs) return hit.checked;
+    const checked = within(limitMs, () => checkOne(anchor, options.probes, now)).catch(
+      (error: unknown) => unverified(anchor, reasonOf(error), now()),
+    );
     cache.delete(key);
-    cache.set(key, checked);
+    cache.set(key, { startedMs: now(), checked });
     if (cache.size > CACHE_ENTRIES) cache.delete(cache.keys().next().value as string);
+    return checked;
   };
 
   return async (anchors) => {
@@ -149,15 +157,11 @@ export function createAnchorChecker(
     const results = await Promise.all(
       distinct.map(async (anchor, index): Promise<Checked> => {
         if (index >= ANCHOR_LIMIT) return unverified(anchor, "over_limit", started);
-        const key = anchorKey(anchor);
-        const hit = cached(key);
-        if (hit !== undefined) return hit;
         const limit = Math.max(0, Math.min(probeLimit, callLimit - (now() - started)));
-        const checked = await within(limit, () => checkOne(anchor, options.probes, now)).catch(
+        // A check another call started keeps its own limit; this call waits no longer than its own.
+        return within(limit, () => checkOf(anchor, anchorKey(anchor), limit)).catch(
           (error: unknown) => unverified(anchor, reasonOf(error), now()),
         );
-        keep(key, checked);
-        return checked;
       }),
     );
     return results.filter((result): result is AnchorState => result !== null);

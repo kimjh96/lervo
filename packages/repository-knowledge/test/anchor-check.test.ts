@@ -177,6 +177,29 @@ describe("checking anchors against live state", () => {
     expect(answering.asked).toEqual(["pr:865", "pr:865"]);
   });
 
+  it("finds a tag made after a check that found nothing, once the cache time passed", async () => {
+    let clock = 1_000;
+    let tagged = false;
+    const check = createAnchorChecker({
+      probes: probes({ tag: async () => (tagged ? "abc1234000" : null) }),
+      now: () => clock,
+      cacheMs: 60_000,
+    });
+    expect(await check([{ kind: "tag", name: "v0.77.0" }])).toEqual([]);
+    tagged = true;
+    clock += 59_000;
+    expect(await check([{ kind: "tag", name: "v0.77.0" }])).toEqual([]);
+    clock += 1_000;
+    expect(await check([{ kind: "tag", name: "v0.77.0" }])).toMatchObject([{ verdict: "current" }]);
+  });
+
+  it("shares one probe between calls made at once", async () => {
+    const counted = probes();
+    const check = createAnchorChecker({ probes: counted, now: () => 1_000 });
+    await Promise.all([check([pr(865)]), check([pr(865)]), check([pr(865)])]);
+    expect(counted.asked).toEqual(["pr:865"]);
+  });
+
   it("checks each distinct anchor once, and at most 16 per call", async () => {
     const counted = probes();
     const check = createAnchorChecker({ probes: counted, now: () => 1_000 });
@@ -217,6 +240,9 @@ describe("finding anchors in a message", () => {
       "```",
       "",
       "github.com/other/repo/pull/5 and v1.2.3-rc.1 and v1.2.3.4",
+      "",
+      "```",
+      "PR #77 in a fence that never closes",
     ].join("\n");
     expect(findAnchors(text, REPO)).toEqual([pr(12)]);
   });

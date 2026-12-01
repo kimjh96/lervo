@@ -10,6 +10,7 @@ import { type Anchor, ANCHOR_LIMIT, anchorKey } from "./anchor-check.js";
 const READ_LIMIT = 64 * 1024;
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?^ {0,3}\1[^\S\n]*$/gmu;
+const OPEN_FENCE = /^ {0,3}(?:`{3,}|~{3,})/mu;
 const EXPLICIT_PR = /\b(?:PR|pull request)\s*#?(\d{1,7})\b/giu;
 const BARE_NUMBER = /(?<![\w/#&])#(\d{1,7})\b/gu;
 const HEX = "[0-9a-f]{7,40}";
@@ -29,7 +30,7 @@ const TAG = /(?<![\w.-])(v\d{1,4}\.\d{1,4}\.\d{1,4})(?![\w.-]*\w)/gu;
  * Fenced code blocks are skipped: they hold logs and output, not what the message asks about.
  */
 export function findAnchors(text: string, repository: string): Anchor[] {
-  const prose = text.slice(0, READ_LIMIT).replace(FENCE, "");
+  const prose = withoutCode(text.slice(0, READ_LIMIT));
   const found = new Map<string, Anchor>();
   const add = (anchor: Anchor) => {
     const key = anchorKey(anchor);
@@ -74,6 +75,13 @@ function namedCommit(paragraph: string): string | undefined {
     if (/[a-f]/u.test(sha)) return sha;
   }
   return undefined;
+}
+
+/** The text without fenced code. A fence that never closes runs to the end, as in CommonMark. */
+function withoutCode(text: string): string {
+  const closedRemoved = text.replace(FENCE, "");
+  const open = OPEN_FENCE.exec(closedRemoved);
+  return open === null ? closedRemoved : closedRemoved.slice(0, open.index);
 }
 
 function escaped(text: string): string {
