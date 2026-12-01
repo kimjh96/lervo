@@ -448,6 +448,42 @@ describe("whether a commitment's wait ended (ADR-0696)", () => {
     });
   });
 
+  it("never ends a holder's wait on its own comment the forge stamped beside another agent's command", () => {
+    // Juno's example: the holder ran 0-5 s, the forge stamped its comment at 8 s, Orin ran 7-12 s.
+    const wait = waitOn("review_commented");
+    const pull = { kind: "pull_request" as const, repository: "o/r", number: 908 };
+    const second = (value: number) => new Date(Date.parse(at(1)) + value * 1000).toISOString();
+    const record = (agentId: string, start: number, end: number): ForgeObservation => ({
+      anchor: pull,
+      event: "review_commented",
+      agentId,
+      source: "hook",
+      occurredAt: second(start),
+      endedAt: second(end),
+      toolUseId: `toolu_${agentId}_${start}`,
+    });
+    const comment: ForgeObservation = {
+      anchor: pull,
+      event: "review_commented",
+      agentId: null,
+      source: "poll",
+      occurredAt: second(8),
+      forgeId: "PRR_8",
+      ownAccount: true,
+    };
+    const comments = reviewCommentsOn(
+      {
+        ...EMPTY_FORGE_OBSERVATION_LOG,
+        observations: [record(juno, 0, 5), record(orin, 7, 12), comment],
+      },
+      { repository: "o/r", number: 908 },
+    );
+    expect(commitmentWaitOutcome(input(wait, { comments }))).toEqual({
+      outcome: "unchecked",
+      reason: "observation_unattributed",
+    });
+  });
+
   it("keeps the holder's wait when its one command made two comments beside another agent's", () => {
     const wait = waitOn("review_commented");
     const pull = { kind: "pull_request" as const, repository: "o/r", number: 908 };
