@@ -9,7 +9,6 @@
 import {
   agentMemoryCommitmentState,
   type AgentMemoryEntry,
-  type AgentMemoryWait,
   type AgentMemoryWaitCheck,
 } from "./agent-memory-entry.js";
 import {
@@ -99,8 +98,12 @@ export function selectAgentMemoryAtStart(input: {
   conversationId: string | null;
   characterLimit: number;
   share?: number;
-  /** Checks what a commitment waits on; absent, every wait is named unchecked. */
-  checkWait?: (wait: AgentMemoryWait) => AgentMemoryWaitCheck;
+  /**
+   * Checks what a stored commitment waits on; called only for one that waits. It gets the item,
+   * not just the wait, because whether a wait ended can depend on the commitment's own history
+   * (a hand-off, a resume). Absent, every wait is named unchecked.
+   */
+  checkWait?: (stored: { itemId: string; entry: AgentMemoryEntry }) => AgentMemoryWaitCheck;
 }): AgentMemorySelection {
   const awake = input.entries.filter((stored) => !dormant(stored.entry));
   if (awake.length === 0) return EMPTY;
@@ -108,7 +111,7 @@ export function selectAgentMemoryAtStart(input: {
   const checks = new Map<string, AgentMemoryWaitCheck | null>();
   for (const stored of awake) {
     const wait = stored.entry.kind === "commitment" ? (stored.entry.waitsOn ?? null) : null;
-    checks.set(stored.itemId, wait === null ? null : checkWait(wait));
+    checks.set(stored.itemId, wait === null ? null : checkWait(stored));
   }
   // An actionable commitment first, a waiting one next (ADR-0696), then this conversation's.
   // An entry canon holds back comes first, so its agent supersedes it.
