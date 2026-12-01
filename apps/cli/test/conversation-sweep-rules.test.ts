@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   type ConversationFacts,
   judgeConversation,
+  nextCheckAt,
+  OUTSIDE_RECHECK_MS,
   rebuildableIgnoredPath,
 } from "../src/conversation-sweep-rules.js";
 
@@ -37,17 +39,21 @@ const judgeWorktree = (changes: Partial<ConversationFacts["worktree"]>) =>
 describe("whether a conversation is finished", () => {
   it("removes an agent's conversation whose pull requests are done an hour after its last turn", () => {
     expect(judge({})).toEqual({ kind: "remove" });
-    expect(judge({ lastTurnEndedAt: hoursAgo(0.5) })).toEqual({ kind: "wait" });
+    expect(judge({ lastTurnEndedAt: hoursAgo(0.5) })).toMatchObject({ kind: "wait" });
     expect(judge({ lastTurnEndedAt: null })).toEqual({ kind: "remove" });
   });
 
   it("waits while a pull request is open, from any branch of the conversation", () => {
-    expect(judge({ pullRequests: "open" })).toEqual({ kind: "wait" });
+    expect(judge({ pullRequests: "open" })).toMatchObject({ kind: "wait" });
   });
 
   it("removes a conversation without pull requests only when the default branch holds everything after 24 hours", () => {
-    expect(judge({ pullRequests: "none", allInDefaultBranch: false })).toEqual({ kind: "wait" });
-    expect(judge({ pullRequests: "none", allInDefaultBranch: true })).toEqual({ kind: "wait" });
+    expect(judge({ pullRequests: "none", allInDefaultBranch: false })).toMatchObject({
+      kind: "wait",
+    });
+    expect(judge({ pullRequests: "none", allInDefaultBranch: true })).toMatchObject({
+      kind: "wait",
+    });
     expect(
       judge({ pullRequests: "none", allInDefaultBranch: true, lastTurnEndedAt: hoursAgo(25) }),
     ).toEqual({ kind: "remove" });
@@ -55,13 +61,13 @@ describe("whether a conversation is finished", () => {
     expect(
       judge({ pullRequests: "unknown", allInDefaultBranch: true, lastTurnEndedAt: hoursAgo(25) }),
     ).toEqual({ kind: "remove" });
-    expect(judge({ pullRequests: "unknown", lastTurnEndedAt: hoursAgo(25) })).toEqual({
+    expect(judge({ pullRequests: "unknown", lastTurnEndedAt: hoursAgo(25) })).toMatchObject({
       kind: "wait",
     });
   });
 
   it("waits 7 days for the owner's own top-level conversation, and no hour after a declared done", () => {
-    expect(judge({ ownerTopLevel: true, lastTurnEndedAt: hoursAgo(24 * 6) })).toEqual({
+    expect(judge({ ownerTopLevel: true, lastTurnEndedAt: hoursAgo(24 * 6) })).toMatchObject({
       kind: "wait",
     });
     expect(judge({ ownerTopLevel: true, lastTurnEndedAt: hoursAgo(24 * 7) })).toEqual({
@@ -73,16 +79,16 @@ describe("whether a conversation is finished", () => {
   });
 
   it("waits while a session runs, the ADE shows it, or the room routes a turn, and never sweeps a locked worktree", () => {
-    expect(judge({ sessionRunning: true })).toEqual({ kind: "wait" });
-    expect(judge({ shown: true })).toEqual({ kind: "wait" });
-    expect(judge({ routed: true })).toEqual({ kind: "wait" });
+    expect(judge({ sessionRunning: true })).toMatchObject({ kind: "wait" });
+    expect(judge({ shown: true })).toMatchObject({ kind: "wait" });
+    expect(judge({ routed: true })).toMatchObject({ kind: "wait" });
     expect(judge({ locked: true, worktree: { ...finished.worktree, uncommitted: true } })).toEqual({
       kind: "skip",
     });
   });
 
   it("lists an answer owed for 7 days instead of waiting for it forever", () => {
-    expect(judge({ answerOwedSince: hoursAgo(24) })).toEqual({ kind: "wait" });
+    expect(judge({ answerOwedSince: hoursAgo(24) })).toMatchObject({ kind: "wait" });
     expect(judge({ answerOwedSince: hoursAgo(24 * 7) })).toEqual({
       kind: "keep",
       reason: "answer_owed",
@@ -118,7 +124,7 @@ describe("whether a finished conversation's work is recoverable", () => {
   it("never keeps an unfinished conversation for what its worktree holds", () => {
     expect(
       judge({ pullRequests: "open", worktree: { ...finished.worktree, uncommitted: true } }),
-    ).toEqual({ kind: "wait" });
+    ).toMatchObject({ kind: "wait" });
   });
 });
 
@@ -150,5 +156,58 @@ describe("which ignored files can be rebuilt", () => {
   it("takes Claude Code's local settings only when they are the core's own bytes", () => {
     expect(rebuildableIgnoredPath(".claude/settings.local.json", true)).toBe(true);
     expect(rebuildableIgnoredPath(".claude/settings.local.json", false)).toBe(false);
+  });
+});
+
+describe("when a sweep looks again", () => {
+  const at = (hours: number) => now + hours * 60 * 60 * 1000;
+
+  it("names when time alone may finish a waiting conversation", () => {
+    expect(judge({ lastTurnEndedAt: hoursAgo(0.5) })).toEqual({ kind: "wait", until: at(0.5) });
+    expect(judge({ answerOwedSince: hoursAgo(24) })).toEqual({ kind: "wait", until: at(24 * 6) });
+    expect(
+      judge({ pullRequests: "none", allInDefaultBranch: true, lastTurnEndedAt: hoursAgo(20) }),
+    ).toEqual({ kind: "wait", until: at(4) });
+    // Someone uses it: no time finishes it.
+    expect(judge({ shown: true })).toEqual({ kind: "wait" });
+  });
+
+  it("says when a conversation waits on a pull request or the default branch", () => {
+    expect(judge({ pullRequests: "open" })).toEqual({ kind: "wait", outside: true });
+    expect(judge({ pullRequests: "none", lastTurnEndedAt: hoursAgo(25) })).toEqual({
+      kind: "wait",
+      outside: true,
+    });
+  });
+
+  it("looks again at the earliest deadline, and within 6 hours of its start while any waits outside", () => {
+    expect(nextCheckAt([{ kind: "remove" }, { kind: "wait" }], now)).toBeNull();
+    expect(
+      nextCheckAt(
+        [
+          { kind: "wait", until: at(30) },
+          { kind: "wait", until: at(2) },
+        ],
+        now,
+      ),
+    ).toBe(at(2));
+    expect(
+      nextCheckAt(
+        [
+          { kind: "wait", until: at(30) },
+          { kind: "wait", outside: true },
+        ],
+        now,
+      ),
+    ).toBe(now + OUTSIDE_RECHECK_MS);
+    expect(
+      nextCheckAt(
+        [
+          { kind: "wait", until: at(1) },
+          { kind: "wait", outside: true },
+        ],
+        now,
+      ),
+    ).toBe(at(1));
   });
 });

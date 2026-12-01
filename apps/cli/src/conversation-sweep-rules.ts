@@ -78,8 +78,12 @@ export interface ConversationFacts {
 
 /** What the sweep does with a conversation. */
 export type Judgment =
-  /** It is not finished yet, or someone uses it; the next sweep looks again. */
-  | { kind: "wait" }
+  /**
+   * It is not finished yet, or someone uses it; a later sweep looks again. `until` is when time
+   * alone may finish it (epoch milliseconds), and `outside` says that it waits on state outside
+   * this host, such as a pull request or the default branch, which only GitHub or a fetch changes.
+   */
+  | { kind: "wait"; until?: number; outside?: boolean }
   /** Never swept and never listed, as a locked worktree. */
   | { kind: "skip" }
   /** Finished, but something in it cannot be recovered; listed for the owner. */
@@ -88,12 +92,19 @@ export type Judgment =
   | { kind: "remove" };
 
 const WAIT: Judgment = { kind: "wait" };
+const OUTSIDE: Judgment = { kind: "wait", outside: true };
 
-function quietFor(facts: ConversationFacts, now: number, ms: number): boolean {
-  if (facts.lastTurnEndedAt === null) return true;
+/** When the conversation will have been quiet for `ms`, or null when it already has. */
+function quietUntil(facts: ConversationFacts, now: number, ms: number): number | null {
+  if (facts.lastTurnEndedAt === null) return null;
   const ended = Date.parse(facts.lastTurnEndedAt);
-  return Number.isFinite(ended) && now - ended >= ms;
+  // A time that does not parse never counts as quiet, and no time finishes it.
+  if (!Number.isFinite(ended)) return Number.POSITIVE_INFINITY;
+  return now - ended >= ms ? null : ended + ms;
 }
+
+const waitUntil = (until: number): Judgment =>
+  Number.isFinite(until) ? { kind: "wait", until } : WAIT;
 
 /** The first check of the worktree's recoverability that fails, in the order the ADR lists. */
 function unrecoverable(worktree: ConversationFacts["worktree"]): KeepReason | null {
@@ -113,25 +124,49 @@ export function judgeConversation(facts: ConversationFacts, now: number): Judgme
   if (facts.sessionRunning || facts.shown || facts.routed) return WAIT;
   if (facts.answerOwedSince !== null) {
     const asked = Date.parse(facts.answerOwedSince);
-    return Number.isFinite(asked) && now - asked >= ANSWER_OWED_MS
+    if (!Number.isFinite(asked)) return WAIT;
+    return now - asked >= ANSWER_OWED_MS
       ? { kind: "keep", reason: "answer_owed" }
-      : WAIT;
+      : waitUntil(asked + ANSWER_OWED_MS);
   }
   const quiet = facts.doneAt !== null ? 0 : facts.ownerTopLevel ? OWNER_QUIET_MS : AGENT_QUIET_MS;
-  if (!quietFor(facts, now, quiet)) return WAIT;
+  const rested = quietUntil(facts, now, quiet);
+  if (rested !== null) return waitUntil(rested);
   switch (facts.pullRequests) {
     case "open":
-      return WAIT;
+      return OUTSIDE;
     case "done":
       break;
     case "none":
-    case "unknown":
+    case "unknown": {
       // Without a pull request to show the work landed, only the default branch does.
-      if (!facts.allInDefaultBranch || !quietFor(facts, now, NO_PULL_REQUEST_QUIET_MS)) return WAIT;
+      if (!facts.allInDefaultBranch) return OUTSIDE;
+      const settled = quietUntil(facts, now, NO_PULL_REQUEST_QUIET_MS);
+      if (settled !== null) return waitUntil(settled);
       break;
+    }
   }
   const reason = unrecoverable(facts.worktree);
   return reason === null ? { kind: "remove" } : { kind: "keep", reason };
+}
+
+/** How long a sweep that saw a conversation wait on outside state waits at most to look again. */
+export const OUTSIDE_RECHECK_MS = 6 * 60 * 60 * 1000;
+
+/**
+ * The sweep's `nextCheckAt`: the earliest time a waiting conversation may finish by time alone,
+ * and, while any waits on outside state, at most `startedAt` plus 6 hours (ADR-0695, "When they
+ * call it"). Null when nothing waits on either.
+ */
+export function nextCheckAt(judgments: readonly Judgment[], startedAt: number): number | null {
+  let next: number | null = null;
+  for (const judgment of judgments) {
+    if (judgment.kind !== "wait") continue;
+    const outside = judgment.outside === true ? startedAt + OUTSIDE_RECHECK_MS : undefined;
+    for (const at of [judgment.until, outside])
+      if (at !== undefined && (next === null || at < next)) next = at;
+  }
+  return next;
 }
 
 /** Directories whose contents a build or an install writes again. */
