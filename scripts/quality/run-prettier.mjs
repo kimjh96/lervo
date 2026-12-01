@@ -7,6 +7,7 @@ import * as prettier from "prettier";
 
 import {
   frozenFormatListProblems,
+  frozenFormatPathsIn,
   lervoLifecycleOwnedFormatPaths,
 } from "./lib/format-ownership.mjs";
 
@@ -21,17 +22,39 @@ async function repositoryFiles(repositoryRoot) {
   return result.stdout.toString("utf8").split("\0").filter(Boolean).toSorted();
 }
 
+const runGit = async (repositoryRoot, args) =>
+  (await execFile("git", args, { cwd: repositoryRoot, maxBuffer: 16 * 1024 * 1024 })).stdout;
+
+/** The merge base with main in CI; HEAD locally, where the change is what is staged. */
+async function baseRevision(repositoryRoot) {
+  if (process.env.CI === undefined) return "HEAD";
+  return (await runGit(repositoryRoot, ["merge-base", "HEAD", "origin/main"])).trim();
+}
+
 /** Changed since the merge base with main in CI; staged locally (migration.md "Prettier"). */
 async function changedPaths(repositoryRoot) {
-  const run = async (args) =>
-    (await execFile("git", args, { cwd: repositoryRoot, maxBuffer: 16 * 1024 * 1024 })).stdout
-      .split("\n")
-      .filter(Boolean);
-  if (process.env.CI !== undefined) {
-    const base = (await run(["merge-base", "HEAD", "origin/main"]))[0];
-    return run(["diff", "--name-only", base, "HEAD"]);
-  }
-  return run(["diff", "--cached", "--name-only"]);
+  const args =
+    process.env.CI === undefined
+      ? ["diff", "--cached", "--name-only"]
+      : ["diff", "--name-only", await baseRevision(repositoryRoot), "HEAD"];
+  return (await runGit(repositoryRoot, args)).split("\n").filter(Boolean);
+}
+
+/**
+ * The frozen list at that base, or null when the base has no block or no `.prettierignore`. A
+ * base that cannot be read fails the check instead of reading as an empty list.
+ */
+async function baseFrozenPaths(repositoryRoot) {
+  const revision = await baseRevision(repositoryRoot);
+  const listed = await runGit(repositoryRoot, [
+    "ls-tree",
+    "--name-only",
+    revision,
+    "--",
+    ".prettierignore",
+  ]);
+  if (listed.trim() === "") return null;
+  return frozenFormatPathsIn(await runGit(repositoryRoot, ["show", `${revision}:.prettierignore`]));
 }
 
 async function formatTargets(repositoryRoot) {
@@ -59,8 +82,10 @@ try {
     throw new Error("Choose exactly one of --check or --write.");
   const repositoryRoot = resolve(".");
   if (parsed.values.check) {
-    const problems = await frozenFormatListProblems(repositoryRoot, () =>
-      changedPaths(repositoryRoot),
+    const problems = await frozenFormatListProblems(
+      repositoryRoot,
+      () => changedPaths(repositoryRoot),
+      () => baseFrozenPaths(repositoryRoot),
     );
     if (problems.length > 0) {
       process.stderr.write(

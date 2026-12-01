@@ -87,7 +87,7 @@ Each evidence reference counts once. A raise to `required` names three distinct 
 
 `lervo knowledge rules restore <rule-id>` returns a rule to `active`, with its text unchanged. From the owner's own terminal it is recorded as `by: owner`. From an agent session (a Lervo agent or conversation, or a provider session), it is recorded as `by: lervo` and needs `--evidence <evt_…|sha256:…>`, such as the digest of the owner turn that asked for it, so an agent's action is never recorded as the owner's.
 
-While a repository holds its own rules, their lifecycle is not stored, and a change is refused with that reason.
+While a repository holds its own rules, their lifecycle is not stored, and a change is refused with that reason. A restore to the repository writes each rule's current state, weight, and dormancy reason into its frontmatter, so it is delivered as the store delivered it ([migration](migration.md), "Rollback").
 
 The `rule_profile` item kind is part of event schema 20 ([events](events.md)), the only schema the store writes at. Schema 19, as 0.76.0 shipped it, refuses it, and a 0.76.0 reader blocks the writer from activating 20. A profile version leaves the rule-set digest, the hash of the owner rules' text, unchanged.
 

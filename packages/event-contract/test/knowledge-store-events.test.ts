@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  agentCommitmentEventTypes,
   eventTypesV17,
   eventTypesV18,
   eventTypesV20,
@@ -229,9 +230,13 @@ describe("the knowledge store (schemas 19 through 21, ADR-0687, ADR-0693)", () =
         );
   });
 
-  it("adds only the memory effect record at 21, so a writer at 21 writes every type 20 wrote", () => {
+  it("adds the memory effect record and ADR-0696's types at 21, so a writer at 21 writes every type 20 wrote", () => {
     expect(agentMemoryEventSchemaVersion).toBe(21);
-    expect(eventTypesV21).toEqual([...eventTypesV20, "knowledge.memory.effect_recorded"]);
+    expect(eventTypesV21).toEqual([
+      ...eventTypesV20,
+      "knowledge.memory.effect_recorded",
+      ...agentCommitmentEventTypes,
+    ]);
   });
 
   it("records a memory entry's effect only from 21, by identifiers and outcomes alone", () => {

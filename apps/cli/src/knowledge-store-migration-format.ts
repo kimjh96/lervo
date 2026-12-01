@@ -2,6 +2,7 @@
 import type {
   KnowledgeStoreMigrationApplyResult,
   KnowledgeStoreMigrationPlanResult,
+  KnowledgeRestoreNotCarried,
   KnowledgeStoreMigrationRestoreResult,
   KnowledgeStoreMigrationVerifyResult,
   KnowledgeStoreImportResult,
@@ -70,6 +71,28 @@ export function formatKnowledgeStoreApply(result: KnowledgeStoreMigrationApplyRe
   );
 }
 
+/** Counts by kind and reason: a store can hold hundreds of proposals no repository file holds. */
+function notCarriedLines(items: readonly KnowledgeRestoreNotCarried[]): string[] {
+  const counts = new Map<string, number>();
+  for (const item of items) {
+    const key = `${item.kind} (${item.reason})`;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return counts.size === 0
+    ? []
+    : [
+        `  Not written back; the store keeps them in its history: ${[...counts]
+          .sort()
+          .map(([key, count]) => `${count} ${key}`)
+          .join(", ")}`,
+        ...(items.some((item) => item.reason === "in_publication_pull_request")
+          ? [
+              "  Removed in the store, but their publication pull request still holds them: merging it after restore reopens it brings them back.",
+            ]
+          : []),
+      ];
+}
+
 export function formatKnowledgeStoreRestore(result: KnowledgeStoreMigrationRestoreResult): string {
   const list = (numbers: readonly (number | string)[]) => numbers.join(", ");
   if (result.state === "restored")
@@ -92,12 +115,31 @@ export function formatKnowledgeStoreRestore(result: KnowledgeStoreMigrationResto
           : [
               `  Could not reopen: ${list(result.notReopenedPublicationPullRequests.map((n) => `#${n}`))}; their items are in the store's history`,
             ]),
+        ...(result.notReopenedPublicationFiles.length === 0
+          ? []
+          : [
+              `  Files only those pull requests held, not written to the checkout: ${list(result.notReopenedPublicationFiles)}`,
+            ]),
+        ...notCarriedLines(result.notCarriedItems),
       ].join("\n") + "\n"
     );
-  const carried =
-    result.carriedRuleIds.length === 0
-      ? ""
-      : `\nIt writes back owner rules the store changed since the move: ${list(result.carriedRuleIds)}.`;
+  const carried = [
+    ...(result.carriedRuleIds.length === 0
+      ? []
+      : [
+          `It writes back owner rules whose text or lifecycle the store changed since the move: ${list(result.carriedRuleIds)}.`,
+        ]),
+    ...(result.carriedSkills.length === 0
+      ? []
+      : [
+          `It writes back learned skills the store changed since the move: ${list(result.carriedSkills)}.`,
+        ]),
+    ...notCarriedLines(result.notCarriedItems),
+  ]
+    .map((line) => `\n${line}`)
+    .join("");
+  if (result.state === "restore_declined")
+    return `Not restored: follow-up #${result.pullRequest.number} of ${result.planId} was closed without merging: ${result.pullRequest.url}${carried}\nThe base branch still lacks what the Lervo store holds, and the store authority stays store. Reopen the pull request, or change the store until the base branch matches it, then run lervo knowledge store restore --plan ${result.planId} again.\n`;
   return result.state === "restore_opened"
     ? `Opened #${result.pullRequest.number} to restore ${result.planId}: ${result.pullRequest.url}${carried}\nThe store authority stays store until it merges; then run lervo knowledge store restore --plan ${result.planId} again.\n`
     : `The restore pull request #${result.pullRequest.number} of ${result.planId} has not merged yet: ${result.pullRequest.url}${carried}\n`;

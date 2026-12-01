@@ -1,3 +1,4 @@
+import { commitmentNoticesPath, takeCommitmentNotices } from "./commitment-notices.js";
 import { cliCommandCatalog } from "./cli-command-catalog.js";
 import { CommandFailure } from "./command-error-output.js";
 import { dropWritesToClosedPipes } from "./core-link-pipes.js";
@@ -83,6 +84,8 @@ export const coreLinkHandlers: CoreLinkHandlers = {
   pendingSends: (agentId) => pendingSendsOf(pendingSendsPath(), agentId),
   settleSend: (sendId) => dropPendingSend(pendingSendsPath(), sendId),
   noteOwnerTurn: (workspaceId) => recordOwnerTurn(pendingSendsPath(), workspaceId),
+  takeCommitmentNotices: (agentId, workspaceId) =>
+    takeCommitmentNotices(commitmentNoticesPath(), agentId, workspaceId),
   recordRoomEvents,
   routeRoom: routeRoomTurn,
   roomAnswers,

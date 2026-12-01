@@ -1,3 +1,4 @@
+import type { CommitmentNotice } from "./commitment-notices.js";
 import type {
   HostedDecodedContent,
   HostedStreamDecoder,
@@ -73,6 +74,11 @@ export interface CoreLinkHandlers {
   settleSend?(sendId: string): Promise<void>;
   /** Notes the owner's turn in a conversation for the send backstop (ADR-0670). */
   noteOwnerTurn?(workspaceId: string): Promise<void>;
+  /** Takes the `Stop` gate's notices of an agent's session in a conversation (ADR-0696). */
+  takeCommitmentNotices?(
+    agentId: string,
+    workspaceId: string | null,
+  ): Promise<readonly CommitmentNotice[]>;
   /** Keeps a room's records in its repository (schema 15); it never throws. */
   recordRoomEvents?(repositoryRoot: string, events: readonly RoomEvent[]): Promise<unknown>;
   /** The agents an owner's turn goes to (Lervo ADE rooms, "Routing"). */

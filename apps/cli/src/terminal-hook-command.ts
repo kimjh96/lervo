@@ -18,7 +18,12 @@ import { parseTerminalHookIngress } from "./terminal-hook-input.js";
 import { prepareAndRecordTerminalPrompt } from "./terminal-prompt-hook.js";
 import { completeTerminalHookTurn } from "./terminal-stop-hook.js";
 import { stopAnswer } from "./terminal-stop-answer.js";
-import { reconcileAtStop } from "./conversation-turn-reconciliation.js";
+import {
+  answerReenteredStop,
+  answerStopWithoutContext,
+  gateStop,
+  reconcileStop,
+} from "./terminal-stop-decision.js";
 import {
   budgetTerminalStages,
   terminalHookFailureReason,
@@ -29,7 +34,6 @@ import { prepareTerminalBaseContext } from "./terminal-degraded-context.js";
 import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
 import { recordTerminalStageObservation } from "./terminal-stage-persistence.js";
 import { preparedTerminalTurnExpectation } from "./terminal-turn-observation.js";
-import { recordCachedBaseTurnAtStop } from "./terminal-cached-base-turn-record.js";
 import {
   attachTerminalWorkspace,
   TerminalWorkspaceIsolationError,
@@ -135,41 +139,6 @@ async function parseTerminalHookArguments(args: string[], io: CliIo) {
 const promptAnswer = (additionalContext: string) =>
   `${JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext } })}\n`;
 
-/**
- * A Stop whose turn prepared no context (ADR-0669). A turn answered from the cached base gets its
- * record, and the interrupted turn it ended is settled, in one transaction; a failure loses only
- * those records, never the Stop's answer.
- */
-async function answerStopWithoutContext(
-  timing: TerminalStageObservationPort,
-  io: CliIo,
-  conversationBlockReason: string | null,
-  turn: Parameters<typeof recordCachedBaseTurnAtStop>[0],
-): Promise<number> {
-  await timing
-    .measure("event_commit", () => recordCachedBaseTurnAtStop(turn))
-    .catch(() => undefined);
-  io.stdout(stopAnswer(conversationBlockReason));
-  return 0;
-}
-
-/** A conversation's reconciliation at `Stop`: the block reason, or null to let the turn end. */
-function reconcileStop(
-  input: { readonly providerSessionId: string },
-  provider: TerminalIntegrationProvider,
-  workingDirectory: string,
-  startedAt: number,
-  stopHookActive: boolean,
-): Promise<string | null> {
-  return reconcileAtStop({
-    providerSessionId: input.providerSessionId,
-    provider,
-    workingDirectory,
-    stopHookActive,
-    startedAt,
-  });
-}
-
 export function runTerminalHookCommand(
   args: string[],
   io: CliIo,
@@ -204,12 +173,8 @@ async function executeTerminalHookCommand(
       await answerSessionStart(io, provider, input, startedAt);
       return 0;
     }
-    if (input.event === "Stop" && input.stopHookActive) {
-      // The second run lets the turn end; a conversation's remaining conflicts become unresolved.
-      await reconcileStop(input, provider, io.cwd, startedAt, true);
-      io.stdout("{}\n");
-      return 0;
-    }
+    if (input.event === "Stop" && input.stopHookActive)
+      return answerReenteredStop(input, provider, io, timing, startedAt);
     const coordinates = unmanagedTerminalCoordinates(provider, input);
     const stageContext: {
       root: string;
@@ -296,14 +261,17 @@ async function executeTerminalHookCommand(
       }
       // A conversation reconciles its claims before its workspace is inspected, and its first
       // `Stop` blocks once on a conflict (Lervo ADE coordination, "Reconciliation").
-      const conversationBlockReason = await timing.measure("lifecycle_inspection", () =>
+      const reconciled = await timing.measure("lifecycle_inspection", () =>
         reconcileStop(input, provider, io.cwd, startedAt, false),
+      );
+      const stop = await timing.measure("lifecycle_inspection", () =>
+        gateStop(input, provider, { evidenceRoot: root, executionRoot }, reconciled),
       );
       const expectation = await timing.measure("lifecycle_inspection", () =>
         preparedTerminalTurnExpectation(root, coordinates, provider, input.providerSessionId),
       );
       if (expectation === null)
-        return answerStopWithoutContext(timing, io, conversationBlockReason, {
+        return answerStopWithoutContext(timing, io, stop, {
           root,
           executionRoot,
           provider,
@@ -321,11 +289,11 @@ async function executeTerminalHookCommand(
         answer !== undefined && expectation.workspaceBinding?.executionKind !== "worker"
           ? () => {
               answered = true;
-              answer(stopAnswer(conversationBlockReason));
+              answer(stopAnswer(stop.blockReason, stop.systemMessage));
             }
           : undefined;
       return await completeTerminalHookTurn({
-        conversationBlockReason,
+        stop,
         ...(answerAtCapture === undefined ? {} : { onRepositoryCaptured: answerAtCapture }),
         root,
         executionRoot,

@@ -225,6 +225,11 @@ export async function pushCleanupBranch(input: {
   changes: KnowledgeCleanupChanges;
   /** A commit to revert first, such as a merged cleanup pull request's merge commit. */
   revert?: string;
+  /**
+   * The commit the remote branch must still hold for the push to land, such as the head a change
+   * was compared with. Without it, the push replaces whatever the branch holds now.
+   */
+  lease?: string;
 }): Promise<string> {
   const directory = await mkdtemp(join(tmpdir(), "lervo-knowledge-cleanup-"));
   const worktree = join(directory, "worktree");
@@ -267,15 +272,17 @@ export async function pushCleanupBranch(input: {
     const commit = (await git(worktree, ["rev-parse", "HEAD"], "commit")).trim();
     // The lease names what the remote branch holds now, or that it must not exist: a temporary
     // worktree has no remote-tracking ref for a bare `--force-with-lease` to compare with.
-    const remoteHead = (
-      await git(
-        input.repositoryRoot,
-        ["ls-remote", input.remote, `refs/heads/${input.branch}`],
-        "push",
+    const remoteHead =
+      input.lease ??
+      (
+        await git(
+          input.repositoryRoot,
+          ["ls-remote", input.remote, `refs/heads/${input.branch}`],
+          "push",
+        )
       )
-    )
-      .split("\t")[0]!
-      .trim();
+        .split("\t")[0]!
+        .trim();
     await git(
       worktree,
       [
