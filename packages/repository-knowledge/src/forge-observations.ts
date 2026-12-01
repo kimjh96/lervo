@@ -206,6 +206,20 @@ export function attributedComments(
   return attributed.sort((left, right) => Date.parse(left.at) - Date.parse(right.at));
 }
 
+/**
+ * The reviews and comments on one pull request, as a `review_commented` wait reads them: every
+ * one, attributed, with where its author came from.
+ */
+export function reviewCommentsOn(
+  observations: readonly ForgeObservation[],
+  pullRequest: { readonly repository: string; readonly number: number },
+  now: Date,
+): { at: string; authorAgentId: string | null; source: "hook" | "poll" }[] {
+  return attributedComments(observations, now)
+    .filter((comment) => samePullRequest(comment.pullRequest, pullRequest))
+    .map(({ at, authorAgentId, source }) => ({ at, authorAgentId, source }));
+}
+
 function pullRequestOf(record: ForgeObservation): AttributedComment["pullRequest"] {
   const anchor = record.anchor as Extract<ForgeObservationAnchor, { kind: "pull_request" }>;
   return { repository: anchor.repository, number: anchor.number };

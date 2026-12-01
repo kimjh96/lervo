@@ -12,6 +12,7 @@ import {
 import {
   agentMemoryWaitLabel,
   createAnchorChecker,
+  reviewCommentsOn,
   type TerminalIntegrationProvider,
 } from "@lervo/repository-knowledge";
 import {
@@ -41,6 +42,7 @@ import {
   recordCommitmentNotice,
   type CommitmentNotice,
 } from "./commitment-notices.js";
+import { forgeObservationsPath, readForgeObservations } from "./forge-observations-file.js";
 import { providerSessionDigest } from "./hosted-session-events.js";
 import { lookUpSessionAgent, type SessionAgentLookup } from "./session-agent.js";
 
@@ -113,8 +115,9 @@ export function defaultCommitmentGatePorts(
   return {
     openStore: (root) => openKnowledgeStoreStorage(root),
     openProject: (root) => openProjectStorage(root),
-    check: (storage, project, input) => {
+    check: async (storage, project, input) => {
       const readLedger = () => readPlanLedger(project);
+      const observations = await readForgeObservations(forgeObservationsPath(environment));
       return checkCommitmentGate({
         storage,
         agentId: input.agentId,
@@ -131,6 +134,13 @@ export function defaultCommitmentGatePorts(
           readPlanLedger: readLedger,
         }),
         resumed: resumedIn(project),
+        // ADR-0696 part 2: every review and comment observed on the wait's pull request.
+        comments: (wait) =>
+          observations === null
+            ? null
+            : wait.anchor?.kind === "pull_request"
+              ? reviewCommentsOn(observations, wait.anchor, input.now)
+              : [],
         now: input.now,
       });
     },

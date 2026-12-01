@@ -66,8 +66,11 @@ export interface CommitmentGateInput {
   checkEvidence: AgentMemoryEvidenceCheck;
   /** The `agent.commitment.resumed` records event resume (ADR-0696 part 2) wrote. */
   resumed: readonly ResumedCommitmentRecord[];
-  /** The reviews and comments observed on a wait's pull request; none until event resume reads them. */
-  comments?: (wait: AgentMemoryWait) => readonly ObservedReviewComment[];
+  /**
+   * The reviews and comments observed on a wait's pull request, or null when the forge
+   * observations could not be read; none until event resume reads them.
+   */
+  comments?: (wait: AgentMemoryWait) => readonly ObservedReviewComment[] | null;
   now: Date;
 }
 

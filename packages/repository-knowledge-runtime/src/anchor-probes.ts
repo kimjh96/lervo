@@ -7,7 +7,7 @@ import {
   AnchorProbeError,
   type AnchorProbes,
   type PlanLedger,
-  type PullRequestCi,
+  type PullRequestCiSummary,
   type PullRequestNow,
 } from "@lervo/repository-knowledge";
 
@@ -142,7 +142,7 @@ async function checksOf(
   gh: Runner,
   repository: string,
   commit: string,
-): Promise<PullRequestCi | null> {
+): Promise<PullRequestCiSummary | null> {
   const [owner, name] = repository.split("/") as [string, string];
   const answer = await forgeRequest(() =>
     gh([
@@ -178,7 +178,7 @@ async function onBranch(
 }
 
 /** The summary from the rollup answer; null when the forge does not know the commit. */
-function ciOf(text: string): PullRequestCi | null {
+function ciOf(text: string): PullRequestCiSummary | null {
   const answer = JSON.parse(text) as {
     data?: { repository?: { object?: RollupCommit | null } | null };
   };
@@ -193,7 +193,7 @@ export interface RollupCommit {
 }
 
 /** One commit's check summary; a commit with no rollup has no checks yet. */
-export function ciOfCommit(commit: RollupCommit): PullRequestCi | null {
+export function ciOfCommit(commit: RollupCommit): PullRequestCiSummary | null {
   if (typeof commit.oid !== "string") return null;
   const rollup = commit.statusCheckRollup ?? null;
   const checkCount = rollup?.contexts?.totalCount ?? 0;

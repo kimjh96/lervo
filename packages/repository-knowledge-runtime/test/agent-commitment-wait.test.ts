@@ -97,7 +97,7 @@ function input(
 
 function prWith(
   state: "open" | "merged" | "closed",
-  ci?: PullRequestCiSummary,
+  ci?: PullRequestCiSummary | null,
   anchor: Anchor = pr,
 ): Map<string, AnchorState> {
   return new Map([
@@ -172,13 +172,56 @@ describe("whether a commitment's wait ended (ADR-0696)", () => {
       outcome: "unchecked",
       reason: "no_checks",
     });
-    // A run on another head than the commit the wait names does not end it.
+    // A run on another commit than the one the wait names, or than the head, never ends it.
     const named: Anchor = { ...pr, commit: "b".repeat(40) } as Anchor;
     expect(
       commitmentWaitOutcome(
         input(waitOn("ci_completed", named), { anchorStates: prWith("open", ci({}), named) }),
       ),
-    ).toEqual({ outcome: "waiting" });
+    ).toEqual({ outcome: "unchecked", reason: "checks_other_commit" });
+    expect(outcome(prWith("open", ci({ headSha: "c".repeat(40) })))).toEqual({
+      outcome: "unchecked",
+      reason: "checks_other_commit",
+    });
+    // Checks the anchor check could not read, and an anchor it never checked, are unchecked.
+    expect(outcome(prWith("open", null))).toEqual({
+      outcome: "unchecked",
+      reason: "checks_unreadable",
+    });
+    expect(outcome(new Map())).toEqual({ outcome: "unchecked", reason: "not_checked" });
+    // A merged pull request's checks are not read, so its CI wait waits.
+    expect(outcome(prWith("merged"))).toEqual({ outcome: "waiting" });
+  });
+
+  it("leaves a review wait unchecked when its observations cannot settle it", () => {
+    const wait = waitOn("review_commented");
+    const outcome = (overrides: Partial<CommitmentWaitInput>) =>
+      commitmentWaitOutcome(input(wait, overrides));
+    expect(outcome({ comments: null })).toEqual({
+      outcome: "unchecked",
+      reason: "observations_unreadable",
+    });
+    // A hook record of a session with no launch record could be the holder's own.
+    const unattributed: ObservedReviewComment = { at: at(5), authorAgentId: null, source: "hook" };
+    expect(outcome({ comments: [unattributed] })).toEqual({
+      outcome: "unchecked",
+      reason: "observation_unattributed",
+    });
+    // Another agent's review still ends it.
+    expect(
+      outcome({ comments: [unattributed, { at: at(6), authorAgentId: orin, source: "hook" }] }),
+    ).toEqual({ outcome: "ended" });
+    // Event resume's record, decided by this function before it was written, ends it, even once
+    // the observation file can no longer be read.
+    const resumed = [
+      {
+        itemId: agentMemoryItemId(juno, subject),
+        event: "review_commented" as const,
+        fromAgentId: null,
+        occurredAt: at(5),
+      },
+    ];
+    expect(outcome({ comments: null, resumed })).toEqual({ outcome: "ended" });
   });
 
   it("ends review_commented on a review after since that no holder made while it held it", () => {
@@ -192,27 +235,51 @@ describe("whether a commitment's wait ended (ADR-0696)", () => {
         }),
       );
     // The holder's own request for re-review, and anything before since, end nothing.
-    expect(outcome([{ at: at(5), authorAgentId: juno }])).toEqual({ outcome: "waiting" });
-    expect(outcome([{ at: at(-5), authorAgentId: orin }])).toEqual({ outcome: "waiting" });
-    expect(outcome([{ at: at(5), authorAgentId: orin }])).toEqual({ outcome: "ended" });
+    expect(outcome([{ at: at(5), authorAgentId: juno, source: "hook" }])).toEqual({
+      outcome: "waiting",
+    });
+    expect(outcome([{ at: at(-5), authorAgentId: orin, source: "hook" }])).toEqual({
+      outcome: "waiting",
+    });
+    expect(outcome([{ at: at(5), authorAgentId: orin, source: "hook" }])).toEqual({
+      outcome: "ended",
+    });
     // Seen only by polling, with no session to attribute it to: it ends the wait.
-    expect(outcome([{ at: at(5), authorAgentId: null }])).toEqual({ outcome: "ended" });
+    expect(outcome([{ at: at(5), authorAgentId: null, source: "poll" }])).toEqual({
+      outcome: "ended",
+    });
     // Juno handed to Haru at minute 10: Juno's comment before it is excluded, after it counts.
     const handed: [string, string, number][] = [[juno, haru, 10]];
-    expect(outcome([{ at: at(5), authorAgentId: juno }], handed)).toEqual({ outcome: "waiting" });
-    expect(outcome([{ at: at(15), authorAgentId: juno }], handed)).toEqual({ outcome: "ended" });
+    expect(outcome([{ at: at(5), authorAgentId: juno, source: "hook" }], handed)).toEqual({
+      outcome: "waiting",
+    });
+    expect(outcome([{ at: at(15), authorAgentId: juno, source: "hook" }], handed)).toEqual({
+      outcome: "ended",
+    });
     // The receiver's own review from before it received the commitment counts.
-    expect(outcome([{ at: at(5), authorAgentId: haru }], handed)).toEqual({ outcome: "ended" });
-    expect(outcome([{ at: at(15), authorAgentId: haru }], handed)).toEqual({ outcome: "waiting" });
+    expect(outcome([{ at: at(5), authorAgentId: haru, source: "hook" }], handed)).toEqual({
+      outcome: "ended",
+    });
+    expect(outcome([{ at: at(15), authorAgentId: haru, source: "hook" }], handed)).toEqual({
+      outcome: "waiting",
+    });
     // Juno to Haru to Juno: both of Juno's periods are excluded; Haru's between them counts.
     const back: [string, string, number][] = [
       [juno, haru, 10],
       [haru, juno, 20],
     ];
-    expect(outcome([{ at: at(5), authorAgentId: juno }], back)).toEqual({ outcome: "waiting" });
-    expect(outcome([{ at: at(25), authorAgentId: juno }], back)).toEqual({ outcome: "waiting" });
-    expect(outcome([{ at: at(15), authorAgentId: juno }], back)).toEqual({ outcome: "ended" });
-    expect(outcome([{ at: at(15), authorAgentId: haru }], back)).toEqual({ outcome: "waiting" });
+    expect(outcome([{ at: at(5), authorAgentId: juno, source: "hook" }], back)).toEqual({
+      outcome: "waiting",
+    });
+    expect(outcome([{ at: at(25), authorAgentId: juno, source: "hook" }], back)).toEqual({
+      outcome: "waiting",
+    });
+    expect(outcome([{ at: at(15), authorAgentId: juno, source: "hook" }], back)).toEqual({
+      outcome: "ended",
+    });
+    expect(outcome([{ at: at(15), authorAgentId: haru, source: "hook" }], back)).toEqual({
+      outcome: "waiting",
+    });
   });
 
   it("calls a review wait whose hand-off chain was cut at the history bound unchecked", () => {
@@ -220,13 +287,15 @@ describe("whether a commitment's wait ended (ADR-0696)", () => {
     const cut = (comments: ObservedReviewComment[]) =>
       commitmentWaitOutcome(input(wait, { comments, historyComplete: false }));
     // An attributed comment could be an earlier holder's own, which the cut chain hides.
-    expect(cut([{ at: at(5), authorAgentId: orin }])).toEqual({
+    expect(cut([{ at: at(5), authorAgentId: orin, source: "hook" }])).toEqual({
       outcome: "unchecked",
       reason: "handoff_chain_unreadable",
     });
     // One no session wrote ends it whatever the chain; with none after since, nothing is needed.
-    expect(cut([{ at: at(5), authorAgentId: null }])).toEqual({ outcome: "ended" });
-    expect(cut([{ at: at(-5), authorAgentId: orin }])).toEqual({ outcome: "waiting" });
+    expect(cut([{ at: at(5), authorAgentId: null, source: "poll" }])).toEqual({ outcome: "ended" });
+    expect(cut([{ at: at(-5), authorAgentId: orin, source: "hook" }])).toEqual({
+      outcome: "waiting",
+    });
   });
 
   it("ends room_answered only on a resumed record from the awaited agent after since", () => {
@@ -256,7 +325,7 @@ describe("whether a commitment's wait ended (ADR-0696)", () => {
         input(wait, {
           itemId: agentMemoryItemId(haru, subject),
           history: both,
-          comments: [{ at: at(5), authorAgentId: juno }],
+          comments: [{ at: at(5), authorAgentId: juno, source: "hook" }],
         }),
       ),
     ).toEqual({ outcome: "unchecked", reason: "handoff_incomplete" });
