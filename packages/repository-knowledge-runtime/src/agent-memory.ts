@@ -65,3 +65,10 @@ export {
   type ForgeWaits,
 } from "./commitment-resume.js";
 export { pollForge, type ForgePoll, type PolledAnchor } from "./forge-poll.js";
+// Session start's wait labels, from the same wait function.
+export {
+  commitmentWaitCheck,
+  commitmentWaitChecks,
+  type CommitmentWaitCheck,
+  type CommitmentWaitChecksInput,
+} from "./commitment-wait-checks.js";
