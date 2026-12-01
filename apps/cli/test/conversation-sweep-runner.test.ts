@@ -349,7 +349,15 @@ describe("runConversationSweep", () => {
     const sweep = fakeSweep(async () => {
       await mkdir(workstreamCopiesDirectory(reportPath), { recursive: true });
       await writeFile(copy, "{}\n");
-      return result({ removed: [{ ...removedFix, branchDeleted: false, workstreamCopy: copy }] });
+      return result({
+        removed: [
+          {
+            ...removedFix,
+            branchDeleted: false,
+            workstreamCopy: { path: copy, contentHash: `sha256:${"0".repeat(64)}` },
+          },
+        ],
+      });
     });
     const start = Date.parse("2026-11-01T00:00:00Z");
     await runConversationSweep(sweep, {

@@ -96,9 +96,9 @@ export async function removeExpiredCopies(
   after: readonly RemovedEntry[],
 ): Promise<void> {
   const directory = workstreamCopiesDirectory(reportPath);
-  const kept = new Set(after.flatMap((entry) => entry.workstreamCopy ?? []));
+  const kept = new Set(after.flatMap((entry) => entry.workstreamCopy?.path ?? []));
   for (const entry of before) {
-    const copy = entry.workstreamCopy;
+    const copy = entry.workstreamCopy?.path ?? null;
     if (copy === null || kept.has(copy) || dirname(resolve(copy)) !== directory) continue;
     await rm(copy, { force: true });
   }
@@ -152,7 +152,8 @@ function isRemoved(value: unknown): value is RemovedEntry {
     ]) &&
     typeof value.branchDeleted === "boolean" &&
     count(value.bytes) &&
-    optionalString(value.workstreamCopy)
+    (value.workstreamCopy === null ||
+      (isObject(value.workstreamCopy) && strings(value.workstreamCopy, ["path", "contentHash"])))
   );
 }
 
@@ -222,7 +223,7 @@ export function restoreCommand(entry: RemovedConversation): string {
   const worktree = `git -C ${quote(entry.repositoryRoot)} worktree add ${target}`;
   if (entry.workstreamCopy === null) return worktree;
   const state = `${entry.path}/.lervo/state/workstreams`;
-  return `${worktree} && mkdir -p ${quote(state)} && cp ${quote(entry.workstreamCopy)} ${quote(`${state}/current.json`)}`;
+  return `${worktree} && mkdir -p ${quote(state)} && cp ${quote(entry.workstreamCopy.path)} ${quote(`${state}/current.json`)}`;
 }
 
 /**

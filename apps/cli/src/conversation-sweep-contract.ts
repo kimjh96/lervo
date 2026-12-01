@@ -34,6 +34,14 @@ export interface ConversationSweepInput {
   onRemoved(removed: RemovedConversation): Promise<void>;
 }
 
+/** A copy of a worktree's workstream file, with the hash a restore checks the bytes against. */
+export interface WorkstreamCopy {
+  /** An absolute path inside the runner's `workstreamCopies` directory. */
+  path: string;
+  /** `sha256:<hex>` of the file's bytes. */
+  contentHash: string;
+}
+
 /** A conversation the sweep removed, with what brings its worktree back (D5). */
 export interface RemovedConversation {
   workspaceId: string;
@@ -54,7 +62,7 @@ export interface RemovedConversation {
    * The copy of the worktree's workstream file the sweep made, because the project store lacked
    * its snapshot's artifact; null when the store holds it or the worktree had none.
    */
-  workstreamCopy: string | null;
+  workstreamCopy: WorkstreamCopy | null;
 }
 
 /** A finished conversation the sweep kept, because removing it could lose something. */
