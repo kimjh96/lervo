@@ -638,7 +638,7 @@ describe("owner-stated rules the document layout refuses (#762)", () => {
     expect(await instructionHeldAtIntake(wsl.root, adds)).toBeNull();
   });
 
-  it("records the layout a refusal met after another rule applied in the same pass", async () => {
+  it("attempts a refused rule again after another rule applied in the same pass", async () => {
     const wsl = await hubHost("owner");
     await storeOwnerStatedCandidate(wsl.root, {
       ...instruction,
@@ -670,15 +670,18 @@ describe("owner-stated rules the document layout refuses (#762)", () => {
     expect([...refused.values()].map((failure) => failure.attempts)).toEqual([1, 1]);
 
     // One slot frees: the first candidate applies and fills it, so the second meets a full folder
-    // again, the layout it already recorded, and stays parked.
+    // again. Nothing parks it: it was attempted, and its refusal counts a second attempt.
     await rm(resolve(generated, "note-00.md"));
     await commit("free one slot");
     expect(await apply(5)).toEqual({ applied: 1, deferred: 1 });
     const [waiting] = await listDurableInstructionCandidates(wsl.root);
-    const parked = (await readInstructionApplyFailures(wsl.root)).get(waiting!.candidateId);
-    expect(parked).toEqual(refused.get(waiting!.candidateId));
+    expect((await readInstructionApplyFailures(wsl.root)).get(waiting!.candidateId)).toMatchObject({
+      code: "document_directory_file_capacity_exceeded",
+      attempts: 2,
+      lastFailedAt: "2026-11-30T00:05:00.000Z",
+    });
 
-    // A second freed slot is a layout it has not met, so the next pass applies it.
+    // A second freed slot lets the next pass apply it.
     await rm(resolve(generated, "note-01.md"));
     await commit("free another slot");
     expect(await apply(10)).toEqual({ applied: 1, deferred: 0 });
