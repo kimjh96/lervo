@@ -65,24 +65,25 @@ function distance(record: ForgeObservation, atMs: number): number {
 }
 
 /**
- * The one agent a comment made at `atMs` can be from: the unused hook records whose command was
- * running then, or else those nearest within the clock skew, must all name the same agent, and
- * the latest started of them is used. Null when there is none, when they name different agents,
- * or when one names no agent: two commands that overlap on one pull request cannot tell whose
- * comment is whose, so neither is taken, and none of their records is used.
+ * The one author a comment made at `atMs` can be from: the unused hook records whose command was
+ * running then, or else those nearest within the clock skew, must all name the same agent, or all
+ * a session with no agent, such as the owner's own terminal; the latest started of them is used.
+ * Null when there is none. `ambiguous` when they name different authors: two commands that
+ * overlap on one pull request cannot tell whose comment is whose, so none of their records is used.
  */
 function soleAuthor(
   hooks: readonly ForgeObservation[],
   unused: ReadonlySet<number>,
   atMs: number,
-): { agentId: string; record: number } | "ambiguous" | null {
+): { agentId: string | null; record: number } | "ambiguous" | null {
   let best = Infinity;
   for (const index of unused) best = Math.min(best, distance(hooks[index]!, atMs));
   if (best > CLOCK_SKEW_MS) return null;
   const candidates = [...unused].filter((index) => distance(hooks[index]!, atMs) === best);
   const agents = new Set(candidates.map((index) => hooks[index]!.agentId));
   const [agentId] = agents;
-  if (agents.size !== 1 || agentId === null || agentId === undefined) return "ambiguous";
+  // Several agents, or an agent beside a session with none, cannot tell whose comment it is.
+  if (agents.size !== 1 || agentId === undefined) return "ambiguous";
   const record = candidates.reduce((latest, index) =>
     Date.parse(hooks[index]!.occurredAt) > Date.parse(hooks[latest]!.occurredAt) ? index : latest,
   );
@@ -128,11 +129,19 @@ export function reviewCommentsOn(
     }
     const atMs = Date.parse(at);
     const author = soleAuthor(hooks, unused, atMs);
-    if (author === "ambiguous") comments.push({ at, authorAgentId: null, unattributed: true });
-    else if (author !== null) {
+    if (author === "ambiguous") {
+      comments.push({ at, authorAgentId: null, unattributed: true });
+      continue;
+    }
+    if (author !== null && author.agentId !== null) {
       unused.delete(author.record);
       comments.push({ at, authorAgentId: author.agentId });
-    } else if (
+      continue;
+    }
+    // Only a session with no agent posted then, such as the owner's own terminal: its comment is
+    // someone else's, as one no record names, unless an agent's unread call was running too.
+    if (author !== null) unused.delete(author.record);
+    if (
       windows.some((window) => distance(window, atMs) <= CLOCK_SKEW_MS) ||
       // A record the bound dropped, or a replaced file lost, may have named it.
       (evictedMs !== null && atMs <= evictedMs + CLOCK_SKEW_MS)

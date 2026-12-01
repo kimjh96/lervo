@@ -198,9 +198,22 @@ describe("review comment attribution", () => {
     ]);
   });
 
-  it("calls a comment unattributed when a session without an agent was posting then", () => {
-    // The owner's own terminal has no agent: its comment could hide a holder's own beside it.
+  it("takes a comment only the owner's terminal was posting then as someone else's", () => {
+    // The owner's own terminal has no agent: with no agent's window open, its comment ends a wait.
     expect(on([poll(at(10)), started(null, at(9), at(11))])).toEqual([
+      { at: at(10), authorAgentId: null, sharedAccount: true },
+    ]);
+  });
+
+  it("calls the owner terminal's comment unattributed while an agent's window was open", () => {
+    const window = { ...forgeCallWindow(juno, at(5), "toolu_curl"), endedAt: at(20) };
+    expect(on([poll(at(10)), started(null, at(9), at(11)), window])).toEqual([
+      { at: at(10), authorAgentId: null, unattributed: true },
+    ]);
+  });
+
+  it("calls a comment unattributed when an agent and the owner's terminal were both posting", () => {
+    expect(on([poll(at(10)), started(null, at(9), at(11)), started(juno, at(8), at(12))])).toEqual([
       { at: at(10), authorAgentId: null, unattributed: true },
     ]);
   });

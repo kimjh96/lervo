@@ -9,6 +9,7 @@ import {
   type AgentMemoryWait,
   type Anchor,
   type AnchorState,
+  type ForgeObservation,
   type PullRequestCiSummary,
 } from "@lervo/repository-knowledge";
 import { describe, expect, it } from "vitest";
@@ -365,6 +366,52 @@ describe("whether a commitment's wait ended (ADR-0696)", () => {
     };
     const comments = reviewCommentsOn(log, { repository: "o/r", number: 908 });
     expect(commitmentWaitOutcome(input(wait, { comments }))).toEqual({
+      outcome: "unchecked",
+      reason: "observation_unattributed",
+    });
+  });
+
+  it("ends a wait on the owner terminal's comment only while no agent's window is open", () => {
+    const wait = waitOn("review_commented");
+    const pull = { kind: "pull_request" as const, repository: "o/r", number: 908 };
+    const owner = {
+      anchor: pull,
+      event: "review_commented" as const,
+      agentId: null,
+      source: "hook" as const,
+      occurredAt: at(4),
+      endedAt: at(6),
+      toolUseId: "toolu_owner",
+    };
+    const review = {
+      anchor: pull,
+      event: "review_commented" as const,
+      agentId: null,
+      source: "poll" as const,
+      occurredAt: at(5),
+      forgeId: "PRR_owner",
+      ownAccount: true,
+    };
+    const outcome = (observations: ForgeObservation[]) =>
+      commitmentWaitOutcome(
+        input(wait, {
+          comments: reviewCommentsOn(
+            { ...EMPTY_FORGE_OBSERVATION_LOG, observations },
+            { repository: "o/r", number: 908 },
+          ),
+        }),
+      );
+    expect(outcome([owner, review])).toEqual({ outcome: "ended" });
+    const curl = {
+      anchor: null,
+      event: "forge_call" as const,
+      agentId: juno,
+      source: "hook" as const,
+      occurredAt: at(3),
+      endedAt: at(7),
+      toolUseId: "toolu_curl",
+    };
+    expect(outcome([owner, review, curl])).toEqual({
       outcome: "unchecked",
       reason: "observation_unattributed",
     });
