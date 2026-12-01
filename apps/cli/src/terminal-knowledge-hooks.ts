@@ -134,7 +134,8 @@ export async function sessionStartKnowledge(input: {
       occasion: `session_start:${input.now.toISOString()}`,
       agentId: input.agentId,
       now: input.now,
-      ...(input.session.transcriptPath === undefined
+      // Only a provider whose reading can settle an observation queues one.
+      ...(input.session.transcriptPath === undefined || knowledgeReading(input.provider) === null
         ? {}
         : { transcriptPath: input.session.transcriptPath }),
       session: (current) =>
@@ -179,7 +180,9 @@ export async function promptKnowledge(input: {
       occasion: `prompt:${input.now.toISOString()}`,
       agentId: input.agentId,
       now: input.now,
-      ...(input.transcriptPath === undefined ? {} : { transcriptPath: input.transcriptPath }),
+      ...(input.transcriptPath === undefined || reading === null
+        ? {}
+        : { transcriptPath: input.transcriptPath }),
       session: (stored) =>
         reading === null ? { ...stored, ...EMPTY_KNOWLEDGE_DELIVERY_SESSION } : stored,
     });

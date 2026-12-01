@@ -14,6 +14,7 @@ import {
 
 import { knowledgeReading } from "./terminal-knowledge-hooks.js";
 import {
+  acquireKnowledgeObserver,
   listPendingKnowledgeObservations,
   readTerminalKnowledgeSession,
   writeTerminalKnowledgeSession,
@@ -76,7 +77,8 @@ export function settleKnowledgeObservations(input: {
 async function observeSession(
   evidenceRoot: string,
   observation: TerminalKnowledgeObservation,
-  record: (pending: PendingKnowledgeObservation, observed: string[], unknown: string[]) => void,
+  /** Records one settled delivery; false when it was observed already and nothing was written. */
+  record: (pending: PendingKnowledgeObservation, observed: string[], unknown: string[]) => boolean,
   currentRules: ReadonlyMap<string, { contentHash: string; text: string }>,
 ): Promise<number> {
   const reading = knowledgeReading(observation.provider);
@@ -90,7 +92,9 @@ async function observeSession(
     contexts: reading.modelContexts(transcript.lines),
     currentRules,
   });
-  for (const { pending, observed, unknown } of settled) record(pending, observed, unknown);
+  let recorded = 0;
+  for (const { pending, observed, unknown } of settled)
+    if (record(pending, observed, unknown)) recorded += 1;
   if (settled.length === 0) return 0;
   // Re-read, so a delivery the session made meanwhile stays pending.
   const done = new Set(
@@ -116,7 +120,23 @@ async function observeSession(
         },
       },
     );
-  return settled.length;
+  return recorded;
+}
+
+/** Each session and turn already observed, so a delivery is recorded once. */
+function observedTurns(storage: Awaited<ReturnType<typeof openKnowledgeStoreStorage>>) {
+  const turns = new Set<string>();
+  for (let afterSeq = 0; ;) {
+    const page = storage.events.list({
+      afterSeq,
+      limit: 500,
+      types: ["knowledge.delivery.observed"],
+    });
+    for (const event of page)
+      turns.add(`${String(event.payload.sessionDigest)}\0${String(event.payload.turnDigest)}`);
+    if (page.length < 500) return turns;
+    afterSeq = page.at(-1)!.seq;
+  }
 }
 
 /**
@@ -128,9 +148,18 @@ export async function observeTerminalKnowledgeDeliveries(cwd: string, now = new 
   const { evidenceRoot, executionRoot } = await resolveTerminalRoots(cwd);
   const observations = await listPendingKnowledgeObservations(evidenceRoot);
   if (observations.length === 0) return 0;
-  const storage = await openKnowledgeStoreStorage(evidenceRoot);
+  // One observer per checkout; another one running settles the same deliveries.
+  const release = await acquireKnowledgeObserver(evidenceRoot);
+  if (release === null) return 0;
+  const storage = await openKnowledgeStoreStorage(evidenceRoot).catch(async (error) => {
+    await release();
+    throw error;
+  });
   try {
     if (!knowledgeStoreWritable(storage)) return 0;
+    // A hook that rewrote a session's state may bring back a delivery already settled; it is
+    // dropped without a second record.
+    const observed = observedTurns(storage);
     const rules = await readDeliverableKnowledgeRules(storage, executionRoot);
     const currentRules = new Map(
       rules.rules.map((rule) => [rule.ruleId, { contentHash: rule.contentHash, text: rule.text }]),
@@ -140,22 +169,29 @@ export async function observeTerminalKnowledgeDeliveries(cwd: string, now = new 
       recorded += await observeSession(
         evidenceRoot,
         observation,
-        (pending, observed, unknown) =>
+        (pending, observedRules, unknownRules) => {
+          const sessionDigest = sha256(observation.providerSessionId);
+          const key = `${sessionDigest}\0${pending.turnDigest}`;
+          if (observed.has(key)) return false;
+          observed.add(key);
           recordKnowledgeDeliveryObservation(
             storage,
             {
-              sessionDigest: sha256(observation.providerSessionId),
+              sessionDigest,
               turnDigest: pending.turnDigest,
               version: pending.version,
-              observedRuleIds: observed,
-              unknownRuleIds: unknown,
+              observedRuleIds: observedRules,
+              unknownRuleIds: unknownRules,
             },
             now,
-          ),
+          );
+          return true;
+        },
         currentRules,
       ).catch(() => 0);
     return recorded;
   } finally {
     await storage.close();
+    await release();
   }
 }

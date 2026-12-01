@@ -1,4 +1,5 @@
-import { rm, symlink } from "node:fs/promises";
+import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 import { claudeKnowledge } from "@lervo/adapter-claude/knowledge";
@@ -103,6 +104,19 @@ describe("knowledge delivery through terminal hooks (ADR-0687)", () => {
       expect(read.hookSpecificOutput?.additionalContext).toContain("Split CLI modules");
     } finally {
       await rm(link, { force: true });
+    }
+  });
+
+  it("keeps a link inside the checkout in its place, wherever it points", async () => {
+    const root = await repository();
+    const elsewhere = await mkdtemp(resolve(tmpdir(), "lervo-delivery-elsewhere-"));
+    await writeFile(resolve(elsewhere, "b.ts"), "export {};\n");
+    await symlink(elsewhere, resolve(root, "apps/shared"));
+    try {
+      const read = await tool(root, "Read", { file_path: resolve(root, "apps/shared/b.ts") });
+      expect(read.hookSpecificOutput?.additionalContext).toContain("Split CLI modules");
+    } finally {
+      await rm(elsewhere, { recursive: true, force: true });
     }
   });
 

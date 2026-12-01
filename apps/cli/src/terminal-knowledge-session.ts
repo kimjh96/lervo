@@ -1,7 +1,8 @@
 // What one provider session has received from knowledge delivery (ADR-0687, delivery, "Once per
 // session"): host-private state beside the session epochs, keyed by the session's digest, emptied
 // when the provider's context no longer holds it, and pruned so a long-lived host never grows it.
-import { lstat, mkdir, readdir, readFile, rm } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, mkdir, open, readdir, readFile, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { replaceFile } from "@lervo/filesystem-durability";
@@ -202,4 +203,44 @@ export async function writeTerminalKnowledgeSession(
   const path = sessionFile(root, provider, providerSessionId);
   await replaceFile(path, `${JSON.stringify(session)}\n`, { mode: 0o600, syncDirectory: false });
   await prune(directory, path.slice(directory.length + 1));
+}
+
+function processIsAlive(processId: number): boolean {
+  try {
+    process.kill(processId, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+/**
+ * The checkout's one observer slot: a release function, or null while another observer runs, whose
+ * run settles the same deliveries. A slot whose holder process is gone is taken over.
+ */
+export async function acquireKnowledgeObserver(
+  root: string,
+): Promise<(() => Promise<void>) | null> {
+  const directory = (await stateDirectory(root, true))!;
+  const path = resolve(directory, "observer.lock");
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const handle = await open(
+        path,
+        constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0),
+        0o600,
+      );
+      await handle.writeFile(`${JSON.stringify({ processId: process.pid })}\n`);
+      await handle.close();
+      return () => rm(path, { force: true });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      const holder = await readFile(path, "utf8")
+        .then((text) => (JSON.parse(text) as { processId?: unknown }).processId)
+        .catch(() => undefined);
+      if (typeof holder !== "number" || processIsAlive(holder)) return null;
+      await rm(path, { force: true });
+    }
+  }
+  return null;
 }

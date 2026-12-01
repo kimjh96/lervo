@@ -171,13 +171,26 @@ describe("Stop failure versus isolation rejection", () => {
     },
   );
 
-  it("prefetches the next prompt's knowledge snapshot after Stop", async () => {
+  it("prefetches the next prompt's snapshot and observes knowledge deliveries after Stop", async () => {
     vi.stubEnv("LERVO_TERMINAL_HOOK_RUNTIME", "/runtime.js");
     const { pending } = invoke();
     expect(await pending).toBe(0);
-    expect(ports.launch).toHaveBeenCalledTimes(1);
+    expect(ports.launch).toHaveBeenCalledTimes(2);
     expect(ports.launch).toHaveBeenCalledWith(
-      expect.objectContaining({ args: ["prefetch-context"] }),
+      expect.objectContaining({ entry: "/runtime.js", args: ["prefetch-context"] }),
+    );
+    // ADR-0687: the transcript is read after the turn, in its own process, never in the hook.
+    expect(ports.launch).toHaveBeenCalledWith(
+      expect.objectContaining({ entry: "/runtime.js", args: ["observe-knowledge"] }),
+    );
+  });
+
+  it("starts no detached step from the hook runtime when no runtime is bound", async () => {
+    vi.stubEnv("LERVO_TERMINAL_HOOK_RUNTIME", undefined);
+    const { pending } = invoke();
+    expect(await pending).toBe(0);
+    expect(ports.launch).not.toHaveBeenCalledWith(
+      expect.objectContaining({ args: ["observe-knowledge"] }),
     );
   });
 
