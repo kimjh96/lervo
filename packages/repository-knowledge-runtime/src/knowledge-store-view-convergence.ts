@@ -9,6 +9,7 @@ import { resolveProjectPaths } from "@lervo/project";
 import type { KnowledgeStoreStorage, ProjectStorage } from "@lervo/project-storage";
 import type { KnowledgeConvergenceStatus } from "@lervo/repository-knowledge";
 
+import { loadConvergenceDelegation } from "./delegation.js";
 import { materializationTransactionState } from "./materialization-transaction.js";
 import {
   harvestKnowledgeStoreView,
@@ -46,9 +47,15 @@ export async function removeKnowledgeStoreView(
   ).catch(() => undefined);
   await rm(dirname(location.registrationPath), { recursive: true, force: true });
   await viewGit(location.checkoutRoot, ["worktree", "prune"], "worktree").catch(() => undefined);
-  await viewGit(location.checkoutRoot, ["update-ref", "-d", location.integrationRef], "ref").catch(
-    () => undefined,
-  );
+  // The view shared the delegation's integration ref; under repository authority an absent ref
+  // starts again at the checkout's HEAD.
+  const delegation = await loadConvergenceDelegation(location.checkoutRoot).catch(() => null);
+  if (delegation !== null)
+    await viewGit(
+      location.checkoutRoot,
+      ["update-ref", "-d", delegation.delegation.integrationTarget.ref],
+      "ref",
+    ).catch(() => undefined);
 }
 
 export interface KnowledgeStoreViewTurn {
@@ -74,8 +81,9 @@ export async function runConvergenceInKnowledgeStoreView(
       storage: knowledge,
       now,
     });
-    // A raced group is derived again on the other writer's proposal: move the view there now.
-    if (result.status === "stored" && result.raced > 0)
+    // Move the view to what the store now holds within this turn, so the next harvest compares
+    // with the proposals as stored, and a raced group is derived again on the other writer's.
+    if (result.status === "stored")
       await syncKnowledgeStoreView(storage.paths.repositoryRoot, knowledge);
     return result;
   });

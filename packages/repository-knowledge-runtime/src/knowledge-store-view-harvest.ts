@@ -151,6 +151,7 @@ export async function planKnowledgeStoreViewHarvest(input: {
     ),
     aliases: await readKnowledgeAliases(storage),
     existing,
+    baseProposals: new Map(Object.entries(registration.baseProposals)),
     superseded: (path: string, baseHash: string | null) =>
       [...existing.values()].filter(
         (proposal) =>
@@ -180,9 +181,9 @@ export async function planKnowledgeStoreViewHarvest(input: {
 }
 
 /**
- * Writes a planned harvest. A group whose proposal items another writer changed since planning
- * read them is not written: rebuildable items take the last write received, so writing it would
- * drop the other change. The view then moves to the new base and convergence derives it again.
+ * Writes a planned harvest. A group whose proposal items another writer changed since the view's
+ * base applied them is not written: rebuildable items take the last write received, so writing it
+ * would drop the other change. The view then moves to the new base and convergence derives it again.
  */
 export async function writeKnowledgeStoreViewHarvest(input: {
   storage: KnowledgeStoreStorage;

@@ -1,7 +1,8 @@
 // One harvest group's store changes (knowledge-store.md "Convergence under store authority"):
 // a moved file becomes its item and, without an alias, its `knowledge_path` item; a person's
 // document becomes the proposal for its committed base, accumulating earlier kinds. Each proposal
-// item's hash as read here is kept, so the write stores the group only while that is still current.
+// item's hash as the view's base applied it is kept, so the write stores the group only while the
+// store still holds it.
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import { sha256, type KnowledgeItemKind } from "@lervo/repository-knowledge";
 
@@ -52,6 +53,8 @@ export async function planHarvestGroup(input: {
   ownership: ReadonlyMap<string, string>;
   aliases: ReadonlyMap<string, string>;
   existing: ReadonlyMap<string, StoredDocumentProposal>;
+  /** The proposal items the view's base applied, with the content hash it read. */
+  baseProposals: ReadonlyMap<string, string>;
   superseded: (path: string, baseHash: string | null) => StoredDocumentProposal[];
   stored: (itemId: string) => boolean;
   /** The bytes freshness applied to each path in the view, by content hash. */
@@ -93,7 +96,8 @@ export async function planHarvestGroup(input: {
     const contentHash = bytes === null ? null : sha256(bytes);
     const itemId = documentProposalItemId(path, baseHash);
     const previous = input.existing.get(itemId);
-    plan.expected.set(itemId, previous?.itemContentHash ?? null);
+    // The store must still hold what the view's base applied; anything else is another writer's.
+    plan.expected.set(itemId, input.baseProposals.get(itemId) ?? null);
     for (const stale of input.superseded(path, baseHash)) {
       plan.expected.set(stale.itemId, stale.itemContentHash);
       plan.changes.push({ itemId: stale.itemId, kind: "document_proposal", contentHash: null });

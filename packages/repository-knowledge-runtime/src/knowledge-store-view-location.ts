@@ -6,8 +6,6 @@
 import { readFile, realpath } from "node:fs/promises";
 import { join, sep } from "node:path";
 
-import { sha256 } from "@lervo/repository-knowledge";
-
 /** The view's directory, relative to the checkout it serves. */
 export const KNOWLEDGE_STORE_VIEW_DIRECTORY = ".lervo/state/knowledge/store-view";
 const TREE = "tree";
@@ -15,21 +13,25 @@ const REGISTRATION = "view.json";
 
 export interface KnowledgeStoreViewRegistration {
   schemaVersion: 1;
-  /** The checkout's real path, which names the view's ref. */
+  /** The checkout's real path. */
   checkoutRoot: string;
   /** The view's real path. */
   viewRoot: string;
   /** The base commit the view was last moved to, and the digest of what built it. */
   baseCommit: string | null;
   baseDigest: string | null;
+  /**
+   * The proposal items the base applied, by item ID, with the content hash it read. Harvest writes
+   * a proposal only while the store still holds that hash, so it never overwrites a change the
+   * view did not start from.
+   */
+  baseProposals: Record<string, string>;
 }
 
 export interface KnowledgeStoreViewLocation {
   checkoutRoot: string;
   viewRoot: string;
   registrationPath: string;
-  /** The view's own integration ref; the checkout's integration ref is never written. */
-  integrationRef: string;
 }
 
 /** Where the view of `checkoutRoot` lives; `checkoutRoot` is a real path. */
@@ -39,7 +41,6 @@ export function knowledgeStoreViewLocation(checkoutRoot: string): KnowledgeStore
     checkoutRoot,
     viewRoot: join(directory, TREE),
     registrationPath: join(directory, REGISTRATION),
-    integrationRef: `refs/heads/lervo/knowledge-store-view/${sha256(checkoutRoot).slice(7, 23)}`,
   };
 }
 
@@ -53,7 +54,7 @@ export async function readKnowledgeStoreViewRegistration(
     return value.schemaVersion === 1 &&
       value.checkoutRoot === location.checkoutRoot &&
       value.viewRoot === location.viewRoot
-      ? value
+      ? { ...value, baseProposals: value.baseProposals ?? {} }
       : null;
   } catch {
     return null;

@@ -2,17 +2,13 @@
 // authority"). The view moves only when its base's content changes, so a harvest that already put
 // convergence's result in the store moves nothing and opens no new obligation. A move resets the
 // working tree and removes untracked files, never ignored ones, so convergence state stays.
-import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
+import { mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
-import { canonicalJson } from "@lervo/repository-knowledge";
+import { canonicalJson, sha256 } from "@lervo/repository-knowledge";
 
-import {
-  CONVERGENCE_DELEGATION_PATH,
-  convergenceDelegationPlanHash,
-  parseConvergenceDelegation,
-} from "./delegation-contract.js";
+import { CONVERGENCE_DELEGATION_PATH } from "./delegation-contract.js";
 import { loadConvergenceDelegation } from "./delegation.js";
 import {
   knowledgeStoreViewBase,
@@ -50,28 +46,37 @@ async function viewHolds(location: KnowledgeStoreViewLocation, commit: string): 
 }
 
 /**
- * The checkout's convergence delegation with the view's own integration ref, reviewed by the same
- * parent at the same time. Canonical integration in the view therefore advances only the view's
- * ref; the checkout's integration ref keeps following the checkout.
+ * The checkout's reviewed convergence delegation, byte for byte: the view runs under the same
+ * review, so every hash convergence records there is one the parent reviewed. It is ignored by Git,
+ * so the base cannot carry it. Its integration ref is shared with the checkout, which runs no
+ * convergence under store authority; each base move resets the ref to the base, and retiring the
+ * view deletes it, so repository authority starts it again from the checkout's HEAD.
  */
-async function projectDelegation(location: KnowledgeStoreViewLocation): Promise<void> {
+async function copyDelegation(location: KnowledgeStoreViewLocation): Promise<string | null> {
   const target = join(location.viewRoot, CONVERGENCE_DELEGATION_PATH);
-  const loaded = await loadConvergenceDelegation(location.checkoutRoot);
-  if (loaded === null) return;
-  const { review, ...plan } = loaded.delegation;
-  const projected = {
-    ...plan,
-    integrationTarget: { ...plan.integrationTarget, ref: location.integrationRef },
-  };
-  const bytes = `${canonicalJson(
-    parseConvergenceDelegation({
-      ...projected,
-      review: { ...review, planHash: convergenceDelegationPlanHash(projected) },
-    }),
-  )}\n`;
-  if ((await readFile(target, "utf8").catch(() => null)) === bytes) return;
-  await mkdir(dirname(target), { recursive: true });
-  await writeFile(target, bytes, { mode: 0o600 });
+  // An unreadable delegation authorizes nothing in the checkout, and nothing in the view either.
+  const loaded = await loadConvergenceDelegation(location.checkoutRoot).catch(() => null);
+  const bytes = await readFile(join(location.checkoutRoot, CONVERGENCE_DELEGATION_PATH)).catch(
+    () => null,
+  );
+  if (loaded === null || bytes === null || sha256(bytes) !== loaded.contentHash) {
+    await rm(target, { force: true });
+    return null;
+  }
+  const current = await readFile(target).catch(() => null);
+  if (current === null || !current.equals(bytes)) {
+    await mkdir(dirname(target), { recursive: true });
+    await writeFile(target, bytes, { mode: 0o600 });
+  }
+  return loaded.delegation.integrationTarget.ref;
+}
+
+async function resetIntegrationRef(
+  location: KnowledgeStoreViewLocation,
+  ref: string | null,
+  commit: string,
+): Promise<void> {
+  if (ref !== null) await viewGit(location.checkoutRoot, ["update-ref", ref, commit], "ref");
 }
 
 /**
@@ -89,10 +94,11 @@ export async function syncKnowledgeStoreView(
   const registration = await readKnowledgeStoreViewRegistration(location);
   const exists = await viewExists(location);
   if (exists && registration?.baseDigest === base.digest && registration.baseCommit !== null) {
-    await projectDelegation(location);
+    await copyDelegation(location);
     return location;
   }
   const commit = await writeKnowledgeStoreViewBase(location.checkoutRoot, base);
+  let moved = false;
   if (!exists) {
     // A view directory removed by hand leaves a stale worktree record; prune it first.
     await viewGit(location.checkoutRoot, ["worktree", "prune"], "worktree");
@@ -102,14 +108,19 @@ export async function syncKnowledgeStoreView(
       ["worktree", "add", "--detach", location.viewRoot, commit],
       "worktree",
     );
-    await viewGit(location.checkoutRoot, ["update-ref", location.integrationRef, commit], "ref");
+    moved = true;
   } else if (!(await viewHolds(location, commit))) {
     await viewGit(location.viewRoot, ["checkout", "--detach", "--force", commit], "checkout");
     // `-fd` without `-x`: untracked results go, ignored state such as `.lervo/state` stays.
     await viewGit(location.viewRoot, ["clean", "-fd"], "clean");
-    await viewGit(location.checkoutRoot, ["update-ref", location.integrationRef, commit], "ref");
+    moved = true;
   }
-  await register(location, { baseCommit: commit, baseDigest: base.digest });
-  await projectDelegation(location);
+  await register(location, {
+    baseCommit: commit,
+    baseDigest: base.digest,
+    baseProposals: Object.fromEntries(base.proposals),
+  });
+  const ref = await copyDelegation(location);
+  if (moved) await resetIntegrationRef(location, ref, commit);
   return location;
 }

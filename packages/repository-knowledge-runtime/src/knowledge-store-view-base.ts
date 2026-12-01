@@ -10,6 +10,7 @@ import {
   sha256,
   withPolicyKnowledgeAuthority,
   GENERATED_DURABLE_INSTRUCTION_DIRECTORY,
+  KNOWLEDGE_MOVED_ROOTS,
 } from "@lervo/repository-knowledge";
 
 import {
@@ -20,7 +21,7 @@ import {
 import { readKnowledgeItemPaths } from "./knowledge-store-item-paths.js";
 import { readKnowledgeRuleProfile } from "./knowledge-rule-changes.js";
 import { readKnowledgeContent, readKnowledgeStore } from "./knowledge-store.js";
-import { committedFiles, writeBaseCommit } from "./knowledge-store-view-git.js";
+import { committedFiles, committedPaths, writeBaseCommit } from "./knowledge-store-view-git.js";
 
 export const KNOWLEDGE_POLICY_PATH = ".lervo/knowledge/policy.yaml";
 
@@ -28,6 +29,8 @@ export interface KnowledgeStoreViewBase {
   head: string;
   /** Every path the base sets over `head`: bytes, or `null` for a removal. */
   entries: Map<string, Uint8Array | null>;
+  /** The proposal items applied, with the content hash read, by item ID. */
+  proposals: Map<string, string>;
   /** Names the base's content, so an unchanged store and HEAD rebuild nothing. */
   digest: string;
 }
@@ -65,11 +68,20 @@ export async function knowledgeStoreViewBase(
   const committed = await committedFiles(checkoutRoot, head, [
     ...new Set([...proposals.map((proposal) => proposal.path), KNOWLEDGE_POLICY_PATH]),
   ]);
+  const applied = new Map<string, string>();
   for (const proposal of proposals) {
     const bytes = committed.get(proposal.path);
     if (!documentProposalPending(proposal, bytes === undefined ? null : sha256(bytes))) continue;
     entries.set(proposal.path, await readDocumentProposalContent(storage, proposal));
+    applied.set(proposal.itemId, proposal.itemContentHash);
   }
+  // A file under a moved root that the store does not hold, such as one left before the cleanup
+  // merges or one whose item was removed since, is not in the base, as under repository authority.
+  for (const path of await committedPaths(checkoutRoot, head, [
+    ...KNOWLEDGE_MOVED_ROOTS,
+    `${GENERATED_DURABLE_INSTRUCTION_DIRECTORY}/`,
+  ]))
+    if (!entries.has(path)) entries.set(path, null);
   const policy = committed.get(KNOWLEDGE_POLICY_PATH);
   if (policy !== undefined)
     entries.set(
@@ -84,7 +96,7 @@ export async function knowledgeStoreViewBase(
         .map(([path, bytes]) => [path, bytes === null ? null : sha256(bytes)]),
     }),
   );
-  return { head, entries, digest };
+  return { head, entries, proposals: applied, digest };
 }
 
 /** Writes the base as a commit on `head`; the same base is the same commit. */

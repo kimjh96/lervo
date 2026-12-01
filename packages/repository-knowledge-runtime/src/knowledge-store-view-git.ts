@@ -111,8 +111,17 @@ export async function writeBaseCommit(
             .trim()
             .split("\n");
     const zero = "0".repeat(oids[0]?.length ?? 40);
+    // A file the commit already holds keeps its mode, so an executable stays executable.
+    const modes = await committedModes(
+      root,
+      head,
+      written.map(([path]) => path),
+    );
     const lines = [
-      ...written.map(([path], index) => `100644 ${oids[index]}\t${path}`),
+      ...written.map(
+        ([path], index) =>
+          `${modes.get(path) === "100755" ? "100755" : "100644"} ${oids[index]}\t${path}`,
+      ),
       ...[...entries].filter(([, bytes]) => bytes === null).map(([path]) => `0 ${zero}\t${path}`),
     ];
     if (lines.length > 0)
@@ -134,6 +143,43 @@ export async function writeBaseCommit(
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }
+}
+
+/** The file paths `commit` holds under `roots`; a root ending in `/` is a directory. */
+export async function committedPaths(
+  root: string,
+  commit: string,
+  roots: readonly string[],
+): Promise<string[]> {
+  if (roots.length === 0) return [];
+  return (
+    await viewGit(
+      root,
+      ["ls-tree", "-r", "-z", "--name-only", "--full-tree", commit, "--", ...roots],
+      "tree",
+    )
+  )
+    .toString("utf8")
+    .split("\0")
+    .filter((path) => path !== "");
+}
+
+/** The mode of each of `paths` that `commit` holds, such as `100755` for an executable. */
+async function committedModes(
+  root: string,
+  commit: string,
+  paths: readonly string[],
+): Promise<Map<string, string>> {
+  if (paths.length === 0) return new Map();
+  return new Map(
+    (await viewGit(root, ["ls-tree", "-r", "-z", "--full-tree", commit, "--", ...paths], "tree"))
+      .toString("utf8")
+      .split("\0")
+      .flatMap((line) => {
+        const match = /^(\d{6}) blob [0-9a-f]{40,64}\t(.+)$/su.exec(line);
+        return match === null ? [] : [[match[2]!, match[1]!] as const];
+      }),
+  );
 }
 
 /** Committed blob bytes of `paths` at `commit`; an absent path is missing from the map. */
