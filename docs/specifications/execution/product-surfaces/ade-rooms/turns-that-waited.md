@@ -20,7 +20,8 @@ This memo proposes the fix for GitHub issue 734 (plan item `pli_b0fbb2e0`). It a
 - **What is held.** The router's own deliveries to a session whose turn runs: mentions, answers, progress, the cut-off notice, the paused summary, and crossings. They are kept in the routing state as `held` for that session and are not handed to the session host. The owner's turns, conversation starts, and `lervo workspace send` work are never held. They keep their own paths and go to the session host's queue as they do today.
 - **When it goes.** At the session's `turn_finished`, every delivery held for it becomes **one** delivery, the batch. A single held delivery is a batch of one, so its anchors are checked too. The batch rides the turn's decoder answer once that answer settles (`settled` in `room-link.ts`): the turn's events go out at once, and the batch follows the anchor check.
 - **The session stays busy until the batch is handed over.** From `turn_finished` until the batch's decoder answer is written, the session is `releasing`. For routing, `releasing` counts as running, so a mention made during the anchor check is held too and joins the batch. The batch is assembled after the check, from everything held at that moment. Anchors of messages that joined late are checked in a second, cache-served pass within the same 10-second limit. Once the core hands the batch over, it counts the session as running, as it does for any turn the session host writes. A `room.failed` for the batch makes the session idle again.
-- **The hold limit.** A session that holds deliveries and has written no output for 5 minutes, while the core still believes its turn runs, releases them as a batch. That covers a `turn_finished` the core missed, such as a cut-off turn or a decoder that never saw the end. A released batch joins the deliveries that ride the next decoder answer of any session, as recovered deliveries do today, at most 16 per answer. Releasing early is safe: the session host's queue still holds the batch behind a turn that really runs. The existing settle points (decoder close or release, session exit) also release at once. Nothing is held past `ROUTING_KEPT_MS`.
+- **The hold limit.** A session that holds deliveries and has written no output for 20 minutes, while the core still believes its turn runs, releases them as a batch. A long command such as `pnpm check` can write nothing for more than 5 minutes, so a shorter limit would fire during ordinary turns. That covers a `turn_finished` the core missed, such as a cut-off turn or a decoder that never saw the end. A released batch joins the deliveries that ride the next decoder answer of any session, as recovered deliveries do today, at most 16 per answer. Releasing early is safe: the session host's queue still holds the batch behind a turn that really runs. A batch the limit released says so on its count line: `Your turn may still be running; the state below was checked at <time>, before it ended.` A message that arrives after the release starts a new hold. The existing settle points (decoder close or release, session exit) also release at once. Nothing is held past `ROUTING_KEPT_MS`.
+- **After a restart.** A restarted core knows no running session, so neither a turn end nor the hold limit would fire for what it holds. When it loads the routing state, it releases every held delivery: it reads their text back (section 2), checks their anchors, and puts each session's batch with the recovered deliveries that ride the next decoder answer. The session host's queue keeps a batch behind a turn that still runs.
 - The session host's queue is unchanged. It still catches the race where the core believed the session idle while the session host had already started a turn, such as the owner speaking.
 
 Why the core and not the session host:
@@ -53,17 +54,18 @@ The first line stays a delivered turn's first line, so every reader that exists 
 [Lervo room] From Yuna (Product Owner):
 <the newest message>
 
-[Lervo room] Waited: 3 messages arrived while your last turn ran. This one is the newest; older ones follow, newest first. Where two from one sender in one conversation conflict, the later one holds.
-PR #865 was not checked: the forge did not answer in 10 seconds.
-Current state, checked 08:23:10Z:
+[Lervo room] Waited: the message above was sent at 08:22:58Z in "제품 개발". Marks: names commit 944d43f17, which is not the head of PR #865.
+pli_15857f49 was not checked: its prefix matches two plan items.
+3 messages arrived while your last turn ran. The one above is the newest; older ones follow, newest first. Where two from one sender in one conversation conflict, the later one holds.
+Current state, checked 08:23:10Z, after your turn ended:
 - PR #865: open, head ca2f5721c.
 - pli_b0fbb2e0: in progress.
 
-[Lervo room] From Orin (Adversarial Reviewer), sent 08:19:38Z in wsp_f51ec551:
+[Lervo room] From Orin (Adversarial Reviewer), sent 08:19:38Z in "Keep room answers and mention checks":
 Marks: names commit e8fb9354a, which is not the head of PR #865 and is no longer on its branch.
 <message>
 
-[Lervo room] Answer from Yuna (Product Owner), sent 08:11:06Z in wsp_91cfa555:
+[Lervo room] Answer from Yuna (Product Owner), sent 08:11:06Z in "제품 개발":
 Marks: Yuna wrote again later in this conversation (above).
 <message>
 
@@ -73,14 +75,14 @@ Marks: Yuna wrote again later in this conversation (above).
 [Lervo room] <one guide line for the batch>
 ```
 
-- **Order.** The newest message comes first, then the `Waited:` block, then the older messages, newest first. The first line has to be a sender line for the readers below. So the `Waited:` block opens right after the newest message, and a check that did not finish is its first line after the count. That is the top of everything Lervo adds.
-- **The marker.** `[Lervo room] Waited:` marks a batch. An older message's first line is `[Lervo room] From|Answer from <name> (<role>), sent <time> in <conversation>:`. Its own `Marks:` line follows when it has marks. Every message names its source conversation, because crossings can bring messages from several conversations into one session.
+- **Order.** The newest message comes first, then the `Waited:` block, then the older messages, newest first. The first line has to be a sender line for the readers below. So the `Waited:` block opens right after the newest message, and its first line is about that message: when it was sent, where, and its marks. A mark includes an anchor of that message that was not checked, with the reason. The next line says which other checks did not finish, before the count and the current state. That is the top of everything Lervo adds. Every message in a batch, the newest included, carries its time, its conversation, and its marks.
+- **The marker.** `[Lervo room] Waited:` marks a batch. An older message's first line is `[Lervo room] From|Answer from <name> (<role>), sent <time> in <conversation>:`. Its own `Marks:` line follows when it has marks. Every message names its source conversation, because crossings can bring messages from several conversations into one session. A conversation is named by its title, quoted as `ownConversation()` quotes it, the target's own conversation included.
 - **The core's readers.**
   - A routed decoder knows the batch it encoded, so it decodes the echo from its records, not from the text: one `lervo_notice` `room_waited` with the count, then one `peer_message` per message, newest first.
   - `readEnvelope` reads the first line as today and learns the `Waited:` block and the older first lines. So an unrouted echo after a core restart shows every message as its sender's.
   - `ownerWrote` and `unchecked()` never see a batch as the owner's turn, because `readEnvelope` returns the sender for it.
 - **Older readers.** An interface or core from before this change matches the first line. It shows the newest message as its sender's and drops everything after the first blank line before `[Lervo room]`, as it does with recall today. No part of a batch shows as the owner's message.
-- **Sources.** A batch has no single trailing `Sent from conversation` line. The source is on each message's first line. An older reader therefore shows the newest message without its origin line. Nothing else is lost.
+- **Sources.** A batch has no single trailing `Sent from conversation` line. The source is on each message's first line, and on the `Waited:` line for the newest message. An older reader therefore shows the newest message without its origin line. Nothing else is lost.
 - **The guide line** says to answer each sender here, that the answer returns to whoever waits for it, and that messages from another conversation are answered by mentioning their sender, as for a crossing.
 
 ### 4. Marks and bounds
@@ -90,8 +92,9 @@ Marks: Yuna wrote again later in this conversation (above).
 - **Recall.** Once for the batch, from the target session's own conversation only. It ends before the oldest batched message and leaves out the batch's own messages, within the existing 8 turns and 16 KiB.
 - **Size.**
   - A batch carries at most 12 messages in full and 32 KiB of message text.
-  - Beyond either limit, the oldest messages are cut to their first line, their marks, and `(<n> characters left out; read it in the conversation)`.
-  - Beyond 24 messages, the oldest are only counted, by sender: `and 5 older messages from Juno and Mira`. Their mentions still close with the batch's receipt.
+  - Beyond either limit, the oldest messages are cut to their first line, their marks, and `(<n> characters left out. Ask <name> to repeat it if you need it.)`.
+  - Beyond 24 messages, the oldest are only counted, by sender: `and 5 older messages from Juno and Mira. Ask them to repeat what you need.`
+  - A cut or counted message's mention still closes with the batch, because the line tells the receiver how to get the text back. No agent command reads a conversation's messages, so the line never points to one.
 - Acknowledgement-only messages are not dropped. Lervo cannot tell an acknowledgement from a short answer without judging meaning. In a batch, though, each one costs a few lines instead of a full turn.
 
 ### 5. One anchor check, shared with memory delivery
@@ -154,9 +157,9 @@ Nothing in Rust. The `waiting` queue, `room.delivered`, and `room.failed` stay a
 
 - Router test: three mentions made while the target's turn runs produce no delivery until the turn ends. Then one delivery holds the three messages, newest first, with three receipts.
 - Router test: a mention made while the batch's anchor check runs joins the batch. It never goes out alone ahead of it.
-- Router test: with no output from the session for 5 minutes, held deliveries go out as a batch on another session's decoder answer.
+- Router test: with no output from the session for 20 minutes, held deliveries go out as a batch on another session's decoder answer, and the count line says the turn may still be running.
 - Router test: the end of the batch turn answers each waiting sender once, and a second process claiming the same turn routes nothing.
-- Restart test: held deliveries survive a core restart, and their text is read back from the sender's transcript. A message that cannot be read back arrives as the Lervo line, with `held_text_unreadable` recorded.
+- Restart test: held deliveries survive a core restart and go out with the next decoder answer after the core loads the routing state, with their text read back from the sender's transcript. A message that cannot be read back arrives as the Lervo line, with `held_text_unreadable` recorded.
 - Envelope tests: `readEnvelope` and the interface reader read a batch, and an older reader shows its newest message as the sender's. No batch reads as an owner's turn.
 - Anchor tests per kind and verdict:
   - a force-pushed head (`moved`, the named commit is not on the branch);
@@ -196,4 +199,4 @@ Both directions need their own design and review. This memo only records them.
 The product owner decided both questions on 2026-12-01:
 
 1. **"Followed by a later message" stays inside one conversation.** A sender who writes to the same agent in two conversations is not marked across them. Each conversation has its own context, so a later message in another conversation does not replace an earlier one here. A batch belongs to one target session and can hold messages from several conversations, so the mark is computed per sender and source conversation (Orin's review).
-2. **A worst-case delay of 10 seconds is accepted.** Answering about a head that is gone costs more than waiting 10 seconds for the forge. When a check does not finish, the `Waited:` block says so, with the reason, before the current state (section 3).
+2. **A worst-case delay of 10 seconds is accepted.** Answering about a head that is gone costs more than waiting 10 seconds for the forge. When a check does not finish, the `Waited:` block says so, with the reason, before the count and the current state (section 3).
