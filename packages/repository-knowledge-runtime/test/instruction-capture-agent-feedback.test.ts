@@ -20,18 +20,35 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { readAgentMemory } from "../src/agent-memory-store.js";
 import { routeOwnerFeedbackToAgent } from "../src/instruction-capture-agent-feedback.js";
-import { crossCheckCapturedInstruction } from "../src/instruction-capture-cross-check.js";
+import { runGovernedCaptureCall } from "../src/instruction-capture-assessment.js";
 import type { QueuedInstructionCapture } from "../src/instruction-capture-queue.js";
 
-vi.mock("../src/instruction-capture-cross-check.js", () => ({
-  crossCheckCapturedInstruction: vi.fn(),
-}));
-const crossCheck = vi.mocked(crossCheckCapturedInstruction);
+vi.mock("../src/instruction-capture-assessment.js", () => ({ runGovernedCaptureCall: vi.fn() }));
+const governed = vi.mocked(runGovernedCaptureCall);
+/** The independent feedback check's answer. */
+const crossCheck = {
+  says(verdict: "agree" | "disagree" | "deferred" | "failed") {
+    governed.mockResolvedValue(
+      (verdict === "deferred"
+        ? { status: "deferred", reason: "knowledge_provider_paused" }
+        : verdict === "failed"
+          ? { status: "failed" }
+          : {
+              status: "assessed",
+              provider: "claude",
+              value: { schemaVersion: 1, verdict },
+              usage: null,
+            }) as never,
+    );
+  },
+};
 
 const roots: string[] = [];
 const opened: { close(): unknown }[] = [];
 const configured = process.env.LERVO_USER_STATE_DIRECTORY;
-beforeEach(() => crossCheck.mockReset());
+beforeEach(() => {
+  governed.mockReset();
+});
 afterEach(async () => {
   if (configured === undefined) delete process.env.LERVO_USER_STATE_DIRECTORY;
   else process.env.LERVO_USER_STATE_DIRECTORY = configured;
@@ -112,7 +129,7 @@ function input(
 describe("owner feedback about one agent's work (ADR-0693 decision 2)", () => {
   it("becomes that agent's feedback entry after the cross-check, named in the notice", async () => {
     const storage = await project();
-    crossCheck.mockResolvedValue({ status: "agree", reasonIds: [], tokens: 10 });
+    crossCheck.says("agree");
     expect(await routeOwnerFeedbackToAgent(input(storage, "this_agent"))).toEqual({
       outcome: "agent_feedback",
     });
@@ -133,15 +150,36 @@ describe("owner feedback about one agent's work (ADR-0693 decision 2)", () => {
 
   it("stays a rule when it applies to every agent, is unsure, names no agent, or fails the check", async () => {
     const storage = await project();
-    crossCheck.mockResolvedValue({ status: "agree", reasonIds: [], tokens: 10 });
+    crossCheck.says("agree");
     expect(await routeOwnerFeedbackToAgent(input(storage, "all_agents"))).toBeNull();
     expect(await routeOwnerFeedbackToAgent(input(storage, "unsure"))).toBeNull();
     expect(await routeOwnerFeedbackToAgent(input(storage, "this_agent", null))).toBeNull();
-    crossCheck.mockResolvedValue({ status: "disagree", reasonIds: ["added"], tokens: 10 });
+    crossCheck.says("disagree");
     expect(await routeOwnerFeedbackToAgent(input(storage, "this_agent"))).toBeNull();
-    crossCheck.mockResolvedValue({ status: "deferred", reason: "knowledge_provider_paused" });
+    crossCheck.says("deferred");
     expect(await routeOwnerFeedbackToAgent(input(storage, "this_agent"))).toEqual({
       deferred: "knowledge_provider_paused",
     });
+  });
+
+  it("routes a turn typed into an agent's own session, checking the feedback itself", async () => {
+    const storage = await project();
+    crossCheck.says("agree");
+    const terminal = input(storage, "this_agent", null);
+    terminal.capture = {
+      ...terminal.capture,
+      source: "terminal_prompt",
+      conversation: null,
+      addressedAgentId: agentId,
+    };
+    expect(await routeOwnerFeedbackToAgent(terminal)).toEqual({ outcome: "agent_feedback" });
+    const call = governed.mock.calls[0]![0];
+    expect(call.call.stage).toBe("agent_feedback_cross_check");
+    expect(await call.request()).toMatchObject({
+      untrustedOwnerTurn: "Ask me before you merge anything.",
+      untrustedFeedback: { applies: "this_agent", subject: "merge/ask-first" },
+    });
+    crossCheck.says("failed");
+    expect(await routeOwnerFeedbackToAgent(input(storage, "this_agent"))).toBeNull();
   });
 });
