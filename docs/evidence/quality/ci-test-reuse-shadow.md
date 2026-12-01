@@ -14,6 +14,10 @@ A local run of shard 1 of 4 on Node 22.13 with the recorder on passed 307 files.
 
 Five files then exceeded the child bound, before identical children were collapsed.
 
+## Recorder overhead
+
+Measured on WSL with Node 22.13, the recorder's own CPU time in the worker for `apps/cli/test/cli.test.ts` was about 0.25 seconds of 18 seconds. With the Proxy wrappers, it adds about 1 µs to each repository fs call or listing, 0.5 µs to each temporary-path call or clock read, nothing measurable to a Git spawn, and about 7 ms to the startup and exit of each recorded Node child. Paired runs of three heavy files varied more from host load than from the recorder.
+
 ## Hosted ledgers and Stage 2 dry run
 
 The first hosted ledgers, from [run 43619547245](https://github.com/kimjh96/lervo/actions/runs/43619547245), gave 1,021 complete closures in 1,267 files. In 77 files, the only reason was `host_state` from the capability probe. The Vitest setup now isolates `LERVO_USER_CAPABILITY_ROOT` like the user state directory. A WSL run of those 77 files with the ledger on recorded a complete closure for all 77, so the same suite would have 1,098 complete closures (86.7%). On that host, with Node 26.5, the same 36 of the 77 files failed with and without the fix, because the repository source gate could not be acquired; the hosted shards passed all 77.

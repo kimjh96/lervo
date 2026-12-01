@@ -85,8 +85,13 @@ describe("code-quality workflow", () => {
         runs.findIndex((run) => run.startsWith("pnpm test")),
     );
     assert.equal(
-      runs.at(-1),
+      runs.find((run) => run.startsWith("pnpm test")),
       "pnpm test --maxWorkers=2 --testTimeout=30000 --config=scripts/quality/ci-vitest.config.mjs --shard=${{ matrix.shard }}/4",
+    );
+    // Only the observe-only ledger salvage follows the tests.
+    assert.equal(
+      runs.at(-1),
+      'node scripts/quality/ci-test-ledger-salvage.mjs "${RUNNER_TEMP}/lervo-ci-test-ledger"',
     );
   });
 
@@ -315,7 +320,14 @@ it("records test input ledgers without changing which tests run or the verdict",
   );
   const upload = job.steps.at(-1);
   assert.equal(upload.name, "Publish the test input ledger");
-  assert.equal(names.indexOf("Run tests"), names.length - 2);
+  assert.equal(names.indexOf("Run tests"), names.length - 3);
+  // A cancelled shard never reaches the reporter's end of run; the salvage step writes its
+  // partial ledger before the upload, under the same condition, and never fails the shard.
+  const salvage = job.steps.at(-2);
+  assert.equal(salvage.name, "Salvage the test input ledger of a cancelled shard");
+  assert.equal(salvage.if, upload.if);
+  assert.equal(salvage["continue-on-error"], true);
+  assert.ok(salvage["timeout-minutes"] <= 5);
   assert.match(upload.uses, /^actions\/upload-artifact@[a-f0-9]{40}$/u);
   assert.equal(upload.if, "env.REUSED_RUN == '' && always() && env.LERVO_CI_TEST_LEDGER != 'off'");
   assert.equal(upload["continue-on-error"], true);
