@@ -114,8 +114,10 @@ export interface SweepOutcome {
   kept: KeptConversation[];
   stoppedBy: "limit" | "deadline" | null;
   nextCheckAt: string | null;
-  /** Conversations only a resting session holds, whose sessions the ADE may stop. */
+  /** Conversations only a resting session holds, whose sessions the session host may stop. */
   stoppable: string[];
+  /** Conversations that wait on a pull request or the default branch, which only GitHub moves. */
+  waitingOnPullRequests: number;
 }
 
 /** The pull request state of a conversation's branches. */
@@ -246,5 +248,8 @@ export async function sweepFinishedConversations(
     stoppedBy,
     nextCheckAt: next === null ? null : new Date(next).toISOString(),
     stoppable,
+    waitingOnPullRequests: judgments.filter(
+      (judgment) => judgment.kind === "wait" && judgment.outside === true,
+    ).length,
   };
 }

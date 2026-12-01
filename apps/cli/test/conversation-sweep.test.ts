@@ -172,6 +172,7 @@ describe("the conversation sweep", () => {
     expect(log).toEqual([]);
     expect(outcome.removed.map((removed) => removed.workspaceId)).toEqual(["wsp_done"]);
     expect(outcome.nextCheckAt).toBe(new Date(now.getTime() + OUTSIDE_RECHECK_MS).toISOString());
+    expect(outcome.waitingOnPullRequests).toBe(1);
   });
 
   it("judges by the default branch alone without gh, and skips a conversation whose worktree is gone", async () => {
