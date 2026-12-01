@@ -19,7 +19,9 @@ it("shows one notice for Hub coordinates this host has no credential for", () =>
   expect(item!.instruction).toContain("nodes/<projectId>/secrets/hub-sync.token");
   expect(item!.instruction).toContain("sync.write");
   expect(item!.instruction).toContain("SIGHUP");
-  expect(item!.instruction).toContain("hubSyncEnabled");
+  // ADR-0694: the way off the Hub is removing this host's own source, not the data policy.
+  expect(item!.instruction).toContain("move nodes/<projectId>/");
+  expect(item!.instruction).not.toContain("hubSyncEnabled");
   expect(item!.instruction).not.toContain("upgrade the Hub");
 });
 
@@ -38,6 +40,7 @@ it("shows another host maintaining the project too, with the single-owner remedy
   );
   expect(item).toMatchObject({ state: "observed", requiresUserAction: false, blocking: false });
   expect(item!.instruction).toContain("30 minutes");
-  expect(item!.instruction).toContain("hubSyncEnabled to true");
+  expect(item!.instruction).toContain("stop knowledge maintenance on the other host");
   expect(item!.instruction).toContain("its own Hub credential");
+  expect(item!.instruction).not.toContain("hubSyncEnabled");
 });

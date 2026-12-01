@@ -10,6 +10,7 @@ import {
   type RoutingState,
 } from "../src/room-routing-state.js";
 import { RoomRoutingStore, type RoutingFile } from "../src/room-routing-store.js";
+import { HOLD_LIMIT_MS } from "../src/room-waited-turns.js";
 
 const text = (value: string): HostedDecodedEvent => ({
   kind: "item",
@@ -121,23 +122,29 @@ function room() {
   router.know("s-elio", context("agt_elio"));
   for (const session of ["s-ciel-1", "s-ciel-2", "s-ciel-3"])
     router.know(session, context("agt_ciel"));
-  /** Elio's next turn mentions Ciel; answers the session the turn goes to. */
-  const mention = () => {
+  /**
+   * Elio's next turn mentions Ciel; answers the turn that goes to Ciel's session. A turn for a
+   * session whose turn runs waits for it, so then the hold limit passes and the batch goes.
+   */
+  const mention = async () => {
     pass(1_000);
     router.sent("s-elio", undefined, owner("Go on."));
     const [delivery] = router.observe("s-elio", said("@Ciel please review the plan.")).deliveries;
-    return delivery;
+    if (delivery !== undefined) return delivery;
+    pass(HOLD_LIMIT_MS);
+    const [released] = await router.releaseDue();
+    return released;
   };
   return { router, mention, pass, recorded };
 }
 
 describe("a mention of an agent with three sessions in the conversation", () => {
-  it("goes to the session its newest record names while the process has seen none work", () => {
+  it("goes to the session its newest record names while the process has seen none work", async () => {
     // As after the resident process started: the launch records are all it knows.
-    expect(room().mention()?.sessionId).toBe("s-ciel-3");
+    expect((await room().mention())?.sessionId).toBe("s-ciel-3");
   });
 
-  it("goes to the session that works, not to the one its newest record names", () => {
+  it("goes to the session that works, not to the one its newest record names", async () => {
     const { router, mention, pass } = room();
     // The interface reopened Ciel's third session, which answered once and went idle.
     router.sent("s-ciel-3", undefined, owner("Are you there?"));
@@ -147,37 +154,37 @@ describe("a mention of an agent with three sessions in the conversation", () => 
     router.sent("s-ciel-2", undefined, owner("Fix the build."));
     router.observe("s-ciel-2", [{ kind: "status", event: "turn_started" }, text("Editing.")]);
     pass(34 * 60_000);
-    expect(mention()).toMatchObject({ agentId: "agt_ciel", sessionId: "s-ciel-2" });
+    expect(await mention()).toMatchObject({ agentId: "agt_ciel", sessionId: "s-ciel-2" });
     // It stays there once that turn ends: the working session is the one that spoke last.
     router.observe("s-ciel-2", [text("Build fixed."), finished]);
-    expect(mention()?.sessionId).toBe("s-ciel-2");
+    expect((await mention())?.sessionId).toBe("s-ciel-2");
   });
 
-  it("goes to the session whose turn ended last when none runs", () => {
+  it("goes to the session whose turn ended last when none runs", async () => {
     const { router, mention, pass } = room();
     router.sent("s-ciel-1", undefined, owner("An old task."));
     router.observe("s-ciel-1", said("Done hours ago."));
     pass(5 * 3_600_000);
     router.sent("s-ciel-2", undefined, owner("Fix the build."));
     router.observe("s-ciel-2", said("Build fixed."));
-    expect(mention()?.sessionId).toBe("s-ciel-2");
+    expect((await mention())?.sessionId).toBe("s-ciel-2");
   });
 
-  it("still goes to the session that worked after its process ended", () => {
+  it("still goes to the session that worked after its process ended", async () => {
     const { router, mention } = room();
     router.sent("s-ciel-2", undefined, owner("Fix the build."));
     router.observe("s-ciel-2", said("Build fixed."));
     // The session host stops an unattended session after ten idle minutes and reports it.
     router.exited("s-ciel-2");
-    expect(mention()?.sessionId).toBe("s-ciel-2");
+    expect((await mention())?.sessionId).toBe("s-ciel-2");
     // A session that exited in the middle of a turn runs no turn any more.
     router.sent("s-ciel-1", undefined, owner("An old task."));
     router.observe("s-ciel-1", [text("Working.")]);
-    expect(mention()?.sessionId).toBe("s-ciel-1");
+    expect((await mention())?.sessionId).toBe("s-ciel-1");
     router.exited("s-ciel-1");
     router.sent("s-ciel-2", undefined, owner("Fix it again."));
     router.observe("s-ciel-2", said("Fixed again."));
-    expect(mention()?.sessionId).toBe("s-ciel-2");
+    expect((await mention())?.sessionId).toBe("s-ciel-2");
   });
 
   it("still goes to the session that worked after the resident core restarted", async () => {
@@ -223,10 +230,10 @@ describe("a mention of an agent with three sessions in the conversation", () => 
     expect(other?.sessionId).toBe("s-ciel-3");
   });
 
-  it("records the mention once, whichever session receives it", () => {
+  it("records the mention once, whichever session receives it", async () => {
     const { router, mention, recorded } = room();
     router.sent("s-ciel-2", undefined, owner("Fix the build."));
-    const delivery = mention();
+    const delivery = await mention();
     router.sent("s-ciel-2", delivery?.deliveryId, owner(delivery?.text ?? ""));
     expect(recorded.map((event) => event.type)).toEqual([
       "room.mention.recorded",

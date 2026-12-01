@@ -3,11 +3,13 @@ import {
   eventTypesV17,
   eventTypesV18,
   eventTypesV20,
+  eventTypesV21,
   knowledgeStoreEventTypes,
   validateSchema,
   type EventType,
 } from "@lervo/schemas";
 import {
+  agentMemoryEventSchemaVersion,
   knowledgeStoreEventSchemaVersion,
   knowledgeStoreWriteEventSchemaVersion,
 } from "../src/event-schema-versions.js";
@@ -186,6 +188,15 @@ const payloads = {
 type KnowledgeStoreEventType = keyof typeof payloads;
 const types = Object.keys(payloads) as KnowledgeStoreEventType[];
 
+function versionWith(kind: string) {
+  return {
+    ...payloads["knowledge.version.published"],
+    itemChanges: [
+      { itemId: `memory_${"f".repeat(24)}`, kind, change: "added", contentHash: digest("9") },
+    ],
+  };
+}
+
 function envelope(type: EventType, schemaVersion: number, payload: Record<string, unknown>) {
   return {
     eventId: "evt_knowledgestore01",
@@ -204,18 +215,23 @@ function envelope(type: EventType, schemaVersion: number, payload: Record<string
   };
 }
 
-describe("the knowledge store (schemas 19 and 20, ADR-0687)", () => {
-  it("covers every event type from schema 19, and writes a delivery as recorded at 20", () => {
+describe("the knowledge store (schemas 19 through 21, ADR-0687, ADR-0693)", () => {
+  it("covers every event type from schema 19, and writes a delivery as recorded from 20", () => {
     expect(knowledgeStoreEventSchemaVersion).toBe(19);
     expect(types.sort()).toEqual([...knowledgeStoreEventTypes].sort());
     for (const type of types)
-      for (let schemaVersion = 1; schemaVersion <= 20; schemaVersion++)
+      for (let schemaVersion = 1; schemaVersion <= 21; schemaVersion++)
         expect(
           validateSchema("event", envelope(type, schemaVersion, payloads[type])).valid,
           `${type} ${schemaVersion}`,
         ).toBe(
-          schemaVersion === 20 || (schemaVersion === 19 && type !== "knowledge.delivery.recorded"),
+          schemaVersion >= 20 || (schemaVersion === 19 && type !== "knowledge.delivery.recorded"),
         );
+  });
+
+  it("adds no event type at 21, so a writer moves from 20 to 21 with every type it wrote", () => {
+    expect(agentMemoryEventSchemaVersion).toBe(21);
+    expect(eventTypesV21).toEqual(eventTypesV20);
   });
 
   it("lets a writer move from 16 to 20 directly: 20 holds every type 17 and 18 added", () => {
@@ -263,6 +279,77 @@ describe("the knowledge store (schemas 19 and 20, ADR-0687)", () => {
     expect(
       validateSchema("event", envelope("knowledge.version.published", 20, profile)).valid,
     ).toBe(true);
+  });
+
+  it("publishes an agent_memory item only from schema 21", () => {
+    const memory = versionWith("agent_memory");
+    expect(validateSchema("event", envelope("knowledge.version.published", 20, memory)).valid).toBe(
+      false,
+    );
+    expect(validateSchema("event", envelope("knowledge.version.published", 21, memory)).valid).toBe(
+      true,
+    );
+  });
+
+  it("reads any item kind of the pattern from 21, and only the closed set up to 20", () => {
+    // A kind a later release adds folds without a new schema (ADR-0693).
+    const later = versionWith("team_playbook");
+    expect(validateSchema("event", envelope("knowledge.version.published", 21, later)).valid).toBe(
+      true,
+    );
+    expect(sanitizeEventPayload("knowledge.version.published", later).payload).toEqual(later);
+    for (const schemaVersion of [19, 20])
+      expect(
+        validateSchema("event", envelope("knowledge.version.published", schemaVersion, later))
+          .valid,
+      ).toBe(false);
+    for (const kind of ["Team_playbook", "team-playbook", "1kind", "", "k".repeat(49)])
+      expect(
+        () => sanitizeEventPayload("knowledge.version.published", versionWith(kind)),
+        kind,
+      ).toThrow();
+  });
+
+  it("records memory in a delivery, an observation, and an acknowledgement only from 21", () => {
+    const memoryId = `memory_${"f".repeat(24)}`;
+    const cases: [KnowledgeStoreEventType, Record<string, unknown>][] = [
+      [
+        "knowledge.delivery.recorded",
+        {
+          ...payloads["knowledge.delivery.recorded"],
+          selectedMemoryIds: [memoryId],
+          loadedMemory: [{ itemId: memoryId, form: "subject", anchors: "stale" }],
+          omittedMemory: [{ itemId: `memory_${"e".repeat(24)}`, reason: "against_canon" }],
+        },
+      ],
+      [
+        "knowledge.delivery.recorded",
+        { ...payloads["knowledge.delivery.recorded"], trigger: "recall" },
+      ],
+      [
+        "knowledge.delivery.observed",
+        {
+          ...payloads["knowledge.delivery.observed"],
+          observedMemoryIds: [memoryId],
+          unknownMemoryIds: [],
+        },
+      ],
+      [
+        "knowledge.delivery.acknowledged",
+        { ...payloads["knowledge.delivery.acknowledged"], appliedMemoryIds: [memoryId] },
+      ],
+    ];
+    for (const [type, payload] of cases) {
+      expect(sanitizeEventPayload(type, payload).payload, type).toEqual(payload);
+      expect(validateSchema("event", envelope(type, 20, payload)).valid, type).toBe(false);
+      expect(validateSchema("event", envelope(type, 21, payload)).valid, type).toBe(true);
+    }
+    expect(() =>
+      sanitizeEventPayload("knowledge.delivery.recorded", {
+        ...payloads["knowledge.delivery.recorded"],
+        loadedMemory: [{ itemId: memoryId, form: "summary", anchors: "current" }],
+      }),
+    ).toThrow();
   });
 
   it("keeps identifiers, digests, and counts, and drops text, paths, and raw session ids", () => {

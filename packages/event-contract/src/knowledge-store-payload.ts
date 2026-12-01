@@ -1,6 +1,7 @@
 /**
- * ADR-0687 (schema 19, written at 20): every knowledge store payload field. Identifiers, digests, counts, and
- * enumerated reasons only; no rule text, path, command text, or provider session id.
+ * ADR-0687 (schema 19, written at 20) and ADR-0693 (agent memory, schema 21): every knowledge store
+ * payload field. Identifiers, digests, counts, and enumerated reasons only; no rule text, memory
+ * text, path, command text, or provider session id.
  */
 export const knowledgeStorePayloadAllowlists = {
   "knowledge.version.published": [
@@ -60,6 +61,9 @@ export const knowledgeStorePayloadAllowlists = {
     "loadedRuleIds",
     "omittedRules",
     "outputCharacters",
+    "selectedMemoryIds",
+    "loadedMemory",
+    "omittedMemory",
     "occurredAt",
   ],
   "knowledge.delivery.observed": [
@@ -68,6 +72,8 @@ export const knowledgeStorePayloadAllowlists = {
     "version",
     "observedRuleIds",
     "unknownRuleIds",
+    "observedMemoryIds",
+    "unknownMemoryIds",
     "evidence",
     "occurredAt",
   ],
@@ -77,6 +83,7 @@ export const knowledgeStorePayloadAllowlists = {
     "version",
     "ruleSetDigest",
     "appliedRuleIds",
+    "appliedMemoryIds",
     "occurredAt",
   ],
   "knowledge.action.checked": [

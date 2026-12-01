@@ -32,10 +32,11 @@
 /* The part of the line that opens its details: everything but the action. It asks for its whole
    sentence, so an action that does not fit beside it wraps. Its parts sit on the sentence's first
    line, so the dot, "+N", and the caret stay there when the sentence wraps in the narrowest
-   sidebar; the top padding centers that line in the control's height. */
+   sidebar. The padding centers that first line in the line's one-row height, where the action
+   centers too, so a line that fits on one row shares one vertical center. */
 .summary {
   --first-line: calc(var(--type-meta-size) * var(--type-meta-line-height));
-  --first-line-top: calc((var(--size-control-sm) - var(--first-line)) / 2);
+  --first-line-inset: calc((var(--size-control-md) - var(--first-line)) / 2);
 
   display: flex;
   flex: 1 1 auto;
@@ -44,9 +45,8 @@
   align-self: stretch;
   box-sizing: border-box;
   min-width: 0;
-  min-height: var(--size-control-sm);
   margin: 0;
-  padding: var(--first-line-top) 0 0;
+  padding: var(--first-line-inset) 0;
   line-height: var(--type-meta-line-height);
   border: 0;
   color: inherit;

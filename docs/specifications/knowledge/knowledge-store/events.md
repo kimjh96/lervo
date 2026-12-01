@@ -7,13 +7,15 @@ These are the events of [the knowledge store](../knowledge-store.md) for [ADR-06
 
 Schema 19 is frozen as shipped in 0.76.0; knowledge store changes after it are schema 20. The store writes only at schema 20, which adds no event type, so a reader that announces 20 admits every field below and a 0.76.0 reader blocks activating that writer. A 0.76.0 record of schema 19 still reads: it lacks the fields marked "from schema 20". Envelope conditions keep those fields and the `rule_profile` item kind out of 19 and require `adapter` and `decision` from 20, so 19 accepts exactly what 0.76.0 writes.
 
+Schema 20 is frozen as shipped in 0.77.0; agent memory ([ADR-0693](../../../decisions/knowledge/store/0693-keep-agent-memory-as-merged-entries-in-the-knowledge-store.md)) is schema 21, which adds no event type either. It adds the `agent_memory` item kind, the memory fields marked "from schema 21", and the `recall` trigger. From 21 an item kind is read by pattern (`^[a-z][a-z0-9_]{0,47}$`), not from a closed set: an item of a kind a later release adds folds as an opaque item, kept in the manifest digest and never delivered or listed. A writer publishes only the kinds its release knows and refuses any other as `request_invalid`. Envelope conditions keep the memory fields and any kind outside schema 20's set out of 19 and 20.
+
 Privacy for every event: events carry IDs, hashes, counts, and enumerated reasons only. A provider session, a turn, a checkout, and a document path appear only as their sha256 (`sessionDigest`, `turnDigest`, `checkoutDigest`, `documentPathDigest`). Rule text, skill text, prompt text, command text, and author names or emails never enter an event. Content stays in CAS.
 
 ## Writes
 
 ### `knowledge.version.published`
 
-- **Required fields:** `projectId`, `version`, `manifestDigest`, `baseVersion`, `requestId`, `writer` (`local` or `hub`), `ruleSetDigest`, and `itemChanges`, each with item ID, kind (`rule_profile`, a rule's lifecycle profile, from schema 20 only), `added`, `changed`, or `removed`, and the new `contentHash` (`null` for a removal).
+- **Required fields:** `projectId`, `version`, `manifestDigest`, `baseVersion`, `requestId`, `writer` (`local` or `hub`), `ruleSetDigest`, and `itemChanges`, each with item ID, kind (`rule_profile`, a rule's lifecycle profile, from schema 20; `agent_memory`, an agent's memory entry, from schema 21; any kind of the pattern is read from schema 21), `added`, `changed`, or `removed`, and the new `contentHash` (`null` for a removal).
 - **Failure meaning:** none. A write request without a matching version did not happen.
 
 ### `knowledge.write.held`
@@ -72,17 +74,17 @@ These events implement the rule lifecycle in [the rule lifecycle contract](rule-
 
 ### `knowledge.delivery.recorded`
 
-- **Required fields:** `sessionDigest`, `agentId` (`null` from schema 20 for a session no Lervo agent identity names, such as the owner's own terminal), `adapter` (from schema 20: the adapter whose hook delivered, such as `claude`; a record without it counts under `unknown`), `turnDigest`, `version`, `trigger` (`session_start`, `prompt`, `tool_call`, or `gate`), `decision` (from schema 20: `context`, or `deny` when the call was refused with the loaded rules as its reason), `selectedRuleIds`, `loadedRuleIds`, `omittedRules` each with its item ID and reason (`character_limit` or `not_applicable`), and `outputCharacters`.
-- **Failure meaning:** a turn without this record has an unknown delivery, never a delivered one. A delivery that selected no rule writes no record.
+- **Required fields:** `sessionDigest`, `agentId` (`null` from schema 20 for a session no Lervo agent identity names, such as the owner's own terminal), `adapter` (from schema 20: the adapter whose hook delivered, such as `claude`; a record without it counts under `unknown`), `turnDigest`, `version`, `trigger` (`session_start`, `prompt`, `tool_call`, `gate`, or, from schema 21, `recall`, a delivery an agent asked for), `decision` (from schema 20: `context`, or `deny` when the call was refused with the loaded rules as its reason), `selectedRuleIds`, `loadedRuleIds`, `omittedRules` each with its item ID and reason (`character_limit` or `not_applicable`), and `outputCharacters`. From schema 21, optional: `selectedMemoryIds`; `loadedMemory`, each with its item ID, `form` (`subject` for its subject line, `text` for its text), and `anchors` (`none`, `current`, `stale`, or `unknown` when the check could not finish); and `omittedMemory`, each with its item ID and reason (`character_limit`, `not_applicable`, or `against_canon` for an entry an owner rule or an accepted decision overrides). Memory IDs and states only, never memory text.
+- **Failure meaning:** a turn without this record has an unknown delivery, never a delivered one. A delivery that selected no rule and no memory entry writes no record.
 
 ### `knowledge.delivery.observed`
 
-- **Required fields:** `sessionDigest`, `turnDigest`, `version`, `observedRuleIds`, `unknownRuleIds`, and `evidence` (`provider_transcript_match`).
+- **Required fields:** `sessionDigest`, `turnDigest`, `version`, `observedRuleIds`, `unknownRuleIds`, and `evidence` (`provider_transcript_match`). From schema 21, optional: `observedMemoryIds` and `unknownMemoryIds`, the same for loaded memory entries.
 - **Failure meaning:** absence means injection is unknown. An adapter that cannot observe injection never writes `observed`.
 
 ### `knowledge.delivery.acknowledged`
 
-- **Required fields:** `sessionDigest`, `agentId`, `version`, `ruleSetDigest`, `appliedRuleIds`.
+- **Required fields:** `sessionDigest`, `agentId`, `version`, `ruleSetDigest`, `appliedRuleIds`. From schema 21, optional: `appliedMemoryIds`, the memory entries the agent says it applied.
 - **Failure meaning:** none. It proves the agent saw the change; a rule is `used` only when this list or an action rationale names it.
 
 ### `knowledge.action.checked`
