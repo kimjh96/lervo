@@ -26,8 +26,9 @@ import { hostedWorkspaceRetireEffects } from "../src/hosted-workspace-retire-eff
 import { retireHostedWorkspace } from "../src/hosted-workspace-retire.js";
 import { listWorkspaces } from "../src/workspace-list-service.js";
 import { runCli } from "../src/main.js";
-import { startWorkspaceFromInstruction } from "../src/workspace-launch-service.js";
-import { joinWorkspaceRoom, MAXIMUM_RUNNING_SESSIONS } from "../src/workspace-room.js";
+import { startWorkspaceFromInstruction as startWorkspace } from "../src/workspace-launch-service.js";
+import { joinWorkspaceRoom as joinRoom, MAXIMUM_RUNNING_SESSIONS } from "../src/workspace-room.js";
+import { providerRan } from "./provider-ran-fixture.js";
 import {
   foreignWorktreeAttentionItems,
   readForeignWorktrees,
@@ -86,6 +87,24 @@ async function repository(): Promise<{ root: string; projectId: string }> {
   return { root: app, projectId: registration.projectId };
 }
 
+/** Joins as the session host does, and lets the provider run the session the join launched. */
+async function joinWorkspaceRoom(
+  ...arguments_: Parameters<typeof joinRoom>
+): ReturnType<typeof joinRoom> {
+  const joined = await joinRoom(...arguments_);
+  await providerRan(joined.sessionId, joined.launch.workingDirectory);
+  return joined;
+}
+
+/** Starts a conversation, and lets the provider run its lead's first session. */
+async function startWorkspaceFromInstruction(
+  ...arguments_: Parameters<typeof startWorkspace>
+): ReturnType<typeof startWorkspace> {
+  const started = await startWorkspace(...arguments_);
+  await providerRan(started.sessionId, started.launch.workingDirectory);
+  return started;
+}
+
 const IDLE = "00000000-0000-4000-8000-00000000bbbb";
 
 /**
@@ -122,6 +141,7 @@ async function twoSessions() {
     sessionId: IDLE,
     preparedAt: new Date(Date.parse(member!.preparedAt) + 60_000).toISOString(),
   });
+  await providerRan(IDLE, working.launch.workingDirectory);
   const newest = async () =>
     (await roomSessionRecords(path, workspaceId)).find(
       (record) => record.agentId === researcher.agentId,
@@ -512,7 +532,7 @@ describe("what the core advertises for room.join", () => {
 });
 
 describe("a room.join the session host sends twice", () => {
-  it("resumes the session the first one prepared, though that session never started", async () => {
+  it("starts the session the first one prepared under its ID when no provider ever ran it", async () => {
     const app = await repository();
     const lead = await registerAgent({
       repositoryRoot: app.root,
@@ -535,16 +555,32 @@ describe("a room.join the session host sends twice", () => {
       instruction: "Is the Retry-After header in seconds?",
     };
     // The first join prepares a member workspace and a new session, and records it. Its answer
-    // is lost, or its launch fails to start: no provider process ever ran that session.
-    const first = await joinWorkspaceRoom(request);
+    // is lost, or its launch fails to start: no provider process ever ran that session, as for
+    // an agent hired a moment ago.
+    const first = await joinRoom(request);
     expect(first).toMatchObject({ resumed: false });
     expect(first.launch.initialInput).toBe(request.instruction);
 
-    // The same join again finds the record and resumes a session the provider never had. The
-    // turn is not its first input any more: the launch carries no instruction.
-    const second = await joinWorkspaceRoom(request);
-    expect(second).toMatchObject({ sessionId: first.sessionId, resumed: true });
-    expect(second.launch.arguments).toEqual(expect.arrayContaining(["--resume", first.sessionId]));
-    expect(second.launch.initialInput).toBeNull();
+    // The same join again finds the record, but Claude Code keeps no transcript of it, and
+    // `--resume` would end at once with "No conversation found". It starts the session under
+    // the same ID, with the turn as its first input.
+    const second = await joinRoom(request);
+    expect(second).toMatchObject({ sessionId: first.sessionId, resumed: false });
+    expect(second.launch.arguments).toEqual(
+      expect.arrayContaining(["--session-id", first.sessionId]),
+    );
+    expect(second.launch.arguments).not.toContain("--resume");
+    expect(second.launch.initialInput).toBe(request.instruction);
+    // A join without a turn, as reopening the conversation does, has nothing to resume yet and
+    // starts nothing.
+    const { instruction: _instruction, ...reopening } = request;
+    await expect(joinRoom(reopening)).rejects.toMatchObject({ code: "room_resume_unavailable" });
+
+    // Once the provider ran it, the next join resumes it.
+    await providerRan(first.sessionId, first.launch.workingDirectory);
+    const third = await joinRoom(request);
+    expect(third).toMatchObject({ sessionId: first.sessionId, resumed: true });
+    expect(third.launch.arguments).toEqual(expect.arrayContaining(["--resume", first.sessionId]));
+    expect(third.launch.initialInput).toBeNull();
   });
 });

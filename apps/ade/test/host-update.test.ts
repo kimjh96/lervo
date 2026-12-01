@@ -28,6 +28,7 @@ function fakeReplacement(replace: () => Promise<void> = async () => undefined) {
       return () => listeners.delete(listener);
     },
     replace,
+    reconnect: () => undefined,
   };
   const identify = (identity: HostIdentity) => {
     replacement.identity = identity;

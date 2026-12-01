@@ -13,6 +13,7 @@ import {
   requestKnowledgeResidentCycle,
   enqueueInstructionCapture,
   instructionCandidateApplyAuthority,
+  readStoreInstructionPlanning,
 } from "@lervo/repository-knowledge-runtime";
 
 import { applyDurableInstructionCandidate } from "./durable-instruction-apply.js";
@@ -155,6 +156,8 @@ export async function intakeDurableInstruction(input: {
       queueForBackground({ ...input, reasonIds: [...new Set(reasonIds)].sort() });
     if (grounding.failed) return await background(grounding.durableInstruction.reasonIds);
     let plan: Awaited<ReturnType<typeof createDurableInstructionPlan>>;
+    // ADR-0687: once the store holds the owner rules, the statement is planned against them.
+    const store = await readStoreInstructionPlanning(input.repositoryRoot);
     try {
       plan = await createDurableInstructionPlan({
         repositoryRoot: input.repositoryRoot,
@@ -162,6 +165,8 @@ export async function intakeDurableInstruction(input: {
         requestDigest: sha256(input.request),
         resolverResultDigest: grounding.resolverResultDigest,
         instruction: grounding.durableInstruction,
+        // A restated inactive rule plans as ready, so it is stored and reactivated, not current.
+        ...(store === null ? {} : { readRule: store.readRule, readTarget: store.readTarget }),
       });
     } catch (error) {
       // Unusable rule text is retried in the background instead of dropping the owner's rule.

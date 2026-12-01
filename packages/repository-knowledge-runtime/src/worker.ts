@@ -10,7 +10,6 @@ import { loadConvergenceDelegation } from "./delegation.js";
 import { foregroundWorkPending } from "./foreground-admission.js";
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
-  processKnowledgeConvergence,
   processRepositoryKnowledgeJobs,
   requeueStalledRepositoryKnowledgeJobs,
   withProcessCostScope,
@@ -41,6 +40,7 @@ import {
 import { materializationTransactionState } from "./materialization-transaction.js";
 import type { ConvergenceOwnerVerdict } from "./convergence-owner-verdict.js";
 import { inspectConvergenceDebt } from "./status.js";
+import { processConvergenceByWriteRoute } from "./convergence-write-route.js";
 import {
   readMaintenanceObservation,
   recordMaintenanceObservation,
@@ -335,9 +335,8 @@ export async function runAutonomousKnowledgeWorker(input: {
     let convergence: KnowledgeConvergenceStatus;
     try {
       convergence = await withProcessCostScope("convergence", () =>
-        processKnowledgeConvergence({
-          events: input.storage.events,
-          artifacts: input.storage.artifacts,
+        processConvergenceByWriteRoute({
+          storage: input.storage,
           workerId: input.workerId,
           writableEventSchemaVersion: input.storage.writableEventSchemaVersion ?? 1,
           host: createConvergenceRuntimeHost(context),

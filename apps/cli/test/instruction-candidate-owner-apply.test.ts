@@ -388,7 +388,7 @@ describe("applying owner-stated rules without a review command (ADR-0545)", () =
 });
 
 describe("owner-stated rules the document layout refuses (#762)", () => {
-  it("parks a capacity refusal until the layout changes or an hour passes", async () => {
+  it("parks nothing: a capacity refusal is attempted again every cycle (ADR-0687, B5)", async () => {
     const wsl = await hubHost("owner");
     const generated = resolve(wsl.root, "docs/instructions/generated");
     await mkdir(generated, { recursive: true });
@@ -410,34 +410,30 @@ describe("owner-stated rules the document layout refuses (#762)", () => {
       (await readInstructionApplyFailures(wsl.root)).get(wsl.candidate.candidateId);
 
     expect(await apply(0)).toEqual({ applied: 0, deferred: 1 });
-    const refused = await failure();
-    expect(refused).toEqual({
+    expect(await failure()).toEqual({
       code: "document_directory_file_capacity_exceeded",
       firstFailedAt: "2026-11-30T00:00:00.000Z",
       lastFailedAt: "2026-11-30T00:00:00.000Z",
       attempts: 1,
-      layoutCapacityKey: expect.stringMatching(/^sha256:[a-f0-9]{64}$/u),
       // #834: the folder-full hold began with this refusal.
       capacityHoldSince: "2026-11-30T00:00:00.000Z",
     });
 
-    // The same layout refuses it again, so the cycle does not attempt it.
+    // The same layout refuses it again, and the next cycle still attempts it: nothing parks.
     expect(await apply(5)).toEqual({ applied: 0, deferred: 1 });
-    expect(await failure()).toEqual(refused);
-
-    // The hourly bound still retries an unchanged layout once.
-    expect(await apply(61)).toEqual({ applied: 0, deferred: 1 });
-    expect(await failure()).toMatchObject({
+    expect(await failure()).toEqual({
+      code: "document_directory_file_capacity_exceeded",
+      firstFailedAt: "2026-11-30T00:00:00.000Z",
+      lastFailedAt: "2026-11-30T00:05:00.000Z",
       attempts: 2,
-      lastFailedAt: "2026-11-30T01:01:00.000Z",
-      layoutCapacityKey: refused!.layoutCapacityKey,
+      capacityHoldSince: "2026-11-30T00:00:00.000Z",
     });
 
-    // Freeing a slot changes the capacity hash, so the next cycle applies the rule.
+    // Freeing a slot lets the very next cycle apply the rule.
     await rm(resolve(generated, "note-00.md"));
     await wsl.git("add", "-A");
     await wsl.git("commit", "-q", "-m", "free a slot");
-    expect(await apply(62)).toEqual({ applied: 1, deferred: 0 });
+    expect(await apply(6)).toEqual({ applied: 1, deferred: 0 });
     expect(await failure()).toBeUndefined();
     expect(await listDurableInstructionCandidates(wsl.root)).toEqual([]);
   });
@@ -642,53 +638,63 @@ describe("owner-stated rules the document layout refuses (#762)", () => {
     expect(await instructionHeldAtIntake(wsl.root, adds)).toBeNull();
   });
 
-  it("records the layout a refusal met after another rule applied in the same pass", async () => {
-    const wsl = await hubHost("owner");
-    await storeOwnerStatedCandidate(wsl.root, {
-      ...instruction,
-      title: "Implement directly",
-      statement: "Claude implements Lervo changes directly and uses Codex only for review.",
-    });
-    const generated = resolve(wsl.root, "docs/instructions/generated");
-    await mkdir(generated, { recursive: true });
-    for (let index = 0; index < MAXIMUM_GENERATED_INSTRUCTIONS; index += 1)
-      await writeFile(
-        resolve(generated, `note-${String(index).padStart(2, "0")}.md`),
-        `# Note ${index}\n\nKeep this note.\n`,
-      );
-    const commit = async (message: string) => {
-      await wsl.git("add", "-A");
-      await wsl.git("commit", "-q", "-m", message);
-    };
-    await commit("fill the generated rule directory");
-    const start = Date.parse("2026-11-30T00:00:00Z");
-    const apply = (minutes: number) =>
-      applyStoredInstructionCandidates({
-        repositoryRoot: wsl.root,
-        now: () => new Date(start + minutes * 60_000),
+  // Five commits and four apply passes on a Hub-coordinated host: slow under a full parallel run.
+  it(
+    "attempts a refused rule again after another rule applied in the same pass",
+    { timeout: 30_000 },
+    async () => {
+      const wsl = await hubHost("owner");
+      await storeOwnerStatedCandidate(wsl.root, {
+        ...instruction,
+        title: "Implement directly",
+        statement: "Claude implements Lervo changes directly and uses Codex only for review.",
+      });
+      const generated = resolve(wsl.root, "docs/instructions/generated");
+      await mkdir(generated, { recursive: true });
+      for (let index = 0; index < MAXIMUM_GENERATED_INSTRUCTIONS; index += 1)
+        await writeFile(
+          resolve(generated, `note-${String(index).padStart(2, "0")}.md`),
+          `# Note ${index}\n\nKeep this note.\n`,
+        );
+      const commit = async (message: string) => {
+        await wsl.git("add", "-A");
+        await wsl.git("commit", "-q", "-m", message);
+      };
+      await commit("fill the generated rule directory");
+      const start = Date.parse("2026-11-30T00:00:00Z");
+      const apply = (minutes: number) =>
+        applyStoredInstructionCandidates({
+          repositoryRoot: wsl.root,
+          now: () => new Date(start + minutes * 60_000),
+        });
+
+      // Both are refused while the folder is full.
+      expect(await apply(0)).toEqual({ applied: 0, deferred: 2 });
+      const refused = await readInstructionApplyFailures(wsl.root);
+      expect([...refused.values()].map((failure) => failure.attempts)).toEqual([1, 1]);
+
+      // One slot frees: the first candidate applies and fills it, so the second meets a full folder
+      // again. Nothing parks it: it was attempted, and its refusal counts a second attempt.
+      await rm(resolve(generated, "note-00.md"));
+      await commit("free one slot");
+      expect(await apply(5)).toEqual({ applied: 1, deferred: 1 });
+      const [waiting] = await listDurableInstructionCandidates(wsl.root);
+      expect(
+        (await readInstructionApplyFailures(wsl.root)).get(waiting!.candidateId),
+      ).toMatchObject({
+        code: "document_directory_file_capacity_exceeded",
+        attempts: 2,
+        lastFailedAt: "2026-11-30T00:05:00.000Z",
       });
 
-    // Both are refused while the folder is full.
-    expect(await apply(0)).toEqual({ applied: 0, deferred: 2 });
-    const refused = await readInstructionApplyFailures(wsl.root);
-    expect([...refused.values()].map((failure) => failure.attempts)).toEqual([1, 1]);
-
-    // One slot frees: the first candidate applies and fills it, so the second meets a full folder
-    // again, the layout it already recorded, and stays parked.
-    await rm(resolve(generated, "note-00.md"));
-    await commit("free one slot");
-    expect(await apply(5)).toEqual({ applied: 1, deferred: 1 });
-    const [waiting] = await listDurableInstructionCandidates(wsl.root);
-    const parked = (await readInstructionApplyFailures(wsl.root)).get(waiting!.candidateId);
-    expect(parked).toEqual(refused.get(waiting!.candidateId));
-
-    // A second freed slot is a layout it has not met, so the next pass applies it.
-    await rm(resolve(generated, "note-01.md"));
-    await commit("free another slot");
-    expect(await apply(10)).toEqual({ applied: 1, deferred: 0 });
-    expect(await listDurableInstructionCandidates(wsl.root)).toEqual([]);
-    expect(await readInstructionApplyFailures(wsl.root)).toEqual(new Map());
-  });
+      // A second freed slot lets the next pass apply it.
+      await rm(resolve(generated, "note-01.md"));
+      await commit("free another slot");
+      expect(await apply(10)).toEqual({ applied: 1, deferred: 0 });
+      expect(await listDurableInstructionCandidates(wsl.root)).toEqual([]);
+      expect(await readInstructionApplyFailures(wsl.root)).toEqual(new Map());
+    },
+  );
 });
 
 describe("owner-stated rules that arrive together or meet a failed commit (ADR-0545)", () => {

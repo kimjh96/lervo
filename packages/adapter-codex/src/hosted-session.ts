@@ -31,7 +31,10 @@ export function createCodexHostedSessionAdapter(executable = "codex"): HostedSes
     prepareLaunch(intent: HostedLaunchIntent): HostedLaunch {
       assertHostedLaunchIntent(intent, codexHostedCapabilities);
       const model = intent.model === undefined ? [] : ["--model", intent.model];
-      const instruction = intent.start.kind === "new" ? [intent.start.instruction] : [];
+      const instruction =
+        intent.start.kind === "new" && intent.start.instruction !== undefined
+          ? [intent.start.instruction]
+          : [];
       return {
         program: executable,
         arguments: [...model, ...instruction],

@@ -184,6 +184,16 @@ export function knowledgeRuleSetDigest(items: Iterable<KnowledgeItem>): string {
 
 export const EMPTY_KNOWLEDGE_MANIFEST_DIGEST = knowledgeManifestDigest([]);
 
+/** The item of a learned skill: one per skill name, so a new version replaces the old. */
+export function knowledgeSkillItemId(name: string): string {
+  return `skill_${sha256(name).slice("sha256:".length, "sha256:".length + 24)}`;
+}
+
+/** The document proposal of one source, such as a freshness candidate (ADR-0687). */
+export function knowledgeProposalItemId(sourceId: string): string {
+  return `proposal_${sha256(sourceId).slice("sha256:".length, "sha256:".length + 24)}`;
+}
+
 /** The profile item of an owner rule: the same digest under the `profile_` prefix. */
 export function knowledgeRuleProfileItemId(ruleId: string): string {
   return `profile_${ruleId.slice("rule_".length)}`;

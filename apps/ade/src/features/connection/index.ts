@@ -10,6 +10,5 @@ export {
   settleHostUpdate,
   updateFor,
 } from "./model/update";
-export { ConnectionStatus } from "./view/ConnectionStatus";
-export { AppUpdateNotice } from "./view/AppUpdateNotice";
-export { HostUpdateNotice } from "./view/HostUpdateNotice";
+export { bindPlannedHostRestart } from "./model/restart";
+export { FooterNotices } from "./view/FooterNotices";

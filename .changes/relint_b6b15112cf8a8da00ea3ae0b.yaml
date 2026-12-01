@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_b6b15112cf8a8da00ea3ae0b"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Knowledge store: a write whose rule profile changed since its base is decided again, intake plans against the store's rules, and a rule whose profile cannot be read is reported unreadable instead of delivered."
