@@ -7,6 +7,7 @@ import {
   AnchorProbeError,
   type AnchorProbes,
   type PlanLedger,
+  type PullRequestCi,
   type PullRequestNow,
 } from "@lervo/repository-knowledge";
 
@@ -54,8 +55,11 @@ export function createAnchorProbes(options: AnchorProbeOptions): AnchorProbes {
         await readable(repository);
         return null;
       }
-      const now = pullRequestOf(pull);
-      if (commit === undefined || !COMMIT.test(commit) || now.head.startsWith(commit.toLowerCase()))
+      const read = pullRequestOf(pull);
+      const named = commit !== undefined && COMMIT.test(commit) ? commit.toLowerCase() : undefined;
+      const ci = read.state === "open" ? await checksOf(gh, repository, named ?? read.head) : null;
+      const now = ci === null ? read : { ...read, ci };
+      if (commit === undefined || named === undefined || now.head.startsWith(named))
         return { ...now, commitOnBranch: commit === undefined ? null : true };
       // The named commit is on the branch when the head is ahead of it or the same.
       const compared = await forge(() =>
@@ -116,6 +120,69 @@ function pullRequestOf(text: string): Omit<PullRequestNow, "commitOnBranch"> {
     ...(merged && typeof pull.merge_commit_sha === "string"
       ? { mergeCommit: pull.merge_commit_sha.toLowerCase() }
       : {}),
+  };
+}
+
+const CHECKS_QUERY = `query($owner: String!, $name: String!, $commit: String!) {
+  repository(owner: $owner, name: $name) {
+    object(expression: $commit) {
+      ... on Commit { oid statusCheckRollup { state contexts { totalCount } } }
+    }
+  }
+}`;
+
+/**
+ * One commit's checks in one request: GitHub's rollup counts check runs and commit statuses
+ * together, and its state is pending until every one finished. Null when the forge does not know
+ * the commit, such as after a force-push removed it.
+ */
+async function checksOf(
+  gh: Runner,
+  repository: string,
+  commit: string,
+): Promise<PullRequestCi | null> {
+  const [owner, name] = repository.split("/") as [string, string];
+  const answer = await forge(() =>
+    gh([
+      "api",
+      "graphql",
+      "-f",
+      `query=${CHECKS_QUERY}`,
+      "-f",
+      `owner=${owner}`,
+      "-f",
+      `name=${name}`,
+      "-f",
+      `commit=${commit}`,
+    ]),
+  );
+  return answer === null ? null : ciOf(answer);
+}
+
+/** The summary from the rollup answer; a commit with no rollup has no checks yet. */
+function ciOf(text: string): PullRequestCi | null {
+  const answer = JSON.parse(text) as {
+    data?: {
+      repository?: {
+        object?: {
+          oid?: string;
+          statusCheckRollup?: { state?: string; contexts?: { totalCount?: number } } | null;
+        } | null;
+      } | null;
+    };
+  };
+  const commit = answer.data?.repository?.object;
+  if (typeof commit?.oid !== "string") return null;
+  const rollup = commit.statusCheckRollup ?? null;
+  const checkCount = rollup?.contexts?.totalCount ?? 0;
+  // `EXPECTED` is a required status nothing has reported yet; it has not finished either.
+  const allCompleted =
+    checkCount > 0 && rollup?.state !== "PENDING" && rollup?.state !== "EXPECTED";
+  return {
+    headSha: commit.oid.toLowerCase(),
+    checkCount,
+    allCompleted,
+    conclusion: !allCompleted ? null : rollup?.state === "SUCCESS" ? "success" : "failure",
   };
 }
 
