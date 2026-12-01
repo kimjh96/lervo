@@ -1,6 +1,3 @@
-import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
-
 import { sha256 } from "./integrity.js";
 import type { KnowledgeFileOperation } from "./types.js";
 
@@ -31,15 +28,6 @@ export function generatedRuleScopePaths(content: string): string[] | null {
   return paths.sort();
 }
 
-async function existing(root: string, path: string): Promise<string | null> {
-  try {
-    return await readFile(resolve(root, path), "utf8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw error;
-  }
-}
-
 /** The rule ID of a generated rule's path: its file name without `.md`. */
 const ruleIdOf = (path: string): string => path.slice(path.lastIndexOf("/") + 1, -".md".length);
 
@@ -55,7 +43,8 @@ const ruleIdOf = (path: string): string => path.slice(path.lastIndexOf("/") + 1,
  * is reported as `replacement_not_declared` or `replacement_not_named`.
  */
 export async function planDurableInstructionReplacements(input: {
-  repositoryRoot: string;
+  /** Reads a generated rule's current text by its path, or null when there is none. */
+  readRule: (path: string) => Promise<string | null>;
   replaces: readonly string[];
   scopePaths: readonly string[];
   targetPath: string;
@@ -77,7 +66,7 @@ export async function planDurableInstructionReplacements(input: {
       skipped.add("replacement_not_generated_rule");
       continue;
     }
-    const content = await existing(input.repositoryRoot, path);
+    const content = await input.readRule(path);
     if (content === null) {
       skipped.add("replacement_absent");
       continue;

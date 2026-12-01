@@ -40,6 +40,7 @@ export class SessionHostClient implements SessionHost, HostReplacement {
   private readonly stateListeners = new Set<Listener<ConnectionState>>();
   private readonly identityListeners = new Set<Listener<HostIdentity>>();
   private readonly requests: Requests;
+  private readonly cancel: (timer: ReturnType<typeof setTimeout>) => void;
 
   constructor(
     private readonly transport: HostTransport,
@@ -52,10 +53,11 @@ export class SessionHostClient implements SessionHost, HostReplacement {
       readonly requestPrefix?: string;
     } = {},
   ) {
+    this.cancel = options.cancel ?? ((timer) => clearTimeout(timer));
     this.requests = new Requests({
       send: (message) => this.send(message),
       schedule,
-      cancel: options.cancel ?? ((timer) => clearTimeout(timer)),
+      cancel: this.cancel,
       prefix: options.requestPrefix ?? Date.now().toString(36),
     });
   }
@@ -129,6 +131,17 @@ export class SessionHostClient implements SessionHost, HostReplacement {
       this.restartRequested = false;
       throw failure;
     }
+  }
+
+  /**
+   * Tries again at once while the session host could not be started, instead of after the retry's
+   * wait, which starts from the first one again.
+   */
+  reconnect(): void {
+    if (this.state !== "unavailable" || this.timer === undefined) return;
+    this.cancel(this.timer);
+    this.retryMs = FIRST_RETRY_MS;
+    void this.connect();
   }
 
   private subscribe<T>(listeners: Set<Listener<T>>, listener: Listener<T>): () => void {

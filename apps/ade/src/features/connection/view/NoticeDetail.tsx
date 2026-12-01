@@ -1,0 +1,49 @@
+import { FormattedMessage, FormattedTime } from "react-intl";
+
+import type { Notice } from "../model/notices";
+import styles from "./FooterNotices.module.css";
+
+/**
+ * What a footer notice's line leaves out, in two lines or fewer, aligned with its sentence. Only
+ * the notices that count have one; the waits and the passing line say all they mean.
+ */
+export function NoticeDetail(props: { notice: Notice }) {
+  const { notice } = props;
+  return <p className={styles.detail}>{detailOf(notice)}</p>;
+}
+
+function detailOf(notice: Notice) {
+  switch (notice.kind) {
+    case "startFailed":
+      return (
+        <FormattedMessage
+          id="connection.notice.startFailed.detail"
+          values={{ code: notice.code }}
+        />
+      );
+    case "hubUnreachable":
+      return (
+        <FormattedMessage
+          id="connection.notice.hubUnreachable.detail"
+          values={{
+            since: <FormattedTime value={notice.since} hour="numeric" minute="2-digit" />,
+          }}
+        />
+      );
+    case "restartFailed":
+      return (
+        <FormattedMessage
+          id="connection.notice.restartFailed.detail"
+          values={{ code: notice.code }}
+        />
+      );
+    case "updated":
+      return notice.stopsTurns ? (
+        <FormattedMessage id="connection.notice.updated.stopsTurns" />
+      ) : (
+        <FormattedMessage id="connection.notice.updated.keepsWorking" />
+      );
+    default:
+      return null;
+  }
+}

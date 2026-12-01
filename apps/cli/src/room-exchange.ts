@@ -161,7 +161,7 @@ export class RoomExchange {
         const { code, workspace } = crossing.line;
         events.push(this.notice(code, { agent: agent.displayName, workspace }));
         const crossed = crossingText(crossing, self, text);
-        deliveries.push(this.cross(crossing, agent.agentId, self, crossed, depth + 1));
+        deliveries.push(this.cross(context, crossing, agent.agentId, self, crossed, depth + 1));
         continue;
       }
       if (target.reason === "mention")
@@ -253,7 +253,7 @@ export class RoomExchange {
     const delivery =
       crossing === null
         ? this.deliver(context, agent.agentId, depth + 1, self, text)
-        : this.cross(crossing, agent.agentId, self, text, depth + 1);
+        : this.cross(context, crossing, agent.agentId, self, text, depth + 1);
     return { events: [], deliveries: [delivery] };
   }
 
@@ -295,8 +295,15 @@ export class RoomExchange {
     return receipt;
   }
 
-  /** A turn that crosses to another conversation; the session host joins its agent there. */
+  /**
+   * A turn that crosses to another conversation; the session host joins its agent there. It is a
+   * mention like any other: recorded in the conversation it goes to, where its delivered turn runs
+   * and where the receiver's note of that turn belongs, so its receipt and the claim on its end hold
+   * across conversations. Whether its agent joins there is not known here, so the
+   * record never says it does.
+   */
   private cross(
+    context: RoomContext,
     crossing: Crossing,
     agentId: string,
     from: TeamAgent,
@@ -306,7 +313,29 @@ export class RoomExchange {
     const deliveryId = this.newId();
     if (crossing.reason === "report")
       this.crossings.reportDelivered(crossing, from.agentId, agentId, deliveryId);
-    this.routing.made({ deliveryId, depth, from: from.displayName, origin: crossing.origin });
+    const there = {
+      workspaceId: crossing.workspaceId,
+      ...(context.repositoryRoot === undefined ? {} : { repositoryRoot: context.repositoryRoot }),
+      ...(context.provider === undefined ? {} : { provider: context.provider }),
+    };
+    const mention = this.ledger.mentioned(
+      there,
+      {
+        deliveryId,
+        fromAgentId: from.agentId,
+        toAgentId: agentId,
+        depth: Math.min(depth, EXCHANGE_DEPTH),
+      },
+      false,
+    );
+    this.routing.made({
+      deliveryId,
+      depth,
+      from: from.displayName,
+      origin: crossing.origin,
+      digest: deliveryDigest(text),
+      ...(mention === undefined ? {} : { mention }),
+    });
     return { deliveryId, workspaceId: crossing.workspaceId, agentId, sessionId: null, text };
   }
 }

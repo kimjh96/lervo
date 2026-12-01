@@ -1,0 +1,73 @@
+// Where a knowledge writer in this checkout writes (ADR-0687, rollout step 4): the repository while
+// it holds its knowledge, the host store once it moved, or nowhere yet when this checkout's event
+// writer is older than the store's schema. Every owner-knowledge writer asks here before it writes.
+import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
+import { knowledgeAuthority } from "@lervo/repository-knowledge";
+
+import { knowledgeStoreWritable, readKnowledgeStore } from "./knowledge-store.js";
+
+/**
+ * Where an owner rule captured in this checkout goes (product owner, 2026-12-01). Two clones of a
+ * project on one host share its store but each activates its own event writer. Once the project's
+ * authority is `store`, a clone whose writer is older than schema 20 can write neither the store
+ * nor its own rule files, which no store reader reads. Its captured rule is therefore held in its
+ * capture queue, with attention that the rule applies after an upgrade, and retried once the
+ * follower activates schema 20 there. Nothing is dropped and nothing goes where no one reads it.
+ */
+export type KnowledgeOwnerWriteRoute =
+  | { route: "repository" }
+  | { route: "store" }
+  | {
+      route: "held";
+      reason: "knowledge_writer_upgrade_pending";
+      writableEventSchemaVersion: number;
+    };
+
+export function knowledgeOwnerWriteRoute(storage: KnowledgeStoreStorage): KnowledgeOwnerWriteRoute {
+  if (knowledgeAuthority(readKnowledgeStore(storage), storage.manifest.projectId) === "repository")
+    return { route: "repository" };
+  if (knowledgeStoreWritable(storage)) return { route: "store" };
+  return {
+    route: "held",
+    reason: "knowledge_writer_upgrade_pending",
+    writableEventSchemaVersion: storage.writableEventSchemaVersion ?? 1,
+  };
+}
+
+export const KNOWLEDGE_WRITER_UPGRADE_PENDING = "knowledge_writer_upgrade_pending";
+
+/**
+ * The project's knowledge is in the store, and this checkout's event writer cannot write it yet.
+ * What the writer would have written waits, and is written once the follower activates schema 20
+ * here. An owner rule stays in the capture queue; derived knowledge is derived again then.
+ */
+export class KnowledgeWriterUpgradePendingError extends Error {
+  readonly code = KNOWLEDGE_WRITER_UPGRADE_PENDING;
+
+  constructor(readonly writableEventSchemaVersion: number) {
+    super(
+      `Held, not in force: this project's knowledge is in the Lervo store, which takes event schema 20, and this checkout writes schema ${writableEventSchemaVersion}. It applies after this checkout upgrades (lervo upgrade); nothing is lost.`,
+    );
+    this.name = "KnowledgeWriterUpgradePendingError";
+  }
+}
+
+/** Runs `use` with the project's host knowledge store open, and closes it after. */
+export async function withKnowledgeStoreAt<T>(
+  repositoryRoot: string,
+  use: (storage: KnowledgeStoreStorage) => Promise<T>,
+): Promise<T> {
+  const storage = await openKnowledgeStoreStorage(repositoryRoot);
+  try {
+    return await use(storage);
+  } finally {
+    await storage.close();
+  }
+}
+
+/** The route of an owner-knowledge write from this checkout. */
+export function readKnowledgeOwnerWriteRoute(
+  repositoryRoot: string,
+): Promise<KnowledgeOwnerWriteRoute> {
+  return withKnowledgeStoreAt(repositoryRoot, async (storage) => knowledgeOwnerWriteRoute(storage));
+}

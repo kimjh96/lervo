@@ -66,11 +66,11 @@ export function initialKnowledgeRuleProfile(
 }
 
 /**
- * The rule's lifecycle now. A profile decided on the rule's current text holds. Once the owner
- * rewrites the rule, the rewrite is the owner stating it again, and the owner can change any
- * decision by saying so: the state, scope, and weight follow the new text, so a dormant,
- * superseded, or retired rule the owner rewrites is delivered again. Only a weight Lervo raised on
- * violations stays, and only while the new text names no weight of its own.
+ * The rule's lifecycle now. A profile decided on the rule's current text holds. The owner writer
+ * stores a profile on the text it writes, so text a profile was not decided on changed without
+ * the owner: a migration import, formatting, or a Lervo write. That change moves only `basedOn`
+ * and the scope the text names; the state and a weight Lervo raised stay, so a dormant rule stays
+ * dormant (rule lifecycle, "Where the lifecycle is stored").
  */
 export function currentKnowledgeRuleProfile(
   rule: KnowledgeRuleProfile,
@@ -78,11 +78,53 @@ export function currentKnowledgeRuleProfile(
 ): StoredKnowledgeRuleProfile {
   if (stored === null || stored.ruleId !== rule.ruleId) return initialKnowledgeRuleProfile(rule);
   if (stored.basedOn === rule.contentHash) return stored;
-  const keepRaise = stored.raisedByLervo && rule.weightStated !== true;
-  return {
-    ...initialKnowledgeRuleProfile(rule),
-    weight: keepRaise ? stored.weight : rule.weight,
+  return { ...stored, basedOn: rule.contentHash, scope: rule.scope };
+}
+
+/** A transition an owner statement made, for the event its version records. */
+export interface OwnerStatedKnowledgeRuleChange {
+  profile: StoredKnowledgeRuleProfile;
+  /** `fromState` is null for a rule the store did not hold; null when the state is unchanged. */
+  state: {
+    fromState: KnowledgeRuleProfile["state"] | null;
+    toState: KnowledgeRuleProfile["state"];
+  } | null;
+  /** Null when the weight is unchanged or the rule is new. */
+  weight: {
+    fromWeight: KnowledgeRuleProfile["weight"];
+    toWeight: KnowledgeRuleProfile["weight"];
+  } | null;
+}
+
+/**
+ * The profile an owner statement of a rule's text gives it. The statement is the owner stating
+ * the rule again, and the owner can change any decision by saying so: its state, scope, and weight
+ * follow the new text, so a dormant, superseded, or retired rule the owner rewrites is active
+ * again unless the text names another state. A weight Lervo raised on violations stays only while
+ * the text names no weight of its own. `previous` is the rule's current profile, or null for a
+ * rule the store does not hold yet.
+ */
+export function ownerStatedKnowledgeRuleProfile(
+  rule: KnowledgeRuleProfile,
+  previous: StoredKnowledgeRuleProfile | null,
+): OwnerStatedKnowledgeRuleChange {
+  const stated = initialKnowledgeRuleProfile(rule);
+  const keepRaise = previous?.raisedByLervo === true && rule.weightStated !== true;
+  const profile: StoredKnowledgeRuleProfile = {
+    ...stated,
+    weight: keepRaise ? previous.weight : stated.weight,
     raisedByLervo: keepRaise,
+  };
+  return {
+    profile,
+    state:
+      previous?.state === profile.state
+        ? null
+        : { fromState: previous?.state ?? null, toState: profile.state },
+    weight:
+      previous === null || previous.weight === profile.weight
+        ? null
+        : { fromWeight: previous.weight, toWeight: profile.weight },
   };
 }
 

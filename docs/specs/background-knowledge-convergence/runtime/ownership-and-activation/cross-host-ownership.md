@@ -98,6 +98,8 @@ A non-owner cycle returns `{ status: "waiting_owner", owner, convergence }`. `co
 
 ## Publication
 
+Publication carries Lervo knowledge only while a repository's knowledge authority is `repository`. Once migration sets `store` ([ADR-0687](../../../../decisions/knowledge/store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md)), every knowledge writer routes through `knowledgeOwnerWriteRoute`: it writes the host store or waits, and makes no knowledge commit to publish. A clone on the same host whose event writer is older than schema 20 writes neither, and its captured owner rules stay queued with `knowledge_writer_upgrade_pending` until its follower activates schema 20. [The store contract](../../../../specifications/knowledge/knowledge-store.md#stores-and-writers) lists each writer's routes.
+
 The owner's resident runs one publication after each cycle, as [ADR-0466](../../../../decisions/coordination/sync/0466-coordinate-cross-host-knowledge-convergence-with-a-hub-owner-lease.md#publication-to-the-shared-remote) defines. `lervo knowledge convergence owner publish [--json]` runs the same step once. The step makes no network call when no unpublished knowledge commit exists and no pull request is open or failed.
 
 | Effect         | Command on the owner host                                                                        | Guard                                                                                                                                         |

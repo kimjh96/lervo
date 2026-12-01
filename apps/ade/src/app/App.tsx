@@ -1,7 +1,12 @@
 import { useEffect } from "react";
 import { createIntl, RawIntlProvider } from "react-intl";
 
-import { bindAppUpdate, bindConnection, bindHostUpdate } from "../features/connection";
+import {
+  bindAppUpdate,
+  bindConnection,
+  bindHostUpdate,
+  bindPlannedHostRestart,
+} from "../features/connection";
 import { bindProjects, useProjectStore } from "../features/projects";
 import { bindProviders } from "../features/providers";
 import { bindAgentMarks, bindProfile, bindTeamChanges } from "../features/agents";
@@ -43,6 +48,7 @@ export function App(props: { adapters: Adapters; notifier: Notifier }) {
     const unbind = [
       bindConnection(host),
       bindHostUpdate(replacement, host),
+      bindPlannedHostRestart(application, replacement),
       // A newer bundle is installed while the window is open, so the check repeats while seen.
       bindAppUpdate(application, (check) => whileSeen(check, appUpdateCheckMs)),
       bindWorkspaces({

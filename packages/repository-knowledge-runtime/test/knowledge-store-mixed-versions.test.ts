@@ -11,7 +11,13 @@ import {
   resolveProjectPaths,
 } from "@lervo/project";
 import type { ProjectStorage } from "@lervo/project-storage";
-import { knowledgeRuleSetDigest, sha256 } from "@lervo/repository-knowledge";
+import {
+  initialKnowledgeRuleProfile,
+  knowledgeRuleProfile,
+  knowledgeRuleSetDigest,
+  serializeKnowledgeRuleProfile,
+  sha256,
+} from "@lervo/repository-knowledge";
 import { afterEach, expect, it } from "vitest";
 
 import {
@@ -226,7 +232,8 @@ it("folds a rule_profile version without changing the rules, their digest, or de
       writer: "local",
     });
   };
-  await write("a", 0, "owner_rule", ruleId, "# Rule\n\nRespond to the owner in Korean.\n");
+  const text = "# Rule\n\nRespond to the owner in Korean.\n";
+  await write("a", 0, "owner_rule", ruleId, text);
   const view = async () => {
     const ledger = readKnowledgeStore(storage);
     const deliverable = await readDeliverableKnowledgeRules(storage, root);
@@ -241,7 +248,15 @@ it("folds a rule_profile version without changing the rules, their digest, or de
   expect(before.authority).toBe("store");
   expect(before.rules).toHaveLength(1);
 
-  await write("b", 1, "rule_profile", `profile_${"a".repeat(24)}`, '{"state":"dormant"}\n');
+  // A profile that says what the text says changes no rule and no delivery.
+  const profile = initialKnowledgeRuleProfile(knowledgeRuleProfile(ruleId, text, sha256(text))!);
+  await write(
+    "b",
+    1,
+    "rule_profile",
+    `profile_${"a".repeat(24)}`,
+    new TextDecoder().decode(serializeKnowledgeRuleProfile(profile)),
+  );
   const ledger = readKnowledgeStore(storage);
   expect(ledger.version).toBe(2);
   expect(ledger.items.get(`profile_${"a".repeat(24)}`)?.kind).toBe("rule_profile");
@@ -252,4 +267,11 @@ it("folds a rule_profile version without changing the rules, their digest, or de
       .map((event) => event.schemaVersion),
   ).toEqual([20, 20]);
   expect(await view()).toEqual(before);
+
+  // A profile that cannot be read never falls back to the text's frontmatter, which could deliver
+  // a dormant rule as active: the rule is unreadable instead (Orin, #872).
+  await write("c", 2, "rule_profile", `profile_${"a".repeat(24)}`, '{"state":"dormant"}\n');
+  const unreadable = await readDeliverableKnowledgeRules(storage, root);
+  expect(unreadable.rules).toEqual([]);
+  expect(unreadable.unreadable).toEqual([ruleId]);
 });

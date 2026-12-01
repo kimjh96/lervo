@@ -17,11 +17,11 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   acknowledgeKnowledge,
   KnowledgeStoreError,
-  knowledgeOwnerWriteRoute,
   readKnowledgeContent,
   readKnowledgeStore,
   writeKnowledge,
 } from "../src/knowledge-store.js";
+import { knowledgeOwnerWriteRoute } from "../src/knowledge-write-route.js";
 
 const roots: string[] = [];
 const opened: ProjectStorage[] = [];

@@ -11,7 +11,6 @@ import {
   inspectDurableInstructionCatalog,
   loadDurableInstructionCandidate,
   loadRepositoryKnowledgePolicy,
-  removeDurableInstructionCandidate,
   scanConfiguredRepositoryKnowledge,
   sha256,
   withDurableInstructionCandidateLock,
@@ -29,15 +28,16 @@ import {
   type InstructionCandidateApplyAuthority,
   restoreUncommittedRuleDeletions,
 } from "./instruction-candidate-apply-authority.js";
-import { recordInstructionCandidateResolution } from "./instruction-candidate-exchange-state.js";
 import { collectLocalKnowledgeSources } from "./knowledge-supplemental-sources.js";
+import { applyCandidateByRoute } from "./durable-instruction-store-apply.js";
+import {
+  resolveAppliedCandidate,
+  type AppliedDurableInstruction,
+} from "./durable-instruction-resolution.js";
+
+export type { AppliedDurableInstruction } from "./durable-instruction-resolution.js";
 
 export { LERVO_INSTRUCTION_SETTLER } from "./instruction-candidate-apply-digest.js";
-
-function plainCandidate(candidate: DurableInstructionCandidateInspection) {
-  const { candidateHash: _hash, artifactPath: _path, ...plain } = candidate;
-  return plain;
-}
 
 /**
  * ADR-0467: on a Hub-coordinated host only the ADR-0466 convergence owner applies, because it is
@@ -78,20 +78,6 @@ export class InstructionCommitPendingError extends Error {
   }
 }
 
-export interface AppliedDurableInstruction {
-  schemaVersion: 1;
-  status: "applied" | "current";
-  candidateId: string;
-  planId: string;
-  ruleId: string;
-  targetPath: string;
-  replacedPaths: string[];
-  /** Rules the candidate listed as replaced without naming them; they stay (issue #830). */
-  heldReplacementPaths: string[];
-  appliedAt: string;
-  commitHash: string | null;
-}
-
 /**
  * ADR-0545: a Hub owner settles a candidate only once its rule commit exists, so other hosts never
  * drop a candidate whose rule cannot reach them through Git. A retry reuses an earlier commit.
@@ -129,17 +115,7 @@ async function settleAppliedCandidate(input: {
     )
       throw new InstructionCommitPendingError();
   }
-  await recordInstructionCandidateResolution({
-    repositoryRoot: input.repositoryRoot,
-    candidate: plainCandidate(input.candidate),
-    resolution: "applied",
-    resolvedAt: input.now,
-  });
-  await removeDurableInstructionCandidate({
-    repositoryRoot: input.repositoryRoot,
-    candidateId: input.candidate.candidateId,
-    expectedCandidateHash: input.candidate.candidateHash,
-  });
+  await resolveAppliedCandidate(input);
   return commitHash;
 }
 
@@ -260,6 +236,8 @@ async function applyLockedCandidate(input: {
   const authority = await instructionCandidateApplyAuthority(input.repositoryRoot);
   if (authority.status === "owner_elsewhere")
     throw new InstructionApplyOwnerElsewhereError(authority.reason, authority.holderLabel);
+  const routed = await applyCandidateByRoute(input, candidate);
+  if (routed !== null) return routed;
   if (!(await checkoutOnBaseBranch(input.repositoryRoot)).onBase)
     throw new InstructionApplyNotOnBaseError();
   const storage = await openProjectStorage(input.repositoryRoot);

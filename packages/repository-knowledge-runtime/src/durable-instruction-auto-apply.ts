@@ -2,9 +2,9 @@ import { listDurableInstructionCandidates } from "@lervo/repository-knowledge";
 
 import { checkoutOnBaseBranch } from "./checkout-base-branch.js";
 import { applyDurableInstructionCandidate } from "./durable-instruction-apply.js";
-import { instructionCapacityParking, layoutCapacityFailure } from "./instruction-apply-capacity.js";
 import { instructionCandidateApplyAuthority } from "./instruction-candidate-apply-authority.js";
 import { noticeInstructionCapacityHold, withCapacityHold } from "./instruction-capacity-hold.js";
+import { readKnowledgeOwnerWriteRoute } from "./knowledge-write-route.js";
 import {
   instructionApplyFailureCode,
   nextInstructionApplyFailure,
@@ -25,8 +25,10 @@ export interface InstructionCandidateApplyResult {
  * whatever the rule's risk or authority, so nothing here waits for the owner. Both the CLI host and
  * the node-runtime worker call this, so every host behaves the same (ADR-0594). A candidate that
  * fails stays for the next cycle, and its failure code is recorded for attention. A candidate the
- * layout refused waits until the layout's capacity hash changes, or for an hour (#762). A candidate
- * the full rule folder refuses is reported in the learned notice when its hold begins (#834).
+ * full rule folder refuses is reported in the learned notice when its hold begins (#834). Every
+ * stored candidate is attempted each cycle: nothing parks it (ADR-0687 removed capacity parking,
+ * because once the store holds the rules no folder bounds them). A checkout whose event writer
+ * cannot write the store yet records `knowledge_writer_upgrade_pending` and retries next cycle.
  */
 export async function applyStoredInstructionCandidates(input: {
   repositoryRoot: string;
@@ -36,39 +38,36 @@ export async function applyStoredInstructionCandidates(input: {
   const authority = await instructionCandidateApplyAuthority(input.repositoryRoot);
   if (authority.status === "owner_elsewhere") return result;
   const candidates = await listDurableInstructionCandidates(input.repositoryRoot);
-  // ADR-0610: off the base branch every candidate waits, so no rule lands in the owner's work.
-  if (!(await checkoutOnBaseBranch(input.repositoryRoot)).onBase)
+  // ADR-0610: off the base branch every candidate waits, so no rule lands in the owner's work. A
+  // rule the store holds touches no checkout bytes, so only the repository route waits.
+  const route =
+    candidates.length === 0
+      ? null
+      : await readKnowledgeOwnerWriteRoute(input.repositoryRoot).catch(() => null);
+  if (
+    (route === null || route.route === "repository") &&
+    !(await checkoutOnBaseBranch(input.repositoryRoot)).onBase
+  )
     return { applied: 0, deferred: candidates.length };
   const previous = await readInstructionApplyFailures(input.repositoryRoot);
   const failures = new Map<string, InstructionApplyFailure>();
-  const capacity = instructionCapacityParking(input.repositoryRoot, input.now);
   for (const candidate of candidates) {
     const prior = previous.get(candidate.candidateId);
-    // #762: the layout that refused it is unchanged, so another attempt would fail the same way.
-    if (await capacity.parked(prior).catch(() => false)) {
-      result.deferred += 1;
-      failures.set(candidate.candidateId, prior!);
-      continue;
-    }
     try {
       await applyDurableInstructionCandidate({
         repositoryRoot: input.repositoryRoot,
         candidateId: candidate.candidateId,
         now: input.now(),
       });
-      capacity.attempted();
       result.applied += 1;
     } catch (error) {
-      capacity.attempted();
       result.deferred += 1;
-      const code = instructionApplyFailureCode(error);
       const failure = withCapacityHold(
         prior,
         nextInstructionApplyFailure(
           prior,
-          code,
+          instructionApplyFailureCode(error),
           input.now().toISOString(),
-          layoutCapacityFailure(code) ? await capacity.current().catch(() => undefined) : undefined,
         ),
       );
       failures.set(candidate.candidateId, failure);
