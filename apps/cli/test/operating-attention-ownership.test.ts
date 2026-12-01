@@ -173,6 +173,16 @@ describe("attention authority at consequential effects", () => {
       ageSeconds: 3600,
       since: healthNow.toISOString(),
     },
+    agent_memory_capture_skipped: {
+      ...base,
+      kind: "agent_memory_capture_skipped",
+      state: "action_required",
+      itemId: "agent_memory_capture_skipped",
+      reason: "launch_records_unreadable",
+      since: healthNow.toISOString(),
+      ageSeconds: 60,
+      count: 2,
+    },
     workspace_worktree_foreign: {
       ...base,
       kind: "workspace_worktree_foreign",
@@ -246,6 +256,8 @@ describe("attention authority at consequential effects", () => {
     ["git_index_lock_stale", "owner", true],
     // The file set aside is the only record of what the room lost, so only the owner removes it.
     ["room_routing_unreadable", "owner", true],
+    // No agent is known, so only the owner can look at the launch records.
+    ["agent_memory_capture_skipped", "owner", true],
     // The directory may hold an agent's work, so only the owner restores or moves it.
     ["workspace_worktree_foreign", "owner", true],
     // The resident hosts the owner's work, so only the owner chooses when it restarts.

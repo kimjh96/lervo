@@ -256,6 +256,22 @@ export interface RoomRoutingUnreadableAttentionItemV1 extends OperatingAttention
 }
 
 /**
+ * Agent turns whose memory capture a `Stop` skipped (ADR-0693): it could not read the hosted
+ * launch records, so it could not tell which agent the session runs as and queued nothing rather
+ * than guess. The item stands until a later `Stop` reads the records again. One item per checkout.
+ */
+export interface AgentMemoryCaptureSkippedAttentionItemV1 extends OperatingAttentionItemBaseV1 {
+  kind: "agent_memory_capture_skipped";
+  state: "action_required";
+  reason: "launch_records_unreadable";
+  /** The newest such `Stop`. */
+  since: string;
+  ageSeconds: number;
+  /** How many turns were skipped since the records last read. */
+  count: number;
+}
+
+/**
  * A directory that stands where a hosted conversation's worktree was made, and that the
  * repository does not list as a worktree (Lervo ADE rooms, "A session's worktree"). Turns and
  * joins that need the worktree fail with `workspace_worktree_foreign` while it stands, and Lervo
@@ -360,6 +376,7 @@ export type OperatingAttentionItemV1 =
   | HeldEffectAttentionItemV1
   | GitIndexLockStaleAttentionItemV1
   | RoomRoutingUnreadableAttentionItemV1
+  | AgentMemoryCaptureSkippedAttentionItemV1
   | WorkspaceWorktreeForeignAttentionItemV1
   | CliResidentStaleAttentionItemV1
   | KnowledgeConvergenceOwnerAttentionItemV1

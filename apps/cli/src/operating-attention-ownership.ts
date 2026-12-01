@@ -88,19 +88,12 @@ export function attributeOperatingAttention(
       recommendation = "Assess queued owner turns once a convergence delegation is active";
       inspectCommand = "lervo knowledge convergence doctor --json";
       break;
-    // ADR-0561: a held foreground effect is Lervo debt retried by the next run, never owner work.
     case "held_effect":
-      actor = item.effect === "capability_install" ? "capability installer" : "repository upgrade";
-      waitingSince = item.since;
-      recommendation =
-        item.reasonCode === "owner_hold" || item.reasonCode === "owner_restored"
-          ? "Held by the owner; lervo repository release --root <repository> releases it"
-          : `Retry ${item.subject} once its plan or provider changes`;
-      inspectCommand =
-        item.effect === "capability_install" ? "lervo capability list" : "lervo upgrade";
+      ({ actor, waitingSince, recommendation, inspectCommand } = heldEffectStep(item));
       break;
     case "git_index_lock_stale":
     case "room_routing_unreadable":
+    case "agent_memory_capture_skipped":
     case "workspace_worktree_foreign":
     case "cli_resident_stale":
       ({ actor, consequence, waitingSince, recommendation, inspectCommand } = ownerStep(item));
@@ -185,6 +178,20 @@ function waitedMilliseconds(waitingSince: string | null, now: Date): number | nu
   return Math.max(0, now.getTime() - since);
 }
 
+/** ADR-0561: a held foreground effect is Lervo debt retried by the next run, never owner work. */
+function heldEffectStep(item: Extract<OperatingAttentionItemV1, { kind: "held_effect" }>) {
+  return {
+    actor: item.effect === "capability_install" ? "capability installer" : "repository upgrade",
+    waitingSince: item.since,
+    recommendation:
+      item.reasonCode === "owner_hold" || item.reasonCode === "owner_restored"
+        ? "Held by the owner; lervo repository release --root <repository> releases it"
+        : `Retry ${item.subject} once its plan or provider changes`,
+    inspectCommand:
+      item.effect === "capability_install" ? "lervo capability list" : "lervo upgrade",
+  };
+}
+
 /**
  * The owner's own step for an item Lervo must not resolve itself: Lervo never deletes the owner's
  * file or stops the owner's process.
@@ -196,6 +203,7 @@ function ownerStep(
       kind:
         | "git_index_lock_stale"
         | "room_routing_unreadable"
+        | "agent_memory_capture_skipped"
         | "workspace_worktree_foreign"
         | "cli_resident_stale";
     }
@@ -208,6 +216,15 @@ function ownerStep(
       consequence: "owner_host_file",
       waitingSince: null,
       recommendation: `Restore ${item.path} as a worktree of the repository, or move it away`,
+      inspectCommand: ATTENTION,
+    };
+  // ADR-0693: a Stop cannot repair the host's launch records; only the owner can look at them.
+  if (item.kind === "agent_memory_capture_skipped")
+    return {
+      actor: "owner",
+      consequence: "owner_host_file",
+      waitingSince: item.since,
+      recommendation: "Make the hosted launch records readable again",
       inspectCommand: ATTENTION,
     };
   if (item.kind === "room_routing_unreadable")
