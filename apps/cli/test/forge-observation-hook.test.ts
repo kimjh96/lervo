@@ -1,4 +1,8 @@
-import type { ForgeObservation } from "@lervo/repository-knowledge";
+import {
+  EMPTY_FORGE_OBSERVATION_LOG,
+  reviewCommentsOn,
+  type ForgeObservation,
+} from "@lervo/repository-knowledge";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -291,6 +295,22 @@ describe("the PostToolUse observation hook", () => {
         toolUseId: "toolu_c",
       },
     ]);
+    // The holder's own comment from that call is nobody's, so it cannot end the holder's wait.
+    const comment: ForgeObservation = {
+      anchor: pr(885) as ForgeObservation["anchor"],
+      event: "review_commented",
+      agentId: null,
+      source: "poll",
+      occurredAt: new Date(Date.parse(at) + 2_000).toISOString(),
+      forgeId: "IC_holder",
+      ownAccount: true,
+    };
+    expect(
+      reviewCommentsOn(
+        { ...EMPTY_FORGE_OBSERVATION_LOG, observations: [...fake.recorded, comment] },
+        { repository: "kimjh96/lervo", number: 885 },
+      ),
+    ).toEqual([{ at: comment.occurredAt, authorAgentId: null, unattributed: true }]);
   });
 
   it("skips every lookup for a command that cannot act on the forge, or another tool", async () => {

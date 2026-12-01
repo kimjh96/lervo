@@ -244,6 +244,19 @@ describe("review comment attribution", () => {
     ]);
   });
 
+  it("names no author while the holder's window closed within the clock skew", () => {
+    // Orin's case: the holder's window closed 3 s before the comment, which falls inside another
+    // agent's record: the forge's clock may be 3 s ahead, so the comment may be the holder's.
+    const window = { ...forgeCallWindow(juno, at(0), "toolu_curl"), endedAt: at(9) };
+    expect(on([poll(at(12)), window, started(orin, at(10), at(14))])).toEqual([
+      { at: at(12), authorAgentId: null, unattributed: true },
+    ]);
+    // Past the skew, the other agent's record names it.
+    expect(on([poll(at(25)), window, started(orin, at(20), at(30))])).toEqual([
+      { at: at(25), authorAgentId: orin },
+    ]);
+  });
+
   it("weighs every record within the clock skew, not only the nearest", () => {
     // Juno's examples. A ran 0-5 s and the forge stamped A's comment at 8 s; Orin ran 7-12 s.
     expect(on([poll(at(8)), started(juno, at(0), at(5)), started(orin, at(7), at(12))])).toEqual([
