@@ -65,6 +65,7 @@ describe("upgrade stage dependency policy", () => {
       knowledge: "blocked",
       node: "deferred",
       event_writer: "deferred",
+      knowledge_store: "current",
       host_service: "safe_apply",
       replica_service: "deferred",
       event_writer_backup_retention: "deferred",
