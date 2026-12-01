@@ -19,6 +19,7 @@ import {
 
 import { cacheAgentMemoryAnchorStates, residentAnchors } from "./agent-memory-anchors.js";
 import { checkAgentMemoryAgainstCanon } from "./agent-memory-canon.js";
+import { settleTurnEffects } from "./agent-memory-effects.js";
 import { closeFulfilledCommitments, recordClosedPlanItem } from "./agent-memory-closure.js";
 import { createAgentMemoryEvidenceCheck } from "./agent-memory-evidence.js";
 import {
@@ -264,7 +265,13 @@ async function captureTurn(
   });
   if (read === null) return { status: "unreadable" };
   const observed = await observeClosedPlanItems(tools, turn, read, now);
-  if (read.reply.trim() === "") return { status: "settled", captured: 0, observed };
+  // ADR-0693 decisions 4 and 5: what followed for the entries that reached the turn, and the
+  // results its reverts undid, once the turn's own entries are written.
+  const settled = async (captured: number, agreed: readonly ProposedAgentMemory[]) => {
+    await settleTurnEffects({ store: tools.store, turn, read, agreed, now });
+    return { status: "settled" as const, captured, observed };
+  };
+  if (read.reply.trim() === "") return settled(0, []);
   const existing = (await readAgentMemory(tools.store, turn.agentId)).entries;
   const input: AgentMemoryCaptureInput = {
     prompt: read.prompt,
@@ -275,14 +282,14 @@ async function captureTurn(
   const proposed = await propose(context, turn, input);
   if (!Array.isArray(proposed))
     return { status: "held", reason: proposed.held, stopCycle: proposed.stopCycle };
-  if (proposed.length === 0) return { status: "settled", captured: 0, observed };
+  if (proposed.length === 0) return settled(0, []);
   const agreed = await crossCheck(context, turn, input, proposed);
   if (!Array.isArray(agreed))
     return { status: "held", reason: agreed.held, stopCycle: agreed.stopCycle };
   const recorded = await recordAgreed(root, tools, turn, agreed, now);
   if (recorded.unverified)
     return { status: "held", reason: "evidence_unverified", stopCycle: false };
-  return { status: "settled", captured: recorded.captured, observed };
+  return settled(recorded.captured, agreed);
 }
 
 /** Whether anchors are due for a check, and marks this check when they are. */

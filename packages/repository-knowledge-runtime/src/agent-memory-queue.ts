@@ -33,6 +33,11 @@ export interface QueuedAgentMemoryTurn {
   workspaceId: string | null;
   provider: QueuedTerminalSkillTurn["provider"];
   providerSessionDigest: string;
+  /**
+   * sha256 of the provider session id, as knowledge deliveries name the session, so the turn's
+   * effect can be matched with what reached it; absent on a turn queued before it was kept.
+   */
+  knowledgeSessionDigest?: string | null;
   contextEventId: string;
   start: QueuedTerminalSkillTurn["start"];
   end: QueuedTerminalSkillTurn["end"];
@@ -54,6 +59,7 @@ function validTurn(value: unknown): value is QueuedAgentMemoryTurn {
     (turn.workspaceId === null || WORKSPACE_ID.test(turn.workspaceId)) &&
     (turn.provider === "claude" || turn.provider === "codex") &&
     HASH.test(turn.providerSessionDigest) &&
+    (turn.knowledgeSessionDigest == null || HASH.test(turn.knowledgeSessionDigest)) &&
     EVENT.test(turn.contextEventId) &&
     (turn.start === null || validTranscriptPosition(turn.start)) &&
     (turn.end === null || validTranscriptPosition(turn.end)) &&

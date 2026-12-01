@@ -92,6 +92,11 @@ export interface AgentMemoryEntry {
    * canon"): the entry is held back from delivery and named to its agent to supersede.
    */
   heldAgainstCanon?: { ruleIds: string[]; ruleSetDigest: string; checkedAt: string } | null;
+  /**
+   * Set when evidence shows the entry no longer holds (ADR-0693 decision 5), such as a result a
+   * revert undid. A dormant entry is not delivered; recall still finds it.
+   */
+  dormant?: { reason: "reverted"; revertCommit: string; at: string } | null;
   /** `agent` when written; `role` and `repository` only after it rises (ADR-0693 decision 8). */
   level: "agent";
   recordedAt: string;

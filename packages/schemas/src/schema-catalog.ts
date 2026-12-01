@@ -51,6 +51,7 @@ import {
   knowledgeRuleWeightChangedEventPayloadSchema,
   knowledgeNoticeRecordedEventPayloadSchema,
 } from "./knowledge-store-event.js";
+import { knowledgeMemoryEffectRecordedEventPayloadSchema } from "./agent-memory-event.js";
 import {
   assignmentClaimRefusedEventPayloadSchema,
   assignmentLeaseWidenedEventPayloadSchema,
@@ -542,6 +543,7 @@ export const schemaCatalog = {
   knowledgeRuleWeightChangedEventPayload: knowledgeRuleWeightChangedEventPayloadSchema,
   knowledgeRuleViolationObservedEventPayload: knowledgeRuleViolationObservedEventPayloadSchema,
   knowledgeNoticeRecordedEventPayload: knowledgeNoticeRecordedEventPayloadSchema,
+  knowledgeMemoryEffectRecordedEventPayload: knowledgeMemoryEffectRecordedEventPayloadSchema,
   assignmentClaimRefusedEventPayload: assignmentClaimRefusedEventPayloadSchema,
   terminalSkillObservedEventPayload: terminalSkillObservedEventPayloadSchema,
   terminalSkillTurnAssessedEventPayload: terminalSkillTurnAssessedEventPayloadSchema,

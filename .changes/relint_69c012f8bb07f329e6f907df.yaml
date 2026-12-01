@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_69c012f8bb07f329e6f907df"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Record what followed an agent memory entry in each turn it reached, and put a result to rest when a revert undoes it (ADR-0693)."

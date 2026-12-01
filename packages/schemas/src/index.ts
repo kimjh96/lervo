@@ -6,6 +6,7 @@ export * from "./terminal-unobserved-turn-event.js";
 export * from "./room-event.js";
 export * from "./coordination-event.js";
 export * from "./knowledge-store-event.js";
+export * from "./agent-memory-event.js";
 export * from "./assignment-amendment-event.js";
 export * from "./adapter.js";
 export * from "./adapter-process-observation.js";

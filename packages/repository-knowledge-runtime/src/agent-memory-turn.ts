@@ -19,6 +19,10 @@ export interface AgentMemoryTurnRead {
   evidence: AgentMemoryTurnEvidence;
   /** Plan items the turn named and that closed `done` within its span. */
   closedPlanItems: { itemId: string; title: string }[];
+  /** The turn's verification steps: all passed, any failed, or none ran (ADR-0693 decision 4). */
+  checks: "passed" | "failed" | "none";
+  /** Commits the turn's own commits revert, by their full ID. */
+  reverts: string[];
 }
 
 const TEXT_LIMIT_BYTES = 16 * 1024;
@@ -48,21 +52,43 @@ function promptText(entries: readonly Record<string, unknown>[]): string {
   return "";
 }
 
-/** The commits from `before` to `after`, newest first and bounded; none when either is unknown. */
-function turnCommits(root: string, turn: QueuedAgentMemoryTurn): Promise<string[]> {
+/**
+ * The commits from `before` to `after`, newest first and bounded, and the commits they revert by
+ * Git's own `This reverts commit <id>` line; none when either end is unknown.
+ */
+function turnCommits(
+  root: string,
+  turn: QueuedAgentMemoryTurn,
+): Promise<{ commits: string[]; reverts: string[] }> {
   const { revisionBefore: before, revisionAfter: after } = turn;
-  if (before === null || after === null || before === after) return Promise.resolve([]);
+  if (before === null || after === null || before === after)
+    return Promise.resolve({ commits: [], reverts: [] });
   return new Promise((resolveRun) => {
     execFile(
       "git",
-      ["rev-list", `--max-count=${COMMIT_LIMIT}`, `${before}..${after}`],
-      { cwd: root, timeout: 10_000 },
-      (error, out) =>
-        resolveRun(
-          error === null ? out.split("\n").filter((line) => /^[a-f0-9]{40}$/u.test(line)) : [],
-        ),
+      ["log", `--max-count=${COMMIT_LIMIT}`, "--format=%H%x00%B%x01", `${before}..${after}`],
+      { cwd: root, timeout: 10_000, maxBuffer: 4 * 1024 * 1024 },
+      (error, out) => {
+        if (error !== null) return resolveRun({ commits: [], reverts: [] });
+        const commits: string[] = [];
+        const reverts: string[] = [];
+        for (const record of out.split("\u0001")) {
+          const [sha, body = ""] = record.trim().split("\u0000");
+          if (sha === undefined || !/^[a-f0-9]{40}$/u.test(sha)) continue;
+          commits.push(sha);
+          for (const match of body.matchAll(/This reverts commit ([a-f0-9]{40})/gu))
+            reverts.push(match[1]!);
+        }
+        resolveRun({ commits, reverts });
+      },
     );
   });
+}
+
+function checksOf(steps: readonly { verification: boolean; outcome: string }[]) {
+  const checks = steps.filter((step) => step.verification);
+  if (checks.some((step) => step.outcome === "failed")) return "failed" as const;
+  return checks.some((step) => step.outcome === "passed") ? ("passed" as const) : ("none" as const);
 }
 
 /** Plan items the turn named that closed `done` between its prompt and its `Stop`. */
@@ -105,7 +131,9 @@ export async function readAgentMemoryTurn(input: {
     repositoryRevision: turn.revisionAfter,
   });
   if (transcript.status !== "observed") return null;
-  const reply = extractPracticeSteps(transcript.entries, input.root).reply;
+  const extracted = extractPracticeSteps(transcript.entries, input.root);
+  const reply = extracted.reply;
+  const history = await turnCommits(input.root, turn);
   const prompt = boundedUtf8Tail(
     sanitizePracticeText(promptText(transcript.entries)),
     TEXT_LIMIT_BYTES,
@@ -124,8 +152,10 @@ export async function readAgentMemoryTurn(input: {
     prompt,
     reply,
     closedPlanItems: closedInTurn(input.planLedger, named, turn),
+    checks: checksOf(extracted.steps),
+    reverts: history.reverts,
     evidence: {
-      commits: (await turnCommits(input.root, turn)).map((sha) => `commit:${sha}`),
+      commits: history.commits.map((sha) => `commit:${sha}`),
       pullRequests: anchors.flatMap((anchor) =>
         anchor.kind === "pull_request" && anchor.bare !== true && input.repository !== null
           ? [`pr:${anchor.repository}#${anchor.number}`]

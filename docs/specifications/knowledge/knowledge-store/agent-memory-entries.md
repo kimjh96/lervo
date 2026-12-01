@@ -93,6 +93,17 @@ Anything else stays a rule. That covers `all_agents`, `unsure`, a malformed fiel
 
 Each correction that becomes memory is named in the after-the-fact notice as `owner_feedback_to_agent_memory`, so a rule never disappears silently. The notice's undo is `lervo agent memory promote <memory-id>`. That command queues the entry's text for owner-rule capture as the owner's own turn with no agent, so it is assessed as a rule for every agent and cross-checked like any other. The cycle's capture counts, which a closed event schema carries, count such a turn as assessed and in no other category.
 
+## Effect and dormancy
+
+- **Effect.** After each captured turn, the resident records `knowledge.memory.effect_recorded` for every entry whose text a delivery gave the turn's session between its prompt and its `Stop`. The record holds three outcomes:
+  - the turn's checks: `passed`, `failed`, or `none`, from its verification steps;
+  - whether the turn received a correction on the entry's subject, from the feedback it captured;
+  - whether the turn reverted a commit the entry rests on.
+
+  Nothing changes on these records yet. An effect only makes a candidate for the independent cross-check. Dormancy by effect stays off until a like-for-like baseline exists: turns whose scope matched the entry but the budget cut it, and the same agent's earlier turns on that scope.
+
+- **A reverted result.** When a turn's commit reverts another commit (Git's `This reverts commit <id>` line), every awake `result` resting on the reverted commit gets a new version with `dormant` set: the reason `reverted`, the revert commit, and the time. A dormant entry is no longer delivered, and recall still finds it. Recording its subject again replaces it.
+
 ## Results Lervo observes
 
 A commitment's `closesOn` anchors are checked at most every 10 minutes through the shared anchor check (Lervo ADE rooms, "Turns that waited, and anchors that moved"). A merged pull request, a `done` plan item, or a tag that exists closes it. The commitment then becomes a `result` on the same subject, with that anchor as its evidence and `origin: observed`. An anchor the check could not finish closes nothing. A result whose evidence check fails leaves the commitment open.

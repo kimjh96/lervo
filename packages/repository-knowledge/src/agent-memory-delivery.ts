@@ -96,6 +96,11 @@ function waitNote(entry: AgentMemoryEntry): string {
   return ` (waiting on ${wait.event} ${on})`;
 }
 
+/** Whether evidence put the entry to rest (ADR-0693 decision 5); it is never delivered. */
+function dormant(entry: AgentMemoryEntry): boolean {
+  return (entry.dormant ?? null) !== null;
+}
+
 /** Whether an owner rule decides differently, so the entry is held back (ADR-0693). */
 function held(entry: AgentMemoryEntry): boolean {
   return (entry.heldAgainstCanon ?? null) !== null;
@@ -124,7 +129,8 @@ export function selectAgentMemoryAtStart(input: {
   characterLimit: number;
   share?: number;
 }): AgentMemorySelection {
-  if (input.entries.length === 0) return EMPTY;
+  const awake = input.entries.filter((stored) => !dormant(stored.entry));
+  if (awake.length === 0) return EMPTY;
   // An actionable commitment first, a waiting one next (ADR-0695), then this conversation's.
   // An entry canon holds back comes first, so its agent supersedes it.
   const rank = (stored: DeliverableAgentMemory) =>
@@ -137,7 +143,7 @@ export function selectAgentMemoryAtStart(input: {
         : input.conversationId !== null && stored.entry.workspaceId === input.conversationId
           ? 2
           : 3;
-  const ordered = [...input.entries].sort(
+  const ordered = [...awake].sort(
     (left, right) => rank(left) - rank(right) || right.version - left.version,
   );
   const limit = Math.min(input.share ?? AGENT_MEMORY_START_SHARE, input.characterLimit);
@@ -228,6 +234,7 @@ export function selectAgentMemoryForAction(input: {
 }): AgentMemorySelection {
   const chosen = input.entries.filter(
     (stored) =>
+      !dormant(stored.entry) &&
       input.delivered[stored.itemId] !== stored.contentHash &&
       scopeMatches(stored.entry, input.trigger),
   );
@@ -285,7 +292,9 @@ export function selectAgentMemoryRecall(input: {
       .filter((token) => token !== ""),
   );
   const chosen = input.entries
-    .filter((stored) => input.delivered[stored.itemId] !== stored.contentHash)
+    .filter(
+      (stored) => !dormant(stored.entry) && input.delivered[stored.itemId] !== stored.contentHash,
+    )
     .filter(
       (stored) =>
         tokens.has(stored.entry.subject) ||
@@ -320,7 +329,12 @@ export function selectAgentMemoryHandoff(input: {
       .filter((token) => token !== ""),
   );
   const chosen = input.entries
-    .filter((stored) => input.delivered[stored.itemId] === undefined && !held(stored.entry))
+    .filter(
+      (stored) =>
+        input.delivered[stored.itemId] === undefined &&
+        !held(stored.entry) &&
+        !dormant(stored.entry),
+    )
     .filter(
       (stored) =>
         tokens.has(stored.entry.subject) ||

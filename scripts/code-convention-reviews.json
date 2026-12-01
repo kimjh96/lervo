@@ -221,7 +221,7 @@
     },
     {
       "path": "packages/schemas/src/event.ts",
-      "contentHash": "sha256:c3e9436c5e566793458121ff8fd4726f86d342e302ee4342b3e81d4c29ebabe2",
+      "contentHash": "sha256:40fb2bc792cd09c91974b2b3c3cbda20b69a590449d73e998124a43d8cd9619c",
       "responsibility": "Versioned event envelope schema and types",
       "rationale": "The module defines the event envelope schema once and the cumulative event type list of every schema version, with one discriminated branch and one envelope type per version. Each new version adds one list, one branch, and one type. Cross-version invariants, such as the schema-11 resource usage boundary, are defined in their payload modules and only listed here. Validation, redaction, persistence, and reader capabilities stay outside it.",
       "disposition": "cohesive"
@@ -242,7 +242,7 @@
     },
     {
       "path": "packages/schemas/src/schema-catalog.ts",
-      "contentHash": "sha256:a59527fd4933b63b5b3212934b4a83831d9d47a996b7643bf8c72b29ca29384c",
+      "contentHash": "sha256:acb26742164376d9cd15ec22d71fe27e134d6e2466f1d0a6dfe31602124b23c2",
       "responsibility": "Declarative schema registration catalog",
       "rationale": "The module is the declarative schema-name catalog used by validation and generation. Feature payloads, such as provider admission, context-selected, native-skill, practice, plan-ledger, hosted-session, terminal base-delivery, room, coordination, and knowledge store payloads, are catalog entries with the same mapping lifecycle; feature schemas are defined in their own contract modules. Parsing, redaction, provider behavior, query recording, and persistence remain outside the catalog.",
       "disposition": "cohesive"

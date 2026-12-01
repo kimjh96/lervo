@@ -286,6 +286,7 @@ async function queueSettledTurn(turn: {
     workspaceId: input.agent.conversationId,
     provider: input.provider,
     providerSessionDigest: input.coordinates.providerSessionDigest,
+    knowledgeSessionDigest: sha256(input.hookInput.providerSessionId),
     contextEventId: turn.context.eventId,
     start: turn.start,
     end: turn.end,
