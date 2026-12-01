@@ -2,7 +2,7 @@
 
 ## Exchange
 
-[ADR-0560](../../decisions/foundation/0560-remove-unused-subsystems-to-harden-the-core.md) removed OKF v0.2 export and import. Repository knowledge travels with Git: a clone or another installation can lint and query tracked publications and sidecars without a Hub. Hub document sharing uses structured shared-context coordinates plus CAS bytes, and capability packages use their separate kind-tagged envelope.
+[ADR-0560](../../decisions/foundation/0560-remove-unused-subsystems-to-harden-the-core.md) removed OKF v0.2 export and import. Repository knowledge travels with Git: a clone or another installation can lint and query tracked publications and sidecars without a Hub. Once a repository's knowledge authority is `store` ([ADR-0687](../../decisions/knowledge/store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md)), Lervo knowledge no longer travels with Git: its writers write only the host knowledge store ([writers](../../specifications/knowledge/knowledge-store.md#stores-and-writers)), and another host receives it through the Hub or a store export. Hub document sharing uses structured shared-context coordinates plus CAS bytes, and capability packages use their separate kind-tagged envelope.
 
 ## Failure meaning
 
@@ -28,7 +28,7 @@
 7. Semantic changes require reconciliation and human review.
 8. Apply and recovery pass failure injection.
 9. Lint succeeds and immediate replan has no changed operations.
-10. A clean clone reproduces tracked knowledge without a Hub.
+10. A clean clone reproduces tracked knowledge without a Hub. Under `store` authority, tracked knowledge is the repository's documents and policy; Lervo knowledge stays out of the clone because every writer routes to the store.
 11. Invalid or unknown route metadata fails closed; a document or ADR without explicit metadata or recorded semantic classification defers without blocking; application content its package consumes is never a candidate; and leaves respect bounds.
 12. Eligible Markdown, including portable skills, enters the language and format lifecycle; immediate replan is current, while changed resources become stale.
 13. Fuzzy cross-provider candidates fail closed on weak or ambiguous matches and cannot materialize both pair members.

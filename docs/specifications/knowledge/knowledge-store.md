@@ -1,7 +1,7 @@
 # Knowledge store contract
 
 Status: `active`
-As of: 2026-11-30
+As of: 2026-12-01
 
 This specification holds the mechanics of [ADR-0687](../../decisions/knowledge/store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md), which moves Lervo knowledge out of the repository into the Lervo store.
 
@@ -26,6 +26,17 @@ Lervo home is the user-state directory the Lervo resolver returns (macOS `~/Libr
 | Several hosts, no Hub | Each host's own store, as separate histories | Sessions on the same host     |
 
 Each clone of a project still activates its own event writer. Once the project's authority is `store`, a clone whose writer is older than schema 20 cannot write the store, and its own rule files are read by no one. An owner rule captured there is held in that clone's capture queue with `knowledge_writer_upgrade_pending` attention ("applies after this checkout upgrades") and retried when the follower activates schema 20 there. It is never dropped and never written where no reader looks (product owner, 2026-12-01).
+
+Every writer of Lervo knowledge asks `knowledgeOwnerWriteRoute` where to write before it writes:
+
+| Writer                             | `repository`                           | `store`                                                                                              | `held`                                                                              |
+| ---------------------------------- | -------------------------------------- | ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Intake (owner rules)               | The rule file, committed as before     | One version with the rule, its profile, and its lifecycle events; any branch                         | Stays queued with `knowledge_writer_upgrade_pending` attention; retried every cycle |
+| Practice (learned skills)          | The skill file, committed as before    | A `learned_skill` item; a name a skill people wrote takes is refused with `skill_name_taken`         | Waits a minute at a time with `knowledge_writer_upgrade_pending`                    |
+| Freshness                          | The document edit, committed as before | A `document_proposal` item and `knowledge.proposal.recorded` (`stored`); the document is not written | The candidate stays verified                                                        |
+| Canonicalization and normalization | As before                              | Wait as `knowledge_store_convergence_pending`                                                        | Wait as `knowledge_writer_upgrade_pending`                                          |
+
+Nothing parks a writer: the folder-capacity parking of owner rules is removed. A store that cannot be read leaves the route unknown, so a writer neither guesses `repository` nor writes; convergence reports `knowledge_store_unreadable`.
 
 "One writer" means one writer per store history. Two standalone hosts for one project hold two histories until they merge (see [Merging histories](#merging-histories)).
 
