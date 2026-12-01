@@ -5,7 +5,7 @@
 import { runGit } from "./workspace-base-git.js";
 
 /** How far before the claim a reflog entry may be dated: the reflog keeps whole seconds. */
-const PUSH_TIME_SLACK_MS = 1000;
+const PUSH_TIME_MARGIN_MS = 1000;
 /** The most reflog entries the check reads; past them, an entry's old value is unknown. */
 const TRACKING_REFLOG_ENTRIES = 200;
 
@@ -68,9 +68,9 @@ export async function landedPush(input: {
     `refs/remotes/${input.remote}/${input.branch}`,
   );
   const claimedAt = Date.parse(input.createdAt);
-  const since = claimedAt - PUSH_TIME_SLACK_MS;
+  const since = claimedAt - PUSH_TIME_MARGIN_MS;
   // The claim saw the recorded tip, so it came after the latest entry that wrote that tip by then;
-  // the slack alone would let in earlier pushes of the same second. A branch that did not exist
+  // the margin alone would let in earlier pushes of the same second. A branch that did not exist
   // has a reflog from its creation on, all of it after the claim.
   let from = 0;
   if (input.trackingBefore !== null && input.trackingBefore !== undefined) {
