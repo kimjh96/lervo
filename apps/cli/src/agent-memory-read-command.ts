@@ -191,7 +191,17 @@ export async function runAgentMemoryReadCommand(
         );
         // No version of an item canon holds back reaches a session as memory: the one before the
         // hold has the same text. Each is recorded omitted.
-        const withheld = (item: { itemId: string }) => canon.held.has(item.itemId);
+        // Any version that carries a hold, and any other version of that item with the same text,
+        // is withheld too: an older held version outlives a newer text.
+        const heldTexts = new Set(
+          found
+            .filter((item) => heldBy(item.entry) !== null)
+            .map((item) => `${item.itemId}\0${item.entry.text}`),
+        );
+        const withheld = (item: { itemId: string; entry: AgentMemoryEntry }) =>
+          canon.held.has(item.itemId) ||
+          heldBy(item.entry) !== null ||
+          heldTexts.has(`${item.itemId}\0${item.entry.text}`);
         // A dormant entry is no longer delivered, so recall shows it but loads none of its text.
         const dormant = (item: { entry: AgentMemoryEntry }) =>
           (item.entry.dormant ?? null) !== null;
@@ -226,7 +236,7 @@ export async function runAgentMemoryReadCommand(
           });
         io.stdout(
           json
-            ? `${JSON.stringify({ schemaVersion: 1, nonCanonical: true, results: found.map(canon.redact) }, null, 2)}\n`
+            ? `${JSON.stringify({ schemaVersion: 1, nonCanonical: true, results: found.map((item) => (withheld(item) ? { ...item, entry: { ...item.entry, text: null }, withheld: "against_canon" } : item)) }, null, 2)}\n`
             : found.length === 0
               ? "No memory matches.\n"
               : `${NON_CANONICAL}\n\n${found.map((item) => (!withheld(item) ? detail(item.entry, item.current ? "Current" : "Replaced", item.current ? canon.note(item) : "") : `Held ${item.entry.kind} ${item.entry.subject} (an owner rule decides differently; its text is withheld)`)).join("\n\n")}\n`,
