@@ -164,6 +164,50 @@ describe("the PostToolUse observation hook", () => {
     ]);
   });
 
+  it("opens a window for a forge call it cannot read, and none for a read-only watch", async () => {
+    const fake = ports();
+    const window = (toolUseId: string) => ({
+      anchor: null,
+      event: "forge_call",
+      agentId: orin,
+      source: "hook",
+      occurredAt: at,
+      toolUseId,
+    });
+    expect(
+      await observeForgeCommand(
+        start("curl -X POST https://api.github.com/repos/o/r/issues/908/comments", "toolu_c"),
+        "claude",
+        "/w",
+        fake.value,
+      ),
+    ).toEqual([window("toolu_c")]);
+    // A GitHub tool's input is not read: its call is a window as a whole.
+    expect(
+      await observeForgeCommand(
+        { ...start("", "toolu_m"), toolName: "mcp__github__add_issue_comment", toolInput: {} },
+        "claude",
+        "/w",
+        fake.value,
+      ),
+    ).toEqual([window("toolu_m")]);
+    expect(
+      await observeForgeCommand(
+        start("gh pr checks 908 --watch", "toolu_w"),
+        "claude",
+        "/w",
+        fake.value,
+      ),
+    ).toEqual([]);
+    // The window closes at the call's end, or its failure, like any record.
+    const ended = {
+      ...call("curl x https://api.github.com", "orin-session", "toolu_c"),
+      failed: true,
+    };
+    await observeForgeCommand(ended, "claude", "/w", fake.value);
+    expect(fake.closed).toEqual([{ toolUseId: "toolu_c", endedAt: at }]);
+  });
+
   it("records the session's agent from its launch record, never the environment", async () => {
     const fake = ports();
     const observed = await observeForgeCommand(

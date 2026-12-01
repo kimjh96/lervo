@@ -15,9 +15,16 @@ export type ForgeObservationAnchor =
   | { readonly kind: "pull_request"; readonly repository: string; readonly number: number }
   | { readonly kind: "tag"; readonly name: string };
 
+/**
+ * A forge call a session made that Lervo could not read exactly, such as a `curl` to the API or a
+ * `gh` subcommand it does not know: an execution window with no pull request, from a hook only.
+ */
+export const FORGE_CALL_WINDOW = "forge_call";
+
 export interface ForgeObservation {
-  readonly anchor: ForgeObservationAnchor;
-  readonly event: ObservedForgeEventName;
+  /** The pull request or tag; null for an execution window (`forge_call`). */
+  readonly anchor: ForgeObservationAnchor | null;
+  readonly event: ObservedForgeEventName | typeof FORGE_CALL_WINDOW;
   /**
    * The agent whose session made it, from the session's launch record; null for a hook record of a
    * session without one, and for every poll record.
@@ -80,6 +87,25 @@ export function hookObservations(
   );
 }
 
+/**
+ * The execution window of a forge call Lervo could not read exactly: at its start, open, with its
+ * tool call to close it; or, when the provider gives no start, at its end only.
+ */
+export function forgeCallWindow(
+  agentId: string | null,
+  occurredAt: string,
+  toolUseId: string | null = null,
+): ForgeObservation {
+  return {
+    anchor: null,
+    event: FORGE_CALL_WINDOW,
+    agentId,
+    source: "hook",
+    occurredAt,
+    ...(toolUseId === null ? {} : { toolUseId }),
+  };
+}
+
 /** The records with the open hook records of `toolUseId` closed at `endedAt`. */
 export function closeHookObservations(
   observations: readonly ForgeObservation[],
@@ -105,9 +131,11 @@ export function parseForgeObservation(value: unknown): ForgeObservation | null {
         Number.isSafeInteger(anchor.number) &&
         (anchor.number as number) > 0
       : anchor?.kind === "tag" && typeof anchor.name === "string" && TAG_NAME.test(anchor.name);
+  // A window names no pull request, and only a session's hook records one.
+  const window =
+    record.event === FORGE_CALL_WINDOW && record.anchor === null && record.source === "hook";
   const valid =
-    validAnchor &&
-    EVENTS.includes(record.event as ObservedForgeEventName) &&
+    (window || (validAnchor && EVENTS.includes(record.event as ObservedForgeEventName))) &&
     (record.agentId === null ||
       (typeof record.agentId === "string" && AGENT_ID.test(record.agentId))) &&
     (record.source === "hook" || record.source === "poll") &&
@@ -120,17 +148,19 @@ export function parseForgeObservation(value: unknown): ForgeObservation | null {
       (typeof record.endedAt === "string" && Number.isFinite(Date.parse(record.endedAt)))) &&
     (record.toolUseId === undefined ||
       (typeof record.toolUseId === "string" && TOOL_USE_ID.test(record.toolUseId)));
-  if (!valid || anchor == null) return null;
+  if (!valid) return null;
   const parsed: ForgeObservation = {
     anchor:
-      anchor.kind === "pull_request"
-        ? {
-            kind: "pull_request",
-            repository: anchor.repository as string,
-            number: anchor.number as number,
-          }
-        : { kind: "tag", name: anchor.name as string },
-    event: record.event as ObservedForgeEventName,
+      anchor == null
+        ? null
+        : anchor.kind === "pull_request"
+          ? {
+              kind: "pull_request",
+              repository: anchor.repository as string,
+              number: anchor.number as number,
+            }
+          : { kind: "tag", name: anchor.name as string },
+    event: record.event as ForgeObservation["event"],
     agentId: record.agentId as string | null,
     source: record.source as "hook" | "poll",
     occurredAt: record.occurredAt as string,
@@ -148,6 +178,12 @@ export function parseForgeObservation(value: unknown): ForgeObservation | null {
 export interface ForgeObservationLog {
   readonly observations: readonly ForgeObservation[];
   /**
+   * When the newest hook record or window the bound ever dropped ended, or null. A polled comment
+   * of the shared account no later than this may be one whose record is gone, so it is never taken
+   * as someone else's.
+   */
+  readonly hookEvictedThrough: string | null;
+  /**
    * The oldest `since` of an open `review_commented` wait, which event resume keeps current, or
    * null. A hook record after it outlives the 7-day bound while the log is under 512 records.
    */
@@ -156,12 +192,27 @@ export interface ForgeObservationLog {
 
 export const EMPTY_FORGE_OBSERVATION_LOG: ForgeObservationLog = {
   observations: [],
+  hookEvictedThrough: null,
   keepHooksAfter: null,
 };
 
 /**
+ * How long a hook record whose command never reported its end stays open. A shell call cannot run
+ * longer than the provider lets it; past this, the record names nothing more.
+ */
+export const OPEN_HOOK_RECORD_MS = 15 * 60_000;
+
+/** When a hook record's command ended, or the latest it could have while it stayed open. */
+export function hookRecordEnd(record: ForgeObservation): number {
+  if (record.endedAt !== undefined) return Date.parse(record.endedAt);
+  const start = Date.parse(record.occurredAt);
+  return record.toolUseId === undefined ? start : start + OPEN_HOOK_RECORD_MS;
+}
+
+/**
  * The log after `added` joins it: a poll record once per forge ID, nothing older than 7 days
- * except a hook record after `keepHooksAfter`, and the newest 512, oldest dropped first.
+ * except a hook record after `keepHooksAfter`, and the newest 512, oldest dropped first. Each
+ * hook record or window dropped moves `hookEvictedThrough` to its end.
  */
 export function retainForgeObservations(
   log: ForgeObservationLog,
@@ -186,5 +237,14 @@ export function retainForgeObservations(
     (left, right) => Date.parse(left.occurredAt) - Date.parse(right.occurredAt),
   );
   const observations = all.filter(kept).slice(-FORGE_OBSERVATION_LIMIT);
-  return { observations, keepHooksAfter: log.keepHooksAfter };
+  const retained = new Set(observations);
+  let evicted = log.hookEvictedThrough === null ? null : Date.parse(log.hookEvictedThrough);
+  for (const record of all)
+    if (record.source === "hook" && !retained.has(record))
+      evicted = Math.max(evicted ?? -Infinity, hookRecordEnd(record));
+  return {
+    observations,
+    hookEvictedThrough: evicted === null ? null : new Date(evicted).toISOString(),
+    keepHooksAfter: log.keepHooksAfter,
+  };
 }

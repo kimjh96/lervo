@@ -9,12 +9,13 @@ import type { TerminalIntegrationProvider } from "./terminal-integration-contrac
 import { isObject } from "./terminal-integration-files.js";
 
 /**
- * The tools each provider's post-tool hook sends for observation, matching the adapter's shell
- * command reading. Codex has none yet; its sessions' forge events are found by the forge poll.
+ * The tools each provider's hooks send for observation, matching the adapter's shell command
+ * reading: the shell, and any tool whose name names GitHub. Codex has none yet; its sessions'
+ * forge events are found by the forge poll.
  */
 export const OBSERVATION_HOOK_TOOLS: Readonly<
   Partial<Record<TerminalIntegrationProvider, string>>
-> = { claude: "Bash" };
+> = { claude: "Bash|.*[Gg]it[Hh]ub.*" };
 /** The events the observation handler answers: a call's start, its end, and a failed end. */
 export const OBSERVATION_HOOK_EVENTS = ["PreToolUse", "PostToolUse", "PostToolUseFailure"] as const;
 /** Two bounded lookups at most; the handler never changes the call's outcome. */

@@ -94,7 +94,7 @@ describe("terminal integration migration", () => {
         ],
       },
       {
-        matcher: "Bash",
+        matcher: "Bash|.*[Gg]it[Hh]ub.*",
         hooks: [
           { type: "command", command: `${terminalHookCommand("claude")} --observe`, timeout: 15 },
         ],
@@ -104,7 +104,7 @@ describe("terminal integration migration", () => {
     expect(claudeHooks.PostToolUseFailure).toEqual(claudeHooks.PostToolUse);
     expect(claudeHooks.PostToolUse).toEqual([
       {
-        matcher: "Bash",
+        matcher: "Bash|.*[Gg]it[Hh]ub.*",
         hooks: [
           { type: "command", command: `${terminalHookCommand("claude")} --observe`, timeout: 15 },
         ],

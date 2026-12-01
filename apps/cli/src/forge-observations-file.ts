@@ -39,23 +39,26 @@ export async function readForgeObservations(path: string): Promise<ForgeObservat
   if (file.status !== "read") return null;
   const value = file.value as {
     observations?: unknown;
+    hookEvictedThrough?: unknown;
     keepHooksAfter?: unknown;
   } | null;
   if (!Array.isArray(value?.observations)) return null;
   const observations = value.observations.map(parseForgeObservation);
+  const hookEvictedThrough = value.hookEvictedThrough ?? null;
   const keepHooksAfter = value.keepHooksAfter ?? null;
   if (
     !observations.every((record) => record !== null) ||
+    (hookEvictedThrough !== null && !TIME(hookEvictedThrough)) ||
     (keepHooksAfter !== null && !TIME(keepHooksAfter))
   )
     return null;
-  return { observations, keepHooksAfter };
+  return { observations, hookEvictedThrough, keepHooksAfter };
 }
 
 /**
  * Applies `change` to the log and rewrites the file to its bound under the file's lock. A file
- * that cannot be read is replaced: a polled comment of the shared account whose hook record it
- * held reads as unattributed afterwards, never as anyone's.
+ * that cannot be read is replaced, with its watermark at `now`: a polled comment of the shared
+ * account from before then reads as unattributed afterwards, never as someone else's.
  */
 function updateForgeObservations(
   path: string,
@@ -64,7 +67,11 @@ function updateForgeObservations(
   added: readonly ForgeObservation[],
 ): Promise<void> {
   return withPrivateFileLock(path, async () => {
-    const log = (await readForgeObservations(path)) ?? EMPTY_FORGE_OBSERVATION_LOG;
+    // A replaced file lost every record it held: the watermark covers all of them.
+    const log = (await readForgeObservations(path)) ?? {
+      ...EMPTY_FORGE_OBSERVATION_LOG,
+      hookEvictedThrough: now.toISOString(),
+    };
     const kept = retainForgeObservations(change(log), added, now);
     await writePrivateJsonFile(path, { schemaVersion: 1, ...kept });
   });

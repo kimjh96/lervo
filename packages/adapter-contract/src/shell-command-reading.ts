@@ -7,4 +7,9 @@ export interface ShellCommandReading {
   readonly shellTools: string;
   /** The command a call of `toolName` ran, or null for a call that ran no shell command. */
   shellCommand(toolName: string, input: unknown): string | null;
+  /**
+   * Whether a call of `toolName` acts on the forge through input Lervo does not read, such as a
+   * GitHub MCP tool: its session's comments may hide in it, so it records an execution window.
+   */
+  forgeTool(toolName: string): boolean;
 }

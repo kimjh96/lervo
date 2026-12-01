@@ -141,6 +141,8 @@ export interface CommitmentResumeInput {
   readonly resumed: readonly ResumedCommitmentRecord[];
   /** The reviews and comments on a wait's pull request; null when they could not be read. */
   readonly comments: (wait: AgentMemoryWait) => readonly ObservedReviewComment[] | null;
+  /** Agents whose sessions record none of their own forge calls. */
+  readonly unrecordedAgents: ReadonlySet<string>;
   readonly now: Date;
 }
 
@@ -191,6 +193,7 @@ export async function decideCommitmentResumes(
       comments: input.comments(commitment.wait),
       history: history.versions,
       historyComplete: history.complete,
+      unrecordedAgents: input.unrecordedAgents,
       now: input.now,
     });
     if (outcome.outcome === "ended") ended.push(commitment);

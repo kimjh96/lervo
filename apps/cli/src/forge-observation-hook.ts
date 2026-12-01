@@ -7,9 +7,13 @@ import { execFile } from "node:child_process";
 
 import { claudeShellCommands } from "@lervo/adapter-claude/shell-commands";
 import type { ShellCommandReading } from "@lervo/adapter-contract";
+import { readPrivateJsonFile } from "@lervo/repository-knowledge-runtime";
 import {
+  FORGE_OBSERVATION_AGE_MS,
+  forgeCallWindow,
   hookObservations,
   observedForgeEvents,
+  unreadForgeCall,
   type ForgeObservation,
   type ObservedForgeEvent,
   type TerminalIntegrationProvider,
@@ -20,6 +24,11 @@ import {
   forgeObservationsPath,
   recordForgeObservations,
 } from "./forge-observations-file.js";
+import {
+  HOSTED_LAUNCH_FILE_BYTES,
+  hostedLaunchRecordsPath,
+  isHostedLaunchRecord,
+} from "./hosted-launch-records.js";
 import { lookUpSessionAgent, type SessionAgentLookup } from "./session-agent.js";
 import type { ParsedPostToolUseInput, ParsedPreToolUseInput } from "./terminal-hook-contract.js";
 import type { CliIo } from "./types.js";
@@ -29,8 +38,34 @@ const readers: ReadonlyMap<string, ShellCommandReading> = new Map([
   ["claude", claudeShellCommands],
 ]);
 
+/**
+ * Of `agentIds`, those with a session that runs through a provider whose shell commands Lervo
+ * cannot read, so their own forge calls leave no hook record (Codex today): any launch within the
+ * observation file's 7 days, and the agent's newest launch. A comment of the shared account on
+ * their commitments is never taken as anyone's (ADR-0696, commitment waits).
+ */
+export async function agentsRecordingNoCalls(
+  agentIds: Iterable<string>,
+  path = hostedLaunchRecordsPath(),
+  now = new Date(),
+): Promise<Set<string>> {
+  const file = await readPrivateJsonFile(path, HOSTED_LAUNCH_FILE_BYTES);
+  const records = file.status === "read" ? (file.value as { records?: unknown }).records : [];
+  const launches = (Array.isArray(records) ? records : []).filter(isHostedLaunchRecord);
+  const since = now.getTime() - FORGE_OBSERVATION_AGE_MS;
+  const unrecorded = new Set<string>();
+  for (const agentId of new Set(agentIds)) {
+    const own = launches.filter((launch) => launch.agentId === agentId);
+    const counted = own.filter(
+      (launch) => Date.parse(launch.preparedAt) >= since || launch === own.at(-1),
+    );
+    if (counted.some((launch) => !readers.has(launch.provider))) unrecorded.add(agentId);
+  }
+  return unrecorded;
+}
+
 /** Commands that cannot make a forge event skip every lookup. */
-const MAY_ACT_ON_FORGE = /\bgh\b[\s\S]*\b(?:pr|api)\b|\bgit\b[\s\S]*\bpush\b/u;
+const MAY_ACT_ON_FORGE = /\bgh\b|\bcurl\b|github|\bgit\b[\s\S]*\bpush\b/iu;
 /** Each lookup's limit; the whole handler stays inside the hook's budget. */
 const LOOKUP_MS = 4_000;
 
@@ -66,8 +101,11 @@ export async function observeForgeCommand(
   fallbackDirectory: string,
   ports: ForgeObservationHookPorts,
 ): Promise<ForgeObservation[]> {
-  const command = readers.get(provider)?.shellCommand(input.toolName, input.toolInput) ?? null;
-  if (command === null || !MAY_ACT_ON_FORGE.test(command)) return [];
+  const reading = readers.get(provider);
+  const command = reading?.shellCommand(input.toolName, input.toolInput) ?? null;
+  // A tool that acts on the forge through input Lervo does not read is a window as a whole.
+  const forgeTool = reading?.forgeTool(input.toolName) ?? false;
+  if (!forgeTool && (command === null || !MAY_ACT_ON_FORGE.test(command))) return [];
   const occurredAt = ports.now().toISOString();
   if (input.event === "PostToolUse" && input.toolUseId !== null)
     if (await ports.close(input.toolUseId, occurredAt)) return [];
@@ -83,17 +121,18 @@ export async function observeForgeCommand(
   // A session whose launch record does not read may be an agent's: a record naming no agent
   // would count its comment as anyone's, so nothing is recorded.
   if (agent.status === "unreadable") return [];
-  const events = observedForgeEvents(command, {
-    repository,
-    agentId: agent.status === "agent" ? agent.agent.agentId : null,
-    occurredAt,
-  });
-  if (events.length === 0) return [];
+  const agentId = agent.status === "agent" ? agent.agent.agentId : null;
+  const events =
+    command === null ? [] : observedForgeEvents(command, { repository, agentId, occurredAt });
   const resolved = await Promise.all(events.map((event) => resolvedEvent(event, directory, ports)));
-  const observations = hookObservations(
-    resolved,
-    input.event === "PreToolUse" ? input.toolUseId : null,
-  );
+  const toolUseId = input.event === "PreToolUse" ? input.toolUseId : null;
+  // A forge call the reader cannot read exactly opens an execution window with no pull request.
+  const window = forgeTool || (command !== null && unreadForgeCall(command, repository));
+  const observations = [
+    ...hookObservations(resolved, toolUseId),
+    ...(window ? [forgeCallWindow(agentId, occurredAt, toolUseId)] : []),
+  ];
+  if (observations.length === 0) return [];
   await ports.record(observations);
   return observations;
 }

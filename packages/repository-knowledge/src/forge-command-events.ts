@@ -9,7 +9,7 @@
  * acted on yields no event rather than a guess. What an event means for a wait, and whether the
  * forge confirms it, is decided after this, never here.
  */
-import { ghApiComment } from "./gh-api-command.js";
+import { ghApiComment, ghApiReadsOnly } from "./gh-api-command.js";
 import { invokedWords } from "./shell-command-prefix.js";
 import { shellSimpleCommands, type ShellWord } from "./shell-simple-commands.js";
 
@@ -287,6 +287,62 @@ function ghPullRequestEvents(words: readonly ShellWord[], checkout: string | nul
         ? []
         : [{ event: "review_commented", target }];
   }
+}
+
+/** A line that may call the forge: `gh`, `curl`, or anything naming GitHub. */
+const MENTIONS_FORGE = /\bgh\b|\bcurl\b|github/iu;
+/** The `gh` subcommands that only read the forge, by command group. */
+const GH_READS: Readonly<Record<string, ReadonlySet<string>>> = {
+  pr: new Set(["view", "checks", "list", "diff", "status"]),
+  run: new Set(["view", "watch", "list"]),
+  issue: new Set(["view", "list", "status"]),
+  repo: new Set(["view", "list"]),
+  release: new Set(["view", "list"]),
+  workflow: new Set(["view", "list"]),
+  auth: new Set(["status"]),
+};
+const GH_PR_POSTS = new Set(["merge", "close", "review", "comment"]);
+
+/**
+ * Whether `command` makes a forge call this reader cannot read exactly (ADR-0696 part 2), so its
+ * session's comments could hide in it: a line it cannot read that mentions the forge, a `gh` call
+ * that neither posts exactly nor only reads, `curl`, or another program given a word that names
+ * `gh`, `curl`, or GitHub, such as `bash -c 'gh ...'` or an API URL. A line of exactly read
+ * calls, read-only ones such as `gh pr checks --watch` included, makes none.
+ */
+export function unreadForgeCall(command: string, repository: string | null): boolean {
+  if (!MENTIONS_FORGE.test(command)) return false;
+  const commands = shellSimpleCommands(command);
+  if (commands === null) return true;
+  let moved = false;
+  for (const words of commands) {
+    const invoked = invokedWords(words);
+    const program = invoked?.[0];
+    if (invoked === null || program === undefined || program.dynamic) {
+      if (words.some((word) => word.dynamic || MENTIONS_FORGE.test(word.text))) return true;
+      continue;
+    }
+    const name = program.text.slice(program.text.lastIndexOf("/") + 1);
+    if (DIRECTORY_CHANGES.has(name)) moved = true;
+    if (name === "gh") {
+      if (!ghReadsExactly(invoked.slice(1), moved ? null : repository)) return true;
+    } else if (name === "curl" || name === "wget") return true;
+    else if (name !== "git" && invoked.slice(1).some((word) => MENTIONS_FORGE.test(word.text)))
+      return true;
+  }
+  return false;
+}
+
+/** Whether a `gh` call, from the words after `gh`, posts exactly what it names or only reads. */
+function ghReadsExactly(words: readonly ShellWord[], checkout: string | null): boolean {
+  const [group, sub] = words;
+  if (group === undefined || group.dynamic || sub?.dynamic === true) return false;
+  if (group.text === "api")
+    return ghApiComment(words.slice(1), checkout) !== null || ghApiReadsOnly(words.slice(1));
+  if (group.text === "pr" && sub !== undefined && GH_PR_POSTS.has(sub.text))
+    return ghPullRequestEvents(words, checkout).length > 0;
+  if (group.text === "search") return true;
+  return sub !== undefined && GH_READS[group.text]?.has(sub.text) === true;
 }
 
 /** The review or comment a `gh api` POST makes, from the words after `api`. */

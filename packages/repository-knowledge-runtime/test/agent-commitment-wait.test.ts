@@ -321,6 +321,55 @@ describe("whether a commitment's wait ended (ADR-0696)", () => {
     });
   });
 
+  it("ends a wait on the owner's web review, and never on a review a Codex holder may have made", () => {
+    const wait = waitOn("review_commented");
+    const owner: ObservedReviewComment = { at: at(5), authorAgentId: null, sharedAccount: true };
+    // No agent's session was posting or calling the forge then: someone else's, such as the owner.
+    expect(commitmentWaitOutcome(input(wait, { comments: [owner] }))).toEqual({ outcome: "ended" });
+    // Juno, the holder, works through a provider that records none of its own calls.
+    expect(
+      commitmentWaitOutcome(input(wait, { comments: [owner], unrecordedAgents: new Set([juno]) })),
+    ).toEqual({ outcome: "unchecked", reason: "observation_unattributed" });
+    // Another provider's agent outside the chain changes nothing.
+    expect(
+      commitmentWaitOutcome(input(wait, { comments: [owner], unrecordedAgents: new Set([orin]) })),
+    ).toEqual({ outcome: "ended" });
+  });
+
+  it("never ends a wait on an owner review posted while an agent's window was open", () => {
+    const wait = waitOn("review_commented");
+    const pull = { kind: "pull_request" as const, repository: "o/r", number: 908 };
+    const log = {
+      ...EMPTY_FORGE_OBSERVATION_LOG,
+      observations: [
+        // Juno's `curl` to the API ran from minute 4 to 6; the owner reviewed at minute 5.
+        {
+          anchor: null,
+          event: "forge_call" as const,
+          agentId: juno,
+          source: "hook" as const,
+          occurredAt: at(4),
+          endedAt: at(6),
+          toolUseId: "toolu_curl",
+        },
+        {
+          anchor: pull,
+          event: "review_commented" as const,
+          agentId: null,
+          source: "poll" as const,
+          occurredAt: at(5),
+          forgeId: "PRR_owner",
+          ownAccount: true,
+        },
+      ],
+    };
+    const comments = reviewCommentsOn(log, { repository: "o/r", number: 908 });
+    expect(commitmentWaitOutcome(input(wait, { comments }))).toEqual({
+      outcome: "unchecked",
+      reason: "observation_unattributed",
+    });
+  });
+
   it("keeps a review wait event resume ended, after the log dropped its comment", () => {
     const wait = waitOn("review_commented");
     const resumed = (occurredAt: string) => [

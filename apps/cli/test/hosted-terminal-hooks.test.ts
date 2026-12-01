@@ -34,7 +34,10 @@ async function folder(files: Record<string, string>): Promise<string> {
  */
 const settings = (events: string[], command = projectCommand) => {
   const observe = [
-    { matcher: "Bash", hooks: [{ type: "command", command: `${command} --observe` }] },
+    {
+      matcher: "Bash|.*[Gg]it[Hh]ub.*",
+      hooks: [{ type: "command", command: `${command} --observe` }],
+    },
   ];
   return JSON.stringify({
     hooks: Object.fromEntries(
@@ -84,7 +87,7 @@ describe("the terminal hooks a hosted session adds", () => {
         { name: "SessionStart" },
         { name: "UserPromptSubmit" },
         { name: "Stop" },
-        { name: "PostToolUse", matcher: "Bash" },
+        { name: "PostToolUse", matcher: "Bash|.*[Gg]it[Hh]ub.*" },
       ],
       via: "cli",
       observeCommand: "lervo terminal hook --provider claude --contract 2 --observe",
@@ -165,19 +168,19 @@ describe("the terminal hooks a hosted session adds", () => {
           Stop: [{ hooks: [{ type: "command", command: projectCommand }] }],
           PreToolUse: [
             {
-              matcher: "Bash",
+              matcher: "Bash|.*[Gg]it[Hh]ub.*",
               hooks: [{ type: "command", command: `${projectCommand} --observe` }],
             },
           ],
           PostToolUse: [
             {
-              matcher: "Bash",
+              matcher: "Bash|.*[Gg]it[Hh]ub.*",
               hooks: [{ type: "command", command: `${projectCommand} --observe` }],
             },
           ],
           PostToolUseFailure: [
             {
-              matcher: "Bash",
+              matcher: "Bash|.*[Gg]it[Hh]ub.*",
               hooks: [{ type: "command", command: `${projectCommand} --observe` }],
             },
           ],

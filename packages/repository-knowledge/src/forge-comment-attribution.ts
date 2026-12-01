@@ -4,19 +4,20 @@
  * forge poll read is a comment; a hook record never is one, because a command that exits 0 may
  * have posted nothing. A hook record only names the author of a polled comment the shared account
  * wrote while that record's command ran, from its start (`PreToolUse`) to its end (`PostToolUse`).
- * A comment of the shared account that no one agent's hook records name, because none ran then,
- * or several agents' did, or a session without an agent's did, may be a holder's own, so it is
- * unattributed: it never ends a wait. A comment of another account is anyone's.
+ * A comment of the shared account that several agents' records name, or a session without an
+ * agent's, or that came while an agent's execution window was open, may be a holder's own, so it
+ * is unattributed: it never ends a wait. One no agent could have made is someone else's. A comment
+ * of another account is anyone's.
  */
-import type { ForgeObservation, ForgeObservationLog } from "./forge-observations.js";
+import {
+  FORGE_CALL_WINDOW,
+  OPEN_HOOK_RECORD_MS,
+  type ForgeObservation,
+  type ForgeObservationLog,
+} from "./forge-observations.js";
 
 /** How far the forge's clock may differ from the host's. */
 const CLOCK_SKEW_MS = 10_000;
-/**
- * How long a hook record whose command never reported its end stays open. A shell call cannot
- * run longer than the provider lets it; past this, the record names nothing more.
- */
-export const OPEN_HOOK_RECORD_MS = 15 * 60_000;
 /**
  * A hook record with no start, written only at the command's end by a provider or an older hook
  * without `PreToolUse`, covers this long before its end.
@@ -38,6 +39,12 @@ export interface AttributedReviewComment {
    * so it neither ends a wait nor counts as anyone's.
    */
   readonly unattributed?: true;
+  /**
+   * The shared account wrote it, and no agent's session was posting or calling the forge unread
+   * then: someone else's, such as the owner's web review. A holder whose provider records none of
+   * its own calls could still have written it (`ObservedReviewComment.sharedAccount`).
+   */
+  readonly sharedAccount?: true;
 }
 
 /** The time a hook record's command ran, before any allowance for the clock skew. */
@@ -68,14 +75,14 @@ function soleAuthor(
   hooks: readonly ForgeObservation[],
   unused: ReadonlySet<number>,
   atMs: number,
-): { agentId: string; record: number } | null {
+): { agentId: string; record: number } | "ambiguous" | null {
   let best = Infinity;
   for (const index of unused) best = Math.min(best, distance(hooks[index]!, atMs));
   if (best > CLOCK_SKEW_MS) return null;
   const candidates = [...unused].filter((index) => distance(hooks[index]!, atMs) === best);
   const agents = new Set(candidates.map((index) => hooks[index]!.agentId));
   const [agentId] = agents;
-  if (agents.size !== 1 || agentId === null || agentId === undefined) return null;
+  if (agents.size !== 1 || agentId === null || agentId === undefined) return "ambiguous";
   const record = candidates.reduce((latest, index) =>
     Date.parse(hooks[index]!.occurredAt) > Date.parse(hooks[latest]!.occurredAt) ? index : latest,
   );
@@ -84,9 +91,12 @@ function soleAuthor(
 
 /**
  * The reviews and comments on `pullRequest` the poll read, each attributed. A comment of the
- * shared account takes the one agent whose hook records were running when the forge made it, or
- * were nearest within the clock skew, each record used once. Otherwise it is unattributed. A
- * comment of another account is anyone's.
+ * shared account takes the one agent whose hook records on the pull request were running when the
+ * forge made it, or were nearest within the clock skew, each record used once. When those records
+ * name several agents, or a session with none, it is unattributed. When there are none, it is
+ * unattributed while any agent's execution window was open then, since one of that agent's calls
+ * Lervo could not read may have made it; otherwise it is `sharedAccount`, someone else's, such as
+ * the owner's own review on the web. A comment of another account is anyone's.
  */
 export function reviewCommentsOn(
   log: ForgeObservationLog,
@@ -95,10 +105,15 @@ export function reviewCommentsOn(
   const on = log.observations.filter(
     (record) =>
       record.event === "review_commented" &&
-      record.anchor.kind === "pull_request" &&
+      record.anchor?.kind === "pull_request" &&
       record.anchor.number === pullRequest.number &&
       record.anchor.repository.toLowerCase() === pullRequest.repository.toLowerCase(),
   );
+  // An agent's forge call Lervo could not read names no pull request: it covers every one.
+  const windows = log.observations.filter(
+    (record) => record.event === FORGE_CALL_WINDOW && record.agentId !== null,
+  );
+  const evictedMs = log.hookEvictedThrough === null ? null : Date.parse(log.hookEvictedThrough);
   const hooks = on.filter((record) => record.source === "hook");
   const unused = new Set(hooks.keys());
   const comments: AttributedReviewComment[] = [];
@@ -111,12 +126,19 @@ export function reviewCommentsOn(
       comments.push({ at, authorAgentId: null });
       continue;
     }
-    const author = soleAuthor(hooks, unused, Date.parse(at));
-    if (author === null) comments.push({ at, authorAgentId: null, unattributed: true });
-    else {
+    const atMs = Date.parse(at);
+    const author = soleAuthor(hooks, unused, atMs);
+    if (author === "ambiguous") comments.push({ at, authorAgentId: null, unattributed: true });
+    else if (author !== null) {
       unused.delete(author.record);
       comments.push({ at, authorAgentId: author.agentId });
-    }
+    } else if (
+      windows.some((window) => distance(window, atMs) <= CLOCK_SKEW_MS) ||
+      // A record the bound dropped, or a replaced file lost, may have named it.
+      (evictedMs !== null && atMs <= evictedMs + CLOCK_SKEW_MS)
+    )
+      comments.push({ at, authorAgentId: null, unattributed: true });
+    else comments.push({ at, authorAgentId: null, sharedAccount: true });
   }
   return comments;
 }

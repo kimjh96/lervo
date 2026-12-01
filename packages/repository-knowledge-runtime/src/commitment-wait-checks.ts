@@ -24,6 +24,8 @@ export interface CommitmentWaitChecksInput {
   readonly anchorStates: ReadonlyMap<string, AnchorState>;
   readonly resumed: readonly ResumedCommitmentRecord[];
   readonly comments: (wait: AgentMemoryWait) => readonly ObservedReviewComment[] | null;
+  /** Agents whose sessions record none of their own forge calls. */
+  readonly unrecordedAgents: ReadonlySet<string>;
   readonly now: Date;
 }
 
@@ -60,6 +62,7 @@ export async function commitmentWaitChecks(
               comments: input.comments(wait),
               history: history.versions,
               historyComplete: history.complete,
+              unrecordedAgents: input.unrecordedAgents,
               now: input.now,
             }),
           ),

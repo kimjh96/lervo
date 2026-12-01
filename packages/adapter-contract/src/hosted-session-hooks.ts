@@ -88,9 +88,10 @@ export function hostedSessionHooksProblem(hooks: HostedSessionHooks): string | n
     return "A PostToolUse terminal hook needs an observe command of 1 to 1,024 characters.";
   for (const event of terminal.events) {
     if (event.name === "PreToolUse" || event.name === "PostToolUse") {
+      // A tool name, or a pattern over tool names such as `.*[Gg]it[Hh]ub.*`.
       if (
         event.matcher === undefined ||
-        !/^[A-Z][A-Za-z]*(?:\|[A-Z][A-Za-z]*){0,7}$/u.test(event.matcher)
+        !/^[A-Za-z.*[\]][\w.*[\]-]*(?:\|[A-Za-z.*[\]][\w.*[\]-]*){0,7}$/u.test(event.matcher)
       )
         return `A ${event.name} terminal hook takes a matcher of one to eight tool names.`;
     } else if (

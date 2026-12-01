@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { observedForgeEvents, type ForgeCommandContext } from "../src/index.js";
+import { observedForgeEvents, unreadForgeCall, type ForgeCommandContext } from "../src/index.js";
 import { shellSimpleCommands } from "../src/shell-simple-commands.js";
 
 const agentId = `agt_${"a".repeat(24)}`;
@@ -232,5 +232,36 @@ describe("observed forge events", () => {
       "git tag v1.0.0",
     ])
       expect(observed(command), command).toEqual([]);
+  });
+
+  it("names the forge calls it cannot read exactly, which open an execution window", () => {
+    const unread = (command: string) => unreadForgeCall(command, "kimjh96/lervo");
+    for (const command of [
+      "curl -X POST https://api.github.com/repos/o/r/issues/908/comments -d @body.json",
+      "gh pr edit 908 --body x",
+      "gh pr merge 908 --auto",
+      "gh api graphql -f query=@mutation.graphql",
+      "bash -c 'gh pr comment 908 -b x'",
+      "python3 post.py https://api.github.com/repos/o/r/pulls/908/reviews",
+      "$GH pr comment 908 -b x",
+      'gh pr comment 908 -b "unclosed',
+    ])
+      expect(unread(command), command).toBe(true);
+  });
+
+  it("opens no window for calls it reads exactly, read-only ones included", () => {
+    const unread = (command: string) => unreadForgeCall(command, "kimjh96/lervo");
+    for (const command of [
+      "gh pr checks 908 --watch",
+      "gh pr view 908 --json state",
+      "gh run watch 123",
+      "gh api repos/o/r/pulls/908",
+      "gh pr comment 908 -b done",
+      "gh pr checks 908 --watch && gh pr merge 908 --squash",
+      "git push origin main",
+      "pnpm test",
+      'echo "no forge here"',
+    ])
+      expect(unread(command), command).toBe(false);
   });
 });

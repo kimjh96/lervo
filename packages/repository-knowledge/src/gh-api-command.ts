@@ -23,14 +23,10 @@ const REPOSITORY = /^[\w.-]+\/[\w.-]+$/u;
 const ENDPOINT =
   /^\/?repos\/([^/]+)\/([^/]+)\/(?:issues\/(\d{1,7})\/comments|pulls\/(\d{1,7})\/(?:reviews|comments(?:\/\d+\/replies)?))$/u;
 
-/**
- * The comment a `gh api` call posts, from the words after `api`, or null. `{owner}` and `{repo}`
- * are the checkout's repository, as `gh` fills them.
- */
-export function ghApiComment(
+/** A `gh api` call's method, as `gh` decides it, and its operands; null at an unknown option. */
+function apiCall(
   words: readonly ShellWord[],
-  checkout: string | null,
-): GhApiComment | null {
+): { method: string; operands: readonly ShellWord[] } | null {
   let method: string | null = null;
   let body = false;
   const operands: ShellWord[] = [];
@@ -53,8 +49,25 @@ export function ghApiComment(
       if (BODY_OPTIONS.has(name)) body = true;
     } else if (!FLAG_OPTIONS.has(name) || equals !== -1) return null;
   }
-  if ((method ?? (body ? "POST" : "GET")) !== "POST") return null;
-  const endpoint = operands.length === 1 ? operands[0]! : null;
+  return { method: method ?? (body ? "POST" : "GET"), operands };
+}
+
+/** Whether a `gh api` call, from the words after `api`, only reads: a GET with no body. */
+export function ghApiReadsOnly(words: readonly ShellWord[]): boolean {
+  return apiCall(words)?.method === "GET";
+}
+
+/**
+ * The comment a `gh api` call posts, from the words after `api`, or null. `{owner}` and `{repo}`
+ * are the checkout's repository, as `gh` fills them.
+ */
+export function ghApiComment(
+  words: readonly ShellWord[],
+  checkout: string | null,
+): GhApiComment | null {
+  const call = apiCall(words);
+  if (call === null || call.method !== "POST") return null;
+  const endpoint = call.operands.length === 1 ? call.operands[0]! : null;
   if (endpoint === null || endpoint.dynamic) return null;
   const match = ENDPOINT.exec(endpoint.text);
   if (match === null) return null;

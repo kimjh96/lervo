@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   closeHookObservations,
+  forgeCallWindow,
   EMPTY_FORGE_OBSERVATION_LOG,
   FORGE_OBSERVATION_LIMIT,
   hookObservations,
@@ -79,6 +80,8 @@ describe("the observation log's bound", () => {
     expect(kept.observations.map((record) => record.occurredAt)).toEqual([at(1), at(2)]);
     const aged = retainForgeObservations(log([hook(juno, daysAgo(8))]), [hook(juno, at(5))], now);
     expect(aged.observations).toEqual([hook(juno, at(5))]);
+    // The dropped hook record moves the watermark to its end.
+    expect(aged.hookEvictedThrough).toBe(daysAgo(8));
   });
 
   it("keeps a hook record after the oldest open review wait's since past 7 days, under the cap", () => {
@@ -145,16 +148,42 @@ describe("review comment attribution", () => {
     ]);
   });
 
-  it("calls a comment of the shared account no running command names unattributed", () => {
-    // No hook record: maybe the holder's own, as from a command the reader did not read.
-    expect(on([poll(at(10))])).toEqual([{ at: at(10), authorAgentId: null, unattributed: true }]);
-    // A command that ended before the comment, or an open one past its 15 minutes, names nothing.
+  it("takes a shared-account comment no agent could have made as someone else's", () => {
+    // The owner's review on the web: no record and no window of any agent then.
+    expect(on([poll(at(10))])).toEqual([{ at: at(10), authorAgentId: null, sharedAccount: true }]);
+    // A command that ended before it, or an open one past its 15 minutes, names nothing.
     const late = new Date(Date.parse(at(0)) + 20 * 60_000).toISOString();
     expect(on([poll(at(40)), started(juno, at(0), at(20))])).toEqual([
-      { at: at(40), authorAgentId: null, unattributed: true },
+      { at: at(40), authorAgentId: null, sharedAccount: true },
     ]);
     expect(on([poll(late), started(juno, at(0))])).toEqual([
-      { at: late, authorAgentId: null, unattributed: true },
+      { at: late, authorAgentId: null, sharedAccount: true },
+    ]);
+  });
+
+  it("calls a shared-account comment unattributed while an agent's execution window was open", () => {
+    // The holder's own comment through a call the reader could not read, such as `curl`.
+    const curl = forgeCallWindow(juno, at(5), "toolu_curl");
+    expect(on([poll(at(10)), curl])).toEqual([
+      { at: at(10), authorAgentId: null, unattributed: true },
+    ]);
+    // The owner's web review while that window is open cannot be told from it either.
+    expect(on([poll(at(10)), { ...curl, endedAt: at(30) }])).toEqual([
+      { at: at(10), authorAgentId: null, unattributed: true },
+    ]);
+    // Once it closed, a later review is someone else's; the owner's own window hides nothing.
+    expect(on([poll(at(50)), { ...curl, endedAt: at(30) }, forgeCallWindow(null, at(45))])).toEqual(
+      [{ at: at(50), authorAgentId: null, sharedAccount: true }],
+    );
+  });
+
+  it("calls a shared-account comment unattributed when the bound dropped a record that could name it", () => {
+    const kept = retainForgeObservations(log([]), [started(juno, daysAgo(8), daysAgo(8))], now);
+    expect(kept.hookEvictedThrough).toBe(daysAgo(8));
+    const again = { ...kept, observations: [poll(daysAgo(8)), poll(at(10))] };
+    expect(reviewCommentsOn(again, pullRequest)).toEqual([
+      { at: daysAgo(8), authorAgentId: null, unattributed: true },
+      { at: at(10), authorAgentId: null, sharedAccount: true },
     ]);
   });
 
@@ -199,7 +228,7 @@ describe("review comment attribution", () => {
   it("gives a record written only at a command's end the two minutes before it", () => {
     expect(on([poll(at(10)), hook(juno, at(100))])).toEqual([{ at: at(10), authorAgentId: juno }]);
     expect(on([poll(at(10)), hook(juno, at(200))])).toEqual([
-      { at: at(10), authorAgentId: null, unattributed: true },
+      { at: at(10), authorAgentId: null, sharedAccount: true },
     ]);
   });
 });

@@ -46,6 +46,7 @@ export function defaultResumeCheck(environment: NodeJS.ProcessEnv = process.env)
       await keepForgeHookRecordsAfter(observations, oldestReviewSince(waits.waiting), now);
       const inputs = await commitmentWaitInputs({
         project,
+        agents: waits.all.map(({ entry }) => entry.agentId),
         now,
         environment,
       });
