@@ -51,6 +51,20 @@ export function evaluateHostedSessionContract(
       violations.push(
         `${where}: sessionIdBinding is declared, but the launch omits the session ID`,
       );
+    // A new session without an instruction waits for its first input: the same launch, with
+    // nothing delivered.
+    const waiting = adapter.prepareLaunch({
+      sessionId,
+      mode,
+      workingDirectory,
+      start: { kind: "new" },
+    });
+    const undelivered = launch.arguments.filter((argument) => argument !== instruction);
+    if (
+      waiting.initialInput !== null ||
+      waiting.arguments.join("\u0000") !== undelivered.join("\u0000")
+    )
+      violations.push(`${where}: a new launch without an instruction delivers input`);
   }
   violations.push(...hookViolations(adapter, workingDirectory, sessionId, instruction));
   if (adapter.capabilities.nativeConversation !== hasStreamDecoder(adapter))

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_5d360d477f8e8df9e0769910"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Rooms: add the waited batch text and its reader, not yet sent, that turns a busy agent's waiting messages into one turn newest first."

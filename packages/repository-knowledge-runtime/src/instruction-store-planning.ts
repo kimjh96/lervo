@@ -1,0 +1,98 @@
+// Planning an owner statement against the knowledge store (ADR-0687, rollout step 4). Once the
+// store holds a project's owner rules, a rule file left in the checkout until the cleanup pull
+// request reaches it is read by no one, so a plan compares the statement with the store's rules.
+// Restating a rule that is not active is a new statement, which the owner writer publishes and
+// which reactivates the rule with its event. A dormant rule can still be replaced, so a statement
+// that names it supersedes it; a superseded or retired rule is already out of force.
+import type { KnowledgeStoreStorage } from "@lervo/project-storage";
+import {
+  knowledgeRuleProfileItemId,
+  parseKnowledgeRuleProfile,
+  type KnowledgeStoreLedger,
+} from "@lervo/repository-knowledge";
+
+import { readKnowledgeRuleProfile } from "./knowledge-rule-changes.js";
+import { readKnowledgeContent, readKnowledgeStore } from "./knowledge-store.js";
+import { knowledgeOwnerWriteRoute, withKnowledgeStoreAt } from "./knowledge-write-route.js";
+
+const GENERATED_RULE_PATH = /^docs\/instructions\/generated\/(rule_[a-f0-9]{24})\.md$/u;
+
+export interface StoreInstructionPlanning {
+  /** A rule a statement may replace, by its former path: an active or dormant rule's text. */
+  readRule(path: string): Promise<string | null>;
+  /** The planned rule's own text when it is active; a restated inactive rule reads as absent. */
+  readTarget(path: string): Promise<string | null>;
+  /**
+   * Owner rules a statement reactivates: dormant, superseded, or retired, and any whose stored
+   * profile cannot be read, which delivery does not deliver either.
+   */
+  inactiveRuleIds: ReadonlySet<string>;
+}
+
+/** The rule's state, or `unreadable` for a stored profile that cannot be read. */
+async function planningState(
+  storage: KnowledgeStoreStorage,
+  ledger: KnowledgeStoreLedger,
+  ruleId: string,
+): Promise<string> {
+  const item = ledger.items.get(knowledgeRuleProfileItemId(ruleId));
+  if (item !== undefined) {
+    const stored = await readKnowledgeContent(storage, item.contentHash).then(
+      parseKnowledgeRuleProfile,
+      () => null,
+    );
+    if (stored === null) return "unreadable";
+  }
+  const profile = await readKnowledgeRuleProfile(storage, ledger, ruleId).catch(() => null);
+  return profile?.state ?? "active";
+}
+
+/** The rule ID a generated rule path names, or undefined for any other path. */
+export function generatedRuleIdOf(path: string): string | undefined {
+  return GENERATED_RULE_PATH.exec(path)?.[1];
+}
+
+/**
+ * A snapshot of the store's owner rules for planning, or null while the repository holds them.
+ * It is read whole, so planning never holds the store open across a provider call.
+ */
+export async function storeInstructionPlanning(
+  storage: KnowledgeStoreStorage,
+): Promise<StoreInstructionPlanning | null> {
+  if (knowledgeOwnerWriteRoute(storage).route === "repository") return null;
+  const ledger = readKnowledgeStore(storage);
+  const replaceable = new Map<string, string>();
+  const active = new Set<string>();
+  for (const item of ledger.items.values()) {
+    if (item.kind !== "owner_rule") continue;
+    const state = await planningState(storage, ledger, item.itemId);
+    if (state === "superseded" || state === "retired") continue;
+    replaceable.set(
+      item.itemId,
+      new TextDecoder().decode(await readKnowledgeContent(storage, item.contentHash)),
+    );
+    if (state === "active") active.add(item.itemId);
+  }
+  const inactive = new Set(
+    [...ledger.items.values()]
+      .filter((item) => item.kind === "owner_rule" && !active.has(item.itemId))
+      .map((item) => item.itemId),
+  );
+  const read = (path: string) => {
+    const ruleId = generatedRuleIdOf(path);
+    return ruleId === undefined ? undefined : replaceable.get(ruleId);
+  };
+  return {
+    readRule: async (path) => read(path) ?? null,
+    readTarget: async (path) =>
+      active.has(generatedRuleIdOf(path) ?? "") ? (read(path) ?? null) : null,
+    inactiveRuleIds: inactive,
+  };
+}
+
+/** The same snapshot for a checkout, opening and closing its store. */
+export function readStoreInstructionPlanning(
+  repositoryRoot: string,
+): Promise<StoreInstructionPlanning | null> {
+  return withKnowledgeStoreAt(repositoryRoot, storeInstructionPlanning);
+}

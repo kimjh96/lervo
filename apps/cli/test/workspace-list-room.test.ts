@@ -20,7 +20,8 @@ import {
   roomSessionRecords,
 } from "../src/hosted-launch-records.js";
 import { listWorkspaces } from "../src/workspace-list-service.js";
-import { openWorkspace, startWorkspaceFromInstruction } from "../src/workspace-launch-service.js";
+import { startWorkspaceFromInstruction } from "../src/workspace-launch-service.js";
+import { openRanWorkspace, providerRan } from "./provider-ran-fixture.js";
 import { joinWorkspaceRoom } from "../src/workspace-room.js";
 
 const execute = promisify(execFile);
@@ -105,7 +106,7 @@ describe("a conversation's agents in workspace.list", () => {
     });
     // Reopening the lead replaces its record, so the member's now comes first in the file, as
     // when the bound dropped the lead's older records (axli, 2026-11-29).
-    await openWorkspace(workspaceId);
+    await openRanWorkspace(workspaceId);
     const path = hostedLaunchRecordsPath();
     const file = JSON.parse(await readFile(path, "utf8")) as { records: { agentId?: string }[] };
     expect(file.records.map((record) => record.agentId)).toEqual([
@@ -170,6 +171,7 @@ describe("a conversation's agents in workspace.list", () => {
       { agentId: lead.agentId, sessionId: started.sessionId, access: "write" },
       { agentId: researcher.agentId, sessionId: joined.sessionId, access: "write" },
     ]);
+    await providerRan(joined.sessionId, joined.launch.workingDirectory);
     expect((await joinWorkspaceRoom({ workspaceId, agentId: researcher.agentId })).sessionId).toBe(
       joined.sessionId,
     );

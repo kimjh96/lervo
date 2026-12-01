@@ -67,8 +67,12 @@ export interface HostedLaunchIntent {
   readonly sessionId: string;
   readonly mode: HostedConversationMode;
   readonly workingDirectory: string;
+  /**
+   * A new session, from `instruction` or, without one, waiting for its first input; or a resume
+   * of the session the provider holds under the ID.
+   */
   readonly start:
-    { readonly kind: "new"; readonly instruction: string } | { readonly kind: "resume" };
+    { readonly kind: "new"; readonly instruction?: string } | { readonly kind: "resume" };
   /** The model that Lervo's model selection chose for the role, when it chose one. */
   readonly model?: string;
   /** How much the model works before it answers, when Lervo chose it (ADR-0647). */
@@ -188,6 +192,7 @@ export function assertHostedLaunchIntent(
     );
   if (
     intent.start.kind === "new" &&
+    intent.start.instruction !== undefined &&
     (intent.start.instruction.trim().length === 0 ||
       intent.start.instruction.length > MAX_INSTRUCTION_CHARACTERS)
   )

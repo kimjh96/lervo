@@ -5,6 +5,7 @@ import type { HostedLaunch } from "@lervo/adapter-contract";
 import { MAXIMUM_ROOM_AGENTS } from "@lervo/session-host-contract";
 
 import { CommandFailure } from "./command-error-output.js";
+import { resumesSession } from "./hosted-resume.js";
 import {
   agentSessionRecords,
   isConversationLead,
@@ -203,7 +204,7 @@ export async function joinWorkspaceRoom(
     return joinAsMember(workspaceId, agentId, located, instructionArgument(arguments_));
   const worktree = await worktreeOf(own);
   if (worktree !== null)
-    return continueSession(arguments_, own, { ...located, workingDirectory: worktree });
+    return continueSession(arguments_, own, { ...located, workingDirectory: worktree }, runs);
   // A member whose worktree is gone is prepared again, unless its session runs: the session
   // host keeps the running process and ignores the launch, and the answer says why.
   const absent = await absentWorktree(located.repositoryRoot, own);
@@ -216,7 +217,7 @@ export async function joinWorkspaceRoom(
   // The launch must start nothing: not in a directory that may hold the member's work, and not
   // at a path where one could be made meanwhile. It names a path where no directory can be.
   const workingDirectory = unstartableWorktreePath();
-  const joined = await continueSession(arguments_, own, { ...located, workingDirectory });
+  const joined = await continueSession(arguments_, own, { ...located, workingDirectory }, runs);
   return { ...joined, worktree: absent };
 }
 
@@ -268,6 +269,7 @@ async function continueSession(
   arguments_: Record<string, unknown>,
   own: HostedLaunchRecord,
   conversation: LocatedConversation,
+  runs = false,
 ): Promise<RoomJoinResult> {
   const { previous, workingDirectory, adapter, repositoryRoot } = conversation;
   const workspaceId = previous.workspaceId;
@@ -275,8 +277,14 @@ async function continueSession(
   const leads = isConversationLead(own, workspaceId);
   // The lead of a conversation it started opens its prepared session from the delivered turn.
   const starting = leads ? await pendingStart(pendingStartsPath(), workspaceId, agentId) : null;
-  const resume = starting === null && adapter.capabilities.resume;
-  const sessionId = resume || starting !== null ? own.sessionId : randomUUID();
+  // A session that keeps its ID resumes only when it runs, or when the provider holds a record
+  // of it: one that never ran starts under its ID.
+  const keeps = starting !== null || adapter.capabilities.resume;
+  const resume =
+    starting === null &&
+    keeps &&
+    (runs || (await resumesSession(adapter, { sessionId: own.sessionId, workingDirectory })));
+  const sessionId = keeps ? own.sessionId : randomUUID();
   const start = resume
     ? ({ kind: "resume" } as const)
     : ({ kind: "new", instruction: instructionArgument(arguments_) } as const);

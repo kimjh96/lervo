@@ -2,14 +2,42 @@
 //! newer application"). Installing a newer bundle replaces the files under a running window, which
 //! keeps running the old code. The shell reads the version the bundle on disk names, so the
 //! interface can offer a restart, and relaunches the bundle through LaunchServices. The session
-//! host outlives the window, so a restart ends no session.
+//! host outlives the window, so a restart ends no session. A restart that also brings a newer
+//! session host passes `--restart-host` to the new instance, which then restarts the session host
+//! once ("One restart for both").
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime};
 
 use serde::Serialize;
-use tauri::{AppHandle, Runtime};
+use tauri::{AppHandle, Runtime, State};
+
+/// The argument a relaunch passes when the new instance restarts the session host next.
+const RESTART_HOST_ARGUMENT: &str = "--restart-host";
+
+/// Whether this instance was launched to restart the session host, until the interface clears it
+/// after handling. The shell reads `--restart-host` once at startup and the window reads only this
+/// state, never the arguments, which stay in the process for its whole life; so once cleared, a
+/// reloaded or remounted page restarts nothing again.
+pub struct LaunchPlan {
+    host_restart: AtomicBool,
+}
+
+impl LaunchPlan {
+    /// The plan the process's `arguments` carry.
+    pub fn from_arguments(arguments: impl IntoIterator<Item = OsString>) -> Self {
+        Self {
+            host_restart: AtomicBool::new(
+                arguments
+                    .into_iter()
+                    .any(|argument| argument == RESTART_HOST_ARGUMENT),
+            ),
+        }
+    }
+}
 
 /// How long every file the restart starts must have stood unchanged before the shell names the
 /// installed version. An install that copies the bundle file by file is still writing it before
@@ -38,11 +66,28 @@ pub fn app_versions<R: Runtime>(app: AppHandle<R>) -> AppVersions {
     }
 }
 
+/// Whether this instance was launched to restart the session host. Reading leaves the plan, so a
+/// remounted interface still finds it; `app_clear_planned_host_restart` ends it.
+#[tauri::command]
+pub fn app_planned_host_restart(plan: State<'_, LaunchPlan>) -> bool {
+    plan.host_restart.load(Ordering::SeqCst)
+}
+
+/// Ends the plan once the interface has handled it, so a reloaded page restarts nothing.
+#[tauri::command]
+pub fn app_clear_planned_host_restart(plan: State<'_, LaunchPlan>) {
+    plan.host_restart.store(false, Ordering::SeqCst);
+}
+
 /// Starts a new instance of the bundle on disk through LaunchServices, then exits, so no answer
-/// reaches the interface. When the new instance cannot be started, this one keeps running and
+/// reaches the interface. With `restart_host`, the new instance restarts the session host once it
+/// offers that restart. When the new instance cannot be started, this one keeps running and
 /// answers `app_restart_failed`.
 #[tauri::command]
-pub fn app_restart<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
+pub fn app_restart<R: Runtime>(
+    app: AppHandle<R>,
+    restart_host: Option<bool>,
+) -> Result<(), String> {
     let bundle = std::env::current_exe()
         .ok()
         .and_then(|executable| bundle_contents(&executable))
@@ -51,8 +96,7 @@ pub fn app_restart<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
     // `open` returns once LaunchServices has started the new instance, which owns its own
     // session and process group.
     let started = Command::new("/usr/bin/open")
-        .arg("-n")
-        .arg(&bundle)
+        .args(open_arguments(&bundle, restart_host.unwrap_or(false)))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -63,6 +107,19 @@ pub fn app_restart<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
     }
     app.cleanup_before_exit();
     std::process::exit(0);
+}
+
+/// The arguments of `open` that start a new instance of `bundle`, which restarts the session host
+/// when `restart_host` is set.
+fn open_arguments(bundle: &Path, restart_host: bool) -> Vec<OsString> {
+    let mut arguments = vec![OsString::from("-n"), bundle.as_os_str().to_owned()];
+    if restart_host {
+        arguments.extend([
+            OsString::from("--args"),
+            OsString::from(RESTART_HOST_ARGUMENT),
+        ]);
+    }
+    arguments
 }
 
 /// `Contents/` of the bundle whose `Contents/MacOS/` holds `executable`.
@@ -142,7 +199,7 @@ mod tests {
     use std::sync::atomic::{AtomicU32, Ordering};
     use std::time::{Duration, SystemTime};
 
-    use super::{SETTLED, bundle_contents, installed_version};
+    use super::{LaunchPlan, SETTLED, bundle_contents, installed_version, open_arguments};
 
     const LIST: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>\
         <key>CFBundleExecutable</key><string>Lervo</string>\
@@ -223,5 +280,33 @@ mod tests {
         let blank = LIST.replace("0.16.0", " ");
         assert_eq!(installed_version(&bundle(&blank, 0o755), later()), None);
         assert_eq!(installed_version(&bundle("bplist00", 0o755), later()), None);
+    }
+
+    #[test]
+    fn a_relaunch_that_restarts_the_session_host_passes_its_argument() {
+        let bundle = Path::new("/Applications/Lervo.app");
+        assert_eq!(
+            open_arguments(bundle, false),
+            ["-n", "/Applications/Lervo.app"]
+        );
+        assert_eq!(
+            open_arguments(bundle, true),
+            ["-n", "/Applications/Lervo.app", "--args", "--restart-host"]
+        );
+    }
+
+    #[test]
+    fn only_the_restart_host_argument_plans_a_session_host_restart() {
+        let planned = |arguments: &[&str]| {
+            LaunchPlan::from_arguments(arguments.iter().map(std::ffi::OsString::from))
+                .host_restart
+                .load(Ordering::SeqCst)
+        };
+        assert!(planned(&[
+            "/Applications/Lervo.app/Contents/MacOS/Lervo",
+            "--restart-host"
+        ]));
+        assert!(!planned(&["/Applications/Lervo.app/Contents/MacOS/Lervo"]));
+        assert!(!planned(&["Lervo", "--restart-hosts", "-psn_0_1"]));
     }
 }

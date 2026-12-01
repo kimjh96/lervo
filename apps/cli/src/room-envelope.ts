@@ -68,7 +68,7 @@ const RECENT_BYTES = 16 * 1024;
 const FIRST_LINE = /^\[Lervo room\] (?:From|Answer from) (.+) \((.+)\):$/u;
 
 /** The most recent turns that fit the bound, oldest first. */
-function recentWithin(turns: readonly RoomTurn[]): RoomTurn[] {
+export function recentWithin(turns: readonly RoomTurn[]): RoomTurn[] {
   const kept: RoomTurn[] = [];
   let bytes = 0;
   for (const turn of turns.slice(-RECENT_TURNS).toReversed()) {

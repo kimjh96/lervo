@@ -52,6 +52,34 @@ function manualScheduler() {
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe("the session-host client", () => {
+  it("tries again at once when asked while the session host could not be started", async () => {
+    const fake = fakeTransport(2);
+    const scheduler = manualScheduler();
+    const cancelled: unknown[] = [];
+    const client = new SessionHostClient(fake.transport, scheduler.schedule, {
+      cancel: (timer) => cancelled.push(timer),
+    });
+    client.reconnect();
+    expect(fake.attempts()).toBe(0);
+    client.start();
+    await flush();
+    expect(client.connection).toBe("unavailable");
+    expect(scheduler.delays).toEqual([500]);
+    client.reconnect();
+    await flush();
+    // The retry's wait was cancelled and the second attempt failed, so the wait starts over.
+    expect(cancelled).toHaveLength(1);
+    expect(fake.attempts()).toBe(2);
+    expect(scheduler.delays).toEqual([500, 500]);
+    client.reconnect();
+    await flush();
+    expect(client.connection).toBe("connected");
+    expect(fake.attempts()).toBe(3);
+    client.reconnect();
+    await flush();
+    expect(fake.attempts()).toBe(3);
+  });
+
   it("retries with growing delays and resets them once connected", async () => {
     const fake = fakeTransport(3);
     const scheduler = manualScheduler();

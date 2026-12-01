@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { layersOf, moveSpace, returnFade, spaceStep } from "../src/ui/space";
+import { motion } from "../src/design/generated/motion";
+import { layersOf, moveSpace, resizeMove, returnFade, spaceStep } from "../src/ui/space";
 
 /** An element whose style and animation the test reads, without a DOM. */
 function element() {
@@ -99,5 +100,18 @@ describe("space motion", () => {
     returnFade(item, null);
     returnFade(item, closing(null));
     expect(fades).toHaveLength(2);
+  });
+
+  it("moves a place's height over leave when its own content changes it, and not otherwise", () => {
+    expect(resizeMove(null, 52)).toBeNull();
+    expect(resizeMove(28, 28.2)).toBeNull();
+    expect(resizeMove(28, 52)).toEqual({
+      axis: "block",
+      from: 28,
+      to: 52,
+      duration: motion.leaveMs,
+      hold: false,
+    });
+    expect(resizeMove(52, 28)).toMatchObject({ from: 52, to: 28, duration: motion.leaveMs });
   });
 });
