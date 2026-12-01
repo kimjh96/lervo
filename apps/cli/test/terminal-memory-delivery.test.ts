@@ -3,6 +3,7 @@ import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
+import { sha256 } from "@lervo/repository-knowledge";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { runAgentCommand } from "../src/agent-command.js";
@@ -11,6 +12,7 @@ import { runAgentMemoryReadCommand } from "../src/agent-memory-read-command.js";
 import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
 import { agentMemoryUnattributedAttentionItems } from "../src/agent-memory-unattributed-attention.js";
 import { readAgentMemoryUnattributed } from "../src/memory-session-agent.js";
+import { roomBlock } from "../src/room-context.js";
 import { deliverPromptMemory } from "../src/terminal-memory-delivery.js";
 import {
   deliveries,
@@ -20,6 +22,12 @@ import {
   sessionStart,
   tool,
 } from "./knowledge-delivery-fixture.js";
+
+// The room block needs a whole registered room; these tests only check whether it is asked for.
+vi.mock("../src/room-context.js", async (original) => ({
+  ...(await original<typeof import("../src/room-context.js")>()),
+  roomBlock: vi.fn(async () => null),
+}));
 
 // ADR-0693: an agent's own memory through the same hooks as owner rules.
 /** The agent each repository hires; only a registered agent records its memory. */
@@ -35,17 +43,22 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.mocked(roomBlock).mockClear();
 });
 
 /** Records the hosted launch of an agent's Claude session; only that session uses its memory. */
-async function launchSession(session = sessionId, agent = agentId): Promise<void> {
+async function launchSession(
+  session = sessionId,
+  agent = agentId,
+  provider: "claude" | "codex" = "claude",
+): Promise<void> {
   // The fixture's own user state directory, which its hooks and the knowledge store read too.
   stateDirectory = process.env.LERVO_USER_STATE_DIRECTORY!;
   await recordHostedLaunch(hostedLaunchRecordsPath(sessionEnvironment()), {
     schemaVersion: 1,
     workspaceId: here,
     sessionId: session,
-    provider: "claude",
+    provider,
     projectId: "prj_agentmemory01",
     branch: "lervo/agent-memory",
     conversationMode: "native",
@@ -128,6 +141,8 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
     servedBy(other);
     const start = (await sessionStart(root, "startup")).hookSpecificOutput!.additionalContext!;
     expect(start).toContain("Your memory (non-canonical");
+    // The session's room is asked for because its record names an agent.
+    expect(roomBlock).toHaveBeenCalledWith(hookSession);
     expect(start).toContain("- commitment review/888\n- decision apps/layout");
     expect(start).not.toContain("Keep one command per module");
 
@@ -184,6 +199,8 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
     servedBy(agentId);
     const start = (await sessionStart(root, "startup")).hookSpecificOutput?.additionalContext ?? "";
     expect(start).not.toContain("Your memory");
+    // The server's agent identity no longer brings the room block either.
+    expect(roomBlock).not.toHaveBeenCalled();
     const read = await tool(root, "Read", { file_path: resolve(root, "apps/a.ts") });
     expect(read.hookSpecificOutput?.additionalContext ?? "").not.toContain("Keep one command");
     expect(await readAgentMemoryUnattributed(root)).toBeNull();
@@ -269,6 +286,26 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
     expect(recalled).toContain("Non-canonical");
     expect(recalled).toContain(`agent_record in ${here}`);
     expect((await deliveries(root)).at(-1)).toMatchObject({ trigger: "recall", adapter: "cli" });
+  });
+
+  it("records a recall under the session the caller's launch record names", async () => {
+    const root = await agentRepository();
+    // A Codex session started inside a Claude session names both.
+    await launchSession("thread-recall", agentId, "codex");
+    const output = io(root);
+    const environment = {
+      ...sessionEnvironment(),
+      CLAUDE_CODE_SESSION_ID: "outer-claude",
+      CODEX_THREAD_ID: "thread-recall",
+    };
+    expect(
+      await runAgentMemoryReadCommand(["recall", "orin"], output.value, environment),
+      output.stderr.join(""),
+    ).toBe(0);
+    expect((await deliveries(root)).at(-1)).toMatchObject({
+      trigger: "recall",
+      sessionDigest: sha256("thread-recall"),
+    });
   });
 
   it("shows and recalls nothing for anyone but the session's own agent", async () => {

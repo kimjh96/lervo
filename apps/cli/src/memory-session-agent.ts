@@ -9,8 +9,10 @@ import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-kno
 
 import { lookUpSessionAgent, type SessionAgent } from "./session-agent.js";
 
-/** One private record per checkout, next to the capture queue; it stands while hooks cannot tell. */
+/** One private record per checkout, next to the capture queue. */
 export const AGENT_MEMORY_UNATTRIBUTED = ".lervo/state/knowledge/agent-memory/unattributed.json";
+/** How long the record of a miss stays after the records read again; the memory is not recovered. */
+export const AGENT_MEMORY_UNATTRIBUTED_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 const MAXIMUM_BYTES = 4096;
 
 /** What a hook that could not tell the agent left undone: a turn's capture, or a delivery. */
@@ -18,9 +20,11 @@ export type AgentMemoryOccasion = "capture" | "delivery";
 
 export interface AgentMemoryUnattributed {
   readonly reason: "launch_records_unreadable";
-  /** The first and newest such hook since the records last read. */
+  /** The first and newest such hook. */
   readonly firstAt: string;
   readonly lastAt: string;
+  /** When a hook read the records again, or null while they still do not read. */
+  readonly recoveredAt: string | null;
   /** Turns whose memory was not captured, and hook answers that carried no memory. */
   readonly captures: number;
   readonly deliveries: number;
@@ -28,6 +32,17 @@ export interface AgentMemoryUnattributed {
 
 const count = (value: unknown) =>
   typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : null;
+
+/** Whether a recovered record has outlived its retention at `now`, so nothing shows it. */
+export function agentMemoryUnattributedExpired(
+  record: AgentMemoryUnattributed,
+  now: Date,
+): boolean {
+  return (
+    record.recoveredAt !== null &&
+    now.getTime() - new Date(record.recoveredAt).getTime() > AGENT_MEMORY_UNATTRIBUTED_RETENTION_MS
+  );
+}
 
 /** What this checkout records of hooks that could not tell the agent, or null for none. */
 export async function readAgentMemoryUnattributed(
@@ -38,10 +53,12 @@ export async function readAgentMemoryUnattributed(
   const value = file.value as Record<string, unknown> | null;
   const captures = count(value?.captures);
   const deliveries = count(value?.deliveries);
+  const recoveredAt = value?.recoveredAt ?? null;
   if (
     value?.reason !== "launch_records_unreadable" ||
     typeof value.firstAt !== "string" ||
     typeof value.lastAt !== "string" ||
+    (recoveredAt !== null && typeof recoveredAt !== "string") ||
     captures === null ||
     deliveries === null
   )
@@ -50,35 +67,58 @@ export async function readAgentMemoryUnattributed(
     reason: value.reason,
     firstAt: value.firstAt,
     lastAt: value.lastAt,
+    recoveredAt,
     captures,
     deliveries,
   };
 }
 
-async function noteUnattributed(
-  root: string,
-  occasion: AgentMemoryOccasion,
-  at: string,
-): Promise<void> {
-  const earlier = await readAgentMemoryUnattributed(root);
-  const record: AgentMemoryUnattributed = {
-    reason: "launch_records_unreadable",
-    firstAt: earlier?.firstAt ?? at,
-    lastAt: at,
-    captures: (earlier?.captures ?? 0) + (occasion === "capture" ? 1 : 0),
-    deliveries: (earlier?.deliveries ?? 0) + (occasion === "delivery" ? 1 : 0),
-  };
-  await writePrivateJsonFile(resolve(root, AGENT_MEMORY_UNATTRIBUTED), {
+function writeUnattributed(root: string, record: AgentMemoryUnattributed): Promise<void> {
+  return writePrivateJsonFile(resolve(root, AGENT_MEMORY_UNATTRIBUTED), {
     schemaVersion: 1,
     ...record,
   });
 }
 
 /**
+ * Counts one hook that could not tell the agent. A miss after an earlier recovery adds to the
+ * same record, so the owner still sees the earlier loss; one past its retention starts anew.
+ */
+async function noteUnattributed(
+  root: string,
+  occasion: AgentMemoryOccasion,
+  at: string,
+): Promise<void> {
+  const read = await readAgentMemoryUnattributed(root);
+  const earlier = read !== null && agentMemoryUnattributedExpired(read, new Date(at)) ? null : read;
+  await writeUnattributed(root, {
+    reason: "launch_records_unreadable",
+    firstAt: earlier?.firstAt ?? at,
+    lastAt: at,
+    recoveredAt: null,
+    captures: (earlier?.captures ?? 0) + (occasion === "capture" ? 1 : 0),
+    deliveries: (earlier?.deliveries ?? 0) + (occasion === "delivery" ? 1 : 0),
+  });
+}
+
+/**
+ * A hook read the records: an open miss is marked recovered, never removed, because the memory
+ * it lost does not come back (rule: an unfinished check stays visible); only an expired one goes.
+ */
+async function noteReadable(root: string, at: string): Promise<void> {
+  const record = await readAgentMemoryUnattributed(root);
+  if (record === null) return;
+  if (agentMemoryUnattributedExpired(record, new Date(at)))
+    await rm(resolve(root, AGENT_MEMORY_UNATTRIBUTED), { force: true });
+  else if (record.recoveredAt === null)
+    await writeUnattributed(root, { ...record, recoveredAt: at });
+}
+
+/**
  * The agent whose memory a hook of the session reads or feeds, from its launch record, or null:
  * the owner's terminal and any session Lervo did not launch for an agent have none. When the
  * records do not read, the hook gets none either and is counted for the attention report; the
- * next hook that reads them removes the count.
+ * next hook that reads them marks that count recovered.
  */
 export async function memorySessionAgent(input: {
   root: string;
@@ -94,11 +134,10 @@ export async function memorySessionAgent(input: {
     input.environment,
   ).catch(() => ({ status: "unreadable" }) as const);
   // A record that cannot be written loses only the count; the hook goes without memory either way.
-  if (lookup.status === "unreadable")
-    await noteUnattributed(input.root, input.occasion, input.occurredAt).catch(() => undefined);
-  else
-    await rm(resolve(input.root, AGENT_MEMORY_UNATTRIBUTED), { force: true }).catch(
-      () => undefined,
-    );
+  await (
+    lookup.status === "unreadable"
+      ? noteUnattributed(input.root, input.occasion, input.occurredAt)
+      : noteReadable(input.root, input.occurredAt)
+  ).catch(() => undefined);
   return lookup.status === "agent" ? lookup.agent : null;
 }
