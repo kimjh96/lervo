@@ -759,6 +759,10 @@
     "defaultMessage": "Changed an agent's image",
     "description": "What Lervo did when the agent ran `lervo agent mark`, as a quiet line in the conversation."
   },
+  "lervo.command.agent.memory.record": {
+    "defaultMessage": "Recorded to an agent's memory",
+    "description": "What Lervo did when the agent ran `lervo agent memory record`, as a quiet line in the conversation."
+  },
   "lervo.command.agent.model": {
     "defaultMessage": "Changed an agent's model",
     "description": "What Lervo did when the agent ran `lervo agent model`, as a quiet line in the conversation."
