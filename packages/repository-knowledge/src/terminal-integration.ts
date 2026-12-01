@@ -61,7 +61,7 @@ export {
 export { KNOWLEDGE_HOOK_TOOLS } from "./terminal-knowledge-handler.js";
 export {
   OBSERVATION_HOOK_TOOLS,
-  observationHandlerCovered,
+  observationEventsMissing,
 } from "./terminal-observation-handler.js";
 
 export function serializableTerminalIntegrationPlan(plan: TerminalIntegrationPlan): Omit<

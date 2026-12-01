@@ -1,5 +1,6 @@
 import {
   assertHostedLaunchIntent,
+  HOSTED_OBSERVATION_HOOK_EVENTS,
   type HostedStreamDecoding,
   type HostedLaunch,
   type HostedLaunchIntent,
@@ -161,12 +162,13 @@ export function claudeSessionSettings(command: string, terminal?: HostedTerminal
             : { type: "command", command: terminalCommand, timeout: TERMINAL_HOOK_TIMEOUT_SECONDS },
       ],
     };
-    hooks[event.name] = [...(hooks[event.name] ?? []), handler];
-    // The observation handler records a call's start, and closes it on a failed end too
-    // (ADR-0696 part 2).
-    if (event.name === "PostToolUse")
-      for (const also of ["PreToolUse", "PostToolUseFailure"])
-        hooks[also] = [...(hooks[also] ?? []), handler];
+    // The observation handler records a call's start and its end, and closes it on a failed end
+    // too, at each of those events the worktree's settings lack (ADR-0696 part 2).
+    const names =
+      event.name === "PostToolUse"
+        ? (terminal?.observeEvents ?? HOSTED_OBSERVATION_HOOK_EVENTS)
+        : [event.name];
+    for (const name of names) hooks[name] = [...(hooks[name] ?? []), handler];
   }
   return `${JSON.stringify({ hooks }, null, 2)}\n`;
 }

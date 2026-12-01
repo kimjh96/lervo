@@ -14,7 +14,7 @@ import {
   claimHandlerCovered,
   missingTerminalHookEvents,
   OBSERVATION_HOOK_TOOLS,
-  observationHandlerCovered,
+  observationEventsMissing,
   PROVIDERS,
   providerHookSettingsFiles,
   TERMINAL_HOOK_RUNTIME_PATH,
@@ -136,7 +136,8 @@ export async function hostedTerminalHooks(
     events.push({ name: "PreToolUse", matcher: claims });
   // ADR-0696 part 2: a session's own forge events, recorded after each shell call.
   const observed = OBSERVATION_HOOK_TOOLS[provider];
-  if (observed !== undefined && !observationHandlerCovered(settings, observed))
+  const observeEvents = observed === undefined ? [] : observationEventsMissing(settings, observed);
+  if (observed !== undefined && observeEvents.length > 0)
     events.push({ name: "PostToolUse", matcher: observed });
   if (events.length === 0) return undefined;
   const { command, via } = await terminalHookCommandOf(provider, options);
@@ -148,7 +149,7 @@ export async function hostedTerminalHooks(
       ? { claimCommand: `${command} --claim` }
       : {}),
     ...(events.some((event) => event.name === "PostToolUse")
-      ? { observeCommand: `${command} --observe` }
+      ? { observeCommand: `${command} --observe`, observeEvents }
       : {}),
   };
 }

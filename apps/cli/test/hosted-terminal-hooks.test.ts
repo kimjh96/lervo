@@ -91,7 +91,26 @@ describe("the terminal hooks a hosted session adds", () => {
       ],
       via: "cli",
       observeCommand: "lervo terminal hook --provider claude --contract 2 --observe",
+      observeEvents: ["PreToolUse", "PostToolUse", "PostToolUseFailure"],
     });
+  });
+
+  it("adds the observation handler only at the events the worktree's settings lack", async () => {
+    // A repository written before PostToolUseFailure joined runs it at the other two events.
+    const observe = [
+      {
+        matcher: "Bash|.*[Gg]it[Hh]ub.*",
+        hooks: [{ type: "command", command: `${projectCommand} --observe` }],
+      },
+    ];
+    const worktree = await folder({
+      ".claude/settings.json": JSON.stringify({
+        hooks: { PreToolUse: observe, PostToolUse: observe },
+      }),
+    });
+    const found = await plan(worktree);
+    expect(found?.events).toContainEqual({ name: "PostToolUse", matcher: "Bash|.*[Gg]it[Hh]ub.*" });
+    expect(found?.observeEvents).toEqual(["PostToolUseFailure"]);
   });
 
   it("runs the host launcher, quoted as one shell word, only when it is this CLI's launcher", async () => {

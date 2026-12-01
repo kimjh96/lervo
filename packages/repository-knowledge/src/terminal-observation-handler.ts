@@ -57,10 +57,13 @@ export function mergeObservationHandler(
 }
 
 /**
- * Whether a session's settings files already run the observation handler for `matcher` at each of
- * its events, so a hosted session does not add a second one.
+ * The events at which a session's settings files do not yet run the observation handler for
+ * `matcher`, so a hosted session adds it only there and no event runs it twice.
  */
-export function observationHandlerCovered(settings: readonly string[], matcher: string): boolean {
+export function observationEventsMissing(
+  settings: readonly string[],
+  matcher: string,
+): (typeof OBSERVATION_HOOK_EVENTS)[number][] {
   const runs = (event: (typeof OBSERVATION_HOOK_EVENTS)[number]) =>
     settings.some((text) => {
       const errors: ParseError[] = [];
@@ -78,5 +81,5 @@ export function observationHandlerCovered(settings: readonly string[], matcher: 
         )
       );
     });
-  return OBSERVATION_HOOK_EVENTS.every(runs);
+  return OBSERVATION_HOOK_EVENTS.filter((event) => !runs(event));
 }
