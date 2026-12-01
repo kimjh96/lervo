@@ -24,6 +24,8 @@ export type AgentMemoryCanonUnchecked =
   | "check_failed"
   /** The rules in force exceed what one call carries; only a contradiction is ever settled. */
   | "rules_over_cap"
+  /** An owner rule in force could not be read, so the check did not see every rule. */
+  | "rules_unreadable"
   /** The record of checks could not be read, so no entry counts as checked until it is rewritten. */
   | "state_unreadable";
 
@@ -31,7 +33,11 @@ export interface AgentMemoryCanonState {
   checked: Record<string, "consistent" | "contradicts">;
   failed: Record<
     string,
-    { reason: "check_failed" | "rules_over_cap"; attempts: number; retryAt: string }
+    {
+      reason: "check_failed" | "rules_over_cap" | "rules_unreadable";
+      attempts: number;
+      retryAt: string;
+    }
   >;
   /** True when a record existed but could not be read; it is never taken for an empty one. */
   unreadable?: true;
