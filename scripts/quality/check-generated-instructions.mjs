@@ -48,12 +48,43 @@ async function problemsOf(name) {
   return problems;
 }
 
+// ADR-0687 (migration.md, B1): once the policy names `knowledge.authority: store`, owner rules live
+// in the Lervo store and a file here is read by no one, so any file fails. Before that, a missing
+// folder fails instead of reading as zero rules.
+async function knowledgeAuthority() {
+  try {
+    const policy = parse(
+      await readFile(resolve(repositoryRoot, ".lervo/knowledge/policy.yaml"), "utf8"),
+    );
+    return policy?.knowledge?.authority === "store" ? "store" : "repository";
+  } catch (error) {
+    if (error?.code === "ENOENT") return "repository";
+    throw error;
+  }
+}
+
+const authority = await knowledgeAuthority();
 let names;
 try {
   names = (await readdir(resolve(repositoryRoot, directory))).sort();
 } catch (error) {
   if (error?.code !== "ENOENT") throw error;
-  names = [];
+  names = null;
+}
+if (authority === "store") {
+  if (names !== null && names.length > 0) {
+    process.stderr.write(
+      `Owner rules are in the Lervo store (knowledge.authority: store); remove ${directory}/:\n${names.map((name) => `  - ${name}`).join("\n")}\n`,
+    );
+    process.exitCode = 1;
+  } else process.stdout.write("Owner rules are in the Lervo store; the repository holds none.\n");
+  process.exit();
+}
+if (names === null) {
+  process.stderr.write(
+    `${directory}/ is missing while this repository holds its owner rules (knowledge.authority: repository).\n`,
+  );
+  process.exit(1);
 }
 const problems = (await Promise.all(names.map(problemsOf))).flat();
 if (problems.length > 0) {

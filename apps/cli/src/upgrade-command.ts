@@ -21,7 +21,8 @@ import { withCliResidents, withCliResidentText } from "./upgrade-cli-residents.j
 
 export type { RepositoryUpgradePlan } from "./upgrade-plan.js";
 
-export const upgradeUsage = "  lervo upgrade [--root <path>] [--apply] [--json]";
+export const upgradeUsage =
+  "  lervo upgrade [--root <path>] [--apply] [--knowledge-store] [--json]";
 
 function assertApplicableUpgrade(current: RepositoryUpgradePlan): void {
   if (current.status === "blocked" && current.applicableStages.length === 0)
@@ -89,7 +90,14 @@ async function runRepositoryUpgradeCommand(
     if (!json) io.stderr(`${upgradeUsage}\n`);
     return 1;
   }
-  let values: { root?: string; apply?: boolean; safe?: boolean; json?: boolean; help?: boolean };
+  let values: {
+    root?: string;
+    apply?: boolean;
+    safe?: boolean;
+    json?: boolean;
+    help?: boolean;
+    "knowledge-store"?: boolean;
+  };
   try {
     values = parseArgs({
       args: accepted,
@@ -101,6 +109,8 @@ async function runRepositoryUpgradeCommand(
         // ADR-0487's one-window apply is now what --apply does; --safe stays accepted.
         safe: { type: "boolean" },
         json: { type: "boolean" },
+        // ADR-0687 rollout step 5: Sena moves one repository at a time, so the step runs only here.
+        "knowledge-store": { type: "boolean" },
         help: { type: "boolean", short: "h" },
       },
     }).values;
@@ -133,7 +143,10 @@ async function runRepositoryUpgradeCommand(
     const host = upgradeHost(services.upgradeHost);
     const plan = () =>
       materialization.run(
-        () => createRepositoryUpgradePlan(root, host),
+        () =>
+          createRepositoryUpgradePlan(root, host, {
+            knowledgeStore: values["knowledge-store"] === true,
+          }),
         knowledgeStageRefusedByMarker,
       );
     if (!values.apply) {
