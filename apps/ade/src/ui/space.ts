@@ -244,8 +244,15 @@ export function useResizeSpace<T extends HTMLElement>(): RefObject<T | null> {
       const move = animation.current;
       if (move === null) resume();
       else {
-        move.addEventListener("finish", resume);
-        move.addEventListener("cancel", resume);
+        // A move that finishes is cancelled too (`moveSpace`), so only the first end resumes.
+        let ended = false;
+        const end = () => {
+          if (ended) return;
+          ended = true;
+          resume();
+        };
+        move.addEventListener("finish", end, { once: true });
+        move.addEventListener("cancel", end, { once: true });
       }
     });
     observer.observe(node);

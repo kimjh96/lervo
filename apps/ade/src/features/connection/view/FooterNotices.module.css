@@ -100,8 +100,9 @@ button.summary {
   }
 }
 
-/* The sentence is never cut: alone on its row in the narrowest sidebar, it wraps instead, and a
-   word wider than its space breaks with a hyphen. */
+/* The sentence is never cut: alone on its row in the narrowest sidebar, it wraps at spaces. A word
+   wider than its space breaks only as a last resort, which only a translation needs; never with a
+   hyphen. */
 .text {
   flex: 1 1 auto;
   min-width: 0;
@@ -144,13 +145,15 @@ button.summary {
   background: var(--color-surface-hover);
 }
 
+/* The caret marks that the line opens; the whole line is the press target, so its box is only the
+   icon's, which leaves the sentence its room. It sits on the sentence's first line. */
 .caret {
   display: inline-grid;
   flex: none;
-  margin-block-start: calc(var(--first-line-top) * -1);
+  margin-block-start: calc((var(--first-line) - var(--size-icon-sm)) / 2);
   place-items: center;
-  width: var(--size-control-sm);
-  height: var(--size-control-sm);
+  width: var(--size-icon-sm);
+  height: var(--size-icon-sm);
   color: var(--color-text-tertiary);
 }
 
