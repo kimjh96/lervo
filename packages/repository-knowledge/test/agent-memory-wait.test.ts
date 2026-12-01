@@ -47,7 +47,7 @@ const answer: AgentMemoryWait = {
   since,
 };
 
-describe("what a commitment waits on (ADR-0693, ADR-0695)", () => {
+describe("what a commitment waits on (ADR-0693, ADR-0696)", () => {
   it("accepts a wait on a pull request, a tag, or an agent's answer, on a commitment only", () => {
     expect(agentMemoryEntryProblem(commitment(ci))).toBeNull();
     expect(agentMemoryEntryProblem(commitment(answer))).toBeNull();

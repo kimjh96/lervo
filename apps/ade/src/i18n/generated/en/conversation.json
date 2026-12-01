@@ -3158,6 +3158,50 @@
       "value": " to start again."
     }
   ],
+  "room.startFailed": [
+    {
+      "type": 1,
+      "value": "agent"
+    },
+    {
+      "type": 0,
+      "value": " could not start ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "room.startFailedAgain": [
+    {
+      "type": 1,
+      "value": "agent"
+    },
+    {
+      "type": 0,
+      "value": " could not start again ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ", "
+    },
+    {
+      "type": 1,
+      "value": "attempts"
+    },
+    {
+      "type": 0,
+      "value": " times in a row)."
+    }
+  ],
   "room.workSent": [
     {
       "type": 5,
