@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-11-28
 Amends: [ADR-0471](../0471-keep-cross-host-knowledge-ownership-safe-when-hub-coordination-fails.md) (owner-host derivation candidates and the unproven fallback)
+Amended by: [ADR-0694](../../hosts/0694-retire-the-hub-and-work-on-one-mac.md)
 Related: [ADR-0469](../0469-keep-background-knowledge-continuous-on-every-host.md), [ADR-0466](../0466-coordinate-cross-host-knowledge-convergence-with-a-hub-owner-lease.md), [fleet continuity](../../../../specs/background-knowledge-convergence/runtime/ownership-and-activation/continuity.md)
 
 ## Context
