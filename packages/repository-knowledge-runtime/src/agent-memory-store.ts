@@ -33,7 +33,9 @@ export type AgentMemoryErrorCode =
   /** Named evidence that does not exist. */
   | "agent_memory_evidence_missing"
   /** Evidence a check could not finish; the entry waits for a check that can. */
-  | "agent_memory_evidence_unverified";
+  | "agent_memory_evidence_unverified"
+  /** A decision or feedback would silently replace an open commitment on the same subject. */
+  | "agent_memory_commitment_open";
 
 export class AgentMemoryError extends Error {
   constructor(
@@ -115,6 +117,17 @@ export async function recordAgentMemory(
     const stored = parseAgentMemoryEntry(await readKnowledgeContent(storage, current.contentHash));
     if (stored !== null && sameEntry(stored, entry))
       return { outcome: "unchanged", itemId, version: ledger.version };
+    // An open commitment ends only by its result, a newer commitment, or its own close; a decision
+    // or a correction on its subject would otherwise end it with nothing fulfilled.
+    if (
+      stored !== null &&
+      stored.kind === "commitment" &&
+      (entry.kind === "decision" || entry.kind === "feedback")
+    )
+      throw new AgentMemoryError(
+        "agent_memory_commitment_open",
+        `"${entry.subject}" holds an open commitment; record its result or a new commitment, or use another subject.`,
+      );
   }
   const bytes = serializeAgentMemoryEntry(entry);
   const contentHash = sha256(bytes);

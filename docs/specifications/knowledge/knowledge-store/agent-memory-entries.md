@@ -39,6 +39,10 @@ Evidence is a commit, a pull request, a plan item, a tag, or a file and its sha2
 
 A result must name at least one commit, pull request, tag, or plan item. Named evidence that does not exist refuses the entry with `agent_memory_evidence_missing`. A check that could not finish, such as an unreachable forge, refuses it with `agent_memory_evidence_unverified` and its reason. Nothing is written in either case, and nothing is passed unchecked.
 
+## Open commitments
+
+A commitment ends only by its result on the same subject, a newer commitment, or its own `closesOn`. A `decision` or `feedback` entry on the subject of an open commitment is refused with `agent_memory_commitment_open`, so it never ends the commitment with nothing fulfilled. It goes on another subject.
+
 ## Writing
 
 Memory is written only once the repository's event writer selects schema 21. Below it, recording fails with `knowledge_store_inactive`, and nothing is written. From 21, every store event is written at 21. Each entry is a store version of its own: a Lervo-derived write (`origin: lervo`) on the local writer, so it never conflicts with an owner statement.
@@ -51,6 +55,8 @@ An agent records an entry itself, as bookkeeping it never asks the owner to do:
 lervo agent memory record --kind <result|decision|feedback|commitment> --subject <subject> (--text <text> | --stdin) [--evidence <ref>...] [--anchor <ref>...] [--closes-on <ref>...] [--path <glob>...] [--action <action>...] [--agent <agent-id>] [--conversation <wsp-id>] [--session <provider-session-id>] [--root <path>] [--json]
 ```
 
-A reference is `commit:<sha>`, `pr:<n>` or `pr:<owner>/<repo>#<n>` with an optional `@<sha>`, `plan:<pli_…>`, `tag:<name>`, or `file:<path>`. A bare `pr:<n>` names the `origin` remote's GitHub repository. A `file:` reference takes the file's current content hash. A commit is evidence only, never an anchor. The agent comes from `LERVO_AGENT_ID` and the conversation from `LERVO_CONVERSATION_ID`; a session with no agent identity, such as the owner's terminal, records nothing.
+A reference is `commit:<sha>`, `pr:<n>` or `pr:<owner>/<repo>#<n>` with an optional `@<sha>`, `plan:<pli_…>`, `tag:<name>`, or `file:<path>`. A bare `pr:<n>` names the `origin` remote's GitHub repository. A `file:` reference takes the file's current content hash. Only an agent records its memory, as itself, from its own session. `--agent` may only repeat the session's own agent, and a different one is refused with `agent_not_caller`. The owner's terminal records none; owner feedback reaches an agent through intake (ADR-0693 decision 2). An agent the project has not registered is refused with `agent_not_registered`.
+
+An entry the agent records itself rests on its own words and its checked evidence, and is written at once. The independent cross-check of ADR-0693 decision 2 applies to entries Lervo captures from a turn. A captured entry is written only after the check agrees; one the check cannot settle stays queued with its reason and is never written. So an entry stores no acceptance state. A commit is evidence only, never an anchor. The agent comes from `LERVO_AGENT_ID` and the conversation from `LERVO_CONVERSATION_ID`; a session with no agent identity, such as the owner's terminal, records nothing.
 
 Until delivery and recall ship (ADR-0693 rollout step 5), recorded entries are stored and reach no session.
