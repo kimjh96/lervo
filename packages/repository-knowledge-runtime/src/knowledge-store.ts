@@ -3,7 +3,6 @@ import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   decideKnowledgeWrite,
   foldKnowledgeStore,
-  knowledgeAuthority,
   knowledgeRuleSetDigest,
   KNOWLEDGE_STORE_LEDGER_EVENT_TYPES,
   sha256,
@@ -29,7 +28,9 @@ export type KnowledgeStoreErrorCode =
   | "knowledge_content_missing"
   | "knowledge_acknowledgement_invalid"
   | "knowledge_rule_missing"
-  | "knowledge_rule_change_refused";
+  | "knowledge_rule_change_refused"
+  /** Another write changed the rule's profile on every attempt; nothing was stored. */
+  | "knowledge_write_raced";
 
 export class KnowledgeStoreError extends Error {
   constructor(
@@ -62,34 +63,6 @@ export function readKnowledgeStore(storage: KnowledgeStoreStorage): KnowledgeSto
 /** Whether this repository's writer records knowledge store events (schema 20) yet. */
 export function knowledgeStoreWritable(storage: KnowledgeStoreStorage): boolean {
   return (storage.writableEventSchemaVersion ?? 1) >= KNOWLEDGE_STORE_EVENT_SCHEMA_VERSION;
-}
-
-/**
- * Where an owner rule captured in this checkout goes (product owner, 2026-12-01). Two clones of a
- * project on one host share its store but each activates its own event writer. Once the project's
- * authority is `store`, a clone whose writer is older than schema 20 can write neither the store
- * nor its own rule files, which no store reader reads. Its captured rule is therefore held in its
- * capture queue, with attention that the rule applies after an upgrade, and retried once the
- * follower activates schema 20 there. Nothing is dropped and nothing goes where no one reads it.
- */
-export type KnowledgeOwnerWriteRoute =
-  | { route: "repository" }
-  | { route: "store" }
-  | {
-      route: "held";
-      reason: "knowledge_writer_upgrade_pending";
-      writableEventSchemaVersion: number;
-    };
-
-export function knowledgeOwnerWriteRoute(storage: KnowledgeStoreStorage): KnowledgeOwnerWriteRoute {
-  if (knowledgeAuthority(readKnowledgeStore(storage), storage.manifest.projectId) === "repository")
-    return { route: "repository" };
-  if (knowledgeStoreWritable(storage)) return { route: "store" };
-  return {
-    route: "held",
-    reason: "knowledge_writer_upgrade_pending",
-    writableEventSchemaVersion: storage.writableEventSchemaVersion ?? 1,
-  };
 }
 
 function requireWritable(storage: KnowledgeStoreStorage): void {
@@ -157,6 +130,34 @@ export function recordKnowledgeStoreEvent(
 ): string {
   requireWritable(storage);
   return append(storage, type, payload, identity);
+}
+
+/**
+ * Records that a derived write was refused before it reached the writer, such as a learned skill
+ * whose name a user-owned repository skill already takes (`skill_name_taken`). The request ID
+ * names the attempt, so recording it again is the same event.
+ */
+export function recordKnowledgeWriteFailure(
+  storage: KnowledgeStoreStorage,
+  input: {
+    requestId: string;
+    origin: "owner" | "lervo";
+    failureCode: "skill_name_taken" | "content_invalid";
+    retryable: boolean;
+  },
+  now: Date = new Date(),
+): string {
+  requireWritable(storage);
+  return append(
+    storage,
+    "knowledge.write.failed",
+    {
+      projectId: storage.manifest.projectId,
+      ...input,
+      occurredAt: now.toISOString(),
+    },
+    { requestId: input.requestId, failureCode: input.failureCode },
+  );
 }
 
 /**

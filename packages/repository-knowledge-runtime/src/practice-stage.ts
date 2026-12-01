@@ -26,6 +26,7 @@ const failures = new Set([
   "assessment_expired",
   "practice_budget_exhausted",
   "foreground_pending",
+  "knowledge_writer_upgrade_pending",
 ]);
 /** Admission and authority waits, recorded as the practice wait `provider_not_admitted`. */
 const PROVIDER_WAITS = new Set([

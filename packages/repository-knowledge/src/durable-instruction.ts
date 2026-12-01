@@ -195,7 +195,19 @@ export async function createDurableInstructionPlan(input: {
   requestDigest: string;
   resolverResultDigest: string;
   instruction: GroundedDurableInstruction;
+  /**
+   * Reads a generated rule's current text by its repository path, or null when there is none.
+   * The repository's file by default; the knowledge store once it holds the owner rules.
+   */
+  readRule?: (path: string) => Promise<string | null>;
+  /**
+   * Reads the planned rule's own current text, when that differs from `readRule`: in the store, a
+   * dormant rule can still be replaced, but restating it is a new statement that reactivates it.
+   */
+  readTarget?: (path: string) => Promise<string | null>;
 }): Promise<DurableInstructionPlan> {
+  const readRule =
+    input.readRule ?? ((path: string) => existingContent(input.repositoryRoot, path));
   if (!HASH.test(input.requestDigest) || !HASH.test(input.resolverResultDigest))
     throw new TypeError("Durable instruction evidence digests are invalid.");
   const reasonIds = [...new Set(input.instruction.reasonIds)].sort();
@@ -240,7 +252,7 @@ export async function createDurableInstructionPlan(input: {
   const ruleId = stableId("rule", identity);
   const targetPath = `docs/instructions/generated/${ruleId}.md`;
   const replacements = await planDurableInstructionReplacements({
-    repositoryRoot: base.repositoryRoot,
+    readRule,
     replaces: input.instruction.replaces ?? [],
     scopePaths: scope.paths,
     targetPath,
@@ -257,7 +269,7 @@ export async function createDurableInstructionPlan(input: {
   const rule = ruleOperation({
     targetPath,
     content,
-    current: await existingContent(base.repositoryRoot, targetPath),
+    current: await (input.readTarget ?? readRule)(targetPath),
   });
   const status = rule.action === "unchanged" && replacedPaths.length === 0 ? "current" : "ready";
   const operations = [rule, ...replacements.operations];

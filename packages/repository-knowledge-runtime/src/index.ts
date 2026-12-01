@@ -13,9 +13,7 @@ export { closePlanItemsFromAssessment } from "./plan-ledger-closure.js";
 export {
   acknowledgeKnowledge,
   KNOWLEDGE_STORE_EVENT_SCHEMA_VERSION,
-  knowledgeOwnerWriteRoute,
   knowledgeStoreWritable,
-  type KnowledgeOwnerWriteRoute,
   KnowledgeStoreError,
   readKnowledgeContent,
   readKnowledgeStore,
@@ -50,6 +48,19 @@ export {
   withdrawInstructionCandidate,
 } from "./instruction-candidate-withdrawal.js";
 export { recordKnowledgeRuleViolation } from "./knowledge-rule-violations.js";
+export {
+  KNOWLEDGE_WRITER_UPGRADE_PENDING,
+  knowledgeOwnerWriteRoute,
+  type KnowledgeOwnerWriteRoute,
+  KnowledgeWriterUpgradePendingError,
+  readKnowledgeOwnerWriteRoute,
+  withKnowledgeStoreAt,
+} from "./knowledge-write-route.js";
+export { writeOwnerKnowledgeRule, type OwnerKnowledgeRuleWrite } from "./knowledge-owner-writes.js";
+export {
+  readStoreInstructionPlanning,
+  type StoreInstructionPlanning,
+} from "./instruction-store-planning.js";
 export { measureKnowledgeStoreUse } from "./knowledge-use.js";
 export {
   changeKnowledgeRule,

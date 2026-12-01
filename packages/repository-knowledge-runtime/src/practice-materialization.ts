@@ -27,6 +27,7 @@ import { recordConvergenceMaterialization } from "./materialization-event.js";
 import { writePracticeState } from "./practice-store.js";
 import { requestPracticeWriteScope } from "./practice-scope.js";
 import { commitKnowledgeOutputPaths } from "./freshness-commit.js";
+import { materializePracticeByRoute } from "./practice-store-materialization.js";
 
 export function practiceWriteAuthority(roots: string[]): boolean {
   return roots.some((r) => repositoryPathWithinScope(".agents/skills", r));
@@ -58,6 +59,33 @@ export async function createPracticeClaudeLink(
     if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
     throw error;
   }
+}
+
+/**
+ * The skill file's current hash, which must be the one the review saw and, when present, one Lervo
+ * generated; otherwise the candidate is assessed again.
+ */
+function reviewedPracticeTarget(
+  root: string,
+  path: string,
+  state: PracticeState,
+  candidate: PracticeCandidate,
+): string | null {
+  let current: string | null = null;
+  try {
+    current = sha256(ordinaryConvergenceSourceBytes(root, path, 8192));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT")
+      throw new Error("target_changed", { cause: error });
+  }
+  if (
+    current !== candidate.targetHash ||
+    (current !== null && !state.generated.some((s) => s.path === path && s.versionHash === current))
+  ) {
+    candidate.state = "assessed";
+    throw new Error("target_changed");
+  }
+  return current;
 }
 
 /** Exact review, current catalog and target preimage precede every delegated repository effect. */
@@ -116,20 +144,10 @@ export async function materializePractice(
     candidate.reason = "user_owned_skill";
     return;
   }
-  let current: string | null = null;
-  try {
-    current = sha256(ordinaryConvergenceSourceBytes(root, path, 8192));
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT")
-      throw new Error("target_changed", { cause: error });
-  }
-  if (
-    current !== candidate.targetHash ||
-    (current !== null && !state.generated.some((s) => s.path === path && s.versionHash === current))
-  ) {
-    candidate.state = "assessed";
-    throw new Error("target_changed");
-  }
+  const current = reviewedPracticeTarget(root, path, state, candidate);
+  // ADR-0687: once the store holds the knowledge, the skill is written there, not here.
+  if (await materializePracticeByRoute(context, state, candidate, { name, draft: candidate.draft }))
+    return;
   const linkRoots = [...delegation.canonicalRoots, ...delegation.normalizationRoots];
   const linkPath = `.claude/skills/${name}`;
   const linkAbsent = await lstat(resolve(root, linkPath)).then(
