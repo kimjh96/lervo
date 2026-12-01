@@ -373,6 +373,68 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
     });
   });
 
+  it("gives a text again once its current version is unheld, after a release or a new record", async () => {
+    const held = "Keep one command per module under apps.";
+    for (const between of [[], ["Keep commands grouped by area under apps."]]) {
+      const root = await agentRepository();
+      const storage = await openKnowledgeStoreStorage(root);
+      try {
+        const [current] = (await readAgentMemory(storage, agentId)).entries.filter(
+          (stored) => stored.entry.subject === "apps/layout",
+        );
+        let at = Date.now();
+        // The check against canon sets and releases a hold, writing against the version it read.
+        const latest = async () =>
+          (await readAgentMemory(storage, agentId)).entries.find(
+            (stored) => stored.itemId === current!.itemId,
+          )!.contentHash;
+        const write = async (text: string, hold: boolean, byCheck: boolean) =>
+          recordAgentMemory(storage, {
+            entry: {
+              ...current!.entry,
+              text,
+              ...(hold
+                ? {
+                    heldAgainstCanon: {
+                      ruleIds: [`rule_${"7".repeat(24)}`],
+                      ruleSetDigest: `sha256:${"7".repeat(64)}`,
+                      checkedAt: new Date(at).toISOString(),
+                    },
+                  }
+                : {}),
+              recordedAt: new Date((at += 1000)).toISOString(),
+            },
+            checkEvidence: async () => ({ verdict: "verified" }),
+            ...(byCheck ? { expectedContentHash: await latest() } : {}),
+          });
+        // v2 holds the text. Either a rule change releases it as v3 with the same text, or the
+        // agent records other text and then the held text again, which is found consistent.
+        await write(held, true, true);
+        for (const text of between) await write(text, false, false);
+        await write(held, false, between.length === 0);
+      } finally {
+        await storage.close();
+      }
+      const output = io(root);
+      expect(
+        await runAgentMemoryReadCommand(
+          ["recall", "apps", "layout", "module"],
+          output.value,
+          sessionEnvironment(),
+        ),
+        output.stderr.join(""),
+      ).toBe(0);
+      const recalled = output.stdout.join("");
+      expect(recalled).toContain(held);
+      expect(recalled).not.toContain("its text is withheld");
+      const [delivery] = (await deliveries(root)).slice(-1);
+      expect(delivery).toMatchObject({ trigger: "recall", omittedMemory: [] });
+      expect(delivery?.loadedMemory).toEqual(
+        expect.arrayContaining([expect.objectContaining({ form: "text" })]),
+      );
+    }
+  });
+
   it("records a recall under the session the caller's launch record names", async () => {
     const root = await agentRepository();
     // A Codex session started inside a Claude session names both.
