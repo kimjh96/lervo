@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { FormattedMessage, FormattedTime } from "react-intl";
 
 import type { Notice } from "../model/notices";
@@ -44,7 +45,14 @@ function detailOf(notice: Notice) {
         <FormattedMessage id="connection.notice.updated.keepsWorking" />
       );
     case "knowledgeEmpty":
-      return <FormattedMessage id="connection.notice.knowledgeEmpty.detail" />;
+      return (
+        <FormattedMessage
+          id="connection.notice.knowledgeEmpty.detail"
+          values={{
+            code: (chunks: ReactNode) => <code className={styles.command}>{chunks}</code>,
+          }}
+        />
+      );
     default:
       return null;
   }

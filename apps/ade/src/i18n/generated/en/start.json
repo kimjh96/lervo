@@ -384,7 +384,35 @@
   "connection.notice.knowledgeEmpty.detail": [
     {
       "type": 0,
-      "value": "Export the store on another host, then import it here."
+      "value": "Run "
+    },
+    {
+      "type": 8,
+      "value": "code",
+      "children": [
+        {
+          "type": 0,
+          "value": "lervo knowledge store export"
+        }
+      ]
+    },
+    {
+      "type": 0,
+      "value": " on a host that has it, then "
+    },
+    {
+      "type": 8,
+      "value": "code",
+      "children": [
+        {
+          "type": 0,
+          "value": "lervo knowledge store import"
+        }
+      ]
+    },
+    {
+      "type": 0,
+      "value": " here."
     }
   ],
   "connection.notice.more": [
