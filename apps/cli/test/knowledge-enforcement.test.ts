@@ -234,7 +234,11 @@ describe("the check Lervo's Git hooks and the claim command run", () => {
           workingDirectory: root,
           action: "commit",
           enforcementPoint: "git_hook",
-          environment: { CLAUDE_CODE_SESSION_ID: session },
+          // A Git hook inherits the session's environment, which names where its records are.
+          environment: {
+            CLAUDE_CODE_SESSION_ID: session,
+            LERVO_USER_STATE_DIRECTORY: process.env.LERVO_USER_STATE_DIRECTORY!,
+          },
           now,
         })
       ).outcome,
@@ -407,6 +411,7 @@ describe("a provider hook that cannot finish its check (owner rule rule_71ba2fb3
       "claude",
       { cwd: root, stdout: (line) => output.push(line) },
       now,
+      process.env,
       0,
     );
     return output.join("");

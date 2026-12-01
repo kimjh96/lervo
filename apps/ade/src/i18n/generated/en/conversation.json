@@ -1502,6 +1502,24 @@
       "value": "Changed an agent's image"
     }
   ],
+  "lervo.command.agent.memory.recall": [
+    {
+      "type": 0,
+      "value": "Recalled from an agent's memory"
+    }
+  ],
+  "lervo.command.agent.memory.record": [
+    {
+      "type": 0,
+      "value": "Recorded to an agent's memory"
+    }
+  ],
+  "lervo.command.agent.memory.show": [
+    {
+      "type": 0,
+      "value": "Read an agent's memory"
+    }
+  ],
   "lervo.command.agent.model": [
     {
       "type": 0,
@@ -2450,6 +2468,12 @@
     {
       "type": 0,
       "value": "Started a workspace"
+    }
+  ],
+  "lervo.command.workspace.sweep_acknowledge": [
+    {
+      "type": 0,
+      "value": "Marked removed conversations seen"
     }
   ],
   "lervo.command.workstream.current": [

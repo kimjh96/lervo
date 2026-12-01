@@ -6,7 +6,7 @@
 // identify: recorded, never held.
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
-import { hostedLaunchRecordsPath, latestHostedLaunchOfSession } from "./hosted-launch-records.js";
+import { lookUpSessionAgent } from "./session-agent.js";
 import { PROVIDER_SESSION_VARIABLES } from "./terminal-open-turns.js";
 
 const AGENT_ID = /^agt_[a-f0-9]{24}$/u;
@@ -35,30 +35,20 @@ export function knowledgeProviderSession(
     : only;
 }
 
-export interface KnowledgeIdentityPorts {
-  /** The agent Lervo's hosted launch record of a provider session names, or null. */
-  launchedAgent(providerSessionId: string): Promise<string | null>;
-}
-
-export const defaultKnowledgeIdentityPorts: KnowledgeIdentityPorts = {
-  launchedAgent: (providerSessionId) =>
-    latestHostedLaunchOfSession(hostedLaunchRecordsPath(), providerSessionId).then(
-      (launch) => launch?.agentId ?? null,
-      () => null,
-    ),
-};
-
 /**
- * The agent of a provider session, as a pre-tool hook finds it: only its hosted launch record. A
- * hook the resident context server answers runs in the server's process, whose environment is not
- * the session's, so the hook never reads the agent from it.
+ * The agent a provider session's hosted launch record names, through the shared resolver the
+ * memory and claim hooks use (ADR-0696 part 1). Records that do not read name no agent here; the
+ * session is then one Lervo cannot identify.
  */
 export async function launchedKnowledgeAgent(
+  provider: TerminalIntegrationProvider,
   providerSessionId: string,
-  ports: KnowledgeIdentityPorts = defaultKnowledgeIdentityPorts,
+  environment: NodeJS.ProcessEnv = process.env,
 ): Promise<string | null> {
-  const agentId = await ports.launchedAgent(providerSessionId);
-  return agentId !== null && AGENT_ID.test(agentId) ? agentId : null;
+  const lookup = await lookUpSessionAgent(provider, providerSessionId, environment).catch(
+    () => ({ status: "unreadable" }) as const,
+  );
+  return lookup.status === "agent" ? lookup.agent.agentId : null;
 }
 
 export interface KnowledgeSessionIdentity {
@@ -74,12 +64,11 @@ export interface KnowledgeSessionIdentity {
  */
 export async function knowledgeSessionIdentity(
   environment: NodeJS.ProcessEnv,
-  ports: KnowledgeIdentityPorts = defaultKnowledgeIdentityPorts,
 ): Promise<KnowledgeSessionIdentity | null> {
   const session = knowledgeProviderSession(environment);
   if (session === null) return null;
   const agentId =
-    (await launchedKnowledgeAgent(session.providerSessionId, ports)) ??
+    (await launchedKnowledgeAgent(session.provider, session.providerSessionId, environment)) ??
     knowledgeAgentId(environment);
   return agentId === null ? null : { agentId, ...session };
 }

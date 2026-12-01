@@ -17,7 +17,7 @@ import {
 import { leaveFailedOpenMarker, replayFailedOpenMarker } from "./knowledge-failed-open-marker.js";
 import { recordFailedOpenCheck } from "./knowledge-gate-check.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
-import type { TerminalKnowledgeCall } from "./terminal-knowledge-delivery.js";
+import type { TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
 import {
   MAXIMUM_WRITTEN_PATHS,
   type TerminalKnowledgeSession,

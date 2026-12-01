@@ -1,12 +1,8 @@
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import { knowledgeAuthority, knowledgeRuleSetDigest } from "@lervo/repository-knowledge";
 
-import {
-  KnowledgeStoreError,
-  readKnowledgeStore,
-  recordKnowledgeStoreEvent,
-  requireWritable,
-} from "./knowledge-store.js";
+import { readKnowledgeStore, recordKnowledgeStoreEvent } from "./knowledge-store.js";
+import { KnowledgeStoreError, requireWritable } from "./knowledge-store-writability.js";
 
 /**
  * Records that a session saw a version. The acknowledgement keeps that version's rule-set digest;

@@ -7,15 +7,18 @@ import { defaultRepositoryRegistryPath } from "@lervo/repository-registry";
 
 import { noteHostedLaunchEvictions } from "./hosted-launch-evictions.js";
 import { retainRecords } from "./hosted-launch-retention.js";
+import { isSweptMark, type SweptMark } from "./swept-mark.js";
+
+export type { HostedWorkspaceBase };
 import { withPrivateFileLock } from "./private-file-lock.js";
-import type { WorkspaceBaseNotice } from "./workspace-base.js";
+import type { HostedWorkspaceBase } from "./workspace-base.js";
 
 /**
  * Records kept per host; `retainRecords` chooses which. Lervo 0.73.0 and earlier keep the newest
  * this many by appending, so the bound stays the same for a host that rolls back.
  */
 export const HOSTED_LAUNCH_RECORD_LIMIT = 256;
-const MAX_FILE_BYTES = 1024 * 1024;
+export const HOSTED_LAUNCH_FILE_BYTES = 1024 * 1024;
 
 /**
  * What Lervo prepared for one hosted launch (Lervo ADE sessions, "Launch descriptor record").
@@ -86,25 +89,8 @@ export interface HostedLaunchRecord {
    * leave first once the host keeps more than its bound; an open one's newest stay.
    */
   retiredAt?: string;
-}
-
-/**
- * The commit a workspace branched from and why (Lervo ADE sessions, "The workspace's base"):
- * identifiers and ref names only.
- */
-export interface HostedWorkspaceBase {
-  commit: string;
-  source: "upstream" | "local";
-  upstream: string | null;
-  /**
-   * Unpublished knowledge commits replayed on the branch, those whose change the branch already
-   * held, and, when the replay was dropped, all of them as skipped.
-   */
-  replayed: string[];
-  skipped: string[];
-  carried: string[];
-  /** Why the workspace started without something; `replay_incomplete` dropped the replay. */
-  notice: WorkspaceBaseNotice | "replay_incomplete" | null;
+  /** The conversation sweep's own mark (ADR-0695), apart from the owner's `retiredAt`. */
+  swept?: SweptMark;
 }
 
 /** The host's record file, next to the repository registry in the user state directory. */
@@ -118,7 +104,7 @@ export function launchArgumentDigest(launch: HostedLaunch): string {
   return `sha256:${hash.digest("hex")}`;
 }
 
-function isRecord(value: unknown): value is HostedLaunchRecord {
+export function isHostedLaunchRecord(value: unknown): value is HostedLaunchRecord {
   if (value === null || typeof value !== "object") return false;
   const record = value as Record<string, unknown>;
   return (
@@ -132,15 +118,16 @@ function isRecord(value: unknown): value is HostedLaunchRecord {
     (record.room === undefined || typeof record.room === "string") &&
     (record.parent === undefined || typeof record.parent === "string") &&
     (record.questions === undefined || record.questions === true) &&
-    (record.retiredAt === undefined || typeof record.retiredAt === "string")
+    (record.retiredAt === undefined || typeof record.retiredAt === "string") &&
+    (record.swept === undefined || isSweptMark(record.swept))
   );
 }
 
 async function readRecords(path: string): Promise<HostedLaunchRecord[]> {
-  const file = await readPrivateJsonFile(path, MAX_FILE_BYTES);
+  const file = await readPrivateJsonFile(path, HOSTED_LAUNCH_FILE_BYTES);
   if (file.status !== "read") return [];
   const records = (file.value as { records?: unknown }).records;
-  return Array.isArray(records) ? records.filter(isRecord) : [];
+  return Array.isArray(records) ? records.filter(isHostedLaunchRecord) : [];
 }
 
 /** The newest record of any session of `agentId`, or null when it has none. */
@@ -182,11 +169,11 @@ export function listedTime(record: HostedLaunchRecord): string {
  */
 async function rewriteRecords(
   path: string,
-  change: (records: HostedLaunchRecord[]) => HostedLaunchRecord[],
+  change: (records: HostedLaunchRecord[]) => HostedLaunchRecord[] | Promise<HostedLaunchRecord[]>,
 ): Promise<void> {
   await withPrivateFileLock(path, async () => {
     const { kept, evicted } = retainRecords(
-      change(await readRecords(path)),
+      await change(await readRecords(path)),
       HOSTED_LAUNCH_RECORD_LIMIT,
     );
     await writePrivateJsonFile(path, { schemaVersion: 1, records: kept });
@@ -203,6 +190,9 @@ async function rewriteRecords(
     );
   });
 }
+
+/** Rewrites every record under the file's lock and bound, for the sweep's marks (ADR-0695). */
+export const rewriteHostedLaunchRecords = rewriteRecords;
 
 /** Adds `record`, keeping at most `HOSTED_LAUNCH_RECORD_LIMIT` records. */
 export async function recordHostedLaunch(path: string, record: HostedLaunchRecord): Promise<void> {
@@ -222,6 +212,14 @@ export async function markHostedWorkspaceRetired(
         : { ...record, retiredAt: at },
     ),
   );
+}
+
+/** Every kept record of a workspace, in record order: its lead's, its readers', and its members'. */
+export async function hostedLaunchRecordsOf(
+  path: string,
+  workspaceId: string,
+): Promise<HostedLaunchRecord[]> {
+  return (await readRecords(path)).filter((record) => record.workspaceId === workspaceId);
 }
 
 /** The newest record of a provider's session, or null when Lervo did not prepare it. */
@@ -258,7 +256,8 @@ export async function projectWorkspaceBranches(
   const branches = new Map<string, string>();
   for (const record of await readRecords(path))
     if (record.projectId === projectId && record.access !== "read")
-      if (record.retiredAt === undefined) branches.set(record.workspaceId, record.branch);
+      if (record.retiredAt === undefined && record.swept?.state !== "retired")
+        branches.set(record.workspaceId, record.branch);
       else branches.delete(record.workspaceId);
   return branches;
 }

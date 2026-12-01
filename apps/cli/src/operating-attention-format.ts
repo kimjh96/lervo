@@ -41,6 +41,8 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
     `${item.path} · empty · ${Math.floor(item.ageSeconds / 60)} minutes old · since ${item.since}`,
   room_routing_unreadable: (item) =>
     `${item.path} · set aside · ${Math.floor(item.ageSeconds / 60)} minutes old · since ${item.since}`,
+  agent_memory_unattributed: (item) =>
+    `${item.reason} · ${item.captures} not captured · ${item.deliveries} not delivered · from ${item.firstAt} · ${item.recoveredAt === null ? `latest ${item.since}` : `recovered ${item.recoveredAt}`}`,
   workspace_worktree_foreign: (item) =>
     `${item.path} · not a worktree of the repository · ${item.workspaceId}`,
   git_hook_skipped_user_owned: (item) =>
@@ -51,6 +53,12 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
     `${item.role} · ${item.reason}${item.failureCode === null ? "" : ` · ${item.failureCode}${item.httpStatus === null ? "" : ` HTTP ${item.httpStatus}`}`}${item.holderLabel === null ? "" : ` · holder ${item.holderLabel}`}`,
   knowledge_publication: (item) =>
     `${item.failureCode}${item.detail === null ? "" : ` · ${item.detail}`} · occurrences ${item.occurrences}${item.pullRequestUrl === null ? "" : ` · ${item.pullRequestUrl}`}`,
+  conversations_cleaned: (item) =>
+    `${item.count} removed · ${item.bytesFreed} bytes freed · since ${item.since} · ${item.titles.join(", ")}`,
+  conversations_unrecoverable: (item) =>
+    `${item.path} · kept · ${item.reason} · ${item.bytes} bytes · since ${item.since}`,
+  conversation_cleanup_degraded: (item) =>
+    `${item.cause}${item.detail === null ? "" : ` · ${item.detail}`} · since ${item.since}`,
   knowledge_convergence_continuity: (item) =>
     `${item.severity} · ${item.findingCode}${item.detail === null ? "" : ` · ${item.detail}`}`,
 };

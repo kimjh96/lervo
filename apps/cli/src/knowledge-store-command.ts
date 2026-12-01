@@ -63,6 +63,24 @@ async function knowledgeRuleRestorer(
 }
 
 /**
+ * The agent a session's launch record names. The provider is the one whose variable names the
+ * session; a session passed with `--session` alone is looked up under each provider.
+ */
+async function ackSessionAgent(
+  sessionId: string,
+  environment: NodeJS.ProcessEnv,
+): Promise<string | null> {
+  const named = knowledgeProviderSession(environment);
+  const providers =
+    named?.providerSessionId === sessionId ? [named.provider] : (["claude", "codex"] as const);
+  for (const provider of providers) {
+    const agentId = await launchedKnowledgeAgent(provider, sessionId, environment);
+    if (agentId !== null) return agentId;
+  }
+  return null;
+}
+
+/**
  * The provider session this command runs in. Each provider names it in the commands its session
  * runs; `--session` names it otherwise. Only its sha256 is recorded.
  */
@@ -246,7 +264,7 @@ export async function runKnowledgeAck(
     // The agent the session's hosted launch names, as the gate finds it, or the one named here.
     const agentId =
       values.agent ??
-      (sessionId === undefined ? null : await launchedKnowledgeAgent(sessionId)) ??
+      (sessionId === undefined ? null : await ackSessionAgent(sessionId, environment)) ??
       environment.LERVO_AGENT_ID;
     if (agentId === undefined || agentId === null || !AGENT_ID.test(agentId))
       throw new KnowledgeStoreUsageError(

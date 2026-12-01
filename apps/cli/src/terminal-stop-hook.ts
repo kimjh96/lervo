@@ -260,6 +260,8 @@ async function recordStopObservation({
       lifecycle,
       workspaceCheckpointEventId,
       occurredAt,
+      // A served Stop runs with the server's environment; it only locates the launch records.
+      environment: process.env,
     }),
   );
   // ADR-0552: canon naming a changed path that the turn did not consult is shown next turn. A
