@@ -24,6 +24,8 @@ export interface SweptRestoreEffects {
   /** Whether the owner retired the workspace, which no mention undoes. */
   ownerRetired(): Promise<boolean>;
   branchExists(branch: string): Promise<boolean>;
+  /** Whether the repository lists a worktree at `path`, such as one another join just added. */
+  hasWorktree(path: string): Promise<boolean>;
   /** `git worktree add <path> <branch>`, or `--detach <path> <head>` when the branch is gone. */
   addWorktree(path: string, target: { branch: string } | { head: string }): Promise<void>;
   /** `sha256:<hex>` of a file's bytes, or null when it cannot be read. */
@@ -38,9 +40,10 @@ export interface SweptRestoreEffects {
 export type SweptSettlement = "unmarked" | "restored" | "restored_without_workstream";
 
 /**
- * Settles the sweep's mark on a workspace before a join or open uses its worktree: waits out a
+ * Settles the sweep's mark on a workspace before a join, open, or send resumes it: waits out a
  * removal in progress, at most `RETIRING_WAIT_MS`, then fails with `workspace_retiring`, and
  * brings a removed worktree back. A copy whose bytes no longer match its hash stays unrestored.
+ * Reading a conversation never calls this, so reading never undoes a removal.
  */
 export async function settleSweptMark(
   workspaceId: string,
@@ -60,10 +63,22 @@ export async function settleSweptMark(
     mark = await effects.mark();
   }
   if (mark === null || (await effects.ownerRetired())) return "unmarked";
-  await effects.addWorktree(
-    mark.path,
-    (await effects.branchExists(mark.branch)) ? { branch: mark.branch } : { head: mark.head },
-  );
+  // Another join or open of the same conversation may have brought it back meanwhile: a worktree
+  // already at the path, before or after a failed add, is that restore, not a failure.
+  if (await effects.hasWorktree(mark.path)) {
+    await effects.clearMark();
+    return "restored";
+  }
+  try {
+    await effects.addWorktree(
+      mark.path,
+      (await effects.branchExists(mark.branch)) ? { branch: mark.branch } : { head: mark.head },
+    );
+  } catch (error) {
+    if (!(await effects.hasWorktree(mark.path))) throw error;
+    await effects.clearMark();
+    return "restored";
+  }
   const copy = mark.workstreamCopy;
   const intact = copy !== null && (await effects.contentHash(copy.path)) === copy.contentHash;
   if (intact) await effects.restoreWorkstream(copy.path, mark.path);
@@ -92,6 +107,14 @@ export function sweptRestoreEffects(
         () => true,
         () => false,
       ),
+    hasWorktree: (path) =>
+      execute("git", ["-C", root, "worktree", "list", "--porcelain"], { encoding: "utf8" }).then(
+        ({ stdout }) =>
+          stdout
+            .split("\n")
+            .some((line) => line === `worktree ${resolve(path)}` || line === `worktree ${path}`),
+        () => false,
+      ),
     async addWorktree(path, target) {
       await git(
         root,
@@ -114,4 +137,34 @@ export function sweptRestoreEffects(
     now: () => Date.now(),
     sleep: (milliseconds) => new Promise((done) => setTimeout(done, milliseconds)),
   };
+}
+
+/**
+ * Before a join, open, or send resumes a workspace (ADR-0695): settles the sweep's mark, so a
+ * worktree the sweep removed comes back. One the owner removed (`retiredAt`) stays removed.
+ */
+export async function settleSweptWorkspace(
+  recordsPath: string,
+  workspaceId: string,
+  root: string,
+  record: { retiredAt?: string },
+): Promise<SweptSettlement> {
+  const ownerRetired = async () => record.retiredAt !== undefined;
+  return settleSweptMark(
+    workspaceId,
+    sweptRestoreEffects(recordsPath, workspaceId, root, ownerRetired),
+  );
+}
+
+/**
+ * Where a reader finds a workspace the sweep removed: the path its mark records, which the
+ * provider's own records are kept by. Reading never restores; null when nothing marks it.
+ */
+export async function sweptWorktreePath(
+  recordsPath: string,
+  workspaceId: string,
+  record: { retiredAt?: string },
+): Promise<string | null> {
+  if (record.retiredAt !== undefined) return null;
+  return (await sweptMarkOf(recordsPath, workspaceId))?.path ?? null;
 }
