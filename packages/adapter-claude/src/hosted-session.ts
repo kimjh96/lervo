@@ -6,6 +6,7 @@ import {
   type HostedModels,
   type HostedSessionAdapter,
   type HostedSessionCapabilities,
+  type HostedSessionRecords,
   type HostedTerminalHooks,
   type HostedTranscriptReading,
   type HostedClaimAnswering,
@@ -14,7 +15,7 @@ import {
 import { claudeSignInState } from "./hosted-sign-in.js";
 import { ClaudeHostedStreamDecoder } from "./hosted-stream.js";
 import { CLAUDE_CLAIM_TOOLS, claudeClaimAnswer, claudeWriteIntent } from "./hosted-claims.js";
-import { readClaudeTranscript } from "./hosted-transcript.js";
+import { claudeSessionRecorded, readClaudeTranscript } from "./hosted-transcript.js";
 
 /**
  * Variables an enclosing Claude Code session sets for its children. A hosted session that
@@ -159,10 +160,15 @@ export function claudeSessionSettings(command: string, terminal?: HostedTerminal
 
 export function createClaudeHostedSessionAdapter(
   executable = "claude",
-): HostedSessionAdapter & HostedStreamDecoding & HostedTranscriptReading & HostedClaimAnswering {
+): HostedSessionAdapter &
+  HostedStreamDecoding &
+  HostedTranscriptReading &
+  HostedSessionRecords &
+  HostedClaimAnswering {
   return {
     createStreamDecoder: () => new ClaudeHostedStreamDecoder(),
     readTranscript: (session) => readClaudeTranscript(session),
+    hasSessionRecord: (session) => claudeSessionRecorded(session),
     provider: "claude",
     displayName: "Claude Code",
     capabilities: claudeHostedCapabilities,

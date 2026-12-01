@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_582ed25baed5ab0be0e98c1f"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A newly hired agent's first mention starts its session instead of resuming a session Claude Code never had, which failed every turn while the agent showed as working"

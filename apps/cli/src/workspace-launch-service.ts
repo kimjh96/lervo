@@ -16,6 +16,7 @@ import {
 } from "@lervo/repository-registry";
 
 import { CommandFailure } from "./command-error-output.js";
+import { resumesSession } from "./hosted-resume.js";
 import {
   hostedLaunchRecordsPath,
   hostedLaunchSessions,
@@ -297,8 +298,11 @@ export async function openWorkspace(
   const { previous, workingDirectory, adapter, repositoryRoot } =
     await locateWorkspaceSession(workspaceId);
   const mode = requestedMode ?? previous.conversationMode;
-  const resume = adapter.capabilities.resume;
-  const sessionId = resume ? previous.sessionId : randomUUID();
+  // The session keeps its ID wherever the provider resumes, and resumes only when the provider
+  // holds a record of it; one that never ran starts new under that ID.
+  const keeps = adapter.capabilities.resume;
+  const resume = await resumesSession(adapter, { sessionId: previous.sessionId, workingDirectory });
+  const sessionId = keeps ? previous.sessionId : randomUUID();
   const sessionHooks = hostedSessionHooks(adapter, sessionId);
   // A conversation that claims keeps claiming when it reopens, even if its worktree lost the
   // handler the start wrote.
