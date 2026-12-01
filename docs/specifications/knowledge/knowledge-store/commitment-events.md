@@ -23,7 +23,7 @@ These three are recorded by the gate ([agent commitments and the Stop gate](agen
 
 ### `agent.commitment.gate_unchecked`
 
-- **Required fields:** `agentId`, `providerSessionDigest`, `reason`: `store_unreadable` when the store, or a memory item in it, could not be read, or `gate_state_unwritable` when the gate could not read or keep its refusal count.
+- **Required fields:** `agentId`, `providerSessionDigest`, `reason`: `store_unreadable` when the store, or a memory item in it, could not be read, or `gate_state_unavailable` when the gate could not read or keep its refusal count.
 - **Failure meaning:** the turn ended unverified, and the lead was notified with a room line. It is never a pass.
 
 ## Event resume and routing

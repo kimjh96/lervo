@@ -249,12 +249,12 @@ describe("the Stop gate on an agent's commitments (ADR-0695 part 1)", () => {
     expect((await stop(root, session, null, countless)).blockReason).toBeNull();
     expect(await recorded(root, "agent.commitment.gate_unchecked")).toMatchObject([
       { agentId: juno, reason: "store_unreadable" },
-      { agentId: juno, reason: "gate_state_unwritable" },
+      { agentId: juno, reason: "gate_state_unavailable" },
     ]);
     const notices = await takeCommitmentNotices(commitmentNoticesPath(session), juno, CONVERSATION);
     expect(notices.map((notice) => [notice.code, notice.reason])).toEqual([
       ["commitment_gate_unchecked", "store_unreadable"],
-      ["commitment_gate_unchecked", "gate_state_unwritable"],
+      ["commitment_gate_unchecked", "gate_state_unavailable"],
     ]);
   });
 

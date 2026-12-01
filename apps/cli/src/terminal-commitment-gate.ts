@@ -227,7 +227,7 @@ export async function gateCommitmentsAtStop(
     providerSessionDigest: providerSessionDigest(input.provider, input.providerSessionId),
     occurredAt: input.now.toISOString(),
   };
-  const unchecked = async (reason: "store_unreadable" | "gate_state_unwritable") => {
+  const unchecked = async (reason: "store_unreadable" | "gate_state_unavailable") => {
     const recorded = await ports.recordEvent(input.root, {
       type: "agent.commitment.gate_unchecked",
       payload: { ...base, reason },
@@ -275,7 +275,7 @@ export async function gateCommitmentsAtStop(
       input.providerTurnId,
     );
   } catch {
-    return unchecked("gate_state_unwritable");
+    return unchecked("gate_state_unavailable");
   }
   if (refusals >= COMMITMENT_REFUSAL_LIMIT) {
     const recorded = await ports.recordEvent(input.root, {
@@ -302,7 +302,7 @@ export async function gateCommitmentsAtStop(
     });
   } catch {
     // Without its count the gate could refuse forever: the turn ends, unchecked and visible.
-    return unchecked("gate_state_unwritable");
+    return unchecked("gate_state_unavailable");
   }
   const recorded = await ports.recordEvent(input.root, {
     type: "agent.commitment.gated",

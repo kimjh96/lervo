@@ -205,7 +205,7 @@ describe("lervo agent commitment (ADR-0695 part 1)", () => {
     const [receiver] = await memory(root, orin);
     expect(giver).toMatchObject({
       kind: "decision",
-      text: `Handed to ${orin}`,
+      text: `Handed to ${orin}.`,
       recordedAt: handedAt,
     });
     expect(receiver).toMatchObject({ kind: "commitment", recordedAt: handedAt });

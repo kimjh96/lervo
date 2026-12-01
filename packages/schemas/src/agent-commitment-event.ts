@@ -29,7 +29,7 @@ export const agentCommitmentWaitEvents = [
 /** Why the gate let a turn end unchecked: it could not read the store, or keep its count. */
 export const agentCommitmentGateUncheckedReasons = [
   "store_unreadable",
-  "gate_state_unwritable",
+  "gate_state_unavailable",
 ] as const;
 
 /** An ADR-0693 memory item: one agent's entry on one subject. */
