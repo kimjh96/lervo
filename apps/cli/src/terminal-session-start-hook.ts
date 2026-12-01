@@ -10,6 +10,7 @@ import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
 import { roomBlock } from "./room-context.js";
 import { memorySessionAgent } from "./memory-session-agent.js";
+import type { SessionAgent } from "./session-agent.js";
 import { terminalProviderSessionDigest } from "./terminal-event-coordinates.js";
 import { TERMINAL_HOOK_BUDGET_MS, withinTerminalDeadline } from "./terminal-hook-budget.js";
 import type { ParsedSessionStartInput } from "./terminal-hook-contract.js";
@@ -92,6 +93,8 @@ export async function answerSessionStart(
   startedAt: number,
   environment: NodeJS.ProcessEnv = process.env,
 ): Promise<void> {
+  // The session's agent from its launch record, once the base block's lookup found it.
+  let agent: SessionAgent | null = null;
   const additionalContext = await withinTerminalDeadline(
     startedAt + TERMINAL_HOOK_BUDGET_MS,
     async () => {
@@ -100,7 +103,7 @@ export async function answerSessionStart(
       const now = new Date();
       // ADR-0693: the session's agent and conversation from its launch record, never the hook
       // process's environment; records that do not read deliver no agent's memory, and say so.
-      const agent = await memorySessionAgent({
+      agent = await memorySessionAgent({
         root: evidenceRoot,
         provider,
         providerSessionId: input.providerSessionId,
@@ -120,9 +123,10 @@ export async function answerSessionStart(
       });
     },
   ).catch(() => null);
-  // A hosted session with an agent also learns its conversation (Lervo ADE rooms).
+  // A hosted session with an agent also learns its conversation (Lervo ADE rooms). A served
+  // session start's environment is the context server's, so only the launch record says so.
   const room =
-    environment.LERVO_AGENT_ID === undefined
+    agent === null
       ? null
       : await withinTerminalDeadline(startedAt + TERMINAL_HOOK_BUDGET_MS, () =>
           roomBlock(input.providerSessionId),

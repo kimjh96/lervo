@@ -70,7 +70,8 @@ export async function runAgentMemoryReadCommand(
       throw new AgentMemoryReadUsageError("--conversation is a Lervo conversation ID.");
     const roots = await resolveCommandRoots(resolve(io.cwd, values.root ?? "."));
     // Only the asking agent reads its memory (ADR-0693); `--agent` may only repeat it.
-    const { agentId } = await callerAgent(values.agent, roots.evidenceRoot, environment);
+    const caller = await callerAgent(values.agent, roots.evidenceRoot, environment);
+    const agentId = caller.agent.agentId;
     const storage = await openKnowledgeStoreStorage(roots.evidenceRoot);
     try {
       if (action === "show" && rest.length <= 1) {
@@ -96,8 +97,9 @@ export async function runAgentMemoryReadCommand(
           conversationId: values.conversation ?? null,
           limit: RECALL_LIMIT,
         });
-        const sessionId = values.session ?? environment.CLAUDE_CODE_SESSION_ID;
-        if (found.length > 0 && sessionId !== undefined && agentMemoryWritable(storage))
+        // The session the caller's launch record names, unless the agent names another.
+        const sessionId = values.session ?? caller.session.providerSessionId;
+        if (found.length > 0 && agentMemoryWritable(storage))
           recordKnowledgeDelivery(storage, {
             sessionDigest: sha256(sessionId),
             agentId,
