@@ -11,6 +11,7 @@ import type { WatchedListName } from "@lervo/session-host-contract";
 
 import { hostedConversationProfilesPath } from "./hosted-conversation-profiles.js";
 import { hostedLaunchRecordsPath } from "./hosted-launch-records.js";
+import { knowledgeEmptyHostSources } from "./repository-knowledge-empty-host.js";
 
 /** A list that may differ from the core's last answer; `projectId` names one project's agents. */
 export interface ListChange {
@@ -35,6 +36,8 @@ export interface ListChangeSources {
   projects(): Promise<readonly { projectId: string; repositoryRoot: string }[]>;
   /** The files and trees one project's `agents.list` reads. */
   agents(repositoryRoot: string): Promise<Sources>;
+  /** The files whose change can change one project's `knowledgeEmptyHost` in `repository.list`. */
+  knowledge(projectId: string, repositoryRoot: string): readonly string[];
   watch(sources: Sources, notify: () => void): { stop(): void };
   /** How long a burst of writes is gathered into one report. */
   debounceMilliseconds: number;
@@ -47,6 +50,7 @@ function hostListChangeSources(): ListChangeSources {
     workspaces: [hostedLaunchRecordsPath(), hostedConversationProfilesPath()],
     projects: () => listRegisteredRepositories(registry),
     agents: agentListingSourcePaths,
+    knowledge: (projectId, repositoryRoot) => knowledgeEmptyHostSources(projectId, repositoryRoot),
     watch: (sources, notify) => watchFiles(sources.files, notify, undefined, sources.trees),
     debounceMilliseconds: 100,
   };
@@ -98,7 +102,19 @@ export function watchListChanges(
       if (stopped) return;
       if (read === null) continue;
       const watch = sources.watch(read, () => gather({ list: "agents", projectId }));
-      projects.set(projectId, { repositoryRoot, stop: () => watch.stop() });
+      // Importing or migrating the store, or the policy moving the knowledge there, changes
+      // whether `repository.list` reports this host empty for the project.
+      const knowledge = sources.watch(
+        { files: sources.knowledge(projectId, repositoryRoot), trees: [] },
+        () => gather({ list: "workspaces" }),
+      );
+      projects.set(projectId, {
+        repositoryRoot,
+        stop: () => {
+          watch.stop();
+          knowledge.stop();
+        },
+      });
     }
   };
   const follow = (): Promise<void> => {
