@@ -17,9 +17,11 @@ export const turnSummarySchema = {
   required: ["given", "searched", "cited", "outcome"],
   properties: {
     /**
-     * Documents Lervo selected for the turn, the workstream revision it gave, and, from event
-     * schema 15, how many owner rules it prepared and how many it left out for space. The counts
-     * say prepared, never applied: the provider's use of a rule stays unobserved.
+     * Documents Lervo selected for the turn, the workstream revision it gave, and the owner rules
+     * the knowledge store recorded for it (ADR-0687 delivery): `prepared` rules delivered during
+     * the turn, `omitted` rules a delivery's character budget cut and the turn never received, and
+     * `reached` rules the provider's transcript shows reaching the model. A rule not yet due, by
+     * scope or by action, is neither. The counts say delivered, never applied.
      */
     given: {
       type: "object",
@@ -30,7 +32,7 @@ export const turnSummarySchema = {
         ownerRules: {
           type: "object",
           required: ["prepared", "omitted"],
-          properties: { prepared: countSchema, omitted: countSchema },
+          properties: { prepared: countSchema, omitted: countSchema, reached: countSchema },
         },
       },
     },

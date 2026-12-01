@@ -2,7 +2,13 @@
 // sessions, "The turn summary"). A hosted turn has no provider turn ID, so a turn is the session's
 // first prepared prompt context at or after the time the interface sent its message, and before
 // the next turn's. Every field comes from the repository's records, read on demand.
-import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
+import {
+  openKnowledgeStoreStorage,
+  openProjectStorage,
+  type ProjectStorage,
+} from "@lervo/project-storage";
+import { sha256 } from "@lervo/repository-knowledge";
+import { knowledgeStoreWritable } from "@lervo/repository-knowledge-runtime";
 import type { EventEnvelope } from "@lervo/schemas";
 import type { TurnSummary, TurnSummaryResult } from "@lervo/session-host-contract";
 
@@ -70,7 +76,7 @@ function turnWindows(arguments_: Record<string, unknown>): {
 
 /** Every event of `types`, in the run when one is named, after `from`, oldest first. */
 function runEvents(
-  storage: ProjectStorage,
+  storage: Pick<ProjectStorage, "events">,
   runId: string | undefined,
   types: readonly string[],
   from = 0,
@@ -90,18 +96,41 @@ function runEvents(
   }
 }
 
+/** A session's owner-rule deliveries from the knowledge store (ADR-0687 delivery). */
+export interface KnowledgeDeliveryRecords {
+  readonly recorded: readonly EventEnvelope[];
+  readonly observed: readonly EventEnvelope[];
+}
+
+const ids = (value: unknown) =>
+  Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : [];
+
 /**
- * The owner rules a schema-15 context counted: how many Lervo prepared and left out. A context
- * without the counts, or whose rule catalog could not be read, has none.
+ * The owner rules the turn's deliveries carried: those delivered, those a character budget cut
+ * that no later delivery of the turn carried, and those its transcript shows reaching the model. A
+ * rule not yet due is in none. A turn with neither delivered nor cut rules has no counts.
  */
-function preparedOwnerRules(value: unknown): { prepared: number; omitted: number } | undefined {
-  if (typeof value !== "object" || value === null) return undefined;
-  const counts = value as Payload;
-  const prepared = count(counts.preparedCount);
-  const omitted = count(counts.omittedCount);
-  if (counts.status === "unavailable" || prepared === undefined || omitted === undefined)
-    return undefined;
-  return { prepared, omitted };
+function deliveredOwnerRules(
+  deliveries: readonly EventEnvelope[],
+  observed: readonly EventEnvelope[],
+): { prepared: number; omitted: number; reached: number } | undefined {
+  const delivered = new Set(deliveries.flatMap((event) => ids(payload(event).loadedRuleIds)));
+  const cut = new Set(
+    deliveries.flatMap((event) =>
+      (Array.isArray(payload(event).omittedRules) ? (payload(event).omittedRules as Payload[]) : [])
+        .filter((rule) => rule.reason === "character_limit" && typeof rule.itemId === "string")
+        .map((rule) => rule.itemId as string),
+    ),
+  );
+  for (const ruleId of delivered) cut.delete(ruleId);
+  if (delivered.size === 0 && cut.size === 0) return undefined;
+  const turns = new Set(deliveries.map((event) => payload(event).turnDigest));
+  const reached = new Set(
+    observed
+      .filter((event) => turns.has(payload(event).turnDigest))
+      .flatMap((event) => ids(payload(event).observedRuleIds)),
+  );
+  return { prepared: delivered.size, omitted: cut.size, reached: reached.size };
 }
 
 function summary(
@@ -110,6 +139,7 @@ function summary(
   selected: readonly EventEnvelope[],
   change: EventEnvelope | undefined,
   usage: readonly EventEnvelope[],
+  ownerRules: ReturnType<typeof deliveredOwnerRules>,
 ): TurnSummary {
   const searched = selected.filter((event) => payload(event).origin === "agent_query");
   const given = selected.length - searched.length;
@@ -128,7 +158,6 @@ function summary(
     { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, costUsd: 0 as number | null },
   );
   const workstreamRevision = count(payload(context).workstreamRevision);
-  const ownerRules = preparedOwnerRules(payload(context).appliedInstructions);
   const finalRevision = count(outcome.finalWorkstreamRevision);
   const changedPaths = change === undefined ? undefined : count(payload(change).changedPathCount);
   const ending = text(outcome.ending);
@@ -172,6 +201,8 @@ export function summarizeSessionTurns(
     readonly session: readonly EventEnvelope[];
     readonly usage: readonly EventEnvelope[];
     readonly changes: readonly EventEnvelope[];
+    /** Absent when the knowledge store records no deliveries, as before its writer is at 20. */
+    readonly deliveries?: KnowledgeDeliveryRecords | undefined;
   },
   digest: string,
   windows: readonly TurnWindow[],
@@ -212,7 +243,12 @@ export function summarizeSessionTurns(
         : changes.find((event) => payload(event).sourceEventId === observed.eventId);
     const end = next === undefined ? Number.POSITIVE_INFINITY : next - CLOCK_SKEW_MS;
     const used = usage.filter((event) => timeOf(event) >= timeOf(context) && timeOf(event) < end);
-    return summary(context, observed, selected, change, used);
+    const delivered = records.deliveries?.recorded.filter((event) => within(timeOf(event)));
+    const ownerRules =
+      delivered === undefined
+        ? undefined
+        : deliveredOwnerRules(delivered, records.deliveries!.observed);
+    return summary(context, observed, selected, change, used, ownerRules);
   });
   return { turns };
 }
@@ -249,6 +285,7 @@ export async function summarizeWorkspaceTurns(
     return summarizeSessionTurns(
       {
         session,
+        deliveries: await sessionDeliveries(repositoryRoot, previous.sessionId),
         usage:
           after === undefined
             ? []
@@ -263,5 +300,32 @@ export async function summarizeWorkspaceTurns(
     );
   } finally {
     await storage.close();
+  }
+}
+
+/**
+ * The session's owner-rule deliveries in the project's knowledge store, or nothing while that store
+ * records none: a delivery is recorded only once the repository's writer is at schema 20.
+ */
+async function sessionDeliveries(
+  repositoryRoot: string,
+  providerSessionId: string,
+): Promise<KnowledgeDeliveryRecords | undefined> {
+  const store = await openKnowledgeStoreStorage(repositoryRoot).catch(() => undefined);
+  if (store === undefined) return undefined;
+  try {
+    if (!knowledgeStoreWritable(store)) return undefined;
+    // The delivery records the provider session only as this digest.
+    const session = sha256(providerSessionId);
+    const ofSession = (type: string) =>
+      runEvents(store, undefined, [type]).filter(
+        (event) => payload(event).sessionDigest === session,
+      );
+    return {
+      recorded: ofSession("knowledge.delivery.recorded"),
+      observed: ofSession("knowledge.delivery.observed"),
+    };
+  } finally {
+    await store.close();
   }
 }

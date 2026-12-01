@@ -159,37 +159,58 @@ describe("turn summaries from a session's records", () => {
     expect(turn?.usage?.costUsd).toBeCloseTo(0.1);
   });
 
-  it("counts the owner rules a schema-15 context prepared, and none it could not count", () => {
-    const context = (applied: unknown, id: string, atMs: number) =>
-      event(
-        "terminal.context.prepared",
-        atMs,
-        { providerSessionDigest: digest, appliedInstructions: applied },
-        id,
-      );
+  it("counts the owner rules delivered and reached in each turn, not rules not yet due", () => {
+    const context = (id: string, atMs: number) =>
+      event("terminal.context.prepared", atMs, { providerSessionDigest: digest }, id);
+    const [a, b, c, d] = ["a", "b", "c", "d"].map((letter) => `rule_${letter.repeat(24)}`);
+    const delivery = (
+      atMs: number,
+      turnDigest: string,
+      loadedRuleIds: string[],
+      omittedRules: { itemId: string; reason: string }[] = [],
+    ) => event("knowledge.delivery.recorded", atMs, { turnDigest, loadedRuleIds, omittedRules });
+    const reached = (turnDigest: string, observedRuleIds: string[]) =>
+      event("knowledge.delivery.observed", 99_000, { turnDigest, observedRuleIds });
     const result = summarizeSessionTurns(
       {
-        session: [
-          context({ status: "incomplete", preparedCount: 2, omittedCount: 12 }, "evt_r1", 60_000),
-          context({ status: "complete", preparedCount: 3, omittedCount: 0 }, "evt_r2", 70_000),
-          context(
-            { status: "unavailable", preparedCount: 0, omittedCount: null },
-            "evt_r3",
-            80_000,
-          ),
-          context(undefined, "evt_r4", 90_000),
-        ],
+        session: [context("evt_r1", 60_000), context("evt_r2", 70_000), context("evt_r3", 80_000)],
         usage: [],
         changes: [],
+        deliveries: {
+          recorded: [
+            // Turn 1: the prompt carries rule a; a read later carries b. Rule c was cut by the
+            // budget at the prompt, then delivered with the commit, so it was not left out. Rule d
+            // was cut and never delivered. A rule out of scope is in no delivery at all.
+            delivery(
+              60_100,
+              "t1",
+              [a],
+              [
+                { itemId: c, reason: "character_limit" },
+                { itemId: d, reason: "character_limit" },
+              ],
+            ),
+            delivery(61_000, "t1b", [b], [{ itemId: a, reason: "not_applicable" }]),
+            delivery(62_000, "t1c", [c]),
+            // Turn 2 delivers nothing: every rule it could need was already given.
+          ],
+          observed: [reached("t1", [a]), reached("t1c", [c]), reached("t9", [b])],
+        },
       },
       digest,
-      [60_000, 70_000, 80_000, 90_000].map((startedAtMs) => ({ startedAtMs })),
+      [60_000, 70_000, 80_000].map((startedAtMs) => ({ startedAtMs })),
     );
     expect(result.turns.map((turn) => turn?.given.ownerRules)).toEqual([
-      { prepared: 2, omitted: 12 },
-      { prepared: 3, omitted: 0 },
+      { prepared: 3, omitted: 1, reached: 2 },
       undefined,
       undefined,
     ]);
+    // Without the knowledge store's records, Lervo shows no rule counts rather than a guess.
+    const unrecorded = summarizeSessionTurns(
+      { session: [context("evt_r4", 90_000)], usage: [], changes: [] },
+      digest,
+      [{ startedAtMs: 90_000 }],
+    );
+    expect(unrecorded.turns[0]?.given.ownerRules).toBeUndefined();
   });
 });

@@ -945,6 +945,10 @@
                 "omitted": {
                   "type": "integer",
                   "minimum": 0
+                },
+                "reached": {
+                  "type": "integer",
+                  "minimum": 0
                 }
               }
             }
