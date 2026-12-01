@@ -77,6 +77,8 @@ describe("the core link's project commands", () => {
       displayName: "할 일 앱",
       mark: marked.mark,
       root: added.root,
+      // A new project keeps its knowledge in the repository, so this host is not missing it.
+      knowledgeEmptyHost: false,
     });
 
     expect(await runCoreLinkProjectCommand("project.mark.clear", { projectId })).toEqual({

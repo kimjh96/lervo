@@ -1,7 +1,11 @@
 import { parse } from "jsonc-parser";
 import { describe, expect, it } from "vitest";
 
-import { claimHandlerCovered, mergeClaimHandler } from "../src/terminal-claim-handler.js";
+import {
+  claimHandlerCovered,
+  holdsOnlyClaimHandler,
+  mergeClaimHandler,
+} from "../src/terminal-claim-handler.js";
 
 const handler = {
   command: "lervo terminal hook --provider claude --contract 2 --claim",
@@ -86,5 +90,29 @@ describe("the claim handler in a worktree's local settings", () => {
       },
     });
     expect(mergeClaimHandler(shared, handler)).toEqual({ blocker: "handler_shared" });
+  });
+});
+
+describe("whether local settings hold only Lervo's claim handler", () => {
+  it("takes the file Lervo writes into an empty place as its own, from any launcher", () => {
+    expect(holdsOnlyClaimHandler(merged(null).content)).toBe(true);
+    const launcher = merged(null, {
+      ...handler,
+      command:
+        "node '/home/a/.lervo/terminal-hooks/launcher.mjs' --provider claude --contract 2 --claim",
+    });
+    expect(holdsOnlyClaimHandler(launcher.content)).toBe(true);
+  });
+
+  it("takes anything else the owner added as theirs", () => {
+    const permissions = JSON.parse(merged(null).content) as Record<string, unknown>;
+    permissions.permissions = { allow: ["Bash(ls:*)"] };
+    expect(holdsOnlyClaimHandler(JSON.stringify(permissions))).toBe(false);
+    const own = merged(
+      '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"./mine.sh"}]}]}}',
+    ).content;
+    expect(holdsOnlyClaimHandler(own)).toBe(false);
+    expect(holdsOnlyClaimHandler('{"hooks":{"Stop":[]}}')).toBe(false);
+    expect(holdsOnlyClaimHandler("not json")).toBe(false);
   });
 });
