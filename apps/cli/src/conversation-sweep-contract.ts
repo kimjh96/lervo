@@ -8,16 +8,16 @@ import type { ConversationKeptReasonV1 } from "@lervo/application-contract";
  * the resident core, after the ADE's first report, or a caller that knows no ADE runs, which says
  * so with `noConversationShown`. Any other caller only lists, with a dry run.
  */
-export type ShownConversations = (workspaceId: string) => boolean;
+export type ShownConversations = (workspaceId: string) => Promise<boolean>;
 
 /** For a caller that knows no ADE runs: the host resident while no resident core lives. */
-export const noConversationShown: ShownConversations = () => false;
+export const noConversationShown: ShownConversations = () => Promise.resolve(false);
 
 /**
  * For a caller that cannot know what the ADE shows, such as `lervo workspace sweep` while a
  * resident core lives: every conversation counts as shown, so the sweep removes nothing.
  */
-export const everyConversationShown: ShownConversations = () => true;
+export const everyConversationShown: ShownConversations = () => Promise.resolve(true);
 
 /** What one sweep may do. */
 export interface ConversationSweepInput {

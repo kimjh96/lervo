@@ -134,7 +134,7 @@ describe("runConversationSweep", () => {
     await expect(
       runConversationSweep(early, {
         caller: "cli",
-        isShown: (workspaceId) => open.has(workspaceId),
+        isShown: async (workspaceId) => open.has(workspaceId),
         minimumGapMs: 0,
         reportPath,
         now: at("2026-12-01T12:10:00Z"),
@@ -143,9 +143,9 @@ describe("runConversationSweep", () => {
     ).resolves.toMatchObject({ status: "swept" });
     // The sweep asks what the ADE shows now, not what it showed when the sweep began.
     const isShown = early.inputs[0]!.isShown;
-    expect(isShown("wsp_open")).toBe(false);
+    await expect(isShown("wsp_open")).resolves.toBe(false);
     open.add("wsp_open");
-    expect(isShown("wsp_open")).toBe(true);
+    await expect(isShown("wsp_open")).resolves.toBe(true);
   });
 
   it("lets one sweep run on a host at a time", async () => {
@@ -539,6 +539,9 @@ describe("runConversationSweep", () => {
       locateGh: withGh,
     });
     const isShown = sweep.inputs[0]!.isShown;
-    expect(["wsp_a", "wsp_b"].map((workspaceId) => isShown(workspaceId))).toEqual([true, true]);
+    await expect(Promise.all(["wsp_a", "wsp_b"].map((id) => isShown(id)))).resolves.toEqual([
+      true,
+      true,
+    ]);
   });
 });
