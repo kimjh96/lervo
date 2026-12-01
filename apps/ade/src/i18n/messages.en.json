@@ -165,7 +165,7 @@
   },
   "connection.notice.hubUnreachable": {
     "defaultMessage": "Hub unreachable",
-    "description": "Sidebar footer notice, with a caret: the Hub this project coordinates through has not answered. When it doesn't fit beside +N and the caret, the caret moves to a second row; never an ellipsis."
+    "description": "Sidebar footer notice, with a caret: the Hub this project coordinates through has not answered. When it doesn't fit beside +N and the caret, it wraps onto a second line; never an ellipsis."
   },
   "connection.notice.hubUnreachable.detail": {
     "defaultMessage": "Last heard at {since}. Showing that state; new rules wait.",

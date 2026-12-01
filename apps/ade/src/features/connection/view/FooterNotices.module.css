@@ -8,12 +8,11 @@
   border-block-start: 1px solid var(--color-border-subtle);
 }
 
-/* A status dot, a short sentence with "+N" right after it, then one action or the caret. When the
-   sentence and "+N" do not fit beside the action (`useLineWraps` measures it), the action alone
-   moves to a second row, aligned with the sentence; nothing ends in an ellipsis (Mira,
-   2026-12-01). */
+/* A status dot, a short sentence, at most "+N", then one action or the caret. A line whose
+   sentence and action do not fit side by side wraps instead of cutting the sentence: the action
+   alone moves to the right end of a second row, under "+N", and nothing ends in an ellipsis
+   (Mira, 2026-12-01). Lines that fit stay on one row. */
 .line {
-  position: relative;
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-4) var(--space-6);
@@ -30,67 +29,46 @@
   background: var(--color-surface-hover);
 }
 
-/* The press that opens the details spans the whole line under its content, so the content can
-   move between rows; the sentence and "+N" name it. */
-.toggle {
-  position: absolute;
-  inset: 0;
+/* The part of the line that opens its details: everything but the action. It asks for its whole
+   sentence, so an action that does not fit beside it wraps. Its parts sit on the sentence's first
+   line, so the dot, "+N", and the caret stay there when the sentence wraps in the narrowest
+   sidebar; the top padding centers that line in the control's height. */
+.summary {
+  --first-line: calc(var(--type-meta-size) * var(--type-meta-line-height));
+  --first-line-top: calc((var(--size-control-sm) - var(--first-line)) / 2);
+
+  display: flex;
+  flex: 1 1 auto;
+  gap: var(--space-6);
+  align-items: flex-start;
+  align-self: stretch;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: var(--size-control-sm);
   margin: 0;
-  padding: 0;
+  padding: var(--first-line-top) 0 0;
+  line-height: var(--type-meta-line-height);
   border: 0;
-  border-radius: inherit;
+  color: inherit;
+  font: inherit;
+  text-align: start;
   background: none;
+}
+
+button.summary {
   cursor: pointer;
 }
 
-.head {
-  position: relative;
-  display: flex;
-  flex: 1 1 0;
-  gap: var(--space-6);
-  align-items: center;
-  min-width: 0;
-  min-height: var(--size-control-sm);
-  pointer-events: none;
-}
-
-/* A sentence too long for the narrowest sidebar wraps, with "+N" after its last word; a word wider
-   than its row breaks with a hyphen. The dot stays on the sentence's first line. */
-.line[data-wraps] > .head {
-  flex-basis: 100%;
-  align-items: flex-start;
-}
-
-.line[data-wraps] .dot {
-  margin-block-start: calc(
-    (var(--type-meta-size) * var(--type-meta-line-height) - var(--size-dot-attention)) / 2
-  );
-}
-
-/* The action, or the caret, ends the first row, or starts the second under the sentence. */
-.action,
-.caret {
-  position: relative;
-  margin-inline-start: auto;
-}
-
-.line[data-wraps] > .action,
-.line[data-wraps] > .caret {
-  margin-inline-start: calc(var(--size-dot-attention) + var(--space-6));
-}
-
-.toggle:focus-visible,
+.summary:focus-visible,
 .action:focus-visible {
   outline: var(--focus-ring-width) solid var(--color-accent);
   outline-offset: var(--focus-ring-offset);
-}
-
-.action:focus-visible {
   border-radius: var(--radius-sm);
 }
 
 .dot {
   flex: none;
+  margin-block-start: calc((var(--first-line) - var(--size-dot-attention)) / 2);
   width: var(--size-dot-attention);
   height: var(--size-dot-attention);
   border-radius: var(--radius-full);
@@ -122,36 +100,21 @@
   }
 }
 
-/* The sentence is never cut: it fits beside the action, or the action takes its own row. */
+/* The sentence is never cut: alone on its row in the narrowest sidebar, it wraps instead, and a
+   word wider than its space breaks with a hyphen. */
 .text {
-  flex: 0 1 auto;
+  flex: 1 1 auto;
   min-width: 0;
   line-height: var(--type-meta-line-height);
   overflow-wrap: break-word;
-  hyphens: auto;
-}
-
-/* "+N" follows the sentence's last word, with the line's gap before it. */
-.count {
-  display: inline-block;
-  vertical-align: middle;
-}
-
-.count .more {
-  margin-inline-start: var(--space-6);
-}
-
-/* The whole sentence on one row, off the flow and unseen, which `useLineWraps` measures. */
-.measure {
-  position: absolute;
-  visibility: hidden;
-  white-space: nowrap;
-  pointer-events: none;
 }
 
 .more {
   display: inline-block;
-  white-space: nowrap;
+  vertical-align: top;
+  margin-block-start: calc(
+    (var(--first-line) - var(--type-caption-size) * var(--type-caption-line-height)) / 2
+  );
   padding-inline: var(--space-4);
   border-radius: var(--radius-full);
   color: var(--color-text-secondary);
@@ -163,6 +126,7 @@
 .action {
   display: inline-flex;
   flex: none;
+  margin-inline-start: auto;
   align-items: center;
   height: var(--size-control-sm);
   padding-inline: var(--space-8);
@@ -173,7 +137,6 @@
   font-size: var(--type-meta-size);
   background: transparent;
   cursor: pointer;
-  pointer-events: auto;
   transition: background-color var(--motion-duration-change) var(--motion-easing-standard);
 }
 
@@ -183,8 +146,8 @@
 
 .caret {
   display: inline-grid;
-  pointer-events: none;
   flex: none;
+  margin-block-start: calc(var(--first-line-top) * -1);
   place-items: center;
   width: var(--size-control-sm);
   height: var(--size-control-sm);

@@ -12,7 +12,6 @@ import {
   restartForUpdates,
 } from "../src/features/connection/model/restart";
 import { useConnectionStore } from "../src/features/connection/model/store";
-import { lineWraps } from "../src/features/connection/view/line-fit";
 import type { Application, HostIdentity, HostReplacement } from "../src/ports";
 
 const quiet: NoticeSources = {
@@ -233,29 +232,5 @@ describe("one restart for every pending update", () => {
     useConnectionStore.setState({ update: { kind: "available", reason: "core" } });
     expect(fake.calls).toEqual(["clear", "host"]);
     unbind();
-  });
-});
-
-describe("whether a footer line's action moves to a second row", () => {
-  // The 232 px sidebar's line: 212 px of room, a 7 px dot, 6 px gaps, "+1" with its gap after the
-  // sentence, and "Try again".
-  const line = { room: 212, dot: 7, headGap: 6, more: 27, lineGap: 6, control: 70 };
-
-  it("keeps a sentence and +N that fit beside the action on one row, by width alone", () => {
-    expect(lineWraps({ ...line, sentence: 90 })).toBe(false);
-    expect(lineWraps({ ...line, sentence: 122 })).toBe(true);
-    // The same sentence at the 160 px minimum.
-    expect(lineWraps({ ...line, room: 140, sentence: 90 })).toBe(true);
-    // Without +N, a sentence a little longer still fits.
-    expect(lineWraps({ ...line, more: 0, sentence: 115 })).toBe(false);
-  });
-
-  it("keeps a line that fits to within half a pixel on one row", () => {
-    expect(lineWraps({ ...line, sentence: 96.4 })).toBe(false);
-    expect(lineWraps({ ...line, sentence: 96.6 })).toBe(true);
-  });
-
-  it("never moves anything for a line without an action or caret", () => {
-    expect(lineWraps({ ...line, control: 0, sentence: 400 })).toBe(false);
   });
 });

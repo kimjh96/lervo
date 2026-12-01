@@ -217,10 +217,18 @@ export function useResizeSpace<T extends HTMLElement>(): RefObject<T | null> {
     const node = element.current;
     if (node !== null) follow(node, false);
   });
-  // A change no render made, during another motion or with a new width, follows the layout.
+  // A change no render made, during another motion or with a new width, follows the layout. The
+  // element is not observed while a move this callback starts runs: the move changes its size
+  // during the callback, which would end the observer's delivery with an undelivered loop. It is
+  // observed again on the frame after the move, which reports any size it reached meanwhile.
   useEffect(() => {
     const node = element.current;
     if (node === null || typeof ResizeObserver !== "function") return;
+    let live = true;
+    const resume = () =>
+      requestAnimationFrame(() => {
+        if (live) observer.observe(node);
+      });
     const observer = new ResizeObserver(() => {
       // The element's own move changes its height every frame; the move's end settles it.
       if (animation.current?.playState === "running") return;
@@ -231,10 +239,20 @@ export function useResizeSpace<T extends HTMLElement>(): RefObject<T | null> {
         last.current = { width, height };
         return;
       }
+      observer.unobserve(node);
       follow(node, before !== null && Math.abs(before.width - width) >= 0.5);
+      const move = animation.current;
+      if (move === null) resume();
+      else {
+        move.addEventListener("finish", resume);
+        move.addEventListener("cancel", resume);
+      }
     });
     observer.observe(node);
-    return () => observer.disconnect();
+    return () => {
+      live = false;
+      observer.disconnect();
+    };
   }, [follow]);
   return element;
 }
