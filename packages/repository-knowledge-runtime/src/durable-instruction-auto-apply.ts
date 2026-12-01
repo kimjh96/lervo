@@ -1,5 +1,6 @@
 import { listDurableInstructionCandidates } from "@lervo/repository-knowledge";
 
+import { assertNotKnowledgeStoreView } from "./knowledge-store-view-location.js";
 import { checkoutOnBaseBranch } from "./checkout-base-branch.js";
 import { applyDurableInstructionCandidate } from "./durable-instruction-apply.js";
 import { instructionCandidateApplyAuthority } from "./instruction-candidate-apply-authority.js";
@@ -34,6 +35,7 @@ export async function applyStoredInstructionCandidates(input: {
   repositoryRoot: string;
   now: () => Date;
 }): Promise<InstructionCandidateApplyResult> {
+  await assertNotKnowledgeStoreView(input.repositoryRoot, "Owner-rule intake");
   const result: InstructionCandidateApplyResult = { applied: 0, deferred: 0 };
   const authority = await instructionCandidateApplyAuthority(input.repositoryRoot);
   if (authority.status === "owner_elsewhere") return result;

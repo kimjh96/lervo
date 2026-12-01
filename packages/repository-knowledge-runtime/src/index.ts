@@ -68,9 +68,10 @@ export {
   type KnowledgeStoreMigrationVerifyResult,
 } from "./knowledge-store-migration.js";
 export type { KnowledgeStoreMigrationContext } from "./knowledge-store-migration-context.js";
+export { knowledgeStoreViewLocation } from "./knowledge-store-view-location.js";
+export { readKnowledgeStoreViewSkips } from "./knowledge-store-view-skips.js";
 export {
   KNOWLEDGE_STORE_CONVERGENCE_PROPOSALS_STORED,
-  KNOWLEDGE_STORE_RESTORE_READY,
   knowledgeStoreMigrationGate,
 } from "./knowledge-store-migration-gate.js";
 export {

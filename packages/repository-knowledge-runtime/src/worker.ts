@@ -18,14 +18,11 @@ import {
 } from "@lervo/repository-knowledge";
 import { withRepositoryKnowledgeWorkerLock } from "@lervo/repository-knowledge-compiler";
 import { createChangeReviewHost } from "./change-review-host.js";
-import {
-  assertConvergenceSourceCurrent,
-  assertConvergenceSourceExact,
-  createConvergenceRuntimeHost,
-} from "./host.js";
+import { createConvergenceRuntimeHost } from "./host.js";
 import { knowledgeProviderAdmissionState } from "./provider-admission.js";
 import { providerAdmissionHolds } from "./foreground-share.js";
 import type { ConvergenceRuntimeContext } from "./stage-context.js";
+import { convergenceRuntimeContext } from "./convergence-runtime-context.js";
 import type { ConvergenceSourceObservation } from "./source-observation.js";
 import { convergenceRecoveryStatus } from "./recovery-status.js";
 import { runDocumentFreshnessCycle, type DocumentFreshnessCycleResult } from "./freshness-stage.js";
@@ -233,7 +230,7 @@ export async function runAutonomousKnowledgeWorker(input: {
     });
   const upgradePreemption =
     input.yieldToUpgrade === undefined ? {} : { yieldToUpgrade: input.yieldToUpgrade };
-  const context: ConvergenceRuntimeContext = {
+  const shared = {
     ...upgradePreemption,
     storage: input.storage,
     provider: input.provider,
@@ -246,10 +243,10 @@ export async function runAutonomousKnowledgeWorker(input: {
     ...(input.sourceObservation === undefined
       ? {}
       : { sourceObservation: input.sourceObservation }),
-    assertSourceExact: (state) => assertConvergenceSourceExact(context, state),
-    assertSourceCurrent: (state) => assertConvergenceSourceCurrent(context, state),
     providerQuantum,
   };
+  const contextFor = (storage: ProjectStorage) => convergenceRuntimeContext(shared, storage);
+  const context = contextFor(input.storage);
   const freshnessContext = {
     ...upgradePreemption,
     storage: input.storage,
@@ -339,7 +336,7 @@ export async function runAutonomousKnowledgeWorker(input: {
           storage: input.storage,
           workerId: input.workerId,
           writableEventSchemaVersion: input.storage.writableEventSchemaVersion ?? 1,
-          host: createConvergenceRuntimeHost(context),
+          host: (storage) => createConvergenceRuntimeHost(contextFor(storage)),
           maximumStages: Math.min(
             input.maximumStages ?? 8,
             delegation?.delegation.resourceCeilings.maximumStages ?? 8,

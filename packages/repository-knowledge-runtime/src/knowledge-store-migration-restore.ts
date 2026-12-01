@@ -16,6 +16,8 @@ import {
   type KnowledgeStoreMigrationPlan,
 } from "@lervo/repository-knowledge";
 
+import { withRepositoryKnowledgeWorkerLock } from "@lervo/repository-knowledge-compiler";
+import { retireKnowledgeStoreView } from "./knowledge-store-view-convergence.js";
 import {
   knowledgeCleanupBranch,
   knowledgeRestoreBranch,
@@ -239,6 +241,11 @@ export async function restoreKnowledgeStoreMigration(
       { phase: "restored", storeVersion: ledger.version, restoredFromVersion: ledger.version },
       clock(context),
     );
+    // The convergence view served store authority only. Under the worker lock no turn uses it;
+    // a busy lock leaves it for the worker, which retires it on its next repository turn.
+    await withRepositoryKnowledgeWorkerLock(context.repositoryRoot, () =>
+      retireKnowledgeStoreView(context.repositoryRoot),
+    ).catch(() => undefined);
     return restored(options.planId, checkout, publication);
   };
   const cleanup = await context.forge.pullRequest(knowledgeCleanupBranch(options.planId, cycle));

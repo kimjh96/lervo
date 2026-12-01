@@ -1,0 +1,95 @@
+// Where each path convergence changed in its view goes (knowledge-store.md "Convergence under
+// store authority"). Pure: the inventory and the ownership registry decide, never the content.
+import {
+  knowledgeStoreMigrationDecision,
+  knowledgeStoreMigrationItemId,
+  normalizationRecordPaths,
+  GENERATED_DURABLE_INSTRUCTION_DIRECTORY,
+  type KnowledgeItemKind,
+} from "@lervo/repository-knowledge";
+
+export type KnowledgeStoreViewSkipReason =
+  /** An owner rule or learned skill: only its own writer changes it, never harvest. */
+  | "knowledge_store_view_rule_effect"
+  /** A Lervo-managed file that stays in the repository; no commit gate would ever apply it. */
+  | "knowledge_store_view_stays_effect"
+  /** A `.lervo/` path the inventory does not name. */
+  | "knowledge_store_view_path_unknown"
+  /** An item over the store's 64 KiB bound. */
+  | "knowledge_store_view_item_too_large"
+  /** Not a regular file, such as a link. */
+  | "knowledge_store_view_path_unsupported"
+  /** Another path of the same atomic effect was skipped. */
+  | "knowledge_store_view_group_skipped";
+
+export type KnowledgeStoreViewDisposition =
+  | { to: "item"; kind: KnowledgeItemKind; itemId: string }
+  | { to: "proposal" }
+  | { to: "skip"; reason: KnowledgeStoreViewSkipReason };
+
+const RULE_AND_SKILL_ROOTS = [
+  `${GENERATED_DURABLE_INSTRUCTION_DIRECTORY}/`,
+  ".agents/skills/",
+  ".claude/skills/",
+];
+
+/**
+ * The disposition of one changed path. `ownership` is the registry's mode for the path, or `null`
+ * when the registry does not name it; a document it does not mark Lervo-owned is a person's, and
+ * a change to it is a proposal, managed blocks included.
+ */
+export function knowledgeStoreViewDisposition(
+  path: string,
+  ownership: string | null,
+): KnowledgeStoreViewDisposition {
+  if (RULE_AND_SKILL_ROOTS.some((root) => path.startsWith(root)))
+    return { to: "skip", reason: "knowledge_store_view_rule_effect" };
+  const decision = knowledgeStoreMigrationDecision(path);
+  const item = (kind: KnowledgeItemKind): KnowledgeStoreViewDisposition => {
+    const itemId = knowledgeStoreMigrationItemId(kind, path);
+    return itemId === null
+      ? { to: "skip", reason: "knowledge_store_view_path_unknown" }
+      : { to: "item", kind, itemId };
+  };
+  if (decision?.decision === "moves") return item(decision.kind);
+  if (decision?.decision === "moves_where_generated")
+    return ownership === "lervo_generated" ? item(decision.kind) : { to: "proposal" };
+  if (decision?.decision === "stays")
+    return { to: "skip", reason: "knowledge_store_view_stays_effect" };
+  if (decision?.decision === "unlisted")
+    return { to: "skip", reason: "knowledge_store_view_path_unknown" };
+  if (ownership === "lervo_generated")
+    return { to: "skip", reason: "knowledge_store_view_stays_effect" };
+  return { to: "proposal" };
+}
+
+const NORMALIZATIONS = ".lervo/knowledge/document-normalizations/";
+
+/**
+ * The paths that form one atomic effect with a changed normalization record: the record, its
+ * source, and its outputs. Every other changed path is an effect of its own.
+ */
+export function knowledgeStoreViewGroups(
+  changed: ReadonlyMap<string, Uint8Array | null>,
+): string[][] {
+  const grouped = new Set<string>();
+  const groups: string[][] = [];
+  for (const [path, bytes] of changed) {
+    if (!path.startsWith(NORMALIZATIONS) || bytes === null) continue;
+    const members = [
+      path,
+      ...normalizationRecordPaths(new TextDecoder().decode(bytes)).filter((member) =>
+        changed.has(member),
+      ),
+    ].filter((member) => !grouped.has(member));
+    for (const member of members) grouped.add(member);
+    groups.push([...new Set(members)]);
+  }
+  for (const path of changed.keys()) if (!grouped.has(path)) groups.push([path]);
+  return groups;
+}
+
+/** Whether a group came from normalization: it holds a normalization record. */
+export function normalizationGroup(group: readonly string[]): boolean {
+  return group.some((path) => path.startsWith(NORMALIZATIONS));
+}

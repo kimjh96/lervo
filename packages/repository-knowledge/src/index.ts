@@ -170,6 +170,7 @@ export {
 } from "./document-freshness-debt.js";
 export {
   applyDocumentFreshnessHunks,
+  locateDocumentFreshnessHunks,
   documentFreshnessOutsideBytesUnchanged,
 } from "./document-freshness-hunks.js";
 export { applyDocumentFreshnessArchive } from "./document-freshness-archive.js";

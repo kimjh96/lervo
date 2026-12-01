@@ -1,4 +1,4 @@
-import type { EventDraftV20 } from "@lervo/event-contract";
+import type { EventDraftV20, EventDraftV21 } from "@lervo/event-contract";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   decideKnowledgeWrite,
@@ -91,7 +91,7 @@ function draft(
   type: KnowledgeStoreEventType,
   payload: Record<string, unknown>,
   identity: unknown = payload,
-): EventDraftV20 {
+): EventDraftV20 | EventDraftV21 {
   const id = sha256(JSON.stringify([type, identity])).slice(7, 39);
   return {
     eventId: `evt_${id}`,
@@ -99,12 +99,15 @@ function draft(
     runId: `run_${id}`,
     sessionId: `ses_${id}`,
     type,
-    schemaVersion: KNOWLEDGE_STORE_EVENT_SCHEMA_VERSION,
+    // Schema 21 adds item kinds and the `canonicalization` proposal kind; a writer that selected
+    // it writes every store event at 21 (the same rule as agent memory's, #893).
+    schemaVersion:
+      (storage.writableEventSchemaVersion ?? 1) >= 21 ? 21 : KNOWLEDGE_STORE_EVENT_SCHEMA_VERSION,
     occurredAt: String(payload.occurredAt),
     actor: { kind: "system" },
     policyVersion: sha256("lervo.knowledge-store.v1"),
     payload,
-  } as EventDraftV20;
+  } as EventDraftV20 | EventDraftV21;
 }
 
 function append(
