@@ -2452,6 +2452,12 @@
       "value": "Started a workspace"
     }
   ],
+  "lervo.command.workspace.sweep_acknowledge": [
+    {
+      "type": 0,
+      "value": "Marked removed conversations seen"
+    }
+  ],
   "lervo.command.workstream.current": [
     {
       "type": 0,

@@ -30,6 +30,8 @@ import {
   type ForeignWorktree,
 } from "./workspace-worktree-attention.js";
 import { cliResidentAttentionItems } from "./cli-resident-attention.js";
+import { conversationCleanupAttentionItems } from "./conversation-cleanup-attention.js";
+import type { ReportReading } from "./conversation-cleanup-report.js";
 import type { CliResidentObservation } from "./cli-resident-inspection.js";
 import {
   instructionCaptureAttentionItems,
@@ -236,6 +238,8 @@ export function createOperatingAttentionReport(input: {
   unreadableRoomRouting?: readonly UnreadableRouting[] | null;
   /** Hosted workspaces whose worktree path holds what the repository does not list. */
   foreignWorktrees?: readonly ForeignWorktree[] | null;
+  /** ADR-0695: the host's conversation sweep report; null when it could not be inspected. */
+  conversationCleanup?: ReportReading | null;
   /** ADR-0685: live residents that run another CLI version than the installed one. */
   cliResidents?: CliResidentObservation | null;
   workstreamCoverage?: OperatingAttentionReportV1["coverage"]["workstream"];
@@ -275,6 +279,11 @@ export function createOperatingAttentionReport(input: {
         ...gitIndexLockAttentionItems(input.staleGitIndexLock),
         ...roomRoutingAttentionItems(input.unreadableRoomRouting),
         ...foreignWorktreeAttentionItems(input.foreignWorktrees),
+        ...conversationCleanupAttentionItems(
+          input.conversationCleanup,
+          input.projectId,
+          input.observedAt,
+        ),
         ...cliResidentAttentionItems(input.cliResidents),
       ].map((item) => [item.itemId, attributeOperatingAttention(item, input.observedAt)]),
     ).values(),

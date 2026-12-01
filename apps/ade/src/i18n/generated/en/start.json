@@ -375,6 +375,46 @@
       "value": ". Showing that state; new rules wait."
     }
   ],
+  "connection.notice.knowledgeEmpty": [
+    {
+      "type": 0,
+      "value": "No Lervo knowledge yet"
+    }
+  ],
+  "connection.notice.knowledgeEmpty.detail": [
+    {
+      "type": 0,
+      "value": "Run "
+    },
+    {
+      "type": 8,
+      "value": "code",
+      "children": [
+        {
+          "type": 0,
+          "value": "lervo knowledge store export"
+        }
+      ]
+    },
+    {
+      "type": 0,
+      "value": " on a host that has it, then "
+    },
+    {
+      "type": 8,
+      "value": "code",
+      "children": [
+        {
+          "type": 0,
+          "value": "lervo knowledge store import"
+        }
+      ]
+    },
+    {
+      "type": 0,
+      "value": " here."
+    }
+  ],
   "connection.notice.more": [
     {
       "type": 0,

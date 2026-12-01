@@ -39,6 +39,13 @@ describe("code-quality workflow", () => {
     assert.equal(directMain.if, "github.event_name == 'push'");
     assert.match(directMain.run, /release:completion:check --base/u);
     assert.match(directMain.run, /github\.event\.before/u);
+    // ADR-0615 (pli_d7d28797): a pull request run fails between a release merge and its tag.
+    const gap = steps.find(
+      ({ name }) => name === "Hold merges until the prepared release is tagged",
+    );
+    assert.equal(gap.if, "github.event_name == 'pull_request'");
+    assert.equal(gap.env.HEAD_REF, "${{ github.head_ref }}");
+    assert.equal(gap.run, 'pnpm release:gap:check --head-ref "$HEAD_REF"');
   });
 
   it("builds once and shares exact outputs with every full-test consumer", async () => {
