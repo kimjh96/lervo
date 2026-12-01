@@ -2,7 +2,7 @@
 // linked worktree to it, and listing what convergence changed there. Nothing here writes the
 // checkout's working tree, index, or branches; the view has its own worktree, index, and ref.
 import { spawn } from "node:child_process";
-import { copyFile, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 
@@ -220,8 +220,8 @@ export async function committedFiles(
 
 /**
  * The tree the view's working tree holds now, committed or not, untracked files Git does not ignore
- * included. A copy of the view's index keeps its stat cache, so unchanged files are not hashed again;
- * the view's own index is untouched.
+ * included. A copy of the view's index keeps its stat cache and its times, so unchanged files are
+ * not hashed again and recent ones still are; the view's own index is untouched.
  */
 export async function viewWorkingTree(viewRoot: string): Promise<string> {
   const scratch = await mkdtemp(join(tmpdir(), "lervo-store-view-tree-"));
@@ -230,7 +230,18 @@ export async function viewWorkingTree(viewRoot: string): Promise<string> {
     const own = (await viewGit(viewRoot, ["rev-parse", "--git-path", "index"], "tree"))
       .toString("utf8")
       .trim();
-    await copyFile(isAbsolute(own) ? own : join(viewRoot, own), index).catch(() => undefined);
+    const source = isAbsolute(own) ? own : join(viewRoot, own);
+    const copied = await copyFile(source, index).then(
+      () => true,
+      () => false,
+    );
+    // Git trusts a cached stat only for entries older than the index file itself, and checks the
+    // rest by content. The copy keeps the original's times, or a file written in the same second
+    // as the view's index would read as unchanged.
+    if (copied) {
+      const times = await stat(source);
+      await utimes(index, times.atime, times.mtime);
+    }
     const env = { GIT_INDEX_FILE: index };
     await viewGit(viewRoot, ["add", "-A", "--", "."], "tree", { env });
     return (await viewGit(viewRoot, ["write-tree"], "tree", { env })).toString("utf8").trim();

@@ -88,12 +88,16 @@ export async function knowledgeStoreViewBase(
       KNOWLEDGE_POLICY_PATH,
       new TextEncoder().encode(withPolicyKnowledgeAuthority(policy.toString("utf8"), "repository")),
     );
+  // The applied proposal items name the base too: another writer can rewrite one with the same
+  // content, and harvest compares against the item hashes the base recorded, so they must be read
+  // again whenever one changes.
   const digest = sha256(
     canonicalJson({
       head,
       entries: [...entries]
         .sort(([left], [right]) => (left < right ? -1 : 1))
         .map(([path, bytes]) => [path, bytes === null ? null : sha256(bytes)]),
+      proposals: [...applied].sort(([left], [right]) => (left < right ? -1 : 1)),
     }),
   );
   return { head, entries, proposals: applied, digest };
