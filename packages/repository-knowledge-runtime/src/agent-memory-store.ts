@@ -210,18 +210,19 @@ export async function recordAgentMemory(
 
 export interface StoredAgentMemory {
   itemId: string;
+  contentHash: string;
   entry: AgentMemoryEntry;
   /** The store version in which this entry became current. */
   version: number;
 }
 
 /**
- * An agent's current entries, newest first. An entry whose content cannot be read or parsed is
- * named in `unreadable`, never guessed at.
+ * An agent's current entries, or every agent's for `null`, newest first. An entry whose content
+ * cannot be read or parsed is named in `unreadable`, never guessed at.
  */
 export async function readAgentMemory(
   storage: KnowledgeStoreStorage,
-  agentId: string,
+  agentId: string | null,
 ): Promise<{ entries: StoredAgentMemory[]; unreadable: string[] }> {
   const ledger = readKnowledgeStore(storage);
   const entries: StoredAgentMemory[] = [];
@@ -236,9 +237,9 @@ export async function readAgentMemory(
       unreadable.push(item.itemId);
       continue;
     }
-    if (entry.agentId !== agentId) continue;
+    if (agentId !== null && entry.agentId !== agentId) continue;
     const version = ledger.history.get(item.itemId)?.at(-1)?.version ?? ledger.version;
-    entries.push({ itemId: item.itemId, entry, version });
+    entries.push({ itemId: item.itemId, contentHash: item.contentHash, entry, version });
   }
   entries.sort((left, right) => right.version - left.version);
   return { entries, unreadable };

@@ -9,7 +9,7 @@ This specification holds the mechanics of [ADR-0687](../../decisions/knowledge/s
 - [Delivery](knowledge-store/delivery.md): what reaches an agent, when, within which bound, and where consequential actions are held.
 - [Events](knowledge-store/events.md): every event's fields, privacy, and failure meaning.
 - [Rule lifecycle](knowledge-store/rule-lifecycle.md): how an owner rule is sorted, weighted, measured, and consolidated, and its five states.
-- [Agent memory entries](knowledge-store/agent-memory-entries.md): an agent's memory as `agent_memory` items, their evidence, and `lervo agent memory record`.
+- [Agent memory entries](knowledge-store/agent-memory-entries.md): an agent's memory as `agent_memory` items, their evidence, capture, delivery, and recall, and the `lervo agent memory` commands.
 - [Migration](knowledge-store/migration.md): the inventory, migration phases, authority precedence, repository checks, and rollback.
 - [Rollout](knowledge-store/rollout.md): the implementation pull requests and the documents each one updates.
 - [The baseline](../../evidence/quality/knowledge-store-baseline.md): the numbers before the change and the checks that end it.

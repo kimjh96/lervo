@@ -173,6 +173,19 @@ describe("attention authority at consequential effects", () => {
       ageSeconds: 3600,
       since: healthNow.toISOString(),
     },
+    agent_memory_unattributed: {
+      ...base,
+      kind: "agent_memory_unattributed",
+      state: "action_required",
+      itemId: "agent_memory_unattributed",
+      reason: "launch_records_unreadable",
+      firstAt: healthNow.toISOString(),
+      since: healthNow.toISOString(),
+      ageSeconds: 60,
+      recoveredAt: null,
+      captures: 2,
+      deliveries: 5,
+    },
     workspace_worktree_foreign: {
       ...base,
       kind: "workspace_worktree_foreign",
@@ -279,6 +292,8 @@ describe("attention authority at consequential effects", () => {
     ["git_index_lock_stale", "owner", true],
     // The file set aside is the only record of what the room lost, so only the owner removes it.
     ["room_routing_unreadable", "owner", true],
+    // No agent is known, so only the owner can look at the launch records.
+    ["agent_memory_unattributed", "owner", true],
     // The directory may hold an agent's work, so only the owner restores or moves it.
     ["workspace_worktree_foreign", "owner", true],
     // The resident hosts the owner's work, so only the owner chooses when it restarts.
@@ -294,6 +309,18 @@ describe("attention authority at consequential effects", () => {
     expect(attributeOperatingAttention(items[kind], healthNow)).toMatchObject({
       requiresUserAction,
       attribution: { actor, requiresUserAction },
+    });
+  });
+
+  it("tells what a recovered miss of agent memory lost, as no owner work", () => {
+    const recovered = {
+      ...items.agent_memory_unattributed,
+      state: "informational" as const,
+      recoveredAt: healthNow.toISOString(),
+    };
+    expect(attributeOperatingAttention(recovered, healthNow)).toMatchObject({
+      requiresUserAction: false,
+      attribution: { actor: "agent memory", requiresUserAction: false },
     });
   });
 

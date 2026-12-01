@@ -19,6 +19,7 @@ import {
 } from "./terminal-knowledge-delivery.js";
 import { readTerminalKnowledgeSession } from "./terminal-knowledge-session.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
+import { memorySessionAgent } from "./memory-session-agent.js";
 
 /**
  * Each provider's knowledge reading. The hook runtime imports only these light entries, never the
@@ -35,14 +36,6 @@ export function knowledgeReading(provider: string): KnowledgeDeliveryReading | n
 
 /** How long a knowledge hook may take before it answers with nothing. */
 export const KNOWLEDGE_HOOK_BUDGET_MS = 3000;
-const AGENT_ID = /^agt_[a-f0-9]{24}$/u;
-
-/** The Lervo agent a session runs as, from its environment, or null for the owner's own terminal. */
-export function knowledgeAgentId(environment: NodeJS.ProcessEnv): string | null {
-  const agentId = environment.LERVO_AGENT_ID;
-  return agentId !== undefined && AGENT_ID.test(agentId) ? agentId : null;
-}
-
 /**
  * Answers the pre-tool hook for one tool call: the rules its scope selects as context, a deny
  * whose reason carries them, or nothing. A call that reads, writes, and acts on nothing Lervo
@@ -53,14 +46,9 @@ export async function answerKnowledgeHook(
   provider: TerminalIntegrationProvider,
   io: Pick<CliIo, "cwd" | "stdout" | "answer">,
   now: Date = new Date(),
+  environment: NodeJS.ProcessEnv = process.env,
 ): Promise<void> {
-  const answer = await knowledgeHookAnswer(
-    input,
-    provider,
-    io.cwd,
-    knowledgeAgentId(process.env),
-    now,
-  );
+  const answer = await knowledgeHookAnswer(input, provider, io.cwd, environment, now);
   if (io.answer === undefined) io.stdout(answer);
   else io.answer(answer);
 }
@@ -69,7 +57,7 @@ async function knowledgeHookAnswer(
   input: ParsedPreToolUseInput,
   provider: TerminalIntegrationProvider,
   cwd: string,
-  agentId: string | null,
+  environment: NodeJS.ProcessEnv,
   now: Date,
 ): Promise<string> {
   const reading = knowledgeReading(provider);
@@ -79,6 +67,16 @@ async function knowledgeHookAnswer(
     performance.now() + KNOWLEDGE_HOOK_BUDGET_MS,
     async () => {
       const { evidenceRoot, executionRoot } = await resolveTerminalRoots(workingDirectory);
+      // ADR-0693: the session's agent from its launch record; a served hook's environment is the
+      // context server's. Records that do not read deliver no agent's rules or memory, and say so.
+      const agent = await memorySessionAgent({
+        root: evidenceRoot,
+        provider,
+        providerSessionId: input.providerSessionId,
+        occasion: "delivery",
+        occurredAt: now.toISOString(),
+        environment,
+      });
       const calls: TerminalKnowledgeCall[] = reading.toolCalls(
         input.toolName,
         input.toolInput,
@@ -92,7 +90,7 @@ async function knowledgeHookAnswer(
         calls: calls.length === 0 ? [{ kind: "read", paths: [] }] : calls,
         characterLimit: KNOWLEDGE_ACTION_CHARACTERS,
         occasion: input.toolUseId ?? now.toISOString(),
-        agentId,
+        agentId: agent?.agentId ?? null,
         now,
         ...(input.transcriptPath === undefined ? {} : { transcriptPath: input.transcriptPath }),
         session: (current) =>
@@ -119,6 +117,7 @@ export async function sessionStartKnowledge(input: {
   provider: TerminalIntegrationProvider;
   session: ParsedSessionStartInput;
   agentId: string | null;
+  conversationId?: string | null;
   deadline: number;
   now: Date;
 }): Promise<string | null> {
@@ -133,6 +132,7 @@ export async function sessionStartKnowledge(input: {
       characterLimit: KNOWLEDGE_SESSION_START_CHARACTERS,
       occasion: `session_start:${input.now.toISOString()}`,
       agentId: input.agentId,
+      conversationId: input.conversationId ?? null,
       now: input.now,
       // Only a provider whose reading can settle an observation queues one.
       ...(input.session.transcriptPath === undefined || knowledgeReading(input.provider) === null

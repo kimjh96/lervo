@@ -408,17 +408,4 @@ export {
   writePrivateJsonFile,
   writePrivateTextFile,
 } from "./private-state-file.js";
-export {
-  AgentMemoryError,
-  readAgentMemory,
-  recordAgentMemory,
-  type AgentMemoryErrorCode,
-  type AgentMemoryEvidenceCheck,
-  type AgentMemoryEvidenceVerdict,
-  type AgentMemoryRecordResult,
-  type StoredAgentMemory,
-} from "./agent-memory-store.js";
-export {
-  createAgentMemoryEvidenceCheck,
-  type AgentMemoryEvidenceOptions,
-} from "./agent-memory-evidence.js";
+export * from "./agent-memory.js";
