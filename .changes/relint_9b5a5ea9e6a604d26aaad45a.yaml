@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_9b5a5ea9e6a604d26aaad45a"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Rule lifecycle: an owner's rewrite of a rule decides its state, scope, and stated weight again, so a dormant, superseded, or retired rule the owner rewrites is delivered."
