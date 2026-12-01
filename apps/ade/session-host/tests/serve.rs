@@ -49,6 +49,9 @@ static DELIVERED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new
 /// The exits that sessions reported to the fake core, by session.
 static EXITS: std::sync::Mutex<Vec<(String, Option<u8>)>> = std::sync::Mutex::new(Vec::new());
 
+/// Whether the owner opened `wks_opened`, which its pending join waits for.
+static OPENED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Where the provider of `wks_term` notes that it received SIGTERM.
 fn term_marker() -> PathBuf {
     std::env::temp_dir().join(format!("lervo-term-marker-{}", std::process::id()))
@@ -203,6 +206,17 @@ impl StreamDecoder for LineDecoder {
                     text: "first-turn".to_owned(),
                 }));
             }
+            // The lead started a conversation the owner opens while the core prepares its join.
+            if reply == "start-opened" {
+                decoded.push(Decoded::Delivery(RoomDelivery {
+                    delivery_id: "dlv_opened".to_owned(),
+                    workspace_id: "wks_opened".to_owned(),
+                    agent_id: "agt_elio".to_owned(),
+                    session_id: None,
+                    source_session_id: None,
+                    text: "first-turn".to_owned(),
+                }));
+            }
         }
         decoded
     }
@@ -273,6 +287,28 @@ impl Core for FakeCore {
                 mode: ConversationMode::Native,
                 program: "/bin/sh".to_owned(),
                 arguments: vec!["-c".to_owned(), script],
+                environment: Vec::new(),
+                working_directory: std::env::temp_dir(),
+                provider: "fake".to_owned(),
+                initial_input: None,
+                initial_images: Vec::new(),
+                environment_remove: Vec::new(),
+                transcript: false,
+            });
+        }
+        // The core found no start waiting, since the join took it: the session starts without
+        // input, and the join's own launch then names it.
+        if workspace_id == "wks_opened" {
+            OPENED.store(true, std::sync::atomic::Ordering::SeqCst);
+            return Ok(Launch {
+                session_id: "ses_opened".to_owned(),
+                workspace_id: workspace_id.to_owned(),
+                mode: ConversationMode::Native,
+                program: "/bin/sh".to_owned(),
+                arguments: vec![
+                    "-c".to_owned(),
+                    "while read line; do printf 'reply:%s\\n' \"$line\"; done".to_owned(),
+                ],
                 environment: Vec::new(),
                 working_directory: std::env::temp_dir(),
                 provider: "fake".to_owned(),
@@ -405,14 +441,22 @@ impl Core for FakeCore {
                 ..Failure::new(FailureCode::ApplicationFailed)
             });
         }
+        // The owner opens `wks_opened` after its join took the pending start and before the
+        // session host starts the join's launch.
+        if text("workspaceId") == "wks_opened" {
+            while !OPENED.load(std::sync::atomic::Ordering::SeqCst) {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        }
         // A conversation its lead started opens as the workspace's own session.
-        let starting = text("workspaceId") == "wks_started";
+        let starting = matches!(text("workspaceId").as_str(), "wks_started" | "wks_opened");
         let mut result = Map::new();
         if starting {
             result.insert("lead".to_owned(), Value::Bool(true));
         }
         let session_id = match text("workspaceId").as_str() {
             "wks_started" => "ses_started",
+            "wks_opened" => "ses_opened",
             "wks_repeat" => "ses_repeat_arin",
             // Arin's first session there never answers; a join after it starts another.
             "wks_lost" => {
@@ -1660,6 +1704,81 @@ async fn opens_a_conversation_its_lead_started_as_the_workspaces_own_session() {
             break;
         }
     }
+
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn gives_the_first_turn_to_a_conversation_the_owner_opened_while_it_joined() {
+    let directory = tempfile::tempdir().unwrap();
+    let (layout, stop, serving) = started(directory.path().join("host")).await;
+    let mut client = Client::connect(&layout).await;
+    client
+        .send(json!({"kind": "session.open", "requestId": "req_1", "workspaceId": "wks_room"}))
+        .await;
+    let HostMessage::SessionOpenedMessage(_) = client.next_message().await else {
+        panic!("expected session.opened")
+    };
+    client
+        .send(json!({"kind": "session.send", "requestId": "req_2", "sessionId": "ses_room_lead", "text": "start-opened"}))
+        .await;
+    // The owner opens the started conversation while the core prepares its lead's join, which
+    // took the pending start: the session starts without input.
+    for _ in 0..200 {
+        if JOINS
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|join| join.0 == "wks_opened")
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    client
+        .send(json!({"kind": "session.open", "requestId": "req_3", "workspaceId": "wks_opened"}))
+        .await;
+    loop {
+        if let HostMessage::SessionOpenedMessage(opened) = client.next_message().await {
+            assert_eq!(opened.session_id.as_str(), "ses_opened");
+            break;
+        }
+    }
+
+    // The join's launch names that session, which then receives the first turn.
+    let mut items = Vec::new();
+    for _ in 0..100 {
+        client
+            .send(json!({"kind": "conversation.range", "requestId": "req_4", "sessionId": "ses_opened", "direction": "before", "limit": 50}))
+            .await;
+        loop {
+            match client.next_message().await {
+                HostMessage::ConversationPageMessage(page) => {
+                    items = texts(&page.items);
+                    break;
+                }
+                HostMessage::RequestFailedMessage(_) => break,
+                _ => {}
+            }
+        }
+        if items.len() >= 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(
+        items,
+        ["peer:Elio:first-turn", "agent:first-turn"],
+        "{items:?}"
+    );
+    assert!(
+        DELIVERED
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|id| id == "dlv_opened")
+    );
 
     stop.send(()).unwrap();
     serving.await.unwrap().unwrap();
