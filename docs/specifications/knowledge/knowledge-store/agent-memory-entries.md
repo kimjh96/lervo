@@ -53,4 +53,25 @@ lervo agent memory record --kind <result|decision|feedback|commitment> --subject
 
 A reference is `commit:<sha>`, `pr:<n>` or `pr:<owner>/<repo>#<n>` with an optional `@<sha>`, `plan:<pli_…>`, `tag:<name>`, or `file:<path>`. A bare `pr:<n>` names the `origin` remote's GitHub repository. A `file:` reference takes the file's current content hash. A commit is evidence only, never an anchor. The agent comes from `LERVO_AGENT_ID` and the conversation from `LERVO_CONVERSATION_ID`; a session with no agent identity, such as the owner's terminal, records nothing.
 
+## Capture from a turn
+
+Lervo also captures an agent's memory from its own turns, so the agent spends no effort on it.
+
+- **Queue.** When an agent session's `Stop` settles a turn and the writer selects schema 21, the hook queues that turn under `.lervo/state/knowledge/agent-memory/queue/` as one private record. The record holds the agent, its conversation, the turn's transcript range, and the commits before and after the turn. The owner's own terminal queues nothing. The queue holds at most 64 turns for a day.
+- **Reading the turn.** The knowledge resident reads each queued turn from its verified transcript range, two turns per cycle. A range that no longer verifies is removed and counted as `unreadable`; nothing is guessed from it. The prompt and the reply are sanitized and bounded before any provider sees them. Lervo also collects the turn's evidence: the commits in its range, and the pull requests, plan items, and tags it names.
+- **Plan items.** A plan item the turn names that closed `done` during the turn becomes the agent's result on `plan/<id>`, without a provider call.
+- **Proposals.** One governed no-capability call (`agent_memory_capture`) proposes at most four entries from the turn. It reuses the agent's existing subjects, so a repeat merges. Most turns propose none, and then nothing is written.
+- **Cross-check.** A second, independent call (`agent_memory_cross_check`) gives one verdict per proposal. Only a proposal it agrees with is written, as `origin: turn_capture` with the turn's work digest. Its evidence is then checked as above.
+- **Holding a turn.** A turn waits with its reason in its queue record:
+  - `provider_deferred` when the provider or capacity defers it. A deferral is not the turn's failure and never counts as an attempt.
+  - `capture_failed`, `cross_check_failed`, `cross_check_unsettled`, or `evidence_unverified` when a step could not finish.
+
+  After three attempts for its own failure, the turn is removed and counted as `abandoned` in the cycle's result. It is never dropped silently.
+
+- **Budget.** Both calls run under the same delegation, admission, provider pause, and per-cycle quantum as owner-turn capture, and their usage is measured under the `knowledge_worker` channel.
+
+## Results Lervo observes
+
+A commitment's `closesOn` anchors are checked at most every 10 minutes through the shared anchor check (Lervo ADE rooms, "Turns that waited, and anchors that moved"). A merged pull request, a `done` plan item, or a tag that exists closes it. The commitment then becomes a `result` on the same subject, with that anchor as its evidence and `origin: observed`. An anchor the check could not finish closes nothing. A result whose evidence check fails leaves the commitment open.
+
 Until delivery and recall ship (ADR-0693 rollout step 5), recorded entries are stored and reach no session.

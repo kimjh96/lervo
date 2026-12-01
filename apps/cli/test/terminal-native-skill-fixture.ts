@@ -77,6 +77,7 @@ export async function fixture(
   provider: "claude" | "codex" = "claude",
   activated = true,
   transcriptAtPrompt = true,
+  writerVersion: 7 | 21 = 7,
 ) {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-native-skill-"));
   roots.push(root);
@@ -106,7 +107,7 @@ export async function fixture(
     };
     const plan = await planEventWriterActivation({
       repositoryRoot: root,
-      targetEventSchemaVersion: 7,
+      targetEventSchemaVersion: writerVersion,
       evidence,
     });
     await applyEventWriterActivationPlan({
@@ -170,7 +171,10 @@ export async function fixture(
     transcript: start,
     ...(transcriptAbsent === null ? {} : { transcriptAbsent }),
   });
-  async function stop(stopTranscriptPath = transcriptPath) {
+  async function stop(
+    stopTranscriptPath = transcriptPath,
+    agent: { agentId: string; conversationId: string | null } | null = null,
+  ) {
     return recordObservedTerminalTurn({
       root,
       provider,
@@ -189,6 +193,7 @@ export async function fixture(
       } as TerminalLifecycleInspection,
       workspaceCheckpointEventId: null,
       occurredAt: now.toISOString(),
+      agent,
     });
   }
   async function resident() {

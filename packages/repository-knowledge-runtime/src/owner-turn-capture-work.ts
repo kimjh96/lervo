@@ -9,16 +9,18 @@ import {
   runInstructionCaptureCycle,
   type InstructionCaptureCycleResult,
 } from "./instruction-capture-stage.js";
+import { runAgentMemoryCycle, type AgentMemoryCycleResult } from "./agent-memory-capture.js";
 
 export interface OwnerTurnCaptureWorkResult {
   instructionCapture: InstructionCaptureCycleResult;
   candidateExchange: InstructionCandidateExchangeResult;
+  agentMemory: AgentMemoryCycleResult;
 }
 
 /**
  * ADR-0467 owner-turn work of one resident cycle on any host, owner or not: assess this host's
- * own queued turns under this host's delegation and budget, then exchange candidates through the
- * Hub. It writes no repository bytes, so it is not gated on the ADR-0466 convergence owner lease.
+ * own queued turns under this host's delegation and budget, capture agents' own turns as their
+ * memory (ADR-0693), then exchange candidates through the Hub. It writes no repository bytes, so it is not gated on the ADR-0466 convergence owner lease.
  * Each part fails closed on its own and never blocks convergence.
  */
 export async function runOwnerTurnCaptureWork(input: {
@@ -31,7 +33,7 @@ export async function runOwnerTurnCaptureWork(input: {
   transport?: InstructionCandidateExchangeTransport;
   providerQuantum?: { remaining: number };
 }): Promise<OwnerTurnCaptureWorkResult> {
-  const instructionCapture = await runInstructionCaptureCycle({
+  const context = {
     storage: input.storage,
     provider: input.provider,
     ...(input.executable === undefined ? {} : { executable: input.executable }),
@@ -42,11 +44,18 @@ export async function runOwnerTurnCaptureWork(input: {
     liveWorkPending: input.liveWorkPending,
     ...(input.providerQuantum === undefined ? {} : { providerQuantum: input.providerQuantum }),
     now: () => new Date(),
-  }).catch((): InstructionCaptureCycleResult => ({ status: "unavailable" }));
+  };
+  const instructionCapture = await runInstructionCaptureCycle(context).catch(
+    (): InstructionCaptureCycleResult => ({ status: "unavailable" }),
+  );
+  // ADR-0693: an agent's own turns, under the same delegation, admission, and budget.
+  const agentMemory = await runAgentMemoryCycle(context).catch((): AgentMemoryCycleResult => ({
+    status: "unavailable",
+  }));
   const candidateExchange = await exchangeInstructionCandidates({
     storage: input.storage,
     ...(input.transport === undefined ? {} : { transport: input.transport }),
     now: () => new Date(),
   }).catch((): InstructionCandidateExchangeResult => ({ status: "unavailable" }));
-  return { instructionCapture, candidateExchange };
+  return { instructionCapture, candidateExchange, agentMemory };
 }

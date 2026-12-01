@@ -1,5 +1,6 @@
 import { hostOutcomeTask, observeHostContextOutcomes } from "@lervo/repository-context";
 import { recordTurnGovernance } from "./turn-governance.js";
+import { knowledgeAgentId } from "./terminal-knowledge-hooks.js";
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 import type { TerminalHookFailureReason } from "@lervo/schemas";
 import type {
@@ -209,6 +210,20 @@ export async function completeTerminalHookTurn({
   return 0;
 }
 
+/** The agent a session runs as, and its conversation, from its environment; null for the owner. */
+function memoryAgent(environment: NodeJS.ProcessEnv) {
+  const agentId = knowledgeAgentId(environment);
+  if (agentId === null) return null;
+  const conversationId = environment.LERVO_CONVERSATION_ID;
+  return {
+    agentId,
+    conversationId:
+      conversationId !== undefined && /^wsp_[a-f0-9]{24}$/u.test(conversationId)
+        ? conversationId
+        : null,
+  };
+}
+
 /** Why a worker may not finish: its workspace isolation boundary is not current. */
 function workerBlockReason(
   issues: Array<{ code: string; detail?: string; command: string }>,
@@ -260,6 +275,7 @@ async function recordStopObservation({
       lifecycle,
       workspaceCheckpointEventId,
       occurredAt,
+      agent: memoryAgent(process.env),
     }),
   );
   // ADR-0552: canon naming a changed path that the turn did not consult is shown next turn. A

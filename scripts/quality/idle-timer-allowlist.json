@@ -120,6 +120,12 @@
       "reason": "Bounded 10 ms retry while another process initializes the coordination home; it ends when the lock is taken or its attempts run out."
     },
     {
+      "path": "packages/repository-knowledge-runtime/src/agent-memory-capture.ts",
+      "kind": "period",
+      "name": "CLOSURE_INTERVAL_MS",
+      "reason": "Age of the last commitment check, compared when a resident cycle that something else woke runs; it arms no timer (ADR-0693)."
+    },
+    {
       "path": "packages/repository-knowledge-runtime/src/cas-retention-budget.ts",
       "kind": "period",
       "name": "PROBE_INTERVAL_MS",
