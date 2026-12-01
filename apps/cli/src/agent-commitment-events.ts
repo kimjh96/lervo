@@ -1,6 +1,7 @@
-// The `Stop` gate's records (ADR-0696, "Events"): each refusal, a turn that ended after three, and
-// a gate that could not check, by identifiers and times only, never commitment text or a session's
-// UUID. They need event schema 21; below it the gate is off and records nothing.
+// The commitment records (ADR-0696, "Events"): the `Stop` gate's refusals, a turn that ended after
+// three, a gate that could not check, and event resume's record of a wait that ended. They hold
+// identifiers and times only, never commitment text or a session's UUID, and need event schema
+// 21; below it the gate is off and nothing is recorded.
 import { resolve } from "node:path";
 
 import { agentCommitmentEventSchemaVersion } from "@lervo/event-contract";
@@ -9,6 +10,7 @@ import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-kno
 import type {
   AgentCommitmentGatedEventPayload,
   AgentCommitmentGateUncheckedEventPayload,
+  AgentCommitmentResumedEventPayload,
   AgentCommitmentUnfinishedEventPayload,
 } from "@lervo/schemas";
 
@@ -24,6 +26,11 @@ export type CommitmentGateEvent =
   | {
       readonly type: "agent.commitment.gate_unchecked";
       readonly payload: AgentCommitmentGateUncheckedEventPayload;
+    }
+  /** Event resume's record (ADR-0696 part 2): a wait ended and its holder was given the event. */
+  | {
+      readonly type: "agent.commitment.resumed";
+      readonly payload: AgentCommitmentResumedEventPayload;
     };
 
 const POLICY_VERSION = sha256("lervo.agent-commitment-gate.v1");
@@ -38,7 +45,11 @@ export function appendCommitmentGateEvent(
   const digest = sha256(JSON.stringify([event.type, event.payload])).slice(7, 39);
   const eventId = `evt_${digest}`;
   if (storage.events.get(eventId)) return "recorded";
-  const anchor = `${event.payload.agentId ?? "system"}\0${event.payload.providerSessionDigest}`;
+  // A resumed record names no session: its run is the commitment's item.
+  const anchor =
+    event.type === "agent.commitment.resumed"
+      ? `${event.payload.agentId}\0${event.payload.itemId}`
+      : `${event.payload.agentId ?? "system"}\0${event.payload.providerSessionDigest}`;
   storage.events.append({
     eventId,
     projectId: storage.manifest.projectId,
@@ -110,6 +121,7 @@ const TYPES: readonly string[] = [
   "agent.commitment.gated",
   "agent.commitment.unfinished",
   "agent.commitment.gate_unchecked",
+  "agent.commitment.resumed",
 ];
 
 const pendingPath = (root: string) => resolve(root, PENDING_ROOT, "pending-events.json");

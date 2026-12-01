@@ -13,6 +13,8 @@ import {
   selectAgentMemoryRecall,
   sha256,
   type AgentMemoryAnchorView,
+  type AgentMemoryEntry,
+  type AgentMemoryWaitCheck,
   type AgentMemorySelection,
   type DeliverableAgentMemory,
   type KnowledgeDeliveryTrigger,
@@ -29,6 +31,7 @@ import {
   recordKnowledgeDelivery,
 } from "@lervo/repository-knowledge-runtime";
 
+import { sessionWaitChecks } from "./commitment-wait-inputs.js";
 import {
   readTerminalKnowledgeSession,
   writeTerminalKnowledgeSession,
@@ -37,6 +40,8 @@ import {
 export interface SessionMemory {
   entries: DeliverableAgentMemory[];
   states: Map<string, AgentMemoryAnchorView>;
+  /** Session start's wait labels (ADR-0696), when they were read; absent, waits read unchecked. */
+  checkWait?: (stored: { itemId: string; entry: AgentMemoryEntry }) => AgentMemoryWaitCheck;
 }
 
 /** The agent's current entries and their anchors' states, or null when none can be delivered. */
@@ -46,6 +51,8 @@ export async function readSessionMemory(input: {
   executionRoot: string;
   agentId: string | null;
   now: Date;
+  /** Reads session start's wait labels too, with one anchor check over what the waits name. */
+  checkWaits?: boolean;
 }): Promise<SessionMemory | null> {
   if (input.agentId === null || !agentMemoryWritable(input.storage)) return null;
   const entries = (await readAgentMemory(input.storage, input.agentId)).entries;
@@ -68,7 +75,18 @@ export async function readSessionMemory(input: {
     readPlanLedger: () => ledger,
     now: input.now,
   });
-  return { entries, states };
+  const checkWait =
+    input.checkWaits === true
+      ? await sessionWaitChecks({
+          storage: input.storage,
+          evidenceRoot: input.evidenceRoot,
+          executionRoot: input.executionRoot,
+          openProject: (root) => openProjectStorage(root),
+          entries,
+          now: input.now,
+        }).catch(() => undefined)
+      : undefined;
+  return { entries, states, ...(checkWait === undefined ? {} : { checkWait }) };
 }
 
 /** What memory one call carries: subject lines at session start, text on a matching action. */
@@ -88,6 +106,7 @@ export function memoryForTrigger(
       states: memory.states,
       conversationId: input.conversationId,
       characterLimit: input.characterLimit,
+      ...(memory.checkWait === undefined ? {} : { checkWait: memory.checkWait }),
     });
   if (trigger.kind === "prompt") return null;
   return selectAgentMemoryForAction({
