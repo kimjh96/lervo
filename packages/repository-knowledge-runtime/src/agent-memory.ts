@@ -29,3 +29,9 @@ export {
   type QueuedAgentMemoryTurn,
 } from "./agent-memory-queue.js";
 export type { AgentMemoryCycleResult } from "./agent-memory-capture.js";
+export {
+  agentMemoryAnchorStates,
+  anchorView,
+  cacheAgentMemoryAnchorStates,
+} from "./agent-memory-anchors.js";
+export { recallAgentMemory, type RecalledAgentMemory } from "./agent-memory-recall.js";

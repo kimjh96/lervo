@@ -18,6 +18,7 @@ import {
   type DeliverableKnowledgeRules,
 } from "@lervo/repository-knowledge-runtime";
 
+import { memoryForTrigger, readSessionMemory } from "./terminal-memory-delivery.js";
 import {
   MAXIMUM_PENDING_OBSERVATIONS,
   readTerminalKnowledgeSession,
@@ -138,6 +139,8 @@ export async function deliverTerminalKnowledge(input: {
   /** Names the turn or tool call in the record; only its digest is kept. */
   occasion: string;
   agentId: string | null;
+  /** The conversation the agent works in; its own entries rank first at session start. */
+  conversationId?: string | null;
   now: Date;
   session?: (current: TerminalKnowledgeSession) => TerminalKnowledgeSession;
   /** The provider transcript, where the observer later checks what reached the model. */
@@ -158,6 +161,14 @@ export async function deliverTerminalKnowledge(input: {
     );
     let session = input.session?.(stored) ?? stored;
     const versionLine = header(rules);
+    // ADR-0693: an agent session also receives its own memory; a failed read delivers rules alone.
+    const memory = await readSessionMemory({
+      storage,
+      evidenceRoot: input.evidenceRoot,
+      executionRoot: input.executionRoot,
+      agentId: input.agentId,
+      now: input.now,
+    }).catch(() => null);
     const transcriptOffset =
       input.transcriptPath === undefined
         ? null
@@ -165,21 +176,38 @@ export async function deliverTerminalKnowledge(input: {
     const texts: string[] = [];
     let denied = false;
     for (const call of input.calls) {
+      const callTrigger = await trigger(input.executionRoot, call);
       const selection = selectKnowledgeDelivery({
         header: versionLine,
         rules: rules.rules,
-        trigger: await trigger(input.executionRoot, call),
+        trigger: callTrigger,
         actor: { role: null, phase: null },
         session,
         characterLimit: input.characterLimit,
       });
       session = { ...session, ...selection.session };
-      if (selection.decision === "none") continue;
+      // A deny reason carries rules only; memory rides on the next allowed call.
+      const remembered =
+        memory === null || selection.decision === "deny"
+          ? null
+          : memoryForTrigger(memory, callTrigger, {
+              delivered: session.delivered,
+              conversationId: input.conversationId ?? null,
+              characterLimit: input.characterLimit - selection.text.length - 2,
+            });
+      if (remembered !== null)
+        session = { ...session, delivered: { ...session.delivered, ...remembered.deliveredText } };
+      const memoryText = remembered?.text ?? "";
+      if (selection.decision === "none" && memoryText === "") continue;
       denied ||= selection.decision === "deny";
       // One version line per answer, however many calls it covers.
-      texts.push(
-        texts.length === 0 ? selection.text : selection.text.slice(versionLine.length).trim(),
-      );
+      const ruleText =
+        selection.decision === "none"
+          ? ""
+          : texts.length === 0
+            ? selection.text
+            : selection.text.slice(versionLine.length).trim();
+      texts.push([ruleText, memoryText].filter((text) => text !== "").join("\n\n"));
       const turnDigest = sha256(`${input.providerSessionId}\0${input.occasion}`);
       // A deny reason is not context the hook adds, so only context deliveries wait to be observed.
       if (transcriptOffset !== null && selection.decision === "context")
@@ -196,7 +224,8 @@ export async function deliverTerminalKnowledge(input: {
               .map((rule) => ({ ruleId: rule.ruleId, contentHash: rule.contentHash })),
           },
         });
-      if (selection.selectedRuleIds.length > 0 && knowledgeStoreWritable(storage))
+      const memoryChosen = (remembered?.selectedMemoryIds.length ?? 0) > 0;
+      if ((selection.selectedRuleIds.length > 0 || memoryChosen) && knowledgeStoreWritable(storage))
         recordKnowledgeDelivery(
           storage,
           {
@@ -211,7 +240,16 @@ export async function deliverTerminalKnowledge(input: {
             selectedRuleIds: selection.selectedRuleIds,
             loadedRuleIds: selection.loadedRuleIds,
             omittedRules: selection.omittedRules,
-            outputCharacters: selection.text.length,
+            outputCharacters: selection.text.length + memoryText.length,
+            ...(remembered === null || !memoryChosen
+              ? {}
+              : {
+                  memory: {
+                    selectedMemoryIds: remembered.selectedMemoryIds,
+                    loadedMemory: remembered.loadedMemory,
+                    omittedMemory: remembered.omittedMemory,
+                  },
+                }),
           },
           input.now,
         );

@@ -314,18 +314,32 @@ export interface KnowledgeDeliveryRecord {
   adapter: string;
   turnDigest: string;
   version: number;
-  trigger: "session_start" | "prompt" | "tool_call" | "gate";
+  trigger: "session_start" | "prompt" | "tool_call" | "gate" | "recall";
   /** Whether the call was refused with the rules as its reason. */
   decision: "context" | "deny";
   selectedRuleIds: readonly string[];
   loadedRuleIds: readonly string[];
   omittedRules: readonly { itemId: string; reason: "character_limit" | "not_applicable" }[];
   outputCharacters: number;
+  /** Agent memory the delivery chose, gave, and left out (ADR-0693); schema 21 only. */
+  memory?: {
+    selectedMemoryIds: readonly string[];
+    loadedMemory: readonly {
+      itemId: string;
+      form: "subject" | "text";
+      anchors: "none" | "current" | "stale" | "unknown";
+    }[];
+    omittedMemory: readonly {
+      itemId: string;
+      reason: "character_limit" | "not_applicable" | "against_canon";
+    }[];
+  };
 }
 
 /**
  * Records what one delivery selected, loaded, and omitted. A delivery that chose nothing is not
- * recorded; a turn without a record has an unknown delivery, never a delivered one.
+ * recorded; a turn without a record has an unknown delivery, never a delivered one. Memory fields
+ * are schema 21's, so a delivery that carries memory needs a writer at 21.
  */
 export function recordKnowledgeDelivery(
   storage: KnowledgeStoreStorage,
@@ -333,11 +347,20 @@ export function recordKnowledgeDelivery(
   now: Date = new Date(),
 ): string {
   requireWritable(storage);
+  const { memory, ...rules } = delivery;
+  if (memory !== undefined || delivery.trigger === "recall") requireMemoryWritable(storage);
   return append(storage, "knowledge.delivery.recorded", {
-    ...delivery,
+    ...rules,
     selectedRuleIds: [...new Set(delivery.selectedRuleIds)],
     loadedRuleIds: [...new Set(delivery.loadedRuleIds)],
     omittedRules: delivery.omittedRules.map((rule) => ({ ...rule })),
+    ...(memory === undefined
+      ? {}
+      : {
+          selectedMemoryIds: [...new Set(memory.selectedMemoryIds)],
+          loadedMemory: memory.loadedMemory.map((item) => ({ ...item })),
+          omittedMemory: memory.omittedMemory.map((item) => ({ ...item })),
+        }),
     occurredAt: now.toISOString(),
   });
 }

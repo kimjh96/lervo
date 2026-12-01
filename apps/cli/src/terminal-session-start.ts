@@ -47,6 +47,8 @@ export async function prepareTerminalSessionStart(input: {
   session: ParsedSessionStartInput;
   /** The Lervo agent the session runs as, or null for the owner's own terminal. */
   agentId?: string | null;
+  /** The conversation the agent works in, whose memory ranks first (ADR-0693). */
+  conversationId?: string | null;
   deadline: number;
   now: Date;
 }): Promise<string> {
@@ -66,6 +68,7 @@ export async function prepareTerminalSessionStart(input: {
       provider: input.provider,
       session: input.session,
       agentId: input.agentId ?? null,
+      conversationId: input.conversationId ?? null,
       deadline: input.deadline,
       now: input.now,
     }),

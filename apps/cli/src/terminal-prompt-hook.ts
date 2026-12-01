@@ -4,7 +4,11 @@ import {
   terminalTranscriptPosition,
 } from "@lervo/repository-knowledge-runtime";
 import { terminalKnowledgeBootstrapNotice } from "./knowledge-bootstrap.js";
-import { sha256, type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
+import {
+  KNOWLEDGE_ACTION_CHARACTERS,
+  sha256,
+  type TerminalIntegrationProvider,
+} from "@lervo/repository-knowledge";
 import { writeTerminalActivationReceipt } from "./terminal-activation-state.js";
 import {
   newTerminalIdentifier,
@@ -24,6 +28,7 @@ import { markTurnGovernanceShown } from "./turn-governance.js";
 import { recordPreparedTerminalContext } from "./terminal-turn-observation.js";
 import { launchTerminalTurnSettlements } from "./terminal-turn-settlement-lease.js";
 import { promptKnowledge } from "./terminal-knowledge-hooks.js";
+import { deliverPromptMemory } from "./terminal-memory-delivery.js";
 import type { UnmanagedTerminalCoordinates } from "./terminal-hook-contract.js";
 import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
 import type { TerminalWorkspaceBinding } from "./terminal-workspace-contract.js";
@@ -46,7 +51,7 @@ async function promptContextWithKnowledge(input: {
   deadlineMs: number;
   occurredAt: string;
 }): Promise<PreparedTerminalPromptContext> {
-  const [assembled, knowledge] = await Promise.all([
+  const [assembled, knowledge, memory] = await Promise.all([
     prepareTerminalPromptContext({
       root: input.root,
       executionRoot: input.executionRoot,
@@ -66,10 +71,27 @@ async function promptContextWithKnowledge(input: {
       deadline: input.deadlineMs,
       now: new Date(input.occurredAt),
     }),
+    // ADR-0693: an agent's prompt recalls its own entries by the anchors and subjects it names.
+    withinTerminalDeadline(input.deadlineMs, () =>
+      deliverPromptMemory({
+        evidenceRoot: input.root,
+        executionRoot: input.executionRoot,
+        provider: input.provider,
+        providerSessionId: input.providerSessionId,
+        agentId: input.agentId,
+        prompt: input.prompt,
+        characterLimit: KNOWLEDGE_ACTION_CHARACTERS,
+        now: new Date(input.occurredAt),
+      }),
+    ).catch(() => null),
   ]);
-  return knowledge === null
+  const extra = [knowledge, memory].filter((part): part is string => part !== null);
+  return extra.length === 0
     ? assembled
-    : { ...assembled, additionalContext: `${assembled.additionalContext}\n\n${knowledge}` };
+    : {
+        ...assembled,
+        additionalContext: [assembled.additionalContext, ...extra].join("\n\n"),
+      };
 }
 
 export async function prepareAndRecordTerminalPrompt({

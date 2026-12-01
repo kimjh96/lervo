@@ -122,8 +122,8 @@
     {
       "path": "packages/repository-knowledge-runtime/src/agent-memory-capture.ts",
       "kind": "period",
-      "name": "CLOSURE_INTERVAL_MS",
-      "reason": "Age of the last commitment check, compared when a resident cycle that something else woke runs; it arms no timer (ADR-0693)."
+      "name": "ANCHOR_INTERVAL_MS",
+      "reason": "Age of the last check of agent memory anchors, compared when a resident cycle that something else woke runs; it arms no timer (ADR-0693)."
     },
     {
       "path": "packages/repository-knowledge-runtime/src/cas-retention-budget.ts",

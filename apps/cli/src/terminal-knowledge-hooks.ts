@@ -43,6 +43,14 @@ export function knowledgeAgentId(environment: NodeJS.ProcessEnv): string | null 
   return agentId !== undefined && AGENT_ID.test(agentId) ? agentId : null;
 }
 
+/** The conversation an agent session works in, from its environment, or null. */
+export function knowledgeConversationId(environment: NodeJS.ProcessEnv): string | null {
+  const conversationId = environment.LERVO_CONVERSATION_ID;
+  return conversationId !== undefined && /^wsp_[a-f0-9]{24}$/u.test(conversationId)
+    ? conversationId
+    : null;
+}
+
 /**
  * Answers the pre-tool hook for one tool call: the rules its scope selects as context, a deny
  * whose reason carries them, or nothing. A call that reads, writes, and acts on nothing Lervo
@@ -119,6 +127,7 @@ export async function sessionStartKnowledge(input: {
   provider: TerminalIntegrationProvider;
   session: ParsedSessionStartInput;
   agentId: string | null;
+  conversationId?: string | null;
   deadline: number;
   now: Date;
 }): Promise<string | null> {
@@ -133,6 +142,7 @@ export async function sessionStartKnowledge(input: {
       characterLimit: KNOWLEDGE_SESSION_START_CHARACTERS,
       occasion: `session_start:${input.now.toISOString()}`,
       agentId: input.agentId,
+      conversationId: input.conversationId ?? null,
       now: input.now,
       // Only a provider whose reading can settle an observation queues one.
       ...(input.session.transcriptPath === undefined || knowledgeReading(input.provider) === null
