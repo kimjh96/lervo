@@ -16,7 +16,9 @@ export type KnowledgeStoreMigrationErrorCode =
   | "knowledge_store_migration_plan_stale"
   | "knowledge_store_migration_plan_unknown"
   | "knowledge_store_migration_other_plan_applied"
-  | "knowledge_store_migration_not_applied";
+  | "knowledge_store_migration_not_applied"
+  /** The store kept changing while restore compared it with the repository; nothing recorded. */
+  | "knowledge_store_migration_restore_raced";
 
 export class KnowledgeStoreMigrationError extends Error {
   constructor(

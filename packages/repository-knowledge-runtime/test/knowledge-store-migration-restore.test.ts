@@ -60,6 +60,17 @@ async function storeWrite(
   });
 }
 
+const stated = `rule_${"c".repeat(24)}`;
+
+/** The text of an owner rule stated in the store after apply; `revision` makes each distinct. */
+function statedText(revision: number, id = stated): Uint8Array {
+  return new TextEncoder().encode(
+    ruleText
+      .replaceAll(ruleId, id)
+      .replace("Keep replies short", `Stated later, revision ${revision}`),
+  );
+}
+
 const extra = `rule_${"b".repeat(24)}`;
 const extraPath = `docs/instructions/generated/${extra}.md`;
 
@@ -88,20 +99,21 @@ async function publicationPullRequest({ checkout, forge }: Fixture): Promise<voi
   });
 }
 
-/** Merges the plan's cleanup pull request into the remote base branch. */
-function mergeCleanup({ checkout, forge }: Fixture, planId: string): void {
-  const branch = knowledgeCleanupBranch(planId, 0);
+/** Merges the latest pull request from `branch` into the remote base branch. */
+function mergePull({ checkout, forge }: Fixture, branch: string): void {
   git(checkout, "fetch", "--quiet", "origin", branch);
-  git(checkout, "merge", "--quiet", "--no-ff", "-m", "Merge cleanup", `origin/${branch}`);
+  git(checkout, "merge", "--quiet", "--no-ff", "-m", `Merge ${branch}`, `origin/${branch}`);
   const merge = git(checkout, "rev-parse", "HEAD").trim();
   git(checkout, "push", "--quiet", "origin", "main");
-  Object.assign(
-    forge.pulls.find((pull) => pull.head === branch)!,
-    {
-      state: "merged",
-      mergeCommit: merge,
-    },
-  );
+  Object.assign(forge.pulls.filter((pull) => pull.head === branch).at(-1)!, {
+    state: "merged",
+    mergeCommit: merge,
+  });
+}
+
+/** Merges the plan's cleanup pull request into the remote base branch. */
+function mergeCleanup(setup: Fixture, planId: string): void {
+  mergePull(setup, knowledgeCleanupBranch(planId, 0));
 }
 
 function lifecycleOf(text: string | null) {
@@ -117,7 +129,8 @@ const exists = (path: string) =>
     () => false,
   );
 
-describe("knowledge store restore", () => {
+// Each test builds branches in a bare remote; under a full parallel run that takes longer than 5 s.
+describe("knowledge store restore", { timeout: 20_000 }, () => {
   it("restores before the cleanup merges: closes it and keeps a checkout file it would overwrite", async () => {
     const { context, storage, forge, checkout } = await fixture();
     const { planId } = await applyKnowledgeStoreMigration(context);
@@ -180,12 +193,10 @@ describe("knowledge store restore", () => {
   });
 
   it("writes back a rule stated in the store since apply through the restore pull request", async () => {
-    const { context, storage, forge, remote } = await fixture();
+    const setup = await fixture();
+    const { context, storage, forge, remote } = setup;
     const { planId } = await applyKnowledgeStoreMigration(context);
-    const stated = `rule_${"c".repeat(24)}`;
-    const text = new TextEncoder().encode(
-      ruleText.replaceAll(ruleId, stated).replace("Keep replies short", "Stated later"),
-    );
+    const text = statedText(0);
     await writeKnowledge(storage, {
       request: {
         requestId: `kwr_${"d".repeat(24)}`,
@@ -208,8 +219,68 @@ describe("knowledge store restore", () => {
     );
     // Readers keep the store, which holds the rule, until the pull request merges.
     expect(readKnowledgeStore(storage).authorities.get(storage.manifest.projectId)).toBe("store");
-    forge.pulls.find((pull) => pull.head === branch)!.state = "merged";
+    mergePull(setup, branch);
     expect((await restoreKnowledgeStoreMigration(context, { planId })).state).toBe("restored");
+  });
+
+  it("puts a rule stated while the restore pull request is open on its branch", async () => {
+    const { context, storage, forge, remote } = await fixture();
+    const { planId } = await applyKnowledgeStoreMigration(context);
+    await storeWrite(storage, "owner", [
+      { itemId: stated, kind: "owner_rule", bytes: statedText(1) },
+    ]);
+    const opened = await restoreKnowledgeStoreMigration(context, { planId });
+    expect(opened.state).toBe("restore_opened");
+    const later = `rule_${"e".repeat(24)}`;
+    await storeWrite(storage, "owner", [
+      { itemId: later, kind: "owner_rule", bytes: statedText(2, later) },
+    ]);
+    const pending = await restoreKnowledgeStoreMigration(context, { planId });
+    expect(pending).toMatchObject({
+      state: "restore_pending",
+      carriedRuleIds: [stated, later],
+    });
+    if (pending.state === "restored" || opened.state === "restored") throw new Error("unreachable");
+    expect(pending.pullRequest.number).toBe(opened.pullRequest.number);
+    const branch = `lervo/knowledge-store-restore-${planId}`;
+    expect(remoteFile(remote, branch, `docs/instructions/generated/${later}.md`)).toBe(
+      new TextDecoder().decode(statedText(2, later)),
+    );
+    expect(remoteFile(remote, branch, `docs/instructions/generated/${stated}.md`)).not.toBeNull();
+    expect(forge.pulls.filter((pull) => pull.head === branch)).toHaveLength(1);
+  });
+
+  it("follows up a merged restore with what the store changed after it was built", async () => {
+    const setup = await fixture();
+    const { context, storage, forge, remote } = setup;
+    const { planId } = await applyKnowledgeStoreMigration(context);
+    await storeWrite(storage, "owner", [
+      { itemId: stated, kind: "owner_rule", bytes: statedText(1) },
+    ]);
+    await restoreKnowledgeStoreMigration(context, { planId });
+    const branch = `lervo/knowledge-store-restore-${planId}`;
+    mergePull(setup, branch);
+    // Stated after the branch was pushed: the merged restore does not hold it.
+    await storeWrite(storage, "owner", [
+      { itemId: stated, kind: "owner_rule", bytes: statedText(3) },
+    ]);
+    const followUp = await restoreKnowledgeStoreMigration(context, { planId });
+    expect(followUp).toMatchObject({ state: "restore_opened" });
+    const carryBranch = `${branch}-carry`;
+    expect(forge.pulls.at(-1)!.head).toBe(carryBranch);
+    expect(remoteFile(remote, carryBranch, `docs/instructions/generated/${stated}.md`)).toBe(
+      new TextDecoder().decode(statedText(3)),
+    );
+    // Readers keep the store until the base holds the rule.
+    expect(readKnowledgeStore(storage).authorities.get(storage.manifest.projectId)).toBe("store");
+    expect((await restoreKnowledgeStoreMigration(context, { planId })).state).toBe(
+      "restore_pending",
+    );
+    mergePull(setup, carryBranch);
+    expect((await restoreKnowledgeStoreMigration(context, { planId })).state).toBe("restored");
+    expect(readKnowledgeStore(storage).authorities.get(storage.manifest.projectId)).toBe(
+      "repository",
+    );
   });
 
   it("restores from the store's own bytes on a host without the backup", async () => {
