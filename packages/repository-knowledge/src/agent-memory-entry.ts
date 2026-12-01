@@ -51,11 +51,12 @@ export type AgentMemoryWaitEvent = (typeof AGENT_MEMORY_WAIT_EVENTS)[number];
  * on a pull request and its head. `room_answered` names the agent whose answer is awaited, and the
  * conversation, instead of an anchor. `since` is when the wait began: when the agent recorded it,
  * or when the turn it was captured from started. Only `review_commented` and `room_answered` are
- * events, so only one after `since` ends the wait. The rest are states and end it once they hold,
- * whenever that happened (ADR-0696): `ci_completed` once every check on the pull request's current
- * head, or on the anchor's `commit` when it names one, has finished, so a run that finishes on an
- * older head never ends it; `pr_merged`, `pr_closed` (closed without merging), and
- * `tag_published` once the pull request or tag is so.
+ * events, so only one strictly after `since` ends the wait, and a review or comment the waiting
+ * agent's own sessions made never does. The rest are states and end it once they hold, whenever
+ * that happened (ADR-0696): `ci_completed` once the pull request's current head, or the anchor's
+ * `commit` when it names one, has at least one check and every check finished, so neither a run
+ * on an older head nor a head with no checks yet ends it; `pr_merged`, `pr_closed` (closed
+ * without merging), and `tag_published` once the pull request or tag is so.
  */
 export interface AgentMemoryWait {
   event: AgentMemoryWaitEvent;
