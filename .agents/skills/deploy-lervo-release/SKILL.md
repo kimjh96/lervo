@@ -101,6 +101,16 @@ After publication, check `--follow --status` on every host and report it like a 
 
 When a release starts writing a field that older readers reject, such as the model selection in Hub host records (ADR-0612 M3), ship the reader release first. Deploy the writer only after the Hub and every host run the reader release, and never roll the Hub back below it afterwards.
 
+A release that raises the event writer target, such as 0.77.0 to schema 20 (ADR-0692), is its own writer. Followers install a public release and run `lervo upgrade` at once, so switch the Hub before the Release is public. Build it from the tagged commit and back up its database first. A repository upgraded before the Hub moves holds with `event_writer_activation_blocked`. That is expected; run `lervo upgrade` there again after the Hub moves. Before deploying, record each repository's `selectedEventSchemaVersion`. A repository at 1 has no saved coordinate to roll back to.
+
+Rollback after a raised target: once any repository writes 20, the rollback floor is 0.77.0, because a 0.76.0 reader refuses that history. Never run `lervo event-contract rollback`: it drops the writer to 1, and the host resident activates 20 again over the backup. Follow ADR-0692's "Rollback" in this order:
+
+1. Copy `schema-20/` out of `.lervo/data`.
+2. Pause the follower.
+3. Restore the backup's `event-contract.json`, which selects 16.
+4. Restart the resident and every long-running Lervo process.
+   To go below 0.77.0, which a writer-1 repository always must, first replace `events.sqlite` from the copy. Then move the host knowledge store aside and restore the Hub from its pre-0.77 backup. Run `lervo host upgrade --rollback` last.
+
 ## Order across hosts
 
 Readers update before writers, because `lervo upgrade` activates new event schema versions only after every configured reader supports them.
