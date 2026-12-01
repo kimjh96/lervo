@@ -103,13 +103,13 @@ Each correction that becomes memory is named in the after-the-fact notice as `ow
 ## Effect and dormancy
 
 - **Effect.** After each captured turn, the resident records `knowledge.memory.effect_recorded` for every entry whose text a delivery gave the turn's session between its prompt and its `Stop`. The record holds three outcomes:
-  - the turn's checks: `passed`, `failed`, or `none`, from its verification steps;
+  - the turn's checks from its verification steps: `passed` when every one passed, `failed` when any failed, `none` when none ran, and `unknown` when some ran without an outcome that says;
   - whether the turn received a correction on the entry's subject, from the feedback it captured;
   - whether the turn reverted a commit the entry rests on.
 
   Nothing changes on these records yet. An effect only makes a candidate for the independent cross-check. Dormancy by effect stays off until a like-for-like baseline exists: turns whose scope matched the entry but the budget cut it, and the same agent's earlier turns on that scope.
 
-- **A reverted result.** When a turn's commit reverts another commit (Git's `This reverts commit <id>` line), every awake `result` resting on the reverted commit gets a new version with `dormant` set: the reason `reverted`, the revert commit, and the time. A dormant entry is no longer delivered, and recall still finds it. Recording its subject again replaces it.
+- **A reverted result.** Lervo reads only the turn's own commits: the turn must end on a revision that descends from where it started, and a commit counts only when its committer time falls within the turn, give or take a minute. A branch switch, a reset, and commits pulled in from others are not the turn's own. Among those commits, Git's `This reverts commit <id>` line, or the abbreviated `This reverts <id>` that `git revert --reference` writes, pairs each revert with the commit it undid, and a pair stands only when the undone commit is an ancestor of the revert. A revert the same turn reverted again cancels out. An awake `result` goes dormant only when the turn's reverts undid every commit it rests on, so a partial revert leaves it awake. The new version names the revert itself (`revertCommit`), the result's commits it undid (`revertedCommits`), and the time. A later turn that reverts that revert wakes the result. Both are named in the after-the-fact notice, `agent_memory_dormant` or `agent_memory_awake`. A dormant entry is no longer delivered: not at session start, with an action, or on prompt recall. `show` and `lervo agent memory recall` still list it, marked `(dormant: revert <id> undid it)`. Recording its subject again replaces it. Commit IDs compare without case.
 
 ## Learning as a team
 
@@ -199,3 +199,4 @@ These parts of ADR-0693 decision 3 and 4 are not implemented yet:
 - rising when two other agents of a role applied an entry, because agents rarely acknowledge memory by ID;
 - handing a skill candidate to skill learning (ADR-0543); the notice names it;
 - recall when semantic grounding classifies a prompt as asking about earlier work, because the terminal prompt hook runs no grounding stage;
+- reading effect records from where the last turn left off: each settled turn still pages the delivery records from the start of the store, so the cost grows with the store's age;
