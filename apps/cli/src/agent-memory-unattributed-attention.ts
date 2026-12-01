@@ -9,7 +9,7 @@ const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ?
 
 /**
  * One item while hooks cannot tell which agent a session runs as because the hosted launch
- * records do not read (ADR-0693), and for seven days after they read again, saying what was lost.
+ * records do not read (ADR-0693), until a day after the last such hook, saying what was lost.
  * No agent is known, so no agent's health line can carry it.
  */
 export function agentMemoryUnattributedAttentionItems(
