@@ -36,10 +36,10 @@ export type KnowledgeGateAction = KnowledgeActionCheck["action"];
 export type KnowledgeVersionVerification = KnowledgeActionCheck["versionVerification"];
 
 /**
- * Whether the version the gate compared against is the newest one (ADR-0687, "Hub unreachable").
- * The gate reads only this host's store, never the Hub. Until the Hub writer and its heartbeat ship
- * (rollout step 3), this host's store is the project's writer, so what it holds is verified; a
- * replica that cannot reach the Hub passes `unverified` and is compared all the same.
+ * Whether the version the gate compared against is the newest one. The gate reads only this host's
+ * store. There is one host, and its local writer is the authority, so what the store holds is the
+ * newest version and every check is `verified`. The schema keeps `unverified` for a future Hub
+ * (ADR-0694); a caller that passes it is still compared against the local store.
  */
 export const LOCAL_KNOWLEDGE_VERSION_VERIFICATION: KnowledgeVersionVerification = "verified";
 
