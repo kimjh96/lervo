@@ -138,6 +138,8 @@ export function formatKnowledgeStoreRestore(result: KnowledgeStoreMigrationResto
   ]
     .map((line) => `\n${line}`)
     .join("");
+  if (result.state === "restore_declined")
+    return `Not restored: follow-up #${result.pullRequest.number} of ${result.planId} was closed without merging: ${result.pullRequest.url}${carried}\nThe base branch still lacks what the Lervo store holds, and the store authority stays store. Reopen the pull request, or change the store until the base branch matches it, then run lervo knowledge store restore --plan ${result.planId} again.\n`;
   return result.state === "restore_opened"
     ? `Opened #${result.pullRequest.number} to restore ${result.planId}: ${result.pullRequest.url}${carried}\nThe store authority stays store until it merges; then run lervo knowledge store restore --plan ${result.planId} again.\n`
     : `The restore pull request #${result.pullRequest.number} of ${result.planId} has not merged yet: ${result.pullRequest.url}${carried}\n`;
