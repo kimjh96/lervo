@@ -19,6 +19,7 @@ export {
   agentMemoryEvidenceOf,
   originGitHubRepository,
   resolveAgentMemoryRefs,
+  resolveAgentMemoryWait,
   type ResolvedAgentMemoryRef,
 } from "./agent-memory-refs.js";
 export {

@@ -32,6 +32,7 @@ import {
   agentMemoryEvidenceOf,
   originGitHubRepository,
   resolveAgentMemoryRefs,
+  resolveAgentMemoryWait,
 } from "./agent-memory-refs.js";
 import {
   AgentMemoryError,
@@ -181,6 +182,14 @@ async function entryOf(
       proposal.kind === "commitment"
         ? (await resolve(anchorable(proposal.closesOn))).map(agentMemoryAnchorOf)
         : [],
+    waitsOn:
+      proposal.kind === "commitment" && proposal.waitsOn !== ""
+        ? await resolveAgentMemoryWait(root, proposal.waitsOn, {
+            since: turn.enqueuedAt,
+            conversationId: turn.workspaceId,
+            repository,
+          })
+        : null,
     level: "agent",
     recordedAt: now.toISOString(),
   };

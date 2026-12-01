@@ -23,10 +23,21 @@ The content is canonical JSON in CAS. Events carry only the item ID and its cont
 | `source`        | `origin` (`agent_record`, `turn_capture`, or `observed`), the sha256 `sessionDigest` and the turn's `workDigest` when known, and `evidence`.                                                                      |
 | `anchors`       | The live state the entry is about, in the anchor shape of [Lervo ADE rooms](../../execution/product-surfaces/ade-rooms.md): a pull request with an optional commit, a plan item, a tag, or a file and its sha256. |
 | `closesOn`      | For a commitment only: the anchors whose change closes it, such as a merge.                                                                                                                                       |
+| `waitsOn`       | For a commitment only, or `null`: the event it waits on ([commitments](#commitments)).                                                                                                                            |
 | `level`         | `agent`. `role` and `repository` arrive with ADR-0693 decision 8.                                                                                                                                                 |
 | `recordedAt`    | When it was recorded.                                                                                                                                                                                             |
 
 Each list holds at most 16 items.
+
+## Commitments
+
+A commitment is the agent's open work. It names what closes it in `closesOn`, and what it waits on in `waitsOn`. The event names are those of [ADR-0695](https://github.com/kimjh96/lervo/pull/886), so its `Stop` gate and event resume read the same values:
+
+- `ci_completed`, `review_commented`, `pr_merged`, or `pr_closed`, on a pull request anchor;
+- `tag_published`, on a tag anchor;
+- `room_answered`, naming the awaited agent (`fromAgentId`) and, when known, the conversation, with no anchor.
+
+`since` is when the wait was recorded; an event after it ends the wait. A commitment is **actionable** when it waits on nothing, or when the event it waits on has happened since `since`, and **waiting** otherwise. A wait that could not be checked counts as waiting, so a gate never refuses a turn on a wait it could not check. `agentMemoryCommitmentState` derives the state; nothing stores it. Recording the subject again replaces the wait, and a closed commitment's result carries none.
 
 ## Evidence
 
@@ -48,10 +59,10 @@ Memory is written only once the repository's event writer selects schema 21. Bel
 An agent records an entry itself, as bookkeeping it never asks the owner to do:
 
 ```text
-lervo agent memory record --kind <result|decision|feedback|commitment> --subject <subject> (--text <text> | --stdin) [--evidence <ref>...] [--anchor <ref>...] [--closes-on <ref>...] [--path <glob>...] [--action <action>...] [--agent <agent-id>] [--conversation <wsp-id>] [--session <provider-session-id>] [--root <path>] [--json]
+lervo agent memory record --kind <result|decision|feedback|commitment> --subject <subject> (--text <text> | --stdin) [--evidence <ref>...] [--anchor <ref>...] [--closes-on <ref>...] [--waits-on <event>:<ref|agent-id>] [--path <glob>...] [--action <action>...] [--agent <agent-id>] [--conversation <wsp-id>] [--session <provider-session-id>] [--root <path>] [--json]
 ```
 
-A reference is `commit:<sha>`, `pr:<n>` or `pr:<owner>/<repo>#<n>` with an optional `@<sha>`, `plan:<pli_…>`, `tag:<name>`, or `file:<path>`. A bare `pr:<n>` names the `origin` remote's GitHub repository. A `file:` reference takes the file's current content hash. A commit is evidence only, never an anchor. The agent comes from `LERVO_AGENT_ID` and the conversation from `LERVO_CONVERSATION_ID`; a session with no agent identity, such as the owner's terminal, records nothing.
+A reference is `commit:<sha>`, `pr:<n>` or `pr:<owner>/<repo>#<n>` with an optional `@<sha>`, `plan:<pli_…>`, `tag:<name>`, or `file:<path>`. A bare `pr:<n>` names the `origin` remote's GitHub repository. A `file:` reference takes the file's current content hash. A commit is evidence only, never an anchor. `--waits-on` takes `ci_completed:pr:888`, `tag_published:tag:v0.78.0`, or `room_answered:agt_…`, and the wait begins when the command runs. The agent comes from `LERVO_AGENT_ID` and the conversation from `LERVO_CONVERSATION_ID`; a session with no agent identity, such as the owner's terminal, records nothing.
 
 ## Capture from a turn
 
@@ -60,7 +71,7 @@ Lervo also captures an agent's memory from its own turns, so the agent spends no
 - **Queue.** When an agent session's `Stop` settles a turn and the writer selects schema 21, the hook queues that turn under `.lervo/state/knowledge/agent-memory/queue/` as one private record. The record holds the agent, its conversation, the turn's transcript range, and the commits before and after the turn. The owner's own terminal queues nothing. The queue holds at most 64 turns for a day.
 - **Reading the turn.** The knowledge resident reads each queued turn from its verified transcript range, two turns per cycle. A range that no longer verifies is removed and counted as `unreadable`; nothing is guessed from it. The prompt and the reply are sanitized and bounded before any provider sees them. Lervo also collects the turn's evidence: the commits in its range, and the pull requests, plan items, and tags it names.
 - **Plan items.** A plan item the turn names that closed `done` during the turn becomes the agent's result on `plan/<id>`, without a provider call.
-- **Proposals.** One governed no-capability call (`agent_memory_capture`) proposes at most four entries from the turn. It reuses the agent's existing subjects, so a repeat merges. Most turns propose none, and then nothing is written.
+- **Proposals.** One governed no-capability call (`agent_memory_capture`) proposes at most four entries from the turn. It reuses the agent's existing subjects, so a repeat merges. A commitment's proposal also names what it waits on, when the turn says so; the wait begins at the turn's `Stop`. Most turns propose none, and then nothing is written.
 - **Cross-check.** A second, independent call (`agent_memory_cross_check`) gives one verdict per proposal. Only a proposal it agrees with is written, as `origin: turn_capture` with the turn's work digest. Its evidence is then checked as above.
 - **Holding a turn.** A turn waits with its reason in its queue record:
   - `provider_deferred` when the provider or capacity defers it. A deferral is not the turn's failure and never counts as an attempt.
@@ -78,7 +89,7 @@ A commitment's `closesOn` anchors are checked at most every 10 minutes through t
 
 Only a session with an agent identity (`LERVO_AGENT_ID`) receives memory, and only its own agent's entries. The owner's own terminal receives none. Memory rides on the same hooks and records as owner rules ([delivery](delivery.md)). Every line says it is non-canonical, and none is delivered before the writer selects schema 21.
 
-- **Session start.** Subject lines only, never text, under "Your memory (non-canonical, …)". Open commitments come first, then entries from the session's own conversation (`LERVO_CONVERSATION_ID`), then the newest. The lines take at most 500 characters, five lines' worth, and never more than what the rules leave of the 2,000-character start budget. Lines that do not fit are recorded as omitted with `character_limit`.
+- **Session start.** Subject lines only, never text, under "Your memory (non-canonical, …)". Commitments with no wait come first, then waiting ones, each line naming its wait, then entries from the session's own conversation (`LERVO_CONVERSATION_ID`), then the newest. The lines take at most 500 characters, five lines' worth, and never more than what the rules leave of the 2,000-character start budget. Lines that do not fit are recorded as omitted with `character_limit`.
 - **Before a read or action.** An entry's text arrives with the first read or write of a path its scope covers, or before an action it names, once per session, within the per-action budget that rules leave. A deny reason carries rules only, so memory rides on the next allowed call. An unscoped entry never rides on an action; it arrives by recall.
 - **On a prompt.** By structure only, never by keyword, every prompt of an agent session recalls at most three entries it has not received:
   - entries holding a pull request, a plan item (or a unique prefix of one), or a tag the prompt names, as Lervo ADE rooms find anchors;

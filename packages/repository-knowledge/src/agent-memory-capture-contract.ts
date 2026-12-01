@@ -17,6 +17,9 @@ export const AGENT_MEMORY_CROSS_CHECK_TASK = "agent_memory_cross_check";
 /** At most this many entries come from one turn. */
 export const AGENT_MEMORY_CAPTURE_LIMIT = 4;
 
+/** `<event>:<ref>` for a commitment's wait, or empty when it waits on nothing (ADR-0695). */
+const WAIT_PATTERN =
+  "^(?:|(?:ci_completed|review_commented|pr_merged|pr_closed):pr:\\S+|tag_published:tag:\\S+|room_answered:agt_[a-f0-9]{24})$";
 const REF = { type: "string", maxLength: 200, pattern: "^(?:commit|pr|plan|tag):\\S+$" } as const;
 const REFS = { type: "array", maxItems: 8, uniqueItems: true, items: REF } as const;
 const REASON_IDS = {
@@ -44,8 +47,9 @@ export const agentMemoryCaptureResponseSchema = providerOutputSchema({
           evidence: REFS,
           anchors: REFS,
           closesOn: REFS,
+          waitsOn: { type: "string", maxLength: 200, pattern: WAIT_PATTERN },
         },
-        required: ["kind", "subject", "text", "evidence", "anchors", "closesOn"],
+        required: ["kind", "subject", "text", "evidence", "anchors", "closesOn", "waitsOn"],
       },
     },
   },
@@ -84,6 +88,7 @@ export const agentMemoryCaptureInstruction = [
   "subject is a short lowercase topic key such as area/topic. Reuse a subject from existingSubjects when the entry is about the same topic, so it replaces the earlier entry.",
   "text states the entry in at most 600 characters, in the reply's language, with no quotes of code or logs.",
   "anchors name the pull requests, plan items, or tags the entry is about; closesOn, for a commitment only, names what closes it, such as the pull request whose merge fulfils it. Use only references that appear in the turn, written as commit:<sha>, pr:<n>, plan:<pli_id>, or tag:<name>.",
+  "waitsOn, for a commitment only, names what it waits on before the agent can act, when the turn says so: ci_completed, review_commented, pr_merged, or pr_closed with pr:<n>; tag_published with tag:<name>; or room_answered with the awaited agent's ID, as room_answered:agt_<id>. Otherwise it is an empty string.",
   "Return exactly one raw JSON object that matches the response contract, with no Markdown or commentary.",
 ].join("\n");
 
@@ -128,6 +133,8 @@ export interface ProposedAgentMemory {
   evidence: string[];
   anchors: string[];
   closesOn: string[];
+  /** `<event>:<ref>`, or empty when the entry waits on nothing. */
+  waitsOn: string;
 }
 
 export function agentMemoryCrossCheckRequest(
@@ -147,6 +154,7 @@ export function agentMemoryCrossCheckRequest(
 const SUBJECT = /^[a-z0-9][a-z0-9._/-]{0,79}$/u;
 const REF_TEXT = /^(?:commit|pr|plan|tag):\S+$/u;
 const REASON_ID = /^[a-z][a-z0-9]*(?:[._/-][a-z0-9]+)*$/u;
+const WAIT = new RegExp(WAIT_PATTERN, "u");
 
 function refs(value: unknown): string[] {
   if (
@@ -179,6 +187,9 @@ export function parseAgentMemoryCaptureResponse(value: unknown): ProposedAgentMe
       !SUBJECT.test(entry.subject) ||
       typeof entry.text !== "string" ||
       entry.text.trim() === "" ||
+      typeof entry.waitsOn !== "string" ||
+      !WAIT.test(entry.waitsOn) ||
+      (entry.waitsOn !== "" && entry.kind !== "commitment") ||
       [...entry.text.trim()].length > AGENT_MEMORY_TEXT_LIMIT
     )
       throw new TypeError("A proposed agent memory entry is invalid.");
@@ -189,6 +200,7 @@ export function parseAgentMemoryCaptureResponse(value: unknown): ProposedAgentMe
       evidence: refs(entry.evidence),
       anchors: refs(entry.anchors),
       closesOn: refs(entry.closesOn),
+      waitsOn: entry.waitsOn as string,
     };
   });
 }

@@ -86,9 +86,16 @@ export function anchorLabel(anchor: Anchor): string {
   }
 }
 
+function waitNote(entry: AgentMemoryEntry): string {
+  const wait = entry.waitsOn ?? null;
+  if (wait === null) return "";
+  const on = wait.anchor !== null ? anchorLabel(wait.anchor) : (wait.fromAgentId ?? "");
+  return ` (waiting on ${wait.event} ${on})`;
+}
+
 function mark(entry: AgentMemoryEntry, states: ReadonlyMap<string, AgentMemoryAnchorView>) {
   const notes = staleNotes(entry, states);
-  return notes.length === 0 ? "" : ` (stale: ${notes.join("; ")})`;
+  return `${waitNote(entry)}${notes.length === 0 ? "" : ` (stale: ${notes.join("; ")})`}`;
 }
 
 /**
@@ -103,12 +110,15 @@ export function selectAgentMemoryAtStart(input: {
   share?: number;
 }): AgentMemorySelection {
   if (input.entries.length === 0) return EMPTY;
+  // An actionable commitment first, a waiting one next (ADR-0695), then this conversation's.
   const rank = (stored: DeliverableAgentMemory) =>
     stored.entry.kind === "commitment"
-      ? 0
+      ? (stored.entry.waitsOn ?? null) === null
+        ? 0
+        : 1
       : input.conversationId !== null && stored.entry.workspaceId === input.conversationId
-        ? 1
-        : 2;
+        ? 2
+        : 3;
   const ordered = [...input.entries].sort(
     (left, right) => rank(left) - rank(right) || right.version - left.version,
   );

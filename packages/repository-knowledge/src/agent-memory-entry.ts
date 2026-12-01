@@ -30,6 +30,36 @@ export type AgentMemoryEvidence =
   | { kind: "tag"; name: string }
   | { kind: "file"; path: string; sha256: string };
 
+/**
+ * The events a commitment can wait on (ADR-0695, "The event a commitment waits on is the agent's
+ * next turn"). The names are ADR-0695's, so the gate and event resume read the same values.
+ */
+export const AGENT_MEMORY_WAIT_EVENTS = [
+  "ci_completed",
+  "review_commented",
+  "pr_merged",
+  "pr_closed",
+  "tag_published",
+  "room_answered",
+] as const;
+export type AgentMemoryWaitEvent = (typeof AGENT_MEMORY_WAIT_EVENTS)[number];
+
+/**
+ * What an open commitment waits on: an event and the anchor it happens on, such as `ci_completed`
+ * on a pull request and its head. `room_answered` names the agent whose answer is awaited, and the
+ * conversation, instead of an anchor. `since` is when the wait was recorded: an event after it ends
+ * the wait.
+ */
+export interface AgentMemoryWait {
+  event: AgentMemoryWaitEvent;
+  anchor: Anchor | null;
+  /** For `room_answered`: the agent whose answer is awaited. */
+  fromAgentId: string | null;
+  /** For `room_answered`: the conversation the answer comes in, when known. */
+  conversationId: string | null;
+  since: string;
+}
+
 export interface AgentMemoryEntry {
   schemaVersion: 1;
   agentId: string;
@@ -52,6 +82,11 @@ export interface AgentMemoryEntry {
   anchors: Anchor[];
   /** For a commitment: what closes it, such as a merge or a plan item. */
   closesOn: Anchor[];
+  /**
+   * For a commitment: what it waits on, or absent when it waits on nothing. A commitment without
+   * a wait, or whose awaited event already happened, is actionable (ADR-0695).
+   */
+  waitsOn?: AgentMemoryWait | null;
   /** `agent` when written; `role` and `repository` only after it rises (ADR-0693 decision 8). */
   level: "agent";
   recordedAt: string;
@@ -108,9 +143,48 @@ export function agentMemoryEntryProblem(entry: AgentMemoryEntry): string | null 
     if (digest !== null && !DIGEST.test(digest)) return "A source digest is a sha256 digest.";
   if (entry.closesOn.length > 0 && entry.kind !== "commitment")
     return "Only a commitment names what closes it.";
+  const waitProblem = agentMemoryWaitProblem(entry);
+  if (waitProblem !== null) return waitProblem;
   if (entry.kind === "result" && !entry.source.evidence.some(provesResult))
     return "A result names a commit, a pull request, a tag, or a done plan item as evidence.";
   return null;
+}
+
+function agentMemoryWaitProblem(entry: AgentMemoryEntry): string | null {
+  const wait = entry.waitsOn ?? null;
+  if (wait === null) return null;
+  if (entry.kind !== "commitment") return "Only a commitment waits on an event.";
+  if (!AGENT_MEMORY_WAIT_EVENTS.includes(wait.event))
+    return `A wait is on one of ${AGENT_MEMORY_WAIT_EVENTS.join(", ")}.`;
+  if (!Number.isFinite(Date.parse(wait.since))) return "A wait names when it began.";
+  if (wait.event === "room_answered")
+    return wait.fromAgentId !== null && AGENT_ID.test(wait.fromAgentId) && wait.anchor === null
+      ? wait.conversationId === null || WORKSPACE_ID.test(wait.conversationId)
+        ? null
+        : "A wait's conversation is a Lervo conversation ID."
+      : "A wait for an answer names the agent it waits on, and no anchor.";
+  const anchored =
+    wait.event === "tag_published"
+      ? wait.anchor?.kind === "tag"
+      : wait.anchor?.kind === "pull_request";
+  return anchored && wait.fromAgentId === null
+    ? null
+    : `A wait on ${wait.event} names its ${wait.event === "tag_published" ? "tag" : "pull request"}.`;
+}
+
+/**
+ * Whether an open commitment can be acted on now (ADR-0695): it waits on nothing, or the event it
+ * waits on already happened. `happened` answers from the recorded events; `unknown` keeps it
+ * waiting, so the gate never refuses a turn on a wait it could not check.
+ */
+export function agentMemoryCommitmentState(
+  entry: AgentMemoryEntry,
+  happened: (wait: AgentMemoryWait) => boolean | "unknown",
+): "actionable" | "waiting" | "not_commitment" {
+  if (entry.kind !== "commitment") return "not_commitment";
+  const wait = entry.waitsOn ?? null;
+  if (wait === null) return "actionable";
+  return happened(wait) === true ? "actionable" : "waiting";
 }
 
 /** Whether `evidence` is of a kind that can prove a result once verified. */

@@ -158,6 +158,7 @@ describe("agent memory capture in the resident (ADR-0693)", () => {
             evidence: [`commit:${after}`],
             anchors: [],
             closesOn: [],
+            waitsOn: "",
           },
           {
             kind: "decision",
@@ -166,6 +167,7 @@ describe("agent memory capture in the resident (ADR-0693)", () => {
             evidence: [],
             anchors: [],
             closesOn: [],
+            waitsOn: "",
           },
         ],
       },
@@ -231,6 +233,7 @@ describe("agent memory capture in the resident (ADR-0693)", () => {
             evidence: [],
             anchors: [],
             closesOn: [],
+            waitsOn: "",
           },
         ],
       },

@@ -15,6 +15,7 @@ const entry = {
   evidence: ["pr:888"],
   anchors: ["pr:888"],
   closesOn: [],
+  waitsOn: "",
 };
 const input = {
   prompt: "Implement schema 21.",
