@@ -21,6 +21,29 @@ When one commitment is held by two agents with no giver's `decision` linking the
 
 A wait that could not be checked keeps the commitment waiting, so the gate does not refuse a turn on it. It is not a silent pass: the anchor check records why it could not check, and session start names the wait as unchecked until a later check finds its outcome.
 
+## Forge observations
+
+Event resume keeps what it saw happen on the forge in `forge-observations.json`, beside the host's `hosted-launches.json`. There is one file per host, shared by every session, because one agent's session can make the review that ends another agent's wait. It is a cache. `agent.commitment.resumed` is the durable record; the file covers the time before event resume records it, such as a review posted in the turn that captured its wait.
+
+- **Writers.**
+  - The `PostToolUse` hook of a Lervo session writes a `hook` record for each merge, close, review, comment, or release tag push its own `gh` or `git push` call made. The hook reads the call's command; decoded tool activity carries no input and is not a source. It writes only a command it reads exactly, with its pull request or tag known.
+  - The forge poll writes a `poll` record for each review and comment it reads on a pull request a `review_commented` wait names.
+  - Each write rewrites the file to its bound under the file's lock, as the launch records do.
+- **Fields.**
+  - `anchor`: a pull request (`repository`, `number`) or a tag (`name`).
+  - `event`: `pr_merged`, `pr_closed`, `review_commented`, or `tag_published`.
+  - `agentId`: the agent whose session made it, from that session's launch record, never from `LERVO_AGENT_ID` or the resident server's environment. It is null for a session without a launch record, and for every `poll` record.
+  - `source`: `hook` or `poll`.
+  - `occurredAt`: when the hook ran, or when the forge says the review or comment was made.
+  - `forgeId` and `ownAccount`, for `poll` records only: the review's or comment's forge ID, so a later poll adds it once, and whether the forge account Lervo's sessions post as wrote it.
+- **Bound.** At most 512 records, none older than 7 days, oldest dropped first.
+- **Privacy.** A record holds identifiers, enumerated names, and times. It never holds command text, a review's or comment's body, or a provider session ID.
+- **Attribution.** Every agent posts through one forge account. A `poll` record that account wrote takes the agent of the `hook` record made in the 2 minutes after it on the same pull request, nearest first, each `hook` record used once. This is decided when a wait is evaluated, not when the poll first saw the comment. So a poll that runs before the hook has written its record cannot end the agent's own wait: a comment of the account with no `hook` record yet waits for the next evaluation. Past 2 minutes, no session recorded it, and it counts as anyone's. A `poll` record another account wrote counts as anyone's.
+- **Failure meaning.**
+  - A missing file holds no observations.
+  - A file that cannot be read, or that holds a record that is not one, leaves every `review_commented` wait unchecked with `observations_unreadable`. It never ends one. The next write replaces it, and the records it lost come back only through a later poll.
+  - A `hook` record whose session has no launch record cannot be ruled out as the holder's own. It leaves the wait unchecked with `observation_unattributed` rather than ending it.
+
 ## Forge polling
 
 The product owner decided this bounded poll on 2026-12-01 ([ADR-0696](../../../decisions/coordination/conversations/agent-organization/0696-let-agents-finish-what-they-take-without-being-woken.md) part 2).
