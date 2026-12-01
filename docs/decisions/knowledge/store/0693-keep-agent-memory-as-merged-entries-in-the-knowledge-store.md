@@ -72,7 +72,7 @@ The owner listed Hermes's memory strengths as a reference in [core outcomes](../
 - An agent starts with subject lines of its own memory within a share of the start budget, not its last three replies. Text arrives when its work reaches the subject.
 - Capture needs no agent effort: the resident reads the turn. Its cost is one bounded provider read per agent turn, within the knowledge resident's existing budget, and a turn that is over budget is held with a reason, never dropped.
 - Memory waits for the same migration as rules. Until the exchange between hosts runs (rollout step 4), entries are written but neither delivered nor recalled, so no host reads memory another cannot.
-- One more schema version and writer activation, and one more record kind on the Hub's candidate exchange, both with the Hub-first deploy order of ADR-0692.
+- One more schema version and writer activation, and a sequenced, retained memory record on the Hub's candidate exchange, both with the Hub-first deploy order of ADR-0692.
 
 ## Verification
 
@@ -90,7 +90,7 @@ The owner listed Hermes's memory strengths as a reference in [core outcomes](../
 - A Codex session and a Claude session of one agent receive the same entry.
 - Two agents of one role with repeating `decision` entries from different turns produce one `role` entry after the cross-check, named in the notice, and undo returns both. Two `result` entries on one merge produce none.
 - A turn an entry reached records its checks and any correction on the subject, and no entry goes dormant by effect without a like-for-like baseline.
-- A Mac entry reaches the same agent on WSL at the next exchange; a late one that contradicts a newer one goes to the cross-check.
+- A Mac entry reaches WSL at the next exchange, both hosts hold the same version in effect, and only the convergence owner judges a contradiction.
 - A delivered entry appears in the delivery and observed records.
 - A real session of one agent in the product team's room starts with merged subject lines instead of truncated replies, and receives an entry's text only when its work reaches the subject.
 
