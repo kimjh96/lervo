@@ -28,4 +28,4 @@ export {
   type AgentMemoryHoldReason,
   type QueuedAgentMemoryTurn,
 } from "./agent-memory-queue.js";
-export { runAgentMemoryCycle, type AgentMemoryCycleResult } from "./agent-memory-capture.js";
+export type { AgentMemoryCycleResult } from "./agent-memory-capture.js";

@@ -9,7 +9,7 @@ import {
   runInstructionCaptureCycle,
   type InstructionCaptureCycleResult,
 } from "./instruction-capture-stage.js";
-import { runAgentMemoryCycle, type AgentMemoryCycleResult } from "./agent-memory-capture.js";
+import type { AgentMemoryCycleResult } from "./agent-memory-capture.js";
 
 export interface OwnerTurnCaptureWorkResult {
   instructionCapture: InstructionCaptureCycleResult;
@@ -48,10 +48,11 @@ export async function runOwnerTurnCaptureWork(input: {
   const instructionCapture = await runInstructionCaptureCycle(context).catch(
     (): InstructionCaptureCycleResult => ({ status: "unavailable" }),
   );
-  // ADR-0693: an agent's own turns, under the same delegation, admission, and budget.
-  const agentMemory = await runAgentMemoryCycle(context).catch((): AgentMemoryCycleResult => ({
-    status: "unavailable",
-  }));
+  // ADR-0693: an agent's own turns, under the same delegation, admission, and budget. ADR-0542:
+  // transcript reading is the resident's, so the hook bundle never loads this module.
+  const agentMemory = await import("./agent-memory-capture.js")
+    .then(({ runAgentMemoryCycle }) => runAgentMemoryCycle(context))
+    .catch((): AgentMemoryCycleResult => ({ status: "unavailable" }));
   const candidateExchange = await exchangeInstructionCandidates({
     storage: input.storage,
     ...(input.transport === undefined ? {} : { transport: input.transport }),
