@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -273,5 +273,29 @@ describe("agent memory against canon, when a check cannot settle (ADR-0693)", ()
       failed: 1,
     });
     expect([...(await unsettled(storage)).values()]).toEqual(["rules_over_cap"]);
+  });
+
+  it("reports a check record it cannot read, and keeps only today's keys", async () => {
+    const storage = await project();
+    const root = storage.paths.repositoryRoot;
+    await recordAgentMemory(storage, { entry: decision, checkEvidence: verified });
+    const state = resolve(root, ".lervo/state/knowledge/agent-memory/canon-checks.json");
+    await mkdir(resolve(state, ".."), { recursive: true });
+    await writeFile(state, "{ not json");
+    // A record that exists but does not read is never taken for an empty one.
+    expect([...(await unsettled(storage)).values()]).toEqual(["state_unreadable"]);
+    answer({ schemaVersion: 1, verdict: "consistent", ruleIds: [] });
+    expect(await checkAgentMemoryAgainstCanon(context(storage), storage)).toMatchObject({
+      checked: 1,
+    });
+    expect([...(await unsettled(storage)).values()]).toEqual([]);
+    // A new text checks again, and the old text's key is dropped from the record.
+    await recordAgentMemory(storage, {
+      entry: { ...decision, text: "Merge with a merge commit, always." },
+      checkEvidence: verified,
+    });
+    await checkAgentMemoryAgainstCanon(context(storage), storage);
+    const kept = JSON.parse(await readFile(state, "utf8")) as { checked: Record<string, string> };
+    expect(Object.keys(kept.checked)).toHaveLength(1);
   });
 });
