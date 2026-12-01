@@ -44,14 +44,15 @@ Each failure needed a person to notice. The owner approved a structural fix with
 ### 2. The event a commitment waits on is the agent's next turn (event resume)
 
 - **The events:**
-  - `ci_completed`: every check on the pull request's current head, or on the anchor's `commit` when it names one, has finished, passed or failed;
+  - `ci_completed`: the pull request's current head, or the anchor's `commit` when it names one, has at least one check, and every check on it has finished, passed or failed;
   - `review_commented`: a review or a comment on a pull request;
   - `pr_merged`, and `pr_closed`, which means closed without merging (GitHub's API reports a merged pull request as `closed` too);
   - `tag_published`: a release tag was pushed;
   - `room_answered`: an agent answered in a conversation, the most common wait ("waiting for Orin"). The room router already delivers each answer as a turn, so this event needs no new source.
 - **When a wait ends.** A wait records when it began (`since`).
-  - `review_commented` and `room_answered` are events, so they end it only when they happen after that time. A wait captured from a turn begins when that turn started, so a review or an answer that arrived during the turn ends it rather than being missed.
-  - `ci_completed`, `pr_merged`, `pr_closed`, and `tag_published` are states, so a wait on them ends as soon as the state holds, even when it held before the wait was recorded. `ci_completed` is the state of one head: a run that finishes on an older head after a push does not end it, and checks that finished on the current head before `since` do.
+  - `review_commented` and `room_answered` are events, so they end it only when they happen strictly after that time. A wait captured from a turn begins when that turn started, so a review or an answer that arrived during the turn ends it rather than being missed, while the answer that started the turn does not.
+  - A review or comment ends a `review_commented` wait only when the waiting agent's own sessions did not make it. Every agent posts through the same forge account, so the author on the forge cannot tell them apart; the `PostToolUse` hook that sees the agent's own `gh` call records it as that agent's. A review or comment found only by polling, with no session it is attributed to, ends the wait.
+  - `ci_completed`, `pr_merged`, `pr_closed`, and `tag_published` are states, so a wait on them ends as soon as the state holds, even when it held before the wait was recorded. `ci_completed` is the state of one head: a run that finishes on an older head after a push does not end it, and checks that finished on the current head before `since` do. A head with no checks yet does not end it, because the forge creates checks a few seconds after a push. A head that still has none 10 minutes after the wait began, such as when path filters skipped every workflow, makes the wait unchecked with the reason `no_checks`, never ended.
 - **A wait that could not be checked** keeps the commitment waiting, so the gate does not refuse a turn on it. It is not a silent pass: the anchor check records why it could not check, and session start names the wait as unchecked until a later check finds its outcome.
 - **Where Lervo learns of them.**
   - **Through its own sessions, by hook.** A merge, a close, a review, a comment, and a tag push made by a Lervo session are seen by the session's `PostToolUse` hook, which receives the tool's input, such as `gh pr merge 865`. Decoded tool activity carries no input, so it is not the source. The team works through Lervo, so this covers almost every event.
@@ -106,7 +107,7 @@ A forge poll that fails, such as when `gh` is missing or the forge is unreachabl
 - **Event resume:**
   - a merge made by one agent's session resumes another agent's commitment waiting on that merge, as that agent's next turn;
   - while the waiting agent is busy, the event joins its batch.
-- **When a wait ends:** a `ci_completed` wait recorded after the current head's checks finished is actionable at once; a run finishing on an older head after a push leaves it waiting. A merged pull request ends a `pr_merged` wait and never a `pr_closed` one. A review posted during the turn that captured the wait ends it.
+- **When a wait ends:** a `ci_completed` wait recorded after the current head's checks finished is actionable at once; a run finishing on an older head after a push leaves it waiting. A merged pull request ends a `pr_merged` wait and never a `pr_closed` one. A review posted during the turn that captured the wait ends it; the agent's own comment, such as a request for re-review, and the answer that started the turn do not. A `ci_completed` wait recorded right after a push, before any check exists, stays waiting, and becomes unchecked with `no_checks` if none appears within 10 minutes.
 - **Unchecked waits:** with the forge unreachable, every turn end the gate allows names each unchecked wait and its reason, not only the first.
 - **Hand-off:** the receiver's commitment keeps the giver's `closesOn` and `waitsOn` with the same `since`, and repeated hand-offs produce no risen entry.
 - **Forge poll (if approved):** one request a minute covers every waited anchor, and no request is made while no commitment waits.
