@@ -1,4 +1,4 @@
-# ADR-0695: Let agents finish what they take without being woken
+# ADR-0696: Let agents finish what they take without being woken
 
 Status: `proposed` (part 2's forge polling decided by the product owner on 2026-12-01; the owner was notified afterward)
 Decision date: 2026-12-01

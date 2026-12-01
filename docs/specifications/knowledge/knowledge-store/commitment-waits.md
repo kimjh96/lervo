@@ -3,7 +3,7 @@
 Status: `proposed`
 As of: 2026-12-01
 
-This page holds the detailed rules of [ADR-0695](../../../decisions/coordination/conversations/agent-organization/0695-let-agents-finish-what-they-take-without-being-woken.md) part 2 for when a commitment's wait ends, how a hand-off bounds each holder's comments, and how the forge is polled. The ADR states the decision; this page states the rules the gate and event resume apply.
+This page holds the detailed rules of [ADR-0696](../../../decisions/coordination/conversations/agent-organization/0696-let-agents-finish-what-they-take-without-being-woken.md) part 2 for when a commitment's wait ends, how a hand-off bounds each holder's comments, and how the forge is polled. The ADR states the decision; this page states the rules the gate and event resume apply.
 
 ## When a wait ends
 
@@ -23,7 +23,7 @@ A wait that could not be checked keeps the commitment waiting, so the gate does 
 
 ## Forge polling
 
-The product owner decided this bounded poll on 2026-12-01 ([ADR-0695](../../../decisions/coordination/conversations/agent-organization/0695-let-agents-finish-what-they-take-without-being-woken.md) part 2).
+The product owner decided this bounded poll on 2026-12-01 ([ADR-0696](../../../decisions/coordination/conversations/agent-organization/0696-let-agents-finish-what-they-take-without-being-woken.md) part 2).
 
 - GitHub tells a client that CI finished only by webhook, which a local core cannot receive, or by being asked.
 - The bound: the core asks only while at least one open commitment waits on a forge event. It uses one request per interval for all waited anchors, every 60 seconds, so at most 60 requests an hour, about 1% of the 5,000-an-hour limit the anchor check shares.
