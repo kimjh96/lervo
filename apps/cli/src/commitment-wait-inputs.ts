@@ -96,6 +96,8 @@ export async function sessionWaitChecks(input: {
   readonly entries: readonly { readonly entry: AgentMemoryEntry }[];
   readonly now: Date;
   readonly environment?: NodeJS.ProcessEnv;
+  /** Reads every agent's memory; the store's own reader unless a test stands in for it. */
+  readonly readMemory?: typeof readAgentMemory;
 }): Promise<
   ((stored: { itemId: string; entry: AgentMemoryEntry }) => CommitmentWaitCheck) | undefined
 > {
@@ -106,9 +108,15 @@ export async function sessionWaitChecks(input: {
   }
   if (!input.entries.some(({ entry }) => entry.kind === "commitment" && entry.waitsOn != null))
     return undefined;
+  // A memory item that does not read could be a giver's hand-off: the holder chain cannot be
+  // trusted, so every wait is named unchecked, as the gate does.
+  const { entries: all, unreadable } = await (input.readMemory ?? readAgentMemory)(
+    input.storage,
+    null,
+  );
+  if (unreadable.length > 0) return () => ({ unchecked: "store_unreadable" });
   const project = await input.openProject(input.evidenceRoot);
   try {
-    const all = (await readAgentMemory(input.storage, null)).entries;
     const states = await createAnchorChecker({
       probes: createAnchorProbes({
         repositoryRoot: input.executionRoot,

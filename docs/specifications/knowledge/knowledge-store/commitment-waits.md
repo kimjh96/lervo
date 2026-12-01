@@ -23,6 +23,8 @@ When one commitment is held by two agents with no giver's `decision` linking the
 
 A wait that could not be checked keeps the commitment waiting, so the gate does not refuse a turn on it. It is not a silent pass: the anchor check records why it could not check, and session start names the wait as unchecked until a later check finds its outcome.
 
+Session start labels each open commitment's wait the same way: the wait function's outcome, from the same inputs, as happened, waiting, or unchecked with its reason. It reads them only at session start and only when the agent has a waiting commitment, with one anchor check. When any memory item in the store does not read, every label is unchecked with `store_unreadable`, as at the gate, because the item could be a giver's hand-off the holder chain needs.
+
 ## Forge observations
 
 Event resume keeps what it saw happen on the forge in `forge-observations.json`, beside the host's `hosted-launches.json`. There is one file per host, shared by every session, because one agent's session can make the review that ends another agent's wait. It is a cache. `agent.commitment.resumed` is the durable record; the file covers the time before event resume records it, such as a review posted in the turn that captured its wait.
