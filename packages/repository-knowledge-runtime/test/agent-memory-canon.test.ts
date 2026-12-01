@@ -304,6 +304,17 @@ describe("agent memory against canon, when a check cannot settle (ADR-0693)", ()
     const storage = await project();
     const root = storage.paths.repositoryRoot;
     await recordAgentMemory(storage, { entry: decision, checkEvidence: verified });
+    answer({ schemaVersion: 1, verdict: "consistent", ruleIds: [] });
+    await checkAgentMemoryAgainstCanon(context(storage), storage);
+    const state = resolve(root, ".lervo/state/knowledge/agent-memory/canon-checks.json");
+    const keys = async () =>
+      Object.keys((JSON.parse(await readFile(state, "utf8")) as { checked: object }).checked);
+    const [earlier] = await keys();
+    // The agent records new text, so the earlier text's key is no longer current.
+    await recordAgentMemory(storage, {
+      entry: { ...decision, text: "Merge with a merge commit, always." },
+      checkEvidence: verified,
+    });
     // A rule file with no title line does not read as a rule.
     await writeFile(
       resolve(root, `docs/instructions/generated/rule_${"3".repeat(24)}.md`),
@@ -315,5 +326,8 @@ describe("agent memory against canon, when a check cannot settle (ADR-0693)", ()
       failed: 1,
     });
     expect([...(await unsettled(storage)).values()]).toEqual(["rules_unreadable"]);
+    // Nothing is pruned while a rule cannot be read: the earlier key is still there.
+    expect(earlier).toBeDefined();
+    expect(await keys()).toContain(earlier);
   });
 });
