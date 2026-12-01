@@ -95,10 +95,11 @@ export async function openKnowledgeStoreStorage(
 }
 
 /**
- * Opens a project's existing knowledge store to read it, and never writes: no directory is made,
- * no write lock is taken, and the event database is not put in WAL mode. A reader that only
- * looks, such as `repository.list` asking whether this host is empty, uses it, so reading does
- * not touch the files a watch of the store follows. A store that was never created fails to open.
+ * Opens a project's existing knowledge store to read it, and never writes events: no directory is
+ * made, no write lock is taken, and the event database is not put in WAL mode. A reader that only
+ * looks, such as `repository.list` asking whether this host is empty, uses it. The first open may
+ * create the database's `-wal` and `-shm` files when they are absent; later opens touch no file a
+ * watch of the store follows. A store that was never created fails to open.
  */
 export async function openReadOnlyKnowledgeStoreStorage(
   repositoryRoot: string,

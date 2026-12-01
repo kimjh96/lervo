@@ -34,7 +34,8 @@ export function knowledgeEmptyHostSources(
  * rather than a guess. Most repositories still keep their knowledge, so the policy is read first
  * and the store is opened only for one that moved. A host whose store was never created is empty
  * without opening it, so listing never creates a store, and a store that exists is opened read-only:
- * reading takes no write lock and writes nothing a watch of the store follows.
+ * reading takes no write lock, and after the first open, which may create the `-wal` and `-shm`
+ * files, it touches nothing a watch of the store follows.
  */
 export async function repositoryKnowledgeEmptyHost(
   projectId: string,
