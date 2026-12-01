@@ -27,6 +27,7 @@ import {
   writeTerminalKnowledgeSession,
 } from "./terminal-knowledge-session.js";
 import { LOCAL_KNOWLEDGE_VERSION_VERIFICATION } from "./knowledge-action-gate.js";
+import { recordUncheckedActions } from "./terminal-knowledge-enforcement.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 
 /**
@@ -71,8 +72,9 @@ export async function answerKnowledgeHook(
   provider: TerminalIntegrationProvider,
   io: Pick<CliIo, "cwd" | "stdout" | "answer">,
   now: Date = new Date(),
+  budgetMs: number = KNOWLEDGE_HOOK_BUDGET_MS,
 ): Promise<void> {
-  const answer = await knowledgeHookAnswer(input, provider, io.cwd, now);
+  const answer = await knowledgeHookAnswer(input, provider, io.cwd, now, budgetMs);
   if (io.answer === undefined) io.stdout(answer);
   else io.answer(answer);
 }
@@ -82,44 +84,49 @@ async function knowledgeHookAnswer(
   provider: TerminalIntegrationProvider,
   cwd: string,
   now: Date,
+  budgetMs: number,
 ): Promise<string> {
   const reading = knowledgeReading(provider);
   if (reading === null) return "{}\n";
   const workingDirectory = input.workingDirectory ?? cwd;
-  const answer = await withinTerminalDeadline(
-    performance.now() + KNOWLEDGE_HOOK_BUDGET_MS,
-    async () => {
-      const { evidenceRoot, executionRoot } = await resolveTerminalRoots(workingDirectory);
-      const launchedAgent = await launchedKnowledgeAgent(input.providerSessionId);
-      const calls: TerminalKnowledgeCall[] = reading.toolCalls(
-        input.toolName,
-        input.toolInput,
-        workingDirectory,
-      );
-      return deliverTerminalKnowledge({
-        evidenceRoot,
-        executionRoot,
-        provider,
-        providerSessionId: input.providerSessionId,
-        calls: calls.length === 0 ? [{ kind: "read", paths: [] }] : calls,
-        characterLimit: KNOWLEDGE_ACTION_CHARACTERS,
-        occasion: input.toolUseId ?? now.toISOString(),
-        agentId: launchedAgent ?? knowledgeAgentId(process.env),
-        now,
-        ...(input.transcriptPath === undefined || reading.modelContexts === undefined
-          ? {}
-          : { transcriptPath: input.transcriptPath }),
-        session: (current) =>
-          current.preToolHookObservedAt === null
-            ? { ...current, preToolHookObservedAt: now.toISOString() }
-            : current,
-        enforcement: {
-          agentId: launchedAgent,
-          versionVerification: LOCAL_KNOWLEDGE_VERSION_VERIFICATION,
-        },
-      });
-    },
-  ).catch(() => null);
+  // Classified before the deadline starts, so a check that cannot finish knows what it let run.
+  let calls: TerminalKnowledgeCall[] = [];
+  try {
+    calls = reading.toolCalls(input.toolName, input.toolInput, workingDirectory);
+  } catch {
+    calls = [];
+  }
+  let answering = true;
+  const answer = await withinTerminalDeadline(performance.now() + budgetMs, async () => {
+    const { evidenceRoot, executionRoot } = await resolveTerminalRoots(workingDirectory);
+    const launchedAgent = await launchedKnowledgeAgent(input.providerSessionId);
+    return deliverTerminalKnowledge({
+      evidenceRoot,
+      executionRoot,
+      provider,
+      providerSessionId: input.providerSessionId,
+      calls: calls.length === 0 ? [{ kind: "read", paths: [] }] : calls,
+      characterLimit: KNOWLEDGE_ACTION_CHARACTERS,
+      occasion: input.toolUseId ?? now.toISOString(),
+      agentId: launchedAgent ?? knowledgeAgentId(process.env),
+      now,
+      ...(input.transcriptPath === undefined || reading.modelContexts === undefined
+        ? {}
+        : { transcriptPath: input.transcriptPath }),
+      session: (current) =>
+        current.preToolHookObservedAt === null
+          ? { ...current, preToolHookObservedAt: now.toISOString() }
+          : current,
+      enforcement: {
+        agentId: launchedAgent,
+        versionVerification: LOCAL_KNOWLEDGE_VERSION_VERIFICATION,
+        answering: () => answering,
+      },
+    });
+  }).catch(() => null);
+  answering = false;
+  // The call runs unchecked: each consequential action in it is recorded as `failed_open`.
+  if (answer === null) await recordUncheckedActions(workingDirectory, calls, now);
   if (answer === null || answer.decision === "none") return "{}\n";
   return answer.decision === "deny"
     ? reading.denyAnswer(answer.text)

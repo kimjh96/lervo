@@ -25,12 +25,12 @@ export function recordKnowledgeActionCheck(
   storage: KnowledgeStoreStorage,
   check: KnowledgeActionCheck,
   now: Date,
-  /** Tells two checks of the same action at the same instant apart, such as replayed markers. */
-  sequence = 0,
+  /** Tells two checks of the same action at the same instant apart, such as replayed marker lines. */
+  distinct: number | string = 0,
 ): string {
   const payload = { ...check, occurredAt: now.toISOString() };
   return recordKnowledgeStoreEvent(storage, "knowledge.action.checked", payload, [
     payload,
-    sequence,
+    distinct,
   ]);
 }

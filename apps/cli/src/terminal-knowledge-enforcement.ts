@@ -14,7 +14,10 @@ import {
   tellKnowledgeChange,
   type KnowledgeVersionVerification,
 } from "./knowledge-action-gate.js";
-import { replayFailedOpenMarker } from "./knowledge-failed-open-marker.js";
+import { leaveFailedOpenMarker, replayFailedOpenMarker } from "./knowledge-failed-open-marker.js";
+import { recordFailedOpenCheck } from "./knowledge-gate-check.js";
+import { withinTerminalDeadline } from "./terminal-hook-budget.js";
+import type { TerminalKnowledgeCall } from "./terminal-knowledge-delivery.js";
 import {
   MAXIMUM_WRITTEN_PATHS,
   type TerminalKnowledgeSession,
@@ -72,6 +75,7 @@ export async function enforceBeforeToolCall(input: {
   executionRoot: string;
   characterLimit: number;
   versionVerification: KnowledgeVersionVerification;
+  answering: () => boolean;
   now: Date;
 }): Promise<KnowledgeEnforcement> {
   await replayFailedOpenMarker(
@@ -92,19 +96,20 @@ export async function enforceBeforeToolCall(input: {
       executionRoot: input.executionRoot,
       characterLimit: input.characterLimit,
     });
-    recordKnowledgeGateCheck(
-      input.storage,
-      {
-        decision: gated.decision,
-        actor,
-        providerSessionId: input.providerSessionId,
-        executionRoot: input.executionRoot,
-        action: trigger.action,
-        enforcementPoint: "provider_hook",
-        versionVerification: input.versionVerification,
-      },
-      input.now,
-    );
+    if (input.answering())
+      recordKnowledgeGateCheck(
+        input.storage,
+        {
+          decision: gated.decision,
+          actor,
+          providerSessionId: input.providerSessionId,
+          executionRoot: input.executionRoot,
+          action: trigger.action,
+          enforcementPoint: "provider_hook",
+          versionVerification: input.versionVerification,
+        },
+        input.now,
+      );
     session = gated.session;
     if (gated.reason !== null)
       return {
@@ -150,5 +155,31 @@ export async function retainDeliveredRuleTexts(
     if (!ruleIds.includes(rule.ruleId)) continue;
     const uri = `lervo-cas://sha256/${rule.contentHash.slice("sha256:".length)}`;
     if (!(await storage.artifacts.has(uri))) await storage.artifacts.put(rule.text);
+  }
+}
+
+/** How long recording a check that could not finish may take before the marker keeps it. */
+const UNCHECKED_RECORD_MS = 1_000;
+
+/**
+ * Records each consequential action of a call the pre-tool hook let run without finishing its
+ * check, as `failed_open` at `provider_hook` (owner rule `rule_71ba2fb394f82b0827829cd2`). A store
+ * that cannot be written, or a record that does not finish in time, leaves the checkout's marker.
+ * `gh pr merge` has no other gate, nor has a commit where Lervo installed no Git hook.
+ */
+export async function recordUncheckedActions(
+  workingDirectory: string,
+  calls: readonly TerminalKnowledgeCall[],
+  now: Date,
+): Promise<void> {
+  for (const call of calls) {
+    if (call.kind !== "action") continue;
+    await withinTerminalDeadline(performance.now() + UNCHECKED_RECORD_MS, () =>
+      recordFailedOpenCheck(workingDirectory, call.action, "provider_hook", now),
+    ).catch(() =>
+      leaveFailedOpenMarker(workingDirectory, call.action, "provider_hook", now).catch(
+        () => undefined,
+      ),
+    );
   }
 }

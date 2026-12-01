@@ -93,7 +93,7 @@ These events implement the rule lifecycle in [the rule lifecycle contract](rule-
   - Equal digests: a rule's lifecycle profile changed, not its text.
   - Different digests: rule text changed.
   - An `unmanaged` actor records `acknowledgedRuleSetDigest: null` and no `sessionDigest`.
-- **Failure meaning:** `held` means the action did not run. `failed_open` means the gate could not finish within its timeout and let the action run; both digests are null. `unverified` means the Hub was unreachable and the action ran against the last replicated version, or, with `failed_open`, that nothing was compared. A failed-open hook that cannot write this event appends a line to the checkout's marker file. The next Lervo call on that checkout records the line as `actor: unmanaged`, since the hook could not tell whose session ran the action, with the time the hook wrote.
+- **Failure meaning:** `held` means the action did not run. `failed_open` means the gate could not finish within its timeout and let the action run; both digests are null. `unverified` means the Hub was unreachable and the action ran against the last replicated version, or, with `failed_open`, that nothing was compared. A provider hook that runs out of time records `failed_open` at `provider_hook` for each consequential action of the call. A gate that cannot write this event appends a line, with its enforcement point, to the checkout's marker file. The next Lervo call on that checkout records the line at that point, as `actor: unmanaged`, since the gate could not tell whose session ran the action, with the time the gate wrote.
 
 ### `knowledge.proposal.recorded`
 

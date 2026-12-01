@@ -129,6 +129,11 @@ export interface TerminalKnowledgeEnforcementInput {
   /** The agent the session's hosted launch names; null holds nothing (`unmanaged`). */
   agentId: string | null;
   versionVerification: KnowledgeVersionVerification;
+  /**
+   * Whether the hook still answers with this delivery; once its deadline passed, a check it makes
+   * is not recorded, since the action ran unchecked and is recorded as `failed_open` instead.
+   */
+  answering: () => boolean;
 }
 
 /**
@@ -190,6 +195,7 @@ export async function deliverTerminalKnowledge(input: {
         executionRoot: input.executionRoot,
         characterLimit: input.characterLimit,
         versionVerification: input.enforcement.versionVerification,
+        answering: input.enforcement.answering,
         now: input.now,
       });
       session = enforced.session;

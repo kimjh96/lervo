@@ -37,7 +37,7 @@ action=${action}
 lervo_failed_open() {
   marker=$(git rev-parse --git-path lervo/failed-open 2>/dev/null) || return 0
   mkdir -p "$(dirname "$marker")" 2>/dev/null || return 0
-  printf '%s %s\\n' "$action" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >>"$marker" 2>/dev/null
+  printf '%s git_hook %s\\n' "$action" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >>"$marker" 2>/dev/null
   return 0
 }
 command -v lervo >/dev/null 2>&1 || { lervo_failed_open; exit 0; }

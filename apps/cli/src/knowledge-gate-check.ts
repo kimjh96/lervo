@@ -114,7 +114,7 @@ export async function checkKnowledgeAction(input: {
 export async function recordFailedOpenCheck(
   workingDirectory: string,
   action: KnowledgeGateAction,
-  enforcementPoint: Exclude<KnowledgeActionCheck["enforcementPoint"], "provider_hook">,
+  enforcementPoint: KnowledgeActionCheck["enforcementPoint"],
   now: Date,
 ): Promise<void> {
   let executionRoot = workingDirectory;
@@ -146,5 +146,5 @@ export async function recordFailedOpenCheck(
   } catch {
     // The marker below keeps the gap.
   }
-  await leaveFailedOpenMarker(executionRoot, action, now).catch(() => undefined);
+  await leaveFailedOpenMarker(executionRoot, action, enforcementPoint, now).catch(() => undefined);
 }

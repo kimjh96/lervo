@@ -92,8 +92,11 @@ export function io(root: string, stdin = "") {
   return { value, stdout, stderr };
 }
 
-/** A committed repository with three owner rule files and its writer at event schema 20. */
-export async function repository(): Promise<string> {
+/**
+ * A committed repository with three owner rule files and its writer at event schema 20, or, with
+ * `19`, a writer never activated past what `init` gives, so the knowledge store records nothing.
+ */
+export async function repository(writer: 19 | 20 = 20): Promise<string> {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-knowledge-delivery-"));
   roots.push(root);
   await applyInitPlan(await createInitPlan({ root, projectId: "prj_knowledgedeliv1" }));
@@ -107,6 +110,7 @@ export async function repository(): Promise<string> {
     await writeFile(resolve(root, `docs/instructions/generated/${ruleId}.md`), text);
   await git("add", "docs", "apps");
   await git("commit", "-q", "-m", "fixture");
+  if (writer === 19) return root;
   const evidence = io(root);
   expect(await runEventContractCommand(["evidence", "--json"], evidence.value)).toBe(0);
   const plan = io(root, evidence.stdout.join(""));
