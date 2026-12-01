@@ -192,7 +192,10 @@ export async function runAgentMemoryReadCommand(
         // No version of an item canon holds back reaches a session as memory: the one before the
         // hold has the same text. Each is recorded omitted.
         const withheld = (item: { itemId: string }) => canon.held.has(item.itemId);
-        const loadable = found.filter((item) => !withheld(item));
+        // A dormant entry is no longer delivered, so recall shows it but loads none of its text.
+        const dormant = (item: { entry: AgentMemoryEntry }) =>
+          (item.entry.dormant ?? null) !== null;
+        const loadable = found.filter((item) => !withheld(item) && !dormant(item));
         if (found.length > 0 && sessionId !== undefined && agentMemoryWritable(storage))
           recordKnowledgeDelivery(storage, {
             sessionDigest: sha256(sessionId),
@@ -214,8 +217,11 @@ export async function runAgentMemoryReadCommand(
                 anchors: "unknown",
               })),
               omittedMemory: found
-                .filter(withheld)
-                .map((item) => ({ itemId: item.itemId, reason: "against_canon" as const })),
+                .filter((item) => withheld(item) || dormant(item))
+                .map((item) => ({
+                  itemId: item.itemId,
+                  reason: withheld(item) ? ("against_canon" as const) : ("not_applicable" as const),
+                })),
             },
           });
         io.stdout(

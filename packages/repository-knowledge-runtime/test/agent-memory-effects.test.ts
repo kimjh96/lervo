@@ -10,15 +10,10 @@ import {
   applyInitPlan,
   createInitPlan,
   loadProjectManifest,
-  readEffectNotices,
   resolveProjectPaths,
 } from "@lervo/project";
 import type { ProjectStorage } from "@lervo/project-storage";
-import {
-  selectAgentMemoryAtStart,
-  sha256,
-  type AgentMemoryEntry,
-} from "@lervo/repository-knowledge";
+import { sha256, type AgentMemoryEntry } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { settleTurnEffects } from "../src/agent-memory-effects.js";
@@ -113,7 +108,7 @@ function read(overrides: Partial<AgentMemoryTurnRead> = {}): AgentMemoryTurnRead
 }
 
 describe("what followed an entry, and a revert (ADR-0693 decisions 4 and 5)", () => {
-  it("records each reached entry's effect once, and puts a reverted result to rest", async () => {
+  it("records each reached entry's effect once, and whether the turn reverted its commit", async () => {
     const storage = await project();
     const { itemId } = await recordAgentMemory(storage, {
       entry: result,
@@ -172,26 +167,8 @@ describe("what followed an entry, and a revert (ADR-0693 decisions 4 and 5)", ()
         reverted: true,
       }),
     ]);
-    const [stored] = (await readAgentMemory(storage, agentId)).entries;
-    // It names the revert itself, and the result's commits the revert undid.
-    expect(stored?.entry.dormant).toMatchObject({
-      reason: "reverted",
-      revertCommit: revert,
-      revertedCommits: [commit.slice(0, 9)],
-    });
-    expect((await readEffectNotices(storage.paths.repositoryRoot)).at(-1)).toMatchObject({
-      effect: "agent_memory_dormant",
-      targets: [itemId, revert],
-    });
-    // A dormant entry is not delivered.
-    expect(
-      selectAgentMemoryAtStart({
-        entries: [stored!],
-        states: new Map(),
-        conversationId: null,
-        characterLimit: 2000,
-      }).text,
-    ).toBe("");
+    // Dormancy is decided from the base branch, never from one turn's reverts.
+    expect((await readAgentMemory(storage, agentId)).entries[0]?.entry.dormant ?? null).toBeNull();
   });
 
   it("records nothing for a turn whose session received no entry's text", async () => {
@@ -212,40 +189,6 @@ describe("what followed an entry, and a revert (ADR-0693 decisions 4 and 5)", ()
       storage.events.list({ afterSeq: 0, limit: 50, types: ["knowledge.memory.effect_recorded"] }),
     ).toEqual([]);
     expect((await readAgentMemory(storage, agentId)).entries[0]?.entry.dormant).toBeUndefined();
-  });
-
-  it("leaves a partly reverted result awake, and wakes one whose revert was reverted", async () => {
-    const storage = await project();
-    const root = storage.paths.repositoryRoot;
-    const second = "e".repeat(40);
-    const both: AgentMemoryEntry = {
-      ...result,
-      source: {
-        ...result.source,
-        evidence: [
-          { kind: "commit", sha: commit.slice(0, 9).toUpperCase() },
-          { kind: "commit", sha: second },
-        ],
-      },
-    };
-    await recordAgentMemory(storage, {
-      entry: both,
-      checkEvidence: async () => ({ verdict: "verified" }),
-    });
-    const settle = (reverts: AgentMemoryTurnRead["reverts"]) =>
-      settleTurnEffects({ store: storage, turn, read: read({ reverts }), agreed: [], root, now });
-    await settle([{ revert, reverted: commit }]);
-    expect((await readAgentMemory(storage, agentId)).entries[0]?.entry.dormant ?? null).toBeNull();
-    await settle([
-      { revert, reverted: commit.slice(0, 7) },
-      { revert, reverted: second },
-    ]);
-    expect((await readAgentMemory(storage, agentId)).entries[0]?.entry.dormant).toMatchObject({
-      revertCommit: revert,
-    });
-    await settle([{ revert: "d".repeat(40), reverted: revert.slice(0, 10) }]);
-    expect((await readAgentMemory(storage, agentId)).entries[0]?.entry.dormant ?? null).toBeNull();
-    expect((await readEffectNotices(root)).at(-1)).toMatchObject({ effect: "agent_memory_awake" });
   });
 });
 

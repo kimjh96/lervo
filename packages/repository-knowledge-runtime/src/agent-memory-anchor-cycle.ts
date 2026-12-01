@@ -4,6 +4,7 @@ import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import { createAnchorChecker, type PlanLedger } from "@lervo/repository-knowledge";
 
 import { cacheAgentMemoryAnchorStates, residentAnchors } from "./agent-memory-anchors.js";
+import { scanRevertedResults } from "./agent-memory-reverts.js";
 import { closeFulfilledCommitments } from "./agent-memory-closure.js";
 import { readAgentMemory, type AgentMemoryEvidenceCheck } from "./agent-memory-store.js";
 import { createAnchorProbes } from "./anchor-probes.js";
@@ -39,6 +40,8 @@ export async function checkAgentMemoryAnchors(input: {
   now: Date;
 }): Promise<number> {
   if (!(await anchorsDue(input.root, input.now))) return 0;
+  // ADR-0693 decision 5: results the base branch reverted go to rest, and wake when restored.
+  await scanRevertedResults({ store: input.store, root: input.root, now: input.now });
   const anchors = residentAnchors((await readAgentMemory(input.store, null)).entries);
   if (anchors.length === 0) return 0;
   const checkAnchors = createAnchorChecker({
