@@ -37,3 +37,20 @@ export {
 } from "./agent-memory-anchors.js";
 export { recallAgentMemory, type RecalledAgentMemory } from "./agent-memory-recall.js";
 export { measureAgentMemoryUse, type AgentMemoryUse } from "./agent-memory-use.js";
+export {
+  checkCommitmentGate,
+  type CommitmentGateCheck,
+  type CommitmentGateInput,
+  type GateCommitment,
+  type UncheckedWait,
+} from "./agent-commitment-gate.js";
+export {
+  NO_CHECKS_MS,
+  commitmentWaitOutcome,
+  type CommitmentHistoryVersion,
+  type CommitmentWaitInput,
+  type CommitmentWaitOutcome,
+  type ObservedReviewComment,
+  type PullRequestCiSummary,
+  type ResumedCommitmentRecord,
+} from "./agent-commitment-wait.js";

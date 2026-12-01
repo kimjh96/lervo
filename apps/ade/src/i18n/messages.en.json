@@ -707,6 +707,22 @@
     "defaultMessage": "{modifier, select, command {⌘{key}} other {Ctrl+{key}}}",
     "description": "A shortcut with the command modifier: Command on macOS, Control elsewhere. {key} is the key."
   },
+  "lervo.command.agent.commitment.add": {
+    "defaultMessage": "Took on a commitment",
+    "description": "What Lervo did when the agent ran `lervo agent commitment add`, as a quiet line in the conversation."
+  },
+  "lervo.command.agent.commitment.done": {
+    "defaultMessage": "Finished a commitment",
+    "description": "What Lervo did when the agent ran `lervo agent commitment done`, as a quiet line in the conversation."
+  },
+  "lervo.command.agent.commitment.hand": {
+    "defaultMessage": "Handed a commitment to another agent",
+    "description": "What Lervo did when the agent ran `lervo agent commitment hand`, as a quiet line in the conversation."
+  },
+  "lervo.command.agent.commitment.wait": {
+    "defaultMessage": "Recorded what a commitment waits on",
+    "description": "What Lervo did when the agent ran `lervo agent commitment wait`, as a quiet line in the conversation."
+  },
   "lervo.command.agent.context.handoff": {
     "defaultMessage": "Handed off an agent's context",
     "description": "What Lervo did when the agent ran `lervo agent context handoff`, as a quiet line in the conversation."
@@ -1558,6 +1574,14 @@
   "room.claimConflictHeld": {
     "defaultMessage": "{agent} was stopped at <code>{path}</code> · {holder} holds it",
     "description": "A room line after a tool call Lervo stopped, when the holder's conversation is not listed here."
+  },
+  "room.commitmentUnfinished": {
+    "defaultMessage": "{agent} ended a turn after 3 refusals with {count, plural, one {# commitment} other {# commitments}} it could still do: {items}",
+    "description": "A room line for the conversation's lead: Lervo's Stop gate let the agent's turn end after refusing it three times, while the agent still held work it could do now. {items} lists the commitments' memory item IDs."
+  },
+  "room.commitmentGateUnchecked": {
+    "defaultMessage": "{agent}'s turn ended without Lervo checking its commitments ({reason})",
+    "description": "A room line for the conversation's lead: Lervo's Stop gate could not read the agent's commitments, so the turn ended unverified. {reason} is a code such as store_unreadable."
   },
   "room.claimDeferred": {
     "defaultMessage": "Lervo checks this turn's claims at its end ({code})",

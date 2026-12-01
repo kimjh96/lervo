@@ -17,6 +17,7 @@ import {
 
 import { agentContextUsage, runAgentContextCommand } from "./agent-context-command.js";
 import { agentMandateUsage, runAgentMandateCommand } from "./agent-mandate-command.js";
+import { agentCommitmentUsage, runAgentCommitmentCommand } from "./agent-commitment-command.js";
 import { agentMemoryUsage, runAgentMemoryCommand } from "./agent-memory-command.js";
 import { agentMemoryReadUsage, runAgentMemoryReadCommand } from "./agent-memory-read-command.js";
 import { agentLivenessUsage, runAgentLivenessCommand } from "./agent-liveness-command.js";
@@ -40,6 +41,7 @@ export const agentUsage = [
   agentMandateUsage,
   agentMemoryUsage,
   agentMemoryReadUsage,
+  agentCommitmentUsage,
 ].join("\n");
 
 function role(value: string | undefined): string {
@@ -283,6 +285,7 @@ const agentActions: Readonly<Record<string, AgentAction>> = {
 export async function runAgentCommand(args: string[], io: CliIo): Promise<number> {
   if (args[0] === "mandate") return runAgentMandateCommand(args.slice(1), io);
   if (args[0] === "context") return runAgentContextCommand(args.slice(1), io);
+  if (args[0] === "commitment") return runAgentCommitmentCommand(args.slice(1), io);
   if (args[0] === "memory")
     return ["show", "recall", "usage"].includes(args[1] ?? "")
       ? runAgentMemoryReadCommand(args.slice(1), io)

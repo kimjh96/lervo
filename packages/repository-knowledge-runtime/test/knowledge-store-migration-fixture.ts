@@ -1,0 +1,169 @@
+// The fixture of the knowledge store migration tests: a checkout with a bare remote, a store,
+// and a forge that records what Lervo asks of it.
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+
+import { FileSystemCas } from "@lervo/cas";
+import { SQLiteEventStore } from "@lervo/event-store-sqlite";
+import { applyInitPlan, createInitPlan, loadProjectManifest } from "@lervo/project";
+import type { KnowledgeStoreStorage } from "@lervo/project-storage";
+
+import type { KnowledgeStoreMigrationContext } from "../src/knowledge-store-migration-context.js";
+import type {
+  KnowledgeStoreMigrationForge,
+  KnowledgeStoreMigrationPullRequest,
+} from "../src/knowledge-store-migration-forge.js";
+
+const roots: string[] = [];
+const closers: (() => Promise<void>)[] = [];
+
+/** Closes every fixture's store and removes its directories; each test file runs it afterEach. */
+export async function removeKnowledgeStoreMigrationFixtures(): Promise<void> {
+  await Promise.all(closers.splice(0).map((close) => close()));
+  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+}
+
+export const ruleId = `rule_${"a".repeat(24)}`;
+export const rulePath = `docs/instructions/generated/${ruleId}.md`;
+export const ruleText = [
+  "---",
+  "lervo:",
+  "  durableInstruction:",
+  "    schemaVersion: 1",
+  `    ruleId: ${ruleId}`,
+  "    authority: explicit_user",
+  "---",
+  "",
+  "# Keep replies short",
+  "",
+  "Reply in two sentences.",
+  "",
+].join("\n");
+
+export function git(cwd: string, ...args: string[]): string {
+  return execFileSync(
+    "git",
+    ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args],
+    { cwd, encoding: "utf8" },
+  );
+}
+
+export async function write(root: string, path: string, content: string): Promise<void> {
+  await mkdir(dirname(join(root, path)), { recursive: true });
+  await writeFile(join(root, path), content);
+}
+
+export interface Fixture {
+  checkout: string;
+  remote: string;
+  storage: KnowledgeStoreStorage;
+  forge: FakeForge;
+  context: KnowledgeStoreMigrationContext;
+}
+
+export class FakeForge implements KnowledgeStoreMigrationForge {
+  pulls: (KnowledgeStoreMigrationPullRequest & { head: string; base: string })[] = [];
+  closed: { number: number; comment: string }[] = [];
+  async openPullRequests(head: string) {
+    return this.pulls.filter((pull) => pull.head === head && pull.state === "open");
+  }
+  async pullRequest(head: string) {
+    return this.pulls.filter((pull) => pull.head === head).at(-1) ?? null;
+  }
+  async createPullRequest(input: { headBranch: string; baseBranch: string }) {
+    const pull = {
+      number: 100 + this.pulls.length,
+      state: "open" as const,
+      headRevision: "",
+      mergeCommit: null,
+      url: `https://example.test/pull/${100 + this.pulls.length}`,
+      head: input.headBranch,
+      base: input.baseBranch,
+    };
+    this.pulls.push(pull);
+    return pull;
+  }
+  async closePullRequest(number: number, comment: string) {
+    this.closed.push({ number, comment });
+    const pull = this.pulls.find((item) => item.number === number);
+    if (pull !== undefined) pull.state = "closed";
+  }
+  async pullRequestByNumber(number: number) {
+    return this.pulls.find((pull) => pull.number === number) ?? null;
+  }
+  async reopenPullRequest(number: number) {
+    this.pulls.find((pull) => pull.number === number)!.state = "open";
+  }
+}
+
+export async function fixture(projectId = "prj_store_migration"): Promise<Fixture> {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-store-migration-"));
+  roots.push(root);
+  const remote = join(root, "remote.git");
+  const checkout = join(root, "checkout");
+  git(root, "init", "--quiet", "--bare", "--initial-branch=main", remote);
+  await mkdir(checkout);
+  git(checkout, "init", "--quiet", "--initial-branch=main");
+  await applyInitPlan(await createInitPlan({ root: checkout, projectId }));
+  await write(checkout, rulePath, ruleText);
+  await write(
+    checkout,
+    ".lervo/knowledge/document-normalizations/ab/record.yaml",
+    "schemaVersion: 1\noutputs:\n  - path: docs/reviewed.md\n",
+  );
+  await write(checkout, ".lervo/knowledge/source-lineage/ab/lineage.json", '{"lineage":1}\n');
+  await write(checkout, ".lervo/knowledge/history-acceptance.json", '{"schemaVersion":1}\n');
+  await write(checkout, "docs/reviewed.md", "# Reviewed\n");
+  await write(checkout, "docs/guide.md", `See [the rule](instructions/generated/${ruleId}.md).\n`);
+  await write(checkout, ".prettierignore", "node_modules/\n");
+  git(checkout, "add", "-A");
+  git(checkout, "commit", "--quiet", "-m", "chore: seed");
+  git(checkout, "remote", "add", "origin", remote);
+  git(checkout, "push", "--quiet", "origin", "main");
+  git(checkout, "remote", "set-head", "origin", "main");
+  const manifest = await loadProjectManifest(checkout);
+  const directory = join(root, "store");
+  await mkdir(directory);
+  const events = await SQLiteEventStore.open({
+    path: join(directory, "events.sqlite"),
+    projectId: manifest.projectId,
+    writableEventSchemaVersion: 20,
+  });
+  const artifacts = await FileSystemCas.open(join(directory, "cas"));
+  const storage: KnowledgeStoreStorage = {
+    manifest,
+    events,
+    artifacts,
+    writableEventSchemaVersion: 20,
+    close: async () => events.close(),
+  };
+  closers.push(storage.close);
+  const forge = new FakeForge();
+  return {
+    checkout,
+    remote,
+    storage,
+    forge,
+    context: {
+      repositoryRoot: checkout,
+      evidenceRoot: checkout,
+      storage,
+      forge,
+      convergenceProposalsStored: true,
+      now: () => new Date("2026-12-01T00:00:00.000Z"),
+    },
+  };
+}
+
+export function remoteFile(remote: string, revision: string, path: string): string | null {
+  try {
+    return execFileSync("git", ["--git-dir", remote, "show", `${revision}:${path}`], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+  } catch {
+    return null;
+  }
+}
