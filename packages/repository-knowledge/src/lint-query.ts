@@ -7,6 +7,7 @@ import { parse } from "yaml";
 import { listKnowledgeArtifactPaths, shardedKnowledgeArtifactPath } from "./artifact-paths.js";
 import { sha256, stableId } from "./integrity.js";
 import { analyzeRepositoryKnowledgeImpact } from "./impact.js";
+import { lintKnowledgeStoreMode } from "./knowledge-store-lint.js";
 import { assertNoKnowledgeMaterializationTransaction } from "./materialization-owner.js";
 import {
   describeDocumentLayoutFinding,
@@ -223,6 +224,8 @@ async function lintInstructionBridgeRecords(
 }
 
 async function lintRepositoryLayout(root: string, issues: KnowledgeLintIssue[]): Promise<void> {
+  // ADR-0687: in store mode, moved roots stay empty and the Prettier frozen list stays current.
+  issues.push(...(await lintKnowledgeStoreMode(root, await loadRepositoryKnowledgePolicy(root))));
   const layout = await evaluateCurrentRepositoryDocumentLayout({
     repositoryRoot: root,
     operations: [],

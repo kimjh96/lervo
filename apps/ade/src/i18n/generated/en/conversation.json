@@ -1882,6 +1882,48 @@
       "value": "Read the learned skills"
     }
   ],
+  "lervo.command.knowledge.store.apply": [
+    {
+      "type": 0,
+      "value": "Moved the repository's knowledge to the store"
+    }
+  ],
+  "lervo.command.knowledge.store.export": [
+    {
+      "type": 0,
+      "value": "Exported the knowledge store"
+    }
+  ],
+  "lervo.command.knowledge.store.import": [
+    {
+      "type": 0,
+      "value": "Imported a knowledge store"
+    }
+  ],
+  "lervo.command.knowledge.store.plan": [
+    {
+      "type": 0,
+      "value": "Planned moving the repository's knowledge to the store"
+    }
+  ],
+  "lervo.command.knowledge.store.restore": [
+    {
+      "type": 0,
+      "value": "Restored the repository's knowledge from the store"
+    }
+  ],
+  "lervo.command.knowledge.store.status": [
+    {
+      "type": 0,
+      "value": "Checked where the repository's knowledge is"
+    }
+  ],
+  "lervo.command.knowledge.store.verify": [
+    {
+      "type": 0,
+      "value": "Verified the move to the knowledge store"
+    }
+  ],
   "lervo.command.knowledge.structure.delete": [
     {
       "type": 0,

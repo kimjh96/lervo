@@ -25,6 +25,8 @@ import {
   runKnowledgeRules,
   runKnowledgeSkills,
 } from "./knowledge-store-command.js";
+import { runKnowledgeStoreMigration } from "./knowledge-store-migration-command.js";
+import { lintKnowledgeAuthorityAgreement } from "@lervo/repository-knowledge-runtime";
 export { runKnowledgeMigration } from "./knowledge-migration-command.js";
 export { formatKnowledgeMigrationPlan } from "./knowledge-migration-format.js";
 export { knowledgeUsage } from "./knowledge-usage.js";
@@ -41,6 +43,8 @@ const SELF_SETTLING_SUBCOMMANDS = new Set([
   "rules",
   "skills",
   "ack",
+  // ADR-0687 migration and exchange read the base branch and the store, not materialization.
+  "store",
 ]);
 
 function knowledgeCommandRoot(args: string[], cwd: string): string {
@@ -109,7 +113,14 @@ export async function runKnowledgeCommand(
       json = parsed.values.json === true;
       const repositoryRoot = resolve(io.cwd, parsed.values.root ?? ".");
       const supplementalSources = await collectLocalKnowledgeSources(repositoryRoot);
-      const result = await lintRepositoryKnowledge(repositoryRoot, { supplementalSources });
+      const linted = await lintRepositoryKnowledge(repositoryRoot, { supplementalSources });
+      // ADR-0687 authority precedence: compared only where this host has the project's store.
+      const authority = await lintKnowledgeAuthorityAgreement(repositoryRoot);
+      const result = {
+        ...linted,
+        valid: linted.valid && authority.every((issue) => issue.severity !== "error"),
+        issues: [...linted.issues, ...authority],
+      };
       io.stdout(
         parsed.values.json
           ? `${JSON.stringify(result, null, 2)}\n`
@@ -128,6 +139,7 @@ export async function runKnowledgeCommand(
   if (subcommand === "rules") return runKnowledgeRules(args.slice(1), io);
   if (subcommand === "skills") return runKnowledgeSkills(args.slice(1), io);
   if (subcommand === "ack") return runKnowledgeAck(args.slice(1), io);
+  if (subcommand === "store") return runKnowledgeStoreMigration(args.slice(1), io);
   io.stderr(`Specify a supported knowledge subcommand.\n${knowledgeUsage}\n`);
   return 1;
 }

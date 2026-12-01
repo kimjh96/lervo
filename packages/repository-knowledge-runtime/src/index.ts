@@ -61,6 +61,29 @@ export {
 } from "./knowledge-write-route.js";
 export { writeOwnerKnowledgeRule, type OwnerKnowledgeRuleWrite } from "./knowledge-owner-writes.js";
 export {
+  applyKnowledgeStoreMigration,
+  KNOWLEDGE_STORE_CONVERGENCE_PROPOSALS_STORED,
+  knowledgeStoreMigrationStatus,
+  planKnowledgeStoreMigration,
+  verifyKnowledgeStoreMigration,
+  type KnowledgeStoreMigrationApplyResult,
+  type KnowledgeStoreMigrationPlanResult,
+  type KnowledgeStoreMigrationVerifyResult,
+} from "./knowledge-store-migration.js";
+export type { KnowledgeStoreMigrationContext } from "./knowledge-store-migration-context.js";
+export {
+  restoreKnowledgeStoreMigration,
+  type KnowledgeStoreMigrationRestoreResult,
+} from "./knowledge-store-migration-restore.js";
+export { readKnowledgeAliases } from "./knowledge-store-migration-aliases.js";
+export { ghKnowledgeStoreMigrationForge } from "./knowledge-store-migration-forge.js";
+export { lintKnowledgeAuthorityAgreement } from "./knowledge-authority-agreement.js";
+export {
+  exportKnowledgeStore,
+  importKnowledgeStore,
+  type KnowledgeStoreImportResult,
+} from "./knowledge-store-exchange.js";
+export {
   readStoreInstructionPlanning,
   type StoreInstructionPlanning,
 } from "./instruction-store-planning.js";
