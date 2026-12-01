@@ -37,7 +37,7 @@ The rollback floor is now 0.77.0. Once anything writes 20, a 0.76.0 reader refus
   1. Pause the follower and stop the host resident service before anything else.
   2. Replace `events.sqlite` from the `schema-20/` copy and remove `.lervo/data/event-contract.json`.
   3. Finish as in "Go below 0.77.0": move the host's knowledge store directory aside, restore the Hub from its backup taken before the 0.77 switch, and lower the CLI and the Hub last.
-     0.76.0's resident then activates its own target, 16.
+     On a local-only checkout, 0.76.0's resident then activates its own target, 16. A Node-served checkout reaches 16 only through `lervo upgrade` or the resumed follower.
 - **Never use `lervo event-contract rollback` for this.** It returns the writer to version 1. On a local-only checkout, the knowledge resident's next scan then activates 20 again and takes a fresh backup, which replaces the copy that selects 16. With a Node and the Hub, the resident holds, and background knowledge stops.
 
 ## Consequences
