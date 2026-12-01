@@ -1,7 +1,6 @@
 import type { HostedDecodedEvent, HostedTranscriptItem } from "@lervo/adapter-contract";
 import { describe, expect, it } from "vitest";
 
-import type { ConversationNote } from "../src/conversation-notes.js";
 import { deliveryDigest, envelopeText, PAUSED_SUMMARY } from "../src/room-envelope.js";
 import { RoomLink, type RoomOutput } from "../src/room-link.js";
 import { type DeliveredTurnEnd, deliveredTurnEnd } from "../src/room-recovery.js";
@@ -219,7 +218,6 @@ function host(readTurn: () => Promise<DeliveredTurnEnd | null>) {
     update: (changes) => Promise.resolve((kept = changes.reduce(applyRoutingChange, kept))),
   };
   const tasks: Promise<void>[] = [];
-  const notes: ConversationNote[] = [];
   const settle = async () => {
     while (tasks.length > 0) await Promise.all(tasks.splice(0));
   };
@@ -243,7 +241,6 @@ function host(readTurn: () => Promise<DeliveredTurnEnd | null>) {
       undefined,
       undefined,
       () => Promise.resolve(),
-      (note) => Promise.resolve(void notes.push(note)),
       undefined,
       { file, readTurn, alive: (holder) => !ended.has(holder) },
     );
@@ -269,7 +266,6 @@ function host(readTurn: () => Promise<DeliveredTurnEnd | null>) {
     start,
     deliverThenEnd,
     settle,
-    notes,
     open: () => kept.receipts.length,
     /** Leaves the open turn claimed by a process that then ended, before it answered. */
     claimThenEnd: async () => {
@@ -288,7 +284,7 @@ const nothing: HostedDecodedEvent[] = [{ kind: "delta", text: "" }];
 describe("a room that recovers answers after its resident core restarted", () => {
   it("returns the answer of a turn that ended while no process followed it", async () => {
     let read = 0;
-    const { start, deliverThenEnd, settle, notes, open } = host(() => {
+    const { start, deliverThenEnd, settle, open } = host(() => {
       read += 1;
       return Promise.resolve({ text: "Implemented with a 2 s default.", ended: true });
     });
@@ -298,7 +294,6 @@ describe("a room that recovers answers after its resident core restarted", () =>
     // No decoder is open yet: the start itself finds the turn its transcript shows ended.
     const link = await start();
     expect(read).toBe(1);
-    expect(notes.map((note) => note.text)).toEqual(["Implemented with a 2 s default."]);
     link.opened("d7", "s-elio", true);
     await settle();
     const carried = await carriedBy(link.output("d7", "s-elio", nothing));
@@ -313,27 +308,24 @@ describe("a room that recovers answers after its resident core restarted", () =>
     later.opened("d8", "s-elio", true);
     await settle();
     expect(await carriedBy(later.output("d8", "s-elio", nothing))).toEqual([]);
-    expect(notes).toHaveLength(1);
   });
 
   it("leaves a turn that still runs to its own end", async () => {
-    const { start, deliverThenEnd, settle, notes } = host(() =>
+    const { start, deliverThenEnd, settle } = host(() =>
       Promise.resolve({ text: "Reading the code.", ended: false }),
     );
     await deliverThenEnd();
     const link = await start();
     link.opened("d7", "s-ciel", true);
     await settle();
-    expect(notes).toEqual([]);
     const ended = await carriedBy(link.output("d7", "s-ciel", said("Implemented.")));
     expect(ended.map((item) => item.agentId)).toEqual(["agt_elio"]);
     await settle();
-    expect(notes.map((note) => note.text)).toEqual(["Implemented."]);
     expect(await carriedBy(link.output("d7", "s-ciel", nothing))).toEqual([]);
   });
 
   it("reads back a turn whose last message this process did not follow", async () => {
-    const { start, deliverThenEnd, settle, notes } = host(() =>
+    const { start, deliverThenEnd, settle } = host(() =>
       Promise.resolve({ text: "Implemented.", ended: false }),
     );
     await deliverThenEnd();
@@ -347,7 +339,6 @@ describe("a room that recovers answers after its resident core restarted", () =>
     await settle();
     const carried = await carriedBy(link.output("d7", "s-ciel", nothing));
     expect(carried.map((item) => item.agentId)).toEqual(["agt_elio"]);
-    expect(notes.map((note) => note.text)).toEqual(["Implemented."]);
   });
 
   /** Elio mentions Ciel again and the session host writes that delivery to Ciel's session. */
@@ -364,7 +355,7 @@ describe("a room that recovers answers after its resident core restarted", () =>
 
   it("takes the session's next delivery as the end of a turn whose provider marks none", async () => {
     let shown: DeliveredTurnEnd = { text: "Implemented.", ended: false };
-    const { start, deliverThenEnd, settle, notes } = host(() => Promise.resolve(shown));
+    const { start, deliverThenEnd, settle } = host(() => Promise.resolve(shown));
     await deliverThenEnd();
     const link = await start();
     link.opened("d7", "s-ciel", true);
@@ -376,11 +367,10 @@ describe("a room that recovers answers after its resident core restarted", () =>
     const carried = await carriedBy(link.output("d6", "s-elio", nothing));
     expect(carried.map((item) => item.agentId)).toEqual(["agt_elio"]);
     expect(carried[0]?.text).toContain("Implemented.");
-    expect(notes.map((note) => note.text)).toEqual(["Implemented."]);
   });
 
   it("closes a turn known to be over whose transcript cannot say what it ended with", async () => {
-    const { start, deliverThenEnd, settle, notes, open } = host(() => Promise.resolve(null));
+    const { start, deliverThenEnd, settle, open } = host(() => Promise.resolve(null));
     await deliverThenEnd();
     const link = await start();
     link.opened("d7", "s-ciel", true);
@@ -389,14 +379,13 @@ describe("a room that recovers answers after its resident core restarted", () =>
     await deliverAgain(link, settle);
     // Only the new delivery's turn is open now.
     expect(open()).toBe(1);
-    expect(notes).toEqual([]);
     // What Ciel owed Elio is still owed, so Ciel's next turn answers.
     const ended = await carriedBy(link.output("d7", "s-ciel", said("Test added.")));
     expect(ended.map((item) => item.agentId)).toEqual(["agt_elio"]);
   });
 
   it("routes once a turn that a process claimed and then ended before it answered", async () => {
-    const { start, deliverThenEnd, claimThenEnd, settle, notes, open } = host(() =>
+    const { start, deliverThenEnd, claimThenEnd, settle, open } = host(() =>
       Promise.resolve({ text: "Implemented.", ended: true }),
     );
     await deliverThenEnd();
@@ -416,7 +405,6 @@ describe("a room that recovers answers after its resident core restarted", () =>
     await settle();
     const carried = await carriedBy(link.output("d7", "s-elio", nothing));
     expect(carried.map((item) => item.agentId)).toEqual(["agt_elio"]);
-    expect(notes.map((note) => note.text)).toEqual(["Implemented."]);
     await settle();
     expect(open()).toBe(0);
     // Once: neither process routes it again.
@@ -428,7 +416,6 @@ describe("a room that recovers answers after its resident core restarted", () =>
       await settle();
       expect(await carriedBy(process.output(decoder, "s-elio", nothing))).toEqual([]);
     }
-    expect(notes).toHaveLength(1);
   });
 
   /** Elio mentions Ciel, the delivery is written, and Ciel says something in the middle of its turn. */
@@ -453,7 +440,7 @@ describe("a room that recovers answers after its resident core restarted", () =>
   const notice = "Ciel's session ended in the middle of the turn your mention started";
 
   it("never routes a message from the middle of a turn whose session's process ended", async () => {
-    const { start, settle, notes, open } = host(() =>
+    const { start, settle, open } = host(() =>
       Promise.resolve({ text: "Reading the code.", ended: false }),
     );
     const link = await start();
@@ -468,7 +455,6 @@ describe("a room that recovers answers after its resident core restarted", () =>
     expect(carried[0]?.text).toContain(notice);
     expect(carried[0]?.text).toContain("gave no answer and owes you none now");
     expect(JSON.stringify(carried)).not.toContain("Reading the code.");
-    expect(notes).toEqual([]);
     expect(open()).toBe(0);
 
     // The notice stands in place of the answer: no later turn of Ciel's is taken for it.
@@ -482,7 +468,7 @@ describe("a room that recovers answers after its resident core restarted", () =>
   });
 
   it("tells no one when the cut turn was started by an answer, whose sender waits for nothing", async () => {
-    const { start, settle, notes, open } = host(() =>
+    const { start, settle, open } = host(() =>
       Promise.resolve({ text: "Thanks, continuing.", ended: false }),
     );
     const link = await start();
@@ -513,13 +499,12 @@ describe("a room that recovers answers after its resident core restarted", () =>
     link.exited("s-elio");
     await settle();
     expect(await carriedBy(link.output("d2", "s-ciel", nothing))).toEqual([]);
-    // The turn is closed all the same, and nothing it said was routed or noted.
+    // The turn is closed all the same, and nothing it said was routed.
     expect(open()).toBe(0);
-    expect(notes.map((note) => note.text)).toEqual(["Implemented."]);
   });
 
   it("routes nothing either when the exit is reported before the decoder closes", async () => {
-    const { start, settle, notes } = host(() =>
+    const { start, settle } = host(() =>
       Promise.resolve({ text: "Reading the code.", ended: false }),
     );
     const link = await start();
@@ -536,12 +521,11 @@ describe("a room that recovers answers after its resident core restarted", () =>
     expect(carried[0]?.text).toContain(notice);
     expect(carried[0]?.text).toContain("Mention @Ciel again to pick it up");
     expect(JSON.stringify(carried)).not.toContain("Reading the code.");
-    expect(notes).toEqual([]);
   });
 
   it("routes nothing when the session's next delivery finds a turn that never closed cut off", async () => {
     let shown: DeliveredTurnEnd = { text: "Reading the code.", ended: false };
-    const { start, settle, notes } = host(() => Promise.resolve(shown));
+    const { start, settle } = host(() => Promise.resolve(shown));
     const link = await start();
     await midTurn(link, settle);
     // Today's session host reports the exit and never closes the decoder.
@@ -560,11 +544,10 @@ describe("a room that recovers answers after its resident core restarted", () =>
     expect(carried.map((item) => item.agentId)).toEqual(["agt_elio"]);
     expect(carried[0]?.text).toContain(notice);
     expect(JSON.stringify(carried)).not.toContain("Reading the code.");
-    expect(notes).toEqual([]);
   });
 
   it("leaves a session alone when its earlier decoder closes after a new one opened", async () => {
-    const { start, settle, notes } = host(() =>
+    const { start, settle } = host(() =>
       Promise.resolve({ text: "Reading the code.", ended: false }),
     );
     const link = await start();
@@ -579,11 +562,10 @@ describe("a room that recovers answers after its resident core restarted", () =>
     const ended = await carriedBy(link.output("d5", "s-ciel", said("Implemented.")));
     expect(ended.map((item) => item.agentId)).toEqual(["agt_elio"]);
     await settle();
-    expect(notes.map((note) => note.text)).toEqual(["Implemented."]);
   });
 
   it("routes a turn its transcript shows ended, though its session's process ended since", async () => {
-    const { start, deliverThenEnd, settle, notes } = host(() =>
+    const { start, deliverThenEnd, settle } = host(() =>
       Promise.resolve({ text: "Implemented.", ended: true }),
     );
     await deliverThenEnd();
@@ -595,11 +577,10 @@ describe("a room that recovers answers after its resident core restarted", () =>
     link.exited("s-ciel");
     await settle();
     expect(await carriedBy(link.output("d6", "s-elio", nothing))).toEqual([]);
-    expect(notes.map((note) => note.text)).toEqual(["Implemented."]);
   });
 
   it("goes on with a delivered turn the owner speaks into, and routes its real end", async () => {
-    const { start, settle, notes } = host(() =>
+    const { start, settle } = host(() =>
       Promise.resolve({ text: "Reading the code.", ended: false }),
     );
     const link = await start();
@@ -627,14 +608,13 @@ describe("a room that recovers answers after its resident core restarted", () =>
     await settle();
     expect(atEnd.map((item) => item.agentId)).toEqual(["agt_elio"]);
     expect(atEnd[0]?.text).toContain("Implemented, with a test.");
-    expect(notes.map((note) => note.text)).toEqual(["Implemented, with a test."]);
   });
 });
 
 describe("two resident processes during a CLI upgrade", () => {
   /** The old process delivers Elio's mention to Ciel and still holds Ciel's running turn. */
   async function upgrading(reading: { now: () => Promise<DeliveredTurnEnd | null> }) {
-    const { start, settle, notes } = host(() => reading.now());
+    const { start, settle } = host(() => reading.now());
     const old = await start();
     old.opened("d1", "s-elio", true);
     old.opened("d2", "s-ciel", true);
@@ -645,7 +625,7 @@ describe("two resident processes during a CLI upgrade", () => {
     );
     old.sent("d2", "s-ciel", delivery?.deliveryId, owner(delivery?.text ?? ""));
     await settle();
-    return { old, start, settle, notes };
+    return { old, start, settle };
   }
   const running = () => Promise.resolve({ text: "Reading the code.", ended: false });
   const marked = () => Promise.resolve({ text: "Implemented.", ended: true });
@@ -653,7 +633,7 @@ describe("two resident processes during a CLI upgrade", () => {
   it("routes a turn once when the new process reads it back before the old one sees its end", async () => {
     // The claim under the file's lock decides: whichever process claims second skips the turn.
     const reading = { now: marked };
-    const { old, start, settle, notes } = await upgrading(reading);
+    const { old, start, settle } = await upgrading(reading);
     const current = await start();
     current.opened("d9", "s-elio", true);
     await settle();
@@ -661,12 +641,11 @@ describe("two resident processes during a CLI upgrade", () => {
     const fromOld = await carriedBy(old.output("d2", "s-ciel", said("Implemented.")));
     await settle();
     expect([...fromNew, ...fromOld].map((item) => item.agentId)).toEqual(["agt_elio"]);
-    expect(notes.map((note) => note.text)).toEqual(["Implemented."]);
   });
 
   it("leaves it too when a decoder that names no session decodes a turn's end", async () => {
     const reading = { now: running };
-    const { old, start, settle, notes } = await upgrading(reading);
+    const { old, start, settle } = await upgrading(reading);
     const current = await start();
     current.opened("d9", "s-elio", true);
     await settle();
@@ -677,12 +656,11 @@ describe("two resident processes during a CLI upgrade", () => {
     const fromOld = await carriedBy(old.output("d2", "s-ciel", said("Implemented.")));
     await settle();
     expect(fromNew.length + fromOld.length).toBe(1);
-    expect(notes).toHaveLength(1);
   });
 
   it("takes the turn up when its decoder moves to the new process, which then follows it", async () => {
     const reading = { now: running };
-    const { old, start, settle, notes } = await upgrading(reading);
+    const { old, start, settle } = await upgrading(reading);
     const current = await start();
     // The old process ended, and the decoder opened again on the new one mid-turn.
     current.opened("d9", "s-ciel", true);
@@ -694,6 +672,5 @@ describe("two resident processes during a CLI upgrade", () => {
     old.sent("d1", "s-elio", undefined, owner("Thanks."));
     await settle();
     expect(await carriedBy(old.output("d2", "s-ciel", said("Implemented.")))).toEqual([]);
-    expect(notes).toHaveLength(1);
   });
 });

@@ -169,7 +169,6 @@ describe("work an agent sends to a teammate's conversation", () => {
       () => Promise.resolve([]),
       undefined,
       undefined,
-      undefined,
       {
         load: () => Promise.resolve(waiting),
         settle: (sendId) => {
@@ -219,7 +218,6 @@ describe("work an agent sends to a teammate's conversation", () => {
         }),
       (task) => void tasks.push(task),
       () => Promise.resolve([]),
-      undefined,
       undefined,
       undefined,
       {
@@ -359,7 +357,6 @@ describe("work an agent sends to a teammate's conversation", () => {
         }),
       (task) => void tasks.push(task),
       () => Promise.resolve([]),
-      undefined,
       undefined,
       undefined,
       { load: () => Promise.resolve(waiting), settle: () => Promise.resolve() },

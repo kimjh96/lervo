@@ -193,7 +193,6 @@ describe("a mention of an agent with three sessions in the conversation", () => 
         () => 1_000_000,
         () => `dlv_${++id}`,
         undefined,
-        undefined,
         routing,
       );
       router.know("s-elio", context("agt_elio"));

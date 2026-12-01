@@ -1,7 +1,6 @@
 import type { HostedDecodedEvent } from "@lervo/adapter-contract";
 import { describe, expect, it } from "vitest";
 
-import type { ConversationNote } from "../src/conversation-notes.js";
 import type { RoomEvent } from "../src/room-events.js";
 import { EXCHANGE_LIMIT, RoomRouter, type RoomContext } from "../src/room-router.js";
 
@@ -410,12 +409,10 @@ describe("routing between a conversation's agents", () => {
   it("records a crossing as a mention of the conversation it goes to, and closes it there", () => {
     let id = 0;
     const recorded: RoomEvent[] = [];
-    const notes: ConversationNote[] = [];
     const room = new RoomRouter(
       () => 1_000_000,
       () => `dlv_${++id}`,
       (_root, events) => void recorded.push(...events),
-      (note) => void notes.push(note),
     );
     const stored = { repositoryRoot: "/repo", provider: "claude" };
     room.know("s-elio", { ...context("agt_elio", { agt_elio: "s-elio" }), ...stored });
@@ -437,15 +434,12 @@ describe("routing between a conversation's agents", () => {
         }),
       }),
     ]);
-    // Elio's turn that the report started holds its receipt, and its end writes Elio's note in
-    // the conversation that took the report.
+    // Elio's turn that the report started holds its receipt in the conversation that took it.
     room.sent("s-elio", report?.deliveryId, owner(report?.text ?? ""));
     expect(recorded.map((event) => event.type)).toEqual([
       "room.mention.recorded",
       "room.mention.delivered",
     ]);
-    room.observe("s-elio", said("@Ciel thanks."));
-    expect(notes).toEqual([expect.objectContaining({ agentId: "agt_elio", workspaceId: "wsp_1" })]);
   });
 
   it("keeps the progress of a turn that asks another agent out of the parent conversation", () => {

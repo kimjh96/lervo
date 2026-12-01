@@ -32,13 +32,7 @@ export class TurnClosing {
     const { receipt } = ended;
     if (receipt === undefined) return this.exchange.route(context, ended);
     const route = (by: string | null) =>
-      this.closing(
-        receipt.mentionId,
-        by,
-        () => this.exchange.route(context, ended),
-        // One note per delivered turn, from the last message the agent published in it.
-        () => this.ledger.answered(receipt, ended.text),
-      );
+      this.closing(receipt.mentionId, by, () => this.exchange.route(context, ended));
     const claimed = this.routing.claim(receipt.mentionId);
     return claimed instanceof Promise ? claimed.then(route) : route(claimed);
   }
@@ -68,11 +62,8 @@ export class TurnClosing {
     if (text === null) return this.closing(turn.mentionId, by, NOTHING);
     const receipt = receiptOf(turn);
     const progress = turn.progress === true ? { progress: true as const } : {};
-    return this.closing(
-      turn.mentionId,
-      by,
-      () => this.exchange.route(context, { depth: turn.depth, receipt, text, ...progress }),
-      () => this.ledger.answered(receipt, text),
+    return this.closing(turn.mentionId, by, () =>
+      this.exchange.route(context, { depth: turn.depth, receipt, text, ...progress }),
     );
   }
 
@@ -109,15 +100,10 @@ export class TurnClosing {
     mentionId: string,
     by: string | null,
     route: () => Routed,
-    kept?: () => void,
   ): Routed | Promise<Routed> {
     if (by === null) return NOTHING();
     const { routed, closed } = this.routing.close(mentionId, by, route);
-    const stand = (stood: boolean) => {
-      if (!stood) return NOTHING();
-      kept?.();
-      return routed;
-    };
+    const stand = (stood: boolean) => (stood ? routed : NOTHING());
     return closed instanceof Promise ? closed.then(stand) : stand(closed);
   }
 }

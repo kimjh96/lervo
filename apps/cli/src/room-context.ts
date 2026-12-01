@@ -12,8 +12,6 @@ import {
   roomSessionRecords,
   roomSessionsByAgent,
 } from "./hosted-launch-records.js";
-import { learnedEntries } from "./core-link-agent-context.js";
-import { clipAtWord } from "./conversation-note-text.js";
 import { hiringGuidanceFor } from "./room-hiring-guidance.js";
 import type { RoomContext } from "./room-router.js";
 import { subConversationLines } from "./room-subconversations.js";
@@ -104,57 +102,11 @@ function namedWithIds(
     .join(", ");
 }
 
-/** The most of an agent's own notes its session's start recalls. */
-const RECALLED_NOTES = 3;
-/** The most UTF-8 bytes the recalled notes take in the block, so the block stays bounded. */
-export const RECALLED_NOTE_BYTES = 2_048;
-/** How long the block waits for the notes; past it, the session starts without them. */
-const RECALL_DEADLINE_MS = 1_000;
-
-/**
- * The agent's own newest conversation notes, as its block recalls them (ADR-0648): its own
- * words, never another agent's, and labeled as what it noted itself. None when they cannot be
- * read in time, so the rest of the block always reaches the session.
- */
-async function ownNotes(repositoryRoot: string | undefined, agentId: string): Promise<string[]> {
-  if (repositoryRoot === undefined) return [];
-  let timer: NodeJS.Timeout | undefined;
-  const late = new Promise<string[]>((resolve) => {
-    timer = setTimeout(() => resolve([]), RECALL_DEADLINE_MS);
-  });
-  try {
-    return await Promise.race([
-      learnedEntries(repositoryRoot, agentId).then(recalledNotes, () => []),
-      late,
-    ]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-/**
- * The lines of the newest conversation notes among an agent's entries, newest first: each cut at
- * a word within a note's limit, and no more than `RECALLED_NOTE_BYTES` together.
- */
-export function recalledNotes(
-  entries: readonly { readonly kind: string; readonly summary: string | null }[],
-): string[] {
-  const lines: string[] = [];
-  let bytes = 0;
-  for (const entry of entries) {
-    if (entry.kind !== "conversation_note" || entry.summary === null) continue;
-    const line = `- ${clipAtWord(entry.summary)}`;
-    bytes += Buffer.byteLength(line) + 1;
-    if (bytes > RECALLED_NOTE_BYTES || lines.push(line) === RECALLED_NOTES) break;
-  }
-  return lines;
-}
-
 /**
  * What a hosted session with an agent learns at its start (Lervo ADE rooms, "What each session
  * knows"): who it is, who else is in the conversation and on the team, how a mention works, how
- * to hire when its role may (ADR-0662), and its own newest notes from earlier conversations. Null for a session without an agent or a
- * conversation.
+ * to hire when its role may (ADR-0662). Its own memory reaches it through the knowledge hooks
+ * (ADR-0693), not here. Null for a session without an agent or a conversation.
  */
 export async function roomBlock(sessionId: string): Promise<string | null> {
   const context = await loadRoomContext(sessionId);
@@ -162,7 +114,6 @@ export async function roomBlock(sessionId: string): Promise<string | null> {
   if (context === null || self === undefined) return null;
   const others = context.team.filter((agent) => agent.agentId !== self.agentId);
   const present = others.filter((agent) => context.sessions.has(agent.agentId));
-  const notes = await ownNotes(context.repositoryRoot, self.agentId);
   const starter = context.team.find((agent) => agent.agentId === context.parent?.startedBy);
   const subs = await subConversationLines(context, self, starter?.displayName ?? null).catch(
     () => [],
@@ -190,12 +141,6 @@ export async function roomBlock(sessionId: string): Promise<string | null> {
     `To open a sub-conversation, run \`lervo workspace start --repository ${context.projectId} --started-by ${self.agentId} --title "<title>" --json <<'EOF'\`, then its first turn, then \`EOF\`. It opens when your turn ends, nested under this conversation. You lead it unless you add \`--lead <agent ID>\` to hand it to the teammate whose work it is: that teammate leads it, your request is its first turn, and its reports to you come back here.`,
     hiring,
     "Hand work over and ask only through these Lervo commands and mentions. Never message another session through a provider's own tools, and never stop a process Lervo runs; when a conversation is no longer needed, say so in your answer and the owner removes it.",
-    notes.length === 0
-      ? null
-      : [
-          "Your own notes from earlier conversations, which you wrote yourself and no one reviewed:",
-          ...notes,
-        ].join("\n"),
   ]
     .filter((line) => line !== null)
     .join("\n");

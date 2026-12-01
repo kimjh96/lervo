@@ -188,7 +188,6 @@ describe("Lervo's own turn in the room", () => {
       undefined,
       undefined,
       undefined,
-      undefined,
       {
         wait: async () => waiting,
         clear: async () => {

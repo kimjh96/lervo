@@ -1,7 +1,6 @@
 import type { HostedDecodedEvent } from "@lervo/adapter-contract";
 import { describe, expect, it } from "vitest";
 
-import type { ConversationNote } from "../src/conversation-notes.js";
 import type { RoomEvent } from "../src/room-events.js";
 import {
   RoomRouter,
@@ -62,7 +61,6 @@ function host() {
     update: (changes) => Promise.resolve((kept = changes.reduce(applyRoutingChange, kept))),
   };
   let id = 0;
-  const notes: ConversationNote[] = [];
   const recorded: RoomEvent[] = [];
   /** Starts a resident process, which reads what the one before it left. */
   const start = async (known: readonly string[] = ["agt_elio", "agt_ciel"]) => {
@@ -72,13 +70,12 @@ function host() {
       () => 1_000_000,
       () => `dlv_${++id}`,
       (_root, events) => void recorded.push(...events),
-      (note) => void notes.push(note),
       routing,
     );
     for (const agentId of known) room.know(`s-${agentId.slice(4)}`, context(agentId));
     return { room, routing };
   };
-  return { start, notes, recorded };
+  return { start, recorded };
 }
 
 /** Elio's turn mentions Ciel; answers the delivery the session host is to send. */
@@ -90,8 +87,8 @@ function mentionCiel(room: RoomRouter) {
 }
 
 describe("a room across a restart of the resident core", () => {
-  it("returns the answer owed before the restart, with its note, once", async () => {
-    const { start, notes } = host();
+  it("returns the answer owed before the restart, once", async () => {
+    const { start } = host();
     const before = await start();
     const delivery = mentionCiel(before.room);
     before.room.sent("s-ciel", delivery.deliveryId, owner(delivery.text));
@@ -103,19 +100,15 @@ describe("a room across a restart of the resident core", () => {
     );
     expect(answered.map((item) => item.agentId)).toEqual(["agt_elio"]);
     expect(answered[0]?.text).toContain("[Lervo room] Answer from Ciel (Developer):");
-    expect(notes).toEqual([
-      expect.objectContaining({ agentId: "agt_ciel", text: "Implemented with a 2 s default." }),
-    ]);
     await after.routing.sync();
 
     // The answer settled what Ciel owed, and that too outlives the process.
     const later = await start();
     expect(await ended(later.room.observe("s-ciel", said("One more thing.")))).toEqual([]);
-    expect(notes).toHaveLength(1);
   });
 
   it("tells a waiting agent once when the turn asks another agent, and still answers after a restart", async () => {
-    const { start, notes } = host();
+    const { start } = host();
     const before = await start();
     const delivery = mentionCiel(before.room);
     before.room.sent("s-ciel", delivery.deliveryId, owner(delivery.text));
@@ -137,11 +130,10 @@ describe("a room across a restart of the resident core", () => {
     const done = await ended(after.room.observe("s-ciel", said("All done.")));
     expect(done.map((item) => item.agentId)).toEqual(["agt_elio"]);
     expect(done[0]?.text).toContain("Continue your work with this answer.");
-    expect(notes.map((note) => note.text)).toEqual(["Approved. @Arin please update the notes."]);
   });
 
   it("records a delivery the session host sends only after the restart", async () => {
-    const { start, notes, recorded } = host();
+    const { start, recorded } = host();
     const before = await start();
     const delivery = mentionCiel(before.room);
     await before.routing.sync();
@@ -155,11 +147,10 @@ describe("a room across a restart of the resident core", () => {
     ]);
     const answered = await ended(after.room.observe("s-ciel", said("Implemented.")));
     expect(answered.map((item) => item.agentId)).toEqual(["agt_elio"]);
-    expect(notes).toHaveLength(1);
   });
 
   it("delivers once when a turn's end arrives twice", async () => {
-    const { start, notes } = host();
+    const { start } = host();
     const before = await start();
     const delivery = mentionCiel(before.room);
     before.room.sent("s-ciel", delivery.deliveryId, owner(delivery.text));
@@ -170,11 +161,10 @@ describe("a room across a restart of the resident core", () => {
     const first = await ended(after.room.observe("s-ciel", [...said("Implemented."), finished]));
     expect(first).toHaveLength(1);
     expect(await ended(after.room.observe("s-ciel", [finished]))).toEqual([]);
-    expect(notes).toHaveLength(1);
   });
 
   it("routes a recovered turn once, whether or not its end arrives later", async () => {
-    const { start, notes } = host();
+    const { start } = host();
     const before = await start();
     const delivery = mentionCiel(before.room);
     before.room.sent("s-ciel", delivery.deliveryId, owner(delivery.text));
@@ -192,7 +182,6 @@ describe("a room across a restart of the resident core", () => {
     // The turn's own end, arriving after all, repeats nothing.
     expect(await ended(after.room.observe("s-ciel", said("Implemented.")))).toEqual([]);
     expect(after.room.open()).toEqual([]);
-    expect(notes).toHaveLength(1);
   });
 
   it("holds a delivered turn that still runs, so only its own end routes it", async () => {
@@ -215,7 +204,7 @@ describe("a room across a restart of the resident core", () => {
   });
 
   it("closes a delivered turn that ended with no message, and still returns a later answer", async () => {
-    const { start, notes } = host();
+    const { start } = host();
     const { room } = await start();
     const delivery = mentionCiel(room);
     room.sent("s-ciel", delivery.deliveryId, owner(delivery.text));
@@ -228,11 +217,10 @@ describe("a room across a restart of the resident core", () => {
     expect((await room.recover(context("agt_ciel"), open.turn, null)).deliveries).toEqual([]);
     expect(room.open()).toEqual([]);
     expect(await ended(room.observe("s-ciel", said("Implemented.")))).toHaveLength(1);
-    expect(notes).toEqual([]);
   });
 
   it("routes a turn that ended before its conversation loaded, once it loads", async () => {
-    const { start, notes } = host();
+    const { start } = host();
     const { room } = await start(["agt_elio"]);
     const delivery = mentionCiel(room);
     room.sent("s-ciel", delivery.deliveryId, owner(delivery.text));
@@ -245,11 +233,10 @@ describe("a room across a restart of the resident core", () => {
       "agt_elio",
     ]);
     expect((await room.routeLate("s-ciel")).deliveries).toEqual([]);
-    expect(notes).toHaveLength(1);
   });
 
   it("takes up a delivery another resident process made", async () => {
-    const { start, notes, recorded } = host();
+    const { start, recorded } = host();
     // During a CLI upgrade the old process still ends turns while the new one takes new work.
     const old = await start();
     const current = await start();
@@ -265,6 +252,5 @@ describe("a room across a restart of the resident core", () => {
 
     const answered = await ended(current.room.observe("s-ciel", said("Implemented.")));
     expect(answered.map((item) => item.agentId)).toEqual(["agt_elio"]);
-    expect(notes).toHaveLength(1);
   });
 });

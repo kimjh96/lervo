@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_0eea2a1199e0b4374fb80e9e"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Stop writing and recalling per-turn conversation notes; an agent's memory reaches it through its memory entries (ADR-0693)."

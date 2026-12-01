@@ -60,7 +60,6 @@ function host() {
       () => 1_000_000,
       () => `dlv_${++id}`,
       undefined,
-      undefined,
       routing,
     );
     for (const [agentId, sessionId] of Object.entries(sessions))

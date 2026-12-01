@@ -65,7 +65,6 @@ export class CoreLinkServer {
       handlers.pendingStarts,
       undefined,
       handlers.recordRoomEvents,
-      handlers.writeConversationNote,
       handlers.pendingSends === undefined || handlers.settleSend === undefined
         ? undefined
         : {

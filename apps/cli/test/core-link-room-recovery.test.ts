@@ -4,7 +4,6 @@ import { Ajv2020 } from "ajv/dist/2020.js";
 import { describe, expect, it } from "vitest";
 
 import { CommandFailure } from "../src/command-error-output.js";
-import type { ConversationNote } from "../src/conversation-notes.js";
 import {
   type CoreLinkHandlers,
   CoreLinkServer,
@@ -61,7 +60,6 @@ function host(readTurn: () => Promise<DeliveredTurnEnd | null>) {
   const roomRouting: RoutingFile = {
     update: (changes) => Promise.resolve((kept = changes.reduce(applyRoutingChange, kept))),
   };
-  const notes: ConversationNote[] = [];
   const handlers: CoreLinkHandlers = {
     startWorkspace: missing,
     openWorkspace: missing,
@@ -96,7 +94,6 @@ function host(readTurn: () => Promise<DeliveredTurnEnd | null>) {
         sessions: new Map(Object.entries(sessions)),
       }),
     recordRoomEvents: () => Promise.resolve(),
-    writeConversationNote: (note) => Promise.resolve(void notes.push(note)),
     roomRouting,
     readDeliveredTurn: readTurn,
   };
@@ -122,7 +119,7 @@ function host(readTurn: () => Promise<DeliveredTurnEnd | null>) {
       expect(validResponse(response), JSON.stringify(response)).toBe(true);
     return { end, written };
   };
-  return { run, notes, open: () => kept.receipts.length };
+  return { run, open: () => kept.receipts.length };
 }
 
 const open = (id: number, decoderId: string, agentId: string) => ({
@@ -140,11 +137,9 @@ const deliveriesOf = (written: Record<string, unknown>[], id: number) =>
 
 describe("the core link across a restart of the resident core", () => {
   it("returns the answer of a turn that ended while no process followed it", async () => {
-    const {
-      run,
-      notes,
-      open: stillOpen,
-    } = host(() => Promise.resolve({ text: "Implemented with a 2 s default.", ended: true }));
+    const { run, open: stillOpen } = host(() =>
+      Promise.resolve({ text: "Implemented with a 2 s default.", ended: true }),
+    );
     // Elio mentions Ciel, the session host sends the delivery, and the process ends.
     const before = await run([
       open(1, "dec_1", "agt_elio"),
@@ -170,7 +165,6 @@ describe("the core link across a restart of the resident core", () => {
     expect(before.end).toBe("input_closed");
     expect(deliveriesOf(before.written, 4).map((item) => item.agentId)).toEqual(["agt_ciel"]);
     expect(stillOpen()).toBe(1);
-    expect(notes).toEqual([]);
 
     // The next process reads the state, finds the turn ended, and the first answer carries it.
     const after = await run([
@@ -184,7 +178,6 @@ describe("the core link across a restart of the resident core", () => {
     expect(answer?.text).toContain("[Lervo room] Answer from Ciel (Developer):");
     expect(answer?.text).toContain("Implemented with a 2 s default.");
     expect(deliveriesOf(after.written, 3)).toEqual([]);
-    expect(notes.map((note) => note.text)).toEqual(["Implemented with a 2 s default."]);
     expect(stillOpen()).toBe(0);
   });
 
@@ -192,7 +185,7 @@ describe("the core link across a restart of the resident core", () => {
     // On 2026-11-30 a session host that had not yet recorded a new process's commands opened
     // decoders without their session and without deliveries, so their turns ended unrouted.
     let reads = 0;
-    const { run, notes } = host(() => {
+    const { run } = host(() => {
       reads += 1;
       return Promise.resolve(
         reads === 1
@@ -243,7 +236,6 @@ describe("the core link across a restart of the resident core", () => {
     expect(carried.map((item) => item.agentId)).toEqual(["agt_elio"]);
     expect(deliveriesOf(after.written, 4)).toHaveLength(1);
     expect(carried[0]?.text).toContain("Implemented.");
-    expect(notes.map((note) => note.text)).toEqual(["Implemented."]);
   });
 
   /** A session ID of the test's own making. */

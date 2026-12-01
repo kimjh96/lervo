@@ -16,7 +16,6 @@ import type { RoomJoinKnowledge, RoomJoinResult } from "./workspace-room.js";
 import type { RoomContext } from "./room-router.js";
 import type { RoomAnswersResult } from "@lervo/session-host-contract";
 
-import type { ConversationNote } from "./conversation-notes.js";
 import type { ListChange, ListChangeWatch } from "./core-link-list-changes.js";
 import type { RoomEvent } from "./room-events.js";
 import type { DeliveredTurnEnd } from "./room-recovery.js";
@@ -76,8 +75,6 @@ export interface CoreLinkHandlers {
   noteOwnerTurn?(workspaceId: string): Promise<void>;
   /** Keeps a room's records in its repository (schema 15); it never throws. */
   recordRoomEvents?(repositoryRoot: string, events: readonly RoomEvent[]): Promise<unknown>;
-  /** Writes an agent's note after a turn a mention delivered (schema 16); it never throws. */
-  writeConversationNote?(note: ConversationNote): Promise<unknown>;
   /** The agents an owner's turn goes to (Lervo ADE rooms, "Routing"). */
   routeRoom?(arguments_: Record<string, unknown>): Promise<{ agents: string[] }>;
   /** What a conversation's lead answered in other conversations (Lervo ADE rooms). */

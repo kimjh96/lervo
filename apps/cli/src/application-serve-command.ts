@@ -27,7 +27,6 @@ import { joinWorkspaceRoom, routeRoomTurn } from "./workspace-room.js";
 import { restoreRetiredWorkspace } from "./workspace-restore.js";
 import { workspaceRestoreEffects } from "./workspace-restore-effects.js";
 import { loadRoomContext } from "./room-context.js";
-import { writeConversationNote } from "./conversation-notes.js";
 import { roomAnswers } from "./room-answers.js";
 import { recordRoomEvents } from "./room-events.js";
 import {
@@ -85,7 +84,6 @@ export const coreLinkHandlers: CoreLinkHandlers = {
   settleSend: (sendId) => dropPendingSend(pendingSendsPath(), sendId),
   noteOwnerTurn: (workspaceId) => recordOwnerTurn(pendingSendsPath(), workspaceId),
   recordRoomEvents,
-  writeConversationNote: (note) => writeConversationNote(note),
   routeRoom: routeRoomTurn,
   roomAnswers,
   openWorkspace: (workspaceId, mode) => openWorkspace(workspaceId, mode),

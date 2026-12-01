@@ -2,7 +2,6 @@
 import type { HostedDecodedEvent } from "@lervo/adapter-contract";
 
 import { ClaimLines } from "./claim-lines.js";
-import type { ConversationNote } from "./conversation-notes.js";
 import type { RoomEvent } from "./room-events.js";
 import { type DeliveredTurnEnd, RoomRecovery, type TurnOver } from "./room-recovery.js";
 import { LERVO_SENDER, lervoTurn } from "./room-lervo-turn.js";
@@ -76,8 +75,6 @@ export class RoomLink {
     private readonly claims: ClaimLines = new ClaimLines(),
     /** Keeps the room's records in its repository; absent, the room records nothing. */
     recordEvents?: (repositoryRoot: string, events: readonly RoomEvent[]) => Promise<unknown>,
-    /** Writes an agent's note after a turn a mention delivered; absent, no note is written. */
-    writeNote?: (note: ConversationNote) => Promise<unknown>,
     private readonly roomSends?: RoomSends,
     /** Absent, the room keeps nothing across a restart, as before. */
     kept?: RoomKept,
@@ -87,7 +84,7 @@ export class RoomLink {
       checks === undefined
         ? undefined
         : new TurnCheckRetries({ ...checks, deliver: (id, text) => this.fromLervo(id, text) });
-    // Records and notes go out off the decoder's path, and a failed one changes nothing here.
+    // Records go out off the decoder's path, and a failed one changes nothing here.
     const background = (work: Promise<unknown>) =>
       this.track(
         work.then(
@@ -102,9 +99,6 @@ export class RoomLink {
       undefined,
       (root, events) => {
         if (recordEvents !== undefined) background(recordEvents(root, events));
-      },
-      (note) => {
-        if (writeNote !== undefined) background(writeNote(note));
       },
       this.routing,
     );

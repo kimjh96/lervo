@@ -1,7 +1,6 @@
 // Routing between a conversation's agents inside the resident core (Lervo ADE rooms, "Routing").
 import type { HostedDecodedEvent } from "@lervo/adapter-contract";
 
-import type { ConversationNote } from "./conversation-notes.js";
 import { SessionActivity } from "./room-activity.js";
 import { deliveredTurnEvents } from "./room-delivered-turn.js";
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
@@ -53,12 +52,10 @@ export class RoomRouter {
     private readonly newId: () => string = () => crypto.randomUUID(),
     /** Keeps the room's records; nothing reads them back here, and a failure is the caller's. */
     record: (repositoryRoot: string, events: RoomEvent[]) => void = () => undefined,
-    /** Writes an agent's note after a turn a mention delivered (ADR-0648). */
-    note: (note: ConversationNote) => void = () => undefined,
     /** Keeps what routing must not lose when the process ends; in memory alone by default. */
     private readonly routing: RoomRoutingStore = new RoomRoutingStore(now),
   ) {
-    this.ledger = new RoomLedger(now, record, note);
+    this.ledger = new RoomLedger(now, record);
     this.activity = new SessionActivity(now);
     this.ownerTurns = new OwnerTurns(now);
     this.exchange = new RoomExchange(
