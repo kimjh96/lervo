@@ -73,7 +73,7 @@ export async function runCiTestShadow({
     createCiTestInputIndex({ run, files, snapshot }),
   );
 
-  const current = request(`repos/${repository}/actions/runs/${run.id}`);
+  const current = await request(`repos/${repository}/actions/runs/${run.id}`);
   const now = Date.parse(current.run_started_at);
   if (!Number.isFinite(now)) throw new Error("ci_test_shadow_run_unavailable");
   const scratch = await mkdtemp(resolve(tmpdir(), "lervo-ci-test-shadow-"));
@@ -97,7 +97,7 @@ export async function runCiTestShadow({
       environment: createCiTestEnvironmentScan(repositoryRoot, CI_TEST_RUN_UNIQUE_ENVIRONMENT),
       now,
     });
-    const { jobs = [] } = request(
+    const { jobs = [] } = await request(
       `repos/${repository}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`,
     );
     const report = createCiTestShadowReport({

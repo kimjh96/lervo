@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_824e39eec874847fc30a86c1"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "The conversation shows a quiet line when an agent runs `lervo knowledge ack`, `lervo knowledge rules`, or `lervo knowledge skills`."

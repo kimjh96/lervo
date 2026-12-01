@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-11-21
 Amends: [ADR-0466](../../coordination/sync/0466-coordinate-cross-host-knowledge-convergence-with-a-hub-owner-lease.md) (how the owner merges and recognizes publication), [ADR-0594](0594-keep-knowledge-publication-moving-and-apply-owner-rules-on-every-host.md) (publication progress), [ADR-0596](0596-recover-knowledge-publication-from-failed-checks.md) (failure detail and retry)
+Amended by: [ADR-0686](publication/0686-hold-knowledge-publication-merges-while-a-cli-release-is-in-flight.md)
 Applies: [ADR-0602](0602-wait-on-change-tokens-and-guard-idle-timers.md) (no timer on external state that sends no push)
 Related: [ADR-0473](../documents/0473-publish-knowledge-within-its-write-scope-and-never-rewrite-a-tool-generated-document.md), [ADR-0482](../semantics/0482-absorb-squash-merged-semantic-candidates-and-type-verification-source-changes.md) (the same squash recognition for semantic candidates)
 

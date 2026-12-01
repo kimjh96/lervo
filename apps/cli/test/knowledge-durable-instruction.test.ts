@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { access, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
@@ -276,6 +277,84 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
     });
     expect(newer.result!.reasonIds).toContain("replacement_not_declared");
     await expect(access(resolve(root, older.result!.targetPath!))).resolves.toBeUndefined();
+  });
+
+  it("commits a retirement, and refuses one off the base branch instead of leaving a deletion (issue #834)", async () => {
+    const root = await repository();
+    const git = (...args: string[]) =>
+      execFileSync(
+        "git",
+        ["-C", root, "-c", "user.name=T", "-c", "user.email=t@lervo.invalid", ...args],
+        {
+          encoding: "utf8",
+        },
+      );
+    git("init", "-q", "-b", "main");
+    git("add", "-A");
+    git("commit", "-q", "-m", "chore: start");
+    const rule = await intake(root, "Use Conventional Commits for every repository commit.");
+    expect(rule.result).toMatchObject({ status: "applied" });
+    const path = rule.result!.targetPath!;
+    expect(git("status", "--porcelain")).toBe("");
+    const retire = async () => {
+      const stdout: string[] = [];
+      const stderr: string[] = [];
+      const code = await runCli(
+        ["knowledge", "instruction", "retire", rule.result!.ruleId!, "--json"],
+        {
+          cwd: root,
+          stdout: (message) => stdout.push(message),
+          stderr: (message) => stderr.push(message),
+        },
+      );
+      return { code, stdout: stdout.join(""), stderr: stderr.join("") };
+    };
+    // Off the base branch Lervo commits nothing, so it deletes nothing either.
+    git("checkout", "-q", "-b", "feature");
+    expect((await retire()).code).not.toBe(0);
+    await expect(access(resolve(root, path))).resolves.toBeUndefined();
+    expect(git("status", "--porcelain")).toBe("");
+    // On the base branch the deletion lands in its own commit, never only in the working tree.
+    git("checkout", "-q", "main");
+    const retired = await retire();
+    expect(retired.code, retired.stderr).toBe(0);
+    expect(JSON.parse(retired.stdout)).toMatchObject({
+      status: "retired",
+      commitHash: expect.any(String),
+    });
+    await expect(access(resolve(root, path))).rejects.toMatchObject({ code: "ENOENT" });
+    expect(git("status", "--porcelain")).toBe("");
+    expect(git("log", "-1", "--format=%s")).toBe("docs: retire an owner rule\n");
+  });
+
+  it("keeps a rule whose retirement commit fails after staging the deletion (issue #834)", async () => {
+    const root = await repository();
+    const git = (...args: string[]) =>
+      execFileSync(
+        "git",
+        ["-C", root, "-c", "user.name=T", "-c", "user.email=t@lervo.invalid", ...args],
+        { encoding: "utf8" },
+      );
+    git("init", "-q", "-b", "main");
+    git("add", "-A");
+    git("commit", "-q", "-m", "chore: start");
+    const rule = await intake(root, "Use Conventional Commits for every repository commit.");
+    const path = rule.result!.targetPath!;
+    const before = await readFile(resolve(root, path), "utf8");
+    // Signing fails, so `git commit` fails after Lervo staged the deletion.
+    git("config", "commit.gpgsign", "true");
+    git("config", "gpg.program", "false");
+    const stderr: string[] = [];
+    expect(
+      await runCli(["knowledge", "instruction", "retire", rule.result!.ruleId!, "--json"], {
+        cwd: root,
+        stdout: () => undefined,
+        stderr: (message) => stderr.push(message),
+      }),
+    ).not.toBe(0);
+    expect(stderr.join("")).toContain("could not be committed; the rule is kept");
+    expect(await readFile(resolve(root, path), "utf8")).toBe(before);
+    expect(git("status", "--porcelain")).toBe("");
   });
 
   it("replaces a conflicting older rule, and retire undoes the newer one", async () => {
