@@ -23,6 +23,7 @@ import {
 import { conversationAncestors } from "./conversation-ancestry.js";
 import { hostedProviderModes } from "./hosted-session-adapters.js";
 import { listWorktrees, type WorktreeListing } from "./workspace-start-effects.js";
+import { repositoryKnowledgeEmptyHost } from "./repository-knowledge-empty-host.js";
 import { worktreeIn } from "./workspace-worktree.js";
 import { workstreamTitle } from "./workstream-title.js";
 
@@ -33,6 +34,8 @@ const MAX_RECORD_FILE_BYTES = 1024 * 1024;
 export interface RepositorySummary {
   projectId: string;
   name: string;
+  /** This host has none of the repository's Lervo knowledge (ADR-0687, "A fresh host"). */
+  knowledgeEmptyHost?: boolean;
 }
 
 export interface WorkspaceSummary {
@@ -93,12 +96,15 @@ export async function listRepositories(): Promise<{ repositories: RepositorySumm
         state: "absent" as const,
       }));
       const profile = read.state === "present" ? read.profile : null;
+      const emptyHost = await repositoryKnowledgeEmptyHost(projectId, repositoryRoot);
       return {
         projectId,
         name,
         displayName: profile?.displayName ?? name,
         mark: profile?.mark ?? null,
         root: repositoryRoot,
+        // Unreadable stays unsaid: the interface shows no notice it cannot stand behind.
+        ...(emptyHost === null ? {} : { knowledgeEmptyHost: emptyHost }),
       };
     }),
   );
