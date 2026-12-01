@@ -1,0 +1,170 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+
+import { FileSystemCas } from "@lervo/cas";
+import { SQLiteEventStore } from "@lervo/event-store-sqlite";
+import {
+  applyInitPlan,
+  createInitPlan,
+  loadProjectManifest,
+  resolveProjectPaths,
+} from "@lervo/project";
+import type { ProjectStorage } from "@lervo/project-storage";
+import type { AgentMemoryEntry } from "@lervo/repository-knowledge";
+import { afterEach, describe, expect, it } from "vitest";
+
+import {
+  AgentMemoryError,
+  readAgentMemory,
+  recordAgentMemory,
+  type AgentMemoryEvidenceCheck,
+} from "../src/agent-memory-store.js";
+import { KnowledgeStoreError, readKnowledgeStore } from "../src/knowledge-store.js";
+
+// ADR-0693: an agent's memory is one `agent_memory` item per agent and subject, written at 21.
+
+const roots: string[] = [];
+const opened: { close(): unknown }[] = [];
+afterEach(async () => {
+  await Promise.all(opened.splice(0).map((handle) => handle.close()));
+  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+});
+
+const agentId = `agt_${"a".repeat(24)}`;
+const other = `agt_${"b".repeat(24)}`;
+const verified: AgentMemoryEvidenceCheck = async () => ({ verdict: "verified" });
+
+async function project(writer: 20 | 21 = 21): Promise<ProjectStorage> {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-agent-memory-"));
+  roots.push(root);
+  await applyInitPlan(await createInitPlan({ root, projectId: "prj_agent_memory01" }));
+  const paths = resolveProjectPaths(root);
+  const events = await SQLiteEventStore.open({
+    path: paths.eventDatabase,
+    projectId: (await loadProjectManifest(root)).projectId,
+    writableEventSchemaVersion: writer,
+  });
+  opened.push(events);
+  return {
+    manifest: await loadProjectManifest(root),
+    paths,
+    events,
+    artifacts: await FileSystemCas.open(paths.cas),
+    writableEventSchemaVersion: writer,
+    close: async () => {},
+  };
+}
+
+function entry(overrides: Partial<AgentMemoryEntry> = {}): AgentMemoryEntry {
+  return {
+    schemaVersion: 1,
+    agentId,
+    workspaceId: null,
+    subject: "knowledge-store/schema-21",
+    kind: "commitment",
+    text: "Open the schema 21 pull request and ask Orin to review it.",
+    scope: { paths: [], actions: [] },
+    source: { origin: "agent_record", sessionDigest: null, workDigest: null, evidence: [] },
+    anchors: [],
+    closesOn: [{ kind: "pull_request", repository: "kimjh96/lervo", number: 888 }],
+    level: "agent",
+    recordedAt: "2026-12-01T10:00:00.000Z",
+    ...overrides,
+  };
+}
+
+const result = (text: string) =>
+  entry({
+    kind: "result",
+    text,
+    closesOn: [],
+    source: {
+      origin: "agent_record",
+      sessionDigest: null,
+      workDigest: null,
+      evidence: [{ kind: "pull_request", repository: "kimjh96/lervo", number: 888 }],
+    },
+    recordedAt: "2026-12-01T11:00:00.000Z",
+  });
+
+describe("agent memory in the knowledge store (ADR-0693)", () => {
+  it("merges a later entry on the same subject into one item, as a new version", async () => {
+    const storage = await project();
+    const first = await recordAgentMemory(storage, { entry: entry(), checkEvidence: verified });
+    expect(first).toMatchObject({ outcome: "recorded", version: 1 });
+    // A result on the subject closes the commitment: the same item, a new version.
+    const second = await recordAgentMemory(storage, {
+      entry: result("Opened #888 with schema 21 and its reader test."),
+      checkEvidence: verified,
+    });
+    expect(second).toMatchObject({ outcome: "recorded", itemId: first.itemId, version: 2 });
+    const ledger = readKnowledgeStore(storage);
+    expect([...ledger.items.values()].filter((item) => item.kind === "agent_memory")).toHaveLength(
+      1,
+    );
+    expect(ledger.history.get(first.itemId)?.map((change) => change.version)).toEqual([1, 2]);
+    const stored = await readAgentMemory(storage, agentId);
+    expect(stored.entries).toHaveLength(1);
+    expect(stored.entries[0]).toMatchObject({ version: 2, entry: { kind: "result" } });
+    // Every store event goes out at 21 once the writer selects it.
+    const versions = storage.events
+      .list({ afterSeq: 0, limit: 50 })
+      .filter((event) => event.type.startsWith("knowledge."))
+      .map((event) => event.schemaVersion);
+    expect(new Set(versions)).toEqual(new Set([21]));
+  });
+
+  it("changes nothing for a repeat, and reads only the asking agent's entries", async () => {
+    const storage = await project();
+    await recordAgentMemory(storage, { entry: entry(), checkEvidence: verified });
+    const again = await recordAgentMemory(storage, {
+      entry: entry({ recordedAt: "2026-12-01T12:00:00.000Z" }),
+      checkEvidence: verified,
+    });
+    expect(again).toMatchObject({ outcome: "unchanged", version: 1 });
+    await recordAgentMemory(storage, { entry: entry({ agentId: other }), checkEvidence: verified });
+    expect((await readAgentMemory(storage, agentId)).entries).toHaveLength(1);
+    expect((await readAgentMemory(storage, other)).entries).toHaveLength(1);
+    expect(readKnowledgeStore(storage).version).toBe(2);
+  });
+
+  it("refuses a result without evidence that shows it, and writes nothing", async () => {
+    const storage = await project();
+    await expect(
+      recordAgentMemory(storage, {
+        entry: entry({ kind: "result", closesOn: [] }),
+        checkEvidence: verified,
+      }),
+    ).rejects.toMatchObject({ code: "agent_memory_invalid" });
+    await expect(
+      recordAgentMemory(storage, {
+        entry: result("Merged #888."),
+        checkEvidence: async () => ({ verdict: "missing" }),
+      }),
+    ).rejects.toMatchObject({ code: "agent_memory_evidence_missing" });
+    expect(readKnowledgeStore(storage).version).toBe(0);
+  });
+
+  it("never records an entry whose evidence check could not finish", async () => {
+    const storage = await project();
+    const refused = recordAgentMemory(storage, {
+      entry: result("Merged #888."),
+      checkEvidence: async () => ({ verdict: "unverified", reason: "network" }),
+    });
+    await expect(refused).rejects.toBeInstanceOf(AgentMemoryError);
+    await expect(refused).rejects.toMatchObject({
+      code: "agent_memory_evidence_unverified",
+      message: expect.stringContaining("network"),
+    });
+    expect(readKnowledgeStore(storage).version).toBe(0);
+  });
+
+  it("writes no memory before the repository's writer selects schema 21", async () => {
+    const storage = await project(20);
+    await expect(
+      recordAgentMemory(storage, { entry: entry(), checkEvidence: verified }),
+    ).rejects.toBeInstanceOf(KnowledgeStoreError);
+    expect(readKnowledgeStore(storage).version).toBe(0);
+  });
+});

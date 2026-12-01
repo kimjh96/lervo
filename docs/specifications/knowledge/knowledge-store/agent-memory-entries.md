@@ -1,0 +1,56 @@
+# Agent memory entries
+
+Status: `active`
+As of: 2026-12-01
+
+This page holds the stored form of an agent's memory for [ADR-0693](../../../decisions/knowledge/store/0693-keep-agent-memory-as-merged-entries-in-the-knowledge-store.md) and the command an agent records one with. [Agent memory](agent-memory.md) sets the directions; capture, delivery, and recall build on what this page defines.
+
+## The item
+
+An entry is the content of an `agent_memory` item in the project's knowledge store. Its item ID is `memory_` and the first 24 hex digits of the sha256 of the agent ID and the subject. One agent's entries on one subject are therefore one item: a later entry is a new version of it. It merges, never adds, and the earlier version stays in history. Recording the same entry again, apart from its record time, changes nothing.
+
+The content is canonical JSON in CAS. Events carry only the item ID and its content hash, never the text ([events](events.md)).
+
+| Field           | Meaning                                                                                                                                                                                                           |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `schemaVersion` | `1`.                                                                                                                                                                                                              |
+| `agentId`       | The agent whose memory it is.                                                                                                                                                                                     |
+| `workspaceId`   | The conversation it came from, or `null`.                                                                                                                                                                         |
+| `subject`       | A short lowercase key, such as `knowledge-store/schema-21`: 1 to 80 characters of `a-z`, `0-9`, `.`, `_`, `/`, and `-`.                                                                                           |
+| `kind`          | `result`, `decision`, `feedback` (a correction the agent received), or `commitment`.                                                                                                                              |
+| `text`          | Trimmed, 1 to 600 characters.                                                                                                                                                                                     |
+| `scope`         | `paths` (repository-relative globs, as rules use) and `actions` (`edit`, `commit`, `push`, `merge`, `claim`); empty is unscoped.                                                                                  |
+| `source`        | `origin` (`agent_record`, `turn_capture`, or `observed`), the sha256 `sessionDigest` and the turn's `workDigest` when known, and `evidence`.                                                                      |
+| `anchors`       | The live state the entry is about, in the anchor shape of [Lervo ADE rooms](../../execution/product-surfaces/ade-rooms.md): a pull request with an optional commit, a plan item, a tag, or a file and its sha256. |
+| `closesOn`      | For a commitment only: the anchors whose change closes it, such as a merge.                                                                                                                                       |
+| `level`         | `agent`. `role` and `repository` arrive with ADR-0693 decision 8.                                                                                                                                                 |
+| `recordedAt`    | When it was recorded.                                                                                                                                                                                             |
+
+Each list holds at most 16 items.
+
+## Evidence
+
+Evidence is a commit, a pull request, a plan item, a tag, or a file and its sha256. Lervo checks every piece before it writes, and never takes an agent's word for a result:
+
+- A **commit** must exist in the checkout, and a **tag** must point at a commit.
+- A **plan item** must exist in the plan ledger. For a result it must be `done`.
+- A **pull request** must exist on the forge. For a result it must be open or merged; one closed unmerged shows none.
+- A **file** must have the named content hash. A file supports a decision or feedback but never proves a result.
+
+A result must name at least one commit, pull request, tag, or plan item. Named evidence that does not exist refuses the entry with `agent_memory_evidence_missing`. A check that could not finish, such as an unreachable forge, refuses it with `agent_memory_evidence_unverified` and its reason. Nothing is written in either case, and nothing is passed unchecked.
+
+## Writing
+
+Memory is written only once the repository's event writer selects schema 21. Below it, recording fails with `knowledge_store_inactive`, and nothing is written. From 21, every store event is written at 21. Each entry is a store version of its own: a Lervo-derived write (`origin: lervo`) on the local writer, so it never conflicts with an owner statement.
+
+## Recording an entry
+
+An agent records an entry itself, as bookkeeping it never asks the owner to do:
+
+```text
+lervo agent memory record --kind <result|decision|feedback|commitment> --subject <subject> (--text <text> | --stdin) [--evidence <ref>...] [--anchor <ref>...] [--closes-on <ref>...] [--path <glob>...] [--action <action>...] [--agent <agent-id>] [--conversation <wsp-id>] [--session <provider-session-id>] [--root <path>] [--json]
+```
+
+A reference is `commit:<sha>`, `pr:<n>` or `pr:<owner>/<repo>#<n>` with an optional `@<sha>`, `plan:<pli_…>`, `tag:<name>`, or `file:<path>`. A bare `pr:<n>` names the `origin` remote's GitHub repository. A `file:` reference takes the file's current content hash. A commit is evidence only, never an anchor. The agent comes from `LERVO_AGENT_ID` and the conversation from `LERVO_CONVERSATION_ID`; a session with no agent identity, such as the owner's terminal, records nothing.
+
+Until delivery and recall ship (ADR-0693 rollout step 5), recorded entries are stored and reach no session.
