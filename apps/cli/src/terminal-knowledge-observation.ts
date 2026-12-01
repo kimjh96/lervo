@@ -1,0 +1,197 @@
+// `injected` from adapter evidence only (ADR-0687, delivery, "Observing injection and use"): after a
+// turn, a detached process reads each session's provider transcript from where its deliveries were
+// made and records which loaded rules reached the model whole. Hooks never parse transcripts.
+import { constants } from "node:fs";
+import { open } from "node:fs/promises";
+
+import { openKnowledgeStoreStorage } from "@lervo/project-storage";
+import { sha256 } from "@lervo/repository-knowledge";
+import {
+  knowledgeStoreWritable,
+  readDeliverableKnowledgeRules,
+  recordKnowledgeDeliveryObservation,
+} from "@lervo/repository-knowledge-runtime";
+
+import { knowledgeReading } from "./terminal-knowledge-hooks.js";
+import {
+  acquireKnowledgeObserver,
+  listPendingKnowledgeObservations,
+  readTerminalKnowledgeSession,
+  writeTerminalKnowledgeSession,
+  type PendingKnowledgeObservation,
+  type TerminalKnowledgeObservation,
+} from "./terminal-knowledge-session.js";
+import { resolveTerminalRoots } from "./terminal-roots.js";
+
+/** The most transcript one session's observation reads; a longer stretch leaves the rest unknown. */
+const MAXIMUM_TRANSCRIPT_BYTES = 16 * 1024 * 1024;
+
+/** The transcript from `offset`, whole lines only, or null when it cannot be read safely. */
+async function transcriptLines(
+  path: string,
+  offset: number,
+): Promise<{ size: number; lines: string[] } | null> {
+  let handle;
+  try {
+    handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    const stats = await handle.stat();
+    if (!stats.isFile()) return null;
+    const length = Math.max(0, Math.min(stats.size - offset, MAXIMUM_TRANSCRIPT_BYTES));
+    const buffer = Buffer.alloc(length);
+    await handle.read(buffer, 0, length, offset);
+    return { size: stats.size, lines: buffer.toString("utf8").split("\n") };
+  } catch {
+    return null;
+  } finally {
+    await handle?.close();
+  }
+}
+
+/**
+ * Which pending deliveries the transcript can now settle, and for each the rules it shows. A rule
+ * is observed only when its text, as delivered, appears whole in context the model received; a
+ * rule whose text changed since cannot be matched and stays unknown.
+ */
+export function settleKnowledgeObservations(input: {
+  pending: readonly PendingKnowledgeObservation[];
+  transcriptSize: number;
+  contexts: readonly string[];
+  currentRules: ReadonlyMap<string, { contentHash: string; text: string }>;
+}): { pending: PendingKnowledgeObservation; observed: string[]; unknown: string[] }[] {
+  return input.pending
+    .filter((entry) => input.transcriptSize > entry.transcriptOffset)
+    .map((entry) => {
+      const observed: string[] = [];
+      const unknown: string[] = [];
+      for (const { ruleId, contentHash } of entry.rules) {
+        const current = input.currentRules.get(ruleId);
+        const text = current?.contentHash === contentHash ? current.text.trim() : null;
+        if (text !== null && input.contexts.some((context) => context.includes(text)))
+          observed.push(ruleId);
+        else unknown.push(ruleId);
+      }
+      return { pending: entry, observed, unknown };
+    });
+}
+
+async function observeSession(
+  evidenceRoot: string,
+  observation: TerminalKnowledgeObservation,
+  /** Records one settled delivery; false when it was observed already and nothing was written. */
+  record: (pending: PendingKnowledgeObservation, observed: string[], unknown: string[]) => boolean,
+  currentRules: ReadonlyMap<string, { contentHash: string; text: string }>,
+): Promise<number> {
+  const reading = knowledgeReading(observation.provider);
+  if (reading === null) return 0;
+  const offset = Math.min(...observation.pending.map((entry) => entry.transcriptOffset));
+  const transcript = await transcriptLines(observation.transcriptPath, offset);
+  if (transcript === null) return 0;
+  const settled = settleKnowledgeObservations({
+    pending: observation.pending,
+    transcriptSize: transcript.size,
+    contexts: reading.modelContexts(transcript.lines),
+    currentRules,
+  });
+  let recorded = 0;
+  for (const { pending, observed, unknown } of settled)
+    if (record(pending, observed, unknown)) recorded += 1;
+  if (settled.length === 0) return 0;
+  // Re-read, so a delivery the session made meanwhile stays pending.
+  const done = new Set(
+    settled.map(({ pending }) => `${pending.turnDigest}@${pending.transcriptOffset}`),
+  );
+  const current = await readTerminalKnowledgeSession(
+    evidenceRoot,
+    observation.provider,
+    observation.providerSessionId,
+  );
+  if (current.observation !== undefined)
+    await writeTerminalKnowledgeSession(
+      evidenceRoot,
+      observation.provider,
+      observation.providerSessionId,
+      {
+        ...current,
+        observation: {
+          ...current.observation,
+          pending: current.observation.pending.filter(
+            (entry) => !done.has(`${entry.turnDigest}@${entry.transcriptOffset}`),
+          ),
+        },
+      },
+    );
+  return recorded;
+}
+
+/** Each session and turn already observed, so a delivery is recorded once. */
+function observedTurns(storage: Awaited<ReturnType<typeof openKnowledgeStoreStorage>>) {
+  const turns = new Set<string>();
+  for (let afterSeq = 0; ;) {
+    const page = storage.events.list({
+      afterSeq,
+      limit: 500,
+      types: ["knowledge.delivery.observed"],
+    });
+    for (const event of page)
+      turns.add(`${String(event.payload.sessionDigest)}\0${String(event.payload.turnDigest)}`);
+    if (page.length < 500) return turns;
+    afterSeq = page.at(-1)!.seq;
+  }
+}
+
+/**
+ * Records `knowledge.delivery.observed` for every delivery of this checkout's sessions that its
+ * transcript can settle, and returns how many it recorded. Below writer schema 19 nothing can be
+ * recorded, so the deliveries stay pending.
+ */
+export async function observeTerminalKnowledgeDeliveries(cwd: string, now = new Date()) {
+  const { evidenceRoot, executionRoot } = await resolveTerminalRoots(cwd);
+  const observations = await listPendingKnowledgeObservations(evidenceRoot);
+  if (observations.length === 0) return 0;
+  // One observer per checkout; another one running settles the same deliveries.
+  const release = await acquireKnowledgeObserver(evidenceRoot);
+  if (release === null) return 0;
+  const storage = await openKnowledgeStoreStorage(evidenceRoot).catch(async (error) => {
+    await release();
+    throw error;
+  });
+  try {
+    if (!knowledgeStoreWritable(storage)) return 0;
+    // A hook that rewrote a session's state may bring back a delivery already settled; it is
+    // dropped without a second record.
+    const observed = observedTurns(storage);
+    const rules = await readDeliverableKnowledgeRules(storage, executionRoot);
+    const currentRules = new Map(
+      rules.rules.map((rule) => [rule.ruleId, { contentHash: rule.contentHash, text: rule.text }]),
+    );
+    let recorded = 0;
+    for (const observation of observations)
+      recorded += await observeSession(
+        evidenceRoot,
+        observation,
+        (pending, observedRules, unknownRules) => {
+          const sessionDigest = sha256(observation.providerSessionId);
+          const key = `${sessionDigest}\0${pending.turnDigest}`;
+          if (observed.has(key)) return false;
+          observed.add(key);
+          recordKnowledgeDeliveryObservation(
+            storage,
+            {
+              sessionDigest,
+              turnDigest: pending.turnDigest,
+              version: pending.version,
+              observedRuleIds: observedRules,
+              unknownRuleIds: unknownRules,
+            },
+            now,
+          );
+          return true;
+        },
+        currentRules,
+      ).catch(() => 0);
+    return recorded;
+  } finally {
+    await storage.close();
+    await release();
+  }
+}

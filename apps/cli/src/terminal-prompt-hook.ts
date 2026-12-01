@@ -42,6 +42,7 @@ async function promptContextWithKnowledge(input: {
   timing: TerminalStageObservationPort;
   observationId: string;
   agentId: string | null;
+  transcriptPath: string | undefined;
   deadlineMs: number;
   occurredAt: string;
 }): Promise<PreparedTerminalPromptContext> {
@@ -61,6 +62,7 @@ async function promptContextWithKnowledge(input: {
       provider: input.provider,
       providerSessionId: input.providerSessionId,
       agentId: input.agentId,
+      ...(input.transcriptPath === undefined ? {} : { transcriptPath: input.transcriptPath }),
       deadline: input.deadlineMs,
       now: new Date(input.occurredAt),
     }),
@@ -122,6 +124,7 @@ export async function prepareAndRecordTerminalPrompt({
       timing,
       observationId,
       agentId,
+      transcriptPath,
       deadlineMs,
       occurredAt,
     }),

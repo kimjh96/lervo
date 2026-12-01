@@ -296,3 +296,33 @@ export function recordKnowledgeDelivery(
     occurredAt: now.toISOString(),
   });
 }
+
+/** What the provider's transcript showed of one delivery (delivery, "Observing injection and use"). */
+export interface KnowledgeDeliveryObservation {
+  sessionDigest: string;
+  turnDigest: string;
+  version: number;
+  /** Loaded rules whose delivered text the transcript shows the model received whole. */
+  observedRuleIds: readonly string[];
+  /** Loaded rules the transcript does not show, or whose text changed since. */
+  unknownRuleIds: readonly string[];
+}
+
+/**
+ * Records `knowledge.delivery.observed` from adapter evidence only: the delivered text in the
+ * provider's own transcript as context the model received. Absence means injection is unknown.
+ */
+export function recordKnowledgeDeliveryObservation(
+  storage: KnowledgeStoreStorage,
+  observation: KnowledgeDeliveryObservation,
+  now: Date = new Date(),
+): string {
+  requireWritable(storage);
+  return append(storage, "knowledge.delivery.observed", {
+    ...observation,
+    observedRuleIds: [...new Set(observation.observedRuleIds)].sort(),
+    unknownRuleIds: [...new Set(observation.unknownRuleIds)].sort(),
+    evidence: "provider_transcript_match",
+    occurredAt: now.toISOString(),
+  });
+}

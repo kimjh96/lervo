@@ -78,6 +78,11 @@ export function parseTerminalHookIngress(
         !parsed.cwd.includes("\0")
           ? parsed.cwd
           : null,
+      ...(typeof parsed.transcript_path === "string" &&
+      parsed.transcript_path.length <= 4096 &&
+      !parsed.transcript_path.includes("\0")
+        ? { transcriptPath: parsed.transcript_path }
+        : {}),
     };
   }
   if (parsed.hook_event_name === "SessionStart")

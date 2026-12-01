@@ -30,6 +30,12 @@ export interface KnowledgeDeliveryReading {
   readonly contextResetSources: readonly KnowledgeSessionStartSource[];
   /** What one tool call does, in order; empty for a call delivery has nothing to say about. */
   toolCalls(toolName: string, input: unknown, workingDirectory: string): KnowledgeToolCall[];
+  /**
+   * The hook context the provider recorded as given to the model, from the transcript lines a
+   * delivery was followed by. Output the provider cut or moved to a file is not returned, so a
+   * rule found here reached the model whole (`provider_transcript_match`).
+   */
+  modelContexts(transcriptLines: readonly string[]): string[];
   /** The hook output that adds `context` to the model's context with the tool's result. */
   contextAnswer(context: string): string;
   /** The hook output that refuses the call with `reason`, which the model reads. */

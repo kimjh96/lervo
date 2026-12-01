@@ -30,6 +30,8 @@ export interface ParsedPreToolUseInput {
   toolUseId: string | null;
   /** The session's working directory when the call was made. */
   workingDirectory: string | null;
+  /** The provider transcript, where the delivered context is later observed (ADR-0687). */
+  transcriptPath?: string;
 }
 
 /**

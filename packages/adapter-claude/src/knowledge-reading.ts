@@ -141,6 +141,31 @@ export function claudeKnowledgeToolCalls(
   return [];
 }
 
+/**
+ * Claude Code records each hook's added context as an `attachment` of type
+ * `hook_additional_context`, whose `content` is what the model received. A line that is not JSON,
+ * or any other record, contributes nothing.
+ */
+export function claudeModelContexts(transcriptLines: readonly string[]): string[] {
+  const contexts: string[] = [];
+  for (const line of transcriptLines) {
+    if (!line.includes('"hook_additional_context"')) continue;
+    let record: { type?: unknown; attachment?: { type?: unknown; content?: unknown } };
+    try {
+      record = JSON.parse(line) as typeof record;
+    } catch {
+      continue;
+    }
+    if (record.type !== "attachment" || record.attachment?.type !== "hook_additional_context")
+      continue;
+    const content = record.attachment.content;
+    if (typeof content === "string") contexts.push(content);
+    else if (Array.isArray(content))
+      for (const part of content) if (typeof part === "string") contexts.push(part);
+  }
+  return contexts;
+}
+
 /** Claude Code's knowledge reading, for the terminal hook runtime. */
 export const claudeKnowledge: KnowledgeDeliveryReading = {
   contextCharacterLimit: CLAUDE_CONTEXT_CHARACTER_LIMIT,
@@ -148,6 +173,7 @@ export const claudeKnowledge: KnowledgeDeliveryReading = {
   // A resume keeps the transcript, so the model still holds what it was given.
   contextResetSources: ["startup", "clear", "compact"],
   toolCalls: claudeKnowledgeToolCalls,
+  modelContexts: claudeModelContexts,
   contextAnswer: (context) =>
     `${JSON.stringify({
       hookSpecificOutput: { hookEventName: "PreToolUse", additionalContext: context },

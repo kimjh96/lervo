@@ -1,164 +1,22 @@
-import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
-import { promisify } from "node:util";
 
 import { claudeKnowledge } from "@lervo/adapter-claude/knowledge";
-import { applyInitPlan, createInitPlan } from "@lervo/project";
-import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import { KNOWLEDGE_HOOK_TOOLS } from "@lervo/repository-knowledge";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { runEventContractCommand } from "../src/event-contract-command.js";
 import { runKnowledgeAck, runKnowledgeRules } from "../src/knowledge-store-command.js";
-import { runTerminalHookCommand } from "../src/terminal-hook-command.js";
 import { promptKnowledge } from "../src/terminal-knowledge-hooks.js";
-import { DisabledTerminalStageObservation } from "../src/terminal-stage-observation.js";
-import type { CliIo } from "../src/types.js";
-
-const execute = promisify(execFile);
-const roots: string[] = [];
-const configured = process.env.LERVO_USER_STATE_DIRECTORY;
-let stateDirectory = "";
-beforeEach(async () => {
-  stateDirectory = await mkdtemp(resolve(tmpdir(), "lervo-knowledge-delivery-state-"));
-  roots.push(stateDirectory);
-  process.env.LERVO_USER_STATE_DIRECTORY = stateDirectory;
-});
-afterEach(async () => {
-  if (configured === undefined) delete process.env.LERVO_USER_STATE_DIRECTORY;
-  else process.env.LERVO_USER_STATE_DIRECTORY = configured;
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
-});
-
-const required = `rule_${"1".repeat(24)}`;
-const pathRule = `rule_${"2".repeat(24)}`;
-const commitRule = `rule_${"3".repeat(24)}`;
-
-function ruleText(ruleId: string, title: string, fields: string, body: string): string {
-  return `---\nlervo:\n  durableInstruction:\n    ruleId: ${ruleId}\n${fields}---\n\n# ${title}\n\n${body}\n`;
-}
-
-const RULES = new Map([
-  [
-    required,
-    ruleText(
-      required,
-      "Answer the owner in Korean",
-      "    weight: required\n",
-      "Respond in Korean.",
-    ),
-  ],
-  [
-    pathRule,
-    ruleText(
-      pathRule,
-      "Keep CLI modules small",
-      "    scope:\n      paths: [apps/**]\n",
-      "Split CLI modules by responsibility.",
-    ),
-  ],
-  [
-    commitRule,
-    ruleText(
-      commitRule,
-      "Follow the commit convention",
-      "    scope:\n      actions: [commit]\n",
-      "Use Conventional Commits.",
-    ),
-  ],
-]);
-
-function io(root: string, stdin = "") {
-  const stdout: string[] = [];
-  const stderr: string[] = [];
-  const value: CliIo = {
-    cwd: root,
-    stdin: async () => stdin,
-    stdout: (message) => stdout.push(message),
-    stderr: (message) => stderr.push(message),
-  };
-  return { value, stdout, stderr };
-}
-
-/** A committed repository with three owner rule files and its writer at event schema 20. */
-async function repository(): Promise<string> {
-  const root = await mkdtemp(resolve(tmpdir(), "lervo-knowledge-delivery-"));
-  roots.push(root);
-  await applyInitPlan(await createInitPlan({ root, projectId: "prj_knowledgedeliv1" }));
-  const git = (...args: string[]) =>
-    execute("git", ["-C", root, "-c", "user.name=T", "-c", "user.email=t@lervo.invalid", ...args]);
-  await git("init", "-q", "-b", "main");
-  await mkdir(resolve(root, "docs/instructions/generated"), { recursive: true });
-  await mkdir(resolve(root, "apps"), { recursive: true });
-  await writeFile(resolve(root, "apps/a.ts"), "export {};\n");
-  for (const [ruleId, text] of RULES)
-    await writeFile(resolve(root, `docs/instructions/generated/${ruleId}.md`), text);
-  await git("add", "docs", "apps");
-  await git("commit", "-q", "-m", "fixture");
-  const evidence = io(root);
-  expect(await runEventContractCommand(["evidence", "--json"], evidence.value)).toBe(0);
-  const plan = io(root, evidence.stdout.join(""));
-  expect(
-    await runEventContractCommand(
-      ["activate", "--stdin", "--schema-version", "20", "--json"],
-      plan.value,
-    ),
-  ).toBe(0);
-  const planId = JSON.parse(plan.stdout.join("")).planId as string;
-  const applied = io(root, evidence.stdout.join(""));
-  expect(
-    await runEventContractCommand(
-      ["activate", "--stdin", "--schema-version", "20", "--apply", planId, "--json"],
-      applied.value,
-    ),
-  ).toBe(0);
-  return root;
-}
-
-async function hook(root: string, args: string[], input: Record<string, unknown>) {
-  const output = io(root, JSON.stringify({ session_id: "session-1", ...input }));
-  expect(
-    await runTerminalHookCommand(
-      ["--provider", "claude", "--contract", "2", ...args],
-      output.value,
-      {
-        createTerminalStageObservation: () => new DisabledTerminalStageObservation(),
-      },
-    ),
-  ).toBe(0);
-  return JSON.parse(output.stdout.join("")) as {
-    hookSpecificOutput?: {
-      additionalContext?: string;
-      permissionDecision?: string;
-      permissionDecisionReason?: string;
-    };
-  };
-}
-
-const tool = (root: string, tool_name: string, tool_input: Record<string, unknown>) =>
-  hook(root, ["--knowledge"], {
-    hook_event_name: "PreToolUse",
-    tool_name,
-    tool_input,
-    tool_use_id: `toolu_${tool_name}`,
-    cwd: root,
-  });
-
-const sessionStart = (root: string, source: string) =>
-  hook(root, [], { hook_event_name: "SessionStart", source });
-
-async function deliveries(root: string) {
-  const storage = await openKnowledgeStoreStorage(root);
-  try {
-    return storage.events
-      .list({ afterSeq: 0, limit: 100, types: ["knowledge.delivery.recorded"] })
-      .map((event) => event.payload as Record<string, unknown>);
-  } finally {
-    await storage.close();
-  }
-}
+import {
+  deliveries,
+  io,
+  pathRule,
+  repository,
+  required,
+  sessionStart,
+  tool,
+} from "./knowledge-delivery-fixture.js";
 
 describe("knowledge delivery through terminal hooks (ADR-0687)", () => {
   it("declares the same pre-tool tools in the installer and the adapter", () => {
@@ -246,6 +104,19 @@ describe("knowledge delivery through terminal hooks (ADR-0687)", () => {
       expect(read.hookSpecificOutput?.additionalContext).toContain("Split CLI modules");
     } finally {
       await rm(link, { force: true });
+    }
+  });
+
+  it("keeps a link inside the checkout in its place, wherever it points", async () => {
+    const root = await repository();
+    const elsewhere = await mkdtemp(resolve(tmpdir(), "lervo-delivery-elsewhere-"));
+    await writeFile(resolve(elsewhere, "b.ts"), "export {};\n");
+    await symlink(elsewhere, resolve(root, "apps/shared"));
+    try {
+      const read = await tool(root, "Read", { file_path: resolve(root, "apps/shared/b.ts") });
+      expect(read.hookSpecificOutput?.additionalContext).toContain("Split CLI modules");
+    } finally {
+      await rm(elsewhere, { recursive: true, force: true });
     }
   });
 

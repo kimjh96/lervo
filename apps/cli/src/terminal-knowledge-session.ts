@@ -1,7 +1,8 @@
 // What one provider session has received from knowledge delivery (ADR-0687, delivery, "Once per
 // session"): host-private state beside the session epochs, keyed by the session's digest, emptied
 // when the provider's context no longer holds it, and pruned so a long-lived host never grows it.
-import { lstat, mkdir, readdir, readFile, rm } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, mkdir, open, readdir, readFile, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { replaceFile } from "@lervo/filesystem-durability";
@@ -18,7 +19,31 @@ export interface TerminalKnowledgeSession extends KnowledgeDeliverySessionState 
    * (`knowledgeChangeDelivery: consequential_action_only`); after, its tool calls do.
    */
   preToolHookObservedAt: string | null;
+  /**
+   * Deliveries whose arrival in the model's context is not yet checked, newest last, and where to
+   * check: the provider transcript, read from the size it had when the delivery was made.
+   */
+  observation?: TerminalKnowledgeObservation;
 }
+
+export interface PendingKnowledgeObservation {
+  turnDigest: string;
+  version: number;
+  /** The transcript size when the hook answered; the delivered context is written after it. */
+  transcriptOffset: number;
+  /** Each loaded rule and the content hash of the text delivered. */
+  rules: { ruleId: string; contentHash: string }[];
+}
+
+export interface TerminalKnowledgeObservation {
+  provider: TerminalIntegrationProvider;
+  providerSessionId: string;
+  transcriptPath: string;
+  pending: PendingKnowledgeObservation[];
+}
+
+/** Deliveries waiting to be observed per session; older ones are left unknown. */
+export const MAXIMUM_PENDING_OBSERVATIONS = 16;
 
 const SEGMENTS = [".lervo", "state", "terminal-integration", "knowledge-delivery"] as const;
 const MAXIMUM_SESSIONS = 256;
@@ -64,6 +89,61 @@ function stringRecord(value: unknown): Record<string, string> {
   );
 }
 
+function observationField(value: unknown): { observation?: TerminalKnowledgeObservation } {
+  const observation = value as Partial<TerminalKnowledgeObservation> | null;
+  if (
+    typeof observation !== "object" ||
+    observation === null ||
+    (observation.provider !== "claude" && observation.provider !== "codex") ||
+    typeof observation.providerSessionId !== "string" ||
+    typeof observation.transcriptPath !== "string" ||
+    !Array.isArray(observation.pending)
+  )
+    return {};
+  const pending = observation.pending.filter(
+    (entry): entry is PendingKnowledgeObservation =>
+      typeof entry?.turnDigest === "string" &&
+      Number.isSafeInteger(entry.version) &&
+      Number.isSafeInteger(entry.transcriptOffset) &&
+      Array.isArray(entry.rules) &&
+      entry.rules.every(
+        (rule) => typeof rule?.ruleId === "string" && typeof rule.contentHash === "string",
+      ),
+  );
+  return {
+    observation: {
+      provider: observation.provider,
+      providerSessionId: observation.providerSessionId,
+      transcriptPath: observation.transcriptPath,
+      pending: pending.slice(-MAXIMUM_PENDING_OBSERVATIONS),
+    },
+  };
+}
+
+/** Every session with deliveries still to observe, for the observer that runs after a turn. */
+export async function listPendingKnowledgeObservations(
+  root: string,
+): Promise<TerminalKnowledgeObservation[]> {
+  const directory = await stateDirectory(root, false);
+  if (directory === null) return [];
+  const found: TerminalKnowledgeObservation[] = [];
+  for (const name of await readdir(directory)) {
+    if (!/^[a-f0-9]{32}\.json$/u.test(name)) continue;
+    const stats = await lstat(resolve(directory, name)).catch(() => null);
+    if (stats === null || !stats.isFile() || stats.size > MAXIMUM_BYTES) continue;
+    try {
+      const { observation } = observationField(
+        (JSON.parse(await readFile(resolve(directory, name), "utf8")) as Record<string, unknown>)
+          .observation,
+      );
+      if (observation !== undefined && observation.pending.length > 0) found.push(observation);
+    } catch {
+      continue;
+    }
+  }
+  return found;
+}
+
 /** The session's state; a session never seen, or one whose file is unreadable, received nothing. */
 export async function readTerminalKnowledgeSession(
   root: string,
@@ -84,6 +164,7 @@ export async function readTerminalKnowledgeSession(
         : [],
       preToolHookObservedAt:
         typeof parsed.preToolHookObservedAt === "string" ? parsed.preToolHookObservedAt : null,
+      ...observationField(parsed.observation),
     };
   } catch {
     return EMPTY_TERMINAL_KNOWLEDGE_SESSION;
@@ -122,4 +203,44 @@ export async function writeTerminalKnowledgeSession(
   const path = sessionFile(root, provider, providerSessionId);
   await replaceFile(path, `${JSON.stringify(session)}\n`, { mode: 0o600, syncDirectory: false });
   await prune(directory, path.slice(directory.length + 1));
+}
+
+function processIsAlive(processId: number): boolean {
+  try {
+    process.kill(processId, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+/**
+ * The checkout's one observer slot: a release function, or null while another observer runs, whose
+ * run settles the same deliveries. A slot whose holder process is gone is taken over.
+ */
+export async function acquireKnowledgeObserver(
+  root: string,
+): Promise<(() => Promise<void>) | null> {
+  const directory = (await stateDirectory(root, true))!;
+  const path = resolve(directory, "observer.lock");
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const handle = await open(
+        path,
+        constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0),
+        0o600,
+      );
+      await handle.writeFile(`${JSON.stringify({ processId: process.pid })}\n`);
+      await handle.close();
+      return () => rm(path, { force: true });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      const holder = await readFile(path, "utf8")
+        .then((text) => (JSON.parse(text) as { processId?: unknown }).processId)
+        .catch(() => undefined);
+      if (typeof holder !== "number" || processIsAlive(holder)) return null;
+      await rm(path, { force: true });
+    }
+  }
+  return null;
 }
