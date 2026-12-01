@@ -293,7 +293,7 @@ describe("the Stop gate on an agent's commitments (ADR-0695 part 1)", () => {
     const { root, juno, orin } = await repository();
     await add(root, caller(orin), "review/908");
     // The context server's process was started from Juno's session and forwards no agent.
-    const server = { ...caller(juno), CLAUDE_CODE_SESSION_ID: sessionOf(orin) };
+    const server: NodeJS.ProcessEnv = { ...caller(juno), CLAUDE_CODE_SESSION_ID: sessionOf(orin) };
     const answer = await stop(root, server);
     expect(answer.blockReason).toContain(agentMemoryItemId(orin, "review/908"));
     expect(await recorded(root, "agent.commitment.gated")).toMatchObject([

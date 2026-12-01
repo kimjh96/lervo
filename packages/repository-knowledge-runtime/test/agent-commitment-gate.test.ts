@@ -45,7 +45,7 @@ const now = new Date("2026-12-01T12:00:00.000Z");
 const since = "2026-12-01T11:00:00.000Z";
 const pr = (number: number): Anchor => ({ kind: "pull_request", repository: "o/r", number });
 
-async function project(schema = 21): Promise<ProjectStorage> {
+async function project(schema: 20 | 21 = 21): Promise<ProjectStorage> {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-commitment-gate-"));
   roots.push(root);
   await applyInitPlan(await createInitPlan({ root, projectId: "prj_commitment_gate1" }));
