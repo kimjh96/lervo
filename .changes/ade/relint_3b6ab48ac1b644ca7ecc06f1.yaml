@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_3b6ab48ac1b644ca7ecc06f1"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "An image attached while the session host is one release behind the app shows its preview again instead of a file chip, and Stop and question answers stay available"

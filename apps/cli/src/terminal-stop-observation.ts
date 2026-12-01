@@ -44,6 +44,7 @@ import {
   openTurnTranscriptStart,
   sessionOpenTerminalTurn,
 } from "./terminal-open-turns.js";
+import { memorySessionAgent } from "./memory-session-agent.js";
 
 /** A git commit ID, or null for a revision that names none, such as a content digest. */
 function commitRevision(revision: string): string | null {
@@ -60,8 +61,8 @@ export async function recordObservedTerminalTurn(input: {
   lifecycle: TerminalLifecycleInspection;
   workspaceCheckpointEventId: string | null;
   occurredAt: string;
-  /** The Lervo agent the session runs as and its conversation, for its memory (ADR-0693). */
-  agent?: { agentId: string; conversationId: string | null } | null;
+  /** The hook process's: it locates the launch records, never names the agent (ADR-0693). */
+  environment: NodeJS.ProcessEnv;
 }): Promise<{
   eventId: string;
   referenceCount: number;
@@ -256,8 +257,8 @@ export async function recordObservedTerminalTurn(input: {
 
 /**
  * Queues a settled turn for the resident: its skill observation, and for an agent session once the
- * writer records memory, its ADR-0693 memory capture. Both read the same transcript range; the
- * owner's own terminal queues no memory.
+ * writer records memory, its ADR-0693 memory capture. Both read the same transcript range; a
+ * session whose launch record names no agent, such as the owner's own terminal, queues no memory.
  */
 async function queueSettledTurn(turn: {
   input: Parameters<typeof recordObservedTerminalTurn>[0];
@@ -280,10 +281,19 @@ async function queueSettledTurn(turn: {
     end: turn.end,
     enqueuedAt: input.occurredAt,
   });
-  if (input.agent == null || turn.writer < AGENT_MEMORY_EVENT_SCHEMA_VERSION) return;
+  if (turn.writer < AGENT_MEMORY_EVENT_SCHEMA_VERSION) return;
+  const agent = await memorySessionAgent({
+    root: input.root,
+    provider: input.provider,
+    providerSessionId: input.hookInput.providerSessionId,
+    occasion: "capture",
+    occurredAt: input.occurredAt,
+    environment: input.environment,
+  });
+  if (agent === null) return;
   await enqueueAgentMemoryTurn(input.root, {
-    agentId: input.agent.agentId,
-    workspaceId: input.agent.conversationId,
+    agentId: agent.agentId,
+    workspaceId: agent.conversationId,
     provider: input.provider,
     providerSessionDigest: input.coordinates.providerSessionDigest,
     knowledgeSessionDigest: sha256(input.hookInput.providerSessionId),
