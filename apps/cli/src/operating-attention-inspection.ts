@@ -28,6 +28,10 @@ import { observeCliResidents } from "./cli-resident-inspection.js";
 import { roomRoutingPath } from "./room-routing-store.js";
 import { readUnreadableRouting } from "./room-routing-unreadable.js";
 import { readForeignWorktrees } from "./workspace-worktree-attention.js";
+import {
+  conversationCleanupReportPath,
+  readConversationCleanupReport,
+} from "./conversation-cleanup-report.js";
 
 export interface InspectOperatingAttentionInput {
   repositoryRoot: string;
@@ -68,6 +72,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       cliResidents,
       unreadableRoomRouting,
       foreignWorktrees,
+      conversationCleanup,
     ] = await Promise.all([
       input.cachedSourcesOnly
         ? readHealthWorkstream(storage)
@@ -116,6 +121,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       observeCliResidents(),
       readUnreadableRouting(roomRoutingPath(), observedAt),
       readForeignWorktrees(input.repositoryRoot, storage.manifest.projectId),
+      readConversationCleanupReport(conversationCleanupReportPath()).catch(() => null),
     ]);
     const workstream = workstreamObservation.snapshot;
     const workstreamFreshness =
@@ -166,6 +172,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       staleGitIndexLock: gitIndexLock,
       unreadableRoomRouting,
       foreignWorktrees,
+      conversationCleanup,
       cliResidents,
       observedAt,
       ...(health === undefined ? {} : { health }),

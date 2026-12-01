@@ -138,6 +138,13 @@ jobs:
       - name: Check pull-request release completion
         if: github.event_name == 'pull_request'
         run: pnpm release:completion:check --base "${{ github.event.pull_request.base.sha }}"
+      # ADR-0615: nothing else merges between a prepared release merge and its tag. A run in that
+      # window fails here, so the pull request cannot merge until a run after the tag passes.
+      - name: Hold merges until the prepared release is tagged
+        if: github.event_name == 'pull_request'
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+        run: pnpm release:gap:check --head-ref "$HEAD_REF"
       - name: Check direct-main release completion
         if: github.event_name == 'push'
         run: pnpm release:completion:check --base "${{ github.event.before }}"
