@@ -1,0 +1,148 @@
+import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { isAbsolute, relative, resolve } from "node:path";
+
+import {
+  AnchorProbeError,
+  type AnchorProbes,
+  type PlanLedger,
+  type PullRequestNow,
+} from "@lervo/repository-knowledge";
+
+import { ghRunner, type Runner } from "./knowledge-publication-github-cli.js";
+
+/**
+ * The live state the anchor check reads (Lervo ADE rooms, "Turns that waited, and anchors that
+ * moved"): pull requests through `gh`, tags through `git`, plan items from the plan ledger, and
+ * files in the repository's checkout. Each probe says when it cannot answer, and why, so the
+ * check never reports an anchor as current that it did not see.
+ */
+export interface AnchorProbeOptions {
+  readonly repositoryRoot: string;
+  readonly readPlanLedger: () => PlanLedger;
+  /** Runs `gh`; by default with the owner's login-shell PATH, as publication runs it. */
+  readonly gh?: Runner;
+  /** Runs `git` in the repository. */
+  readonly git?: Runner;
+}
+
+const REPOSITORY = /^[\w.-]+\/[\w.-]+$/u;
+const TAG_NAME = /^[\w.-]{1,128}$/u;
+const COMMIT = /^[0-9a-f]{7,40}$/iu;
+
+export function createAnchorProbes(options: AnchorProbeOptions): AnchorProbes {
+  const root = options.repositoryRoot;
+  const gh = options.gh ?? ghRunner(root, "gh");
+  const git = options.git ?? gitRunner(root);
+  return {
+    pullRequest: async (repository, number, commit) => {
+      if (!REPOSITORY.test(repository) || !Number.isSafeInteger(number) || number < 1) return null;
+      // `pulls/N` answers 404 for an issue number, so one request tells both.
+      const pull = await forge(() => gh(["api", `repos/${repository}/pulls/${number}`]));
+      if (pull === null) return null;
+      const now = pullRequestOf(pull);
+      if (commit === undefined || !COMMIT.test(commit) || now.head.startsWith(commit.toLowerCase()))
+        return { ...now, commitOnBranch: commit === undefined ? null : true };
+      // The named commit is on the branch when the head is ahead of it or the same.
+      const compared = await forge(() =>
+        gh(["api", `repos/${repository}/compare/${commit}...${now.head}`, "--jq", ".status"]),
+      );
+      const status = compared?.trim();
+      return { ...now, commitOnBranch: status === "ahead" || status === "identical" };
+    },
+    planItems: async (prefix) =>
+      [...options.readPlanLedger().items.values()].filter((item) => item.itemId.startsWith(prefix)),
+    tag: async (name) => {
+      if (!TAG_NAME.test(name)) return null;
+      // The remote's tags, not the checkout's, which may not have fetched a new one yet.
+      const listed = await git(["ls-remote", "--tags", "origin", `refs/tags/${name}`]);
+      return tagCommit(listed, name);
+    },
+    fileSha256: async (path) => {
+      const absolute = resolve(root, path);
+      const inside = relative(root, absolute);
+      if (inside === "" || inside.startsWith("..") || isAbsolute(inside))
+        throw new Error(`The path ${path} is outside the repository.`);
+      const bytes = await readFile(absolute).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === "ENOENT" || error.code === "ENOTDIR") return null;
+        throw error;
+      });
+      return bytes === null ? null : createHash("sha256").update(bytes).digest("hex");
+    },
+  };
+}
+
+/** A pull request from the REST answer, which is GitHub's own shape. */
+function pullRequestOf(text: string): Omit<PullRequestNow, "commitOnBranch"> {
+  const pull = JSON.parse(text) as {
+    state?: string;
+    merged?: boolean;
+    merged_at?: string | null;
+    head?: { sha?: string };
+    merge_commit_sha?: string | null;
+  };
+  const head = pull.head?.sha;
+  if (typeof head !== "string")
+    throw new Error("The forge answered a pull request without a head.");
+  const merged = pull.merged === true || typeof pull.merged_at === "string";
+  const state = merged ? "merged" : pull.state === "open" ? "open" : "closed";
+  return {
+    state,
+    head: head.toLowerCase(),
+    ...(merged && typeof pull.merge_commit_sha === "string"
+      ? { mergeCommit: pull.merge_commit_sha.toLowerCase() }
+      : {}),
+  };
+}
+
+/** The commit a tag points at, from `git ls-remote`: the peeled line of an annotated tag first. */
+export function tagCommit(listed: string, name: string): string | null {
+  let direct: string | null = null;
+  for (const line of listed.split("\n")) {
+    const [sha, ref] = line.trim().split(/\s+/u);
+    if (sha === undefined || ref === undefined) continue;
+    if (ref === `refs/tags/${name}^{}`) return sha.toLowerCase();
+    if (ref === `refs/tags/${name}`) direct = sha.toLowerCase();
+  }
+  return direct;
+}
+
+/**
+ * Runs one forge request: its answer, null when GitHub says the thing does not exist, or the
+ * reason it could not answer. A missing `gh` or a missing login is `forge_unavailable`, which
+ * the caller reports once; anything else that failed is `forge_unreachable`.
+ */
+async function forge(request: () => Promise<string>): Promise<string | null> {
+  try {
+    return await request();
+  } catch (error) {
+    const failure = error as NodeJS.ErrnoException & { stderr?: string };
+    const stderr = failure.stderr ?? "";
+    if (/HTTP 404|Not Found/iu.test(stderr)) return null;
+    throw new AnchorProbeError(forgeFailure(failure.code, stderr), { cause: error });
+  }
+}
+
+function forgeFailure(code: string | undefined, stderr: string): AnchorProbeError["reason"] {
+  if (code === "ENOENT") return "forge_unavailable";
+  if (/rate limit|HTTP 429/iu.test(stderr)) return "forge_unreachable";
+  if (/gh auth login|not logged in|authentication|HTTP 401|HTTP 403/iu.test(stderr))
+    return "forge_unavailable";
+  return "forge_unreachable";
+}
+
+function gitRunner(root: string): Runner {
+  return (args) =>
+    new Promise((resolveRun, reject) => {
+      execFile(
+        "git",
+        args,
+        { cwd: root, timeout: 10_000, maxBuffer: 1024 * 1024 },
+        (error, stdout, stderr) => {
+          if (error !== null) reject(Object.assign(error, { stderr }));
+          else resolveRun(stdout);
+        },
+      );
+    });
+}

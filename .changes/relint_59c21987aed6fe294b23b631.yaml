@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_59c21987aed6fe294b23b631"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Knowledge: add the live probes, not yet called, that the anchor check reads pull requests, tags, plan items, and files through."
