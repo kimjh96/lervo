@@ -133,7 +133,7 @@ describe("a reverted result, from the base branch (ADR-0693 decision 5)", () => 
     expect(await dormant(itemId)).toBeNull();
     expect((await readEffectNotices(root)).at(-1)).toMatchObject({
       effect: "agent_memory_awake",
-      undo: `lervo agent memory retire ${itemId}`,
+      undo: `git revert ${await git("rev-parse", "HEAD")}`,
     });
     await git("revert", "--no-edit", "HEAD");
     expect(await scan()).toMatchObject({ dormant: 1 });
@@ -185,5 +185,23 @@ describe("a reverted result, from the base branch (ADR-0693 decision 5)", () => 
     await git("revert", "--no-edit", "-m", "1", m);
     expect(await scan()).toMatchObject({ dormant: 1 });
     expect(await dormant(merged)).toMatchObject({ reason: "reverted" });
+  });
+
+  it("leaves unmerged work, and a result no revert names, awake", async () => {
+    const { git, change, remember, dormant, scan } = await project();
+    // A result resting on a commit that is not on the base branch yet.
+    await git("checkout", "-q", "-b", "feature");
+    const unmerged = await remember("feature/a", [await change("a.txt", "two\n", "feature a")]);
+    await git("checkout", "-q", "main");
+    // A result whose line a later commit removed, with no revert of it anywhere.
+    const added = await change("b.txt", "one\ntwo\n", "add a line");
+    const removedLater = await remember("b/two", [added]);
+    await change("b.txt", "one\n", "drop the line again");
+    // An unrelated revert lands on the base branch.
+    const other = await change("a.txt", "three\n", "unrelated");
+    await git("revert", "--no-edit", other);
+    expect(await scan()).toMatchObject({ status: "scanned", dormant: 0 });
+    expect(await dormant(unmerged)).toBeNull();
+    expect(await dormant(removedLater)).toBeNull();
   });
 });
