@@ -119,12 +119,14 @@ function append(
 }
 
 /**
- * Records one store event that names no version: an observed violation. `identity` names the
- * observation, without its time, so observing it again is the same event.
+ * Records one store event that names no version: an observed violation, a migration phase, or a
+ * merge of histories. `identity` names the occurrence without its time, so recording it again is
+ * the same event.
  */
 export function recordKnowledgeStoreEvent(
   storage: KnowledgeStoreStorage,
-  type: "knowledge.rule.violation_observed",
+  type:
+    "knowledge.rule.violation_observed" | "knowledge.migration.recorded" | "knowledge.store.merged",
   payload: Record<string, unknown>,
   identity: unknown,
 ): string {
