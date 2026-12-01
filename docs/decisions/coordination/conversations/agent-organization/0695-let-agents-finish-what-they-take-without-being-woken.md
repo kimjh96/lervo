@@ -1,6 +1,6 @@
 # ADR-0695: Let agents finish what they take without being woken
 
-Status: `proposed` (part 2's forge polling awaits the owner's decision)
+Status: `proposed` (part 2's forge polling decided by the product owner on 2026-12-01; the owner was notified afterward)
 Decision date: 2026-12-01
 Amends: [ADR-0693](../../../knowledge/store/0693-keep-agent-memory-as-merged-entries-in-the-knowledge-store.md) (a commitment names what it waits on)
 Applies: [Turns that waited, and anchors that moved](../../../../specifications/execution/product-surfaces/ade-rooms/turns-that-waited.md) (the anchor check and the batch turn)
@@ -20,7 +20,7 @@ The same day showed two more failures:
 - Work reached a second session of the same agent. A request about PR 865 reached Noel's session in PR 867's conversation, which pushed to a branch Noel's first session owned.
 - A release reached two Sena sessions: one tagged `v0.78.0`, and the other, a minute later, planned to skip it.
 
-Each failure needed a person to notice. The owner approved a structural fix with three parts, without periodic polling or a scheduled monitor. One part, learning that CI finished, cannot be done without asking the forge; part 2 states the bounded polling that needs, as a decision for the owner.
+Each failure needed a person to notice. The owner approved a structural fix with three parts, without periodic polling or a scheduled monitor. One part, learning that CI finished, cannot be done without asking the forge; part 2 states the bounded polling that needs, and who decided it.
 
 ## Decision
 
@@ -57,11 +57,12 @@ Each failure needed a person to notice. The owner approved a structural fix with
 - **A wait that could not be checked** keeps the commitment waiting, so the gate does not refuse a turn on it. It is not a silent pass: the anchor check records why it could not check, and session start names the wait as unchecked until a later check finds its outcome.
 - **Where Lervo learns of them.**
   - **Through its own sessions, by hook.** A merge, a close, a review, a comment, and a tag push made by a Lervo session are seen by the session's `PostToolUse` hook, which receives the tool's input, such as `gh pr merge 865`. Decoded tool activity carries no input, so it is not the source. The team works through Lervo, so this covers almost every event.
-  - **For CI and anything made outside Lervo, by polling the forge on demand. This needs the owner's decision,** because the owner approved the fix without periodic polling:
+  - **For CI and anything made outside Lervo, by polling the forge on demand.** The owner approved the fix without periodic polling, so this bounded poll was decided separately:
+    - **Decided by the product owner (Yuna) on 2026-12-01,** under the owner's approval of this ADR as recommended. The owner was notified afterward. It is one setting, so it can be reversed at any time.
     - GitHub tells a client that CI finished only by webhook, which a local core cannot receive, or by being asked.
-    - The bound proposed: the core asks only while at least one open commitment waits on a forge event. It uses one request per interval for all waited anchors, every 60 seconds, so at most 60 requests an hour, about 1% of the 5,000-an-hour limit the anchor check shares.
+    - The bound: the core asks only while at least one open commitment waits on a forge event. It uses one request per interval for all waited anchors, every 60 seconds, so at most 60 requests an hour, about 1% of the 5,000-an-hour limit the anchor check shares.
     - The poll stops when no commitment waits. `gh run watch` is not used, because it asks every 3 seconds per run.
-    - If the owner declines, CI completion and events made outside Lervo are found only at the commitment's next anchor check: at the agent's next turn, or at session start (ADR-0693).
+    - To reverse it, polling is turned off and event resume through the hook remains. CI completion and events made outside Lervo are then found only at the commitment's next anchor check: at the agent's next turn, or at session start (ADR-0693). If the owner declines the decision, it is reversed this way.
 - **Delivery.**
   - The event becomes a delivery to the session holding the commitment. It is Lervo's line naming the event, its anchor, and the commitment it resumes.
   - It goes through the anchor check and the batch turn: held while that session's turn runs, then given with the current state first.
@@ -102,7 +103,7 @@ A forge poll that fails, such as when `gh` is missing or the forge is unreachabl
 
 - An agent no longer ends a turn on work it can do, and is not left waiting on events nobody delivers. The owner and the product owner stop being the wake-up mechanism.
 - Event delivery depends on the batch turn (C2), so an event that arrives while the agent is busy joins its next turn with the current state, never alone and never stale.
-- With the owner's approval, CI and events made outside Lervo arrive within about a minute, at a bounded request cost. Without it, they are found only at the next anchor check.
+- CI and events made outside Lervo arrive within about a minute, at a bounded request cost. If polling is turned off, they are found only at the next anchor check.
 - ADR-0693 commitments gain `waitsOn` next to `closesOn` (Noel, PR 901). It holds `event`; `anchor`, a pull request for the four pull-request events, a tag for `tag_published`, and none for `room_answered`; `fromAgentId` and `conversationId`, for `room_answered` only; and `since`. Whether a commitment is actionable or waiting is derived from these fields and the recorded events, never stored.
 
 ## Verification
@@ -115,7 +116,7 @@ A forge poll that fails, such as when `gh` is missing or the forge is unreachabl
 - **Unchecked waits:** with the forge unreachable, every turn end the gate allows names each unchecked wait and its reason, not only the first.
 - **Hand-off:** the receiver's commitment keeps the giver's `closesOn` and `waitsOn` with the same `since`, and repeated hand-offs produce no risen entry.
 - **Repeated hand-off:** after the giver's write fails, running `hand` again leaves the receiver's commitment unchanged and writes the giver's `decision` with the receiver's first `recordedAt`. A hand-off to an agent holding a different commitment on the same subject is refused with `commitment_subject_taken`, and neither agent's entry changes.
-- **Forge poll (if approved):** one request a minute covers every waited anchor, and no request is made while no commitment waits.
+- **Forge poll:** one request a minute covers every waited anchor, and no request is made while no commitment waits.
 - **Stop gate commands:** `done`, `wait`, and `hand` take effect within the turn: the gate refuses before them and lets the turn end after them. A commitment whose merge already landed closes as a result instead of being refused.
 - **Redirection:** a redirected mention's answer reaches the asker in the conversation it asked from. A message whose anchors are held by two sessions is not redirected and names both. A report up is never redirected.
 - **One session per task:** a mention naming PR 865 reaches the session holding the PR 865 commitment in another conversation. With no holder, routing is unchanged. With two holders, the line names both.
