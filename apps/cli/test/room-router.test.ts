@@ -303,7 +303,9 @@ describe("routing between a conversation's agents", () => {
       expect.objectContaining({ content: expect.objectContaining({ code: "answered_to" }) }),
     );
 
-    // Elio, whom the report went to, still answers it down below.
+    // Elio, whom the report went to, still answers it down below. Ciel's join above was never
+    // loaded here, so Ciel still has no session in wsp_1; once a join loads, RoomLink.joined()
+    // reloads the context and the answer stays in wsp_1.
     const elio = room.observe("s-elio", said("@Ciel thanks, start the next layer."));
     expect(elio.deliveries).toEqual([
       expect.objectContaining({ workspaceId: "wsp_sub", agentId: "agt_ciel" }),
