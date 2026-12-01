@@ -44,6 +44,11 @@ export interface ForgeObservation {
   readonly forgeId?: string;
   /** For a poll record: whether the forge account Lervo's sessions post as wrote it. */
   readonly ownAccount?: boolean;
+  /**
+   * For a window: its session's launch record did not read, so it may be any agent's. It names no
+   * agent, yet hides comments as an agent's window does.
+   */
+  readonly sessionUnknown?: true;
 }
 
 /** Observations kept: the newest 512, none older than 7 days. */
@@ -106,6 +111,17 @@ export function forgeCallWindow(
   };
 }
 
+/**
+ * The execution window of a forge call by a session whose launch record does not read: it could
+ * be any agent's, so it hides the shared account's comments as an agent's window does.
+ */
+export function unknownSessionWindow(
+  occurredAt: string,
+  toolUseId: string | null = null,
+): ForgeObservation {
+  return { ...forgeCallWindow(null, occurredAt, toolUseId), sessionUnknown: true };
+}
+
 /** The records with the open hook records of `toolUseId` closed at `endedAt`. */
 export function closeHookObservations(
   observations: readonly ForgeObservation[],
@@ -144,6 +160,8 @@ export function parseForgeObservation(value: unknown): ForgeObservation | null {
     (record.forgeId === undefined ||
       (typeof record.forgeId === "string" && FORGE_ID.test(record.forgeId))) &&
     (record.ownAccount === undefined || typeof record.ownAccount === "boolean") &&
+    (record.sessionUnknown === undefined ||
+      (record.sessionUnknown === true && window && record.agentId === null)) &&
     (record.endedAt === undefined ||
       (typeof record.endedAt === "string" && Number.isFinite(Date.parse(record.endedAt)))) &&
     (record.toolUseId === undefined ||
@@ -168,6 +186,7 @@ export function parseForgeObservation(value: unknown): ForgeObservation | null {
     ...(record.ownAccount === undefined ? {} : { ownAccount: record.ownAccount as boolean }),
     ...(record.endedAt === undefined ? {} : { endedAt: record.endedAt as string }),
     ...(record.toolUseId === undefined ? {} : { toolUseId: record.toolUseId as string }),
+    ...(record.sessionUnknown === true ? { sessionUnknown: true as const } : {}),
   };
   return parsed;
 }

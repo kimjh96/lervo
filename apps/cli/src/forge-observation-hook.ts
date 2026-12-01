@@ -13,6 +13,7 @@ import {
   forgeCallWindow,
   hookObservations,
   observedForgeEvents,
+  unknownSessionWindow,
   unreadForgeCall,
   type ForgeObservation,
   type ObservedForgeEvent,
@@ -93,7 +94,8 @@ export interface ForgeObservationHookPorts {
  * call's start (`PreToolUse`) the records open with its start time; at its end (`PostToolUse`)
  * they close, so a comment the forge made anywhere in between is matched, however long the command
  * ran. A call whose start left no record, as with an older hook, is recorded at its end only.
- * Nothing is recorded for a call that runs no shell command, or a command this cannot read exactly.
+ * A forge call it cannot record exactly, with its pull request and its agent, opens an execution
+ * window instead, which keeps the shared account's comments of that time from ending any wait.
  */
 export async function observeForgeCommand(
   input: ParsedPreToolUseInput | ParsedPostToolUseInput,
@@ -119,19 +121,30 @@ export async function observeForgeCommand(
     ports.sessionAgent(provider, input.providerSessionId),
   ]);
   // A session whose launch record does not read may be an agent's: a record naming no agent
-  // would count its comment as anyone's, so nothing is recorded.
-  if (agent.status === "unreadable") return [];
+  // would count its comment as anyone's, so its forge calls open a window of an unknown session.
+  const unknown = agent.status === "unreadable";
   const agentId = agent.status === "agent" ? agent.agent.agentId : null;
   const events =
     command === null ? [] : observedForgeEvents(command, { repository, agentId, occurredAt });
-  const resolved = await Promise.all(events.map((event) => resolvedEvent(event, directory, ports)));
+  const resolved = unknown
+    ? events
+    : await Promise.all(events.map((event) => resolvedEvent(event, directory, ports)));
   const toolUseId = input.event === "PreToolUse" ? input.toolUseId : null;
-  // A forge call the reader cannot read exactly opens an execution window with no pull request.
-  const window = forgeTool || (command !== null && unreadForgeCall(command, repository));
-  const observations = [
-    ...hookObservations(resolved, toolUseId),
-    ...(window ? [forgeCallWindow(agentId, occurredAt, toolUseId)] : []),
-  ];
+  // A forge call the reader cannot read exactly, or whose pull request the forge did not name,
+  // opens an execution window with no pull request.
+  const window =
+    forgeTool ||
+    (command !== null && unreadForgeCall(command, repository)) ||
+    resolved.some((event) => event.target.kind === "pull_request_of_branch") ||
+    (unknown && events.length > 0);
+  const observations = unknown
+    ? window
+      ? [unknownSessionWindow(occurredAt, toolUseId)]
+      : []
+    : [
+        ...hookObservations(resolved, toolUseId),
+        ...(window ? [forgeCallWindow(agentId, occurredAt, toolUseId)] : []),
+      ];
   if (observations.length === 0) return [];
   await ports.record(observations);
   return observations;

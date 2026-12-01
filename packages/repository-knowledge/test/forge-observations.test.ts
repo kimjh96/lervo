@@ -12,6 +12,7 @@ import {
   reviewCommentsOn,
   type ForgeObservation,
   type ForgeObservationLog,
+  unknownSessionWindow,
 } from "../src/index.js";
 
 const juno = `agt_${"a".repeat(24)}`;
@@ -237,6 +238,34 @@ describe("review comment attribution", () => {
       { at: at(10), authorAgentId: juno },
       { at: at(20), authorAgentId: juno },
     ]);
+  });
+
+  it("gives a holder both comments one closed record spans", () => {
+    const loop = 'for f in a.md b.md; do gh pr comment 908 -F "$f"; done';
+    expect(
+      observedForgeEvents(loop, { repository: "o/r", agentId: juno, occurredAt: at(0) }).map(
+        (event) => [event.event, event.target],
+      ),
+    ).toEqual([["review_commented", { kind: "pull_request", repository: "o/r", number: 908 }]]);
+    // Orin's case: `for f in a.md b.md; do gh pr comment 908 -F "$f"; done`, 0-40 s.
+    expect(on([poll(at(10)), poll(at(20)), started(juno, at(0), at(40))])).toEqual([
+      { at: at(10), authorAgentId: juno },
+      { at: at(20), authorAgentId: juno },
+    ]);
+  });
+
+  it("leaves a comment unattributed beside a window of a session whose agent is unknown", () => {
+    const unknown = { ...unknownSessionWindow(at(5), "toolu_x"), endedAt: at(30) };
+    expect(on([poll(at(10)), unknown])).toEqual([
+      { at: at(10), authorAgentId: null, unattributed: true },
+    ]);
+    // Even beside an agent's own record on the pull request.
+    expect(on([poll(at(10)), unknown, started(juno, at(8), at(12))])).toEqual([
+      { at: at(10), authorAgentId: null, unattributed: true },
+    ]);
+    // It survives the file.
+    expect(parseForgeObservation(JSON.parse(JSON.stringify(unknown)))).toEqual(unknown);
+    expect(parseForgeObservation({ ...poll(at(10)), sessionUnknown: true })).toBeNull();
   });
 
   it("names no author from an agent's execution window alone", () => {

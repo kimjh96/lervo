@@ -228,12 +228,29 @@ describe("the PostToolUse observation hook", () => {
     expect(fake.recorded[0]?.agentId).toBeNull();
   });
 
-  it("records nothing for a session whose launch record does not read", async () => {
+  it("opens an unknown session's window for a forge call of a session whose launch record does not read", async () => {
+    // Orin's case: the session may be a holder's, so its comment must not read as the owner's.
     const fake = ports();
+    const broken = (command: string) => ({
+      ...start(command, "toolu_b"),
+      providerSessionId: "broken",
+    });
     expect(
-      await observeForgeCommand(call("gh pr review 908 -a", "broken"), "claude", "/w", fake.value),
-    ).toEqual([]);
-    expect(fake.recorded).toEqual([]);
+      await observeForgeCommand(broken("gh pr review 908 -a"), "claude", "/w", fake.value),
+    ).toEqual([
+      {
+        anchor: null,
+        event: "forge_call",
+        agentId: null,
+        source: "hook",
+        occurredAt: at,
+        toolUseId: "toolu_b",
+        sessionUnknown: true,
+      },
+    ]);
+    expect(await observeForgeCommand(broken("gh pr view 908"), "claude", "/w", fake.value)).toEqual(
+      [],
+    );
   });
 
   it("resolves a pull request named by branch, or by the checkout's branch", async () => {
@@ -250,13 +267,30 @@ describe("the PostToolUse observation hook", () => {
     ]);
   });
 
-  it("records nothing for a pull request the forge cannot resolve", async () => {
+  it("opens a window for a pull request the forge cannot resolve", async () => {
+    // Orin's case: `gh pr comment -b` on the checkout's branch while the lookup fails or times out.
     const fake = ports({
       pullRequestOfBranch: async () => {
         throw new Error("no pull request");
       },
     });
-    expect(await observeForgeCommand(call("gh pr merge"), "claude", "/w", fake.value)).toEqual([]);
+    expect(
+      await observeForgeCommand(
+        start("gh pr comment -b done", "toolu_c"),
+        "claude",
+        "/w",
+        fake.value,
+      ),
+    ).toEqual([
+      {
+        anchor: null,
+        event: "forge_call",
+        agentId: orin,
+        source: "hook",
+        occurredAt: at,
+        toolUseId: "toolu_c",
+      },
+    ]);
   });
 
   it("skips every lookup for a command that cannot act on the forge, or another tool", async () => {

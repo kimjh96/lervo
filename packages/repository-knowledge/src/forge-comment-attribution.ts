@@ -5,8 +5,8 @@
  * have posted nothing. A hook record only names the author of a polled comment the shared account
  * wrote while that record's command ran, from its start (`PreToolUse`) to its end (`PostToolUse`).
  * A comment of the shared account that several agents' records name, or that came while an
- * agent's execution window was open, may be a holder's own, so it is unattributed: it never ends a
- * wait. One no agent could have made is someone else's. A comment of another account is anyone's.
+ * agent's execution window was open, or a window of a session whose agent is unknown, may be a
+ * holder's own, so it is unattributed: it never ends a wait. One no agent could have made is someone else's. A comment of another account is anyone's.
  */
 import {
   FORGE_CALL_WINDOW,
@@ -79,10 +79,12 @@ function candidatesAt(records: readonly ForgeObservation[], atMs: number): Forge
  * The author a comment's candidates name. An agent, when they all name it and one of them is a
  * record on the pull request; a window alone names no author. `owner` when they are all records of
  * a session with no agent, such as the owner's own terminal. `ambiguous` when they name different
- * authors, as when two agents' commands overlap, or only windows. Null when there are none.
+ * authors, as when two agents' commands overlap, or only windows, or a window of a session whose
+ * agent is unknown. Null when there are none.
  */
 function authorOf(candidates: readonly ForgeObservation[]): string | "owner" | "ambiguous" | null {
   if (candidates.length === 0) return null;
+  if (candidates.some((record) => record.sessionUnknown === true)) return "ambiguous";
   const agents = new Set(candidates.map((record) => record.agentId));
   const [agentId] = agents;
   if (agents.size !== 1 || agentId === undefined) return "ambiguous";
@@ -109,9 +111,12 @@ export function reviewCommentsOn(
       record.anchor.number === pullRequest.number &&
       record.anchor.repository.toLowerCase() === pullRequest.repository.toLowerCase(),
   );
-  // An agent's forge call Lervo could not read names no pull request: it covers every one.
+  // An agent's forge call Lervo could not read names no pull request: it covers every one. So
+  // does any forge call of a session whose agent is unknown.
   const windows = log.observations.filter(
-    (record) => record.event === FORGE_CALL_WINDOW && record.agentId !== null,
+    (record) =>
+      record.event === FORGE_CALL_WINDOW &&
+      (record.agentId !== null || record.sessionUnknown === true),
   );
   const evictedMs = log.hookEvictedThrough === null ? null : Date.parse(log.hookEvictedThrough);
   const records = [...on.filter((record) => record.source === "hook"), ...windows];
