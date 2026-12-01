@@ -112,7 +112,8 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
 
     const read = await tool(root, "Read", { file_path: resolve(root, "apps/a.ts") });
     expect(read.hookSpecificOutput?.additionalContext).toContain(
-      "decision apps/layout: Keep one command per module under apps.",
+      // No check against the owner rules has settled it yet, so it says so (ADR-0693).
+      "decision apps/layout (unchecked against owner rules: not_checked_yet): Keep one command per module under apps.",
     );
     const again = await tool(root, "Read", { file_path: resolve(root, "apps/a.ts") });
     expect(again.hookSpecificOutput?.additionalContext ?? "").not.toContain("Keep one command");
