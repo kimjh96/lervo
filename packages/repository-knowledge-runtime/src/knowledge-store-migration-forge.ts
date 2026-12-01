@@ -24,6 +24,9 @@ export interface KnowledgeStoreMigrationForge {
     body: string;
   }): Promise<KnowledgeStoreMigrationPullRequest>;
   closePullRequest(number: number, comment: string): Promise<void>;
+  /** One pull request by number, or `null` when GitHub has none. */
+  pullRequestByNumber(number: number): Promise<KnowledgeStoreMigrationPullRequest | null>;
+  reopenPullRequest(number: number, comment: string): Promise<void>;
 }
 
 interface GhPullRequest {
@@ -98,6 +101,18 @@ export function ghKnowledgeStoreMigrationForge(
     },
     async closePullRequest(number, comment) {
       await run(["pr", "close", String(number), "--comment", comment]);
+    },
+    async pullRequestByNumber(number) {
+      try {
+        return pullRequestOf(
+          JSON.parse(await run(["pr", "view", String(number), "--json", FIELDS])) as GhPullRequest,
+        );
+      } catch {
+        return null;
+      }
+    },
+    async reopenPullRequest(number, comment) {
+      await run(["pr", "reopen", String(number), "--comment", comment]);
     },
   };
 }

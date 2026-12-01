@@ -5,7 +5,7 @@ import {
   knowledgeStoreMigrationAliases,
   type KnowledgeStoreMigrationPlan,
 } from "./knowledge-store-migration-plan.js";
-import type { KnowledgeStoreLedger } from "./knowledge-store-ledger.js";
+import { knowledgeItemHashAt, type KnowledgeStoreLedger } from "./knowledge-store-ledger.js";
 
 export type KnowledgeStoreMigrationCheckResult = "passed" | "failed";
 
@@ -42,32 +42,41 @@ export interface KnowledgeStoreMigrationVerification {
 }
 
 /**
- * Compares the store with an applied plan: every planned item's stored hash equals its source
- * hash (`store_bytes`), the store holds as many of the plan's items as it planned (`item_count`),
- * and every inbound link resolves through the alias table to a stored item (`inbound_links`).
+ * Compares the store with an applied plan. `store_authority`: the repository's store authority
+ * came from this plan; without it, readers still read the repository and the cleanup would delete
+ * what they read. The rest compares the store as the apply left it, at `appliedVersion`, so a rule
+ * edited or retired since then fails nothing: `store_bytes` (every planned item's hash equals its
+ * source hash), `item_count` (the store held as many of the plan's items as it planned), and
+ * `inbound_links` (every inbound link resolves through the alias table to a stored item).
  */
 export function checkKnowledgeStoreMigration(
-  plan: Pick<KnowledgeStoreMigrationPlan, "items" | "inboundLinks">,
-  ledger: Pick<KnowledgeStoreLedger, "items">,
+  plan: Pick<KnowledgeStoreMigrationPlan, "planId" | "repositoryId" | "items" | "inboundLinks">,
+  ledger: Pick<KnowledgeStoreLedger, "history" | "appliedPlans">,
+  appliedVersion: number,
 ): KnowledgeStoreMigrationVerification {
+  const hashAt = (itemId: string) => knowledgeItemHashAt(ledger, itemId, appliedVersion);
   const mismatchedItemIds = plan.items
-    .filter((item) => ledger.items.get(item.itemId)?.contentHash !== item.contentHash)
+    .filter((item) => hashAt(item.itemId) !== item.contentHash)
     .map((item) => item.itemId);
   const stored = new Set(
-    plan.items.filter((item) => ledger.items.has(item.itemId)).map((item) => item.itemId),
+    plan.items.filter((item) => hashAt(item.itemId) !== null).map((item) => item.itemId),
   );
   const planned = new Set(plan.items.map((item) => item.itemId));
   const aliases = knowledgeStoreMigrationAliases(plan);
   const unresolvedLinks = plan.inboundLinks
     .filter((link) => {
       const itemId = aliases.get(link.targetPath);
-      return itemId === undefined || !ledger.items.has(itemId);
+      return itemId === undefined || hashAt(itemId) === null;
     })
     .map((link) => ({ document: link.document, target: link.target }));
   const result = (passed: boolean): KnowledgeStoreMigrationCheckResult =>
     passed ? "passed" : "failed";
   return {
     checks: [
+      {
+        checkId: "store_authority",
+        result: result(ledger.appliedPlans.get(plan.repositoryId) === plan.planId),
+      },
       { checkId: "store_bytes", result: result(mismatchedItemIds.length === 0) },
       { checkId: "item_count", result: result(stored.size === planned.size) },
       { checkId: "inbound_links", result: result(unresolvedLinks.length === 0) },

@@ -28,7 +28,7 @@ import {
   planKnowledgeStoreMigration,
   verifyKnowledgeStoreMigration,
 } from "../src/knowledge-store-migration.js";
-import { readKnowledgeStore } from "../src/knowledge-store.js";
+import { readKnowledgeStore, writeKnowledge } from "../src/knowledge-store.js";
 import {
   knowledgeStoreEmptyHost,
   readDeliverableKnowledgeRules,
@@ -105,6 +105,12 @@ class FakeForge implements KnowledgeStoreMigrationForge {
     this.closed.push({ number, comment });
     const pull = this.pulls.find((item) => item.number === number);
     if (pull !== undefined) pull.state = "closed";
+  }
+  async pullRequestByNumber(number: number) {
+    return this.pulls.find((pull) => pull.number === number) ?? null;
+  }
+  async reopenPullRequest(number: number) {
+    this.pulls.find((pull) => pull.number === number)!.state = "open";
   }
 }
 
@@ -271,6 +277,38 @@ describe("knowledge store migration", () => {
     expect(applied.closedPublicationPullRequests).toEqual([7]);
     expect(forge.closed[0]!.comment).toContain(planned.plan.planId);
     expect(readKnowledgeStore(storage).items.has(extra)).toBe(true);
+    // Restore gives the publication pull request its items back.
+    const restored = await restoreKnowledgeStoreMigration(context, { planId: applied.planId });
+    expect(restored).toMatchObject({ state: "restored", reopenedPublicationPullRequests: [7] });
+    expect(forge.pulls.find((pull) => pull.number === 7)?.state).toBe("open");
+  });
+
+  it("leaves a publication pull request open when its head moved since the plan", async () => {
+    const { context, forge } = await fixture();
+    const planned = await planKnowledgeStoreMigration(context, { record: false });
+    forge.pulls.push({
+      number: 8,
+      state: "open",
+      headRevision: "f".repeat(40),
+      mergeCommit: null,
+      url: "https://example.test/pull/8",
+      head: "lervo/knowledge-outputs",
+      base: "main",
+    });
+    const plan = {
+      ...planned.plan,
+      publicationPullRequests: [{ number: 8, headRevision: "e".repeat(40) }],
+    };
+    const { closeImportedPublicationPullRequests } =
+      await import("../src/knowledge-store-migration-cleanup-pull.js");
+    expect(
+      await closeImportedPublicationPullRequests({
+        plan,
+        forge,
+        open: await forge.openPullRequests("lervo/knowledge-outputs"),
+      }),
+    ).toEqual({ closed: [], leftOpen: [8] });
+    expect(forge.pulls.find((pull) => pull.number === 8)?.state).toBe("open");
   });
 
   it("applies with a byte-exact backup, opens the cleanup, verifies, and is idempotent", async () => {
@@ -278,7 +316,8 @@ describe("knowledge store migration", () => {
     const planned = await planKnowledgeStoreMigration(context, { record: true });
     const applied = await applyKnowledgeStoreMigration(context, { planId: planned.plan.planId });
     expect(applied.imported).toBe(true);
-    expect(applied.verification.checks.slice(0, 3)).toEqual([
+    expect(applied.verification.checks.slice(0, 4)).toEqual([
+      { checkId: "store_authority", result: "passed" },
       { checkId: "store_bytes", result: "passed" },
       { checkId: "item_count", result: "passed" },
       { checkId: "inbound_links", result: "passed" },
@@ -303,7 +342,7 @@ describe("knowledge store migration", () => {
     );
     expect(await readFile(join(backup, "files", rulePath), "utf8")).toBe(ruleText);
     // The cleanup pull request removes the moved files and writes the store authority.
-    const branch = knowledgeCleanupBranch(planned.plan.planId);
+    const branch = knowledgeCleanupBranch(planned.plan.planId, 0);
     expect(forge.pulls.at(-1)).toMatchObject({ head: branch, base: "main", state: "open" });
     expect(remoteFile(remote, branch, rulePath)).toBeNull();
     expect(remoteFile(remote, branch, ".lervo/knowledge/policy.yaml")).toContain(
@@ -336,14 +375,23 @@ describe("knowledge store migration", () => {
     expect(verified.pendingChecks).toContain("regression_list");
   });
 
-  it("restores before the cleanup merges: closes it and returns to repository authority", async () => {
+  it("restores before the cleanup merges: closes it and keeps a checkout file it would overwrite", async () => {
     const { context, storage, forge, checkout } = await fixture();
     const { planId } = await applyKnowledgeStoreMigration(context);
+    const lineage = ".lervo/knowledge/source-lineage/ab/lineage.json";
     await rm(join(checkout, rulePath));
+    await writeFile(join(checkout, lineage), '{"lineage":"work in progress"}\n');
     const restored = await restoreKnowledgeStoreMigration(context, { planId });
-    expect(restored).toEqual({ state: "restored", planId, restoredFiles: [rulePath] });
+    expect(restored).toMatchObject({
+      state: "restored",
+      restoredFiles: [rulePath],
+      keptFiles: [lineage],
+    });
     expect(await readFile(join(checkout, rulePath), "utf8")).toBe(ruleText);
-    expect(forge.pulls.find((pull) => pull.head === knowledgeCleanupBranch(planId))?.state).toBe(
+    expect(await readFile(join(checkout, lineage), "utf8")).toBe(
+      '{"lineage":"work in progress"}\n',
+    );
+    expect(forge.pulls.find((pull) => pull.head === knowledgeCleanupBranch(planId, 0))?.state).toBe(
       "closed",
     );
     const ledger = readKnowledgeStore(storage);
@@ -358,7 +406,7 @@ describe("knowledge store migration", () => {
   it("restores after the cleanup merged only once the revert reaches the base", async () => {
     const { context, storage, forge, checkout, remote } = await fixture();
     const { planId } = await applyKnowledgeStoreMigration(context);
-    const branch = knowledgeCleanupBranch(planId);
+    const branch = knowledgeCleanupBranch(planId, 0);
     git(checkout, "fetch", "--quiet", "origin", branch);
     git(checkout, "merge", "--quiet", "--no-ff", "-m", "Merge cleanup", `origin/${branch}`);
     const merge = git(checkout, "rev-parse", "HEAD").trim();
@@ -371,7 +419,7 @@ describe("knowledge store migration", () => {
       },
     );
     const opened = await restoreKnowledgeStoreMigration(context, { planId });
-    expect(opened.state).toBe("revert_opened");
+    expect(opened.state).toBe("restore_opened");
     const revertBranch = `lervo/knowledge-store-restore-${planId}`;
     expect(remoteFile(remote, revertBranch, rulePath)).toBe(ruleText);
     expect(remoteFile(remote, revertBranch, ".lervo/knowledge/policy.yaml")).not.toContain(
@@ -379,13 +427,134 @@ describe("knowledge store migration", () => {
     );
     expect(readKnowledgeStore(storage).authorities.get(storage.manifest.projectId)).toBe("store");
     expect((await restoreKnowledgeStoreMigration(context, { planId })).state).toBe(
-      "revert_pending",
+      "restore_pending",
     );
     forge.pulls.find((pull) => pull.head === revertBranch)!.state = "merged";
     expect((await restoreKnowledgeStoreMigration(context, { planId })).state).toBe("restored");
     expect(readKnowledgeStore(storage).authorities.get(storage.manifest.projectId)).toBe(
       "repository",
     );
+  });
+
+  it("sets store authority on every reapply after a restore, each cycle with its own cleanup", async () => {
+    const { context, storage, forge } = await fixture();
+    const projectId = storage.manifest.projectId;
+    const planIds: string[] = [];
+    for (let cycle = 0; cycle < 3; cycle += 1) {
+      const applied = await applyKnowledgeStoreMigration(context);
+      planIds.push(applied.planId);
+      expect(readKnowledgeStore(storage).authorities.get(projectId)).toBe("store");
+      expect(
+        applied.verification.checks.slice(0, 4).every((check) => check.result === "passed"),
+      ).toBe(true);
+      expect(applied.cleanupPullRequest).toMatchObject({
+        state: "open",
+        head: knowledgeCleanupBranch(applied.planId, cycle),
+      });
+      if (cycle < 2) {
+        expect(
+          (await restoreKnowledgeStoreMigration(context, { planId: applied.planId })).state,
+        ).toBe("restored");
+        expect(readKnowledgeStore(storage).authorities.get(projectId)).toBe("repository");
+      }
+    }
+    // Nothing changed in the base tree, so every cycle applied the same plan.
+    expect(new Set(planIds).size).toBe(1);
+    expect(forge.pulls.filter((pull) => pull.state === "open")).toHaveLength(1);
+  });
+
+  it("verifies against the store the apply left, so a rule edited since passes", async () => {
+    const { context, storage } = await fixture();
+    const { planId } = await applyKnowledgeStoreMigration(context);
+    const edited = new TextEncoder().encode(ruleText.replace("two sentences", "one sentence"));
+    await writeKnowledge(storage, {
+      request: {
+        requestId: `kwr_${"e".repeat(24)}`,
+        origin: "owner",
+        baseVersion: readKnowledgeStore(storage).version,
+        afterRequestIds: [],
+        changes: [{ itemId: ruleId, kind: "owner_rule", contentHash: sha256(edited) }],
+      },
+      contents: new Map([[sha256(edited), edited]]),
+      writer: "local",
+    });
+    const verified = await verifyKnowledgeStoreMigration(context, { planId });
+    expect(verified.checks.slice(0, 4).map((check) => check.result)).toEqual([
+      "passed",
+      "passed",
+      "passed",
+      "passed",
+    ]);
+  });
+
+  it("writes back a rule stated in the store since apply through the restore pull request", async () => {
+    const { context, storage, forge, remote } = await fixture();
+    const { planId } = await applyKnowledgeStoreMigration(context);
+    const stated = `rule_${"c".repeat(24)}`;
+    const text = new TextEncoder().encode(
+      ruleText.replaceAll(ruleId, stated).replace("Keep replies short", "Stated later"),
+    );
+    await writeKnowledge(storage, {
+      request: {
+        requestId: `kwr_${"d".repeat(24)}`,
+        origin: "owner",
+        baseVersion: readKnowledgeStore(storage).version,
+        afterRequestIds: [],
+        changes: [{ itemId: stated, kind: "owner_rule", contentHash: sha256(text) }],
+      },
+      contents: new Map([[sha256(text), text]]),
+      writer: "local",
+    });
+    const opened = await restoreKnowledgeStoreMigration(context, { planId });
+    expect(opened).toMatchObject({ state: "restore_opened", carriedRuleIds: [stated] });
+    const branch = `lervo/knowledge-store-restore-${planId}`;
+    expect(remoteFile(remote, branch, `docs/instructions/generated/${stated}.md`)).toBe(
+      new TextDecoder().decode(text),
+    );
+    expect(forge.pulls.find((pull) => pull.head === knowledgeCleanupBranch(planId, 0))?.state).toBe(
+      "closed",
+    );
+    // Readers keep the store, which holds the rule, until the pull request merges.
+    expect(readKnowledgeStore(storage).authorities.get(storage.manifest.projectId)).toBe("store");
+    forge.pulls.find((pull) => pull.head === branch)!.state = "merged";
+    expect((await restoreKnowledgeStoreMigration(context, { planId })).state).toBe("restored");
+  });
+
+  it("restores from the store's own bytes on a host without the backup", async () => {
+    const { context, storage, checkout } = await fixture();
+    const { planId } = await applyKnowledgeStoreMigration(context);
+    await rm(join(knowledgeStoreDirectory(storage.manifest.projectId), "backups", planId), {
+      recursive: true,
+    });
+    await rm(join(checkout, rulePath));
+    const restored = await restoreKnowledgeStoreMigration(context, { planId });
+    expect(restored).toMatchObject({ state: "restored", restoredFiles: [rulePath] });
+    expect(await readFile(join(checkout, rulePath), "utf8")).toBe(ruleText);
+  });
+
+  it("resumes an apply under the same plan after the store moved on", async () => {
+    const { context, storage } = await fixture();
+    const planned = await planKnowledgeStoreMigration(context, { record: true });
+    const other = new TextEncoder().encode("catalog\n");
+    await writeKnowledge(storage, {
+      request: {
+        requestId: `kwr_${"f".repeat(24)}`,
+        origin: "lervo",
+        baseVersion: readKnowledgeStore(storage).version,
+        afterRequestIds: [],
+        changes: [
+          {
+            itemId: `catalog_${"f".repeat(24)}`,
+            kind: "catalog_entry",
+            contentHash: sha256(other),
+          },
+        ],
+      },
+      contents: new Map([[sha256(other), other]]),
+      writer: "local",
+    });
+    const applied = await applyKnowledgeStoreMigration(context, { planId: planned.plan.planId });
+    expect(applied.planId).toBe(planned.plan.planId);
   });
 
   it("compares no authority on a host that never opened the project's store, such as CI", async () => {

@@ -265,9 +265,26 @@ export async function pushCleanupBranch(input: {
     // pull request's own checks run every one of them on this commit.
     await git(worktree, ["commit", "--quiet", "--no-verify", "-m", input.message], "commit");
     const commit = (await git(worktree, ["rev-parse", "HEAD"], "commit")).trim();
+    // The lease names what the remote branch holds now, or that it must not exist: a temporary
+    // worktree has no remote-tracking ref for a bare `--force-with-lease` to compare with.
+    const remoteHead = (
+      await git(
+        input.repositoryRoot,
+        ["ls-remote", input.remote, `refs/heads/${input.branch}`],
+        "push",
+      )
+    )
+      .split("\t")[0]!
+      .trim();
     await git(
       worktree,
-      ["push", "--quiet", "--force-with-lease", input.remote, `HEAD:refs/heads/${input.branch}`],
+      [
+        "push",
+        "--quiet",
+        `--force-with-lease=refs/heads/${input.branch}:${remoteHead}`,
+        input.remote,
+        `HEAD:refs/heads/${input.branch}`,
+      ],
       "push",
     );
     return commit;

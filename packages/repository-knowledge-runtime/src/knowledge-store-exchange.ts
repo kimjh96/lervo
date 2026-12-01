@@ -23,6 +23,7 @@ import {
   writeKnowledge,
 } from "./knowledge-store.js";
 import { knowledgeStoreIdentityKey } from "./knowledge-store-identity.js";
+import { knowledgeStoreMigrationPhaseIdentity } from "./knowledge-store-migration-records.js";
 
 const FORMAT = "lervo.knowledge-store-bundle";
 const PAGE = 500;
@@ -250,25 +251,24 @@ export async function importKnowledgeStore(
         { bundleDigest, batch: index },
       );
   }
+  // Each phase keeps the identity its own store gave it, its cycle counted in bundle order, so a
+  // phase this store already holds is the same event and is not recorded twice.
   let migrationRecords = 0;
-  const before = readKnowledgeStore(storage).migrations;
+  const restoresSeen = new Map<string, number>();
   for (const event of bundle.events) {
     if (event.type !== "knowledge.migration.recorded") continue;
-    const known = before
-      .get(event.payload.planId)
-      ?.phases.some((phase) => phase.phase === event.payload.phase);
-    if (known === true) continue;
+    const { planId, phase } = event.payload;
+    const cycle = restoresSeen.get(planId) ?? 0;
+    if (phase === "restored") restoresSeen.set(planId, cycle + 1);
+    const before = storage.events.list({ types: ["knowledge.migration.recorded"] }).length;
     recordKnowledgeStoreEvent(
       storage,
       "knowledge.migration.recorded",
       { projectId: storage.manifest.projectId, ...event.payload },
-      {
-        planId: event.payload.planId,
-        phase: event.payload.phase,
-        checks: event.payload.checks ?? null,
-      },
+      knowledgeStoreMigrationPhaseIdentity({ planId, phase, cycle, checks: event.payload.checks }),
     );
-    migrationRecords += 1;
+    if (storage.events.list({ types: ["knowledge.migration.recorded"] }).length > before)
+      migrationRecords += 1;
   }
   return {
     bundleDigest,

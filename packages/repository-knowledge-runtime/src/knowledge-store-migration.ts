@@ -4,6 +4,8 @@
 // byte first and is idempotent; restore is the way back.
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
+  knowledgeStoreMigrationAppliedVersion,
+  knowledgeStoreMigrationCycle,
   knowledgeAuthority,
   knowledgeStoreMigrationMeasuredCheck,
   sha256,
@@ -81,7 +83,7 @@ export async function planKnowledgeStoreMigration(
   recordKnowledgeStoreMigrationPhase(
     context.storage,
     recordOf(plan, planDigest),
-    { phase: "planned", storeVersion: plan.storeVersion },
+    { phase: "planned", storeVersion: readKnowledgeStore(context.storage).version },
     clock(context),
   );
   return { plan, blockers, recorded: true };
@@ -93,6 +95,8 @@ export interface KnowledgeStoreMigrationApplyResult {
   /** `false` when an earlier apply of this plan already imported it. */
   imported: boolean;
   closedPublicationPullRequests: number[];
+  /** Imported publication pull requests whose head moved since the plan; never closed. */
+  publicationPullRequestsLeftOpen: number[];
   cleanupPullRequest: KnowledgeStoreMigrationPullRequest;
   verification: KnowledgeStoreMigrationVerifyResult;
 }
@@ -175,7 +179,7 @@ export async function applyKnowledgeStoreMigration(
     recordKnowledgeStoreMigrationPhase(
       storage,
       record,
-      { phase: "planned", storeVersion: plan.storeVersion },
+      { phase: "planned", storeVersion: readKnowledgeStore(storage).version },
       clock(context),
     );
     await writeKnowledgeStoreMigrationBackup({
@@ -197,16 +201,16 @@ export async function applyKnowledgeStoreMigration(
     );
     imported = true;
   }
-  const open = await context.forge.openPullRequests(DEFAULT_KNOWLEDGE_PUBLICATION_BRANCH);
-  const closedPublicationPullRequests = await closeImportedPublicationPullRequests({
+  const publication = await closeImportedPublicationPullRequests({
     plan,
     forge: context.forge,
-    openNumbers: new Set(open.map((pull) => pull.number)),
+    open: await context.forge.openPullRequests(DEFAULT_KNOWLEDGE_PUBLICATION_BRANCH),
   });
   const cleanupPullRequest = await openKnowledgeCleanupPullRequest({
     repositoryRoot: context.repositoryRoot,
     remote: remoteOf(context),
     plan,
+    cycle: knowledgeStoreMigrationCycle(readKnowledgeStore(storage).migrations.get(plan.planId)),
     forge: context.forge,
   });
   const verification = await verifyKnowledgeStoreMigration(context, { planId: plan.planId });
@@ -214,7 +218,8 @@ export async function applyKnowledgeStoreMigration(
     planId: plan.planId,
     storeVersion: readKnowledgeStore(storage).version,
     imported,
-    closedPublicationPullRequests,
+    closedPublicationPullRequests: publication.closed,
+    publicationPullRequestsLeftOpen: publication.leftOpen,
     cleanupPullRequest,
     verification,
   };
@@ -243,13 +248,20 @@ export async function verifyKnowledgeStoreMigration(
       `Plan ${options.planId} was not applied in this store.`,
     );
   const plan = await readKnowledgeStoreMigrationPlan(storage, record);
-  const verification = checkKnowledgeStoreMigration(plan, ledger);
+  // Compared with the store as this cycle's apply left it: a rule edited or retired since then is
+  // ordinary store history, not a failed move.
+  const verification = checkKnowledgeStoreMigration(
+    plan,
+    ledger,
+    knowledgeStoreMigrationAppliedVersion(record)!,
+  );
   const measured = (options.measured ?? []).filter((check) =>
     knowledgeStoreMigrationMeasuredCheck(check.checkId),
   );
-  // Measured results recorded by an earlier verify stay; a newer result for a check replaces it.
+  // Measured results an earlier verify of this cycle recorded stay; a newer result replaces one.
   const earlier = new Map<string, KnowledgeStoreMigrationCheck>();
-  for (const phase of record.phases)
+  const cycleStart = record.phases.findLastIndex((phase) => phase.phase === "applied");
+  for (const phase of record.phases.slice(cycleStart))
     for (const check of phase.phase === "verified" ? (phase.checks ?? []) : [])
       if (knowledgeStoreMigrationMeasuredCheck(check.checkId)) earlier.set(check.checkId, check);
   for (const check of measured) earlier.set(check.checkId, check);

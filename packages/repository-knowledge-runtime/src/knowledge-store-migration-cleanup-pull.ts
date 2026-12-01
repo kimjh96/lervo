@@ -27,12 +27,13 @@ const POLICY = ".lervo/knowledge/policy.yaml";
 const PRETTIER_IGNORE = ".prettierignore";
 const NORMALIZATIONS = ".lervo/knowledge/document-normalizations";
 
-export function knowledgeCleanupBranch(planId: string): string {
-  return `lervo/knowledge-store-cleanup-${planId}`;
+/** The cleanup branch of a plan's cycle; a reapply after a restore opens its own. */
+export function knowledgeCleanupBranch(planId: string, cycle: number): string {
+  return `lervo/knowledge-store-cleanup-${planId}${cycle === 0 ? "" : `-r${cycle}`}`;
 }
 
-export function knowledgeRestoreBranch(planId: string): string {
-  return `lervo/knowledge-store-restore-${planId}`;
+export function knowledgeRestoreBranch(planId: string, cycle: number): string {
+  return `lervo/knowledge-store-restore-${planId}${cycle === 0 ? "" : `-r${cycle}`}`;
 }
 
 function decode(bytes: Uint8Array | undefined): string {
@@ -123,9 +124,10 @@ export async function openKnowledgeCleanupPullRequest(input: {
   repositoryRoot: string;
   remote: string;
   plan: KnowledgeStoreMigrationPlan;
+  cycle: number;
   forge: KnowledgeStoreMigrationForge;
 }): Promise<KnowledgeStoreMigrationPullRequest> {
-  const branch = knowledgeCleanupBranch(input.plan.planId);
+  const branch = knowledgeCleanupBranch(input.plan.planId, input.cycle);
   const existing = await input.forge.pullRequest(branch);
   if (existing !== null && existing.state !== "closed") return existing;
   const changes = await knowledgeCleanupChanges(input.repositoryRoot, input.plan);
@@ -151,20 +153,58 @@ export async function openKnowledgeCleanupPullRequest(input: {
   });
 }
 
-/** Closes each open publication pull request the plan imported, naming the plan. */
+/**
+ * Closes each publication pull request the plan imported, naming the plan, but only while its head
+ * is still the commit the plan read: a later commit, such as one another host pushed to the
+ * publication branch, was never imported and stays open.
+ */
 export async function closeImportedPublicationPullRequests(input: {
   plan: KnowledgeStoreMigrationPlan;
   forge: KnowledgeStoreMigrationForge;
-  openNumbers: ReadonlySet<number>;
-}): Promise<number[]> {
+  open: readonly KnowledgeStoreMigrationPullRequest[];
+}): Promise<{ closed: number[]; leftOpen: number[] }> {
   const closed: number[] = [];
+  const leftOpen: number[] = [];
   for (const pull of input.plan.publicationPullRequests) {
-    if (!input.openNumbers.has(pull.number)) continue;
+    const current = input.open.find((candidate) => candidate.number === pull.number);
+    if (current === undefined) continue;
+    if (current.headRevision !== pull.headRevision) {
+      leftOpen.push(pull.number);
+      continue;
+    }
     await input.forge.closePullRequest(
       pull.number,
-      `Lervo knowledge store plan ${input.plan.planId} imported this pull request's items into the Lervo store, which now holds this repository's knowledge (ADR-0687).`,
+      `Lervo knowledge store plan ${input.plan.planId} imported this pull request's items at ${pull.headRevision} into the Lervo store, which now holds this repository's knowledge (ADR-0687). Restoring the plan reopens it.`,
     );
     closed.push(pull.number);
   }
-  return closed;
+  return { closed, leftOpen };
+}
+
+/**
+ * Reopens each publication pull request the plan closed, while its head is still the one it
+ * imported, so its items return to the repository's own flow. One GitHub cannot reopen, such as
+ * one whose branch moved or was deleted, is reported instead.
+ */
+export async function reopenImportedPublicationPullRequests(input: {
+  plan: KnowledgeStoreMigrationPlan;
+  forge: KnowledgeStoreMigrationForge;
+}): Promise<{ reopened: number[]; notReopened: number[] }> {
+  const reopened: number[] = [];
+  const notReopened: number[] = [];
+  for (const pull of input.plan.publicationPullRequests) {
+    const current = await input.forge.pullRequestByNumber(pull.number);
+    if (current === null || current.state === "open" || current.state === "merged") continue;
+    try {
+      if (current.headRevision !== pull.headRevision) throw new Error("head moved");
+      await input.forge.reopenPullRequest(
+        pull.number,
+        `Lervo restored this repository's knowledge to the repository (plan ${input.plan.planId}); this pull request carries its items again.`,
+      );
+      reopened.push(pull.number);
+    } catch {
+      notReopened.push(pull.number);
+    }
+  }
+  return { reopened, notReopened };
 }

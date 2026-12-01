@@ -16,7 +16,7 @@ export function formatKnowledgeStoreMigrationPlan(
   const fromPulls = plan.items.filter((item) => item.from.source !== "base_tree").length;
   const lines = [
     `Knowledge store plan ${plan.planId}${result.recorded ? " (recorded)" : ""}`,
-    `  Base: ${plan.baseBranch} at ${plan.baseRevision.slice(0, 12)} · store v${plan.storeVersion}`,
+    `  Base: ${plan.baseBranch} at ${plan.baseRevision.slice(0, 12)}`,
     `  Items: ${plan.items.length}${[...counts]
       .sort()
       .map(([kind, count]) => ` · ${kind} ${count}`)
@@ -57,6 +57,11 @@ export function formatKnowledgeStoreApply(result: KnowledgeStoreMigrationApplyRe
     [
       `Knowledge store plan ${result.planId} ${result.imported ? "applied" : "was already applied; finished its remaining steps"} · store v${result.storeVersion}`,
       `  Closed publication pull requests: ${result.closedPublicationPullRequests.map((number) => `#${number}`).join(", ") || "none"}`,
+      ...(result.publicationPullRequestsLeftOpen.length === 0
+        ? []
+        : [
+            `  Left open, their head moved since the plan: ${result.publicationPullRequestsLeftOpen.map((number) => `#${number}`).join(", ")}`,
+          ]),
       `  Cleanup pull request: #${result.cleanupPullRequest.number} ${result.cleanupPullRequest.url}`,
       "  Verification:",
       formatKnowledgeStoreVerification(result.verification),
@@ -66,11 +71,36 @@ export function formatKnowledgeStoreApply(result: KnowledgeStoreMigrationApplyRe
 }
 
 export function formatKnowledgeStoreRestore(result: KnowledgeStoreMigrationRestoreResult): string {
+  const list = (numbers: readonly (number | string)[]) => numbers.join(", ");
   if (result.state === "restored")
-    return `Restored plan ${result.planId}: this repository's knowledge is read from the repository again${result.restoredFiles.length === 0 ? "" : `; ${result.restoredFiles.length} file(s) put back in the checkout`}.\n`;
-  return result.state === "revert_opened"
-    ? `Opened #${result.pullRequest.number} to revert the merged cleanup of ${result.planId}: ${result.pullRequest.url}\nThe store authority stays store until it merges; then run lervo knowledge store restore --plan ${result.planId} again.\n`
-    : `The revert #${result.pullRequest.number} of ${result.planId} has not merged yet: ${result.pullRequest.url}\n`;
+    return (
+      [
+        `Restored plan ${result.planId}: this repository's knowledge is read from the repository again.`,
+        ...(result.restoredFiles.length === 0
+          ? []
+          : [`  Put back in the checkout, where missing: ${result.restoredFiles.length} file(s)`]),
+        ...(result.keptFiles.length === 0
+          ? []
+          : [`  Kept as the checkout holds them (other bytes): ${list(result.keptFiles)}`]),
+        ...(result.reopenedPublicationPullRequests.length === 0
+          ? []
+          : [
+              `  Reopened publication pull requests: ${list(result.reopenedPublicationPullRequests.map((n) => `#${n}`))}`,
+            ]),
+        ...(result.notReopenedPublicationPullRequests.length === 0
+          ? []
+          : [
+              `  Could not reopen: ${list(result.notReopenedPublicationPullRequests.map((n) => `#${n}`))}; their items are in the store's history`,
+            ]),
+      ].join("\n") + "\n"
+    );
+  const carried =
+    result.carriedRuleIds.length === 0
+      ? ""
+      : `\nIt writes back owner rules the store changed since the move: ${list(result.carriedRuleIds)}.`;
+  return result.state === "restore_opened"
+    ? `Opened #${result.pullRequest.number} to restore ${result.planId}: ${result.pullRequest.url}${carried}\nThe store authority stays store until it merges; then run lervo knowledge store restore --plan ${result.planId} again.\n`
+    : `The restore pull request #${result.pullRequest.number} of ${result.planId} has not merged yet: ${result.pullRequest.url}${carried}\n`;
 }
 
 export function formatKnowledgeStoreImport(result: KnowledgeStoreImportResult): string {

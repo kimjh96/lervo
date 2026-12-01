@@ -8,6 +8,7 @@ import { loadProjectManifest } from "@lervo/project";
 import { knowledgeStoreDirectory } from "@lervo/project-storage";
 import {
   knowledgeAuthority,
+  knowledgeStoreMigrationCycle,
   loadRepositoryKnowledgeAuthority,
   type KnowledgeLintIssue,
 } from "@lervo/repository-knowledge";
@@ -52,7 +53,7 @@ export async function lintKnowledgeAuthorityAgreement(
           code: "knowledge_authority_pending",
           severity: "warning",
           path: POLICY,
-          message: `This repository's knowledge moved to the store under plan ${planId}${applied === undefined ? "" : ` ${age(applied.occurredAt, now)} ago`}, and its cleanup pull request (${knowledgeCleanupBranch(planId)}) has not reached this checkout; readers use the store meanwhile.`,
+          message: `This repository's knowledge moved to the store under plan ${planId}${applied === undefined ? "" : ` ${age(applied.occurredAt, now)} ago`}, and its cleanup pull request (${knowledgeCleanupBranch(planId, knowledgeStoreMigrationCycle(ledger.migrations.get(planId)))}) has not reached this checkout; readers use the store meanwhile.`,
         },
       ];
     }

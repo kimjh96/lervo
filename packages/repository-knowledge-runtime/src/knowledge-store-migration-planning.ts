@@ -19,7 +19,6 @@ import {
   type KnowledgeStoreMigrationSource,
 } from "@lervo/repository-knowledge";
 
-import { readKnowledgeStore } from "./knowledge-store.js";
 import type { KnowledgeStoreIdentityKey } from "./knowledge-store-identity.js";
 import type { KnowledgeStoreMigrationForge } from "./knowledge-store-migration-forge.js";
 import {
@@ -263,7 +262,6 @@ export async function collectKnowledgeStoreMigrationPlan(
     repositoryId: input.storage.manifest.projectId,
     baseBranch: input.baseBranch,
     baseRevision,
-    storeVersion: readKnowledgeStore(input.storage).version,
     items,
     history,
     inboundLinks,

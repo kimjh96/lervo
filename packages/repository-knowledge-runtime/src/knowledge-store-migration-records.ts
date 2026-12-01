@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 
 import { knowledgeStoreDirectory, type KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
+  knowledgeStoreMigrationCycle,
   knowledgeStoreMigrationPlanBytes,
   parseKnowledgeStoreMigrationPlan,
   sha256,
@@ -12,7 +13,11 @@ import {
   type KnowledgeStoreMigrationRecord,
 } from "@lervo/repository-knowledge";
 
-import { readKnowledgeContent, recordKnowledgeStoreEvent } from "./knowledge-store.js";
+import {
+  readKnowledgeContent,
+  readKnowledgeStore,
+  recordKnowledgeStoreEvent,
+} from "./knowledge-store.js";
 
 export interface KnowledgeStoreMigrationPhaseRecord {
   phase: "planned" | "applied" | "verified" | "restored";
@@ -22,9 +27,25 @@ export interface KnowledgeStoreMigrationPhaseRecord {
 }
 
 /**
- * Records one phase of `plan` (`knowledge.migration.recorded`). Its identity is the plan, the
- * phase, and a verify's check results, so a retry after a crash is the same event.
+ * The identity of a phase event: its plan, phase, the plan's cycle (how many restores came
+ * before), and a verify's check results. A retry after a crash is the same event; an apply after
+ * a restore is a new one, so the store authority it sets is never dropped as a duplicate.
  */
+export function knowledgeStoreMigrationPhaseIdentity(input: {
+  planId: string;
+  phase: string;
+  cycle: number;
+  checks?: readonly { checkId: string; result: string }[] | undefined;
+}): unknown {
+  return {
+    planId: input.planId,
+    phase: input.phase,
+    cycle: input.cycle,
+    checks: input.checks ?? null,
+  };
+}
+
+/** Records one phase of `plan` (`knowledge.migration.recorded`) in the plan's current cycle. */
 export function recordKnowledgeStoreMigrationPhase(
   storage: KnowledgeStoreStorage,
   plan: { planId: string; repositoryId: string; itemCount: number; planDigest: string },
@@ -32,6 +53,9 @@ export function recordKnowledgeStoreMigrationPhase(
   now: Date,
 ): string {
   const { checks, restoredFromVersion, ...rest } = record;
+  const cycle = knowledgeStoreMigrationCycle(
+    readKnowledgeStore(storage).migrations.get(plan.planId),
+  );
   return recordKnowledgeStoreEvent(
     storage,
     "knowledge.migration.recorded",
@@ -46,7 +70,12 @@ export function recordKnowledgeStoreMigrationPhase(
       ...(checks === undefined ? {} : { checks: checks.map((check) => ({ ...check })) }),
       occurredAt: now.toISOString(),
     },
-    { planId: plan.planId, phase: record.phase, checks: checks ?? null },
+    knowledgeStoreMigrationPhaseIdentity({
+      planId: plan.planId,
+      phase: record.phase,
+      cycle,
+      checks,
+    }),
   );
 }
 

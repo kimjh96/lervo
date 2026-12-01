@@ -49,22 +49,35 @@ async function withContext<T>(
   }
 }
 
-/** The stage after a moved repository's last verify: current, or held on a failed check. */
+/**
+ * The stage of a moved repository, from its applied plan's current cycle. An apply that stopped
+ * before its verify, such as one interrupted after `applied`, resumes when the step is asked for:
+ * apply finishes the forge steps and verifies. Unasked, it waits as Lervo debt.
+ */
 function movedStage(
   status: ReturnType<typeof knowledgeStoreMigrationStatus>,
   requested: boolean,
 ): KnowledgeStoreStage {
   const plan = status.plans.find((record) => record.planId === status.appliedPlanId);
-  const verified = plan?.phases.filter((phase) => phase.phase === "verified").at(-1);
+  const phases = plan?.phases ?? [];
+  const cycle = phases.slice(phases.findLastIndex((phase) => phase.phase === "applied"));
+  const verified = cycle.filter((phase) => phase.phase === "verified").at(-1);
   const failed = verified?.checks?.filter((check) => check.result === "failed") ?? [];
   const base = { requested, authority: "store" as const, planId: status.appliedPlanId };
   if (verified === undefined)
-    return {
-      ...base,
-      disposition: "lervo_debt",
-      reason: "knowledge_store_verification_pending",
-      blockers: [],
-    };
+    return requested
+      ? {
+          ...base,
+          disposition: "safe_apply",
+          reason: "knowledge_store_migration_resume",
+          blockers: [],
+        }
+      : {
+          ...base,
+          disposition: "lervo_debt",
+          reason: "knowledge_store_verification_pending",
+          blockers: [],
+        };
   if (failed.length > 0)
     return {
       ...base,

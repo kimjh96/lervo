@@ -10,6 +10,7 @@ import {
   knowledgeSkillItemId,
   knowledgeStoreMigrationAliases,
   knowledgeStoreMigrationBatches,
+  knowledgeStoreMigrationCycle,
   knowledgeStoreMigrationDecision,
   knowledgeStoreMigrationItemId,
   knowledgeStoreMigrationPlan,
@@ -35,7 +36,6 @@ function body(
     repositoryId: "prj_migration",
     baseBranch: "main",
     baseRevision: "a".repeat(40),
-    storeVersion: 0,
     items: [
       {
         itemId: ruleId,
@@ -148,22 +148,40 @@ describe("knowledge store migration plan", () => {
     expect(batches.map((batch) => batch.length)).toEqual([KNOWLEDGE_STORE_MIGRATION_BATCH, 1]);
   });
 
-  it("verifies stored bytes, the item count, and every inbound link through the alias table", () => {
+  it("verifies authority and the store as the apply left it, through the alias table", () => {
     const plan = knowledgeStoreMigrationPlan(body());
-    const stored = new Map([
-      [ruleId, { itemId: ruleId, kind: "owner_rule" as const, contentHash: sha256("rule") }],
-    ]);
-    expect(checkKnowledgeStoreMigration(plan, { items: stored }).checks).toEqual([
+    const ledger = (hashes: (string | null)[], applied: boolean) => ({
+      history: new Map([
+        [ruleId, hashes.map((contentHash, index) => ({ version: index + 1, contentHash }))],
+      ]),
+      appliedPlans: new Map(applied ? [["prj_migration", plan.planId]] : []),
+    });
+    // A rule edited after apply (version 2) is store history, not a failed move.
+    expect(
+      checkKnowledgeStoreMigration(plan, ledger([sha256("rule"), sha256("edited")], true), 1)
+        .checks,
+    ).toEqual([
+      { checkId: "store_authority", result: "passed" },
       { checkId: "store_bytes", result: "passed" },
       { checkId: "item_count", result: "passed" },
       { checkId: "inbound_links", result: "passed" },
     ]);
-    const differing = new Map([[ruleId, { ...stored.get(ruleId)!, contentHash: sha256("other") }]]);
-    const result = checkKnowledgeStoreMigration(plan, { items: differing });
-    expect(result.checks[0]).toEqual({ checkId: "store_bytes", result: "failed" });
-    expect(result.mismatchedItemIds).toEqual([ruleId]);
-    const empty = checkKnowledgeStoreMigration(plan, { items: new Map() });
-    expect(empty.checks.map((check) => check.result)).toEqual(["failed", "failed", "failed"]);
+    const restoredAuthority = checkKnowledgeStoreMigration(
+      plan,
+      ledger([sha256("rule")], false),
+      1,
+    );
+    expect(restoredAuthority.checks[0]).toEqual({ checkId: "store_authority", result: "failed" });
+    const differing = checkKnowledgeStoreMigration(plan, ledger([sha256("other")], true), 1);
+    expect(differing.checks[1]).toEqual({ checkId: "store_bytes", result: "failed" });
+    expect(differing.mismatchedItemIds).toEqual([ruleId]);
+    const empty = checkKnowledgeStoreMigration(plan, ledger([], true), 1);
+    expect(empty.checks.map((check) => check.result)).toEqual([
+      "passed",
+      "failed",
+      "failed",
+      "failed",
+    ]);
     expect(empty.unresolvedLinks).toEqual([
       { document: "docs/guide.md", target: `instructions/generated/${ruleId}.md` },
     ]);
@@ -270,5 +288,15 @@ describe("knowledge store fold of migration records", () => {
     ]);
     expect(restored.authorities.get("prj_migration")).toBe("repository");
     expect(restored.appliedPlans.has("prj_migration")).toBe(false);
+  });
+  it("counts a plan's cycles by its restores", () => {
+    const planId = `kmp_${"1".repeat(24)}`;
+    const folded = foldKnowledgeStore([
+      record("applied", planId),
+      record("restored", planId),
+      record("applied", planId),
+    ]);
+    expect(knowledgeStoreMigrationCycle(folded.migrations.get(planId))).toBe(1);
+    expect(folded.appliedPlans.get("prj_migration")).toBe(planId);
   });
 });

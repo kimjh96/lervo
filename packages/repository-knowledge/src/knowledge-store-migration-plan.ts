@@ -42,6 +42,10 @@ export interface KnowledgeStoreMigrationInboundLink {
   itemId: string;
 }
 
+/**
+ * The plan body names no store version: planning again after an interrupted import, or after a
+ * restore, gives the same plan, so apply resumes it instead of refusing it as stale.
+ */
 export interface KnowledgeStoreMigrationPlanBody {
   schemaVersion: 1;
   projectId: string;
@@ -49,8 +53,6 @@ export interface KnowledgeStoreMigrationPlanBody {
   baseBranch: string;
   /** The base branch commit the plan read. */
   baseRevision: string;
-  /** The store version the plan read. */
-  storeVersion: number;
   items: KnowledgeStoreMigrationItem[];
   history: { itemId: string; commits: KnowledgeStoreMigrationCommit[] }[];
   inboundLinks: KnowledgeStoreMigrationInboundLink[];
@@ -164,6 +166,24 @@ export function knowledgeStoreMigrationAliases(
   return aliases;
 }
 
+/**
+ * How many times a plan was restored. Each apply of a plan after a restore is a new cycle: its
+ * phase events, cleanup branch, and restore branch are that cycle's own, so a reapply is never
+ * taken for the earlier one.
+ */
+export function knowledgeStoreMigrationCycle(
+  record: { phases: readonly { phase: string }[] } | undefined,
+): number {
+  return record?.phases.filter((phase) => phase.phase === "restored").length ?? 0;
+}
+
+/** The store version the plan's latest apply left, which verify and restore compare against. */
+export function knowledgeStoreMigrationAppliedVersion(
+  record: { phases: readonly { phase: string; storeVersion: number }[] } | undefined,
+): number | null {
+  return record?.phases.filter((phase) => phase.phase === "applied").at(-1)?.storeVersion ?? null;
+}
+
 /** Item changes in batches the version event admits (256 changes per version). */
 export const KNOWLEDGE_STORE_MIGRATION_BATCH = 256;
 
@@ -178,7 +198,3 @@ export function knowledgeStoreMigrationBatches<T>(items: readonly T[]): T[][] {
 export function knowledgeStoreMigrationRequestId(planId: string, batch: number): string {
   return `kwr_${sha256(`${planId}:${batch}`).slice("sha256:".length, "sha256:".length + 24)}`;
 }
-
-// TEMPORARY: index.ts is claimed by another session; move these two lines there before commit.
-export * from "./knowledge-store-migration-links.js";
-export * from "./knowledge-store-migration-cleanup.js";
