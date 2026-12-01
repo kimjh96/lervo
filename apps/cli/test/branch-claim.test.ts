@@ -274,18 +274,24 @@ describe("checking a deferred branch claim afterwards", () => {
   }
 
   it("judges the branch recorded before the call, not the worktree's branch now", async () => {
+    await git(app.second.worktree, "fetch", "-q", "origin");
+    await git(app.second.worktree, "reset", "-q", "--hard", `origin/${logFormat}`);
+    await commitIn(app.second, "recorded.txt");
     await git(app.repository, "config", "push.default", "upstream");
     await git(app.second.worktree, "branch", `--set-upstream-to=origin/${logFormat}`);
     try {
       await bash(app.second, "git push", { claim: busy });
+      await git(app.second.worktree, "push", "-q");
     } finally {
       await git(app.second.worktree, "branch", "--unset-upstream");
       await git(app.repository, "config", "--unset", "push.default");
     }
     // The worktree no longer pushes to the first conversation's branch; the recorded claim does.
-    expect(await nextNotice(app.second, "src/recorded.ts")).toContain(
+    const afterwards = await nextNotice(app.second, "src/recorded.ts");
+    expect(afterwards).toContain(
       `wrote branch \`${logFormat}\` on \`origin\`, which belongs to the conversation "Log format"`,
     );
+    expect(afterwards).not.toContain("dropped");
   });
 
   it("finds commits a deferred force push dropped, even after a later push", async () => {
@@ -299,21 +305,29 @@ describe("checking a deferred branch claim afterwards", () => {
     await commitIn(app.first, "later.txt");
     await git(app.first.worktree, "push", "-q", "origin", `HEAD:${logFormat}`);
     const afterwards = await nextNotice(app.first, "src/after-force.ts");
-    expect(afterwards).toContain(
-      `\`origin/${logFormat}\` no longer holds \`${theirs.slice(0, 9)}\``,
-    );
+    expect(afterwards).toContain(`\`HEAD:${logFormat}\` dropped`);
+    expect(afterwards).toContain(`\`${theirs.slice(0, 9)}\``);
+    expect(afterwards).toContain(`from \`origin/${logFormat}\``);
     expect(afterwards).toContain('made in the conversation "Retry budget"');
   });
 
-  it("takes no other worktree's push for a deferred push that never landed", async () => {
+  it("keeps a deferred push unchecked when the earliest push after it is another one", async () => {
+    await commitIn(app.first, "unpushed.txt");
     await bash(app.first, `git push origin HEAD:${logFormat}`, { claim: busy });
-    // The first conversation's push never runs; the second pushes a fast-forward meanwhile.
+    // The first conversation's push never lands; the second pushes a fast-forward meanwhile.
     await git(app.second.worktree, "fetch", "-q", "origin");
     await git(app.second.worktree, "reset", "-q", "--hard", `origin/${logFormat}`);
     await commitIn(app.second, "fast-forward.txt");
     await git(app.second.worktree, "push", "-q", "origin", `HEAD:${logFormat}`);
     expect(await nextNotice(app.first, "src/never-landed.ts")).toContain(
-      "the branch lost no commit this worktree never had",
+      `Lervo could not check \`HEAD:${logFormat}\` (push_unmatched)`,
+    );
+  });
+
+  it("settles a deferred push to a branch Git says does not exist", async () => {
+    await bash(app.second, "git push origin HEAD:lervo/never-pushed", { claim: busy });
+    expect(await nextNotice(app.second, "src/never-pushed.ts")).toContain(
+      "Lervo has now checked the branch command that went ahead unchecked",
     );
   });
 

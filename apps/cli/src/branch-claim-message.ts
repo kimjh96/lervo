@@ -175,8 +175,8 @@ export function droppedAfterwardsFinding(input: {
 }): string {
   const them = input.commits.length === 1 ? "it" : "them";
   return (
-    `Since \`${input.operand}\`, \`${input.remote}/${input.branch}\` no longer holds ` +
-    `${listedCommits(input.commits)}, which this worktree never had. ` +
+    `\`${input.operand}\` dropped ${listedCommits(input.commits)} from ` +
+    `\`${input.remote}/${input.branch}\`, which this worktree never had. ` +
     `${madeSentence(input.commits, input.madeBy)} Bring ` +
     `${them} back: merge or cherry-pick ${them}, then push without force. Tell the owner if you ` +
     `cannot.${droppedChoices(input.commits, input.madeBy, input.claimantAgentId)}`
@@ -200,8 +200,8 @@ export function afterwardsNotice(input: {
   else if (clean !== 0)
     parts.push(
       `Lervo has now checked ${clean === 1 ? "the branch command" : `${clean} branch commands`} ` +
-        `that went ahead unchecked: no other conversation holds the branch, and the branch lost ` +
-        `no commit this worktree never had.`,
+        `that went ahead unchecked: no other conversation holds the branch, and no push dropped ` +
+        `a commit this worktree never had.`,
     );
   if (kept.length !== 0)
     parts.push(

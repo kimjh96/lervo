@@ -73,6 +73,10 @@ export interface ClaimBranch {
    * exist; the check afterwards finds the push that replaced exactly this tip.
    */
   readonly trackingBefore?: string | null;
+  /** For a deferral, the commit a push sends, or null for a deletion or a detach. */
+  readonly sourceCommit?: string | null;
+  /** For a deferral, the branch checked out where the command ran, or null on a detached head. */
+  readonly currentBranch?: string | null;
 }
 
 /**

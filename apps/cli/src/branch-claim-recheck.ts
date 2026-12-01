@@ -1,7 +1,7 @@
 // Branch claims that went ahead unchecked (Lervo ADE coordination, "Branch claims"): at the
 // session's next claim hook or `Stop`, Lervo judges the branch each one recorded before its call
-// ran: who holds it now, and which commits the branch lost since that call that the worktree never
-// had. It tells the agent what it found, and keeps an entry it could not check.
+// ran: who holds it now, and which commits its push dropped that the worktree never had. It tells
+// the agent what it found, and keeps an entry it could not check.
 import { listWorkspaces } from "@lervo/agent-workforce";
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
@@ -12,6 +12,7 @@ import {
   heldAfterwardsFinding,
 } from "./branch-claim-message.js";
 import { trackingTip } from "./branch-claim-snapshot.js";
+import { landedPush } from "./branch-push-reflog.js";
 import { baseBranches, type BranchClaimant } from "./branch-claim.js";
 import { foreignDroppedCommits, worktreeThatMade } from "./branch-dropped-commits.js";
 import { findBranchHolders, liveConversationWorktrees } from "./branch-holders.js";
@@ -82,22 +83,38 @@ async function heldFinding(
 }
 
 /**
- * The commits the remote-tracking branch held before the call and holds no longer, that this
- * worktree never had: compared from the tip recorded before the call to the tip now, so no reflog
- * entry has to be picked and another worktree's push is never taken for this one.
+ * What the push the entry recorded did: the commits it dropped that this worktree never had, null
+ * when it dropped none or Git answered that the branch does not exist, or `kept` when Lervo cannot
+ * tell which push it was, so the entry stays unchecked.
  */
-async function lostFinding(
+async function pushFinding(
   claimant: BranchClaimant,
+  entry: ClaimLogEntry,
   branch: ClaimBranch & { readonly name: string; readonly remote: string },
   holderOf: (agentId: string, conversationId: string, worktree: string) => Promise<ClaimHolder>,
   workspaces: Awaited<ReturnType<typeof listWorkspaces>>,
-): Promise<string | null> {
-  const before = branch.trackingBefore ?? null;
+): Promise<string | null | { readonly kept: string }> {
   const directory = branch.target.directory;
-  if (before === null) return null;
-  const now = await trackingTip(directory, branch.remote, branch.name);
-  if (now === before) return null;
-  const commits = await foreignDroppedCommits({ directory, before, after: now });
+  // Git answering that the branch does not exist settles it; a Git failure throws instead.
+  if ((await trackingTip(directory, branch.remote, branch.name)) === null) return null;
+  const sourceCommit = branch.sourceCommit ?? null;
+  // A deletion drops no commit, and a push of the tip the branch already had writes nothing.
+  if (sourceCommit === null || sourceCommit === branch.trackingBefore) return null;
+  const landed = await landedPush({
+    directory,
+    remote: branch.remote,
+    branch: branch.name,
+    createdAt: entry.createdAt,
+    sourceCommit,
+    trackingBefore: branch.trackingBefore,
+  });
+  if (landed.kind === "unmatched") return { kept: "push_unmatched" };
+  if (landed.before === null) return null;
+  const commits = await foreignDroppedCommits({
+    directory,
+    before: landed.before,
+    after: landed.after,
+  });
   if (commits.length === 0) return null;
   const live = await liveConversationWorktrees(workspaces, claimant.conversationId);
   const madeIn = await worktreeThatMade(commits, [...live.keys()]);
@@ -141,12 +158,14 @@ async function judge(
       }) satisfies ClaimHolder;
     const recorded = { ...branch, name };
     const remote = branch.remote;
-    const findings = [
-      await heldFinding(claimant, recorded, holderOf, workspaces),
+    const pushed =
       branch.target.operation === "push" && remote !== null
-        ? await lostFinding(claimant, { ...recorded, remote }, holderOf, workspaces)
-        : null,
-    ].filter((finding) => finding !== null);
+        ? await pushFinding(claimant, entry, { ...recorded, remote }, holderOf, workspaces)
+        : null;
+    if (pushed !== null && typeof pushed === "object") return { kind: "kept", reason: pushed.kept };
+    const findings = [await heldFinding(claimant, recorded, holderOf, workspaces), pushed].filter(
+      (finding) => finding !== null,
+    );
     return { kind: "checked", finding: findings.length === 0 ? null : findings.join(" ") };
   } catch (error) {
     return { kind: "kept", reason: deferralCode(error) };

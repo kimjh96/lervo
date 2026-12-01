@@ -1,7 +1,8 @@
 // What a branch claim records before its call runs (Lervo ADE coordination, "When a branch claim
-// cannot decide"): each target's resolved branch and its remote-tracking branch's tip at that
-// moment. A claim that defers keeps these, so the check afterwards judges the branch the call
-// named, and compares the tip recorded here with the tip then, whatever the worktree did since.
+// cannot decide"): each target's resolved branch, the commit a push sends, the branch checked out,
+// and the remote-tracking branch's tip at that moment. A claim that defers keeps these, so the
+// check afterwards judges the branch the call named and finds the push that wrote that commit
+// from that tip, whatever the worktree did since.
 import type { HostedBranchTarget } from "@lervo/adapter-contract";
 
 import { resolveBranchTarget } from "./branch-claim-target.js";
@@ -40,12 +41,16 @@ export async function snapshotBranches(
     const resolution = await resolveBranchTarget(target, signal);
     if (resolution.kind === "unresolved") return null;
     if (resolution.kind === "none") continue;
-    const { remote, branch, directory } = resolution.claimed;
+    const { remote, branch, directory, sourceCommit } = resolution.claimed;
     snapshots.push({
       target,
       remote,
       name: branch,
       trackingBefore: remote === null ? null : await trackingTip(directory, remote, branch),
+      sourceCommit,
+      currentBranch: await runGit(directory, ["symbolic-ref", "--quiet", "--short", "HEAD"]).catch(
+        () => null,
+      ),
     });
   }
   return snapshots;
