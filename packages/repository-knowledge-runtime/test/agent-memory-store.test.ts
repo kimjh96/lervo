@@ -134,39 +134,54 @@ describe("agent memory in the knowledge store (ADR-0693)", () => {
     expect((await readAgentMemory(storage, agentId)).entries[0]?.entry.kind).toBe("result");
   });
 
-  it("ends an open commitment by a hand-off only once the receiver holds it", async () => {
+  it("ends an open commitment by a hand-off only once the receiver holds the same one", async () => {
     const storage = await project();
     const receiver = `agt_${"f".repeat(24)}`;
+    const handedAt = "2026-12-01T11:00:00.000Z";
     await recordAgentMemory(storage, { entry: entry(), checkEvidence: verified });
-    const handed = entry({ kind: "decision", closesOn: [], text: `Handed to ${receiver}.` });
+    const handed = entry({
+      kind: "decision",
+      closesOn: [],
+      text: `Handed to ${receiver}.`,
+      recordedAt: handedAt,
+    });
+    const hand = (decision: AgentMemoryEntry, receiverId = receiver) =>
+      recordAgentMemory(storage, {
+        entry: decision,
+        checkEvidence: verified,
+        handoff: { receiverId },
+      });
+    // Without the option it stays the open-commitment refusal.
+    await expect(
+      recordAgentMemory(storage, { entry: handed, checkEvidence: verified }),
+    ).rejects.toMatchObject({ code: "agent_memory_commitment_open" });
     // The receiver holds nothing yet, and a hand-off to oneself is no hand-off.
-    for (const toAgentId of [receiver, agentId])
-      await expect(
-        recordAgentMemory(storage, {
-          entry: handed,
-          checkEvidence: verified,
-          handoff: { toAgentId },
-        }),
-      ).rejects.toMatchObject({ code: "agent_memory_commitment_open" });
+    await expect(hand(handed)).rejects.toMatchObject({ code: "agent_memory_handoff_unmatched" });
+    await expect(hand(handed, agentId)).rejects.toMatchObject({
+      code: "agent_memory_handoff_unmatched",
+    });
+    // A receiver commitment that differs, or was recorded at another time, is not the hand-off.
+    // Each differs from the one before, so each is a new version of the receiver's item.
+    for (const differs of [
+      { recordedAt: "2026-12-01T11:00:01.000Z" },
+      { text: "Something else." },
+      { closesOn: [] },
+    ]) {
+      await recordAgentMemory(storage, {
+        entry: entry({ agentId: receiver, recordedAt: handedAt, ...differs }),
+        checkEvidence: verified,
+      });
+      await expect(hand(handed)).rejects.toMatchObject({ code: "agent_memory_handoff_unmatched" });
+    }
     await recordAgentMemory(storage, {
-      entry: entry({ agentId: receiver }),
+      entry: entry({ agentId: receiver, recordedAt: handedAt }),
       checkEvidence: verified,
     });
-    // A correction never ends it, even naming a receiver.
-    await expect(
-      recordAgentMemory(storage, {
-        entry: { ...handed, kind: "feedback" },
-        checkEvidence: verified,
-        handoff: { toAgentId: receiver },
-      }),
-    ).rejects.toMatchObject({ code: "agent_memory_commitment_open" });
-    expect(
-      await recordAgentMemory(storage, {
-        entry: handed,
-        checkEvidence: verified,
-        handoff: { toAgentId: receiver },
-      }),
-    ).toMatchObject({ outcome: "recorded" });
+    // A correction never ends it, even naming a receiver that holds it.
+    await expect(hand({ ...handed, kind: "feedback" })).rejects.toMatchObject({
+      code: "agent_memory_handoff_unmatched",
+    });
+    expect(await hand(handed)).toMatchObject({ outcome: "recorded" });
     expect((await readAgentMemory(storage, agentId)).entries[0]?.entry.kind).toBe("decision");
     expect((await readAgentMemory(storage, receiver)).entries[0]?.entry.kind).toBe("commitment");
   });
