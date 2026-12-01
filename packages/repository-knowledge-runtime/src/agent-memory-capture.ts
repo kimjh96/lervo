@@ -20,6 +20,7 @@ import {
 import { cacheAgentMemoryAnchorStates, residentAnchors } from "./agent-memory-anchors.js";
 import { checkAgentMemoryAgainstCanon } from "./agent-memory-canon.js";
 import { settleTurnEffects } from "./agent-memory-effects.js";
+import { scanRevertedResults } from "./agent-memory-reverts.js";
 import { closeFulfilledCommitments, recordClosedPlanItem } from "./agent-memory-closure.js";
 import { createAgentMemoryEvidenceCheck } from "./agent-memory-evidence.js";
 import {
@@ -368,6 +369,8 @@ export async function runAgentMemoryCycle(
       result.releasedByCanon = canon.released;
     }
     if (await anchorsDue(root, now)) {
+      // ADR-0693 decision 5: results the base branch reverted go to rest, and wake when restored.
+      await scanRevertedResults({ store, root, now });
       // One check serves both: commitments close on it, and delivery marks stale entries from it.
       const anchors = residentAnchors((await readAgentMemory(store, null)).entries);
       if (anchors.length > 0) {
