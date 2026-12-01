@@ -10,10 +10,13 @@ import {
   conversationCleanupReportPath,
   nextKept,
   readConversationCleanupReport,
+  type RemovedEntry,
+  removeExpiredCopies,
   restoreCommand,
   retainRemoved,
   type SweepCaller,
   updateConversationCleanupReport,
+  workstreamCopiesDirectory,
 } from "./conversation-cleanup-report.js";
 import type { ConversationSweep, ConversationSweepResult } from "./conversation-sweep-contract.js";
 import { locateGh } from "./gh-executable.js";
@@ -207,6 +210,7 @@ async function sweepHeld(
       deadline: new Date(start.getTime() + SWEEP_BUDGET_MS),
       now: start,
       gh,
+      workstreamCopies: workstreamCopiesDirectory(path),
     });
   } catch (error) {
     if (!dryRun)
@@ -216,15 +220,23 @@ async function sweepHeld(
     return { status: "failed", startedAt };
   }
   const finished = now();
-  if (!dryRun)
-    await update((current) =>
-      recordSweep(current, {
+  if (!dryRun) {
+    let before: RemovedEntry[] = [];
+    let after: RemovedEntry[] = [];
+    const written = await update((current) => {
+      const next = recordSweep(current, {
         caller: options.caller,
         rulesVersion: sweep.rulesVersion,
         gh,
         result,
         finishedAt: finished,
-      }),
-    );
+      });
+      ({ removed: before } = current);
+      ({ removed: after } = next);
+      return next;
+    });
+    // A copy leaves with its entry, and only once the report no longer names it.
+    if (written === "written") await removeExpiredCopies(path, before, after);
+  }
   return { status: "swept", result, startedAt, finishedAt: finished.toISOString() };
 }

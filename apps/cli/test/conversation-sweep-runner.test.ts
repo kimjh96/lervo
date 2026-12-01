@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -8,6 +8,8 @@ import {
   acknowledgeConversationCleanup,
   type ConversationCleanupReport,
   REMOVED_RETENTION_MS,
+  workstreamCopiesDirectory,
+  workstreamCopyPath,
 } from "../src/conversation-cleanup-report.js";
 import type {
   ConversationSweep,
@@ -39,7 +41,7 @@ const removedFix: RemovedConversation = {
   head: "0123456789abcdef0123456789abcdef01234567",
   branchDeleted: true,
   bytes: 1000,
-  workstream: { artifactId: "art_1", contentHash: "sha256:1" },
+  workstreamCopy: null,
 };
 
 function result(overrides: Partial<ConversationSweepResult> = {}): ConversationSweepResult {
@@ -331,5 +333,36 @@ describe("runConversationSweep", () => {
     written = await report();
     expect(written.removed).toEqual([]);
     expect(written.kept).toEqual([]);
+  });
+
+  it("hands the sweep the copies directory, restores a copy with its worktree, and drops it at 30 days", async () => {
+    const copy = workstreamCopyPath(reportPath, "wsp_fix");
+    const sweep = fakeSweep(async () => {
+      await mkdir(workstreamCopiesDirectory(reportPath), { recursive: true });
+      await writeFile(copy, "{}\n");
+      return result({ removed: [{ ...removedFix, branchDeleted: false, workstreamCopy: copy }] });
+    });
+    const start = Date.parse("2026-11-01T00:00:00Z");
+    await runConversationSweep(sweep, {
+      caller: "application_serve",
+      reportPath,
+      now: () => new Date(start),
+      locateGh: withGh,
+    });
+    expect(sweep.inputs[0]?.workstreamCopies).toBe(workstreamCopiesDirectory(reportPath));
+    expect((await report()).removed[0]?.restore).toBe(
+      "git -C '/work/lervo' worktree add '/work/lervo-fix' 'lervo/fix-the-footer-1a2b3c'" +
+        " && mkdir -p '/work/lervo-fix/.lervo/state/workstreams'" +
+        ` && cp '${copy}' '/work/lervo-fix/.lervo/state/workstreams/current.json'`,
+    );
+
+    await runConversationSweep(fakeSweep(result()), {
+      caller: "application_serve",
+      reportPath,
+      now: () => new Date(start + REMOVED_RETENTION_MS + SWEEP_GAP_MS),
+      locateGh: withGh,
+    });
+    expect((await report()).removed).toEqual([]);
+    await expect(readFile(copy, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
   });
 });

@@ -17,7 +17,7 @@ function removed(workspaceId: string, projectId: string, removedAt: string): Rem
     head: "0123456789abcdef0123456789abcdef01234567",
     branchDeleted: false,
     bytes: 100,
-    workstream: null,
+    workstreamCopy: null,
     removedAt,
     restore: "git worktree add",
   };

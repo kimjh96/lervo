@@ -14,6 +14,12 @@ export interface ConversationSweepInput {
   now: Date;
   /** The absolute path of `gh`, or null when this host has none; then `judgedBy` is `main_only`. */
   gh: string | null;
+  /**
+   * The directory, beside the report, where the sweep copies a worktree's workstream file when
+   * the project store lacks its snapshot's artifact, one file per removal
+   * (`workstreamCopyPath`).
+   */
+  workstreamCopies: string;
 }
 
 /** A conversation the sweep removed, with what brings its worktree back (D5). */
@@ -32,8 +38,11 @@ export interface RemovedConversation {
   branchDeleted: boolean;
   /** Bytes the worktree took, measured just before it was removed. */
   bytes: number;
-  /** The workstream snapshot the project store holds for the worktree's own file, if it had one. */
-  workstream: { artifactId: string; contentHash: string } | null;
+  /**
+   * The copy of the worktree's workstream file the sweep made, because the project store lacked
+   * its snapshot's artifact; null when the store holds it or the worktree had none.
+   */
+  workstreamCopy: string | null;
 }
 
 /** A finished conversation the sweep kept, because removing it could lose something. */

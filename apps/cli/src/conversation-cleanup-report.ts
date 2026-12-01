@@ -3,6 +3,7 @@
 // each removed conversation for 30 days with what brings it back, the current keep list, and the
 // causes that narrow the sweep. It holds titles, paths, branches, and sizes, never message text,
 // and no event carries it.
+import { rm } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
 import type {
@@ -78,6 +79,31 @@ export function conversationCleanupReportPath(
   return resolve(dirname(defaultRepositoryRegistryPath(environment)), "conversation-cleanup.json");
 }
 
+/** The directory beside the report that holds workstream copies, one file per removal. */
+export function workstreamCopiesDirectory(reportPath: string): string {
+  return resolve(dirname(reportPath), "conversation-cleanup-workstreams");
+}
+
+/** Where the sweep copies a removed worktree's workstream file. */
+export function workstreamCopyPath(reportPath: string, workspaceId: string): string {
+  return resolve(workstreamCopiesDirectory(reportPath), `${workspaceId}.json`);
+}
+
+/** Removes the copies of removals that left the report; only files inside the copies directory. */
+export async function removeExpiredCopies(
+  reportPath: string,
+  before: readonly RemovedEntry[],
+  after: readonly RemovedEntry[],
+): Promise<void> {
+  const directory = workstreamCopiesDirectory(reportPath);
+  const kept = new Set(after.flatMap((entry) => entry.workstreamCopy ?? []));
+  for (const entry of before) {
+    const copy = entry.workstreamCopy;
+    if (copy === null || kept.has(copy) || dirname(resolve(copy)) !== directory) continue;
+    await rm(copy, { force: true });
+  }
+}
+
 export function emptyReport(rulesVersion: number): ConversationCleanupReport {
   return {
     schemaVersion: 1,
@@ -113,7 +139,6 @@ const count = (value: unknown) => Number.isSafeInteger(value) && (value as numbe
 
 function isRemoved(value: unknown): value is RemovedEntry {
   if (!isObject(value)) return false;
-  const workstream = value.workstream;
   return (
     strings(value, [
       "workspaceId",
@@ -128,8 +153,7 @@ function isRemoved(value: unknown): value is RemovedEntry {
     ]) &&
     typeof value.branchDeleted === "boolean" &&
     count(value.bytes) &&
-    (workstream === null ||
-      (isObject(workstream) && strings(workstream, ["artifactId", "contentHash"])))
+    optionalString(value.workstreamCopy)
   );
 }
 
@@ -187,13 +211,19 @@ export function nextKept(
   }));
 }
 
-/** The command that brings a removed worktree back, at its path, on its branch or last commit. */
+/**
+ * The command that brings a removed worktree back, at its path, on its branch or last commit,
+ * then puts the workstream copy back in its place when the sweep made one.
+ */
 export function restoreCommand(entry: RemovedConversation): string {
   const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
   const target = entry.branchDeleted
     ? `--detach ${quote(entry.path)} ${entry.head}`
     : `${quote(entry.path)} ${quote(entry.branch)}`;
-  return `git -C ${quote(entry.repositoryRoot)} worktree add ${target}`;
+  const worktree = `git -C ${quote(entry.repositoryRoot)} worktree add ${target}`;
+  if (entry.workstreamCopy === null) return worktree;
+  const state = `${entry.path}/.lervo/state/workstreams`;
+  return `${worktree} && mkdir -p ${quote(state)} && cp ${quote(entry.workstreamCopy)} ${quote(`${state}/current.json`)}`;
 }
 
 /**
