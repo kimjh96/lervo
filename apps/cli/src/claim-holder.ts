@@ -55,22 +55,43 @@ export async function resolveClaimHolder(input: {
   const { refusal } = input;
   const kind = HOLDER_KINDS[refusal.code];
   if (kind === undefined || refusal.holderAgentId === null) return null;
+  const changed = kind === "changed" ? changedAt(refusal, input.workspaces) : {};
+  return {
+    ...(await describeHolder({
+      repositoryRoot: input.repositoryRoot,
+      agentId: refusal.holderAgentId,
+      workspaceId: refusal.holderWorkspaceId,
+      workspaces: input.workspaces,
+    })),
+    kind,
+    ...changed,
+  };
+}
+
+/**
+ * The agent `agentId` and the conversation `workspaceId` as a holder names them: the display name,
+ * role, origin, and the conversation's title. An agent whose record is gone keeps its ID as its
+ * name, and its origin is `unknown`.
+ */
+export async function describeHolder(input: {
+  readonly repositoryRoot: string;
+  readonly agentId: string;
+  readonly workspaceId: string | null;
+  readonly workspaces: readonly AgentWorkspace[];
+}): Promise<Omit<ClaimHolder, "kind">> {
   const [agents, roles, title] = await Promise.all([
     listAgents(input.repositoryRoot, { readOnly: true }).catch(() => null),
     roleCatalog(input.repositoryRoot).catch(() => ({ names: new Map<string, string>() })),
-    conversationTitle(input.workspaces, refusal.holderWorkspaceId),
+    conversationTitle(input.workspaces, input.workspaceId),
   ]);
-  const agent = agents?.find((item) => item.agentId === refusal.holderAgentId);
-  const changed = kind === "changed" ? changedAt(refusal, input.workspaces) : {};
+  const agent = agents?.find((item) => item.agentId === input.agentId);
   return {
-    agentId: refusal.holderAgentId,
-    displayName: agent === undefined ? refusal.holderAgentId : label(agent.displayName),
+    agentId: input.agentId,
+    displayName: agent === undefined ? input.agentId : label(agent.displayName),
     roleName: agent === undefined ? "" : label(roles.names.get(agent.roleId) ?? agent.roleId),
     origin: agent === undefined ? "unknown" : agent.origin === "lervo" ? "lervo" : "team",
-    workspaceId: refusal.holderWorkspaceId,
+    workspaceId: input.workspaceId,
     conversationTitle: title,
-    kind,
-    ...changed,
   };
 }
 

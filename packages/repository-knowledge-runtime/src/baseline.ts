@@ -20,7 +20,7 @@ import { KnowledgeConvergenceRuntimeError } from "./failure.js";
 import { convergenceRepositoryDigest } from "./source-fingerprint.js";
 import { historicalObligations } from "./historical-obligations.js";
 import { settledCanonicalDispositions } from "./canonical-disposition-ledger.js";
-import { loadHistoricalAcceptance } from "./historical-acceptance.js";
+import { loadHistoricalAcceptanceByAuthority } from "./historical-acceptance.js";
 
 function repositoryFence(root: string): string {
   try {
@@ -105,7 +105,7 @@ export async function discoverConvergenceBaseline(
     currency,
     candidates,
   } = observed ?? (await observeConvergenceRepository(root));
-  const acceptance = loadHistoricalAcceptance(root, manifest.projectId);
+  const acceptance = await loadHistoricalAcceptanceByAuthority(root, manifest.projectId);
   const historical = await historicalObligations(events, artifacts, acceptance?.accepted);
   const historicalEvents = historical.events;
   const obligationPaths = new Set(

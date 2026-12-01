@@ -6,6 +6,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import {
+  KNOWLEDGE_STORE_EMPTY_HOST_NOTICE,
   selectKnowledgeDelivery,
   sha256,
   type AgentMemorySelection,
@@ -86,6 +87,7 @@ async function trigger(
 
 function header(rules: DeliverableKnowledgeRules): string {
   const line = `Lervo knowledge v${rules.version} (${rules.ruleSetDigest})`;
+  if (rules.emptyHost) return `${line}. ${KNOWLEDGE_STORE_EMPTY_HOST_NOTICE}`;
   return rules.authority === "store"
     ? `${line}.`
     : `${line}; owner rules come from this repository's rule files until it moves to the store.`;
