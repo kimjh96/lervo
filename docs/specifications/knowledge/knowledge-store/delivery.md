@@ -1,7 +1,7 @@
 # Knowledge delivery
 
 Status: `active`
-As of: 2026-12-01
+As of: 2026-12-02
 
 This page defines how [the knowledge store](../knowledge-store.md) reaches a working agent for [ADR-0687](../../../decisions/knowledge/store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md).
 
@@ -115,10 +115,43 @@ Each pair marked "none," `git commit --no-verify`, an unbound agent session, a f
 
 The owner delegated this decision to the product owner, who made it on 2026-11-30: Lervo keeps a fix proposal in the store, the next pull request that touches the document applies it, and Lervo never writes repository bytes on its own.
 
-- A freshness, normalization, or canonicalization proposal is offered when the session's staged change includes the document it is about. The commit gate or the Stop hook reads the staged paths, so no pre-edit hook is needed. A proposal is based on the document's committed bytes, so the offer merges base, staged bytes, and proposal three ways ([the store contract](../knowledge-store.md#convergence-under-store-authority)).
-- The agent applies the proposal as a separate commit in the same pull request, or declines it with a reason code.
-- A proposal left unapplied for 7 days raises `knowledge_proposal_aged` attention.
-- Each step is recorded as `knowledge.proposal.recorded`, so check 5 can count proposals offered, applied, declined, and aged.
+Harvest stores freshness, normalization, and canonicalization results as proposals ([the store contract](../knowledge-store.md#convergence-under-store-authority)). A proposal is pending in a checkout while that checkout's committed bytes are its base. The offer only runs under `store` authority.
+
+### Offer
+
+The commit gate and the Stop hook offer the pending proposals for the documents the session's change touches:
+
+- **Which paths.** Both read the paths the checkout changes against its HEAD, staged or not, so no pre-edit hook is needed. This covers the staged change of a commit, and the edits a turn leaves uncommitted at Stop.
+- **Commit gate.** When the pre-tool hook classifies a `git commit`, it adds the offer to the context it returns. If the same call is denied for rules, the offer joins the deny reason. The commit still runs, because the agent applies a proposal as a separate commit after its own.
+- **Stop.** The first `Stop` of a turn blocks once with the offer, after any reason a conversation's reconciliation gives. The second `Stop` only lets the turn end. The Stop gives the offer 1,500 ms.
+- **Once.** A proposal is offered to a session once for each version of its content. A proposal the checkout's bytes already hold, or that `apply` already wrote there, is not offered.
+- **Merge.** For each proposal, the offer merges the document's base, the checkout's working-tree bytes, and the proposal three ways. A change on one side takes that side. Text changed on both sides goes through `git merge-file`, and overlapping changes, or a deletion against an edit, are a conflict. The offer says which.
+- **Frozen list.** The offer reads the checkout's `.prettierignore` frozen list at offer time, not the list stored on the proposal. A line the change already deleted counts as removed. A line still listed is named, and `apply` deletes it.
+- **Bounds.** An offer names at most 8 proposals; `lervo knowledge proposals` lists the rest. Each hook prepares the offer within its deadline and records `offered` only once it holds the text. An offer that could not be read in time is neither given nor recorded, and the next commit or Stop tries again. The hook never holds an action for an offer.
+
+### The agent's answer
+
+- `lervo knowledge proposals [--json]` lists the proposals pending in this checkout with their merge status and frozen-list line.
+- `lervo knowledge proposals apply <proposal-id>` writes the merged document into the working tree and deletes its frozen-list line if the list still names it. It stages and commits nothing; the agent commits it as its own commit in the same pull request. A conflict writes nothing, and the agent merges it by hand or declines it.
+- `lervo knowledge proposals decline <proposal-id> --reason <code>` records the decline with one of three reason codes. `out_of_scope` keeps the proposal for the next pull request that touches the document. `incorrect` and `superseded` remove it in the version that records the decline. Convergence may later derive a new proposal for the document, which is offered as new.
+
+The session is the one Claude Code names (`CLAUDE_CODE_SESSION_ID`) or the one `--session` passes. Without either, a decline uses the session the proposal was offered to, and refuses with `knowledge_proposal_session_unknown` when it was offered to none.
+
+### Settlement
+
+Each convergence worker turn under `store` authority settles the store's proposals against the convergence checkout's HEAD, after harvest:
+
+- **Applied.** A commit applied a proposal when the document's committed bytes equal the proposal's content, or the bytes `apply` merged with that session's change. That covers a proposal applied by hand. The version that removes the proposal records `applied` with the commit that last changed the document. A worktree's commit settles once it reaches the convergence checkout, so a pull request that never merges leaves the proposal pending for the next one.
+- **Aged.** A proposal still pending 7 days after its current lifetime began records `aged`, once per lifetime. The lifetime begins with the first version that stored the item after its last removal, so changes that accumulate in it never restart the wait. The pending count in [Lervo debt](../../execution/operating-attention/report-contract.md) reads its oldest age from the same point, and its reason becomes `knowledge_proposal_aged` once one has waited 7 days.
+- **Pruned.** Proposals for other bases, such as a base the checkout has left or another checkout's, cannot grow without bound. Each document keeps at most 4 proposals across every base. Settlement removes the ones past the cap whose lifetime began earliest, and never one pending in the convergence checkout. Pruning records no proposal event; the version's `itemChanges` lists each removal.
+
+Harvest stays the only writer of proposal content. A decline and settlement only remove proposals, as an `origin: lervo` write that names each item's content hash. If another write changed one first, nothing is removed and the next turn decides again. Harvest in turn writes a group only while the store still holds each proposal as the view's base applied it, so a removal is never undone by a harvest planned before it. A failed settlement is retried next turn and never fails the convergence turn.
+
+### Offer record
+
+Which proposal was offered to which session is kept in the repository's common Git directory (`git rev-parse --git-common-dir`), at `lervo/knowledge-proposal-offers.json`. That is not repository content, and every worktree of the checkout shares it with the convergence worker. For each proposal item it keeps the item's content hash when offered, the session's digest, the time, and the hash of the bytes `apply` wrote. It holds no path, text, or session ID, and keeps the newest 256 offers of proposals the store still holds. A lost or unreadable record means a proposal may be offered once more, and `applied` may lack its session.
+
+Each step is recorded as `knowledge.proposal.recorded`, so check 5 can count proposals offered, applied, declined, and aged.
 
 ## Observing injection and use
 

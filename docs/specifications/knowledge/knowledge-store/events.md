@@ -1,7 +1,7 @@
 # Knowledge store events
 
 Status: `active`
-As of: 2026-12-01
+As of: 2026-12-02
 
 These are the events of [the knowledge store](../knowledge-store.md) for [ADR-0687](../../../decisions/knowledge/store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md).
 
@@ -94,8 +94,18 @@ These events implement the rule lifecycle in [the rule lifecycle contract](rule-
 
 ### `knowledge.proposal.recorded`
 
-- **Required fields:** `projectId`, `proposalId`, `documentPathDigest`, `kind` (`freshness`, `normalization`, or `canonicalization`, which needs schema 21), `state` (`stored`, `offered`, `applied`, `declined`, or `aged`), `sessionDigest` for `offered`, `applied`, and `declined`, `commitSha` for `applied`, and `reasonCode` for `declined` (`out_of_scope`, `incorrect`, or `superseded`).
-- **Failure meaning:** none. `aged` also raises `knowledge_proposal_aged` attention.
+- **Required fields:** `projectId`, `proposalId`, `documentPathDigest`, `kind` (`freshness`, `normalization`, or `canonicalization`, which needs schema 21; the writer that last contributed to the proposal), `state` (`stored`, `offered`, `applied`, `declined`, or `aged`), `sessionDigest` for `offered` and `declined`, and for `applied` when a session was offered or applied the proposal, `commitSha` for `applied`, and `reasonCode` for `declined` (`out_of_scope`, `incorrect`, or `superseded`).
+- **When:** each state is defined in [delivery](delivery.md#proposals-for-repository-documents).
+  - `stored` is written by harvest in the version that stores the proposal.
+  - `offered` is written once per session and version of the proposal's content, after the hook holds the offer.
+  - `applied` is written in the version that removes the proposal. `commitSha` is the commit that last changed the document in the convergence checkout. A commit that applied it by hand has no session.
+  - `declined` with `out_of_scope` is written alone. With `incorrect` or `superseded`, it is written in the version that removes the proposal.
+  - `aged` is written once per lifetime of the proposal item, 7 days after the first version that stored it after its last removal.
+  - Pruning a proposal past the per-document cap writes no proposal event; its version's `itemChanges` records the removal.
+- **Privacy:** the path appears only as `documentPathDigest` and the session only as `sessionDigest`. No document text, merge result, or command enters the event.
+- **Failure meaning:** none for the event itself. `aged` also raises `knowledge_proposal_aged` attention. A missing `offered` means the offer is unknown, not that none was made: a hook that could not record it still gave the text. A missing `applied` for a commit that holds the proposal means settlement has not run in the convergence checkout yet; the next worker turn records it.
+
+The offer record beside these events is host-private state, not an event: [delivery](delivery.md#offer-record) defines its fields, privacy, and failure meaning. This step adds no event type and no schema version.
 
 ## Intake
 

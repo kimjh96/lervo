@@ -1,7 +1,7 @@
 # Knowledge store rollout
 
 Status: `active`
-As of: 2026-12-01
+As of: 2026-12-02
 
 This page lists the implementation pull requests for [ADR-0687](../../../decisions/knowledge/store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md) and the documents each one updates. [Migration](migration.md) defines what the last steps do.
 
@@ -25,7 +25,7 @@ Before Sena migrates the first repository, these must be in place, and apply che
 
 - The follow-up to step 4 (plan item `pli_cd614736`). It stores canonicalization and normalization results as proposals, and convergence reads its pending documents from the store. Without it, a repository at `store` authority would stop all convergence, from assessment through lifecycle verification. A stop of unknown length would leave that repository's documents unassessed and stale with no end date, so it is not accepted even as a temporary state.
 - The restore follow-ups `pli_55497a33`, `pli_e8734011`, and `pli_8017f5db`. The last of them, the frozen-list removals of item C of `pli_55497a33`, sets `KNOWLEDGE_STORE_RESTORE_READY`. Releases are batched, so this gate lives in code. Merge order alone is not enough.
-- The commit-gate offer of stored proposals (plan item `pli_17d6f7f9`). It sets `KNOWLEDGE_STORE_PROPOSAL_OFFERING_READY`, because proposals nobody is offered would stop document updates with no end date.
+- The commit-gate and Stop offer of stored proposals (plan item `pli_17d6f7f9`), with `offered`, `applied` with its commit, `declined`, and `aged`, and the per-document cap ([delivery](delivery.md#proposals-for-repository-documents)). It sets `KNOWLEDGE_STORE_PROPOSAL_OFFERING_READY`, because proposals nobody is offered would stop document updates with no end date.
 - Event writer schema 21 active on the checkout.
 
 ## Documents to update
