@@ -68,7 +68,7 @@ export function commitmentGateAttentionItems(
       requiresUserAction: true,
       blocking: false,
       instruction:
-        `Lervo could not read the hosted launch records at ${found.count} agent turn end` +
+        `Lervo could not read the hosted launch records at ${found.count} turn end` +
         `${found.count === 1 ? "" : "s"} in the last 24 hours, the latest at ${found.since}, ` +
         `so it could not tell whose commitments to check and those turns ended unchecked. ` +
         `Check that hosted-launches.json beside the Lervo state is readable and well formed.`,
