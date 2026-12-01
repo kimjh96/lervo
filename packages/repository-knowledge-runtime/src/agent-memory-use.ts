@@ -61,7 +61,9 @@ export async function measureAgentMemoryUse(
           sessions.add(payload.sessionDigest);
           shown.set(itemId, sessions);
         }
-      } else
+      } else if (Array.isArray(payload.appliedMemoryIds))
+        // Only an acknowledgement that names memory says which memory was used; one naming rules
+        // alone leaves the session's memory unacknowledged, never "used none" (invariant 3).
         acknowledgements.push({
           sessionDigest: payload.sessionDigest,
           appliedRuleIds: ids(payload, "appliedMemoryIds"),

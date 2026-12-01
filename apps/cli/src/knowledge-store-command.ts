@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
-import { sha256 } from "@lervo/repository-knowledge";
+import { agentMemoryItemId, sha256 } from "@lervo/repository-knowledge";
 import {
   acknowledgeKnowledge,
   listKnowledgeRules,
@@ -29,7 +29,7 @@ import type { CliIo } from "./types.js";
 export const knowledgeStoreUsage = [
   "  lervo knowledge rules [show <rule-id|former-path> | usage | restore <rule-id> [--evidence <evt_…|sha256:…>...]] [--root <path>] [--json]",
   "  lervo knowledge skills [show <name>] [--root <path>] [--json]",
-  "  lervo knowledge ack --version <n> [--applied <rule-id>...] [--applied-memory <memory-id>...] [--session <provider-session-id>] [--agent <agent-id>] [--root <path>] [--json]",
+  "  lervo knowledge ack --version <n> [--applied <rule-id>...] [--applied-memory <memory-id|subject>...] [--session <provider-session-id>] [--agent <agent-id>] [--root <path>] [--json]",
 ].join("\n");
 
 const AGENT_ID = /^agt_[a-f0-9]{24}$/u;
@@ -257,7 +257,10 @@ export async function runKnowledgeAck(
         agentId,
         version,
         appliedRuleIds: values.applied ?? [],
-        appliedMemoryIds: values["applied-memory"] ?? [],
+        // Delivered lines name subjects, so a subject names the acknowledging agent's own entry.
+        appliedMemoryIds: (values["applied-memory"] ?? []).map((applied) =>
+          applied.startsWith("memory_") ? applied : agentMemoryItemId(agentId, applied),
+        ),
       }),
     );
     io.stdout(
