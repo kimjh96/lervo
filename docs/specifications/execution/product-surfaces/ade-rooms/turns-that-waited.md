@@ -32,7 +32,7 @@ Why the core and not the session host:
 
 The batch text, top to bottom:
 
-1. A Lervo line: `N messages arrived while your last turn ran. Newest first. Where two conflict, the newer one holds.`
+1. A Lervo line: `N messages arrived while your last turn ran. Newest first. Where two conflict, the newer one holds.` When any anchor came back `unverified`, this line also says which check did not finish and why, such as `PR #865 was not checked: the forge did not answer in 10 seconds.`
 2. **Current state**: one line per distinct anchor the messages name, from the anchor check (section 3). For example: `PR #865: open, head ca2f5721c (checked 08:23:10Z).` This comes before any message, so the agent reads what is true now before reading what was asked earlier.
 3. Each message as its own block, newest first, opened by the existing first line (`[Lervo room] From <name> (<role>):` or `[Lervo room] Answer from ...`), followed by marks:
    - `sent 08:11:06Z`;
@@ -109,7 +109,9 @@ Only the echo decoding of a batch in the decoder, which is core code. The Rust `
 - **`pli_15857f49` (an answer crosses down only from the agent the report went to).** A held patch exists. It lands as its own small `fix(cli)` PR with its router test, before the batch work, because both touch `room-exchange.ts`.
 - **Out of scope:** showing a queued mention in the ADE room (`pli_9ad378f3`, issue 751) and read receipts for the lead. Both need the `held` state this memo adds, and they follow it.
 
-## Open questions for review
+## Decisions from review
 
-1. Should "followed by a later message from the same sender" also apply across conversations, when a sender writes to the same agent in two rooms? This memo says no: a batch is one conversation's.
-2. Is 10 seconds an acceptable worst-case delay before the next turn when the forge hangs?
+The product owner decided both questions on 2026-12-01:
+
+1. **"Followed by a later message" stays inside one conversation.** A sender who writes to the same agent in two conversations is not marked across them. Each conversation has its own context, so a later message in another conversation does not replace an earlier one here.
+2. **A worst-case delay of 10 seconds is accepted.** Answering about a head that is gone costs more than waiting 10 seconds for the forge. When a probe times out and an anchor is `unverified`, the batch's first line says so, with the reason, before the current state.
