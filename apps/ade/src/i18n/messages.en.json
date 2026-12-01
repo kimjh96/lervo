@@ -1303,6 +1303,10 @@
     "defaultMessage": "Started a workspace",
     "description": "What Lervo did when the agent ran `lervo workspace start`, as a quiet line in the conversation."
   },
+  "lervo.command.workspace.sweep_acknowledge": {
+    "defaultMessage": "Marked removed conversations seen",
+    "description": "What Lervo did when the agent ran `lervo workspace sweep acknowledge`, which marks the conversations Lervo removed as seen, as a quiet line in the conversation."
+  },
   "lervo.command.workstream.current": {
     "defaultMessage": "Read the workstream",
     "description": "What Lervo did when the agent ran `lervo workstream current`, as a quiet line in the conversation."

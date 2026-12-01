@@ -1,7 +1,13 @@
+import type {
+  ConversationCleanupDegradedAttentionItemV1,
+  ConversationsCleanedAttentionItemV1,
+  ConversationsUnrecoverableAttentionItemV1,
+} from "./conversation-cleanup-attention.js";
+
 export type OperatingAttentionActionOwnerV1 =
   "agent" | "reviewer" | "user" | "unassigned" | "host resident";
 
-interface OperatingAttentionItemBaseV1 {
+export interface OperatingAttentionItemBaseV1 {
   schemaVersion: 1;
   itemId: string;
   actionOwner: OperatingAttentionActionOwnerV1;
@@ -364,7 +370,10 @@ export type OperatingAttentionItemV1 =
   | CliResidentStaleAttentionItemV1
   | KnowledgeConvergenceOwnerAttentionItemV1
   | KnowledgePublicationAttentionItemV1
-  | KnowledgeConvergenceContinuityAttentionItemV1;
+  | KnowledgeConvergenceContinuityAttentionItemV1
+  | ConversationsCleanedAttentionItemV1
+  | ConversationsUnrecoverableAttentionItemV1
+  | ConversationCleanupDegradedAttentionItemV1;
 
 export interface OperatingAttentionReportV1 {
   schemaVersion: 1;
