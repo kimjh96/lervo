@@ -10,6 +10,7 @@ import {
   measureKnowledgeStoreUse,
   readDeliverableKnowledgeRules,
   restoreKnowledgeRule,
+  readKnowledgeAliases,
   readKnowledgeRule,
   type KnowledgeRuleRestorer,
   readKnowledgeSkill,
@@ -28,7 +29,7 @@ import { resolveCommandRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
 
 export const knowledgeStoreUsage = [
-  "  lervo knowledge rules [show <rule-id> | usage | restore <rule-id> [--evidence <evt_…|sha256:…>...]] [--root <path>] [--json]",
+  "  lervo knowledge rules [show <rule-id|former-path> | usage | restore <rule-id> [--evidence <evt_…|sha256:…>...]] [--root <path>] [--json]",
   "  lervo knowledge skills [show <name>] [--root <path>] [--json]",
   "  lervo knowledge ack --version <n> [--applied <rule-id>...] [--session <provider-session-id>] [--agent <agent-id>] [--root <path>] [--json]",
 ].join("\n");
@@ -145,16 +146,23 @@ export async function runKnowledgeRules(
       throw new KnowledgeStoreUsageError(
         `Specify \`rules\`, \`rules show <rule-id>\`, \`rules usage\`, or \`rules restore <rule-id>\`.`,
       );
-    const rule = await withStorage(io, values.root, (input) =>
-      readKnowledgeRule(input.storage, input.executionRoot, ruleId),
-    );
+    // Old events and epochs name a rule by the path it had before it moved to the store.
+    const { resolvedId, rule } = await withStorage(io, values.root, async (input) => {
+      const resolvedId = ruleId.includes("/")
+        ? ((await readKnowledgeAliases(input.storage)).get(ruleId) ?? ruleId)
+        : ruleId;
+      return {
+        resolvedId,
+        rule: await readKnowledgeRule(input.storage, input.executionRoot, resolvedId),
+      };
+    });
     if (rule === null) {
       io.stderr(`No owner rule ${ruleId} exists.\n`);
       return 1;
     }
     io.stdout(
       json
-        ? `${JSON.stringify({ schemaVersion: 1, ruleId, ...rule }, null, 2)}\n`
+        ? `${JSON.stringify({ schemaVersion: 1, ruleId: resolvedId, ...rule }, null, 2)}\n`
         : formatKnowledgeRule(rule),
     );
     return 0;

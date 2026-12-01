@@ -6,14 +6,16 @@
 import { dirname, isAbsolute, resolve } from "node:path";
 
 import {
+  type HostedBranchTarget,
   type HostedClaimAnswering,
   type HostedClaimDecision,
   type HostedWriteIntent,
   type HostedWriteTarget,
   MAX_CLAIM_REASON_CHARACTERS,
 } from "@lervo/adapter-contract";
-
 import { shellStatements } from "@lervo/adapter-contract/shell";
+
+import { gitBranchTargets } from "./git-branch-targets.js";
 
 const FILE_TOOLS: Readonly<Record<string, "file_path" | "notebook_path">> = {
   Edit: "file_path",
@@ -150,9 +152,13 @@ function written(words: readonly string[]): { operand: string; kind: "file" | "d
   }
 }
 
-/** The targets a shell command writes, following a leading `cd` and reading its redirections. */
+/**
+ * The targets a shell command writes, following a leading `cd` and reading its redirections, and
+ * the branches its `git` statements push to or detach onto.
+ */
 function shellIntent(command: string, workingDirectory: string): HostedWriteIntent {
   const targets: HostedWriteTarget[] = [];
+  const branches: HostedBranchTarget[] = [];
   let directory = workingDirectory;
   let undetected = false;
   const add = (operand: string, kind: "file" | "directory") => {
@@ -186,8 +192,14 @@ function shellIntent(command: string, workingDirectory: string): HostedWriteInte
       continue;
     }
     for (const { operand, kind } of written(words)) add(operand, kind);
+    branches.push(...gitBranchTargets(words, directory));
   }
-  return { toolClass: "shell", targets, detection: undetected ? "undetected" : "parsed" };
+  return {
+    toolClass: "shell",
+    targets,
+    detection: undetected ? "undetected" : "parsed",
+    ...(branches.length === 0 ? {} : { branches }),
+  };
 }
 
 /**
@@ -221,10 +233,18 @@ export function claudeWriteIntent(
 /**
  * What Claude Code's `PreToolUse` hook prints. A refusal denies the call with its reason, which
  * Claude Code gives the model; anything else prints no decision, never `allow`, which would skip
- * the owner's own permission settings.
+ * the owner's own permission settings, and gives its notice, when it has one, as context.
  */
 export function claudeClaimAnswer(decision: HostedClaimDecision): string {
-  if (decision.decision !== "deny") return "{}\n";
+  if (decision.decision !== "deny") {
+    if (decision.notice === undefined || decision.notice === "") return "{}\n";
+    return `${JSON.stringify({
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse",
+        additionalContext: decision.notice.slice(0, MAX_CLAIM_REASON_CHARACTERS),
+      },
+    })}\n`;
+  }
   return `${JSON.stringify({
     hookSpecificOutput: {
       hookEventName: "PreToolUse",

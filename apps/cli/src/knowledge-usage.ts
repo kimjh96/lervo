@@ -30,4 +30,11 @@ export const knowledgeUsage = `  lervo knowledge refresh [--root <path>] [--rebu
   lervo knowledge skills [show <name>] [--root <path>] [--json]
   lervo knowledge ack --version <n> [--applied <rule-id>...] [--session <provider-session-id>] [--agent <agent-id>] [--root <path>] [--json]
   lervo knowledge gate --action <commit|push> [--root <path>]
+  lervo knowledge store status [--root <path>] [--json]
+  lervo knowledge store plan [--base <branch>] [--remote <name>] [--root <path>] [--json]
+  lervo knowledge store apply [--plan <plan-id>] [--base <branch>] [--remote <name>] [--root <path>] [--json]
+  lervo knowledge store verify --plan <plan-id> [--check <check-id>=passed|failed ...] [--root <path>] [--json]
+  lervo knowledge store restore --plan <plan-id> [--root <path>] [--json]
+  lervo knowledge store export [--output <path>] [--root <path>] [--json]
+  lervo knowledge store import --from <bundle> [--root <path>] [--json]
   lervo knowledge query [--record] [--verify-artifact <path> --expected-plan <sha256> [--baseline <path>] [--verification-definition <path>]] [--root <path>] [--path <target-path>] [--artifact <kind>] [--action <action>] [--continuation <text>] [--json] <query>`;

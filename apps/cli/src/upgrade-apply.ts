@@ -12,6 +12,8 @@ import {
 } from "./event-writer-backup-retention.js";
 import { releaseHeldEffects } from "./held-effect-debt.js";
 import { applyKnowledgeStages } from "./upgrade-knowledge-apply.js";
+import { applyKnowledgeStoreStep } from "./upgrade-knowledge-store-stage.js";
+import { pendingStages } from "./upgrade-pending-stages.js";
 import { knowledgeStageSkipReason } from "./upgrade-knowledge-gate.js";
 import { noticeEffect } from "./effect-notice.js";
 import { applyHostResidentService } from "./knowledge-host-service.js";
@@ -30,51 +32,12 @@ import {
 } from "./upgrade-plan.js";
 import type { UpgradeResidentExclusion } from "./upgrade-resident-exclusion.js";
 import { applyTerminalStages } from "./upgrade-terminal-apply.js";
-import {
-  inspectWorkforce,
-  lintKnowledge,
-  type UpgradeStageBlocker,
-} from "./upgrade-stage-inspection.js";
-import {
-  knowledgeLintSkipReason,
-  type StageDisposition,
-  type UpgradeStageName,
-} from "./upgrade-stage-policy.js";
+import { inspectWorkforce, lintKnowledge } from "./upgrade-stage-inspection.js";
+import { knowledgeLintSkipReason, type UpgradeStageName } from "./upgrade-stage-policy.js";
 import type { UpgradeStageClock } from "./upgrade-stage-timing.js";
 import type { CliServices } from "./types.js";
 import { mutateWorkforceState } from "./workforce-mutation.js";
 import { applyWorkforceUpkeep } from "./upgrade-workforce-upkeep.js";
-
-export function pendingStages(plan: RepositoryUpgradePlan): UpgradeReceipt["pending"] {
-  const stages: Array<{
-    stage: UpgradeStageName;
-    disposition: StageDisposition;
-    reason: string;
-    blockers?: UpgradeStageBlocker[];
-  }> = [
-    {
-      stage: "capabilities",
-      disposition: plan.stages.capabilities.disposition,
-      reason: "capability_migration_pending",
-    },
-    { stage: "workforce", ...plan.stages.workforce },
-    { stage: "terminal_integration", ...plan.stages.terminalIntegration },
-    { stage: "knowledge", ...plan.stages.knowledge },
-    { stage: "node", ...plan.stages.node },
-    { stage: "event_writer", ...plan.stages.eventWriter },
-    { stage: "event_writer_backup_retention", ...plan.stages.eventWriterBackupRetention },
-    { stage: "host_service", ...plan.stages.hostService },
-    { stage: "replica_service", ...plan.stages.replicaService },
-  ];
-  return stages
-    .filter((stage) => stage.disposition === "lervo_debt" || stage.disposition === "blocked")
-    .map((stage) => ({
-      stage: stage.stage,
-      disposition: stage.disposition,
-      reason: stage.reason,
-      blockers: stage.blockers ?? [],
-    }));
-}
 
 // The receipt's view of the plan recreated last; ADR-0561: under a hold only host stages applied.
 const finalPlanFields = (final: RepositoryUpgradePlan) => ({
@@ -118,6 +81,37 @@ async function applyRetentionStages(
   await confirmExclusion(null);
   clock.lap("runtime_retention");
   return backups.removed.length || backups.failure !== undefined ? backups : null;
+}
+
+/** The host resident and replica services, after every repository stage (ADR-0483). */
+async function applyHostServiceStages(
+  approved: RepositoryUpgradePlan,
+  host: UpgradeHost,
+  run: {
+    confirmExclusion: (nextStage: UpgradeStageName) => Promise<void>;
+    clock: UpgradeStageClock;
+    appliedStages: string[];
+  },
+): Promise<void> {
+  const { confirmExclusion, clock, appliedStages } = run;
+  if (approved.stages.hostService.disposition === "safe_apply") {
+    await confirmExclusion("host_service");
+    const service = await applyHostResidentService(approved.stages.hostService, host.hostService);
+    if (service !== null) appliedStages.push("host_service");
+  }
+  clock.lap("host_service");
+  // A stage deferred behind the Node stage is re-observed, because an activated Node already
+  // moved `current`; an approved stage is applied against its exact plan.
+  const replicaStage =
+    approved.stages.replicaService.disposition === "deferred"
+      ? await inspectRepositoryReplicaService(host.replicaService)
+      : approved.stages.replicaService;
+  if (replicaStage.disposition === "safe_apply") {
+    await confirmExclusion("replica_service");
+    if ((await applyRepositoryReplicaService(replicaStage, host.replicaService)) !== null)
+      appliedStages.push("replica_service");
+  }
+  clock.lap("replica_service");
 }
 
 /**
@@ -296,26 +290,15 @@ export async function applyRepositoryUpgrade(
       });
   }
   clock.lap("event_writer");
+  await applyKnowledgeStoreStep(approved, {
+    confirmExclusion,
+    appliedStages,
+    skippedStages,
+    notices,
+  });
+  clock.lap("knowledge_store");
 
-  if (approved.stages.hostService.disposition === "safe_apply") {
-    await confirmExclusion("host_service");
-    const service = await applyHostResidentService(approved.stages.hostService, host.hostService);
-    if (service !== null) appliedStages.push("host_service");
-  }
-  clock.lap("host_service");
-
-  // ADR-0483: a stage deferred behind the Node stage is re-observed, because an activated Node
-  // already moved `current`; an approved stage is applied against its exact plan.
-  const replicaStage =
-    approved.stages.replicaService.disposition === "deferred"
-      ? await inspectRepositoryReplicaService(host.replicaService)
-      : approved.stages.replicaService;
-  if (replicaStage.disposition === "safe_apply") {
-    await confirmExclusion("replica_service");
-    if ((await applyRepositoryReplicaService(replicaStage, host.replicaService)) !== null)
-      appliedStages.push("replica_service");
-  }
-  clock.lap("replica_service");
+  await applyHostServiceStages(approved, host, { confirmExclusion, clock, appliedStages });
 
   const backups = await applyRetentionStages(approved, host, {
     confirmExclusion,

@@ -1,0 +1,186 @@
+// `lervo knowledge store`: the knowledge store migration of this checkout's repository (ADR-0687,
+// migration.md) and moving a store between hosts. Parsing and output only; the runtime decides.
+import { readFile, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { parseArgs } from "node:util";
+
+import { openKnowledgeStoreStorage } from "@lervo/project-storage";
+import {
+  applyKnowledgeStoreMigration,
+  exportKnowledgeStore,
+  ghKnowledgeStoreMigrationForge,
+  importKnowledgeStore,
+  knowledgeStoreMigrationStatus,
+  planKnowledgeStoreMigration,
+  restoreKnowledgeStoreMigration,
+  verifyKnowledgeStoreMigration,
+  type KnowledgeStoreMigrationContext,
+} from "@lervo/repository-knowledge-runtime";
+
+import { CommandFailure, writeCommandError } from "./command-error-output.js";
+import {
+  formatKnowledgeStoreApply,
+  formatKnowledgeStoreImport,
+  formatKnowledgeStoreMigrationPlan,
+  formatKnowledgeStoreRestore,
+  formatKnowledgeStoreVerification,
+} from "./knowledge-store-migration-format.js";
+import { resolveCommandRoots } from "./terminal-roots.js";
+import type { CliIo } from "./types.js";
+
+export const knowledgeStoreMigrationUsage = [
+  "  lervo knowledge store status [--root <path>] [--json]",
+  "  lervo knowledge store plan [--base <branch>] [--remote <name>] [--root <path>] [--json]",
+  "  lervo knowledge store apply [--plan <plan-id>] [--base <branch>] [--remote <name>] [--root <path>] [--json]",
+  "  lervo knowledge store verify --plan <plan-id> [--check <check-id>=passed|failed ...] [--root <path>] [--json]",
+  "  lervo knowledge store restore --plan <plan-id> [--root <path>] [--json]",
+  "  lervo knowledge store export [--output <path>] [--root <path>] [--json]",
+  "  lervo knowledge store import --from <bundle> [--root <path>] [--json]",
+].join("\n");
+
+const CHECK = /^([a-z][a-z0-9_]{0,63})=(passed|failed)$/u;
+
+function measuredChecks(values: readonly string[]) {
+  return values.map((value) => {
+    const match = CHECK.exec(value);
+    if (match === null)
+      throw new CommandFailure(
+        "knowledge_store_arguments_invalid",
+        `--check takes <check-id>=passed|failed, not ${value}.`,
+      );
+    return { checkId: match[1]!, result: match[2] as "passed" | "failed" };
+  });
+}
+
+function output(io: CliIo, json: boolean, value: unknown, text: string): void {
+  io.stdout(
+    json ? `${JSON.stringify({ schemaVersion: 1, ...(value as object) }, null, 2)}\n` : text,
+  );
+}
+
+/** Runs `lervo knowledge store <action>` against this checkout's project store. */
+export async function runKnowledgeStoreMigration(args: string[], io: CliIo): Promise<number> {
+  const json = args.includes("--json");
+  try {
+    const { values, positionals } = parseArgs({
+      args,
+      strict: true,
+      allowPositionals: true,
+      options: {
+        root: { type: "string" },
+        json: { type: "boolean" },
+        plan: { type: "string" },
+        base: { type: "string" },
+        remote: { type: "string" },
+        check: { type: "string", multiple: true },
+        output: { type: "string" },
+        from: { type: "string" },
+      },
+    });
+    const [action] = positionals;
+    if (positionals.length !== 1)
+      throw new CommandFailure("knowledge_store_arguments_invalid", knowledgeStoreMigrationUsage);
+    const roots = await resolveCommandRoots(resolve(io.cwd, values.root ?? "."));
+    const storage = await openKnowledgeStoreStorage(roots.evidenceRoot);
+    try {
+      const context: KnowledgeStoreMigrationContext = {
+        repositoryRoot: roots.executionRoot,
+        evidenceRoot: roots.evidenceRoot,
+        storage,
+        forge: ghKnowledgeStoreMigrationForge(roots.executionRoot),
+        ...(values.remote === undefined ? {} : { remote: values.remote }),
+        ...(values.base === undefined ? {} : { baseBranch: values.base }),
+      };
+      const requirePlan = () => {
+        if (values.plan === undefined)
+          throw new CommandFailure("knowledge_store_arguments_invalid", `--plan is required.`);
+        return values.plan;
+      };
+      switch (action) {
+        case "status": {
+          const status = knowledgeStoreMigrationStatus(storage);
+          output(
+            io,
+            json,
+            status,
+            `Knowledge authority: ${status.authority} · store v${status.storeVersion}${status.appliedPlanId === null ? "" : ` · applied plan ${status.appliedPlanId}`}\n${status.plans.map((plan) => `  ${plan.planId}: ${plan.phases.map((phase) => phase.phase).join(" → ")}`).join("\n")}${status.plans.length === 0 ? "" : "\n"}`,
+          );
+          return 0;
+        }
+        case "plan": {
+          const result = await planKnowledgeStoreMigration(context, { record: true });
+          output(io, json, result, formatKnowledgeStoreMigrationPlan(result));
+          return result.blockers.length === 0 ? 0 : 1;
+        }
+        case "apply": {
+          const result = await applyKnowledgeStoreMigration(
+            context,
+            values.plan === undefined ? {} : { planId: values.plan },
+          );
+          output(io, json, result, formatKnowledgeStoreApply(result));
+          return result.verification.checks.every((check) => check.result === "passed") ? 0 : 1;
+        }
+        case "verify": {
+          const result = await verifyKnowledgeStoreMigration(context, {
+            planId: requirePlan(),
+            measured: measuredChecks(values.check ?? []),
+          });
+          output(
+            io,
+            json,
+            result,
+            `Knowledge store plan ${requirePlan()} verified:\n${formatKnowledgeStoreVerification(result)}\n`,
+          );
+          return result.checks.every((check) => check.result === "passed") ? 0 : 1;
+        }
+        case "restore": {
+          const result = await restoreKnowledgeStoreMigration(context, { planId: requirePlan() });
+          output(io, json, result, formatKnowledgeStoreRestore(result));
+          return 0;
+        }
+        case "export": {
+          const exported = await exportKnowledgeStore(storage);
+          const path = resolve(
+            io.cwd,
+            values.output ??
+              `${storage.manifest.projectId}-${exported.digest.slice("sha256:".length, "sha256:".length + 16)}.lervo-knowledge.json`,
+          );
+          await writeFile(path, exported.bytes, { mode: 0o600 });
+          output(
+            io,
+            json,
+            { path, digest: exported.digest, versions: exported.versions },
+            `Exported ${exported.versions} version(s) as ${exported.digest} to ${path}\nOn the other host: lervo knowledge store import --from <that file>\n`,
+          );
+          return 0;
+        }
+        case "import": {
+          if (values.from === undefined)
+            throw new CommandFailure("knowledge_store_arguments_invalid", "--from is required.");
+          const result = await importKnowledgeStore(
+            storage,
+            new Uint8Array(await readFile(resolve(io.cwd, values.from))),
+          );
+          output(io, json, result, formatKnowledgeStoreImport(result));
+          return 0;
+        }
+        default:
+          throw new CommandFailure(
+            "knowledge_store_arguments_invalid",
+            knowledgeStoreMigrationUsage,
+          );
+      }
+    } finally {
+      await storage.close();
+    }
+  } catch (error) {
+    const blockers =
+      error !== null && typeof error === "object" && "blockers" in error
+        ? (error as { blockers: readonly { code: string; path: string }[] }).blockers
+        : [];
+    writeCommandError(io, error, { json });
+    if (!json && blockers.length > 0)
+      io.stderr(`${blockers.map((blocker) => `  ${blocker.code}: ${blocker.path}`).join("\n")}\n`);
+    return 1;
+  }
+}

@@ -69,7 +69,13 @@ export class ClaimLines {
     return [
       this.line("claim_conflict", {
         agent: (agentId === null ? null : names(agentId)) ?? "",
-        path: entry.heldPaths?.[0] ?? entry.paths[0] ?? "",
+        // A branch claim holds no path, so its line names the branch, or the words read for it.
+        path:
+          entry.heldPaths?.[0] ??
+          entry.paths[0] ??
+          entry.branch?.name ??
+          entry.branch?.target.operand ??
+          "",
         code: entry.code,
         holder: holder === null ? "" : (names(holder.agentId) ?? holder.agentId),
         workspace: holder?.workspaceId ?? "",

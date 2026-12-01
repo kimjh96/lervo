@@ -28,6 +28,10 @@ import {
 } from "./repository-replica-service.js";
 import { upgradeHost, type UpgradeHost } from "./upgrade-host.js";
 import { knowledgeStageWait } from "./upgrade-knowledge-gate.js";
+import {
+  inspectKnowledgeStoreStage,
+  type KnowledgeStoreStage,
+} from "./upgrade-knowledge-store-stage.js";
 import { inspectRegisteredNodeUpgrade, type NodeUpgradeStage } from "./upgrade-node.js";
 import {
   inspectKnowledge,
@@ -93,6 +97,7 @@ export interface RepositoryUpgradePlan {
     knowledge: KnowledgeStage;
     node: Omit<NodeUpgradeStage, "disposition"> & { disposition: StageDisposition };
     eventWriter: EventWriterStage;
+    knowledgeStore: KnowledgeStoreStage;
     eventWriterBackupRetention: EventWriterBackupRetentionPlan;
     hostService: HostResidentServiceStage;
     replicaService: RepositoryReplicaServiceStage;
@@ -165,6 +170,27 @@ async function eventWriterStage(
 }
 
 /**
+ * The knowledge-store step waits behind an event writer this run activates first; once the writer
+ * is current, the step inspects itself.
+ */
+async function knowledgeStoreStage(
+  repositoryRoot: string,
+  requested: boolean,
+  eventWriter: StageDisposition,
+): Promise<KnowledgeStoreStage> {
+  const deferral = deferringPrerequisite("knowledge_store", { event_writer: eventWriter });
+  if (deferral === null || !requested) return inspectKnowledgeStoreStage(repositoryRoot, requested);
+  return {
+    disposition: "deferred",
+    reason: deferralReason(deferral),
+    requested,
+    authority: null,
+    planId: null,
+    blockers: [],
+  };
+}
+
+/**
  * ADR-0651: after a removal failed in this apply, the final plan holds the stage as Lervo debt
  * instead of `safe_apply`, so the receipt settles and the next pass retries the removal.
  */
@@ -198,9 +224,23 @@ export function knowledgeStageRefusedByMarker(
   return plan.stages.knowledge.reason === "knowledge_recovery_required";
 }
 
+/** What every plan promises about how it applies; the plan's `policy`. */
+const UPGRADE_POLICY: RepositoryUpgradePlan["policy"] = {
+  generatedOnlyAutomaticApply: true,
+  maximumKnowledgeStages: 16,
+  userOwnedBytes: "never_automatic_outside_delegation_roots",
+  providerConfiguration: "backup_apply_verify_restore",
+  nodeService: "registered_instance_transactional_reconciliation",
+  eventWriter: "backup_then_exact_event_contract_plan",
+  hostService: "one_user_service_for_unserved_repositories",
+  replicaService: "current_runtime_pointer_and_managed_coordinator",
+  stageDependencies: upgradeStageDependencies,
+};
+
 export async function createRepositoryUpgradePlan(
   root: string,
   host: UpgradeHost = upgradeHost(),
+  options: { knowledgeStore?: boolean } = {},
 ): Promise<RepositoryUpgradePlan> {
   const repositoryRoot = await realpath(resolve(root));
   const project = await loadProjectManifest(repositoryRoot);
@@ -252,6 +292,11 @@ export async function createRepositoryUpgradePlan(
     },
     host,
   );
+  const knowledgeStore = await knowledgeStoreStage(
+    repositoryRoot,
+    options.knowledgeStore === true,
+    eventWriter.disposition,
+  );
   const runtimeRetention = await planNodeRuntimeRetention(host.runtimeRetention);
   const backupRetention = await planEventWriterBackupRetention(repositoryRoot);
   // ADR-0561: a held repository plans every stage but applies none that changes it.
@@ -280,6 +325,7 @@ export async function createRepositoryUpgradePlan(
           },
     node: held(nodeStage),
     eventWriter: held(eventWriter),
+    knowledgeStore: held(knowledgeStore),
     eventWriterBackupRetention: held(backupRetention),
   };
   const dispositions: Record<UpgradeStageName, StageDisposition> = {
@@ -290,6 +336,7 @@ export async function createRepositoryUpgradePlan(
     knowledge: heldStages.knowledge.disposition,
     node: heldStages.node.disposition,
     event_writer: heldStages.eventWriter.disposition,
+    knowledge_store: heldStages.knowledgeStore.disposition,
     event_writer_backup_retention: heldStages.eventWriterBackupRetention.disposition,
     host_service: hostService.disposition,
     replica_service: replicaService.disposition,
@@ -303,17 +350,7 @@ export async function createRepositoryUpgradePlan(
     hold: hold === null ? null : { reason: hold.reason, heldAt: hold.heldAt },
     applicableStages: applicableUpgradeStages(dispositions),
     cli: { version, buildHash, acquisition: "outside_repository_upgrade" as const },
-    policy: {
-      generatedOnlyAutomaticApply: true as const,
-      maximumKnowledgeStages: 16 as const,
-      userOwnedBytes: "never_automatic_outside_delegation_roots" as const,
-      providerConfiguration: "backup_apply_verify_restore" as const,
-      nodeService: "registered_instance_transactional_reconciliation" as const,
-      eventWriter: "backup_then_exact_event_contract_plan" as const,
-      hostService: "one_user_service_for_unserved_repositories" as const,
-      replicaService: "current_runtime_pointer_and_managed_coordinator" as const,
-      stageDependencies: upgradeStageDependencies,
-    },
+    policy: UPGRADE_POLICY,
     stages: {
       runtimeRetention,
       capabilities: {
@@ -327,6 +364,7 @@ export async function createRepositoryUpgradePlan(
       knowledge: heldStages.knowledge,
       node: heldStages.node,
       eventWriter: heldStages.eventWriter,
+      knowledgeStore: heldStages.knowledgeStore,
       eventWriterBackupRetention: heldStages.eventWriterBackupRetention,
       hostService,
       replicaService,

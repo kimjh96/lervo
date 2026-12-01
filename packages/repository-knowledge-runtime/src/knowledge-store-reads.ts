@@ -8,6 +8,7 @@ import {
   GENERATED_DURABLE_INSTRUCTION_DIRECTORY,
   knowledgeAuthority,
   knowledgeDeliverySetDigest,
+  loadRepositoryKnowledgeAuthority,
   knowledgeRuleProfile,
   knowledgeRuleProfileItemId,
   knowledgeRuleSetDigest,
@@ -37,6 +38,8 @@ export interface KnowledgeRuleEntry {
 
 export interface KnowledgeRuleListing {
   authority: KnowledgeAuthority;
+  /** A fresh host: the repository's knowledge is in the store, and this host's store is empty. */
+  emptyHost: boolean;
   /** The store version, or `null` while the repository still holds its knowledge. */
   version: number | null;
   manifestDigest: string | null;
@@ -79,6 +82,24 @@ async function repositoryRuleNames(executionRoot: string): Promise<string[]> {
   }
 }
 
+/**
+ * Whether this host's store is empty for a repository that moved its knowledge to the store: its
+ * policy says `store`, and the store never recorded a migration for it (ADR-0687 "A fresh host").
+ */
+export async function knowledgeStoreEmptyHost(
+  storage: KnowledgeStoreStorage,
+  executionRoot: string,
+): Promise<boolean> {
+  const ledger = readKnowledgeStore(storage);
+  const repositoryId = storage.manifest.projectId;
+  if (knowledgeAuthority(ledger, repositoryId) === "store") return false;
+  if ([...ledger.migrations.values()].some((record) => record.repositoryId === repositoryId))
+    return false;
+  return (
+    (await loadRepositoryKnowledgeAuthority(executionRoot).catch(() => "repository")) === "store"
+  );
+}
+
 /** The owner rules a reader uses now: the repository's files, or the store after migration. */
 export async function listKnowledgeRules(
   storage: KnowledgeStoreStorage,
@@ -100,6 +121,7 @@ export async function listKnowledgeRules(
     }
     return {
       authority,
+      emptyHost: await knowledgeStoreEmptyHost(storage, executionRoot),
       version: null,
       manifestDigest: null,
       ruleSetDigest: null,
@@ -126,6 +148,7 @@ export async function listKnowledgeRules(
   }
   return {
     authority,
+    emptyHost: false,
     version: ledger.version,
     manifestDigest: ledger.manifestDigest,
     ruleSetDigest: ledger.ruleSetDigest,
@@ -168,6 +191,11 @@ export async function readKnowledgeRule(
 /** The owner rules delivery chooses from, with the version and rule set every delivery names. */
 export interface DeliverableKnowledgeRules {
   authority: KnowledgeAuthority;
+  /**
+   * The repository says its knowledge is in the store, and this host's store has never held it:
+   * a fresh host, which delivers no owner rules until it imports the store.
+   */
+  emptyHost: boolean;
   /** The store version; while the repository holds the rules it names the store all the same. */
   version: number;
   /** The digest of the rules' text, which acknowledgements record. */
@@ -259,6 +287,7 @@ export async function readDeliverableKnowledgeRules(
   const digests = acknowledgedKnowledgeDigests(ledger, authority, acknowledged);
   return {
     authority,
+    emptyHost: await knowledgeStoreEmptyHost(storage, executionRoot),
     version: ledger.version,
     ruleSetDigest,
     deliverySetDigest:
