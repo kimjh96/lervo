@@ -10,7 +10,7 @@ import { resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { CommandFailure } from "./command-error-output.js";
-import { clearSweptMark, sweptMarkOf } from "./conversation-sweep-marks.js";
+import { forgetSweptMark, sweptMarkOf } from "./conversation-sweep-marks.js";
 import type { SweptMark } from "./swept-mark.js";
 
 /** How long a join or open waits for a removal in progress (ADR-0695). */
@@ -110,7 +110,7 @@ export function sweptRestoreEffects(
       await mkdir(directory, { recursive: true, mode: 0o700 });
       await copyFile(from, resolve(directory, "current.json"));
     },
-    clearMark: () => clearSweptMark(recordsPath, workspaceId),
+    clearMark: () => forgetSweptMark(recordsPath, workspaceId),
     now: () => Date.now(),
     sleep: (milliseconds) => new Promise((done) => setTimeout(done, milliseconds)),
   };

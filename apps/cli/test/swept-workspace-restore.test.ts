@@ -160,6 +160,7 @@ describe("sweptRestoreEffects", () => {
         head,
         workstreamCopy: { path: copy, contentHash },
       },
+      stillFree: async () => true,
     });
     await markConversationRetired(records, "wsp_a", "2026-12-01T10:02:00.000Z");
 
