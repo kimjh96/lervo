@@ -38,14 +38,6 @@ function actionOf(notice: Notice): { id: string } | null {
 }
 
 /**
- * The kinds whose sentence takes the line's first row alone, with "+N" and the action on a second
- * row. Owner rule `rule_53ad90c706c3bb565c226236` words the start failure "Lervo could not start ·
- * Try again", which does not fit the sidebar's one line; until the owner chooses between it and a
- * shorter sentence, it takes two rows instead of an ellipsis (Mira, 2026-12-01).
- */
-const TWO_ROWS: ReadonlySet<NoticeKind> = new Set(["startFailed"]);
-
-/**
  * One sidebar footer notice (owner-confirmed mockup, 2026-11-30): a status dot, a short sentence,
  * at most "+N", then one small outlined action or a caret. Pressing the line opens what it leaves
  * out under it, in place (ADE motion, "Disclosure"); a wait or a passing line has nothing to open.
@@ -62,33 +54,22 @@ export function NoticeLine(props: {
   const intl = useIntl();
   const { notice, more, open } = props;
   const action = actionOf(notice);
-  const twoRows = TWO_ROWS.has(notice.kind);
-  const count = (
-    <Presence as="span">
-      {more > 0 ? (
-        <span
-          className={styles.more}
-          aria-label={intl.formatMessage({ id: "connection.notice.moreLabel" }, { count: more })}
-        >
-          <FormattedMessage id="connection.notice.more" values={{ count: more }} />
-        </span>
-      ) : null}
-    </Presence>
-  );
-  const actionButton =
-    action === null ? null : (
-      <button type="button" className={styles.action} onClick={() => props.onAction(notice)}>
-        <FormattedMessage {...action} />
-      </button>
-    );
   const content = (
     <>
       <span className={styles.dot} data-tone={tones[notice.kind]} />
       <span className={styles.text}>
         <FormattedMessage {...sentences[notice.kind]} />
       </span>
-      {/* motion: Fixed parts */}
-      {twoRows ? null : count}
+      <Presence as="span">
+        {more > 0 ? (
+          <span
+            className={styles.more}
+            aria-label={intl.formatMessage({ id: "connection.notice.moreLabel" }, { count: more })}
+          >
+            <FormattedMessage id="connection.notice.more" values={{ count: more }} />
+          </span>
+        ) : null}
+      </Presence>
       {/* motion: Fixed parts */}
       {action === null && props.onToggle !== undefined ? (
         <span className={styles.caret} data-open={open ? "" : undefined}>
@@ -98,11 +79,7 @@ export function NoticeLine(props: {
     </>
   );
   return (
-    <div
-      className={styles.line}
-      data-pressable={props.onToggle === undefined ? undefined : ""}
-      data-rows={twoRows ? "two" : undefined}
-    >
+    <div className={styles.line} data-pressable={props.onToggle === undefined ? undefined : ""}>
       {/* motion: Fixed parts */}
       {props.onToggle === undefined ? (
         <p className={styles.summary}>{content}</p>
@@ -117,13 +94,10 @@ export function NoticeLine(props: {
         </button>
       )}
       {/* motion: Fixed parts */}
-      {twoRows ? (
-        <span className={styles.second}>
-          {count}
-          {actionButton}
-        </span>
-      ) : (
-        actionButton
+      {action === null ? null : (
+        <button type="button" className={styles.action} onClick={() => props.onAction(notice)}>
+          <FormattedMessage {...action} />
+        </button>
       )}
     </div>
   );

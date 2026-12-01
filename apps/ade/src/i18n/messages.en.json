@@ -189,7 +189,7 @@
   },
   "connection.notice.restartFailed": {
     "defaultMessage": "Restart failed",
-    "description": "Sidebar footer notice, beside Try again: restarting the application or the session host failed."
+    "description": "Sidebar footer notice, beside Retry: restarting the application or the session host failed."
   },
   "connection.notice.restartFailed.detail": {
     "defaultMessage": "Nothing stopped ({code}).",
@@ -204,16 +204,16 @@
     "description": "Sidebar footer wait: the session host was asked to end, and the interface waits for the new one."
   },
   "connection.notice.retry": {
-    "defaultMessage": "Try again",
-    "description": "The small action beside \"Lervo could not start\" or \"Restart failed\": tries again now."
+    "defaultMessage": "Retry",
+    "description": "The small action beside \"Can't start Lervo\" or \"Restart failed\": tries again now."
   },
   "connection.notice.startFailed": {
-    "defaultMessage": "Lervo could not start",
-    "description": "Sidebar footer notice, beside Try again: the shell could not start or reach the session host. It must fit one line with Try again and +N; never an ellipsis."
+    "defaultMessage": "Can't start Lervo",
+    "description": "Sidebar footer notice, beside Retry: the shell could not start or reach the session host. Keep it about 18 characters so it fits one line with Retry and +N. Owner rule rule_53ad90c706c3bb565c226236 words it \"Lervo could not start\", which does not fit; the owner decides (wdec_aa615c6640732326)."
   },
   "connection.notice.startFailed.detail": {
     "defaultMessage": "The session host did not start ({code}).",
-    "description": "The opened detail under \"Lervo could not start\"; code names why."
+    "description": "The opened detail under \"Can't start Lervo\"; code names why."
   },
   "connection.notice.updated": {
     "defaultMessage": "Lervo updated",
