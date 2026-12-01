@@ -67,12 +67,12 @@ Git outside the repository runs on test-owned fixtures with the Git version in G
 
 A shadow job predicts, on every run, which test files Stage 3 would have reused, without skipping any. Because every test still runs, it compares each predicted reuse with the file's actual result. A false reuse is a predicted reuse whose actual result or test counts differ; a changed duration is not one. Stage 2 runs for at least 14 days, until zero false reuses over the whole period. Because inputs rarely change in the ways a defect needs, zero observed false reuses proves nothing alone: anything the recorder or the predictor cannot prove identical means rerun, and a property matrix covers each input kind against each kind of change. [CI test reuse shadow](../../../foundation/ci-test-reuse-shadow.md) specifies the job, the recorded writes, the digests, the environment, the history and the reasons.
 
-The `Test reuse shadow` job runs after the shards with `continue-on-error`; no job needs it, and it uses only the read-only token. It digests every input the run's ledgers name in the shards' starting tree and publishes that index for seven days. An earlier run is trusted when it verified `main`, by a push or the daily audit, or when it is a pull request whose four shards passed. G now also holds the whole test environment except listed run-unique variables.
+The `Test reuse shadow` job runs after the shards with `continue-on-error`; no job needs it, and it uses only the read-only token. It digests every input the run's ledgers name in the shards' starting tree and publishes that index for seven days. An earlier run is trusted when it verified `main`, by a push or the daily audit, or when it is a pull request whose four shards passed (amended by ADR-0691). G now also holds the whole test environment except listed run-unique variables.
 
 An earlier result of a file is reusable only when all of the following hold:
 
 1. Every run of the last 30 hours loaded, with a ledger for every shard that ran tests.
-2. Its run is trusted and finished before the current run started, and its ledger has the current contract.
+2. Its run is trusted and finished before the current run started, and its ledger has the current contract (amended by ADR-0691).
 3. Its shard recorded the file at most 24 hours before the current run started, under the G the file has in the current run. Shards of one run can have different G.
 4. The file passed, and its closure had no uncacheable reason, including `unobserved_input` and `shard_written_input`.
 5. The index covers the closure, every digest is certain, and the head has equal digests for the test file, every input, their `package.json` scopes and resolution neighbourhoods, and every copied tree in both views. Every listing equals the head's listing of the same kind, and no absent path exists.
