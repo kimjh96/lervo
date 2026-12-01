@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -147,6 +147,27 @@ describe("settleSweptMark", () => {
 });
 
 describe("sweptRestoreEffects", () => {
+  it("finds a worktree under a workspaces home reached through a symlink", async () => {
+    const root = await realpath(await mkdtemp(resolve(tmpdir(), "lervo-swept-link-")));
+    roots.push(root);
+    const repository = resolve(root, "repo");
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-C", repository, ...args], { encoding: "utf8" }).trim();
+    execFileSync("git", ["init", "-q", "-b", "main", repository]);
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "one");
+    await symlink(root, resolve(root, "home"));
+    const linked = resolve(root, "home", "fix");
+    const effects = sweptRestoreEffects(
+      resolve(root, "hosted-launches.json"),
+      "wsp_a",
+      repository,
+      async () => false,
+    );
+    await expect(effects.hasWorktree(linked)).resolves.toBe(false);
+    git("worktree", "add", "-q", "--detach", resolve(root, "fix"));
+    await expect(effects.hasWorktree(linked)).resolves.toBe(true);
+  });
+
   it("restores a removed worktree in a real repository and clears the mark", async () => {
     const root = await mkdtemp(resolve(tmpdir(), "lervo-swept-restore-"));
     roots.push(root);

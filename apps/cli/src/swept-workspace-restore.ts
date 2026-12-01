@@ -5,8 +5,8 @@
 // retired (`retiredAt`) is never brought back: the owner removed it on purpose.
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFile, mkdir, readFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { copyFile, mkdir, readFile, realpath } from "node:fs/promises";
+import { basename, dirname, resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { CommandFailure } from "./command-error-output.js";
@@ -88,6 +88,15 @@ export async function settleSweptMark(
 
 const execute = promisify(execFile);
 
+/** The real path of `path`, through its nearest existing parent when it does not exist yet. */
+async function realPath(path: string): Promise<string> {
+  const absolute = resolve(path);
+  const real = await realpath(absolute).catch(() => null);
+  if (real !== null) return real;
+  const parent = dirname(absolute);
+  return parent === absolute ? absolute : resolve(await realPath(parent), basename(absolute));
+}
+
 async function git(root: string, arguments_: string[]): Promise<void> {
   await execute("git", ["-C", root, ...arguments_], { encoding: "utf8" });
 }
@@ -107,14 +116,17 @@ export function sweptRestoreEffects(
         () => true,
         () => false,
       ),
-    hasWorktree: (path) =>
-      execute("git", ["-C", root, "worktree", "list", "--porcelain"], { encoding: "utf8" }).then(
-        ({ stdout }) =>
-          stdout
-            .split("\n")
-            .some((line) => line === `worktree ${resolve(path)}` || line === `worktree ${path}`),
-        () => false,
-      ),
+    async hasWorktree(path) {
+      const listed = await execute("git", ["-C", root, "worktree", "list", "--porcelain"], {
+        encoding: "utf8",
+      }).then(
+        ({ stdout }) => stdout,
+        () => "",
+      );
+      // Git lists each worktree by its real path, so a home reached through a symlink matches too.
+      const names = new Set([path, resolve(path), await realPath(path)]);
+      return listed.split("\n").some((line) => names.has(line.slice("worktree ".length)));
+    },
     async addWorktree(path, target) {
       await git(
         root,
