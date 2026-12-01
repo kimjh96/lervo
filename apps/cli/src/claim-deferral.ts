@@ -58,12 +58,14 @@ const NAMED_PATHS = 3;
 export function unverifiedClaim(
   cause: string,
   paths: readonly string[],
+  /** What the message says Lervo could not check, when the call writes a branch and no path. */
+  unnamed = "the paths this write changes are",
 ): Extract<ClaimDecision, { decision: "deny" }> {
   const named = paths.slice(0, NAMED_PATHS).map((path) => `\`${path}\``);
   const rest = paths.length - named.length;
   const subject =
     named.length === 0
-      ? "the paths this write changes are"
+      ? unnamed
       : `${named.join(", ")}${rest > 0 ? ` and ${rest} more` : ""} ${paths.length === 1 ? "is" : "are"}`;
   return {
     decision: "deny",

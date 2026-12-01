@@ -9,8 +9,16 @@ import type { HostedClaimAnswering, HostedClaimDecision } from "@lervo/adapter-c
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
 import {
+  boundedRecheck,
+  claimsAnything,
+  undecidedClaim,
+  withNotice,
+} from "./branch-claim-deferral.js";
+import { recheckUncheckedBranches, uncheckedBranchClaims } from "./branch-claim-recheck.js";
+import {
   defaultClaimingConversationPorts,
   findClaimingConversation,
+  type ClaimingConversation,
   type ClaimingConversationPorts,
 } from "./claim-conversation.js";
 import {
@@ -38,9 +46,10 @@ export function claimReading(provider: string): HostedClaimAnswering | null {
 
 /** The provider hook's answer for the core's decision: a refusal carries its message. */
 export function hookDecision(decision: ClaimDecision): HostedClaimDecision {
-  return decision.decision === "deny"
-    ? { decision: "deny", reason: decision.message }
-    : { decision: decision.decision };
+  if (decision.decision === "deny") return { decision: "deny", reason: decision.message };
+  return decision.notice === undefined
+    ? { decision: decision.decision }
+    : { decision: decision.decision, notice: decision.notice };
 }
 
 /**
@@ -84,6 +93,16 @@ async function claimLogEntries(
   base: Pick<NewClaimLogEntry, "workspaceId" | "sessionId" | "toolUseId">,
   deferredPaths: () => Promise<string[]>,
 ): Promise<NewClaimLogEntry[]> {
+  // A deferred branch claim keeps one entry per branch, which Lervo checks afterwards.
+  if (decision.decision === "defer" && decision.branches !== undefined)
+    return decision.branches.map((branch) => ({
+      ...base,
+      decision: "defer",
+      code: decision.code,
+      paths: [],
+      holder: null,
+      branch,
+    }));
   if (decision.decision === "defer")
     return [
       {
@@ -105,6 +124,7 @@ async function claimLogEntries(
         decision.holder === null
           ? null
           : { agentId: decision.holder.agentId, workspaceId: decision.holder.workspaceId },
+      ...(decision.branch === undefined ? {} : { branch: decision.branch }),
     },
   ];
   return groups.map((group) => ({ ...base, decision: "deny", ...group, paths: [...group.paths] }));
@@ -155,6 +175,13 @@ export async function answerPreToolUse<Session extends WritingSession>(input: {
    * waits for it before its process exits, and a context server drains it before the next request.
    */
   readonly trackWork?: (work: Promise<unknown>) => void;
+  /** Whether the session has branch claims that went ahead unchecked; none by default. */
+  readonly uncheckedBranches?: (providerSessionId: string) => boolean;
+  /**
+   * Checks the session's unchecked branch claims as they stand now and answers the agent's notice,
+   * or null. It stops, marking nothing, once `signal` aborts.
+   */
+  readonly recheck?: (session: Session, signal: AbortSignal) => Promise<string | null>;
   readonly decisionMs?: number;
   readonly settleMs?: number;
   /** When the hook started, on the `performance.now()` clock; the claim's budget counts from it. */
@@ -164,8 +191,9 @@ export async function answerPreToolUse<Session extends WritingSession>(input: {
   if (answering === null) return "{}\n";
   const workingDirectory = hook.workingDirectory ?? input.fallbackDirectory;
   const intent = answering.writeIntent(hook.toolName, hook.toolInput, workingDirectory);
-  if (intent === null || (intent.targets.length === 0 && intent.detection !== "undetected"))
-    return answering.claimAnswer({ decision: "allow" });
+  const claims = claimsAnything(intent);
+  const unchecked = input.uncheckedBranches?.(hook.providerSessionId) ?? false;
+  if (!claims && !unchecked) return answering.claimAnswer({ decision: "allow" });
   const decisionMs = Math.max(
     0,
     Math.min(
@@ -181,7 +209,13 @@ export async function answerPreToolUse<Session extends WritingSession>(input: {
     const found = await input.writing(hook.providerSessionId);
     session = found;
     if (found === null) return { decision: "allow" };
-    return input.claim({
+    const recheck = input.recheck;
+    const rechecking =
+      unchecked && recheck !== undefined
+        ? boundedRecheck((signal) => recheck(found, signal), deadline)
+        : Promise.resolve(null);
+    if (!claims) return withNotice({ decision: "allow" }, await rechecking);
+    const claimed = await input.claim({
       workspaceId: found.workspaceId,
       agentId: found.agentId,
       providerSessionId: hook.providerSessionId,
@@ -192,6 +226,7 @@ export async function answerPreToolUse<Session extends WritingSession>(input: {
       signal: answered.signal,
       lockTaken: () => input.trackWork?.(bounded(deciding!, input.settleMs ?? CLAIM_SETTLE_MS)),
     });
+    return withNotice(claimed, await rechecking);
   };
   const deferred: ClaimDecision = { decision: "defer", code: CLAIM_DEFERRED };
   let timer: NodeJS.Timeout | undefined;
@@ -212,13 +247,18 @@ export async function answerPreToolUse<Session extends WritingSession>(input: {
       }, decisionMs);
     }),
   ]).finally(() => clearTimeout(timer));
+  // A call that claims nothing, here only to check earlier ones, goes ahead when that check is late.
   const decision =
-    decided.decision === "defer"
-      ? unverifiedClaim(
-          decided.code,
-          await repositoryPaths(intent.targets, workingDirectory).catch(() => []),
-        )
-      : decided;
+    decided.decision !== "defer"
+      ? decided
+      : !claims
+        ? ({ decision: "allow" } as const)
+        : undecidedClaim({
+            decided,
+            intent,
+            conversationFound: session !== null,
+            paths: await repositoryPaths(intent.targets, workingDirectory).catch(() => []),
+          });
   const writing = session as WritingSession | null;
   if (decision.decision !== "allow" && writing !== null && input.record !== undefined) {
     const record = input.record;
@@ -232,7 +272,7 @@ export async function answerPreToolUse<Session extends WritingSession>(input: {
     // other's entry and record a second event, which the log's readers tolerate.
     const recordAll = async () => {
       for (const entry of await claimLogEntries(decision, base, () =>
-        repositoryPaths(intent.targets, workingDirectory),
+        repositoryPaths(intent!.targets, workingDirectory),
       ))
         await record(entry);
     };
@@ -255,6 +295,8 @@ export function answerClaimHook(
     readonly ports?: ClaimingConversationPorts;
     readonly trackWork?: (work: Promise<unknown>) => void;
     readonly hookStartedAt?: number;
+    /** The core's decision; `decideClaim` unless a test replaces it. */
+    readonly claim?: WriteClaimer<ClaimingConversation>;
   } = {},
 ): Promise<string> {
   const workingDirectory = hook.workingDirectory ?? fallbackDirectory;
@@ -268,7 +310,18 @@ export function answerClaimHook(
     ...(options.hookStartedAt === undefined ? {} : { hookStartedAt: options.hookStartedAt }),
     writing: (providerSessionId) =>
       findClaimingConversation({ provider, providerSessionId, workingDirectory }, ports),
-    claim: (request) => decideClaim(request),
+    claim: options.claim ?? ((request) => decideClaim(request)),
+    uncheckedBranches: (providerSessionId) => uncheckedBranchClaims(providerSessionId).length !== 0,
+    recheck: (session, signal) =>
+      recheckUncheckedBranches({
+        claimant: {
+          repositoryRoot: session.repositoryRoot,
+          conversationId: session.workspaceId,
+          agentId: session.agentId,
+        },
+        providerSessionId: hook.providerSessionId,
+        signal,
+      }).then((rechecked) => rechecked.notice),
   });
 }
 

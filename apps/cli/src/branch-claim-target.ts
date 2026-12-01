@@ -1,0 +1,162 @@
+// What branch a `git push` or a detached switch names (Lervo ADE coordination, "Branch claims"):
+// the adapter's words resolved with Git plumbing in the statement's directory, never by running
+// the push itself or reaching a remote.
+import type { HostedBranchTarget } from "@lervo/adapter-contract";
+
+import { runGit } from "./workspace-base-git.js";
+
+/** A branch on a remote that a call writes or starts work on. */
+export interface ClaimedBranch {
+  readonly operation: HostedBranchTarget["operation"];
+  /** The remote's name, or null for a URL or path that no configured remote has. */
+  readonly remote: string | null;
+  /** The branch's name on the remote, without `refs/heads/`. */
+  readonly branch: string;
+  /** For a push, the commit it sends; null for a deletion or a detach. */
+  readonly sourceCommit: string | null;
+  /** The directory Git runs in. */
+  readonly directory: string;
+  readonly operand: string;
+}
+
+/**
+ * A target's resolution: the branch it claims, `none` for a call that writes no branch or that
+ * Git itself would reject, or `unresolved` for words Lervo cannot read without running them.
+ */
+export type BranchResolution =
+  | { readonly kind: "branch"; readonly claimed: ClaimedBranch }
+  | { readonly kind: "none" }
+  | { readonly kind: "unresolved"; readonly operand: string };
+
+const NONE: BranchResolution = { kind: "none" };
+
+/** One plumbing call's output, or null when Git refuses it. */
+type Git = (arguments_: readonly string[]) => Promise<string | null>;
+
+function gitIn(directory: string, signal?: AbortSignal): Git {
+  return (arguments_) => {
+    signal?.throwIfAborted();
+    return runGit(directory, arguments_).catch(() => null);
+  };
+}
+
+const HEADS = "refs/heads/";
+
+/** A destination's branch name, or null for a ref outside `refs/heads/`, such as a tag. */
+function branchName(destination: string): string | null {
+  if (destination === "") return null;
+  if (destination.startsWith(HEADS)) return destination.slice(HEADS.length) || null;
+  if (destination.startsWith("refs/") || destination === "HEAD") return null;
+  return destination;
+}
+
+/** The configured remote a push's repository word names: the name itself, or a remote's URL. */
+async function remoteOf(git: Git, word: string | null): Promise<string | null> {
+  if (word === null) return null;
+  const remotes = ((await git(["remote"])) ?? "").split("\n").filter(Boolean);
+  if (remotes.includes(word)) return word;
+  const urls = (await git(["config", "--get-regexp", "^remote\\..*\\.url$"])) ?? "";
+  for (const line of urls.split("\n")) {
+    const [key, url] = [line.slice(0, line.indexOf(" ")), line.slice(line.indexOf(" ") + 1)];
+    if (url === word) return key.slice("remote.".length, -".url".length);
+  }
+  return null;
+}
+
+/** A push with no refspec: the current branch to where `git push` sends it. */
+async function implicitPush(
+  git: Git,
+  target: HostedBranchTarget,
+  current: string | null,
+): Promise<BranchResolution> {
+  // Git refuses a push with no refspec on a detached head, so the call writes no branch.
+  if (current === null) return NONE;
+  // `%(push)` is the remote-tracking ref of where `git push` sends the branch, under whichever
+  // push default applies; `%(push:remoteref)` is filled only for a configured push refspec.
+  const push = await git([
+    "for-each-ref",
+    "--format=%(push:remotename)%00%(push)",
+    `${HEADS}${current}`,
+  ]);
+  const [pushRemote = "", tracking = ""] = (push ?? "").split("\0");
+  const namespace = `refs/remotes/${pushRemote}/`;
+  const pushRef =
+    pushRemote !== "" && tracking.startsWith(namespace)
+      ? `${HEADS}${tracking.slice(namespace.length)}`
+      : "";
+  const named = await remoteOf(git, target.remote);
+  const sourceCommit = await git(["rev-parse", "--verify", "--quiet", `${HEADS}${current}`]);
+  // A remote other than the branch's push remote receives the branch under its own name.
+  if (target.remote !== null && named !== pushRemote)
+    return branch(target, named, current, sourceCommit);
+  // No push destination: Git refuses the push, unless its push default names none.
+  const name = branchName(pushRef);
+  return name === null ? NONE : branch(target, pushRemote || null, name, sourceCommit);
+}
+
+function branch(
+  target: HostedBranchTarget,
+  remote: string | null,
+  name: string,
+  sourceCommit: string | null,
+): BranchResolution {
+  return {
+    kind: "branch",
+    claimed: {
+      operation: target.operation,
+      remote,
+      branch: name,
+      sourceCommit,
+      directory: target.directory,
+      operand: target.operand,
+    },
+  };
+}
+
+/** A push's branch: its destination, or its source's own name when it names none. */
+async function resolvePush(git: Git, target: HostedBranchTarget): Promise<BranchResolution> {
+  const current = await git(["symbolic-ref", "--quiet", "--short", "HEAD"]);
+  if (target.source === null && target.destination === null)
+    return implicitPush(git, target, current);
+  const remote = await remoteOf(git, target.remote);
+  if (target.source === null) {
+    const deleted = branchName(target.destination!);
+    return deleted === null ? NONE : branch(target, remote, deleted, null);
+  }
+  // A source Git cannot find fails the push, so it writes nothing.
+  const sourceCommit = await git(["rev-parse", "--verify", "--quiet", `${target.source}^{commit}`]);
+  if (sourceCommit === null) return NONE;
+  if (target.destination !== null) {
+    const name = branchName(target.destination);
+    return name === null ? NONE : branch(target, remote, name, sourceCommit);
+  }
+  if (target.source === "HEAD")
+    return current === null ? NONE : branch(target, remote, current, sourceCommit);
+  const full = await git(["rev-parse", "--symbolic-full-name", target.source]);
+  if (full === null || !full.startsWith(HEADS)) return NONE;
+  return branch(target, remote, full.slice(HEADS.length), sourceCommit);
+}
+
+/** A detach's branch: its start point when that is a remote-tracking branch. */
+async function resolveDetach(git: Git, target: HostedBranchTarget): Promise<BranchResolution> {
+  const full = await git(["rev-parse", "--symbolic-full-name", target.source!]);
+  if (full === null || !full.startsWith("refs/remotes/")) return NONE;
+  const remotes = ((await git(["remote"])) ?? "").split("\n").filter(Boolean);
+  // The longest remote whose namespace holds the ref, since a remote's name may contain `/`.
+  const remote = remotes
+    .filter((name) => full.startsWith(`refs/remotes/${name}/`))
+    .sort((left, right) => right.length - left.length)[0];
+  if (remote === undefined) return NONE;
+  const name = full.slice(`refs/remotes/${remote}/`.length);
+  return name === "HEAD" || name === "" ? NONE : branch(target, remote, name, null);
+}
+
+/** Resolves `target` with Git in its directory. Git failing to read a name claims nothing. */
+export function resolveBranchTarget(
+  target: HostedBranchTarget,
+  signal?: AbortSignal,
+): Promise<BranchResolution> {
+  if (!target.resolvable) return Promise.resolve({ kind: "unresolved", operand: target.operand });
+  const git = gitIn(target.directory, signal);
+  return target.operation === "push" ? resolvePush(git, target) : resolveDetach(git, target);
+}
