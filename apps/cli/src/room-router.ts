@@ -182,12 +182,15 @@ export class RoomRouter {
         ? this.exchange.received(sessionId, deliveryId, delivery, delivery.mention)
         : running?.receipt;
     const owned = deliveryId === undefined || delivery?.owner === true;
+    // The owner's words written into a running turn leave the delivery that started it.
+    const started = deliveryId ?? earlier?.delivery;
     this.turns.set(sessionId, {
       depth: delivery?.depth ?? running?.depth ?? 0,
       last: running?.last ?? null,
       streaming: running?.streaming ?? null,
       receipt,
       ...(delivery?.progress === true ? { progress: true as const } : {}),
+      ...(started === undefined ? {} : { delivery: started }),
       // The owner's turns of a session that had not ended its turn stay to be checked.
       ...(owned ? { owner: [...(this.turns.get(sessionId)?.owner ?? [])] } : {}),
       ...(deliveryId !== undefined && delivery === undefined

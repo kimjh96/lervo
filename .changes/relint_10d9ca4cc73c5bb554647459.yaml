@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_10d9ca4cc73c5bb554647459"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "lervo terminal declare binds only the turn's own changes, so switching branches or merging older work during a turn no longer refuses the declaration."
