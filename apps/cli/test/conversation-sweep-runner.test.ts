@@ -11,11 +11,12 @@ import {
   workstreamCopiesDirectory,
   workstreamCopyPath,
 } from "../src/conversation-cleanup-report.js";
-import type {
-  ConversationSweep,
-  ConversationSweepInput,
-  ConversationSweepResult,
-  RemovedConversation,
+import {
+  type ConversationSweep,
+  type ConversationSweepInput,
+  type ConversationSweepResult,
+  noConversationShown,
+  type RemovedConversation,
 } from "../src/conversation-sweep-contract.js";
 import {
   nextCheckOf,
@@ -89,6 +90,7 @@ describe("runConversationSweep", () => {
     const sweep = fakeSweep(result({ removed: [removedFix], nextCheckAt: "2026-12-01T13:00:00Z" }));
     const outcome = await runConversationSweep(sweep, {
       caller: "application_serve",
+      isShown: noConversationShown,
       reportPath,
       now: at("2026-12-01T12:00:00Z"),
       locateGh: withGh,
@@ -96,7 +98,7 @@ describe("runConversationSweep", () => {
     expect(outcome).toMatchObject({ status: "swept" });
     expect(sweep.inputs[0]).toMatchObject({
       dryRun: false,
-      shown: new Set(),
+      isShown: expect.any(Function),
       limit: 20,
       gh: "/opt/homebrew/bin/gh",
       deadline: new Date("2026-12-01T12:05:00Z"),
@@ -116,9 +118,11 @@ describe("runConversationSweep", () => {
 
     // Within the gap a resident's sweep does nothing; the owner's own sweep passes no gap.
     const early = fakeSweep(result());
+    const open = new Set<string>();
     await expect(
       runConversationSweep(early, {
         caller: "knowledge_host_worker",
+        isShown: noConversationShown,
         reportPath,
         now: at("2026-12-01T12:10:00Z"),
         locateGh: withGh,
@@ -128,15 +132,18 @@ describe("runConversationSweep", () => {
     await expect(
       runConversationSweep(early, {
         caller: "cli",
-        shown: new Set(["wsp_open"]),
+        isShown: (workspaceId) => open.has(workspaceId),
         minimumGapMs: 0,
         reportPath,
         now: at("2026-12-01T12:10:00Z"),
         locateGh: withGh,
       }),
     ).resolves.toMatchObject({ status: "swept" });
-    // What the ADE shows reaches the sweep, which never removes it.
-    expect(early.inputs[0]?.shown).toEqual(new Set(["wsp_open"]));
+    // The sweep asks what the ADE shows now, not what it showed when the sweep began.
+    const isShown = early.inputs[0]!.isShown;
+    expect(isShown("wsp_open")).toBe(false);
+    open.add("wsp_open");
+    expect(isShown("wsp_open")).toBe(true);
   });
 
   it("lets one sweep run on a host at a time", async () => {
@@ -144,7 +151,7 @@ describe("runConversationSweep", () => {
     const held = new Promise<ConversationSweepResult>((resolve) => (release = resolve));
     const first = runConversationSweep(
       fakeSweep(() => held),
-      { caller: "application_serve", reportPath, locateGh: withGh },
+      { caller: "application_serve", isShown: noConversationShown, reportPath, locateGh: withGh },
     );
     // Let the first sweep take the lock and reach its sweep before the second tries.
     for (let attempt = 0; attempt < 50; attempt += 1) {
@@ -156,6 +163,7 @@ describe("runConversationSweep", () => {
     await expect(
       runConversationSweep(second, {
         caller: "knowledge_host_worker",
+        isShown: noConversationShown,
         reportPath,
         minimumGapMs: 0,
         locateGh: withGh,
@@ -169,6 +177,7 @@ describe("runConversationSweep", () => {
   it("never sweeps with rules older than the ones that swept the host, and says so once", async () => {
     await runConversationSweep(fakeSweep(result(), 2), {
       caller: "application_serve",
+      isShown: noConversationShown,
       reportPath,
       now: at("2026-12-01T12:00:00Z"),
       locateGh: withGh,
@@ -178,6 +187,7 @@ describe("runConversationSweep", () => {
       await expect(
         runConversationSweep(older, {
           caller: "knowledge_host_worker",
+          isShown: noConversationShown,
           reportPath,
           now: at(now),
           locateGh: withGh,
@@ -195,6 +205,7 @@ describe("runConversationSweep", () => {
     // A sweep with the current rules settles the notice.
     await runConversationSweep(fakeSweep(result(), 2), {
       caller: "application_serve",
+      isShown: noConversationShown,
       reportPath,
       now: at("2026-12-01T15:00:00Z"),
       locateGh: withGh,
@@ -207,6 +218,7 @@ describe("runConversationSweep", () => {
     for (const now of ["2026-12-01T12:00:00Z", "2026-12-01T13:00:00Z"])
       await runConversationSweep(fakeSweep(result({ judgedBy: "main_only" })), {
         caller: "knowledge_host_worker",
+        isShown: noConversationShown,
         reportPath,
         now: at(now),
         locateGh: noGh,
@@ -225,6 +237,7 @@ describe("runConversationSweep", () => {
       fakeSweep(result({ judgedBy: "main_only", pullRequestFailure: "gh_failed" })),
       {
         caller: "knowledge_host_worker",
+        isShown: noConversationShown,
         reportPath,
         now: at("2026-12-01T14:00:00Z"),
         locateGh: withGh,
@@ -234,6 +247,7 @@ describe("runConversationSweep", () => {
 
     await runConversationSweep(fakeSweep(result()), {
       caller: "knowledge_host_worker",
+      isShown: noConversationShown,
       reportPath,
       now: at("2026-12-01T15:00:00Z"),
       locateGh: withGh,
@@ -248,6 +262,7 @@ describe("runConversationSweep", () => {
     await expect(
       runConversationSweep(failing, {
         caller: "application_serve",
+        isShown: noConversationShown,
         reportPath,
         now: at("2026-12-01T12:00:00Z"),
         locateGh: withGh,
@@ -261,6 +276,7 @@ describe("runConversationSweep", () => {
     await expect(
       runConversationSweep(fakeSweep(result()), {
         caller: "application_serve",
+        isShown: noConversationShown,
         reportPath,
         now: at("2026-12-01T12:20:00Z"),
         locateGh: withGh,
@@ -268,6 +284,7 @@ describe("runConversationSweep", () => {
     ).resolves.toMatchObject({ status: "not_due" });
     await runConversationSweep(fakeSweep(result()), {
       caller: "application_serve",
+      isShown: noConversationShown,
       reportPath,
       now: at(new Date(Date.parse("2026-12-01T12:00:00Z") + SWEEP_GAP_MS).toISOString()),
       locateGh: withGh,
@@ -288,6 +305,7 @@ describe("runConversationSweep", () => {
     await expect(
       runConversationSweep(sweep, {
         caller: "cli",
+        isShown: noConversationShown,
         dryRun: true,
         reportPath,
         locateGh: withGh,
@@ -301,7 +319,12 @@ describe("runConversationSweep", () => {
     await writeFile(reportPath, "{ not json");
     const sweep = fakeSweep(result({ removed: [removedFix] }));
     await expect(
-      runConversationSweep(sweep, { caller: "application_serve", reportPath, locateGh: withGh }),
+      runConversationSweep(sweep, {
+        caller: "application_serve",
+        isShown: noConversationShown,
+        reportPath,
+        locateGh: withGh,
+      }),
     ).resolves.toEqual({ status: "report_unreadable" });
     expect(sweep.inputs).toHaveLength(0);
     await expect(readFile(reportPath, "utf8")).resolves.toBe("{ not json");
@@ -319,12 +342,14 @@ describe("runConversationSweep", () => {
     const start = Date.parse("2026-11-01T00:00:00Z");
     await runConversationSweep(fakeSweep(result({ removed: [removedFix], kept: [kept] })), {
       caller: "application_serve",
+      isShown: noConversationShown,
       reportPath,
       now: () => new Date(start),
       locateGh: withGh,
     });
     await runConversationSweep(fakeSweep(result({ kept: [kept] })), {
       caller: "application_serve",
+      isShown: noConversationShown,
       reportPath,
       now: () => new Date(start + REMOVED_RETENTION_MS - 1),
       locateGh: withGh,
@@ -335,6 +360,7 @@ describe("runConversationSweep", () => {
 
     await runConversationSweep(fakeSweep(result()), {
       caller: "application_serve",
+      isShown: noConversationShown,
       reportPath,
       now: () => new Date(start + REMOVED_RETENTION_MS + SWEEP_GAP_MS),
       locateGh: withGh,
@@ -362,6 +388,7 @@ describe("runConversationSweep", () => {
     const start = Date.parse("2026-11-01T00:00:00Z");
     await runConversationSweep(sweep, {
       caller: "application_serve",
+      isShown: noConversationShown,
       reportPath,
       now: () => new Date(start),
       locateGh: withGh,
@@ -375,6 +402,7 @@ describe("runConversationSweep", () => {
 
     await runConversationSweep(fakeSweep(result()), {
       caller: "application_serve",
+      isShown: noConversationShown,
       reportPath,
       now: () => new Date(start + REMOVED_RETENTION_MS + SWEEP_GAP_MS),
       locateGh: withGh,
@@ -395,6 +423,7 @@ describe("runConversationSweep", () => {
     await expect(
       runConversationSweep(dies, {
         caller: "application_serve",
+        isShown: noConversationShown,
         reportPath,
         now: at("2026-12-01T12:00:00Z"),
         locateGh: withGh,
@@ -414,6 +443,7 @@ describe("runConversationSweep", () => {
     };
     await runConversationSweep(reports, {
       caller: "application_serve",
+      isShown: noConversationShown,
       reportPath,
       now: at("2026-12-01T13:00:00Z"),
       locateGh: withGh,
@@ -436,6 +466,7 @@ describe("runConversationSweep", () => {
     };
     await runConversationSweep(dry, {
       caller: "cli",
+      isShown: noConversationShown,
       dryRun: true,
       reportPath,
       locateGh: withGh,
@@ -458,6 +489,7 @@ describe("runConversationSweep", () => {
     ).toBe("2026-12-01T13:00:00.000Z");
     await runConversationSweep(fakeSweep(result({ waitingOnPullRequests: 1 })), {
       caller: "application_serve",
+      isShown: noConversationShown,
       reportPath,
       now: () => start,
       locateGh: withGh,

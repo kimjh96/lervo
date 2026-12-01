@@ -3,6 +3,16 @@
 // and attention. The sweep holds no lock and no state of its own.
 import type { ConversationKeptReasonV1 } from "@lervo/application-contract";
 
+/**
+ * Whether the ADE shows a conversation now. Only a caller that knows the ADE's list may sweep:
+ * the resident core, after the ADE's first report, or a caller that knows no ADE runs, which says
+ * so with `noConversationShown`. Any other caller only lists, with a dry run.
+ */
+export type ShownConversations = (workspaceId: string) => boolean;
+
+/** For a caller that knows no ADE runs: the host resident while no resident core lives. */
+export const noConversationShown: ShownConversations = () => false;
+
 /** What one sweep may do. */
 export interface ConversationSweepInput {
   /** List what a sweep would remove and keep, and change nothing. */
@@ -13,11 +23,11 @@ export interface ConversationSweepInput {
   deadline: Date;
   now: Date;
   /**
-   * Conversations the owner is reading, by workspace ID, as the ADE last reported them to the
-   * resident core; the sweep never removes one. Empty from the host resident, which sweeps only
-   * while no resident core runs, so no ADE shows anything.
+   * Whether the ADE shows the conversation now, by workspace ID; the sweep never removes one it
+   * shows. It answers what the ADE reported last, so the sweep asks again under the launch
+   * records lock right before it marks a conversation `retiring`, since a sweep lasts minutes.
    */
-  shown: ReadonlySet<string>;
+  isShown: ShownConversations;
   /** The absolute path of `gh`, or null when this host has none; then `judgedBy` is `main_only`. */
   gh: string | null;
   /**

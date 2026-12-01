@@ -22,6 +22,7 @@ import type {
   ConversationSweep,
   ConversationSweepResult,
   RemovedConversation,
+  ShownConversations,
 } from "./conversation-sweep-contract.js";
 import { locateGh } from "./gh-executable.js";
 
@@ -61,10 +62,14 @@ export interface SweepRunOptions {
   /** List what a sweep would remove and keep; nothing is removed and the report is not written. */
   dryRun?: boolean;
   /**
-   * Conversations the ADE shows, which the sweep never removes. The resident core passes what
-   * the ADE last reported; it must not call the runner before the ADE's first report.
+   * Whether the ADE shows a conversation now; required, with no default, so no caller sweeps a
+   * conversation the owner has open by leaving it out. The resident core passes a lookup of the
+   * ADE's latest report, and never calls the runner before the ADE's first report. The host
+   * resident passes `noConversationShown`, only while no resident core lives. A caller that
+   * cannot know, such as `lervo workspace sweep` while a resident core lives, asks that core or
+   * only runs a dry run.
    */
-  shown?: ReadonlySet<string>;
+  isShown: ShownConversations;
   /** The least time since the last sweep; the owner's own `lervo workspace sweep` passes 0. */
   minimumGapMs?: number;
   reportPath?: string;
@@ -251,7 +256,7 @@ async function sweepHeld(
       limit: SWEEP_LIMIT,
       deadline: new Date(start.getTime() + SWEEP_BUDGET_MS),
       now: start,
-      shown: options.shown ?? new Set(),
+      isShown: options.isShown,
       gh,
       workstreamCopies: workstreamCopiesDirectory(path),
       onRemoved,
