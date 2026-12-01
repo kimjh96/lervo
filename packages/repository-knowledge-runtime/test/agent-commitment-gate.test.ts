@@ -20,7 +20,11 @@ import {
 } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { checkCommitmentGate, type CommitmentGateInput } from "../src/agent-commitment-gate.js";
+import {
+  checkCommitmentGate,
+  commitmentWaitOutcome,
+  type CommitmentGateInput,
+} from "../src/agent-commitment-gate.js";
 import {
   readAgentMemory,
   recordAgentMemory,
@@ -116,7 +120,7 @@ function gate(
       return states;
     },
     checkEvidence: verified,
-    resumed: () => false,
+    resumed: [],
     now,
     ...overrides,
   });
@@ -218,7 +222,27 @@ describe("the Stop gate's commitment check (ADR-0695 part 1)", () => {
       commitment("work/answer", [pr(9)], wait("room_answered", null)),
       commitment("work/ci", [pr(9)], wait("ci_completed", pr(8))),
     );
-    const resumed = (itemId: string) => itemId === id("work/review");
+    const resumed = [
+      {
+        itemId: id("work/review"),
+        event: "review_commented",
+        fromAgentId: null,
+        occurredAt: now.toISOString(),
+      },
+      // A record of another event, or from before the wait began, ends nothing.
+      {
+        itemId: id("work/ci"),
+        event: "review_commented",
+        fromAgentId: null,
+        occurredAt: now.toISOString(),
+      },
+      {
+        itemId: id("work/answer"),
+        event: "room_answered",
+        fromAgentId: otherId,
+        occurredAt: "2026-12-01T10:30:00.000Z",
+      },
+    ] as const;
     const checked = await gate(storage, [prState(9, "open"), prState(8, "open")], { resumed })
       .result;
     expect(checked).toMatchObject({
@@ -242,5 +266,27 @@ describe("the Stop gate's commitment check (ADR-0695 part 1)", () => {
       actionable: [],
       unchecked: [{ itemId: id("work/handed"), reason: "handoff_incomplete" }],
     });
+  });
+
+  it("ends an answer's wait only on a resumed record from the awaited agent", () => {
+    const answer = wait("room_answered", null);
+    const record = (fromAgentId: string) => ({
+      itemId: id("work/answer"),
+      event: "room_answered" as const,
+      fromAgentId,
+      occurredAt: now.toISOString(),
+    });
+    const outcome = (resumed: ReturnType<typeof record>[]) =>
+      commitmentWaitOutcome({
+        itemId: id("work/answer"),
+        wait: answer,
+        anchorStates: new Map(),
+        resumed,
+        history: [],
+        now,
+      });
+    expect(outcome([record(otherId)])).toEqual({ outcome: "ended" });
+    expect(outcome([record(`agt_${"c".repeat(24)}`)])).toEqual({ outcome: "waiting" });
+    expect(outcome([])).toEqual({ outcome: "waiting" });
   });
 });

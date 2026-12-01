@@ -23,7 +23,7 @@ These three are recorded by the gate ([agent commitments and the Stop gate](agen
 
 ### `agent.commitment.gate_unchecked`
 
-- **Required fields:** `agentId`, `providerSessionDigest`, `reason`: `store_unreadable` when the store, or a memory item in it, could not be read, or `gate_state_unavailable` when the gate could not read or keep its refusal count.
+- **Required fields:** `agentId`, `providerSessionDigest`, `reason`: `store_unreadable` when the store, or a memory item in it, could not be read, or `gate_state_unwritable` when the gate could not read or keep its refusal count.
 - **Failure meaning:** the turn ended unverified, and the lead was notified with a room line. It is never a pass.
 
 ## Event resume and routing
@@ -32,8 +32,8 @@ Event resume and one session per task (ADR-0695 parts 2 and 3) record these two.
 
 ### `agent.commitment.resumed`
 
-- **Required fields:** `agentId`, `itemId`, `event` (one of the six wait events), `anchor` (a pull request or a tag in the anchor check's shape, or `null` for `room_answered`), `fromAgentId` and `conversationId` (for `room_answered`; `null` otherwise), and `deliveryId`.
-- **Failure meaning:** the session that held the commitment is gone, and the delivery goes to the agent's session that worked last, as any turn does. The `Stop` gate reads this record as the end of a `ci_completed`, `review_commented`, or `room_answered` wait when it is newer than the wait's `since`.
+- **Required fields:** `agentId`, `itemId`, `event` (one of the six wait events), `anchor` (a pull request or a tag in the anchor check's shape, or `null` for `room_answered`), `fromAgentId` and `conversationId` (for `room_answered`; `null` otherwise), and `deliveryId`. Every key is always present, with `null` where a field does not apply.
+- **Failure meaning:** the session that held the commitment is gone, and the delivery goes to the agent's session that worked last, as any turn does. The `Stop` gate reads this record as the end of a `ci_completed`, `review_commented`, or `room_answered` wait when its `itemId` and `event` match the wait, it is newer than the wait's `since`, and, for `room_answered`, its `fromAgentId` is the awaited agent.
 
 ### `room.mention.redirected`
 

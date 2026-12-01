@@ -39,13 +39,12 @@ import { teamAgents } from "./workspace-participants.js";
 export const agentCommitmentUsage = [
   "  lervo agent commitment add --subject <subject> --closes-on <ref>... [--text <text>] [--anchor <ref>...] [--root <path>] [--json]",
   "  lervo agent commitment done <item> --evidence <ref>... [--root <path>] [--json]",
-  "  lervo agent commitment wait <item> --on <event> --anchor <ref|agent-id> [--root <path>] [--json]",
+  "  lervo agent commitment wait <item> (--on <event> --anchor <ref> | --on room_answered --from <agent-id>) [--root <path>] [--json]",
   "  lervo agent commitment hand <item> --to <agent-id> [--root <path>] [--json]",
-  "    <item>: the commitment's memory_… item ID or its subject. The caller is the session's agent (LERVO_AGENT_ID), never a flag.",
+  "    <item>: an argument starting memory_ is the commitment's item ID; any other is a subject of the caller's own items. The caller is the session's agent (LERVO_AGENT_ID), never a flag.",
 ].join("\n");
 
 const AGENT_ID = /^agt_[a-f0-9]{24}$/u;
-const ITEM_ID = /^memory_[a-f0-9]{24}$/u;
 
 class CommitmentUsageError extends Error {}
 
@@ -61,6 +60,7 @@ function parseCommitmentArguments(args: string[]) {
       anchor: { type: "string", multiple: true },
       evidence: { type: "string", multiple: true },
       on: { type: "string" },
+      from: { type: "string" },
       to: { type: "string" },
       // Parsed only to refuse it: the caller is never taken from a flag.
       agent: { type: "string" },
@@ -106,17 +106,23 @@ interface CommitmentContext {
   readonly now: Date;
 }
 
-/** The caller's open commitment that `<item>` names, by item ID or subject. */
+/**
+ * The caller's open commitment that `<item>` names: an argument starting `memory_` is an item ID,
+ * any other a subject of the caller's own items (ADR-0695). A refusal always names the item ID.
+ */
 async function heldCommitment(context: CommitmentContext): Promise<AgentMemoryEntry> {
   const item = context.item;
   if (item === undefined) throw new CommitmentUsageError("Name the commitment: <item>.");
-  const itemId = ITEM_ID.test(item) ? item : agentMemoryItemId(context.caller.agentId, item);
+  const itemId = item.startsWith("memory_")
+    ? item
+    : agentMemoryItemId(context.caller.agentId, item);
   const own = (await readAgentMemory(context.storage, context.caller.agentId)).entries;
   const held = own.find((stored) => stored.itemId === itemId)?.entry;
   if (held?.kind !== "commitment")
     throw new CommandFailure(
       "commitment_not_held",
-      `${item} is not an open commitment of ${context.caller.agentId}.`,
+      `${itemId} is not an open commitment of ${context.caller.agentId}.`,
+      { itemId },
     );
   return held;
 }
@@ -156,11 +162,16 @@ async function wait(context: CommitmentContext) {
   if (on === undefined || !AGENT_MEMORY_WAIT_EVENTS.includes(on))
     throw new CommitmentUsageError(`--on is one of ${AGENT_MEMORY_WAIT_EVENTS.join(", ")}.`);
   const anchors = context.values.anchor ?? [];
-  if (anchors.length !== 1)
+  const from = context.values.from;
+  // An answer is awaited from an agent in this conversation; every other event on an anchor.
+  if (on === "room_answered" && (anchors.length > 0 || from === undefined))
+    throw new CommitmentUsageError("room_answered takes --from <agent-id> and no --anchor.");
+  if (on !== "room_answered" && (from !== undefined || anchors.length !== 1))
     throw new CommitmentUsageError(
-      "Name one --anchor: pr:<ref> or tag:<name>, or the awaited agent's ID for room_answered.",
+      `${on} takes one --anchor (pr:<ref> or tag:<name>) and no --from.`,
     );
-  const waitsOn = await resolveAgentMemoryWait(context.executionRoot, `${on}:${anchors[0]}`, {
+  const target = on === "room_answered" ? from : anchors[0];
+  const waitsOn = await resolveAgentMemoryWait(context.executionRoot, `${on}:${target}`, {
     since: context.now.toISOString(),
     conversationId: context.caller.workspaceId,
   });
@@ -180,16 +191,21 @@ async function hand(context: CommitmentContext) {
   const team = await teamAgents(context.evidenceRoot);
   if (!team.some((agent) => agent.agentId === to))
     throw new CommandFailure("commitment_receiver_invalid", `${to} is not an active teammate.`);
-  const { receiver, giver } = handedCommitment(context.caller, held, to, context.now);
-  // The receiver's own different commitment on this subject is never overwritten.
   const theirs = (await readAgentMemory(context.storage, to)).entries.find(
     (stored) => stored.entry.subject === held.subject,
   )?.entry;
-  if (theirs?.kind === "commitment" && carried(theirs) !== carried(receiver))
+  const fresh = handedCommitment(context.caller, held, to, context.now);
+  // The receiver's own different commitment on this subject is never overwritten.
+  if (theirs?.kind === "commitment" && carried(theirs) !== carried(fresh.receiver))
     throw new CommandFailure(
       "commitment_subject_taken",
       `${to} already holds another commitment on ${held.subject}.`,
     );
+  // A repeat after a failed second write keeps the receiver's hand-off time for both versions.
+  const { receiver, giver } =
+    theirs?.kind === "commitment"
+      ? handedCommitment(context.caller, held, to, new Date(theirs.recordedAt))
+      : fresh;
   // The receiver first: if the giver's write fails, both hold it, and running hand again ends it.
   const first = { entry: receiver, recorded: await context.record(receiver) };
   return [first, { entry: giver, recorded: await context.record(giver) }];

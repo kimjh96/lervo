@@ -224,7 +224,7 @@ export function parseAgentMemoryEntry(bytes: Uint8Array): AgentMemoryEntry | nul
   return agentMemoryEntryProblem(value) === null ? value : null;
 }
 
-const HANDED_TO = /^Handed to (agt_[a-f0-9]{24})\.$/u;
+const HANDED_TO = /^Handed to (agt_[a-f0-9]{24})$/u;
 
 /**
  * The text of a giver's `decision` after `lervo agent commitment hand` (ADR-0695): it names the
@@ -232,7 +232,7 @@ const HANDED_TO = /^Handed to (agt_[a-f0-9]{24})\.$/u;
  * chain of holders back without a new field.
  */
 export function agentMemoryHandOffText(receiverId: string): string {
-  return `Handed to ${receiverId}.`;
+  return `Handed to ${receiverId}`;
 }
 
 /** The agent a `decision` handed its commitment to, or null when it is no hand-off. */

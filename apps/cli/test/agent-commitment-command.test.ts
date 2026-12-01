@@ -1,8 +1,12 @@
+import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import { agentMemoryHandedTo, agentMemoryItemId } from "@lervo/repository-knowledge";
+import { recordAgentMemory } from "@lervo/repository-knowledge-runtime";
 import { describe, expect, it } from "vitest";
 
 import {
+  CONVERSATION,
   caller,
+  commitmentStateDirectory,
   memory,
   repository,
   run,
@@ -72,11 +76,7 @@ describe("lervo agent commitment (ADR-0695 part 1)", () => {
   it("hands a commitment over with its wait, since included, and ends the giver's", async () => {
     const { root, juno, orin } = await repository();
     await run(root, ["add", "--subject", "review/886", "--closes-on", "pr:o/r#886"], caller(juno));
-    await run(
-      root,
-      ["wait", "review/886", "--on", "room_answered", "--anchor", orin],
-      caller(juno),
-    );
+    await run(root, ["wait", "review/886", "--on", "room_answered", "--from", orin], caller(juno));
     const [held] = await memory(root, juno);
     const handed = await run(root, ["hand", "review/886", "--to", orin], caller(juno));
     expect(handed.code).toBe(0);
@@ -102,7 +102,13 @@ describe("lervo agent commitment (ADR-0695 part 1)", () => {
       ["done", "nothing/here", "--evidence", "pr:o/r#1"],
       caller(juno),
     );
-    expect(missing).toMatchObject({ code: 1, output: { error: { code: "commitment_not_held" } } });
+    // A refusal names the item's ID even when the argument was its subject.
+    const missingId = agentMemoryItemId(juno, "nothing/here");
+    expect(missing).toMatchObject({
+      code: 1,
+      output: { error: { code: "commitment_not_held", itemId: missingId } },
+    });
+    expect(JSON.stringify(missing.output)).toContain(`${missingId} is not an open commitment`);
     await run(root, ["add", "--subject", "work/a", "--closes-on", "pr:o/r#1"], caller(juno));
     const stranger = await run(
       root,
@@ -123,5 +129,61 @@ describe("lervo agent commitment (ADR-0695 part 1)", () => {
       code: 1,
       output: { error: { code: "agent_memory_unavailable" } },
     });
+  });
+
+  it("waits on an answer with --from only, and on every other event with --anchor only", async () => {
+    const { root, juno, orin } = await repository();
+    await run(root, ["add", "--subject", "work/a", "--closes-on", "pr:o/r#1"], caller(juno));
+    for (const args of [
+      ["--on", "pr_merged", "--from", orin],
+      ["--on", "pr_merged", "--anchor", "pr:o/r#1", "--from", orin],
+      ["--on", "room_answered", "--anchor", orin],
+      ["--on", "room_answered", "--from", orin, "--anchor", "pr:o/r#1"],
+    ])
+      expect(
+        (await run(root, ["wait", "work/a", ...args], caller(juno))).code,
+        args.join(" "),
+      ).toBe(1);
+    expect(await memory(root, juno)).toMatchObject([{ waitsOn: null }]);
+    expect(
+      (await run(root, ["wait", "work/a", "--on", "room_answered", "--from", orin], caller(juno)))
+        .code,
+    ).toBe(0);
+    expect(await memory(root, juno)).toMatchObject([
+      {
+        waitsOn: {
+          event: "room_answered",
+          anchor: null,
+          fromAgentId: orin,
+          conversationId: CONVERSATION,
+        },
+      },
+    ]);
+  });
+
+  it("reuses the receiver's hand-off time when hand runs again after its second write failed", async () => {
+    const { root, juno, orin } = await repository();
+    await run(root, ["add", "--subject", "work/a", "--closes-on", "pr:o/r#1"], caller(juno));
+    const [held] = await memory(root, juno);
+    // The receiver's write landed an hour ago; the giver's decision did not.
+    const handedAt = "2026-12-01T09:00:00.000Z";
+    const storage = await openKnowledgeStoreStorage(root, { home: commitmentStateDirectory() });
+    try {
+      await recordAgentMemory(storage, {
+        entry: { ...held!, agentId: orin, recordedAt: handedAt },
+        checkEvidence: async () => ({ verdict: "verified" }),
+      });
+    } finally {
+      await storage.close();
+    }
+    expect((await run(root, ["hand", "work/a", "--to", orin], caller(juno))).code).toBe(0);
+    const [giver] = await memory(root, juno);
+    const [receiver] = await memory(root, orin);
+    expect(giver).toMatchObject({
+      kind: "decision",
+      text: `Handed to ${orin}`,
+      recordedAt: handedAt,
+    });
+    expect(receiver).toMatchObject({ kind: "commitment", recordedAt: handedAt });
   });
 });

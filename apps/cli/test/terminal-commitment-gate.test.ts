@@ -55,7 +55,7 @@ function ports(
         agentId: input.agentId,
         checkAnchors: async (anchors) => anchors.map(state),
         checkEvidence: async () => ({ verdict: "verified" }),
-        resumed: () => false,
+        resumed: [],
         now: input.now,
       }),
     ...overrides,
@@ -163,7 +163,7 @@ describe("the Stop gate on an agent's commitments (ADR-0695 part 1)", () => {
     const session = caller(juno);
     const steps: [string, string[]][] = [
       ["work/done", ["done", "work/done", "--evidence", `commit:${commit}`]],
-      ["work/wait", ["wait", "work/wait", "--on", "room_answered", "--anchor", orin]],
+      ["work/wait", ["wait", "work/wait", "--on", "room_answered", "--from", orin]],
       ["work/hand", ["hand", "work/hand", "--to", orin]],
     ];
     for (const [subject, command] of steps) {
@@ -238,12 +238,12 @@ describe("the Stop gate on an agent's commitments (ADR-0695 part 1)", () => {
     expect((await stop(root, session, false, countless)).blockReason).toBeNull();
     expect(await recorded(root, "agent.commitment.gate_unchecked")).toMatchObject([
       { agentId: juno, reason: "store_unreadable" },
-      { agentId: juno, reason: "gate_state_unavailable" },
+      { agentId: juno, reason: "gate_state_unwritable" },
     ]);
     const notices = await takeCommitmentNotices(commitmentNoticesPath(session), juno, CONVERSATION);
     expect(notices.map((notice) => [notice.code, notice.reason])).toEqual([
       ["commitment_gate_unchecked", "store_unreadable"],
-      ["commitment_gate_unchecked", "gate_state_unavailable"],
+      ["commitment_gate_unchecked", "gate_state_unwritable"],
     ]);
   });
 

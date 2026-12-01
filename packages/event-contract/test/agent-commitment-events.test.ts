@@ -103,7 +103,7 @@ describe("ADR-0695 commitment events (schema 21)", () => {
     const tagged = { ...resumed, event: "tag_published", anchor: { kind: "tag", name: "v0.78.0" } };
     expect(sanitizeEventPayload("agent.commitment.resumed", tagged).payload).toEqual(tagged);
     const unchecked = { ...payloads["agent.commitment.gate_unchecked"] };
-    for (const reason of ["store_unreadable", "gate_state_unavailable"])
+    for (const reason of ["store_unreadable", "gate_state_unwritable"])
       expect(
         sanitizeEventPayload("agent.commitment.gate_unchecked", { ...unchecked, reason }).payload,
       ).toEqual({ ...unchecked, reason });

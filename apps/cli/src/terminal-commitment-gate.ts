@@ -12,7 +12,6 @@ import {
 import {
   agentMemoryWaitLabel,
   createAnchorChecker,
-  type AgentMemoryWait,
   type TerminalIntegrationProvider,
 } from "@lervo/repository-knowledge";
 import {
@@ -22,6 +21,7 @@ import {
   readPlanLedger,
   type CommitmentGateCheck,
   type GateCommitment,
+  type ResumedCommitmentRecord,
   type UncheckedWait,
 } from "@lervo/repository-knowledge-runtime";
 
@@ -72,20 +72,24 @@ export interface CommitmentGatePorts {
   recordNotice(notice: Omit<CommitmentNotice, "noticeId" | "at">): Promise<void>;
 }
 
-/** When each commitment's last `agent.commitment.resumed` record says its awaited event came. */
-function resumedIn(project: ProjectStorage): (itemId: string, wait: AgentMemoryWait) => boolean {
+/** The `agent.commitment.resumed` records event resume wrote, newest first and bounded. */
+function resumedIn(project: ProjectStorage): ResumedCommitmentRecord[] {
   const events = project.events;
   const records =
     events.listNewestFirst?.({ types: ["agent.commitment.resumed"], limit: RESUMED_RECORDS }) ??
-    events.list({ types: ["agent.commitment.resumed"] }).slice(-RESUMED_RECORDS);
-  const latest = new Map<string, number>();
-  for (const record of records) {
-    const payload = record.payload as { itemId?: unknown; occurredAt?: unknown };
-    if (typeof payload.itemId !== "string" || typeof payload.occurredAt !== "string") continue;
-    const at = Date.parse(payload.occurredAt);
-    if (at > (latest.get(payload.itemId) ?? -Infinity)) latest.set(payload.itemId, at);
-  }
-  return (itemId, wait) => (latest.get(itemId) ?? -Infinity) > Date.parse(wait.since);
+    events
+      .list({ types: ["agent.commitment.resumed"] })
+      .slice(-RESUMED_RECORDS)
+      .reverse();
+  return records.flatMap((record) => {
+    const payload = record.payload as Partial<Record<keyof ResumedCommitmentRecord, unknown>>;
+    return typeof payload.itemId === "string" &&
+      typeof payload.event === "string" &&
+      typeof payload.occurredAt === "string" &&
+      (payload.fromAgentId === null || typeof payload.fromAgentId === "string")
+      ? [payload as ResumedCommitmentRecord]
+      : [];
+  });
 }
 
 export function defaultCommitmentGatePorts(
@@ -125,7 +129,7 @@ export function defaultCommitmentGatePorts(
 const ENDINGS = [
   "Finish each one, or record why it cannot finish now:",
   "- lervo agent commitment done <item> --evidence <ref>",
-  "- lervo agent commitment wait <item> --on <event> --anchor <ref|agent-id>",
+  "- lervo agent commitment wait <item> --on <event> --anchor <ref>, or --on room_answered --from <agent-id>",
   "- lervo agent commitment hand <item> --to <agent-id>",
   "Acknowledging a commitment, restating it, or saying it will be done later does not end the turn.",
 ];
@@ -184,7 +188,7 @@ export async function gateCommitmentsAtStop(
     occurredAt: input.now.toISOString(),
   };
   const workspaceId = knowledgeConversationId(input.environment);
-  const unchecked = async (reason: "store_unreadable" | "gate_state_unavailable") => {
+  const unchecked = async (reason: "store_unreadable" | "gate_state_unwritable") => {
     await ports.recordEvent(input.root, {
       type: "agent.commitment.gate_unchecked",
       payload: { ...base, reason },
@@ -224,7 +228,7 @@ export async function gateCommitmentsAtStop(
       ? (await ports.readState(input.root, input.providerSessionId)).refusals
       : 0;
   } catch {
-    return unchecked("gate_state_unavailable");
+    return unchecked("gate_state_unwritable");
   }
   if (refusals >= COMMITMENT_REFUSAL_LIMIT) {
     await ports.recordEvent(input.root, {
@@ -246,7 +250,7 @@ export async function gateCommitmentsAtStop(
     await ports.writeState(input.root, input.providerSessionId, { refusals: refusal, carry: [] });
   } catch {
     // Without its count the gate could refuse forever: the turn ends, unchecked and visible.
-    return unchecked("gate_state_unavailable");
+    return unchecked("gate_state_unwritable");
   }
   await ports.recordEvent(input.root, {
     type: "agent.commitment.gated",
