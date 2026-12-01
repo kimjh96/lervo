@@ -27,7 +27,10 @@
   height: var(--layout-header-height);
 }
 
+/* The footer is the list's sibling, not part of its scroll area: the list shrinks and scrolls
+   above it, so its rows end at the footer's border. */
 .footer {
+  flex: none;
   margin-block-start: auto;
 }
 

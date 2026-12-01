@@ -33,6 +33,7 @@ import {
   terminalWriterSessionId,
 } from "../src/terminal-workspace-boundary.js";
 import { openWorkspace, startWorkspaceFromInstruction } from "../src/workspace-launch-service.js";
+import { openRanWorkspace } from "./provider-ran-fixture.js";
 
 /** A claim failure the next coordination stage meets, after its assignment was created. */
 const claimFailure = vi.hoisted(() => ({ next: null as Error | null }));
@@ -308,9 +309,9 @@ describe("the coordination stage of lervo workspace start", () => {
     // The worktree's handler runs Lervo, so the reopened session's own settings add none.
     const settings = (opened: Awaited<ReturnType<typeof openWorkspace>>) =>
       opened.launch.settingsFile?.content ?? "";
-    expect(settings(await openWorkspace(started.workspaceId))).not.toContain("--claim");
+    expect(settings(await openRanWorkspace(started.workspaceId))).not.toContain("--claim");
     await rm(resolve(started.launch.workingDirectory, ".claude/settings.local.json"));
-    const reopened = settings(await openWorkspace(started.workspaceId));
+    const reopened = settings(await openRanWorkspace(started.workspaceId));
     expect(reopened).toContain('"matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash"');
     expect(reopened).toMatch(/--provider claude --contract 2 --claim"/u);
   });

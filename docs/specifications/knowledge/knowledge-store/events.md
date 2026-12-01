@@ -1,7 +1,7 @@
 # Knowledge store events
 
 Status: `active`
-As of: 2026-11-30
+As of: 2026-12-01
 
 These are the events of [the knowledge store](../knowledge-store.md) for [ADR-0687](../../../decisions/knowledge/store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md).
 
@@ -23,7 +23,7 @@ Privacy for every event: events carry IDs, hashes, counts, and enumerated reason
 
 ### `knowledge.write.failed`
 
-- **Required fields:** `projectId`, `requestId`, `origin` (`owner` or `lervo`), `failureCode` (`base_superseded` for a Lervo-derived write whose owner text changed, `request_invalid`, `skill_name_taken`, or `content_invalid`), `retryable`.
+- **Required fields:** `projectId`, `requestId`, `origin` (`owner` or `lervo`), `failureCode` (`base_superseded` for a Lervo-derived write whose owner text changed, or any write whose rule profile changed since its base; `request_invalid`; `skill_name_taken`; or `content_invalid`), `retryable`.
 - **Failure meaning:** the write did not apply. A retryable failure retries with backoff; any other failure becomes attention that needs no owner action.
 
 ## Conflicts and merges

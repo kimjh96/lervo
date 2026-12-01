@@ -1,4 +1,5 @@
 import { createReadStream } from "node:fs";
+import { access } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -273,6 +274,21 @@ export class ClaudeTranscriptDecoder {
 
 function item(content: HostedDecodedContent, createdAtMs: number): HostedTranscriptItem {
   return { content, createdAtMs };
+}
+
+/**
+ * Whether Claude Code keeps a transcript of the session in `workingDirectory`. Claude Code writes
+ * one once the session's first message arrives, and `--resume` of a session without one ends at
+ * once with "No conversation found".
+ */
+export async function claudeSessionRecorded(
+  session: { readonly sessionId: string; readonly workingDirectory: string },
+  environment: NodeJS.ProcessEnv = process.env,
+): Promise<boolean> {
+  return access(claudeTranscriptPath(session, environment)).then(
+    () => true,
+    () => false,
+  );
 }
 
 /** The session's transcript items, oldest first; none when Claude Code kept no transcript. */

@@ -15,6 +15,7 @@ import {
   INSTRUCTION_FOLDER_FULL_CODE,
   instructionCandidateApplyAuthority,
   instructionHeldSentence,
+  KNOWLEDGE_WRITER_UPGRADE_PENDING,
   readInstructionApplyFailures,
   readInstructionCaptureState,
   type GeneratedInstructionCapacity,
@@ -48,6 +49,17 @@ function heldAtLimit(candidateId: string, input: InstructionCaptureAttentionInpu
   );
 }
 
+/**
+ * ADR-0687: the project's rules are in the knowledge store and this checkout's event writer cannot
+ * write it yet, so the rule waits in the capture queue until this checkout upgrades.
+ */
+function heldForUpgrade(candidateId: string, input: InstructionCaptureAttentionInput): boolean {
+  return input.applyFailures?.get(candidateId)?.code === KNOWLEDGE_WRITER_UPGRADE_PENDING;
+}
+
+const UPGRADE_HELD_SENTENCE =
+  "Held, not in force: this project's owner rules are in the Lervo store, and this checkout's event writer cannot write it yet. It applies after this checkout upgrades (lervo upgrade); nothing is lost.";
+
 const MAXIMUM_LINE_BYTES = 600;
 
 function boundedLine(value: string): string {
@@ -76,7 +88,9 @@ function candidateItem(
   const failure = applyFailureNote(input.applyFailures?.get(candidate.candidateId));
   const held = heldAtLimit(candidate.candidateId, input)
     ? `${instructionHeldSentence(input.capacity!, candidate.candidateId)} `
-    : "";
+    : heldForUpgrade(candidate.candidateId, input)
+      ? `${UPGRADE_HELD_SENTENCE} `
+      : "";
   return {
     schemaVersion: 1,
     kind: "durable_instruction_candidate",
@@ -173,6 +187,9 @@ export function instructionCaptureCompactLines(
   const held = input.candidates.filter((candidate) =>
     heldAtLimit(candidate.candidateId, input),
   ).length;
+  const upgradeHeld = input.candidates.filter((candidate) =>
+    heldForUpgrade(candidate.candidateId, input),
+  ).length;
   if (input.candidates.length > 0 || input.held.length > 0) {
     const where =
       input.applyElsewhere === undefined
@@ -182,7 +199,7 @@ export function instructionCaptureCompactLines(
       ...(input.candidates.length === 0
         ? []
         : [
-            `${input.candidates.length === 1 ? "1 instruction candidate awaits" : `${input.candidates.length} instruction candidates await`} ${where} (${captured.length} captured from owner turns${held === 0 ? "" : `; ${held} held, not in force, because the owner-rule folder is at its limit of ${input.capacity!.limit}`}): ${input.candidates
+            `${input.candidates.length === 1 ? "1 instruction candidate awaits" : `${input.candidates.length} instruction candidates await`} ${where} (${captured.length} captured from owner turns${held === 0 ? "" : `; ${held} held, not in force, because the owner-rule folder is at its limit of ${input.capacity!.limit}`}${upgradeHeld === 0 ? "" : `; ${upgradeHeld} held, not in force, until this checkout upgrades (lervo upgrade)`}): ${input.candidates
               .slice(0, 3)
               .map((candidate) => candidate.instruction.title ?? candidate.ruleId)
               .join("; ")}`,

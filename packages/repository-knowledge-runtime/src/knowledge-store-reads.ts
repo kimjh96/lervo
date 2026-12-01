@@ -211,22 +211,25 @@ export async function readDeliverableKnowledgeRules(
     if (profile === null) unreadable.push(ruleId);
     else rules.push(profile);
   }
-  // In the store, a rule's lifecycle profile overrides what its frontmatter says.
+  // In the store, a rule's lifecycle profile overrides what its frontmatter says. A stored profile
+  // that cannot be read makes the rule unreadable: its frontmatter could deliver a dormant rule.
   const profiled =
     authority === "store"
-      ? await Promise.all(
-          rules.map(async (rule) => {
-            const item = ledger.items.get(knowledgeRuleProfileItemId(rule.ruleId));
-            const stored =
-              item === undefined
-                ? null
-                : await readKnowledgeContent(storage, item.contentHash).then(
-                    parseKnowledgeRuleProfile,
-                    () => null,
-                  );
-            return withStoredKnowledgeRuleProfile(rule, stored);
-          }),
-        )
+      ? (
+          await Promise.all(
+            rules.map(async (rule) => {
+              const item = ledger.items.get(knowledgeRuleProfileItemId(rule.ruleId));
+              if (item === undefined) return rule;
+              const stored = await readKnowledgeContent(storage, item.contentHash).then(
+                parseKnowledgeRuleProfile,
+                () => null,
+              );
+              if (stored !== null) return withStoredKnowledgeRuleProfile(rule, stored);
+              unreadable.push(rule.ruleId);
+              return null;
+            }),
+          )
+        ).filter((rule): rule is KnowledgeRuleProfile => rule !== null)
       : rules;
   return {
     authority,

@@ -197,13 +197,6 @@ impl<C: Core> Host<C> {
                     .unwrap_or_else(unavailable));
             }
         };
-        // The agent's session may already run, such as when it joined meanwhile.
-        if let Some(handle) = self.running_session(&launch.session_id) {
-            return hand(&handle, delivery)
-                .await
-                .then_some(())
-                .ok_or_else(unavailable);
-        }
         // A new session starts from the delivered turn; a resumed one receives it.
         let initial = launch
             .initial_input
@@ -212,7 +205,17 @@ impl<C: Core> Host<C> {
         let resumed = initial.is_none();
         let request = messages::identifier(&delivery.delivery_id).ok_or_else(unavailable)?;
         let refusal = {
-            let _serial = self.lifecycle.lock().await;
+            let serial = self.lifecycle.lock().await;
+            // The agent's session may already run, such as when it joined meanwhile or the owner
+            // opened the conversation after the join: the core answered outside this lock, so
+            // only a check under it tells whether the launch's input would reach the session.
+            if let Some(handle) = self.running_session(&launch.session_id) {
+                drop(serial);
+                return hand(&handle, delivery)
+                    .await
+                    .then_some(())
+                    .ok_or_else(unavailable);
+            }
             // The lead of a conversation it started opens the conversation's own session, so the
             // interface opening it finds it running.
             let role = if result.get("lead") == Some(&Value::Bool(true)) {

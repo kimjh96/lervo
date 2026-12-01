@@ -54,13 +54,14 @@ export function bindAppUpdate(
 /**
  * Relaunches from the installed bundle. The session host outlives the window, so working agents
  * keep working, and the new window meets them; it offers its own session host restart when the
- * running one is older. The process exits, so any answer means the window kept running.
+ * running one is older, or, with `restartHost`, restarts it at once. The process exits, so any
+ * answer means the window kept running.
  */
-export async function restartApp(application: Application): Promise<void> {
+export async function restartApp(application: Application, restartHost = false): Promise<void> {
   const update = useConnectionStore.getState().appUpdate;
   if (update.kind !== "available" && update.kind !== "failed") return;
   useConnectionStore.setState({ appUpdate: { kind: "restarting" } });
-  await application.restart().catch(() => undefined);
+  await application.restart({ restartHost }).catch(() => undefined);
   useConnectionStore.setState({
     appUpdate: { kind: "failed", version: update.version, code: "app_restart_failed" },
   });

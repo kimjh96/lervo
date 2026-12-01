@@ -1,7 +1,7 @@
 # Repository Knowledge Compilation Specification
 
 Status: `active`
-As of: 2026-10-05
+As of: 2026-12-01
 
 ## Purpose and contract
 
@@ -28,6 +28,8 @@ The compilation contract comprises:
 [Background knowledge for every repository change](../decisions/knowledge/repository/canonicalization/0433-own-background-knowledge-for-every-repository-change.md) queues one review job per changed terminal turn or managed run. Change sources exclude Git-ignored untracked paths and Lervo projections (`.lervo/generated/`, `.lervo/state/`, `.lervo/data/`, `docs/knowledge/`). A canonical candidate is assigned to the next write-capable terminal turn, which updates the canonical document and promotes the candidate by exact hash. The legacy version-3 background path never writes user-owned documents itself.
 
 [Autonomous background convergence](background-knowledge-convergence/runtime.md) implements the version-4 successor: continuous baseline discovery, separately authorized review/integration, normalization, and ordered lifecycle verification. The [installed audit](../evidence/quality/background-knowledge-convergence-audit.md) distinguishes current queue settlement from unresolved repository debt. Private installed Codex acceptance verifies this implementation. Production background document writes still require reviewed reader/writer activation and exact per-project delegation.
+
+[The knowledge store](../specifications/knowledge/knowledge-store.md) ([ADR-0687](../decisions/knowledge/store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md)) takes Lervo knowledge out of the repository once its migration sets `store` authority. From then on intake, practice, freshness, canonicalization, and normalization write only the store or wait, each routed by `knowledgeOwnerWriteRoute`; reviewed documents and policy stay here.
 
 [Repository knowledge query](repository-knowledge-query.md) owns concept, claim, relation, impact, ranking, relevance-floor, and query evidence semantics. User-authored Markdown and reviewed semantic sidecars remain canonical; structural records and query indexes are rebuildable. A recommendation never proves selection, loading, injection, reference, or use.
 

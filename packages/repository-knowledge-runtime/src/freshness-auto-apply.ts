@@ -10,6 +10,7 @@ import {
 } from "./freshness-apply.js";
 import type { FreshnessStorage } from "./freshness-document-io.js";
 import { writeFreshnessCandidate } from "./freshness-state-store.js";
+import { routeVerifiedFreshness } from "./freshness-store-proposal.js";
 
 /**
  * ADR-0561: Lervo applies a `verified` candidate itself, with no owner step: every pending edit
@@ -32,6 +33,9 @@ export async function applyVerifiedFreshness(
     await writeFreshnessCandidate(context.storage.paths.repositoryRoot, suggested);
     return suggested;
   }
+  // ADR-0687: once the store holds the knowledge, the change is stored as a proposal instead.
+  const routed = await routeVerifiedFreshness(context, candidate);
+  if (routed !== null) return routed;
   if (candidate.operation === "archive" && candidate.archive !== null)
     return applyVerifiedFreshnessArchive({
       storage: context.storage,

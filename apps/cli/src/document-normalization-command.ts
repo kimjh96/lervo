@@ -19,6 +19,8 @@ import { openProjectStorage } from "@lervo/project-storage";
 import {
   lifecycleChangedPaths,
   noCapabilityJsonInvocationStrategy,
+  KnowledgeWriterUpgradePendingError,
+  readKnowledgeOwnerWriteRoute,
 } from "@lervo/repository-knowledge-runtime";
 
 import { collectLocalKnowledgeSources } from "./knowledge-sources.js";
@@ -88,6 +90,29 @@ function formatPlan(
       `No repository document has been changed. Apply with --candidate ${plan.candidateId} --apply ${plan.planId}; an independent cross-check reviews the stored candidate bytes first, and the commit it creates is the undo point.`,
     );
   return `${lines.join("\n")}\n`;
+}
+
+/**
+ * The plan to apply is the current one, and this checkout may write normalization records. They
+ * move to the knowledge store (ADR-0687), so once the store holds this project's knowledge,
+ * applying would write repository records no reader reads.
+ */
+async function assertNormalizationApplicable(
+  repositoryRoot: string,
+  requested: string,
+  planId: string,
+): Promise<void> {
+  if (requested !== planId)
+    throw new Error(
+      "The requested plan ID does not match the current document normalization plan.",
+    );
+  const route = await readKnowledgeOwnerWriteRoute(repositoryRoot);
+  if (route.route === "held")
+    throw new KnowledgeWriterUpgradePendingError(route.writableEventSchemaVersion);
+  if (route.route === "store")
+    throw new Error(
+      "This project's knowledge is in the Lervo store, which keeps normalization results as proposals; nothing was applied.",
+    );
 }
 
 export async function runDocumentNormalizationCommand(
@@ -193,10 +218,7 @@ export async function runDocumentNormalizationCommand(
       );
       return plan.status === "blocked" ? 1 : 0;
     }
-    if (options.apply !== plan.planId)
-      throw new Error(
-        "The requested plan ID does not match the current document normalization plan.",
-      );
+    await assertNormalizationApplicable(repositoryRoot, options.apply, plan.planId);
     const baselineValidation = await lintRepositoryKnowledge(repositoryRoot, {
       supplementalSources,
     });

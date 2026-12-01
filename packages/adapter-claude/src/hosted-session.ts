@@ -6,6 +6,7 @@ import {
   type HostedModels,
   type HostedSessionAdapter,
   type HostedSessionCapabilities,
+  type HostedSessionRecords,
   type HostedTerminalHooks,
   type HostedTranscriptReading,
   type HostedClaimAnswering,
@@ -14,7 +15,7 @@ import {
 import { claudeSignInState } from "./hosted-sign-in.js";
 import { ClaudeHostedStreamDecoder } from "./hosted-stream.js";
 import { CLAUDE_CLAIM_TOOLS, claudeClaimAnswer, claudeWriteIntent } from "./hosted-claims.js";
-import { readClaudeTranscript } from "./hosted-transcript.js";
+import { claudeSessionRecorded, readClaudeTranscript } from "./hosted-transcript.js";
 
 /**
  * Variables an enclosing Claude Code session sets for its children. A hosted session that
@@ -159,10 +160,15 @@ export function claudeSessionSettings(command: string, terminal?: HostedTerminal
 
 export function createClaudeHostedSessionAdapter(
   executable = "claude",
-): HostedSessionAdapter & HostedStreamDecoding & HostedTranscriptReading & HostedClaimAnswering {
+): HostedSessionAdapter &
+  HostedStreamDecoding &
+  HostedTranscriptReading &
+  HostedSessionRecords &
+  HostedClaimAnswering {
   return {
     createStreamDecoder: () => new ClaudeHostedStreamDecoder(),
     readTranscript: (session) => readClaudeTranscript(session),
+    hasSessionRecord: (session) => claudeSessionRecorded(session),
     provider: "claude",
     displayName: "Claude Code",
     capabilities: claudeHostedCapabilities,
@@ -181,7 +187,7 @@ export function createClaudeHostedSessionAdapter(
         ...(intent.model === undefined ? [] : ["--model", intent.model]),
         ...(intent.effort === undefined ? [] : ["--effort", intent.effort]),
       ];
-      const instruction = intent.start.kind === "new" ? intent.start.instruction : null;
+      const instruction = intent.start.kind === "new" ? (intent.start.instruction ?? null) : null;
       const native = intent.mode === "native";
       const settings = intent.hooks === undefined ? [] : ["--settings", intent.hooks.settingsPath];
       // A read-access session refuses changes in either mode; a native writing session runs

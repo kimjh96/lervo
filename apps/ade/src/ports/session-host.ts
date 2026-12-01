@@ -59,8 +59,9 @@ export interface HostIdentity {
 }
 
 /**
- * The reached session host's identity, and its replacement. The session host outlives the window,
- * so a newer application can meet the session host an older one started.
+ * The reached session host's identity, its replacement, and a new start when none could be
+ * reached. The session host outlives the window, so a newer application can meet the session host
+ * an older one started.
  */
 export interface HostReplacement {
   /** The identity of the last connection's session host; `onIdentity` reports each new one. */
@@ -71,6 +72,11 @@ export interface HostReplacement {
    * with a `RequestFailure` when the shell cannot.
    */
   replace(): Promise<void>;
+  /**
+   * While the session host could not be started or reached, tries again now instead of after the
+   * retry's wait. Does nothing while a connection is up or being made.
+   */
+  reconnect(): void;
 }
 
 /**
