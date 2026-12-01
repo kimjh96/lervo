@@ -7,7 +7,11 @@ import {
   openProjectStorage,
   type KnowledgeStoreStorage,
 } from "@lervo/project-storage";
-import { sha256, type DocumentFreshnessCandidateV1 } from "@lervo/repository-knowledge";
+import {
+  canonicalJson,
+  sha256,
+  type DocumentFreshnessCandidateV1,
+} from "@lervo/repository-knowledge";
 import {
   applyKnowledgeStoreMigration,
   planKnowledgeStoreMigration,
@@ -28,7 +32,11 @@ import {
 } from "../../../packages/repository-knowledge-runtime/src/knowledge-store-document-proposal.js";
 import { lintKnowledgeAuthorityAgreement } from "../../../packages/repository-knowledge-runtime/src/knowledge-authority-agreement.js";
 import { readKnowledgeItemPaths } from "../../../packages/repository-knowledge-runtime/src/knowledge-store-item-paths.js";
-import { retireKnowledgeStoreView } from "../../../packages/repository-knowledge-runtime/src/knowledge-store-view-convergence.js";
+import {
+  retireKnowledgeStoreView,
+  runConvergenceInKnowledgeStoreView,
+} from "../../../packages/repository-knowledge-runtime/src/knowledge-store-view-convergence.js";
+import { convergenceDelegationPlanHash } from "../../../packages/repository-knowledge-runtime/src/delegation-contract.js";
 import {
   harvestKnowledgeStoreView,
   planKnowledgeStoreViewHarvest,
@@ -60,9 +68,52 @@ const record = (version: string) =>
 const GUIDE = "# Guide\n\nOld first line.\n\nOld second line.\n";
 const now = () => new Date("2026-12-02T09:00:00.000Z");
 
-/** A repository whose knowledge moved to the store, with its cleanup merged into the checkout. */
-async function moved(): Promise<string> {
+const INTEGRATION_REF = "refs/heads/lervo/knowledge-integration";
+
+/** A reviewed convergence delegation, as the parent agent bound it. */
+function delegation(): string {
+  const hash = (digit: string) => `sha256:${digit.repeat(64)}`;
+  const binding = {
+    roleId: "developer",
+    version: "1.0.0",
+    contractHash: hash("1"),
+    profileHash: hash("2"),
+    capabilityHash: hash("3"),
+  };
+  const plan = {
+    schemaVersion: 1 as const,
+    projectId: "prj_store_fixture",
+    state: "active" as const,
+    parentAgentId: `agt_${"a".repeat(24)}`,
+    parentRoleHash: hash("1"),
+    roles: { generator: binding, reviewer: binding, writer: binding, integrator: binding },
+    canonicalRoots: ["docs"],
+    normalizationRoots: ["docs"],
+    providers: ["codex" as const],
+    verification: [{ suiteId: "repository.default.v1", suiteHash: hash("4") }],
+    integrationTarget: { ref: INTEGRATION_REF, repositoryIdentityHash: hash("5") },
+    expiresAt: "2099-01-01T00:00:00.000Z",
+    resourceCeilings: {
+      maximumStages: 4,
+      maximumDocuments: 4,
+      maximumSourceBytes: 65_536,
+      maximumProviderCalls: 4,
+    },
+  };
+  return `${canonicalJson({
+    ...plan,
+    review: {
+      reviewerAgentId: `agt_${"b".repeat(24)}`,
+      reviewedAt: "2026-12-01T00:00:00.000Z",
+      planHash: convergenceDelegationPlanHash(plan),
+    },
+  })}\n`;
+}
+
+/** A repository whose knowledge moved to the store, by default with its cleanup merged. */
+async function moved(options: { cleanup?: boolean } = {}): Promise<string> {
   const root = await storeRepository(roots, { "docs/guide.md": GUIDE, [RECORD]: record("1") });
+  await write(root, ".lervo/knowledge/convergence-delegation.json", delegation());
   const forge = new FakeForge();
   await withStore(root, async (storage) => {
     const context = {
@@ -75,6 +126,7 @@ async function moved(): Promise<string> {
     };
     const { plan } = await planKnowledgeStoreMigration(context, { record: true });
     await applyKnowledgeStoreMigration(context, { planId: plan.planId });
+    if (options.cleanup === false) return;
     git(root, "fetch", "--quiet", "origin", `lervo/knowledge-store-cleanup-${plan.planId}`);
     git(root, "merge", "--quiet", "--ff-only", "FETCH_HEAD");
   });
@@ -117,6 +169,35 @@ async function proposals(root: string) {
   );
 }
 
+/** Another checkout's proposal for the guide on the same commit, written straight to the store. */
+async function storeProposal(root: string, text: string): Promise<void> {
+  await withStore(root, async (store) => {
+    const theirs = new TextEncoder().encode(text);
+    await store.artifacts.put(theirs);
+    await store.artifacts.put(new TextEncoder().encode(GUIDE));
+    const itemId = documentProposalItemId("docs/guide.md", sha256(GUIDE));
+    const encoded = encodeDocumentProposal({
+      schemaVersion: 1,
+      path: "docs/guide.md",
+      baseHash: sha256(GUIDE),
+      contentHash: sha256(theirs),
+      checkoutDigest: sha256("another checkout"),
+      kinds: ["canonicalization"],
+    });
+    await writeKnowledge(store, {
+      request: {
+        requestId: `kwr_${sha256(text).slice(7, 31)}`,
+        origin: "lervo",
+        baseVersion: readKnowledgeStore(store).version,
+        afterRequestIds: [],
+        changes: [{ itemId, kind: "document_proposal", contentHash: sha256(encoded) }],
+      },
+      contents: new Map([[sha256(encoded), encoded]]),
+      writer: "local",
+    });
+  });
+}
+
 describe("convergence under store authority", () => {
   it("builds its view from the store, as the repository would hold it, and never writes the checkout", async () => {
     const root = await moved();
@@ -133,7 +214,11 @@ describe("convergence under store authority", () => {
     expect(await exists(join(root, RECORD))).toBe(false);
     expect(git(root, "rev-parse", "HEAD")).toBe(head);
     expect(git(root, "status", "--porcelain")).toBe(" M docs/guide.md\n");
-    expect(git(root, "rev-parse", "--verify", location.integrationRef).trim()).toBe(
+    // The view runs under the parent's review, byte for byte; it records no other delegation.
+    expect(
+      await readFile(join(location.viewRoot, ".lervo/knowledge/convergence-delegation.json")),
+    ).toEqual(await readFile(join(root, ".lervo/knowledge/convergence-delegation.json")));
+    expect(git(root, "rev-parse", "--verify", INTEGRATION_REF).trim()).toBe(
       git(location.viewRoot, "rev-parse", "HEAD").trim(),
     );
     // Every writer in the view, including one in a canonical workspace under its state, writes
@@ -312,36 +397,7 @@ describe("convergence under store authority", () => {
       planKnowledgeStoreViewHarvest({ location, storage: store, now }),
     );
     // Another checkout on the same commit stores its proposal for the same document first.
-    await withStore(root, async (store) => {
-      const theirs = new TextEncoder().encode("# Guide\n\nTheirs.\n");
-      await store.artifacts.put(theirs);
-      await store.artifacts.put(new TextEncoder().encode(GUIDE));
-      const encoded = encodeDocumentProposal({
-        schemaVersion: 1,
-        path: "docs/guide.md",
-        baseHash: sha256(GUIDE),
-        contentHash: sha256(theirs),
-        checkoutDigest: sha256("another checkout"),
-        kinds: ["canonicalization"],
-      });
-      await writeKnowledge(store, {
-        request: {
-          requestId: `kwr_${"9".repeat(24)}`,
-          origin: "lervo",
-          baseVersion: readKnowledgeStore(store).version,
-          afterRequestIds: [],
-          changes: [
-            {
-              itemId: documentProposalItemId("docs/guide.md", sha256(GUIDE)),
-              kind: "document_proposal",
-              contentHash: sha256(encoded),
-            },
-          ],
-        },
-        contents: new Map([[sha256(encoded), encoded]]),
-        writer: "local",
-      });
-    });
+    await storeProposal(root, "# Guide\n\nTheirs.\n");
     expect(
       await withStore(root, (store) =>
         writeKnowledgeStoreViewHarvest({ storage: store, plan, now }),
@@ -379,6 +435,85 @@ describe("convergence under store authority", () => {
     }
   });
 
+  it("keeps freshness's change through the next turns: harvest, freshness, harvest", async () => {
+    const root = await moved();
+    const storage = await openProjectStorage(root);
+    let viewRoot = "";
+    const turn = (change?: (view: string) => Promise<void>) =>
+      runConvergenceInKnowledgeStoreView(
+        storage,
+        async (viewStorage) => {
+          viewRoot = viewStorage.paths.repositoryRoot;
+          await change?.(viewRoot);
+          return { state: "idle" } as never;
+        },
+        now,
+      );
+    try {
+      const canonical = "# Guide\n\nNew first line.\n\nOld second line.\n";
+      const fresh = "# Guide\n\nNew first line.\n\nFresh second line.\n";
+      expect(
+        (await turn((view) => writeFile(join(view, "docs/guide.md"), canonical)))?.harvest,
+      ).toMatchObject({ status: "stored", proposals: 1 });
+      // Freshness runs after convergence in the same worker cycle, in the view moved to the store.
+      expect(await readFile(join(viewRoot, "docs/guide.md"), "utf8")).toBe(canonical);
+      await writeFile(join(viewRoot, "docs/guide.md"), fresh);
+      // The next turn harvests freshness's change before it moves; the one after changes nothing.
+      await turn();
+      expect((await turn())?.harvest).toEqual({ status: "unchanged" });
+      expect(await proposals(root)).toEqual([expect.objectContaining({ text: fresh })]);
+    } finally {
+      await storage.close();
+    }
+  });
+
+  it("never overwrites a proposal another writer changed after the view's base applied it", async () => {
+    const root = await moved();
+    let location = await sync(root);
+    await writeFile(join(location.viewRoot, "docs/guide.md"), "# Guide\n\nMine.\n");
+    await harvest(root);
+    location = await sync(root);
+    // Between turns, another checkout on the same commit replaces the proposal.
+    await storeProposal(root, "# Guide\n\nTheirs.\n");
+    await writeFile(join(location.viewRoot, "docs/guide.md"), "# Guide\n\nMine, again.\n");
+    expect(await harvestOnly(root, location)).toMatchObject({ status: "stored", raced: 1 });
+    expect(await proposals(root)).toEqual([
+      expect.objectContaining({ text: "# Guide\n\nTheirs.\n" }),
+    ]);
+  });
+
+  it("drops moved files the store does not hold from the base and keeps a file's mode", async () => {
+    const root = await moved({ cleanup: false });
+    await writeFile(join(root, "tool.sh"), "#!/bin/sh\necho old\n", { mode: 0o755 });
+    git(root, "add", "tool.sh");
+    git(root, "commit", "--quiet", "-m", "chore: add a tool");
+    let location = await sync(root);
+    // Before the cleanup merges, the base holds the store's record, not a stale copy.
+    expect(await readFile(join(location.viewRoot, RECORD), "utf8")).toBe(record("1"));
+    await withStore(root, async (store) => {
+      const ledger = readKnowledgeStore(store);
+      const itemId = [...(await readKnowledgeItemPaths(store, ledger))].find(
+        ([, path]) => path === RECORD,
+      )![0];
+      await writeKnowledge(store, {
+        request: {
+          requestId: `kwr_${"8".repeat(24)}`,
+          origin: "lervo",
+          baseVersion: ledger.version,
+          afterRequestIds: [],
+          changes: [{ itemId, kind: "normalization_result", contentHash: null }],
+        },
+        contents: new Map(),
+        writer: "local",
+      });
+    });
+    await writeFile(join(location.viewRoot, "tool.sh"), "#!/bin/sh\necho new\n");
+    await harvestOnly(root, location);
+    location = await sync(root);
+    expect(await exists(join(location.viewRoot, RECORD))).toBe(false);
+    expect(git(location.viewRoot, "ls-files", "-s", "tool.sh")).toMatch(/^100755 /u);
+  });
+
   it("runs convergence in the view under store authority and retires the view after a restore", async () => {
     const root = await moved();
     const storage = await openProjectStorage(root);
@@ -396,6 +531,7 @@ describe("convergence under store authority", () => {
     expect(await retireKnowledgeStoreView(root)).toBe(true);
     expect(await exists(location.viewRoot)).toBe(false);
     expect(await exists(location.registrationPath)).toBe(false);
-    expect(() => git(root, "rev-parse", "--verify", "--quiet", location.integrationRef)).toThrow();
+    // Repository authority starts the integration ref again from the checkout's HEAD.
+    expect(() => git(root, "rev-parse", "--verify", "--quiet", INTEGRATION_REF)).toThrow();
   });
 });
