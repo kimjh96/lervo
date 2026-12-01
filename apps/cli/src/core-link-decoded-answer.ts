@@ -1,0 +1,51 @@
+// A `decoder.decoded` answer as the session host receives it (ADE core link, "Decoders"): each
+// conversation item annotated and never with a shell output, and the bytes, the deliveries, and
+// the background work only when there are any.
+import type {
+  HostedBackgroundTask,
+  HostedDecodedContent,
+  HostedDecodedEvent,
+} from "@lervo/adapter-contract";
+
+import { withoutShellOutput } from "./lervo-command-detail.js";
+import type { RoomDelivery } from "./room-router.js";
+
+/** What a `decoder.decoded` answer carries besides its events. */
+export interface DecodedExtras {
+  readonly input?: string | undefined;
+  readonly deliveries?: readonly RoomDelivery[] | undefined;
+  /** The provider's background tasks, only when the decoder's output changed them. */
+  readonly background?: readonly HostedBackgroundTask[] | null;
+}
+
+/** An item as the session host receives it: annotated, and never with a shell output. */
+export function shownContent(
+  content: HostedDecodedContent,
+  annotate: ((content: HostedDecodedContent) => HostedDecodedContent) | undefined,
+): HostedDecodedContent {
+  return withoutShellOutput(annotate?.(content) ?? content);
+}
+
+/** The answer's line, with `annotate` applied to every item before its shell output is dropped. */
+export function decodedAnswer(
+  id: number,
+  events: readonly HostedDecodedEvent[],
+  annotate: ((content: HostedDecodedContent) => HostedDecodedContent) | undefined,
+  extras: DecodedExtras = {},
+): string {
+  const { input, deliveries, background } = extras;
+  return JSON.stringify({
+    kind: "decoder.decoded",
+    id,
+    events: events.map((event) =>
+      event.kind === "item" || event.kind === "start"
+        ? { ...event, content: shownContent(event.content, annotate) }
+        : event,
+    ),
+    ...(input === undefined ? {} : { input }),
+    ...(deliveries === undefined || deliveries.length === 0 ? {} : { deliveries }),
+    ...(background === undefined || background === null
+      ? {}
+      : { background: { tasks: background } }),
+  });
+}

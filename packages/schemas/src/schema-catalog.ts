@@ -33,6 +33,13 @@ import {
   roomParticipantJoinedEventPayloadSchema,
 } from "./room-event.js";
 import {
+  agentCommitmentGatedEventPayloadSchema,
+  agentCommitmentGateUncheckedEventPayloadSchema,
+  agentCommitmentResumedEventPayloadSchema,
+  agentCommitmentUnfinishedEventPayloadSchema,
+  roomMentionRedirectedEventPayloadSchema,
+} from "./agent-commitment-event.js";
+import {
   knowledgeVersionPublishedEventPayloadSchema,
   knowledgeWriteHeldEventPayloadSchema,
   knowledgeWriteFailedEventPayloadSchema,
@@ -524,6 +531,11 @@ export const schemaCatalog = {
   roomMentionDeliveredEventPayload: roomMentionDeliveredEventPayloadSchema,
   roomMentionFailedEventPayload: roomMentionFailedEventPayloadSchema,
   roomExchangePausedEventPayload: roomExchangePausedEventPayloadSchema,
+  agentCommitmentGatedEventPayload: agentCommitmentGatedEventPayloadSchema,
+  agentCommitmentUnfinishedEventPayload: agentCommitmentUnfinishedEventPayloadSchema,
+  agentCommitmentGateUncheckedEventPayload: agentCommitmentGateUncheckedEventPayloadSchema,
+  agentCommitmentResumedEventPayload: agentCommitmentResumedEventPayloadSchema,
+  roomMentionRedirectedEventPayload: roomMentionRedirectedEventPayloadSchema,
   assignmentLeaseWidenedEventPayload: assignmentLeaseWidenedEventPayloadSchema,
   assignmentLeaseNarrowedEventPayload: assignmentLeaseNarrowedEventPayloadSchema,
   knowledgeVersionPublishedEventPayload: knowledgeVersionPublishedEventPayloadSchema,

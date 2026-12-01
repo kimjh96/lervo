@@ -28,6 +28,10 @@ import { agentMemoryUnattributedAttentionItems } from "./agent-memory-unattribut
 import type { AgentMemoryUnattributed } from "./memory-session-agent.js";
 import { roomRoutingAttentionItems, type UnreadableRouting } from "./room-routing-unreadable.js";
 import {
+  commitmentGateAttentionItems,
+  type UnreadableLaunchRecordsGate,
+} from "./commitment-gate-attention.js";
+import {
   foreignWorktreeAttentionItems,
   type ForeignWorktree,
 } from "./workspace-worktree-attention.js";
@@ -239,6 +243,8 @@ export interface OperatingAttentionReportInput {
   staleGitIndexLock?: StaleGitIndexLock | null;
   /** The room routing state files the resident core could not read and set aside. */
   unreadableRoomRouting?: readonly UnreadableRouting[] | null;
+  /** ADR-0696: `Stop`s whose commitment gate could not read the hosted launch records. */
+  unreadableLaunchRecordsGate?: UnreadableLaunchRecordsGate | null;
   /** Hosted workspaces whose worktree path holds what the repository does not list. */
   foreignWorktrees?: readonly ForeignWorktree[] | null;
   /** ADR-0693: hooks that could not tell the agent because the launch records did not read. */
@@ -287,6 +293,7 @@ export function createOperatingAttentionReport(
         ...heldEffectAttentionItems(input.heldEffects ?? []),
         ...gitIndexLockAttentionItems(input.staleGitIndexLock),
         ...roomRoutingAttentionItems(input.unreadableRoomRouting),
+        ...commitmentGateAttentionItems(input.unreadableLaunchRecordsGate),
         ...foreignWorktreeAttentionItems(input.foreignWorktrees),
         ...agentMemoryUnattributedAttentionItems(input.agentMemoryUnattributed, input.observedAt),
         ...conversationCleanupAttentionItems(

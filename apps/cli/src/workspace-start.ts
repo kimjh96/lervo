@@ -5,13 +5,18 @@ import {
   HostedLaunchError,
   type HostedConversationMode,
   type HostedLaunch,
+  type HostedLaunchIntent,
   type HostedSessionAdapter,
   type HostedSessionHooks,
 } from "@lervo/adapter-contract";
 import { workspaceTitle } from "@lervo/session-host-contract";
 
 import { CommandFailure } from "./command-error-output.js";
-import { type HostedLaunchRecord, launchArgumentDigest } from "./hosted-launch-records.js";
+import {
+  type HostedLaunchRecord,
+  type HostedWorkspaceBase,
+  launchArgumentDigest,
+} from "./hosted-launch-records.js";
 import {
   launchPreparedEvent,
   workspaceStartedEvent,
@@ -27,7 +32,8 @@ import type {
 } from "./workspace-coordination.js";
 import { workspacesHome } from "./workspaces-home.js";
 import { type WorkspaceParticipants } from "./workspace-participants.js";
-import { withSessionEnvironment } from "./hosted-session-environment.js";
+import { prepareHookedLaunch } from "./hosted-launch-preparation.js";
+import { sessionNames } from "./hosted-session-environment.js";
 import { stageFailure, undo } from "./workspace-start-rollback.js";
 
 const OBJECTIVE_CHARACTERS = 8192;
@@ -226,7 +232,7 @@ export async function startWorkspace(
   const title = titleFor(request.title ?? request.instruction);
   const branch = branchFor(title, request.suffix);
   const workspacePath = workspacePathFor(request.repositoryRoot, branch);
-  const intent = {
+  const intent: HostedLaunchIntent = {
     sessionId: request.sessionId,
     mode: request.mode,
     workingDirectory: workspacePath,
@@ -281,18 +287,14 @@ export async function startWorkspace(
     });
     await warming;
     stage = "launch";
-    const terminal =
-      intent.hooks === undefined || ports.terminalHooks === undefined
-        ? undefined
-        : await ports.terminalHooks(placement.workspacePath);
-    const launch = withSessionEnvironment(
-      ports.adapter.prepareLaunch(
-        terminal === undefined || intent.hooks === undefined
-          ? intent
-          : { ...intent, hooks: { ...intent.hooks, terminal } },
-      ),
-      request.participants?.agentId,
-      request.room ?? placement.workspaceId,
+    const { terminal, launch } = await prepareHookedLaunch(
+      intent,
+      ports,
+      placement.workspacePath,
+      sessionNames(request.participants?.agentId, request.room ?? placement.workspaceId, {
+        provider: ports.adapter.provider,
+        sessionId: request.sessionId,
+      }),
     );
     if (launch.settingsFile !== null) await ports.writeSettings(launch.settingsFile);
     const written =
@@ -319,19 +321,7 @@ export async function startWorkspace(
           }),
       ...(request.startedBy === undefined ? {} : { startedBy: request.startedBy }),
       ...conversationLinks(request),
-      ...(base === undefined
-        ? {}
-        : {
-            base: {
-              commit: base.commit,
-              source: base.source,
-              upstream: base.upstream,
-              replayed: [...replay.replayed],
-              skipped: [...replay.skipped],
-              carried: [...replay.carried],
-              notice: replay.complete ? base.notice : "replay_incomplete",
-            },
-          }),
+      ...(base === undefined ? {} : { base: recordedBase(base, replay) }),
     };
     await ports.recordLaunch(record);
     const hostedEvents = await ports.recordEvents([
@@ -351,23 +341,37 @@ export async function startWorkspace(
       provider: ports.adapter.provider,
       launch,
       hostedEvents,
-      ...(record.base === undefined
-        ? {}
-        : {
-            base: {
-              source: record.base.source,
-              upstream: record.base.upstream,
-              notice: record.base.notice,
-              replayed: record.base.replayed.length,
-              skipped: record.base.skipped.length,
-              carried: record.base.carried.length,
-            },
-          }),
+      ...(record.base === undefined ? {} : { base: baseSummary(record.base) }),
       ...(coordination === undefined ? {} : { coordination }),
     };
   } catch (error) {
     throw stageFailure(stage, error, await undo(ports, placement));
   }
+}
+
+/** Where the workspace began, as its launch record keeps it, with what the replay carried. */
+function recordedBase(base: WorkspaceBase, replay: EffectReplay): HostedWorkspaceBase {
+  return {
+    commit: base.commit,
+    source: base.source,
+    upstream: base.upstream,
+    replayed: [...replay.replayed],
+    skipped: [...replay.skipped],
+    carried: [...replay.carried],
+    notice: replay.complete ? base.notice : "replay_incomplete",
+  };
+}
+
+/** The recorded base as the start answers it: the replay's commits as counts. */
+function baseSummary(base: HostedWorkspaceBase) {
+  return {
+    source: base.source,
+    upstream: base.upstream,
+    notice: base.notice,
+    replayed: base.replayed.length,
+    skipped: base.skipped.length,
+    carried: base.carried.length,
+  };
 }
 
 /** Runs the coordination stage for a conversation with a lead, when the start has one. */
