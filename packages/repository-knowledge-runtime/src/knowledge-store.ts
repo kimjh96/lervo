@@ -109,13 +109,17 @@ export interface KnowledgeVersionEvent {
   payload: Record<string, unknown>;
 }
 
-/** A store event draft, its ID derived from its type and payload so a repeat is the same event. */
+/**
+ * A store event draft, its ID derived from its type and `identity` (the payload by default) so a
+ * repeat is the same event.
+ */
 function draft(
   storage: KnowledgeStoreStorage,
   type: KnowledgeStoreEventType,
   payload: Record<string, unknown>,
+  identity: unknown = payload,
 ): EventDraftV20 {
-  const id = sha256(JSON.stringify([type, payload])).slice(7, 39);
+  const id = sha256(JSON.stringify([type, identity])).slice(7, 39);
   return {
     eventId: `evt_${id}`,
     projectId: storage.manifest.projectId,
@@ -134,10 +138,25 @@ function append(
   storage: KnowledgeStoreStorage,
   type: KnowledgeStoreEventType,
   payload: Record<string, unknown>,
+  identity?: unknown,
 ): string {
-  const event = draft(storage, type, payload);
+  const event = draft(storage, type, payload, identity);
   if (!storage.events.get(event.eventId)) storage.events.append(event);
   return event.eventId;
+}
+
+/**
+ * Records one store event that names no version: an observed violation. `identity` names the
+ * observation, without its time, so observing it again is the same event.
+ */
+export function recordKnowledgeStoreEvent(
+  storage: KnowledgeStoreStorage,
+  type: "knowledge.rule.violation_observed",
+  payload: Record<string, unknown>,
+  identity: unknown,
+): string {
+  requireWritable(storage);
+  return append(storage, type, payload, identity);
 }
 
 /**

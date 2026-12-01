@@ -97,13 +97,15 @@ export const KNOWLEDGE_RULE_VIOLATION_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 /** What the store holds under one event ID, as far as a violation check needs it. */
 export interface KnowledgeRuleEvidenceEvent {
   type: string;
-  payload: { ruleId?: unknown; occurredAt?: unknown };
+  payload: { ruleId?: unknown; source?: unknown; evidenceRef?: unknown; occurredAt?: unknown };
 }
 
 /**
  * The violation references that are not a `knowledge.rule.violation_observed` of this rule within
- * the 30 days before `now`. A raise to `required` names only verified ones, because `required` is
- * the weight that holds commits for an acknowledgement.
+ * the 30 days before `now`, or that repeat an observation an earlier reference already counts: the
+ * same source and evidence recorded again at another time. A raise to `required` names only
+ * verified, distinct ones, because `required` is the weight that holds commits for an
+ * acknowledgement.
  */
 export function unverifiedKnowledgeRuleViolations(
   ruleId: string,
@@ -111,12 +113,17 @@ export function unverifiedKnowledgeRuleViolations(
   lookup: (eventId: string) => KnowledgeRuleEvidenceEvent | null,
   now: Date,
 ): string[] {
+  const observations = new Set<string>();
   return [...new Set(evidenceRefs)].filter((ref) => {
     const event = lookup(ref);
     if (event === null || event.type !== "knowledge.rule.violation_observed") return true;
     if (event.payload.ruleId !== ruleId) return true;
     const age = now.getTime() - Date.parse(String(event.payload.occurredAt));
-    return !(age >= 0 && age <= KNOWLEDGE_RULE_VIOLATION_WINDOW_MS);
+    if (!(age >= 0 && age <= KNOWLEDGE_RULE_VIOLATION_WINDOW_MS)) return true;
+    const observation = JSON.stringify([event.payload.source, event.payload.evidenceRef]);
+    if (observations.has(observation)) return true;
+    observations.add(observation);
+    return false;
   });
 }
 
