@@ -87,6 +87,8 @@ export async function settleSweptMark(
 }
 
 const execute = promisify(execFile);
+/** The prefix of a worktree's line in `git worktree list --porcelain`. */
+const WORKTREE = "worktree ";
 
 /** The real path of `path`, through its nearest existing parent when it does not exist yet. */
 async function realPath(path: string): Promise<string> {
@@ -125,7 +127,9 @@ export function sweptRestoreEffects(
       );
       // Git lists each worktree by its real path, so a home reached through a symlink matches too.
       const names = new Set([path, resolve(path), await realPath(path)]);
-      return listed.split("\n").some((line) => names.has(line.slice("worktree ".length)));
+      return listed
+        .split("\n")
+        .some((line) => line.startsWith(WORKTREE) && names.has(line.slice(WORKTREE.length)));
     },
     async addWorktree(path, target) {
       await git(
