@@ -41,3 +41,4 @@ export {
   agentMemoryCanonUnchecked,
   type AgentMemoryCanonUnchecked,
 } from "./agent-memory-canon-state.js";
+export { agentMemoryOffered } from "./agent-memory-offers.js";

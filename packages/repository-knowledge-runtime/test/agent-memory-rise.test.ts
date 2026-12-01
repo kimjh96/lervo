@@ -1,6 +1,8 @@
+import { execFile } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import { promisify } from "node:util";
 
 import { FileSystemCas } from "@lervo/cas";
 import { SQLiteEventStore } from "@lervo/event-store-sqlite";
@@ -26,11 +28,16 @@ import {
   writeAgentMemoryCanonState,
 } from "../src/agent-memory-canon-state.js";
 import { riseAgentMemory } from "../src/agent-memory-rise.js";
+import { listAgents } from "@lervo/agent-workforce";
 import { readAgentMemory, recordAgentMemory } from "../src/agent-memory-store.js";
 import { runGovernedCaptureCall } from "../src/instruction-capture-assessment.js";
 import { readDeliverableKnowledgeRules } from "../src/knowledge-store-reads.js";
 
 vi.mock("../src/instruction-capture-assessment.js", () => ({ runGovernedCaptureCall: vi.fn() }));
+vi.mock("@lervo/agent-workforce", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@lervo/agent-workforce")>()),
+  listAgents: vi.fn(),
+}));
 const governed = vi.mocked(runGovernedCaptureCall);
 
 const roots: string[] = [];
@@ -153,7 +160,10 @@ describe("learning as a team (ADR-0693 decision 8)", () => {
           },
         ],
       },
-      agent_memory_rise_check: { schemaVersion: 1, verdicts: [{ index: 0, verdict: "agree" }] },
+      agent_memory_rise_check: {
+        schemaVersion: 1,
+        verdicts: [{ index: 0, verdict: "agree", existing: [] }],
+      },
     });
     expect(
       await riseAgentMemory(context(storage), storage, { roles: async () => roles }),
@@ -201,7 +211,10 @@ describe("learning as a team (ADR-0693 decision 8)", () => {
           },
         ],
       },
-      agent_memory_rise_check: { schemaVersion: 1, verdicts: [{ index: 0, verdict: "agree" }] },
+      agent_memory_rise_check: {
+        schemaVersion: 1,
+        verdicts: [{ index: 0, verdict: "agree", existing: [] }],
+      },
     });
     expect(
       await riseAgentMemory(context(storage), storage, { roles: async () => roles }),
@@ -237,7 +250,10 @@ describe("learning as a team (ADR-0693 decision 8)", () => {
           },
         ],
       },
-      agent_memory_rise_check: { schemaVersion: 1, verdicts: [{ index: 0, verdict: "agree" }] },
+      agent_memory_rise_check: {
+        schemaVersion: 1,
+        verdicts: [{ index: 0, verdict: "agree", existing: [] }],
+      },
     });
     // One event two agents saw is not a lesson.
     expect(
@@ -273,7 +289,10 @@ describe("learning as a team (ADR-0693 decision 8)", () => {
           },
         ],
       },
-      agent_memory_rise_check: { schemaVersion: 1, verdicts: [{ index: 0, verdict: "agree" }] },
+      agent_memory_rise_check: {
+        schemaVersion: 1,
+        verdicts: [{ index: 0, verdict: "agree", existing: [] }],
+      },
     });
     expect(
       await riseAgentMemory(context(storage), storage, { roles: async () => roles }),
@@ -282,6 +301,122 @@ describe("learning as a team (ADR-0693 decision 8)", () => {
       (entry) => entry.itemId === retired.itemId,
     );
     expect(still?.entry.dormant).toMatchObject({ reason: "retired" });
+  });
+
+  it("keeps a lesson the owner retired from coming back under another subject", async () => {
+    const storage = await project();
+    const retired = await remember(storage, {
+      ...lesson(noel, "build/hook-bundle", "turn-0"),
+      level: "role",
+      source: { origin: "rise", sessionDigest: null, workDigest: null, evidence: [] },
+      rise: {
+        role: "core-engineer",
+        sources: [`memory_${"1".repeat(24)}`, `memory_${"2".repeat(24)}`],
+        shape: "procedure",
+        at: now.toISOString(),
+      },
+      dormant: { reason: "retired", at: now.toISOString() },
+    } as AgentMemoryEntry);
+    await remember(storage, lesson(noel, "build/bundle-first", "turn-1"));
+    await remember(storage, lesson(haru, "runtime/bundle-first", "turn-2"));
+    answer({
+      agent_memory_rise: {
+        schemaVersion: 1,
+        groups: [
+          {
+            indexes: [0, 1],
+            subject: "build/hook-bundle-first",
+            text: "Build the hook bundle first.",
+            shape: "procedure",
+          },
+        ],
+      },
+      agent_memory_rise_check: {
+        schemaVersion: 1,
+        verdicts: [{ index: 0, verdict: "duplicate", existing: [0] }],
+      },
+    });
+    const run = (at: Date) =>
+      riseAgentMemory({ ...context(storage), now: () => at }, storage, {
+        roles: async () => roles,
+      });
+    expect(await run(now)).toMatchObject({ rose: 0 });
+    const check = (await governed.mock.calls[1]![0].request()) as unknown as {
+      existing: { state: string }[];
+    };
+    expect(check.existing).toEqual([expect.objectContaining({ state: "retired" })]);
+    expect((await readEffectNotices(storage.paths.repositoryRoot)).at(-1)).toMatchObject({
+      effect: "agent_memory_rise_refused",
+      targets: expect.arrayContaining([retired.itemId]),
+    });
+    // The refused lessons are not proposed again until one of them changes.
+    governed.mockClear();
+    expect(await run(new Date(now.getTime() + 7 * 3_600_000))).toMatchObject({ rose: 0 });
+    expect(governed).not.toHaveBeenCalled();
+  });
+
+  it("reads a commit cited by its short and its full ID as one event", async () => {
+    const storage = await project();
+    const root = storage.paths.repositoryRoot;
+    const git = (...args: string[]) =>
+      promisify(execFile)("git", [
+        "-C",
+        root,
+        "-c",
+        "user.name=T",
+        "-c",
+        "user.email=t@l.invalid",
+        ...args,
+      ]);
+    await git("init", "-q", "-b", "main");
+    await git("commit", "-q", "--allow-empty", "-m", "event");
+    const sha = (await git("rev-parse", "HEAD")).stdout.trim();
+    const cite = (turn: string, cited: string) => ({
+      origin: "turn_capture" as const,
+      sessionDigest: null,
+      workDigest: sha256(turn),
+      evidence: [{ kind: "commit" as const, sha: cited }],
+    });
+    await remember(
+      storage,
+      lesson(noel, "build/hook-bundle", "turn-1", { source: cite("turn-1", sha.slice(0, 9)) }),
+    );
+    await remember(
+      storage,
+      lesson(haru, "runtime/bundle-check", "turn-2", { source: cite("turn-2", sha) }),
+    );
+    answer({
+      agent_memory_rise: {
+        schemaVersion: 1,
+        groups: [
+          {
+            indexes: [0, 1],
+            subject: "build/hook-bundle",
+            text: "Build it first.",
+            shape: "procedure",
+          },
+        ],
+      },
+      agent_memory_rise_check: {
+        schemaVersion: 1,
+        verdicts: [{ index: 0, verdict: "agree", existing: [] }],
+      },
+    });
+    expect(
+      await riseAgentMemory(context(storage), storage, { roles: async () => roles }),
+    ).toMatchObject({ rose: 0 });
+  });
+
+  it("counts only the team's active agents, never Lervo's own", async () => {
+    const storage = await project();
+    await remember(storage, lesson(noel, "build/hook-bundle", "turn-1"));
+    await remember(storage, lesson(haru, "runtime/bundle-check", "turn-2"));
+    vi.mocked(listAgents).mockResolvedValue([
+      { agentId: noel, roleId: "core-engineer", origin: "lervo", status: "active" },
+      { agentId: haru, roleId: "core-engineer", origin: "team", status: "active" },
+    ] as never);
+    expect(await riseAgentMemory(context(storage), storage)).toMatchObject({ rose: 0 });
+    expect(governed).not.toHaveBeenCalled();
   });
 
   it("offers a lasting team lesson once, and only after the check against canon settled it", async () => {
