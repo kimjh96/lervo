@@ -98,13 +98,13 @@ describe("what a commitment waits on (ADR-0693, ADR-0696)", () => {
       version,
       entry,
     }));
-    const start = (checkWait?: (wait: AgentMemoryWait) => AgentMemoryWaitCheck) =>
+    const start = (check?: (wait: AgentMemoryWait) => AgentMemoryWaitCheck) =>
       selectAgentMemoryAtStart({
         entries,
         states: new Map(),
         conversationId: null,
         characterLimit: 2000,
-        ...(checkWait === undefined ? {} : { checkWait }),
+        ...(check === undefined ? {} : { checkWait: ({ entry }) => check(entry.waitsOn!) }),
       })
         .text.split("\n")
         .slice(1);
@@ -126,6 +126,16 @@ describe("what a commitment waits on (ADR-0693, ADR-0696)", () => {
     expect(start()[1]).toBe(
       "- commitment a/waiting (waiting on ci_completed PR #888, unchecked: no event check yet)",
     );
+    // The check gets each waiting item, so it can answer from that item's own history.
+    const asked: string[] = [];
+    selectAgentMemoryAtStart({
+      entries,
+      states: new Map(),
+      conversationId: null,
+      characterLimit: 2000,
+      checkWait: ({ itemId }) => (asked.push(itemId), { happened: false }),
+    });
+    expect(asked.sort()).toEqual([entries[0]!.itemId, entries[2]!.itemId].sort());
   });
 
   it("captures a commitment's wait, and refuses a wait on anything else", () => {
