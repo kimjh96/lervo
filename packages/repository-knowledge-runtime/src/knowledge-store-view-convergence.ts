@@ -65,16 +65,37 @@ export async function runConvergenceInKnowledgeStoreView(
   run: (storage: ProjectStorage) => Promise<KnowledgeConvergenceStatus>,
   now: () => Date = () => new Date(),
 ): Promise<KnowledgeStoreViewTurn | null> {
+  const view = await syncedKnowledgeStoreView(storage, now);
+  if (view === null) return null;
+  const status = await run(view.storage);
+  const harvest = await withKnowledgeStoreAt(storage.paths.repositoryRoot, async (knowledge) => {
+    const result = await harvestKnowledgeStoreView({
+      location: view.location,
+      storage: knowledge,
+      now,
+    });
+    // A raced group is derived again on the other writer's proposal: move the view there now.
+    if (result.status === "stored" && result.raced > 0)
+      await syncKnowledgeStoreView(storage.paths.repositoryRoot, knowledge);
+    return result;
+  });
+  return { status, harvest };
+}
+
+/**
+ * The checkout's view, harvested and moved to its base, with the project storage a turn there
+ * uses. `null` when the checkout's writer is below the schema harvest needs.
+ */
+export async function syncedKnowledgeStoreView(
+  storage: ProjectStorage,
+  now: () => Date = () => new Date(),
+): Promise<{ location: KnowledgeStoreViewLocation; storage: ProjectStorage } | null> {
   if ((storage.writableEventSchemaVersion ?? 1) < KNOWLEDGE_STORE_VIEW_WRITER_SCHEMA) return null;
   const root = storage.paths.repositoryRoot;
-  const store = <T>(use: (store: KnowledgeStoreStorage) => Promise<T>) =>
-    withKnowledgeStoreAt(root, use);
-  const location = await store((knowledge) => syncedLocation(root, knowledge, now));
-  const status = await run(knowledgeStoreViewStorage(storage, location));
-  const harvest = await store((knowledge) =>
-    harvestKnowledgeStoreView({ location, storage: knowledge, now }),
+  const location = await withKnowledgeStoreAt(root, (knowledge) =>
+    syncedLocation(root, knowledge, now),
   );
-  return { status, harvest };
+  return { location, storage: knowledgeStoreViewStorage(storage, location) };
 }
 
 /**

@@ -1,6 +1,6 @@
-// Harvest: the only writer of convergence results to the store (knowledge-store.md "Convergence
-// under store authority"). What convergence changed in its view, and verified there through its
-// own lint and suites before it settled, becomes store items, their paths, and document proposals,
+// Harvest: the only writer of convergence and freshness results to the store (knowledge-store.md
+// "Convergence under store authority"). What changed in the view, verified there through each
+// writer's own checks before it settled, becomes store items, their paths, and document proposals,
 // in versions of at most 200 changes that never split an atomic effect. Nothing is written to the
 // checkout. A skipped path is recorded for attention, once per path and content.
 import { lstat, readFile } from "node:fs/promises";
@@ -12,33 +12,18 @@ import {
   assertNoKnowledgeMaterializationTransaction,
   canonicalJson,
   sha256,
-  type KnowledgeItemKind,
 } from "@lervo/repository-knowledge";
 
-import {
-  checkoutDigest,
-  documentProposalEventId,
-  documentProposalItemId,
-  encodeDocumentProposal,
-  readDocumentProposals,
-  type DocumentProposal,
-  type DocumentProposalKind,
-  type StoredDocumentProposal,
-} from "./knowledge-store-document-proposal.js";
-import { encodeKnowledgePath, knowledgePathItemId } from "./knowledge-store-item-paths.js";
+import { listFreshnessCandidates } from "./freshness-state-store.js";
+import { checkoutDigest, readDocumentProposals } from "./knowledge-store-document-proposal.js";
 import { readKnowledgeAliases } from "./knowledge-store-migration-aliases.js";
+import { readKnowledgeStore, writeKnowledge } from "./knowledge-store.js";
 import {
-  readKnowledgeStore,
-  writeKnowledge,
-  type KnowledgeVersionEvent,
-} from "./knowledge-store.js";
-import {
-  knowledgeStoreViewDisposition,
   knowledgeStoreViewGroups,
-  normalizationGroup,
   type KnowledgeStoreViewSkipReason,
 } from "./knowledge-store-view-classify.js";
 import { committedFiles, viewChangedPaths } from "./knowledge-store-view-git.js";
+import { emptyPlan, planHarvestGroup, type Planned } from "./knowledge-store-view-harvest-plan.js";
 import {
   readKnowledgeStoreViewRegistration,
   type KnowledgeStoreViewLocation,
@@ -47,20 +32,27 @@ import { recordKnowledgeStoreViewSkips } from "./knowledge-store-view-skips.js";
 
 /** The schema `knowledge_path` items and `canonicalization` proposals take. */
 export const KNOWLEDGE_STORE_VIEW_WRITER_SCHEMA = 21;
-const MAXIMUM_ITEM_BYTES = 64 * 1024;
 const MAXIMUM_CHANGES_PER_VERSION = 200;
 
 export type KnowledgeStoreViewHarvest =
   | { status: "unchanged" | "busy" }
   | { status: "held"; reason: "knowledge_writer_upgrade_pending" | "base_superseded" }
-  | { status: "stored"; versions: number; items: number; proposals: number; skipped: number };
+  | {
+      status: "stored";
+      versions: number;
+      items: number;
+      proposals: number;
+      skipped: number;
+      /** Groups another writer changed since planning read them; they are derived again. */
+      raced: number;
+    };
 
-interface Planned {
-  changes: { itemId: string; kind: KnowledgeItemKind; contentHash: string | null }[];
-  contents: Map<string, Uint8Array>;
-  events: KnowledgeVersionEvent[];
-  items: number;
-  proposals: number;
+/** What harvest would write, before it writes; `plans` is empty when nothing changed. */
+export interface KnowledgeStoreViewHarvestPlan {
+  status: "planned" | "unchanged" | "busy" | "held";
+  plans: Planned[];
+  checkout: string;
+  skipped: number;
 }
 
 async function viewBytes(
@@ -75,95 +67,12 @@ async function viewBytes(
   return stats.isFile() ? readFile(join(viewRoot, path)) : "unsupported";
 }
 
-function emptyPlan(): Planned {
-  return { changes: [], contents: new Map(), events: [], items: 0, proposals: 0 };
-}
-
-/** One group's item and proposal changes, or the reason it is skipped whole. */
-async function planGroup(input: {
-  group: readonly string[];
-  changed: ReadonlyMap<string, Uint8Array | null>;
-  committed: ReadonlyMap<string, Uint8Array>;
-  ownership: ReadonlyMap<string, string>;
-  aliases: ReadonlyMap<string, string>;
-  existing: ReadonlyMap<string, StoredDocumentProposal>;
-  superseded: (path: string, baseHash: string | null) => StoredDocumentProposal[];
-  stored: (itemId: string) => boolean;
-  storage: KnowledgeStoreStorage;
-  checkout: string;
-}): Promise<{ plan: Planned } | { skip: KnowledgeStoreViewSkipReason; at: string }> {
-  const plan = emptyPlan();
-  const kind: DocumentProposalKind = normalizationGroup(input.group)
-    ? "normalization"
-    : "canonicalization";
-  for (const path of input.group) {
-    const bytes = input.changed.get(path)!;
-    const disposition = knowledgeStoreViewDisposition(path, input.ownership.get(path) ?? null);
-    if (disposition.to === "skip") return { skip: disposition.reason, at: path };
-    if (disposition.to === "item") {
-      if (bytes !== null && bytes.byteLength > MAXIMUM_ITEM_BYTES)
-        return { skip: "knowledge_store_view_item_too_large", at: path };
-      const contentHash = bytes === null ? null : sha256(bytes);
-      if (bytes !== null) plan.contents.set(contentHash!, bytes);
-      if (bytes !== null || input.stored(disposition.itemId))
-        plan.changes.push({ itemId: disposition.itemId, kind: disposition.kind, contentHash });
-      // An imported item keeps its alias; any other item carries its path beside it.
-      if (input.aliases.get(path) !== disposition.itemId) {
-        const record = encodeKnowledgePath({ schemaVersion: 1, itemId: disposition.itemId, path });
-        const recordHash = sha256(record);
-        const pathItemId = knowledgePathItemId(disposition.itemId);
-        if (bytes !== null) plan.contents.set(recordHash, record);
-        if (bytes !== null || input.stored(pathItemId))
-          plan.changes.push({
-            itemId: pathItemId,
-            kind: "knowledge_path",
-            contentHash: bytes === null ? null : recordHash,
-          });
-      }
-      plan.items += 1;
-      continue;
-    }
-    const base = input.committed.get(path) ?? null;
-    const baseHash = base === null ? null : sha256(base);
-    const contentHash = bytes === null ? null : sha256(bytes);
-    const itemId = documentProposalItemId(path, baseHash);
-    const previous = input.existing.get(itemId);
-    for (const stale of input.superseded(path, baseHash))
-      plan.changes.push({ itemId: stale.itemId, kind: "document_proposal", contentHash: null });
-    if (contentHash === baseHash) {
-      // Convergence returned the document to its committed bytes: nothing is proposed any more.
-      if (previous !== undefined)
-        plan.changes.push({ itemId, kind: "document_proposal", contentHash: null });
-      continue;
-    }
-    const proposal: DocumentProposal = {
-      schemaVersion: 1,
-      path,
-      baseHash,
-      contentHash,
-      checkoutDigest: input.checkout,
-      kinds: [...new Set([...(previous?.kinds ?? []), kind])],
-    };
-    const encoded = encodeDocumentProposal(proposal);
-    if (previous?.itemContentHash === sha256(encoded)) continue;
-    // The document bytes live in the store's CAS beside the proposal, and travel with an export.
-    for (const document of [base, bytes])
-      if (document !== null) await input.storage.artifacts.put(document);
-    plan.contents.set(sha256(encoded), encoded);
-    plan.changes.push({ itemId, kind: "document_proposal", contentHash: sha256(encoded) });
-    plan.events.push({
-      type: "knowledge.proposal.recorded",
-      payload: {
-        projectId: input.storage.manifest.projectId,
-        proposalId: documentProposalEventId(itemId),
-        documentPathDigest: sha256(path),
-        kind,
-        state: "stored",
-      },
-    });
-    plan.proposals += 1;
-  }
-  return { plan };
+/** The bytes each freshness candidate in the view last applied, by document path. */
+async function freshnessApplied(viewRoot: string): Promise<Map<string, string>> {
+  const applied = new Map<string, string>();
+  for (const candidate of await listFreshnessCandidates(viewRoot).catch(() => []))
+    if (candidate.appliedHash !== null) applied.set(candidate.documentPath, candidate.appliedHash);
+  return applied;
 }
 
 function batches(plans: readonly Planned[]): Planned[] {
@@ -174,7 +83,7 @@ function batches(plans: readonly Planned[]): Planned[] {
       last === undefined ||
       last.changes.length + plan.changes.length > MAXIMUM_CHANGES_PER_VERSION
     )
-      out.push({ ...emptyPlan(), contents: new Map() });
+      out.push(emptyPlan());
     const target = out.at(-1)!;
     target.changes.push(...plan.changes);
     for (const [hash, bytes] of plan.contents) target.contents.set(hash, bytes);
@@ -185,25 +94,32 @@ function batches(plans: readonly Planned[]): Planned[] {
   return out.filter((plan) => plan.changes.length > 0);
 }
 
-/** Carries the view's verified changes since its base into the store. */
-export async function harvestKnowledgeStoreView(input: {
+/** Reads what convergence changed in the view since its base and plans its store changes. */
+export async function planKnowledgeStoreViewHarvest(input: {
   location: KnowledgeStoreViewLocation;
   storage: KnowledgeStoreStorage;
   now: () => Date;
-}): Promise<KnowledgeStoreViewHarvest> {
+}): Promise<KnowledgeStoreViewHarvestPlan> {
   const { location, storage } = input;
+  const checkout = checkoutDigest(location.checkoutRoot);
+  const none = (status: KnowledgeStoreViewHarvestPlan["status"]) => ({
+    status,
+    plans: [],
+    checkout,
+    skipped: 0,
+  });
   const registration = await readKnowledgeStoreViewRegistration(location);
-  if (registration?.baseCommit == null) return { status: "unchanged" };
+  if (registration?.baseCommit == null) return none("unchanged");
   try {
     // An effect still in flight is neither verified nor settled; it is harvested next turn.
     await assertNoKnowledgeMaterializationTransaction({ repositoryRoot: location.viewRoot });
   } catch {
-    return { status: "busy" };
+    return none("busy");
   }
   const paths = await viewChangedPaths(location.viewRoot, registration.baseCommit);
-  if (paths.length === 0) return { status: "unchanged" };
+  if (paths.length === 0) return none("unchanged");
   if ((storage.writableEventSchemaVersion ?? 1) < KNOWLEDGE_STORE_VIEW_WRITER_SCHEMA)
-    return { status: "held", reason: "knowledge_writer_upgrade_pending" };
+    return none("held");
   const changed = new Map<string, Uint8Array | null>();
   const skipped: {
     path: string;
@@ -220,18 +136,19 @@ export async function harvestKnowledgeStoreView(input: {
   const existing = new Map(
     (await readDocumentProposals(storage, ledger)).map((proposal) => [proposal.itemId, proposal]),
   );
-  const checkout = checkoutDigest(location.checkoutRoot);
   const registry = await loadDocumentRegistry(location.checkoutRoot).catch(() => null);
-  const ownership = new Map(
-    Object.values(registry?.documents ?? {}).map((record) => [record.path, record.ownership.mode]),
-  );
   const context = {
     changed,
     // A proposal's base is the checkout's committed bytes the view's base was built on.
     committed: await committedFiles(location.checkoutRoot, `${registration.baseCommit}^`, [
       ...changed.keys(),
     ]),
-    ownership,
+    ownership: new Map(
+      Object.values(registry?.documents ?? {}).map((record) => [
+        record.path,
+        record.ownership.mode,
+      ]),
+    ),
     aliases: await readKnowledgeAliases(storage),
     existing,
     superseded: (path: string, baseHash: string | null) =>
@@ -242,12 +159,13 @@ export async function harvestKnowledgeStoreView(input: {
           proposal.baseHash !== baseHash,
       ),
     stored: (itemId: string) => ledger.items.has(itemId),
+    freshnessApplied: await freshnessApplied(location.viewRoot),
     storage,
     checkout,
   };
   const plans: Planned[] = [];
   for (const group of knowledgeStoreViewGroups(changed)) {
-    const planned = await planGroup({ ...context, group });
+    const planned = await planHarvestGroup({ ...context, group });
     if ("plan" in planned) plans.push(planned.plan);
     else
       for (const path of group)
@@ -258,11 +176,33 @@ export async function harvestKnowledgeStoreView(input: {
         });
   }
   await recordKnowledgeStoreViewSkips(location, skipped, input.now());
+  return { status: "planned", plans, checkout, skipped: skipped.length };
+}
+
+/**
+ * Writes a planned harvest. A group whose proposal items another writer changed since planning
+ * read them is not written: rebuildable items take the last write received, so writing it would
+ * drop the other change. The view then moves to the new base and convergence derives it again.
+ */
+export async function writeKnowledgeStoreViewHarvest(input: {
+  storage: KnowledgeStoreStorage;
+  plan: KnowledgeStoreViewHarvestPlan;
+  now: () => Date;
+}): Promise<KnowledgeStoreViewHarvest> {
+  const { storage, plan } = input;
+  if (plan.status === "held") return { status: "held", reason: "knowledge_writer_upgrade_pending" };
+  if (plan.status !== "planned") return { status: plan.status };
+  const current = readKnowledgeStore(storage);
+  const fresh = plan.plans.filter((group) =>
+    [...group.expected].every(
+      ([itemId, hash]) => (current.items.get(itemId)?.contentHash ?? null) === hash,
+    ),
+  );
   let versions = 0;
-  for (const batch of batches(plans)) {
+  for (const batch of batches(fresh)) {
     const decision = await writeKnowledge(storage, {
       request: {
-        requestId: `kwr_${sha256(canonicalJson({ view: checkout, changes: batch.changes })).slice(7, 31)}`,
+        requestId: `kwr_${sha256(canonicalJson({ view: plan.checkout, changes: batch.changes })).slice(7, 31)}`,
         origin: "lervo",
         baseVersion: readKnowledgeStore(storage).version,
         afterRequestIds: [],
@@ -283,8 +223,19 @@ export async function harvestKnowledgeStoreView(input: {
   return {
     status: "stored",
     versions,
-    items: plans.reduce((sum, plan) => sum + plan.items, 0),
-    proposals: plans.reduce((sum, plan) => sum + plan.proposals, 0),
-    skipped: skipped.length,
+    items: fresh.reduce((sum, group) => sum + group.items, 0),
+    proposals: fresh.reduce((sum, group) => sum + group.proposals, 0),
+    skipped: plan.skipped,
+    raced: plan.plans.length - fresh.length,
   };
+}
+
+/** Carries the view's verified changes since its base into the store. */
+export async function harvestKnowledgeStoreView(input: {
+  location: KnowledgeStoreViewLocation;
+  storage: KnowledgeStoreStorage;
+  now: () => Date;
+}): Promise<KnowledgeStoreViewHarvest> {
+  const plan = await planKnowledgeStoreViewHarvest(input);
+  return writeKnowledgeStoreViewHarvest({ storage: input.storage, plan, now: input.now });
 }

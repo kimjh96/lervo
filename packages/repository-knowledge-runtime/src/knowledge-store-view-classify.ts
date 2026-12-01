@@ -13,6 +13,8 @@ export type KnowledgeStoreViewSkipReason =
   | "knowledge_store_view_rule_effect"
   /** A Lervo-managed file that stays in the repository; no commit gate would ever apply it. */
   | "knowledge_store_view_stays_effect"
+  /** A file the ownership registry marks Lervo-generated outside every inventory root. */
+  | "knowledge_store_view_generated_effect"
   /** A `.lervo/` path the inventory does not name. */
   | "knowledge_store_view_path_unknown"
   /** An item over the store's 64 KiB bound. */
@@ -34,7 +36,8 @@ const RULE_AND_SKILL_ROOTS = [
 ];
 
 /**
- * The disposition of one changed path. `ownership` is the registry's mode for the path, or `null`
+ * The disposition of one changed path, total over every path: a store item, a proposal, or a skip
+ * that attention reports; nothing is dropped without one of these. `ownership` is the registry's mode for the path, or `null`
  * when the registry does not name it; a document it does not mark Lervo-owned is a person's, and
  * a change to it is a proposal, managed blocks included.
  */
@@ -59,7 +62,7 @@ export function knowledgeStoreViewDisposition(
   if (decision?.decision === "unlisted")
     return { to: "skip", reason: "knowledge_store_view_path_unknown" };
   if (ownership === "lervo_generated")
-    return { to: "skip", reason: "knowledge_store_view_stays_effect" };
+    return { to: "skip", reason: "knowledge_store_view_generated_effect" };
   return { to: "proposal" };
 }
 

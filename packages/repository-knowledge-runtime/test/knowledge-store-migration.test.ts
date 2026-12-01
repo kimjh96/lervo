@@ -168,6 +168,7 @@ async function fixture(projectId = "prj_store_migration"): Promise<Fixture> {
       storage,
       forge,
       restoreReady: true,
+      proposalOfferingReady: true,
       now: () => new Date("2026-12-01T00:00:00.000Z"),
     },
   };
@@ -243,6 +244,9 @@ describe("knowledge store migration", () => {
     await expect(
       applyKnowledgeStoreMigration({ ...context, restoreReady: false }),
     ).rejects.toMatchObject({ code: "knowledge_store_restore_pending" });
+    await expect(
+      applyKnowledgeStoreMigration({ ...context, proposalOfferingReady: false }),
+    ).rejects.toMatchObject({ code: "knowledge_store_proposal_offering_pending" });
     await expect(
       applyKnowledgeStoreMigration({
         ...context,
