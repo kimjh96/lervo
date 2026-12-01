@@ -35,6 +35,7 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { convergenceKnowledgeStoreAt } from "../../../packages/repository-knowledge-runtime/src/convergence-store-results.js";
 import {
   convergenceWaitingStatus,
   runConvergenceByWriteRoute,
@@ -664,41 +665,175 @@ describe("derived writers routed by knowledgeOwnerWriteRoute (ADR-0687, rollout 
     }
   });
 
-  it("runs convergence only on the repository route, and says why it waits otherwise", async () => {
+  it("runs convergence over the repository, then with the store, and says why a held route waits", async () => {
     const root = await clone();
     const storage = await openProjectStorage(root);
     try {
-      let runs = 0;
-      const run = async () => {
-        runs += 1;
+      const routes: string[] = [];
+      const run = async (knowledgeStore: unknown) => {
+        routes.push(knowledgeStore === undefined ? "repository" : "store");
         return { state: "idle" } as never;
       };
       await runConvergenceByWriteRoute(storage, run);
-      expect(runs).toBe(1);
       await migrate(root);
       await runConvergenceByWriteRoute(storage, run);
-      expect(runs).toBe(1);
+      expect(routes).toEqual(["repository", "store"]);
     } finally {
       await storage.close();
     }
     const outstanding = { state: "retry_scheduled", reason: "x", outstanding: 2 } as never;
-    expect(convergenceWaitingStatus(outstanding, { route: "store" })).toMatchObject({
-      state: "waiting_authority",
-      reason: "knowledge_store_convergence_pending",
-      outstanding: 2,
-    });
     expect(
       convergenceWaitingStatus(outstanding, {
         route: "held",
         reason: "knowledge_writer_upgrade_pending",
         writableEventSchemaVersion: 19,
       }),
-    ).toMatchObject({ state: "waiting_authority", reason: "knowledge_writer_upgrade_pending" });
+    ).toMatchObject({
+      state: "waiting_authority",
+      reason: "knowledge_writer_upgrade_pending",
+      outstanding: 2,
+    });
     // A store it could not read leaves the route unknown, so convergence does not guess.
     expect(convergenceWaitingStatus(outstanding, null)).toMatchObject({
       reason: "knowledge_store_unreadable",
     });
     const idle = { state: "idle", reason: null } as never;
-    expect(convergenceWaitingStatus(idle, { route: "store" })).toBe(idle);
+    expect(convergenceWaitingStatus(idle, null)).toBe(idle);
+  });
+
+  it("stores reviewed normalization as proposals and records, writing no repository byte", async () => {
+    const root = await clone();
+    await migrate(root);
+    const recordId = `knormdoc_${"d".repeat(24)}`;
+    const recordPath = `.lervo/knowledge/document-normalizations/dd/${recordId}.yaml`;
+    const record = `schemaVersion: 1\nrecordId: ${recordId}\nsourcePath: docs/guide.md\n`;
+    const obsoletePath = `.lervo/knowledge/document-normalizations/ee/knormdoc_${"e".repeat(24)}.yaml`;
+    const store = convergenceKnowledgeStoreAt(root);
+    // An earlier record of the same source, which the plan deletes.
+    await store.storeNormalization(
+      {
+        operations: [
+          {
+            path: obsoletePath,
+            action: "create",
+            content: `recordId: knormdoc_${"e".repeat(24)}\n`,
+          },
+        ],
+      } as never,
+      new Date("2026-12-01T09:00:00.000Z"),
+    );
+    expect((await store.normalizationRecords()).map((stored) => stored.path)).toEqual([
+      obsoletePath,
+    ]);
+    const result = await store.storeNormalization(
+      {
+        operations: [
+          {
+            path: "docs/guide.md",
+            action: "update",
+            ownership: "user",
+            content: "# Guide\n\nNormalized.\n",
+            expectedCurrentHash: sha256("# Guide\n"),
+          },
+          { path: "docs/new.md", action: "unchanged" },
+          { path: recordPath, action: "create", content: record },
+          { path: obsoletePath, action: "delete", expectedCurrentHash: sha256("x") },
+        ],
+      } as never,
+      new Date("2026-12-01T09:01:00.000Z"),
+    );
+    expect(result.proposals).toEqual([expect.objectContaining({ documentPath: "docs/guide.md" })]);
+    expect(result.records).toEqual([
+      { path: recordPath, change: "stored" },
+      { path: obsoletePath, change: "removed" },
+    ]);
+    // Readers find the record under its repository path; the deleted one is gone.
+    expect(await store.normalizationRecords()).toEqual([{ path: recordPath, content: record }]);
+    await withStore(root, async (storage) => {
+      const proposalItemId = knowledgeProposalItemId("normalization:docs/guide.md");
+      const proposal = JSON.parse(
+        new TextDecoder().decode(
+          await readKnowledgeContent(
+            storage,
+            readKnowledgeStore(storage).items.get(proposalItemId)!.contentHash,
+          ),
+        ),
+      );
+      expect(proposal).toEqual({
+        schemaVersion: 1,
+        kind: "normalization",
+        documentPath: "docs/guide.md",
+        baseContentHash: sha256("# Guide\n"),
+        contentHash: sha256("# Guide\n\nNormalized.\n"),
+      });
+      // The proposed bytes are in the store's CAS by hash, so a large document fits.
+      expect(
+        new TextDecoder().decode(await readKnowledgeContent(storage, proposal.contentHash)),
+      ).toBe("# Guide\n\nNormalized.\n");
+      expect(
+        storage.events
+          .list({ types: ["knowledge.proposal.recorded"] })
+          .map((event) => event.payload),
+      ).toEqual([
+        expect.objectContaining({
+          kind: "normalization",
+          state: "stored",
+          documentPathDigest: sha256("docs/guide.md"),
+        }),
+      ]);
+    });
+    expect(await exists(resolve(root, "docs/guide.md"))).toBe(false);
+    expect(await exists(resolve(root, recordPath))).toBe(false);
+    // The same result stored again publishes nothing.
+    const version = result.storeVersion;
+    const again = await store.storeNormalization(
+      {
+        operations: [
+          {
+            path: "docs/guide.md",
+            action: "update",
+            content: "# Guide\n\nNormalized.\n",
+            expectedCurrentHash: sha256("# Guide\n"),
+          },
+          { path: recordPath, action: "create", content: record },
+        ],
+      } as never,
+      new Date("2026-12-01T09:02:00.000Z"),
+    );
+    expect(again.storeVersion).toBe(version);
+  });
+
+  it("stores reviewed canonical drafts as proposals, replacing an earlier one for a document", async () => {
+    const root = await clone();
+    await migrate(root);
+    const store = convergenceKnowledgeStoreAt(root);
+    const at = new Date("2026-12-01T09:00:00.000Z");
+    await store.storeCanonicalization(
+      [{ path: "docs/a.md", beforeHash: null, content: "A\n" }],
+      at,
+    );
+    const later = await store.storeCanonicalization(
+      [{ path: "docs/a.md", beforeHash: null, content: "A, revised\n" }],
+      at,
+    );
+    await withStore(root, async (storage) => {
+      const ledger = readKnowledgeStore(storage);
+      const proposals = [...ledger.items.values()].filter(
+        (item) => item.kind === "document_proposal",
+      );
+      expect(proposals).toHaveLength(1);
+      const manifest = JSON.parse(
+        new TextDecoder().decode(await readKnowledgeContent(storage, proposals[0]!.contentHash)),
+      );
+      expect(manifest).toMatchObject({
+        kind: "canonicalization",
+        documentPath: "docs/a.md",
+        contentHash: sha256("A, revised\n"),
+      });
+      // Schema 20's proposal event admits no canonical kind, so none is recorded.
+      expect(storage.events.list({ types: ["knowledge.proposal.recorded"] })).toEqual([]);
+      expect(ledger.version).toBe(later.storeVersion);
+    });
+    expect(await exists(resolve(root, "docs/a.md"))).toBe(false);
   });
 });

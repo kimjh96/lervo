@@ -131,11 +131,7 @@ export function createConvergenceRuntimeHost(
     prepared = null;
     if (!reuse) current(state);
   };
-  const discover = cycleScopedConvergenceDiscovery(
-    root,
-    context.storage.events,
-    context.storage.artifacts,
-  );
+  const discover = cycleScopedConvergenceDiscovery(root, context.storage, context.knowledgeStore);
   return {
     discover,
     evaluationContract: convergenceEvaluationContract(),

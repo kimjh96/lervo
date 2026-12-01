@@ -5,12 +5,19 @@ import {
   applyDocumentNormalizationPlan,
   inspectConfiguredDocumentNormalization,
   lintRepositoryKnowledge,
+  type DocumentNormalizationCandidate,
   normalizationKnowledgeLintCodes,
   KnowledgeStageBrokenLinkError,
   validateKnowledgeStage,
+  type DocumentNormalizationPlan,
   type KnowledgeConvergenceInput,
   type KnowledgeConvergenceStageResult,
 } from "@lervo/repository-knowledge";
+import type { ConvergenceKnowledgeStore } from "./convergence-store-results.js";
+import {
+  convergenceNormalizationRecords,
+  inspectConvergenceNormalization,
+} from "./convergence-normalization-records.js";
 import { withConvergenceAssignment } from "./workforce.js";
 import { pathWithinConvergenceRoots } from "./delegation.js";
 import { completeConvergenceStage } from "./stage-receipt.js";
@@ -29,6 +36,60 @@ import {
   settledStaleNormalization,
   staleNormalizationCandidate,
 } from "./normalization-stale.js";
+
+/**
+ * ADR-0687: under the store's authority the reviewed plan becomes document proposals and records
+ * in the store, which the next pull request that touches each document applies; no repository
+ * byte is written, so the stage approves no byte change.
+ */
+async function storeNormalizationBatch(
+  context: ConvergenceRuntimeContext,
+  state: KnowledgeConvergenceInput,
+  store: ConvergenceKnowledgeStore,
+  input: { plan: DocumentNormalizationPlan; batch: NormalizationBatch; review: unknown },
+): Promise<KnowledgeConvergenceStageResult> {
+  if (input.plan.status !== "review_required")
+    throw new KnowledgeConvergenceRuntimeError("knowledge_reconciliation_conflict");
+  context.assertSourceExact(state);
+  const stored = await store.storeNormalization(input.plan, new Date());
+  const pending = await inspectConvergenceNormalization(context);
+  return completeConvergenceStage({
+    sources: convergenceSourceObservation(context),
+    artifacts: context.storage.artifacts,
+    state,
+    stage: "normalization_apply",
+    nextStage: pending.pendingDocuments.length
+      ? "normalization_generation"
+      : "lifecycle_verification",
+    stageData: {
+      normalizationCursor: input.batch.paths.at(-1) ?? "",
+      normalizationBatch: null,
+      normalizationAcceptedCandidateId: null,
+      normalizationReview: null,
+      canonicalBatch: null,
+      ...settledStaleNormalization,
+    },
+    proof: {
+      status: "stored_as_proposals",
+      planId: input.plan.planId,
+      stored,
+      review: input.review,
+    },
+  });
+}
+
+/** The plan of a reviewed candidate, against the records this stage reads. */
+async function planNormalization(
+  context: ConvergenceRuntimeContext,
+  candidate: DocumentNormalizationCandidate,
+): Promise<DocumentNormalizationPlan> {
+  return createDocumentNormalizationPlan({
+    repositoryRoot: context.storage.paths.repositoryRoot,
+    candidate,
+    now: new Date(),
+    ...(await convergenceNormalizationRecords(context)),
+  });
+}
 
 export async function applyNormalizationBatch(
   context: ConvergenceRuntimeContext,
@@ -61,11 +122,7 @@ export async function applyNormalizationBatch(
   });
   let reviewedPlan;
   try {
-    reviewedPlan = await createDocumentNormalizationPlan({
-      repositoryRoot: root,
-      candidate,
-      now: new Date(),
-    });
+    reviewedPlan = await planNormalization(context, candidate);
   } catch (error) {
     if (!normalizationPlanStale(error)) throw error;
     return staleNormalizationCandidate(context, state, candidate.candidateId);
@@ -124,16 +181,15 @@ export async function applyNormalizationBatch(
       context.assertSourceExact(state);
       let plan;
       try {
-        plan = await createDocumentNormalizationPlan({
-          repositoryRoot: root,
-          candidate,
-          now: new Date(),
-        });
+        plan = await planNormalization(context, candidate);
       } catch (error) {
         // ADR-0604: the lifecycle can also move between the first plan and this exact check.
         if (!normalizationPlanStale(error)) throw error;
         return staleNormalizationCandidate(context, state, candidate.candidateId);
       }
+      const store = context.knowledgeStore;
+      if (store !== undefined)
+        return storeNormalizationBatch(context, state, store, { plan, batch, review });
       const beforeLint = await lintRepositoryKnowledge(root);
       let verification: string[] = [];
       let receipt: Awaited<ReturnType<typeof applyDocumentNormalizationPlan>>;

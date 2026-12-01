@@ -10,7 +10,11 @@ import { parse, stringify } from "yaml";
 import { loadDecisionTaxonomy, type DecisionTaxonomy } from "@lervo/project";
 import { hashSkillPackageProjection } from "@lervo/skills";
 
-import { listKnowledgeArtifactPaths, shardedKnowledgeArtifactPath } from "./artifact-paths.js";
+import { shardedKnowledgeArtifactPath } from "./artifact-paths.js";
+import {
+  readDocumentNormalizationRecords,
+  type StoredDocumentNormalizationRecord,
+} from "./document-normalization-records.js";
 import {
   scanConfiguredRepositoryKnowledge,
   scanCompleteConfiguredRepositoryKnowledge,
@@ -1114,7 +1118,7 @@ function userRegionHash(content: string): string {
 }
 
 async function validateDocumentNormalizationCandidateAgainstScan(input: {
-  root: string;
+  lifecycle: { current: Set<string>; staleSources: Set<string> };
   candidate: DocumentNormalizationCandidate;
   scan: RepositoryKnowledgeScan;
   publicationRoot: string;
@@ -1130,7 +1134,7 @@ async function validateDocumentNormalizationCandidateAgainstScan(input: {
     input.normalizationExclude,
     input.toolGeneratedPaths,
   );
-  const lifecycle = await normalizationLifecyclePaths(input.root, input.candidate.outputLanguage);
+  const { lifecycle } = input;
   const pending = eligible.filter((item) => !lifecycle.current.has(item.source.path));
   let selectedPaths: Set<string>;
   try {
@@ -1818,25 +1822,41 @@ function validDocumentNormalizationRecord(
   );
 }
 
+/**
+ * ADR-0687: under the store's authority Lervo writes no document, so a stored record's outputs wait
+ * as a document proposal. The record still settles its source while the source keeps the bytes it
+ * was proposed for; an edit since makes it stale like any other record.
+ */
+async function recordAwaitsProposal(
+  root: string,
+  record: DocumentNormalizationRecord,
+  stored: readonly StoredDocumentNormalizationRecord[] | undefined,
+): Promise<boolean> {
+  return (
+    stored !== undefined &&
+    (await hashAt(resolve(root, record.sourcePath))) === record.sourceContentHash
+  );
+}
+
+function parsedRecord(content: string | null): unknown {
+  if (content === null) return null;
+  try {
+    return parse(content);
+  } catch {
+    return null;
+  }
+}
+
 async function normalizationLifecyclePaths(
   root: string,
   outputLanguage: string,
+  stored?: readonly StoredDocumentNormalizationRecord[],
 ): Promise<{ current: Set<string>; staleSources: Set<string> }> {
-  const paths = await listKnowledgeArtifactPaths({
-    root,
-    directory: ".lervo/knowledge/document-normalizations",
-    extension: "yaml",
-    maximumFiles: 20_000,
-  });
   const current = new Set<string>();
   const staleSources = new Set<string>();
-  for (const path of paths) {
-    let record: unknown = null;
-    try {
-      record = parse(await readFile(resolve(root, path), "utf8")) as DocumentNormalizationRecord;
-    } catch {
-      /* Invalid records remain pending but never qualify a source as stale. */
-    }
+  for (const { path, content } of await readDocumentNormalizationRecords(root, stored)) {
+    // Invalid records remain pending but never qualify a source as stale.
+    const record = parsedRecord(content);
     if (!validDocumentNormalizationRecord(record, path, outputLanguage)) continue;
     const hashes = await Promise.all(
       record.outputs.map((output) => hashAt(resolve(root, output.path))),
@@ -1849,13 +1869,20 @@ async function normalizationLifecyclePaths(
     const resources = await Promise.all(
       record.resourceBindings.map((resource) => hashAt(resolve(root, resource.path))),
     );
+    const resourcesCurrent = resources.every(
+      (hash, index) => hash === record.resourceBindings[index]!.contentHash,
+    );
+    const proposed = resourcesCurrent && (await recordAwaitsProposal(root, record, stored));
     const isCurrent =
-      hashes.every(
-        (hash, index) =>
-          hash === record.outputs[index]!.contentHash ||
-          (record.outputs[index]!.userRegionHash !== undefined &&
-            userHashes[index] === record.outputs[index]!.userRegionHash),
-      ) && resources.every((hash, index) => hash === record.resourceBindings[index]!.contentHash);
+      proposed ||
+      (resourcesCurrent &&
+        hashes.every(
+          (hash, index) =>
+            hash === record.outputs[index]!.contentHash ||
+            (record.outputs[index]!.userRegionHash !== undefined &&
+              userHashes[index] === record.outputs[index]!.userRegionHash),
+        ));
+    if (proposed) current.add(record.sourcePath);
     if (isCurrent) for (const output of record.outputs) current.add(output.path);
     else staleSources.add(record.sourcePath);
   }
@@ -1889,6 +1916,8 @@ export async function inspectConfiguredDocumentNormalization(input: {
   supplementalSources?: RepositoryKnowledgeScanOptions["supplementalSources"];
   preparedScan?: RepositoryKnowledgePreparedScanOptions["preparedScan"];
   allowTransactionPlanId?: string;
+  /** The store's records once it holds the repository's knowledge (ADR-0687). */
+  storedRecords?: readonly StoredDocumentNormalizationRecord[];
 }): Promise<DocumentNormalizationLifecycleInspection> {
   const root = resolve(input.repositoryRoot);
   const [{ policy, scan }, taxonomy] = await Promise.all([
@@ -1905,19 +1934,11 @@ export async function inspectConfiguredDocumentNormalization(input: {
   ]);
   const records: DocumentNormalizationLifecycleInspection["records"] = [];
   const current = new Set<string>();
-  const paths = await listKnowledgeArtifactPaths({
+  for (const { path, content } of await readDocumentNormalizationRecords(
     root,
-    directory: ".lervo/knowledge/document-normalizations",
-    extension: "yaml",
-    maximumFiles: 20_000,
-  });
-  for (const path of paths) {
-    let record: unknown = null;
-    try {
-      record = parse(await readFile(resolve(root, path), "utf8")) as DocumentNormalizationRecord;
-    } catch {
-      /* reported below */
-    }
+    input.storedRecords,
+  )) {
+    const record = parsedRecord(content);
     if (!validDocumentNormalizationRecord(record, path, policy.publication.language)) {
       records.push({
         path,
@@ -1945,15 +1966,23 @@ export async function inspectConfiguredDocumentNormalization(input: {
     const resources = await Promise.all(
       record.resourceBindings.map((resource) => hashAt(resolve(root, resource.path))),
     );
+    const resourcesCurrent = resources.every(
+      (hash, index) => hash === record.resourceBindings[index]!.contentHash,
+    );
+    const proposed =
+      resourcesCurrent && (await recordAwaitsProposal(root, record, input.storedRecords));
     const status =
-      hashes.every(
-        (hash, index) =>
-          hash === record!.outputs[index]!.contentHash ||
-          (record!.outputs[index]!.userRegionHash !== undefined &&
-            userHashes[index] === record!.outputs[index]!.userRegionHash),
-      ) && resources.every((hash, index) => hash === record!.resourceBindings[index]!.contentHash)
+      proposed ||
+      (resourcesCurrent &&
+        hashes.every(
+          (hash, index) =>
+            hash === record.outputs[index]!.contentHash ||
+            (record.outputs[index]!.userRegionHash !== undefined &&
+              userHashes[index] === record.outputs[index]!.userRegionHash),
+        ))
         ? ("current" as const)
         : ("stale" as const);
+    if (proposed) current.add(record.sourcePath);
     if (status === "current") for (const output of record.outputs) current.add(output.path);
     records.push({
       path,
@@ -2007,6 +2036,8 @@ export interface CompileConfiguredDocumentNormalizationCandidateInput {
   supplementalSources?: RepositoryKnowledgeScanOptions["supplementalSources"];
   onShardProgress?: (progress: DocumentNormalizationShardProgress) => void;
   reviewFeedback?: ReadonlyMap<string, DocumentNormalizationReviewFeedback>;
+  /** The store's records once it holds the repository's knowledge (ADR-0687). */
+  storedRecords?: readonly StoredDocumentNormalizationRecord[];
 }
 
 export async function compileConfiguredDocumentNormalizationCandidateObserved(
@@ -2021,6 +2052,7 @@ export async function compileConfiguredDocumentNormalizationCandidateObserved(
     ...(input.supplementalSources === undefined
       ? {}
       : { supplementalSources: input.supplementalSources }),
+    ...(input.storedRecords === undefined ? {} : { storedRecords: input.storedRecords }),
   });
   assertDocumentNormalizationPreflightReady(prepared.preflight);
   return compileDocumentNormalizationCandidateObserved({
@@ -2055,6 +2087,7 @@ async function prepareConfiguredDocumentNormalization(input: {
   sourcePaths?: readonly string[];
   ceilings?: Partial<DocumentNormalizationResourceCeilings>;
   supplementalSources?: RepositoryKnowledgeScanOptions["supplementalSources"];
+  storedRecords?: readonly StoredDocumentNormalizationRecord[];
 }): Promise<{
   scan: RepositoryKnowledgeScan;
   publicationRoot: string;
@@ -2076,7 +2109,11 @@ async function prepareConfiguredDocumentNormalization(input: {
     ),
     loadDecisionTaxonomy(root),
   ]);
-  const lifecycle = await normalizationLifecyclePaths(root, policy.publication.language);
+  const lifecycle = await normalizationLifecyclePaths(
+    root,
+    policy.publication.language,
+    input.storedRecords,
+  );
   const toolGeneratedPaths = await toolGeneratedDocumentPaths(root, scan, taxonomy);
   const eligible = eligibleDocuments(
     scan,
@@ -2275,11 +2312,41 @@ export async function loadDocumentNormalizationCandidate(input: {
   return candidate;
 }
 
+/** The other records of the sources a plan rewrites, which the plan deletes. */
+async function obsoleteNormalizationRecords(
+  root: string,
+  stored: readonly StoredDocumentNormalizationRecord[] | undefined,
+  plan: { desiredRecordPaths: ReadonlySet<string>; replacedSources: ReadonlySet<string> },
+): Promise<DurableKnowledgeDeleteOperation[]> {
+  const obsolete: DurableKnowledgeDeleteOperation[] = [];
+  for (const { path, content } of await readDocumentNormalizationRecords(root, stored)) {
+    if (plan.desiredRecordPaths.has(path) || content === null) continue;
+    // Invalid records remain visible to lint and are never silently deleted.
+    const record = parsedRecord(content) as Partial<DocumentNormalizationRecord> | null;
+    if (
+      record === null ||
+      typeof record !== "object" ||
+      typeof record.sourcePath !== "string" ||
+      !plan.replacedSources.has(record.sourcePath)
+    )
+      continue;
+    const contentHash = stored === undefined ? await hashAt(resolve(root, path)) : sha256(content);
+    if (contentHash !== null)
+      obsolete.push({ path, action: "delete", expectedCurrentHash: contentHash });
+  }
+  return obsolete;
+}
+
 export async function createDocumentNormalizationPlan(input: {
   repositoryRoot: string;
   candidate: DocumentNormalizationCandidate;
   now: Date;
   supplementalSources?: RepositoryKnowledgeScanOptions["supplementalSources"];
+  /**
+   * The store's records once it holds the repository's knowledge (ADR-0687): an obsolete record is
+   * then one of them, and the plan is stored as proposals instead of applied.
+   */
+  storedRecords?: readonly StoredDocumentNormalizationRecord[];
 }): Promise<DocumentNormalizationPlan> {
   const root = resolve(input.repositoryRoot);
   const [{ policy, scan }, taxonomy] = await Promise.all([
@@ -2292,7 +2359,11 @@ export async function createDocumentNormalizationPlan(input: {
     loadDecisionTaxonomy(root),
   ]);
   await validateDocumentNormalizationCandidateAgainstScan({
-    root,
+    lifecycle: await normalizationLifecyclePaths(
+      root,
+      input.candidate.outputLanguage,
+      input.storedRecords,
+    ),
     candidate: input.candidate,
     scan,
     publicationRoot: policy.publicationRoot,
@@ -2322,31 +2393,10 @@ export async function createDocumentNormalizationPlan(input: {
       (item) => normalizationRecord({ candidate: input.candidate, item }).path,
     ),
   );
-  const replacedSources = new Set(input.candidate.items.map((item) => item.sourcePath));
-  const obsoleteRecords: DurableKnowledgeDeleteOperation[] = [];
-  for (const path of await listKnowledgeArtifactPaths({
-    root,
-    directory: ".lervo/knowledge/document-normalizations",
-    extension: "yaml",
-    maximumFiles: 20_000,
-  })) {
-    if (desiredRecordPaths.has(path)) continue;
-    try {
-      const record = parse(
-        await readFile(resolve(root, path), "utf8"),
-      ) as Partial<DocumentNormalizationRecord>;
-      const contentHash = await hashAt(resolve(root, path));
-      if (
-        typeof record.sourcePath === "string" &&
-        replacedSources.has(record.sourcePath) &&
-        contentHash !== null
-      ) {
-        obsoleteRecords.push({ path, action: "delete", expectedCurrentHash: contentHash });
-      }
-    } catch {
-      /* invalid records remain visible to lint and are never silently deleted */
-    }
-  }
+  const obsoleteRecords = await obsoleteNormalizationRecords(root, input.storedRecords, {
+    desiredRecordPaths,
+    replacedSources: new Set(input.candidate.items.map((item) => item.sourcePath)),
+  });
   const operations: Array<
     DurableKnowledgeUserFileOperation | DurableKnowledgeDeleteOperation | KnowledgeFileOperation
   > = input.candidate.items.flatMap((item) => {

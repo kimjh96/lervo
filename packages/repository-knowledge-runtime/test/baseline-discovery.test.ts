@@ -42,7 +42,7 @@ it("retries a discovery that a concurrent commit invalidated", { timeout: 60_000
   const f = await fixture(true);
   fixtures.push(f);
   scan.concurrentChanges = 2;
-  const baseline = await cycleScopedConvergenceDiscovery(f.root, f.events, f.artifacts)();
+  const baseline = await cycleScopedConvergenceDiscovery(f.root, f)();
   expect(baseline.sourceSnapshotHash).toMatch(/^sha256:[a-f0-9]{64}$/u);
   expect(scan.concurrentChanges).toBe(0);
 });
@@ -51,9 +51,9 @@ it("stops retrying after a bounded number of concurrent changes", { timeout: 60_
   const f = await fixture(true);
   fixtures.push(f);
   scan.concurrentChanges = 5;
-  await expect(
-    cycleScopedConvergenceDiscovery(f.root, f.events, f.artifacts)(),
-  ).rejects.toBeInstanceOf(RepositoryKnowledgeError);
+  await expect(cycleScopedConvergenceDiscovery(f.root, f)()).rejects.toBeInstanceOf(
+    RepositoryKnowledgeError,
+  );
   // Three attempts were made; the remaining simulated changes were never consumed.
   expect(scan.concurrentChanges).toBe(2);
 });
@@ -64,7 +64,7 @@ it(
   async () => {
     const f = await fixture(true);
     fixtures.push(f);
-    const discover = cycleScopedConvergenceDiscovery(f.root, f.events, f.artifacts);
+    const discover = cycleScopedConvergenceDiscovery(f.root, f);
     await discover();
     const afterFirst = scan.calls;
     const append = (type: string, payload: Record<string, unknown>) =>

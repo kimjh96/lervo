@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_403d30afdaaed02d7bd0820a"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Under knowledge-store authority, canonicalization and normalization now store their results as proposals in the store instead of waiting, so knowledge-store migration apply no longer refuses with knowledge_store_convergence_pending."

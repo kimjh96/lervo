@@ -65,6 +65,10 @@ export * from "./document-normalization-observation.js";
 export * from "./document-normalization-workset.js";
 export * from "./document-normalization.js";
 export * from "./document-normalization-record-source.js";
+export {
+  documentNormalizationRecordPath,
+  type StoredDocumentNormalizationRecord,
+} from "./document-normalization-records.js";
 export * from "./document-format-ownership.js";
 export { documentNormalizationRecordsForSources } from "./document-normalization-record-retirement.js";
 export type { DocumentToolOwnershipEvidence } from "./document-tool-ownership.js";

@@ -8,6 +8,7 @@ import {
   canonicalizationCandidateHeld,
   listCanonicalizationCandidates,
   type KnowledgeConvergenceBaseline,
+  type StoredDocumentNormalizationRecord,
 } from "@lervo/repository-knowledge";
 import type { ArtifactStore, OutboxStore } from "@lervo/storage-contract";
 
@@ -21,6 +22,7 @@ import { convergenceRepositoryDigest } from "./source-fingerprint.js";
 import { historicalObligations } from "./historical-obligations.js";
 import { settledCanonicalDispositions } from "./canonical-disposition-ledger.js";
 import { loadHistoricalAcceptanceByAuthority } from "./historical-acceptance.js";
+import type { ConvergenceKnowledgeStore } from "./convergence-store-results.js";
 
 function repositoryFence(root: string): string {
   try {
@@ -38,7 +40,11 @@ function repositoryFence(root: string): string {
  * currency inspection. It reads only repository bytes, so it is reused while the repository fence
  * and the latest knowledge materialization are unchanged.
  */
-async function observeConvergenceRepository(root: string, openingFence?: string) {
+async function observeConvergenceRepository(
+  root: string,
+  openingFence?: string,
+  storedRecords?: readonly StoredDocumentNormalizationRecord[],
+) {
   // A caller's fence, observed synchronously right before this call, is that same opening.
   const fence = openingFence ?? repositoryFence(root);
   const { manifest, policy, scan } = await scanCompleteConfiguredRepositoryKnowledge(root);
@@ -52,8 +58,15 @@ async function observeConvergenceRepository(root: string, openingFence?: string)
     policyHash,
   );
   const [normalization, currency, candidates] = await Promise.all([
-    inspectConfiguredDocumentNormalization({ repositoryRoot: root, preparedScan: scan }),
-    inspectRepositoryKnowledgeCurrency(root, { preparedScan: scan }),
+    inspectConfiguredDocumentNormalization({
+      repositoryRoot: root,
+      preparedScan: scan,
+      ...(storedRecords === undefined ? {} : { storedRecords }),
+    }),
+    inspectRepositoryKnowledgeCurrency(root, {
+      preparedScan: scan,
+      ...(storedRecords === undefined ? {} : { storedNormalizationRecords: storedRecords }),
+    }),
     listCanonicalizationCandidates(root),
   ]);
   // One complete byte capture; the cheap repository fence proves nothing moved around it.
@@ -87,11 +100,16 @@ function openCandidate(candidate: ConvergenceRepositoryObservation["candidates"]
 
 type ConvergenceRepositoryObservation = Awaited<ReturnType<typeof observeConvergenceRepository>>;
 
+/**
+ * `observed` is a prepared observation; without one, discovery observes the repository now, with
+ * the store's normalization records once the store holds its knowledge (ADR-0687).
+ */
 export async function discoverConvergenceBaseline(
   root: string,
   events: OutboxStore,
   artifacts: ArtifactStore,
-  observed?: ConvergenceRepositoryObservation,
+  observed?:
+    ConvergenceRepositoryObservation | { storedRecords: StoredDocumentNormalizationRecord[] },
 ): Promise<KnowledgeConvergenceBaseline> {
   const {
     manifest,
@@ -104,7 +122,10 @@ export async function discoverConvergenceBaseline(
     normalization,
     currency,
     candidates,
-  } = observed ?? (await observeConvergenceRepository(root));
+  } =
+    observed !== undefined && "manifest" in observed
+      ? observed
+      : await observeConvergenceRepository(root, undefined, observed?.storedRecords);
   const acceptance = await loadHistoricalAcceptanceByAuthority(root, manifest.projectId);
   const historical = await historicalObligations(events, artifacts, acceptance?.accepted);
   const historicalEvents = historical.events;
@@ -211,11 +232,16 @@ const DISCOVERY_ATTEMPTS = 3;
 async function observeStableConvergenceRepository(
   root: string,
   openingFence: string | undefined,
+  storedRecords: readonly StoredDocumentNormalizationRecord[] | undefined,
 ): Promise<ConvergenceRepositoryObservation> {
   for (let attempt = 1; ; attempt++) {
     try {
       // A retry follows a changed repository, so it observes its own opening fence.
-      return await observeConvergenceRepository(root, attempt === 1 ? openingFence : undefined);
+      return await observeConvergenceRepository(
+        root,
+        attempt === 1 ? openingFence : undefined,
+        storedRecords,
+      );
     } catch (error) {
       if (
         attempt >= DISCOVERY_ATTEMPTS ||
@@ -250,21 +276,25 @@ function materializationCursor(events: OutboxStore) {
  * rewrite ignored generated state the fence cannot see, so it always invalidates the observation.
  * Stage and assignment events only refresh the cheap event half, which previously repeated the
  * complete scan and currency inspection after every stage and kept a resident near one core.
+ * Under the store's authority (ADR-0687) a stored result settles a document without touching the
+ * repository, so the store's records are part of the key.
  */
 export function cycleScopedConvergenceDiscovery(
   root: string,
-  events: OutboxStore,
-  artifacts: ArtifactStore,
+  { events, artifacts }: { events: OutboxStore; artifacts: ArtifactStore },
+  knowledgeStore?: ConvergenceKnowledgeStore,
 ): () => Promise<KnowledgeConvergenceBaseline> {
   let repository: { key: string; observation: ConvergenceRepositoryObservation } | null = null;
   let last: { key: string; baseline: KnowledgeConvergenceBaseline } | null = null;
   const materialization = materializationCursor(events);
   return async () => {
+    const storedRecords = await knowledgeStore?.normalizationRecords();
+    const storedKey = storedRecords === undefined ? "" : sha256(canonicalJson(storedRecords));
     let repositoryKey: string | null;
     let digest: string | undefined;
     try {
       digest = convergenceRepositoryDigest(root);
-      repositoryKey = `${digest}:${materialization()}`;
+      repositoryKey = `${digest}:${materialization()}:${storedKey}`;
     } catch {
       repositoryKey = null;
       digest = undefined;
@@ -275,7 +305,7 @@ export function cycleScopedConvergenceDiscovery(
     const observation =
       repositoryKey !== null && repository?.key === repositoryKey
         ? repository.observation
-        : await observeStableConvergenceRepository(root, digest);
+        : await observeStableConvergenceRepository(root, digest, storedRecords);
     repository = repositoryKey === null ? null : { key: repositoryKey, observation };
     const baseline = await discoverConvergenceBaseline(root, events, artifacts, observation);
     last = key === null ? null : { key, baseline };

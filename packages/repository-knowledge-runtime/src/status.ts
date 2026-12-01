@@ -13,6 +13,20 @@ import { withParkedSourcesStatus } from "./convergence-parking.js";
 import { withVerificationChangesStatus } from "./verification-source-changes.js";
 import { withVerificationFailureStatus } from "./verification-failure-status.js";
 import { readMaintenanceObservation } from "./maintenance-observation.js";
+import { convergenceKnowledgeStoreAt } from "./convergence-store-results.js";
+import { readKnowledgeOwnerWriteRoute } from "./knowledge-write-route.js";
+
+/**
+ * The store's normalization records once the store holds the repository's knowledge (ADR-0687);
+ * otherwise, or when the store cannot be read, the checkout's own record files are read.
+ */
+async function storedRecordsByAuthority(repositoryRoot: string) {
+  const route = await readKnowledgeOwnerWriteRoute(repositoryRoot).catch(() => null);
+  if (route?.route !== "store") return undefined;
+  return {
+    storedRecords: await convergenceKnowledgeStoreAt(repositoryRoot).normalizationRecords(),
+  };
+}
 
 /**
  * Read-only debt detection: currency, normalization, and candidate inspection without a baseline
@@ -33,6 +47,7 @@ export async function inspectConvergenceDebt(
     storage.paths.repositoryRoot,
     storage.events,
     storage.artifacts,
+    await storedRecordsByAuthority(storage.paths.repositoryRoot),
   );
   const status = await withVerificationFailureStatus(
     storage,

@@ -16,6 +16,7 @@ import {
   canonicalizationCandidateHeld,
   listCanonicalizationCandidates,
 } from "./canonicalization-candidate-record.js";
+import type { StoredDocumentNormalizationRecord } from "./document-normalization-records.js";
 import type { RepositoryKnowledgePreparedScanOptions } from "./types.js";
 
 export type RepositoryKnowledgeCurrencyReason =
@@ -34,7 +35,10 @@ export type RepositoryKnowledgeCurrencyReason =
  */
 export async function inspectRepositoryKnowledgeCurrency(
   repositoryRoot: string,
-  options: RepositoryKnowledgePreparedScanOptions = {},
+  options: RepositoryKnowledgePreparedScanOptions & {
+    /** The store's normalization records once it holds the repository's knowledge (ADR-0687). */
+    storedNormalizationRecords?: readonly StoredDocumentNormalizationRecord[];
+  } = {},
 ): Promise<{
   current: boolean;
   snapshotHash: string;
@@ -51,7 +55,13 @@ export async function inspectRepositoryKnowledgeCurrency(
     createRepositoryLayoutMigrationPlan({ repositoryRoot, ...shared }),
     createKnowledgeMigrationPlan({ repositoryRoot, mode: "migrate", ...shared }),
     createKnowledgeInstructionBridgePlan({ repositoryRoot, provider: "claude", ...shared }),
-    inspectConfiguredDocumentNormalization({ repositoryRoot, ...shared }),
+    inspectConfiguredDocumentNormalization({
+      repositoryRoot,
+      ...shared,
+      ...(options.storedNormalizationRecords === undefined
+        ? {}
+        : { storedRecords: options.storedNormalizationRecords }),
+    }),
   ]);
   const lint = await lintRepositoryKnowledge(repositoryRoot, {
     ...shared,

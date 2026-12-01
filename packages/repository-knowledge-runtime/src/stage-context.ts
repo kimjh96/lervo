@@ -1,6 +1,7 @@
 import type { ProjectStorage } from "@lervo/project-storage";
 import type { KnowledgeConvergenceInput } from "@lervo/repository-knowledge";
 
+import type { ConvergenceKnowledgeStore } from "./convergence-store-results.js";
 import type { ConvergenceSourceObservation } from "./source-observation.js";
 import type { UpgradePreemptionSource } from "./upgrade-preemption.js";
 
@@ -27,4 +28,9 @@ export interface ConvergenceRuntimeContext extends UpgradePreemptionSource {
   sourceObservation?: ConvergenceSourceObservation;
   /** Shared by stage adapters; completed shards resume through their exact cache next turn. */
   providerQuantum?: { remaining: number };
+  /**
+   * Present once the store holds the repository's knowledge (ADR-0687): stages read normalization
+   * records from it and store their results there as proposals, writing no repository byte.
+   */
+  knowledgeStore?: ConvergenceKnowledgeStore;
 }

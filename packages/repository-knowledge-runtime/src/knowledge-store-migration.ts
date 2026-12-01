@@ -45,11 +45,12 @@ import {
 
 /**
  * Rollout: before the first repository migrates, canonicalization and normalization must store
- * their results as proposals and read pending documents from the store (plan item `pli_cd614736`).
- * Until then a repository at `store` authority stops all convergence with no end date, so apply
- * refuses. That follow-up sets this to `true` in the same pull request that makes it so.
+ * their results as proposals and read pending documents from the store (plan item `pli_cd614736`),
+ * or a repository at `store` authority would stop all convergence with no end date. They do
+ * (`convergence-store-results.ts`), so apply no longer refuses with
+ * `knowledge_store_convergence_pending`.
  */
-export const KNOWLEDGE_STORE_CONVERGENCE_PROPOSALS_STORED = false;
+export const KNOWLEDGE_STORE_CONVERGENCE_PROPOSALS_STORED = true;
 
 async function planNow(context: KnowledgeStoreMigrationContext) {
   const remote = remoteOf(context);

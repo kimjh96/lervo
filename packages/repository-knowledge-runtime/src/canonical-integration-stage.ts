@@ -23,6 +23,46 @@ import { canonicalDocumentLayout, capacityBlocked } from "./canonical-layout.js"
 import { retireCapacityBlockedRefDrafts } from "./canonical-capacity-recovery.js";
 import { convergenceSourceObservation } from "./source-observation.js";
 
+/** The byte changes the stage approves; under the store's authority drafts are only proposed. */
+function approvedDraftEffects(
+  context: ConvergenceRuntimeContext,
+  drafts: CanonicalBatch["assessment"]["drafts"],
+) {
+  if (context.knowledgeStore !== undefined) return [];
+  return drafts.map((draft) => ({
+    path: draft.path,
+    beforeHash: draft.beforeHash,
+    afterHash: sha256(draft.content),
+  }));
+}
+
+/**
+ * ADR-0687: under the store's authority the reviewed drafts become document proposals, which the
+ * next pull request that touches each document applies; no workspace, ref, or commit is made. They
+ * stay inside the delegation's canonical roots, as written drafts do. Returns the stage's proof.
+ */
+async function proposeCanonicalDrafts(
+  context: ConvergenceRuntimeContext,
+  state: KnowledgeConvergenceInput,
+  assertLease: () => void,
+  batch: CanonicalBatch,
+  approval: unknown,
+) {
+  const { drafts } = batch.assessment;
+  const delegation = await assertConvergenceDelegation({
+    repositoryRoot: context.storage.paths.repositoryRoot,
+    projectId: state.baseline.projectId,
+    expectedHash: state.baseline.delegationHash,
+    provider: context.provider,
+  });
+  if (drafts.some((draft) => !pathWithinConvergenceRoots(draft.path, delegation.canonicalRoots)))
+    throw new KnowledgeConvergenceRuntimeError("knowledge_authority_unavailable");
+  assertLease();
+  context.assertSourceExact(state);
+  const stored = await context.knowledgeStore!.storeCanonicalization(drafts, new Date());
+  return { status: "stored_as_proposals", stored, approval };
+}
+
 export async function integrateCanonicalBaseline(
   context: ConvergenceRuntimeContext,
   state: KnowledgeConvergenceInput,
@@ -54,11 +94,7 @@ export async function integrateCanonicalBaseline(
         ],
         ...additional,
       },
-      approvedEffects: (batch?.assessment.drafts ?? []).map((draft) => ({
-        path: draft.path,
-        beforeHash: draft.beforeHash,
-        afterHash: sha256(draft.content),
-      })),
+      approvedEffects: approvedDraftEffects(context, batch?.assessment.drafts ?? []),
       proof,
     });
   if (batch === null) return finish({ status: "empty_scope" });
@@ -84,11 +120,11 @@ export async function integrateCanonicalBaseline(
   const paths = batch.assessment.drafts.map((draft) => draft.path);
   if (batch.assessment.drafts.some((draft) => draft.beforeHash === sha256(draft.content)))
     throw new KnowledgeConvergenceRuntimeError("knowledge_semantic_review_invalid");
-  const retained = await inspectRetainedCanonicalIntegration(
-    context,
-    state,
-    batch.assessment.drafts,
-  );
+  // Under the store's authority no integration ref is made, so none is retained.
+  const retained =
+    context.knowledgeStore === undefined
+      ? await inspectRetainedCanonicalIntegration(context, state, batch.assessment.drafts)
+      : null;
   const layout = await canonicalDocumentLayout(root, batch.assessment.drafts);
   if (capacityBlocked(layout)) {
     const retiredRefEffect =
@@ -119,6 +155,8 @@ export async function integrateCanonicalBaseline(
       ...(retiredRefEffect === undefined ? {} : { retiredRefEffect }),
     });
   }
+  if (context.knowledgeStore !== undefined)
+    return finish(await proposeCanonicalDrafts(context, state, assertLease, batch, approval));
   const diverged = retained
     ? []
     : await preflightCanonicalTargets(context, state, batch.assessment.drafts);

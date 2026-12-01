@@ -96,6 +96,7 @@ These events implement the rule lifecycle in [the rule lifecycle contract](rule-
 
 - **Required fields:** `projectId`, `proposalId`, `documentPathDigest`, `kind` (`freshness` or `normalization`), `state` (`stored`, `offered`, `applied`, `declined`, or `aged`), `sessionDigest` for `offered`, `applied`, and `declined`, `commitSha` for `applied`, and `reasonCode` for `declined` (`out_of_scope`, `incorrect`, or `superseded`).
 - **Failure meaning:** none. `aged` also raises `knowledge_proposal_aged` attention.
+- **Canonical proposals:** schema 20's `kind` admits no `canonicalization`, so a canonical draft stored as a proposal records no event until a later schema admits the kind ([the store contract](../knowledge-store.md#stores-and-writers)).
 
 ## Intake
 

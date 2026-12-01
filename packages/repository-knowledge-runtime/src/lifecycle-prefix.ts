@@ -50,7 +50,11 @@ import { KnowledgeConvergenceRuntimeError } from "./failure.js";
 import type { ConvergenceRuntimeContext } from "./stage-context.js";
 import { convergenceSourceObservation } from "./source-observation.js";
 
-/** Bootstrap and layout precede any semantic or normalization stage. One exact plan per continuation. */
+/**
+ * Bootstrap and layout precede any semantic or normalization stage. One exact plan per continuation.
+ * ADR-0687: under the store's authority Lervo writes no repository byte on its own, so neither a
+ * layout move nor an instruction bootstrap applies; lifecycle verification reports it pending.
+ */
 export async function prepareConvergenceLifecycle(
   context: ConvergenceRuntimeContext,
   state: KnowledgeConvergenceInput,
@@ -87,7 +91,7 @@ export async function prepareConvergenceLifecycle(
   await observeDocumentDeferrals({ repositoryRoot: root, layout });
   const plan =
     bootstrap.status !== "not_applicable" ? bootstrap : layout.status !== "current" ? layout : null;
-  if (plan === null) return null;
+  if (plan === null || context.knowledgeStore !== undefined) return null;
   if (plan.status === "blocked")
     return waitingConvergenceStage({
       artifacts: context.storage.artifacts,

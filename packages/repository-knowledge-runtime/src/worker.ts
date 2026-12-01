@@ -41,6 +41,7 @@ import { materializationTransactionState } from "./materialization-transaction.j
 import type { ConvergenceOwnerVerdict } from "./convergence-owner-verdict.js";
 import { inspectConvergenceDebt } from "./status.js";
 import { processConvergenceByWriteRoute } from "./convergence-write-route.js";
+import type { ConvergenceKnowledgeStore } from "./convergence-store-results.js";
 import {
   readMaintenanceObservation,
   recordMaintenanceObservation,
@@ -54,6 +55,14 @@ const YIELDED_TO_UPGRADE = Symbol("yielded_to_upgrade");
 import { compactConvergenceWorkforce } from "./workforce-retention.js";
 import { compactConvergenceWorkspaces } from "./workspace-retention.js";
 import { withVerificationFailureStatus } from "./verification-failure-status.js";
+
+/** The host of one convergence turn, with the store once it holds the knowledge (ADR-0687). */
+function convergenceRuntimeHostFor(context: ConvergenceRuntimeContext) {
+  return (knowledgeStore: ConvergenceKnowledgeStore | undefined) =>
+    createConvergenceRuntimeHost(
+      knowledgeStore === undefined ? context : { ...context, knowledgeStore },
+    );
+}
 
 async function changeReviewDeferred(context: ConvergenceRuntimeContext): Promise<boolean> {
   let selected;
@@ -339,7 +348,7 @@ export async function runAutonomousKnowledgeWorker(input: {
           storage: input.storage,
           workerId: input.workerId,
           writableEventSchemaVersion: input.storage.writableEventSchemaVersion ?? 1,
-          host: createConvergenceRuntimeHost(context),
+          host: convergenceRuntimeHostFor(context),
           maximumStages: Math.min(
             input.maximumStages ?? 8,
             delegation?.delegation.resourceCeilings.maximumStages ?? 8,

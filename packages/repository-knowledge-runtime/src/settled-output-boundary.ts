@@ -29,13 +29,15 @@ export function settledOutputBoundary(stage: KnowledgeConvergenceStage): boolean
 /**
  * Commit settled reviewed outputs as their own `Lervo Knowledge` commit. When a commit lands, the
  * stage records only that commit and re-queues itself on the post-commit snapshot, so the HEAD
- * move is this obligation's own fenced effect rather than a reason to supersede it.
+ * move is this obligation's own fenced effect rather than a reason to supersede it. Under the
+ * store's authority (ADR-0687) Lervo writes no output, so there is none to commit.
  */
 export async function commitSettledOutputsAtBoundary(
   context: ConvergenceRuntimeContext,
   state: KnowledgeConvergenceInput,
   stage: KnowledgeConvergenceStage,
 ): Promise<KnowledgeConvergenceStageResult | null> {
+  if (context.knowledgeStore !== undefined) return null;
   const root = context.storage.paths.repositoryRoot;
   context.assertSourceExact(state);
   const output = await commitSettledKnowledgeOutputs({

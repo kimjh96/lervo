@@ -1,4 +1,8 @@
 import { admittedBackgroundContext, backgroundProviderOptions } from "./background-provider.js";
+import {
+  convergenceNormalizationRecords,
+  inspectConvergenceNormalization,
+} from "./convergence-normalization-records.js";
 import { assertConvergenceDelegation } from "./delegation.js";
 import type { captureConvergenceSources } from "./source-capture.js";
 import {
@@ -6,7 +10,6 @@ import {
   sha256,
   compileConfiguredDocumentNormalizationCandidateObserved,
   convergenceInputArtifactHash,
-  inspectConfiguredDocumentNormalization,
   storeDocumentNormalizationCandidate,
   type DocumentNormalizationReviewFeedback,
   type KnowledgeConvergenceInput,
@@ -95,7 +98,7 @@ export async function generateNormalizationBatch(
   assertLease: () => void,
 ): Promise<KnowledgeConvergenceStageResult> {
   const root = context.storage.paths.repositoryRoot;
-  const inspection = await inspectConfiguredDocumentNormalization({ repositoryRoot: root });
+  const inspection = await inspectConvergenceNormalization(context);
   const sources = new Map(
     (
       (state.stageData.sourceCapture as ReturnType<typeof captureConvergenceSources> | undefined)
@@ -316,9 +319,11 @@ async function generate(
   let compilation: Awaited<
     ReturnType<typeof compileConfiguredDocumentNormalizationCandidateObserved>
   >;
+  const records = await convergenceNormalizationRecords(context);
   try {
     compilation = await compileConfiguredDocumentNormalizationCandidateObserved({
       repositoryRoot: root,
+      ...records,
       compiler: wrapped,
       signal: AbortSignal.any([context.signal, preemption.signal]),
       sourcePaths: selected,

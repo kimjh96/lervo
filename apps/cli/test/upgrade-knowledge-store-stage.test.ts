@@ -36,11 +36,13 @@ describe("the lervo upgrade knowledge-store stage", () => {
     });
   });
 
-  it("holds an asked-for move as Lervo debt until convergence stores its proposals", async () => {
+  it("blocks an asked-for move it cannot plan, now that convergence stores its proposals", async () => {
+    // pli_cd614736 opened the gate, so the stage plans; this checkout has no schema 20 writer and
+    // no origin, so the step it cannot check is blocked, never reported current or waiting.
     const root = await repository();
     expect(await inspectKnowledgeStoreStage(root, true)).toMatchObject({
-      disposition: "lervo_debt",
-      reason: "knowledge_store_convergence_pending",
+      disposition: "blocked",
+      reason: "knowledge_store_unreadable",
       requested: true,
     });
   });

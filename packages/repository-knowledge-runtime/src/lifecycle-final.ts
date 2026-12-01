@@ -1,7 +1,5 @@
 import { scanCompleteConfiguredRepositoryKnowledge } from "@lervo/repository-knowledge";
 import { resolveConvergenceCandidates } from "./candidate-resolution.js";
-import { convergenceManagedKnowledgePath } from "./managed-knowledge-scope.js";
-import { convergenceOperationEffects } from "./effect-source-fence.js";
 import {
   classifyConvergenceAssets,
   recordConvergenceAssetSettlement,
@@ -14,44 +12,25 @@ import {
   parkedSourcesAttention,
   type ParkedConvergenceSource,
 } from "./convergence-parking.js";
+import { parkedLifecycleCurrencyReasons } from "./lifecycle-plan-parking.js";
+import { applyOrderedLifecyclePlan } from "./lifecycle-ordered-effect.js";
 import {
-  lifecyclePlanParked,
-  lifecyclePlanRejection,
-  parkedLifecycleCurrencyReasons,
-  parkLifecyclePlan,
-} from "./lifecycle-plan-parking.js";
+  convergenceNormalizationRecords,
+  inspectConvergenceNormalization,
+} from "./convergence-normalization-records.js";
 import { commitSettledOutputsAtBoundary } from "./settled-output-boundary.js";
 import { convergenceAssessmentSources } from "./assessment-scope.js";
 import {
   canonicalJson,
   sha256,
-  createKnowledgeMigrationPlan,
-  applyKnowledgeMigrationPlan,
-  createKnowledgeInstructionBridgePlan,
-  applyKnowledgeInstructionBridgePlan,
-  inspectConfiguredDocumentNormalization,
   inspectRepositoryKnowledgeCurrency,
   lintRepositoryKnowledge,
   type KnowledgeConvergenceInput,
   type KnowledgeConvergenceStageResult,
 } from "@lervo/repository-knowledge";
 import { withConvergenceAssignment } from "./workforce.js";
-import { reviewLifecyclePlan } from "./lifecycle-plan-review.js";
 import { completeConvergenceStage, waitingConvergenceStage } from "./stage-receipt.js";
-import { recordConvergenceMaterialization } from "./materialization-event.js";
 import { verifyConvergenceEffect } from "./stage-verification.js";
-import { pathWithinConvergenceRoots } from "./delegation.js";
-import {
-  applyLifecycleEffect,
-  parkedForUserOwnedContent,
-  waitForLifecycleEffect,
-} from "./lifecycle-effect-hold.js";
-import { knowledgeEffectPreflight } from "./knowledge-effect-guard.js";
-import {
-  knowledgeMigrationNotice,
-  lifecycleCrossCheck,
-  lifecycleEffectNotice,
-} from "./lifecycle-effect-notice.js";
 import { KnowledgeConvergenceRuntimeError } from "./failure.js";
 import { resolveConvergenceAssetDispositions } from "./asset-disposition-manifest.js";
 import type { ConvergenceRuntimeContext } from "./stage-context.js";
@@ -80,183 +59,27 @@ export async function verifyConvergenceLifecycle(
   // Publication and instruction bridges bind HEAD, so they are planned only after this commit.
   const committed = await commitSettledOutputsAtBoundary(context, state, "lifecycle_verification");
   if (committed !== null) return committed;
-  const bridge = await createKnowledgeInstructionBridgePlan({
-    repositoryRoot: root,
-    provider: "claude",
-  });
-  const migration = await createKnowledgeMigrationPlan({ repositoryRoot: root, mode: "migrate" });
-  // ADR-0485: a parked exact bridge plan yields to the remaining lifecycle work.
-  const parkedPlans = mergeParkedSources(
-    await carriedParkedSources(context.storage, state),
-    obligationParkedSources(state),
-  );
-  const bridgePending =
-    bridge.status !== "current" &&
-    !lifecyclePlanParked(parkedPlans, "instruction_bridge", sha256(canonicalJson(bridge)));
-  const plan = bridgePending
-    ? bridge
-    : migration.operations.some((operation) => operation.action !== "unchanged")
-      ? migration
-      : null;
-  if (plan) {
-    const bridgePlan = "profile" in plan;
-    const paths = plan.operations
-      .filter((operation) => operation.action !== "unchanged")
-      .map((operation) => operation.path);
-    let approval: Awaited<ReturnType<typeof reviewLifecyclePlan>> | null = null;
-    try {
-      approval =
-        bridgePlan && plan.status === "review_required"
-          ? await reviewLifecyclePlan(context, state, assertLease, plan, paths)
-          : null;
-    } catch (error) {
-      const rejection = lifecyclePlanRejection(error);
-      if (rejection === null || !bridgePlan) throw error;
-      return completeConvergenceStage({
-        sources: convergenceSourceObservation(context),
-        artifacts: context.storage.artifacts,
-        state,
-        stage: "lifecycle_verification",
-        nextStage: "lifecycle_verification",
-        stageData: {
-          parkedSources: parkLifecyclePlan(
-            obligationParkedSources(state),
-            "instruction_bridge",
-            rejection,
-          ),
-        },
-        proof: {
-          status: "lifecycle_plan_parked",
-          planKind: "instruction_bridge",
-          planHash: rejection.planHash,
-        },
-      });
-    }
-    // ADR-0561: a reviewed bridge plan carries its own exact path set, but user-owned bytes stay
-    // inside the delegated roots (AGENTS.md invariant 5); outside them the plan is parked.
-    const reviewed = approval !== null;
-    const parkedUserOwned =
-      reviewed && bridgePlan
-        ? await parkedForUserOwnedContent({
-            context,
-            state,
-            stage: "lifecycle_verification",
-            kind: "instruction_bridge",
-            plan,
-          })
-        : null;
-    if (parkedUserOwned !== null) return parkedUserOwned;
-    return withConvergenceAssignment({
-      storage: context.storage,
-      provider: context.provider,
-      stage: "lifecycle_verification",
-      role: "writer",
-      state,
-      paths,
-      writeScope: reviewed ? "reviewed_plan" : "delegation_roots",
-      assertLease,
-      run: async (authority) => {
-        if (
-          (!reviewed &&
-            paths.some(
-              (path) =>
-                !convergenceManagedKnowledgePath(path) &&
-                !pathWithinConvergenceRoots(path, [
-                  ...authority.delegation.canonicalRoots,
-                  ...authority.delegation.normalizationRoots,
-                ]),
-            )) ||
-          approval?.reviewerAgentId === authority.agent.agentId
-        )
-          throw new KnowledgeConvergenceRuntimeError("knowledge_authority_unavailable");
-        // ADR-0561 and ADR-0610: every effect applies only when it can land as its own commit on
-        // the base branch over clean user files.
-        const hold = await knowledgeEffectPreflight(root, paths, { generated: approval === null });
-        if (hold !== null)
-          return waitForLifecycleEffect({ context, state, planId: plan.planId, hold });
-        await authority.assertCurrent();
-        context.assertSourceExact(state);
-        const record = async (receipt: unknown) => {
-          await authority.assertCurrent();
-          const validation = await lintRepositoryKnowledge(
-            root,
-            bridgePlan ? { allowTransactionPlanId: plan.planId } : {},
-          );
-          if (validation.coverage !== "complete" || !validation.valid)
-            throw new KnowledgeConvergenceRuntimeError("knowledge_lint_invalid");
-          const verification = await verifyConvergenceEffect(
-            context,
-            authority,
-            state.baseline.policyHash,
-          );
-          await recordConvergenceMaterialization(context.storage, {
-            operation: bridgePlan ? "instruction_bridge_update" : "migrate",
-            planId: plan.planId,
-            sourceSnapshotId: plan.sourceSnapshotId,
-            policyHash: state.baseline.policyHash,
-            receipt: { receipt, approval, verification },
-            created: [],
-            updated: paths,
-            deleted: [],
-            validation,
-          });
-        };
-        const apply = async () =>
-          bridgePlan
-            ? await applyKnowledgeInstructionBridgePlan({
-                plan,
-                now: new Date(),
-                recordApplied: record,
-                ...(plan.status === "review_required"
-                  ? { approvedOperationId: plan.operationId, approvedHash: plan.approvalHash }
-                  : {}),
-              })
-            : await applyKnowledgeMigrationPlan(plan, new Date(), record);
-        const { receipt, commit } = await applyLifecycleEffect({
-          repositoryRoot: root,
-          paths,
-          notice: bridgePlan
-            ? lifecycleEffectNotice(plan, lifecycleCrossCheck(approval))
-            : knowledgeMigrationNotice(plan.planId),
-          generated: approval === null,
-          apply,
-          assertCurrent: () => authority.assertCurrent(),
-        });
-        context.sourceObservation?.noteChange();
-        return completeConvergenceStage({
-          sources: convergenceSourceObservation(context),
-          artifacts: context.storage.artifacts,
-          state,
-          stage: "lifecycle_verification",
-          nextStage: "lifecycle_verification",
-          stageData: {},
-          approvedEffects: convergenceOperationEffects(plan.operations),
-          ...(commit === null
-            ? {}
-            : { committedHead: { before: commit.before, after: commit.after } }),
-          proof: {
-            status: "ordered_lifecycle_applied",
-            receipt,
-            approval,
-            commit: commit === null ? null : commit.after,
-          },
-        });
-      },
-    });
-  }
+  const ordered = await applyOrderedLifecyclePlan(context, state, assertLease);
+  if (ordered !== null) return ordered;
   // The pair proves currency and lint read one stable snapshot; the asset settlement below fences.
   const sources = convergenceSourceObservation(context);
   const before = sources.current(state.baseline.policyHash);
-  const currency = await inspectRepositoryKnowledgeCurrency(root);
-  const lint = await lintRepositoryKnowledge(root);
+  const { storedRecords } = await convergenceNormalizationRecords(context);
+  const currency = await inspectRepositoryKnowledgeCurrency(
+    root,
+    storedRecords === undefined ? {} : { storedNormalizationRecords: storedRecords },
+  );
+  const normalization = await inspectConvergenceNormalization(context);
+  const lint = await lintRepositoryKnowledge(
+    root,
+    storedRecords === undefined ? {} : { preparedNormalization: normalization },
+  );
   const after = sources.current(state.baseline.policyHash);
   const expectedSources = convergenceAssessmentSources(state);
   const offset = Number(state.stageData.canonicalOffset ?? 0);
   if (before.snapshotHash !== after.snapshotHash)
     throw new KnowledgeConvergenceRuntimeError("source_bytes_changed");
-  const pendingNormalization = (
-    await inspectConfiguredDocumentNormalization({ repositoryRoot: root })
-  ).pendingDocuments;
+  const pendingNormalization = normalization.pendingDocuments;
   const parked = await currentParkedSources(
     context,
     state,
