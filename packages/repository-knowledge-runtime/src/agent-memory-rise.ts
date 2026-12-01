@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import { resolve } from "node:path";
 
 import { listAgents } from "@lervo/agent-workforce";
@@ -15,6 +16,7 @@ import {
   sha256,
   type AgentMemoryEntry,
   type AgentMemoryLesson,
+  type ExistingAgentMemoryLesson,
   type ProposedAgentMemoryRise,
 } from "@lervo/repository-knowledge";
 
@@ -24,13 +26,12 @@ import {
   recordAgentMemory,
   type StoredAgentMemory,
 } from "./agent-memory-store.js";
-import { agentMemoryCanonUnchecked } from "./agent-memory-canon-state.js";
+import { awakeAgentMemoryLesson, offerAgentMemoryGrowth } from "./agent-memory-offers.js";
 import { readPrivate, writePrivate } from "./instruction-capture-private-file.js";
 import {
   runGovernedCaptureCall,
   type InstructionCaptureContext,
 } from "./instruction-capture-assessment.js";
-import { readDeliverableKnowledgeRules } from "./knowledge-store-reads.js";
 
 /**
  * ADR-0693 decision 8 in the knowledge resident: learn as a team. A decision or feedback entry
@@ -43,7 +44,6 @@ import { readDeliverableKnowledgeRules } from "./knowledge-store-reads.js";
 export const AGENT_MEMORY_RISE_STAGE = "agent_memory_rise";
 export const AGENT_MEMORY_RISE_CHECK_STAGE = "agent_memory_rise_check";
 const RISE_PERIOD_MS = 6 * 3_600_000;
-const OFFER_AFTER_MS = 14 * 86_400_000;
 const STATE_ROOT = ".lervo/state/knowledge/agent-memory";
 
 export interface AgentMemoryRiseResult {
@@ -52,15 +52,7 @@ export interface AgentMemoryRiseResult {
   deferred: boolean;
 }
 
-function awakeLesson(stored: StoredAgentMemory): boolean {
-  const { entry } = stored;
-  return (
-    (entry.kind === "decision" || entry.kind === "feedback") &&
-    entry.anchors.length === 0 &&
-    (entry.dormant ?? null) === null &&
-    (entry.heldAgainstCanon ?? null) === null
-  );
-}
+const awakeLesson = awakeAgentMemoryLesson;
 
 /** Whether a rise is due; marks this run when it is. */
 async function due(root: string, now: Date): Promise<boolean> {
@@ -73,12 +65,34 @@ async function due(root: string, now: Date): Promise<boolean> {
   return true;
 }
 
-/** Proposals the check agreed with, or null when a call deferred. */
+/**
+ * Lessons a refused rise was proposed from, by item and content hash: not proposed again until
+ * one of them changes, so a refusal does not cost two governed calls every six hours.
+ */
+type Refused = Record<string, string>;
+
+async function readRefused(root: string): Promise<Refused> {
+  const state = (await readPrivate(resolve(root, STATE_ROOT, "rise-refused.json"))) as {
+    refused?: unknown;
+  } | null;
+  return state?.refused !== null && typeof state?.refused === "object"
+    ? (state.refused as Refused)
+    : {};
+}
+
+interface Proposals {
+  agreed: ProposedAgentMemoryRise[];
+  duplicates: { group: ProposedAgentMemoryRise; existing: number }[];
+}
+
+/** Proposals the check agreed with, and those restating an existing lesson; null on a deferral. */
 async function agreedGroups(
   context: InstructionCaptureContext,
   key: string,
   lessons: readonly AgentMemoryLesson[],
-): Promise<ProposedAgentMemoryRise[] | null> {
+  existing: readonly ExistingAgentMemoryLesson[],
+): Promise<Proposals | null> {
+  const none: Proposals = { agreed: [], duplicates: [] };
   const identity = (stage: string, prefix: string) => ({
     captureId: `kcap_${sha256(`${stage}\0${key}`).slice(7, 31)}`,
     runPrefix: prefix,
@@ -94,45 +108,76 @@ async function agreedGroups(
     request: async () => agentMemoryRiseRequest(lessons),
   });
   if (proposed.status === "deferred") return null;
-  if (proposed.status !== "assessed") return [];
+  if (proposed.status !== "assessed") return none;
   let groups: ProposedAgentMemoryRise[];
   try {
     groups = parseAgentMemoryRiseResponse(proposed.value, lessons);
   } catch {
-    return [];
+    return none;
   }
-  if (groups.length === 0) return [];
+  if (groups.length === 0) return none;
   const checked = await runGovernedCaptureCall({
     context,
     call: identity(AGENT_MEMORY_RISE_CHECK_STAGE, "memrisecheck"),
     systemPrompt: agentMemoryRiseCheckInstruction,
     catalogEntries: [],
     sourceRevision: key,
-    request: async () => agentMemoryRiseCheckRequest(lessons, groups),
+    request: async () => agentMemoryRiseCheckRequest(lessons, groups, existing),
   });
   if (checked.status === "deferred") return null;
-  if (checked.status !== "assessed") return [];
+  if (checked.status !== "assessed") return none;
   try {
-    const agreed = parseAgentMemoryRiseCheckResponse(checked.value, groups.length);
-    return groups.filter((_, index) => agreed.has(index));
+    const verdicts = parseAgentMemoryRiseCheckResponse(
+      checked.value,
+      groups.length,
+      existing.length,
+    );
+    return {
+      agreed: groups.filter((_, index) => verdicts.agreed.has(index)),
+      duplicates: [...verdicts.duplicates].map(([index, of]) => ({
+        group: groups[index]!,
+        existing: of,
+      })),
+    };
   } catch {
-    return [];
+    return none;
   }
+}
+
+function fullCommit(root: string, sha: string): Promise<string> {
+  return new Promise((resolveRun) => {
+    execFile(
+      "git",
+      ["rev-parse", "--verify", "--quiet", `${sha}^{commit}`],
+      { cwd: root, timeout: 10_000 },
+      (error, out) => resolveRun(error === null ? String(out).trim() : sha.toLowerCase()),
+    );
+  });
+}
+
+/**
+ * What one piece of evidence points at: a commit by its full ID, a pull request by repository and
+ * number, a plan item or a tag by name. A file is no event, so it never makes two lessons one.
+ */
+async function evidenceKeys(root: string, stored: StoredAgentMemory): Promise<string[]> {
+  const keys: string[] = [];
+  for (const evidence of stored.entry.source.evidence)
+    if (evidence.kind === "commit") keys.push(`commit:${await fullCommit(root, evidence.sha)}`);
+    else if (evidence.kind !== "file") keys.push(JSON.stringify(evidence).toLowerCase());
+  return keys;
 }
 
 /**
  * Members from different turns and different evidence (ADR-0693 decision 8): no two share a
- * captured turn or, when recorded, a session, and no two cite the same evidence, so one event
+ * captured turn or, when recorded, a session, and no two point at the same event, so one event
  * never rises as a lesson.
  */
-function independent(members: readonly StoredAgentMemory[]): boolean {
+async function independent(root: string, members: readonly StoredAgentMemory[]): Promise<boolean> {
   const turns = members.map(
     (member) =>
       member.entry.source.workDigest ?? member.entry.source.sessionDigest ?? member.itemId,
   );
-  const evidence = members.flatMap((member) =>
-    member.entry.source.evidence.map((item) => JSON.stringify(item).toLowerCase()),
-  );
+  const evidence = (await Promise.all(members.map((member) => evidenceKeys(root, member)))).flat();
   return new Set(turns).size === turns.length && new Set(evidence).size === evidence.length;
 }
 
@@ -172,10 +217,10 @@ async function writeRise(
   store: KnowledgeStoreStorage,
   entry: AgentMemoryEntry,
   reach: string,
-  existing: ReadonlySet<string>,
+  existing: Set<string>,
 ): Promise<boolean> {
-  // A lesson already on the subject stands as it is: a rise never rewrites it, revives one the
-  // owner retired, or releases one canon holds back.
+  // A lesson already on the item stands as it is: a rise never rewrites it, revives one the owner
+  // retired, or releases one canon holds back.
   if (existing.has(agentMemoryEntryItemId(entry))) return false;
   let recorded;
   try {
@@ -189,6 +234,7 @@ async function writeRise(
     throw error;
   }
   if (recorded.outcome !== "recorded") return false;
+  existing.add(recorded.itemId);
   await recordEffectNotice(context.storage.paths.repositoryRoot, {
     noticeId: `agent_memory_rose:${recorded.itemId}:${recorded.version}`,
     occurredAt: entry.recordedAt,
@@ -201,15 +247,45 @@ async function writeRise(
   return true;
 }
 
+interface RiseTarget {
+  level: "role" | "repository";
+  role: string | null;
+  reach: string;
+}
+
+/** The lessons the target level already holds, awake or not, newest first. */
+function lessonsAt(entries: readonly StoredAgentMemory[], target: RiseTarget) {
+  return entries
+    .filter(
+      (stored) =>
+        stored.entry.level === target.level &&
+        (target.level === "repository" || stored.entry.rise?.role === target.role),
+    )
+    .sort((left, right) => right.version - left.version)
+    .slice(0, AGENT_MEMORY_RISE_LESSONS);
+}
+
+function existingView(stored: StoredAgentMemory): ExistingAgentMemoryLesson {
+  const state =
+    (stored.entry.dormant ?? null) !== null
+      ? "retired"
+      : (stored.entry.heldAgainstCanon ?? null) !== null
+        ? "held"
+        : "awake";
+  return { subject: stored.entry.subject, text: stored.entry.text, state };
+}
+
 /** Proposes, checks, and writes the rises of one group of lessons; null when a call deferred. */
 async function riseFrom(
   context: InstructionCaptureContext,
   store: KnowledgeStoreStorage,
   candidates: readonly { stored: StoredAgentMemory; holder: string }[],
-  target: { level: "role" | "repository"; role: string | null; reach: string },
-  existing: ReadonlySet<string>,
+  target: RiseTarget,
+  levels: { entries: readonly StoredAgentMemory[]; existing: Set<string>; refused: Refused },
 ): Promise<number | null> {
+  const root = context.storage.paths.repositoryRoot;
   const chosen = [...candidates]
+    .filter(({ stored }) => levels.refused[stored.itemId] !== stored.contentHash)
     .sort((left, right) => right.stored.version - left.stored.version)
     .slice(0, AGENT_MEMORY_RISE_LESSONS);
   if (new Set(chosen.map((candidate) => candidate.holder)).size < 2) return 0;
@@ -219,72 +295,37 @@ async function riseFrom(
     subject: stored.entry.subject,
     text: stored.entry.text,
   }));
+  const held = lessonsAt(levels.entries, target);
   const key = sha256(chosen.map((candidate) => candidate.stored.contentHash).join("\n"));
-  const groups = await agreedGroups(context, key, lessons);
-  if (groups === null) return null;
-  let rose = 0;
-  for (const group of groups) {
+  const proposals = await agreedGroups(context, key, lessons, held.map(existingView));
+  if (proposals === null) return null;
+  const refuse = (members: readonly StoredAgentMemory[]) => {
+    for (const member of members) levels.refused[member.itemId] = member.contentHash;
+  };
+  for (const { group, existing } of proposals.duplicates) {
     const members = group.indexes.map((index) => chosen[index]!.stored);
-    if (!independent(members)) continue;
+    const lesson = held[existing]!;
+    refuse(members);
+    // The owner's decline holds: a lesson they retired does not come back under another name.
+    await recordEffectNotice(root, {
+      noticeId: `agent_memory_rise_refused:${lesson.itemId}:${key}`,
+      occurredAt: context.now().toISOString(),
+      effect: "agent_memory_rise_refused",
+      targets: [lesson.itemId, ...members.map((member) => member.itemId)].slice(0, 16),
+      reason: `A new rise "${group.subject}" restates the lesson "${lesson.entry.subject}" (${existingView(lesson).state}), so it was not written`,
+      crossCheck: { reviewers: ["independent cross-check"], verdict: "duplicate" },
+      undo: `lervo agent memory show ${lesson.entry.subject}`,
+    });
+  }
+  let rose = 0;
+  for (const group of proposals.agreed) {
+    const members = group.indexes.map((index) => chosen[index]!.stored);
+    if (!(await independent(root, members))) continue;
     const entry = risenEntry(target.level, target.role, group, members, context.now());
-    if (await writeRise(context, store, entry, target.reach, existing)) rose += 1;
+    if (await writeRise(context, store, entry, target.reach, levels.existing)) rose += 1;
+    else refuse(members);
   }
   return rose;
-}
-
-/**
- * Offers each repository lesson that held for 14 days as a rule or a skill, once per version: the
- * offers made are kept in a private state file, not left to the notice journal's window. Only a
- * lesson the check against canon settled as consistent is offered, and the notice names that
- * check, never one that did not run.
- */
-async function offerGrowth(
-  context: InstructionCaptureContext,
-  store: KnowledgeStoreStorage,
-  entries: readonly StoredAgentMemory[],
-): Promise<number> {
-  const root = context.storage.paths.repositoryRoot;
-  const now = context.now();
-  const due = entries.filter((stored) => {
-    const rise = stored.entry.rise ?? null;
-    return (
-      stored.entry.level === "repository" &&
-      rise !== null &&
-      awakeLesson(stored) &&
-      rise.shape !== "fact" &&
-      now.getTime() - Date.parse(rise.at) >= OFFER_AFTER_MS
-    );
-  });
-  if (due.length === 0) return 0;
-  const state = (await readPrivate(resolve(root, STATE_ROOT, "offers.json"))) as {
-    offered?: unknown;
-  } | null;
-  const offered: Record<string, string> =
-    state?.offered !== null && typeof state?.offered === "object"
-      ? (state.offered as Record<string, string>)
-      : {};
-  const rules = await readDeliverableKnowledgeRules(store, root);
-  const unsettled = await agentMemoryCanonUnchecked(root, due, rules.ruleSetDigest);
-  let count = 0;
-  for (const stored of due) {
-    if (offered[stored.itemId] === stored.contentHash || unsettled.has(stored.itemId)) continue;
-    const rule = stored.entry.rise!.shape === "instruction";
-    await recordEffectNotice(root, {
-      noticeId: `agent_memory_offer:${stored.itemId}:${stored.contentHash}`,
-      occurredAt: now.toISOString(),
-      effect: rule ? "agent_memory_rule_offer" : "agent_memory_skill_candidate",
-      targets: [stored.itemId],
-      reason: rule
-        ? `The team's lesson "${stored.entry.subject}" held for 14 days; make it a rule with lervo agent memory promote ${stored.itemId}`
-        : `The team's procedure "${stored.entry.subject}" held for 14 days and is a skill candidate`,
-      crossCheck: { reviewers: ["check against owner rules"], verdict: "consistent" },
-      undo: `lervo agent memory retire ${stored.itemId}`,
-    });
-    offered[stored.itemId] = stored.contentHash;
-    count += 1;
-  }
-  await writePrivate(root, STATE_ROOT, "offers.json", { schemaVersion: 1, offered });
-  return count;
 }
 
 /** One run of team learning: roles, then the repository, then growth offers; every 6 hours. */
@@ -306,7 +347,11 @@ export async function riseAgentMemory(
         .map((agent) => [agent.agentId, agent.roleId]),
     );
   const entries = (await readAgentMemory(store, null)).entries;
-  const existing = new Set(entries.map((stored) => stored.itemId));
+  const levels = {
+    entries,
+    existing: new Set(entries.map((stored) => stored.itemId)),
+    refused: await readRefused(root),
+  };
   const risen = new Set(entries.flatMap((stored) => stored.entry.rise?.sources ?? []));
   const byRole = new Map<string, { stored: StoredAgentMemory; holder: string }[]>();
   for (const stored of entries) {
@@ -315,39 +360,37 @@ export async function riseAgentMemory(
     if (!awakeLesson(stored)) continue;
     byRole.set(role, [...(byRole.get(role) ?? []), { stored, holder: stored.entry.agentId }]);
   }
-  for (const [role, candidates] of byRole) {
-    const rose = await riseFrom(
-      context,
-      store,
-      candidates,
-      {
-        level: "role",
-        role,
-        reach: `every ${role} agent`,
-      },
-      existing,
-    );
-    if (rose === null) return { ...result, deferred: true };
-    result.rose += rose;
-  }
-  const roleLessons = entries
-    .filter(
-      (stored) => stored.entry.level === "role" && !risen.has(stored.itemId) && awakeLesson(stored),
-    )
-    .map((stored) => ({ stored, holder: `role:${stored.entry.rise?.role ?? ""}` }));
-  const rose = await riseFrom(
-    context,
-    store,
-    roleLessons,
-    {
-      level: "repository",
+  const run = async () => {
+    for (const [role, candidates] of byRole) {
+      const target = { level: "role" as const, role, reach: `every ${role} agent` };
+      const rose = await riseFrom(context, store, candidates, target, levels);
+      if (rose === null) return false;
+      result.rose += rose;
+    }
+    const roleLessons = entries
+      .filter(
+        (stored) =>
+          stored.entry.level === "role" && !risen.has(stored.itemId) && awakeLesson(stored),
+      )
+      .map((stored) => ({ stored, holder: `role:${stored.entry.rise?.role ?? ""}` }));
+    const target = {
+      level: "repository" as const,
       role: null,
       reach: "every agent of the repository",
-    },
-    existing,
-  );
-  if (rose === null) return { ...result, deferred: true };
-  result.rose += rose;
-  result.offered = await offerGrowth(context, store, entries);
+    };
+    const rose = await riseFrom(context, store, roleLessons, target, levels);
+    if (rose === null) return false;
+    result.rose += rose;
+    return true;
+  };
+  result.deferred = !(await run());
+  await writePrivate(root, STATE_ROOT, "rise-refused.json", {
+    schemaVersion: 1,
+    refused: Object.fromEntries(
+      Object.entries(levels.refused).filter(([itemId]) => levels.existing.has(itemId)),
+    ),
+  });
+  // Offers need no provider call, so a deferred rise still makes them.
+  result.offered = await offerAgentMemoryGrowth(root, store, entries, context.now());
   return result;
 }
