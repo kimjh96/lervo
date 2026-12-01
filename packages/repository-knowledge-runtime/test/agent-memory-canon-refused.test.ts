@@ -117,6 +117,12 @@ describe("a hold the store refuses (ADR-0693)", () => {
       ).values(),
     ]).toEqual(["check_failed"]);
     expect(entries[0]?.entry.heldAgainstCanon ?? null).toBeNull();
-    expect(AgentMemoryError).toBeDefined();
+    // The check did try to write the hold, and the store refused that one write.
+    const write = vi.mocked(recordAgentMemory).mock;
+    const holds = write.calls.flatMap(([, input], index) =>
+      (input.entry.heldAgainstCanon ?? null) === null ? [] : [index],
+    );
+    expect(holds).toHaveLength(1);
+    await expect(write.results[holds[0]!]!.value).rejects.toBeInstanceOf(AgentMemoryError);
   });
 });
