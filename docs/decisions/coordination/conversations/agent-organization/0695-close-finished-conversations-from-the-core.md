@@ -39,19 +39,24 @@ The owner asked for three things. The core decides when a conversation is finish
     - The worktree has no change to a tracked file and no untracked file Git does not ignore.
     - `HEAD` and every branch of the conversation are in a remote-tracking ref, or in the default branch by the retire rule's patch check (`branchMerged`).
     - No stash entry names one of its branches, or has its `HEAD` as its base. The stash is shared by every worktree, so the check reads all of it.
-    - Every file Git ignores lies under a path that can be rebuilt: `node_modules`, `target`, `dist`, `build`, `coverage`, `.turbo`, `*.tsbuildinfo`, and Lervo's own `.lervo/state`, `.lervo/data`, and `.lervo/run`. Any other ignored file, such as `.env`, can hold something nothing else holds.
+    - Every file Git ignores lies under a path that can be rebuilt: `node_modules`, `target`, `dist`, `build`, `coverage`, `.turbo`, `*.tsbuildinfo`, and Lervo's own `.lervo/data` and `.lervo/run`. Any other ignored file, such as `.env`, can hold something nothing else holds.
+    - `.lervo/state` counts as rebuildable except for the worktree's workstream. Its `.lervo/state/workstreams/current.json` holds the whole workstream snapshot. The registered repository must already hold a `workstream.snapshot.recorded` event with the same snapshot hash. Until it does, the reason is `workstream_unrecorded`.
 - **What it removes.** A finished conversation is retired as `lervo workspace retire` retires it, without `discardChanges`, so it takes the same refusals. The `lervo/…` branch is deleted only when the default branch already holds it. Every other branch stays, and so does each repository's history. The worktree comes back with `git worktree add`.
-- **What it keeps and lists.** A conversation that meets the first two conditions but fails a recoverable check is never removed. It goes on the owner's list with its path, its title, its size, and the first check it failed: `uncommitted_changes`, `unpushed_commits`, `stash`, or `ignored_files`.
-- **Who runs it.** The resident core (`application_serve`) runs a sweep when it starts and every 30 minutes after that. While no `application_serve` runs, for example when the ADE is closed, the always-on host resident runs `lervo workspace sweep` on the same schedule.
-  - Both take one host lock. A sweep that finds the lock taken does nothing.
+- **What it keeps and lists.** A conversation that meets the first two conditions but fails a recoverable check is never removed. It goes on the owner's list with its path, its title, its size, and the first check it failed: `uncommitted_changes`, `unpushed_commits`, `stash`, `ignored_files`, or `workstream_unrecorded`.
+- **Who runs it.** The sweep is one core function, `sweepFinishedConversations({ dryRun, limit, now })`. It answers `{ removed: [{ workspaceId, title, bytes }], kept: [{ workspaceId, path, reason }] }` and holds no lock and no state of its own.
+  - A wrapper around the function owns the host lock, the report file, and attention. Every caller goes through the wrapper.
+  - Two residents call the wrapper in process every 30 minutes: the resident core (`application_serve`) and the host resident (`lervo knowledge worker --watch --host`, the `com.lervo.knowledge.host` launchd agent on macOS and its systemd user service on Linux and WSL). The host resident calls it only while it holds the host resident lock as the active resident.
+    - Neither resident starts `lervo workspace sweep` as a process. A launchd plist pins one installed version's path, and launchd's `PATH` may not find `lervo` at all.
+  - The sweep has its own host lock: a file created exclusively (`wx`), with the holder's pid and presence, kept apart from the knowledge locks. The wrapper sweeps only when it takes the lock and the report's `lastRunAt` is at least 30 minutes old. So nothing has to know whether the ADE runs, which no process observes well.
+  - Each host sweeps only its own worktrees. Worktrees live on one host, so the knowledge rule that prefers one host does not apply.
   - One sweep removes at most 20 conversations, so a large backlog clears over several sweeps.
-  - `lervo workspace sweep --dry-run` lists what a sweep would remove and keep, and changes nothing.
+  - `lervo workspace sweep [--dry-run]` calls the same wrapper by hand. With `--dry-run` it lists what a sweep would remove and keep, changes nothing, and leaves `lastRunAt` as it was.
   - The ADE no longer closes anything itself. `finished.ts` goes, and the ADE shows what the core reports.
 - **Notice after the fact.** No sweep waits for the owner.
-  - Each sweep that removed something or kept something writes a host-local report, `conversation-sweep.json`, beside `hosted-launches.json`. It holds the last sweep and the current keep list, and is bounded to 256 entries. Space freed is the size of each worktree measured just before it was removed.
-  - `lervo application attention` shows `conversations_removed`, with the count, the bytes freed, and the titles, until the owner has seen it. It shows `conversations_kept` for each conversation on the keep list.
-  - The ADE shows one footer line when it next opens, for example "Lervo removed 12 finished conversations · 18 GB freed". Expanding the line lists the conversations, and then the ones it kept and why.
-  - The report holds titles, paths, branches, and sizes, never message text. It stays on the host and no event carries it.
+  - The wrapper keeps a host-local report, `conversation-cleanup.json`, beside `hosted-launches.json`. It holds `lastRunAt`, the last sweep that removed something, and the current keep list, bounded to 256 entries. Space freed is the size of each worktree measured just before it was removed.
+  - `lervo application attention` shows `conversations_cleaned`, with the count, the bytes freed, and the titles, until the owner has seen it. It shows `conversations_unrecoverable` for each conversation on the keep list, with its path and reason. Both change the operating attention contract (`packages/application-contract`). Their titles and paths are host-local and never leave the host.
+  - The ADE footer shows one line when it next opens, for example "Lervo removed 12 finished conversations · 18 GB freed". Expanding the line lists the conversations, and then the ones kept and why. The line stays until the owner expands or dismisses it, unlike a transient line, which shows for 3 seconds. It ranks just above transient lines, and the owner rule's order is otherwise unchanged.
+  - The report holds titles, paths, branches, and sizes, never message text. No event carries it.
 
 ## Consequences
 
@@ -65,4 +70,4 @@ The owner asked for three things. The core decides when a conversation is finish
 - Unit tests of the decision cover every condition and every check that keeps a conversation, including a pull request open from a branch the worktree checked out.
 - An end-to-end test runs a sweep against a temporary repository with remote-tracking refs. It removes the finished worktree and keeps a dirty one, one with local-only commits, one with a stash entry, and one with an ignored `.env`.
 - `lervo workspace sweep --dry-run` on the owner's Mac lists the conversations it would remove and keep, and matches the survey above, before the first real sweep runs.
-- With the ADE closed, a sweep runs from the host resident and its report appears in `lervo application attention`.
+- With the ADE closed, a sweep runs from the active host resident and its report appears in `lervo application attention`. With both residents running, only one sweep runs in any 30 minutes.
