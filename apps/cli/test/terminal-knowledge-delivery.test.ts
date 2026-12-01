@@ -11,6 +11,7 @@ import { KNOWLEDGE_HOOK_TOOLS } from "@lervo/repository-knowledge";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { runEventContractCommand } from "../src/event-contract-command.js";
+import { runKnowledgeAck, runKnowledgeRules } from "../src/knowledge-store-command.js";
 import { runTerminalHookCommand } from "../src/terminal-hook-command.js";
 import { promptKnowledge } from "../src/terminal-knowledge-hooks.js";
 import { DisabledTerminalStageObservation } from "../src/terminal-stage-observation.js";
@@ -193,6 +194,32 @@ describe("knowledge delivery through terminal hooks (ADR-0687)", () => {
     ]);
     expect(recorded[1]).toMatchObject({ agentId: null, loadedRuleIds: [pathRule] });
     expect(JSON.stringify(recorded)).not.toContain("Split CLI modules");
+  });
+
+  it("measures the used share from acknowledgements that name a loaded rule", async () => {
+    const root = await repository();
+    await sessionStart(root, "startup");
+    await tool(root, "Read", { file_path: resolve(root, "apps/a.ts") });
+    const agent = `agt_${"c".repeat(24)}`;
+    const ack = io(root);
+    expect(
+      await runKnowledgeAck(
+        ["--version", "0", "--applied", pathRule, "--session", "session-1", "--agent", agent],
+        ack.value,
+        {},
+      ),
+      ack.stderr.join(""),
+    ).toBe(0);
+    const usage = io(root);
+    expect(await runKnowledgeRules(["usage", "--json"], usage.value)).toBe(0);
+    const use = JSON.parse(usage.stdout.join(""));
+    expect(use.repository).toEqual({ loaded: 2, used: 1, usedShare: 0.5 });
+    expect(use.byAdapter).toEqual({ claude: { loaded: 2, used: 1, usedShare: 0.5 } });
+    expect(use.byRule[pathRule]).toMatchObject({ loaded: 1, used: 1, usedShare: 1 });
+    expect(use.byRule[required]).toMatchObject({ loaded: 1, used: 0, usedShare: 0 });
+    const text = io(root);
+    expect(await runKnowledgeRules(["usage"], text.value)).toBe(0);
+    expect(text.stdout.join("")).toContain("1/2 sessions (50%)");
   });
 
   it("delivers again after a compaction, but not after a resume", async () => {

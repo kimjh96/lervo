@@ -69,6 +69,7 @@ const payloads = {
     agentId,
     turnDigest: digest("8"),
     version: 3,
+    adapter: "claude",
     trigger: "session_start",
     decision: "context",
     selectedRuleIds: [ruleId],
@@ -298,6 +299,10 @@ describe("the knowledge store (schema 19, ADR-0687)", () => {
       [
         "knowledge.delivery.recorded",
         { ...payloads["knowledge.delivery.recorded"], decision: "allow" },
+      ],
+      [
+        "knowledge.delivery.recorded",
+        { ...payloads["knowledge.delivery.recorded"], adapter: "Claude Code" },
       ],
       [
         "knowledge.delivery.observed",

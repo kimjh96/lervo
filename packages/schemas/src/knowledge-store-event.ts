@@ -163,6 +163,8 @@ export const knowledgeDeliveryRecordedEventPayloadSchema = payload("knowledge-de
   sessionDigest,
   /** `null` for a session no Lervo agent identity names, such as the owner's own terminal. */
   agentId: { anyOf: [workforceAgentIdSchema, { type: "null" }] },
+  /** The adapter whose hook delivered, such as `claude`, so use is measured per adapter. */
+  adapter: { type: "string", pattern: "^[a-z][a-z0-9-]{0,31}$" },
   turnDigest: sha256Schema,
   version,
   trigger: { enum: ["session_start", "prompt", "tool_call", "gate"] },

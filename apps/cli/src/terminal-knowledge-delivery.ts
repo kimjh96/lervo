@@ -129,6 +129,7 @@ export async function deliverTerminalKnowledge(input: {
           {
             sessionDigest: sha256(input.providerSessionId),
             agentId: input.agentId,
+            adapter: input.provider,
             turnDigest: sha256(`${input.providerSessionId}\0${input.occasion}`),
             version: rules.version,
             trigger:

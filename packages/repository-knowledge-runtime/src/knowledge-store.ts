@@ -264,6 +264,8 @@ export interface KnowledgeDeliveryRecord {
   sessionDigest: string;
   /** The Lervo agent the session runs as; `null` for a session no agent identity names. */
   agentId: string | null;
+  /** The adapter whose hook delivered, such as `claude`. */
+  adapter: string;
   turnDigest: string;
   version: number;
   trigger: "session_start" | "prompt" | "tool_call" | "gate";

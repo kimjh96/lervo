@@ -51,6 +51,7 @@ export const knowledgeStorePayloadAllowlists = {
   "knowledge.delivery.recorded": [
     "sessionDigest",
     "agentId",
+    "adapter",
     "turnDigest",
     "version",
     "trigger",

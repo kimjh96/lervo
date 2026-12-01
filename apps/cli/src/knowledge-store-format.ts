@@ -2,6 +2,7 @@ import type {
   KnowledgeRuleListing,
   KnowledgeSkillEntry,
 } from "@lervo/repository-knowledge-runtime";
+import type { KnowledgeUseCount, KnowledgeUseMeasurement } from "@lervo/repository-knowledge";
 
 /** Shown wherever a migrated store has no owner rule yet (ADR-0687, "A fresh host"). */
 export const EMPTY_KNOWLEDGE_STORE_NOTICE =
@@ -51,4 +52,31 @@ export function formatKnowledgeSkills(input: {
     ...input.skills.map((skill) => `  ${skill.name}  ${skill.description}`),
     "Read one in full with `lervo knowledge skills show <name>`.",
   ].join("\n")}\n`;
+}
+
+function share(count: KnowledgeUseCount): string {
+  return count.usedShare === null
+    ? "nothing loaded"
+    : `${count.used}/${count.loaded} sessions (${Math.round(count.usedShare * 100)}%)`;
+}
+
+/**
+ * The used share per repository, adapter, and rule. `used` counts only rules an acknowledgement
+ * named, so a low share means selection, or naming, needs work, never that a rule was ignored.
+ */
+export function formatKnowledgeUse(use: KnowledgeUseMeasurement): string {
+  const lines = [
+    `Owner rules used, of sessions that loaded them: ${share(use.repository)}.`,
+    "Used counts only rules an acknowledgement named (`lervo knowledge ack --applied <rule-id>`).",
+  ];
+  for (const [adapter, count] of Object.entries(use.byAdapter))
+    lines.push(`  ${adapter}: ${share(count)}`);
+  for (const [ruleId, count] of Object.entries(use.byRule))
+    lines.push(`${ruleId}: ${share(count)}`);
+  const named = Object.entries(use.namedWithoutDelivery);
+  if (named.length > 0)
+    lines.push(
+      `Named without a delivery in that session: ${named.map(([ruleId, sessions]) => `${ruleId} (${sessions})`).join(", ")}.`,
+    );
+  return `${lines.join("\n")}\n`;
 }
