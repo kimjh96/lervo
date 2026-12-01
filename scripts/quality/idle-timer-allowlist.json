@@ -120,7 +120,7 @@
       "reason": "Bounded 10 ms retry while another process initializes the coordination home; it ends when the lock is taken or its attempts run out."
     },
     {
-      "path": "packages/repository-knowledge-runtime/src/agent-memory-capture.ts",
+      "path": "packages/repository-knowledge-runtime/src/agent-memory-anchor-cycle.ts",
       "kind": "period",
       "name": "ANCHOR_INTERVAL_MS",
       "reason": "Age of the last check of agent memory anchors, compared when a resident cycle that something else woke runs; it arms no timer (ADR-0693)."

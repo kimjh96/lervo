@@ -28,7 +28,9 @@ const governed = vi.mocked(runGovernedCaptureCall);
 
 const roots: string[] = [];
 const opened: { close(): unknown }[] = [];
-beforeEach(() => governed.mockReset());
+beforeEach(() => {
+  governed.mockReset();
+});
 afterEach(async () => {
   await Promise.all(opened.splice(0).map((handle) => handle.close()));
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));

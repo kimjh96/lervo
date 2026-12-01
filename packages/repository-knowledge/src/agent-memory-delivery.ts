@@ -113,9 +113,15 @@ function heldNote(entry: AgentMemoryEntry): string {
     : "";
 }
 
+/** A risen lesson says whose it is: the role's or the whole team's (ADR-0693 decision 8). */
+function levelNote(entry: AgentMemoryEntry): string {
+  if (entry.level === "role") return ` (lesson of every ${entry.rise?.role ?? "role"} agent)`;
+  return entry.level === "repository" ? " (lesson of the whole team)" : "";
+}
+
 function mark(entry: AgentMemoryEntry, states: ReadonlyMap<string, AgentMemoryAnchorView>) {
   const notes = staleNotes(entry, states);
-  return `${heldNote(entry)}${waitNote(entry)}${notes.length === 0 ? "" : ` (stale: ${notes.join("; ")})`}`;
+  return `${levelNote(entry)}${heldNote(entry)}${waitNote(entry)}${notes.length === 0 ? "" : ` (stale: ${notes.join("; ")})`}`;
 }
 
 /**

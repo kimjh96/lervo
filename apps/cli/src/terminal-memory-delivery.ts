@@ -8,7 +8,9 @@ import {
   openProjectStorage,
   type KnowledgeStoreStorage,
 } from "@lervo/project-storage";
+import { listAgents } from "@lervo/agent-workforce";
 import {
+  agentMemoryReaches,
   findAnchors,
   selectAgentMemoryAtStart,
   selectAgentMemoryForAction,
@@ -52,7 +54,15 @@ export async function readSessionMemory(input: {
   now: Date;
 }): Promise<SessionMemory | null> {
   if (input.agentId === null || !agentMemoryWritable(input.storage)) return null;
-  const entries = (await readAgentMemory(input.storage, input.agentId)).entries;
+  // ADR-0693 decision 8: an agent also receives the lessons its role and the repository hold.
+  const role = await listAgents(input.evidenceRoot, { readOnly: true }).then(
+    (agents) => agents.find((agent) => agent.agentId === input.agentId)?.roleId ?? null,
+    () => null,
+  );
+  const agentId = input.agentId;
+  const entries = (await readAgentMemory(input.storage, null)).entries.filter((stored) =>
+    agentMemoryReaches(stored.entry, agentId, role),
+  );
   if (entries.length === 0) return null;
   const hasPlanAnchor = entries.some((stored) =>
     stored.entry.anchors.some((anchor) => anchor.kind === "plan_item"),
@@ -171,7 +181,7 @@ export async function deliverPromptMemory(input: {
     if (!agentMemoryWritable(storage)) return null;
     const memory = await readSessionMemory({ ...input, storage });
     const others = (await readAgentMemory(storage, null)).entries.filter(
-      (stored) => stored.entry.agentId !== input.agentId,
+      (stored) => stored.entry.level === "agent" && stored.entry.agentId !== input.agentId,
     );
     const session = await readTerminalKnowledgeSession(
       input.evidenceRoot,

@@ -262,6 +262,9 @@ describe("lervo agent memory record (ADR-0693)", () => {
     expect(
       await runAgentMemoryPromoteCommand(["promote", `memory_${"0".repeat(24)}`], missing.value),
     ).toBe(1);
+    const retired = io(root);
+    expect(await runAgentMemoryPromoteCommand(["retire", itemId], retired.value)).toBe(0);
+    expect((await stored(root)).memory[0]?.entry.dormant).toMatchObject({ reason: "retired" });
   });
 
   it("writes no memory while the repository's writer is at 20", async () => {

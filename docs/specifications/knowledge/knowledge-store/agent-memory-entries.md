@@ -24,7 +24,8 @@ The content is canonical JSON in CAS. Events carry only the item ID and its cont
 | `anchors`       | The live state the entry is about, in the anchor shape of [Lervo ADE rooms](../../execution/product-surfaces/ade-rooms.md): a pull request with an optional commit, a plan item, a tag, or a file and its sha256. |
 | `closesOn`      | For a commitment only: the anchors whose change closes it, such as a merge.                                                                                                                                       |
 | `waitsOn`       | For a commitment only, or `null`: the event it waits on ([commitments](#commitments)).                                                                                                                            |
-| `level`         | `agent`. `role` and `repository` arrive with ADR-0693 decision 8.                                                                                                                                                 |
+| `rise`          | For a risen lesson: its role (`null` at `repository`), the entries it rose from, its shape (`procedure`, `instruction`, or `fact`), and when it rose ([learning as a team](#learning-as-a-team)).                 |
+| `level`         | `agent` when written; `role` or `repository` for a lesson that rose.                                                                                                                                              |
 | `recordedAt`    | When it was recorded.                                                                                                                                                                                             |
 
 Each list holds at most 16 items.
@@ -104,6 +105,28 @@ Each correction that becomes memory is named in the after-the-fact notice as `ow
 
 - **A reverted result.** When a turn's commit reverts another commit (Git's `This reverts commit <id>` line), every awake `result` resting on the reverted commit gets a new version with `dormant` set: the reason `reverted`, the revert commit, and the time. A dormant entry is no longer delivered, and recall still finds it. Recording its subject again replaces it.
 
+## Learning as a team
+
+Every 6 hours, the knowledge resident looks for lessons that hold beyond one agent (ADR-0693 decision 8).
+
+- **What can rise.** Only an awake `decision` or `feedback` entry with no anchors, not held against canon and not already risen. A `result`, a `commitment`, and an entry tied to one event never rise.
+- **To the role.** For each role, two governed no-capability calls run over at most 16 of its agents' newest lessons:
+  - `agent_memory_rise` proposes groups of lessons from at least two agents that state one general lesson.
+  - `agent_memory_rise_check`, an independent check, gives one verdict per group.
+
+  A group the check agrees with, whose members come from different turns, becomes one `role` entry. Its item derives from the role and the subject, its text is the shared lesson, its scope is the members' scope, and it carries `origin: rise`.
+
+- **To the repository.** Role lessons of at least two roles rise the same way to one `repository` entry.
+- **Notice and undo.** Each rise is a versioned write named in the after-the-fact notice as `agent_memory_rose`. Its undo is `lervo agent memory retire <memory-id>`. The entries it rose from are not changed, so retiring it leaves them as they were. Nothing waits for the owner.
+- **Reach.** A `role` entry reaches the sessions of every agent of that role, and a `repository` entry every agent's. Each still arrives non-canonical, marked `(lesson of every <role> agent)` or `(lesson of the whole team)`. It is checked against canon like any decision, and never carries `required` weight. Handoff shows only agents' own entries.
+- **Growth.** A `repository` lesson still awake and consistent with canon 14 days after it rose is offered once in the notice:
+  - an `instruction` as `agent_memory_rule_offer`, which the owner accepts with `lervo agent memory promote <memory-id>`;
+  - a `procedure` as `agent_memory_skill_candidate`.
+
+  Either is declined with `lervo agent memory retire`. A lesson becomes an owner rule only when the owner states it.
+
+- **Retire.** `lervo agent memory retire <memory-id>` gives any entry a `dormant` version with the reason `retired`. A dormant entry is no longer delivered, and recording its subject again brings it back.
+
 ## Results Lervo observes
 
 A commitment's `closesOn` anchors are checked at most every 10 minutes through the shared anchor check (Lervo ADE rooms, "Turns that waited, and anchors that moved"). A merged pull request, a `done` plan item, or a tag that exists closes it. The commitment then becomes a `result` on the same subject, with that anchor as its evidence and `origin: observed`. An anchor the check could not finish closes nothing. A result whose evidence check fails leaves the commitment open.
@@ -154,6 +177,7 @@ All three need writer 21; memory IDs and states only, never text, enter an event
 lervo agent memory show [<subject>] [--agent <agent-id>] [--root <path>] [--json]
 lervo agent memory usage [--root <path>] [--json]
 lervo agent memory promote <memory-id> [--root <path>] [--json]
+lervo agent memory retire <memory-id> [--root <path>] [--json]
 lervo agent memory recall <query> [--conversation <wsp-id>] [--agent <agent-id>] [--session <provider-session-id>] [--root <path>] [--json]
 ```
 
@@ -164,4 +188,6 @@ lervo agent memory recall <query> [--conversation <wsp-id>] [--agent <agent-id>]
 These parts of ADR-0693 decision 3 and 4 are not implemented yet:
 
 - checking entries against accepted decision records as well as owner rules;
+- rising when two other agents of a role applied an entry, because agents rarely acknowledge memory by ID;
+- handing a skill candidate to skill learning (ADR-0543); the notice names it;
 - recall when semantic grounding classifies a prompt as asking about earlier work, because the terminal prompt hook runs no grounding stage;

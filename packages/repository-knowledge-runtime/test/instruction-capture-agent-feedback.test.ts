@@ -31,7 +31,9 @@ const crossCheck = vi.mocked(crossCheckCapturedInstruction);
 const roots: string[] = [];
 const opened: { close(): unknown }[] = [];
 const configured = process.env.LERVO_USER_STATE_DIRECTORY;
-beforeEach(() => crossCheck.mockReset());
+beforeEach(() => {
+  crossCheck.mockReset();
+});
 afterEach(async () => {
   if (configured === undefined) delete process.env.LERVO_USER_STATE_DIRECTORY;
   else process.env.LERVO_USER_STATE_DIRECTORY = configured;
