@@ -3,8 +3,15 @@
 - Status: accepted
 - Decision date: 2026-09-16
 - Amended by: [ADR-0453](0453-act-for-the-owner-through-a-principal-mandate.md)
+- Amended by: [ADR-0561](../../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (cross-check, reversible effect, and notice instead of owner approval)
 
 Partially superseded by [ADR-0560](../../../foundation/0560-remove-unused-subsystems-to-harden-the-core.md): the executive action part is removed. Lervo no longer ships the `team.create` organization action, the `repository_organization_v1` effect adapter, the organization-executive command, or its product-host route. The CEO role's shell and `computer.use` capabilities stay.
+
+> **Historical statements.** The rest of this document predates the later decisions and is kept as written. These statements no longer hold:
+>
+> - `CeoPolicy` and `ceo-policy.ts` were removed with the CEO evaluation (ADR-0560). Principal-mandate actions belong in `principal-decision-policy` (ADR-0453).
+> - Product-host protocol v7 and its `installed_effect` route were removed with the product host protocol (ADR-0560).
+> - Under ADR-0561 and AGENTS.md invariant 10, no consequential effect waits for an owner approval. Where this document says the CEO role "requires approval" or the owner can "approve its exact use", the effect is now cross-checked independently, made reversible, and reported after the fact.
 
 ## Context
 
