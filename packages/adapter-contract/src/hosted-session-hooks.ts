@@ -12,6 +12,7 @@ export const HOSTED_TERMINAL_HOOK_EVENTS = [
   "UserPromptSubmit",
   "Stop",
   "PreToolUse",
+  "PostToolUse",
 ] as const;
 
 /** One provider event the terminal hooks answer, such as `UserPromptSubmit`. */
@@ -20,7 +21,8 @@ export interface HostedTerminalHookEvent {
   /**
    * Limits a `SessionStart` handler to the sources the worktree's own hooks leave out, such as
    * `resume|compact`, so no source runs Lervo twice; absent, the handler answers every source. A
-   * `PreToolUse` handler must name the tools whose writes Lervo claims, such as `Edit|Write`.
+   * `PreToolUse` handler must name the tools whose writes Lervo claims, such as `Edit|Write`, and a
+   * `PostToolUse` handler the tools whose shell commands Lervo observes, such as `Bash`.
    */
   readonly matcher?: string;
 }
@@ -34,6 +36,11 @@ export interface HostedTerminalHooks {
    * as the claim handler, so a launcher that no server answers can defer it without reading it.
    */
   readonly claimCommand?: string;
+  /**
+   * The command that answers `PostToolUse`, required with that event: the terminal command marked
+   * as the observation handler, which records the forge events a call's own command made.
+   */
+  readonly observeCommand?: string;
 }
 
 /**
@@ -74,13 +81,18 @@ export function hostedSessionHooksProblem(hooks: HostedSessionHooks): string | n
     (terminal.claimCommand === undefined || !validCommand(terminal.claimCommand))
   )
     return "A PreToolUse terminal hook needs a claim command of 1 to 1,024 characters.";
+  if (
+    names.includes("PostToolUse") &&
+    (terminal.observeCommand === undefined || !validCommand(terminal.observeCommand))
+  )
+    return "A PostToolUse terminal hook needs an observe command of 1 to 1,024 characters.";
   for (const event of terminal.events) {
-    if (event.name === "PreToolUse") {
+    if (event.name === "PreToolUse" || event.name === "PostToolUse") {
       if (
         event.matcher === undefined ||
         !/^[A-Z][A-Za-z]*(?:\|[A-Z][A-Za-z]*){0,7}$/u.test(event.matcher)
       )
-        return "A PreToolUse terminal hook takes a matcher of one to eight tool names.";
+        return `A ${event.name} terminal hook takes a matcher of one to eight tool names.`;
     } else if (
       event.matcher !== undefined &&
       (event.name !== "SessionStart" || !/^[a-z]+(?:\|[a-z]+){0,7}$/u.test(event.matcher))

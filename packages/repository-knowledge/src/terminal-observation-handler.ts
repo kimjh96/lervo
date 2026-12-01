@@ -1,8 +1,11 @@
 // The observation handler in a repository's provider settings (ADR-0696 part 2): one
 // `PostToolUse` group whose only handler runs Lervo's terminal hook with `--observe`, for the
 // tools that run shell commands, so a session's own `gh` and `git push` calls are recorded.
+import { parse, type ParseError } from "jsonc-parser";
+
 import { mergeLervoHandlerGroup } from "./terminal-handler-group.js";
 import type { TerminalIntegrationProvider } from "./terminal-integration-contract.js";
+import { isObject } from "./terminal-integration-files.js";
 
 /**
  * The tools each provider's post-tool hook sends for observation, matching the adapter's shell
@@ -36,5 +39,28 @@ export function mergeObservationHandler(
     command,
     matcher,
     timeoutSeconds: OBSERVATION_HOOK_TIMEOUT_SECONDS,
+  });
+}
+
+/**
+ * Whether one of a session's settings files already runs the observation handler for `matcher`,
+ * so a hosted session does not add a second one.
+ */
+export function observationHandlerCovered(settings: readonly string[], matcher: string): boolean {
+  return settings.some((text) => {
+    const errors: ParseError[] = [];
+    const root: unknown = parse(text, errors, { allowTrailingComma: true });
+    if (errors.length > 0 || !isObject(root) || !isObject(root.hooks)) return false;
+    const groups = root.hooks.PostToolUse;
+    return (
+      Array.isArray(groups) &&
+      groups.some(
+        (group) =>
+          isObject(group) &&
+          group.matcher === matcher &&
+          Array.isArray(group.hooks) &&
+          group.hooks.some((entry) => isObject(entry) && isObservationCommand(entry.command)),
+      )
+    );
   });
 }

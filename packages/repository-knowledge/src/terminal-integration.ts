@@ -59,6 +59,10 @@ export {
   mergeClaimHandler,
 } from "./terminal-claim-handler.js";
 export { KNOWLEDGE_HOOK_TOOLS } from "./terminal-knowledge-handler.js";
+export {
+  OBSERVATION_HOOK_TOOLS,
+  observationHandlerCovered,
+} from "./terminal-observation-handler.js";
 
 export function serializableTerminalIntegrationPlan(plan: TerminalIntegrationPlan): Omit<
   TerminalIntegrationPlan,

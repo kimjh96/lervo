@@ -118,6 +118,8 @@ export const CLAUDE_HOSTED_ENVIRONMENT: Readonly<Record<string, string>> = {
 const TERMINAL_HOOK_TIMEOUT_SECONDS = 30;
 /** Seconds a pre-tool claim may hold a tool call: a served answer, then an in-process one. */
 const CLAIM_HOOK_TIMEOUT_SECONDS = 60;
+/** Seconds the post-tool observation may take: two bounded lookups, never the call's outcome. */
+const OBSERVE_HOOK_TIMEOUT_SECONDS = 15;
 
 /**
  * Claude Code's model aliases by tier. An alias always names the latest model of its line, so a
@@ -150,7 +152,13 @@ export function claudeSessionSettings(command: string, terminal?: HostedTerminal
               command: terminal?.claimCommand ?? terminalCommand,
               timeout: CLAIM_HOOK_TIMEOUT_SECONDS,
             }
-          : { type: "command", command: terminalCommand, timeout: TERMINAL_HOOK_TIMEOUT_SECONDS },
+          : event.name === "PostToolUse"
+            ? {
+                type: "command",
+                command: terminal?.observeCommand ?? terminalCommand,
+                timeout: OBSERVE_HOOK_TIMEOUT_SECONDS,
+              }
+            : { type: "command", command: terminalCommand, timeout: TERMINAL_HOOK_TIMEOUT_SECONDS },
       ],
     };
     hooks[event.name] = [...(hooks[event.name] ?? []), handler];

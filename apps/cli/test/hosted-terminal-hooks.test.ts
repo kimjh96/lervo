@@ -28,12 +28,19 @@ async function folder(files: Record<string, string>): Promise<string> {
   return root;
 }
 
+/** Settings running `command` for `events`; `PostToolUse` runs it as the observation handler. */
 const settings = (events: string[], command = projectCommand) =>
   JSON.stringify({
     hooks: Object.fromEntries(
-      events.map((event) => [event, [{ hooks: [{ type: "command", command, timeout: 30 }] }]]),
+      events.map((event) => [
+        event,
+        event === "PostToolUse"
+          ? [{ matcher: "Bash", hooks: [{ type: "command", command: `${command} --observe` }] }]
+          : [{ hooks: [{ type: "command", command, timeout: 30 }] }],
+      ]),
     ),
   });
+const EVERY_EVENT = ["SessionStart", "UserPromptSubmit", "Stop", "PostToolUse"];
 
 /** A user home without Claude settings, and no host launcher, unless a test says otherwise. */
 async function plan(
@@ -63,8 +70,14 @@ describe("the terminal hooks a hosted session adds", () => {
   it("adds every event in a worktree without hooks, through the CLI when no host launcher exists", async () => {
     expect(await plan(await folder({}))).toEqual({
       command: "lervo terminal hook --provider claude --contract 2",
-      events: [{ name: "SessionStart" }, { name: "UserPromptSubmit" }, { name: "Stop" }],
+      events: [
+        { name: "SessionStart" },
+        { name: "UserPromptSubmit" },
+        { name: "Stop" },
+        { name: "PostToolUse", matcher: "Bash" },
+      ],
       via: "cli",
+      observeCommand: "lervo terminal hook --provider claude --contract 2 --observe",
     });
   });
 
@@ -107,7 +120,7 @@ describe("the terminal hooks a hosted session adds", () => {
 
   it("adds nothing where the project, with comments and a symlinked file, hooks every event", async () => {
     const real = await folder({
-      "settings.json": `// Lervo's hooks\n${settings(["SessionStart", "UserPromptSubmit", "Stop"]).slice(0, -1)},}\n`,
+      "settings.json": `// Lervo's hooks\n${settings(EVERY_EVENT).slice(0, -1)},}\n`,
     });
     const worktree = await folder({ [launcher]: "// launcher\n" });
     await mkdir(join(worktree, ".claude"));
@@ -118,7 +131,7 @@ describe("the terminal hooks a hosted session adds", () => {
   it("counts hooks in the user's settings, and a project hook only while its launcher exists", async () => {
     const home = await folder({
       ".claude/settings.json": settings(
-        ["SessionStart", "UserPromptSubmit", "Stop"],
+        EVERY_EVENT,
         "lervo terminal hook --provider claude --contract 2",
       ),
     });
@@ -126,7 +139,8 @@ describe("the terminal hooks a hosted session adds", () => {
     const noLauncher = await folder({
       ".claude/settings.json": settings(["SessionStart", "UserPromptSubmit", "Stop"]),
     });
-    expect((await plan(noLauncher))?.events).toHaveLength(3);
+    // The three terminal events run the missing launcher, and no file runs the observation handler.
+    expect((await plan(noLauncher))?.events).toHaveLength(4);
   });
 
   it("adds only the SessionStart sources a project's matcher leaves out", async () => {
@@ -139,6 +153,12 @@ describe("the terminal hooks a hosted session adds", () => {
           ],
           UserPromptSubmit: [{ hooks: [{ type: "command", command: projectCommand }] }],
           Stop: [{ hooks: [{ type: "command", command: projectCommand }] }],
+          PostToolUse: [
+            {
+              matcher: "Bash",
+              hooks: [{ type: "command", command: `${projectCommand} --observe` }],
+            },
+          ],
         },
       }),
     });
@@ -149,10 +169,7 @@ describe("the terminal hooks a hosted session adds", () => {
 
   it("adds the claim handler for a claiming conversation, unless the worktree's settings run it", async () => {
     const tools = "Edit|Write|MultiEdit|NotebookEdit|Bash";
-    const hooked = settings(
-      ["SessionStart", "UserPromptSubmit", "Stop"],
-      "lervo terminal hook --provider claude --contract 2",
-    );
+    const hooked = settings(EVERY_EVENT, "lervo terminal hook --provider claude --contract 2");
     expect(await plan(await folder({ ".claude/settings.json": hooked }), { claims: true })).toEqual(
       {
         command: "lervo terminal hook --provider claude --contract 2",
@@ -187,7 +204,7 @@ describe("the terminal hooks a hosted session adds", () => {
     if (planned === undefined) throw new Error("no plan");
     const written = claudeSessionSettings("lervo hosted-hook", planned);
     expect(writtenTerminalHooks(planned, { content: written })).toEqual({
-      events: ["SessionStart", "UserPromptSubmit", "Stop", "PreToolUse"],
+      events: ["SessionStart", "UserPromptSubmit", "Stop", "PreToolUse", "PostToolUse"],
       via: "cli",
     });
   });
