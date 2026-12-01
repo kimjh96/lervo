@@ -66,8 +66,13 @@ export interface ClaimHolder {
 export interface ClaimBranch {
   readonly target: HostedBranchTarget;
   readonly remote: string | null;
-  /** Null when Lervo could not resolve the target before it answered. */
+  /** Null when Lervo could not resolve the target, as for an unresolvable push. */
   readonly name: string | null;
+  /**
+   * For a deferral, the remote-tracking branch's tip before the call ran, or null when it did not
+   * exist; the check afterwards finds the push that replaced exactly this tip.
+   */
+  readonly trackingBefore?: string | null;
 }
 
 /**

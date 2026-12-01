@@ -202,7 +202,7 @@ describe("a branch claim Lervo cannot decide in time", () => {
       code: "workforce_busy",
       state: "deferred",
       paths: [],
-      branch: { name: null },
+      branch: { remote: "origin", name: logFormat },
     });
 
     const next = await answerClaimHook(
@@ -246,6 +246,117 @@ describe("a branch claim Lervo cannot decide in time", () => {
       });
     expect(await stop()).toContain('belongs to the conversation "Log format"');
     expect(await stop()).toBeNull();
+  });
+});
+
+describe("checking a deferred branch claim afterwards", () => {
+  const busy = () => Promise.reject(Object.assign(new Error("busy"), { code: "workforce_busy" }));
+
+  /** The notice the conversation's next claim hook carries, from a write of `file`. */
+  async function nextNotice(conversation: Conversation, file: string): Promise<string | null> {
+    const answer = await answerClaimHook(
+      hookInput(conversation.sessionId, conversation.worktree, "Write", {
+        file_path: resolve(conversation.worktree, file),
+        content: "x",
+      }),
+      "claude",
+      conversation.worktree,
+    );
+    expect(denial(answer)).toBeNull();
+    return notice(answer);
+  }
+
+  async function commitIn(conversation: Conversation, file: string): Promise<string> {
+    await writeFile(resolve(conversation.worktree, file), `${file}\n`);
+    await git(conversation.worktree, "add", file);
+    await git(conversation.worktree, "commit", "-q", "-m", file);
+    return git(conversation.worktree, "rev-parse", "HEAD");
+  }
+
+  it("judges the branch recorded before the call, not the worktree's branch now", async () => {
+    await git(app.repository, "config", "push.default", "upstream");
+    await git(app.second.worktree, "branch", `--set-upstream-to=origin/${logFormat}`);
+    try {
+      await bash(app.second, "git push", { claim: busy });
+    } finally {
+      await git(app.second.worktree, "branch", "--unset-upstream");
+      await git(app.repository, "config", "--unset", "push.default");
+    }
+    // The worktree no longer pushes to the first conversation's branch; the recorded claim does.
+    expect(await nextNotice(app.second, "src/recorded.ts")).toContain(
+      `wrote branch \`${logFormat}\` on \`origin\`, which belongs to the conversation "Log format"`,
+    );
+  });
+
+  it("finds commits a deferred force push dropped, even after a later push", async () => {
+    await git(app.second.worktree, "fetch", "-q", "origin");
+    await git(app.second.worktree, "merge", "-q", "--no-edit", `origin/${logFormat}`);
+    const theirs = await commitIn(app.second, "theirs.txt");
+    await git(app.second.worktree, "push", "-q", "origin", `HEAD:${logFormat}`);
+    // The first conversation's force push goes ahead unchecked and drops that commit.
+    await bash(app.first, `git push --force origin HEAD:${logFormat}`, { claim: busy });
+    await git(app.first.worktree, "push", "-q", "--force", "origin", `HEAD:${logFormat}`);
+    await commitIn(app.first, "later.txt");
+    await git(app.first.worktree, "push", "-q", "origin", `HEAD:${logFormat}`);
+    const afterwards = await nextNotice(app.first, "src/after-force.ts");
+    expect(afterwards).toContain(
+      `\`origin/${logFormat}\` no longer holds \`${theirs.slice(0, 9)}\``,
+    );
+    expect(afterwards).toContain('made in the conversation "Retry budget"');
+  });
+
+  it("takes no other worktree's push for a deferred push that never landed", async () => {
+    await bash(app.first, `git push origin HEAD:${logFormat}`, { claim: busy });
+    // The first conversation's push never runs; the second pushes a fast-forward meanwhile.
+    await git(app.second.worktree, "fetch", "-q", "origin");
+    await git(app.second.worktree, "reset", "-q", "--hard", `origin/${logFormat}`);
+    await commitIn(app.second, "fast-forward.txt");
+    await git(app.second.worktree, "push", "-q", "origin", `HEAD:${logFormat}`);
+    expect(await nextNotice(app.first, "src/never-landed.ts")).toContain(
+      "the branch lost no commit this worktree never had",
+    );
+  });
+
+  it("keeps an entry it could not check, with the cause, and never resolves it", async () => {
+    const log = await ClaimLog.open(claimLogPath());
+    try {
+      log.record({
+        workspaceId: app.second.workspaceId,
+        sessionId: app.second.sessionId,
+        toolUseId: "toolu_gone",
+        decision: "defer",
+        code: "workforce_busy",
+        paths: [],
+        holder: null,
+        branch: {
+          target: {
+            operation: "push",
+            directory: resolve(app.root, "gone"),
+            remote: "origin",
+            source: "HEAD",
+            destination: "lervo/elsewhere",
+            resolvable: true,
+            operand: "HEAD:lervo/elsewhere",
+          },
+          remote: "origin",
+          name: "lervo/elsewhere",
+          trackingBefore: "0".repeat(40),
+        },
+      });
+    } finally {
+      log.close();
+    }
+    const afterwards = await nextNotice(app.second, "src/kept.ts");
+    expect(afterwards).toContain("Lervo could not check `HEAD:lervo/elsewhere`");
+    expect(afterwards).toContain("It checks again at your next tool call");
+    // Later tries check it again without naming it every time.
+    expect(await nextNotice(app.second, "src/kept-again.ts")).toBeNull();
+    const reopened = ClaimLog.openExisting(claimLogPath())!;
+    try {
+      expect(reopened.uncheckedBranchesOf(app.second.sessionId)).toHaveLength(1);
+    } finally {
+      reopened.close();
+    }
   });
 });
 

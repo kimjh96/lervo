@@ -330,6 +330,17 @@ export class ClaimLog {
     return true;
   }
 
+  /**
+   * Marks that Lervo tried a claim again without changing its state, so a later reader can tell a
+   * first try from a repeated one. False when no such claim is kept.
+   */
+  touch(claimId: string, at = new Date()): boolean {
+    const result = this.database
+      .prepare("UPDATE claims SET updated_at = ? WHERE claim_id = ?")
+      .run(at.toISOString(), claimId);
+    return result.changes > 0;
+  }
+
   close(): void {
     this.database.close();
   }

@@ -89,9 +89,19 @@ async function implicitPush(
   // A remote other than the branch's push remote receives the branch under its own name.
   if (target.remote !== null && named !== pushRemote)
     return branch(target, named, current, sourceCommit);
-  // No push destination: Git refuses the push, unless its push default names none.
   const name = branchName(pushRef);
-  return name === null ? NONE : branch(target, pushRemote || null, name, sourceCommit);
+  if (name !== null) return branch(target, pushRemote || null, name, sourceCommit);
+  // `%(push)` is empty where Git may still push the branch under its own name: with
+  // `push.autoSetupRemote` and no upstream, or a fetch refspec that does not cover the branch,
+  // as in a single-branch clone. Claiming a push Git then refuses costs nothing.
+  const remote = pushRemote || (await defaultRemote(git));
+  return remote === null ? NONE : branch(target, remote, current, sourceCommit);
+}
+
+/** The remote a push with none named goes to when the branch has none: `origin`, if it exists. */
+async function defaultRemote(git: Git): Promise<string | null> {
+  const remotes = ((await git(["remote"])) ?? "").split("\n").filter(Boolean);
+  return remotes.includes("origin") ? "origin" : null;
 }
 
 function branch(

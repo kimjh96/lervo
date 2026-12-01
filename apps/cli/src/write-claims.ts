@@ -15,6 +15,7 @@ import {
   withNotice,
 } from "./branch-claim-deferral.js";
 import { recheckUncheckedBranches, uncheckedBranchClaims } from "./branch-claim-recheck.js";
+import { startBranchSnapshot } from "./branch-claim-snapshot.js";
 import {
   defaultClaimingConversationPorts,
   findClaimingConversation,
@@ -203,6 +204,11 @@ export async function answerPreToolUse<Session extends WritingSession>(input: {
   );
   const deadline = performance.now() + decisionMs;
   const answered = new AbortController();
+  // A deferred branch claim keeps the branches resolved here, before the call runs.
+  const snapshot =
+    claims && (intent.branches?.length ?? 0) !== 0
+      ? startBranchSnapshot(intent.branches!, answered.signal)
+      : null;
   let session: Session | null = null;
   let deciding: Promise<ClaimDecision> | undefined;
   const decide = async (): Promise<ClaimDecision> => {
@@ -258,6 +264,7 @@ export async function answerPreToolUse<Session extends WritingSession>(input: {
             intent,
             conversationFound: session !== null,
             paths: await repositoryPaths(intent.targets, workingDirectory).catch(() => []),
+            snapshot: await snapshot?.settledBy(deadline),
           });
   const writing = session as WritingSession | null;
   if (decision.decision !== "allow" && writing !== null && input.record !== undefined) {

@@ -156,6 +156,29 @@ describe("resolveBranchTarget", () => {
     );
   });
 
+  it("claims the current branch on origin when the push names no destination", async () => {
+    // `push.autoSetupRemote` pushes a branch with no upstream, though `%(push)` is empty.
+    const d = resolve(root, "d");
+    await git(repository, "worktree", "add", "-q", "-b", "feat", d);
+    expect(await git(d, "for-each-ref", "--format=%(push)", "refs/heads/feat")).toBe("");
+    expect(await resolved(target(d, { remote: null }))).toBe("origin/feat");
+    // A single-branch clone's fetch refspec does not cover the branch it pushes.
+    const clone = resolve(root, "single");
+    await execute("git", [
+      "clone",
+      "-q",
+      "--single-branch",
+      "--branch",
+      "main",
+      resolve(root, "remote.git"),
+      clone,
+    ]);
+    await git(clone, "switch", "-q", "-c", "topic");
+    await git(clone, "config", "branch.topic.remote", "origin");
+    await git(clone, "config", "branch.topic.merge", "refs/heads/topic");
+    expect(await resolved(target(clone, { remote: null }))).toBe("origin/topic");
+  });
+
   it("claims nothing for a tag, a missing source, or a push Git would refuse", async () => {
     await git(a, "tag", "v1");
     expect(await resolved(target(a, { source: "v1" }))).toBe("none");

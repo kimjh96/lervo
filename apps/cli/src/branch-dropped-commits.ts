@@ -1,6 +1,7 @@
 // Commits a push would drop that its worktree never had (Lervo ADE coordination, "Branch
 // claims"): the remote-tracking branch's commits the pushed commit lacks, less every commit this
 // worktree's HEAD ever held. What remains came from elsewhere, such as another conversation.
+import { trackingTip } from "./branch-claim-snapshot.js";
 import { runGit } from "./workspace-base-git.js";
 
 /** The most reflog entries a check reads from one worktree. */
@@ -8,12 +9,16 @@ const REFLOG_ENTRIES = 2000;
 /** The most dropped commits a check lists; a refusal names the first few and counts the rest. */
 const DROPPED_COMMITS = 200;
 
-/** The commits `HEAD` held in `worktree`, newest first, or none when Git cannot read them. */
-export function worktreeHeadHistory(worktree: string): Promise<string[]> {
-  return runGit(worktree, ["reflog", "show", "--format=%H", `-n${REFLOG_ENTRIES}`, "HEAD"]).then(
-    (output) => output.split("\n").filter(Boolean),
-    () => [],
-  );
+/** The commits `HEAD` held in `worktree`, newest first. A Git failure throws. */
+export async function worktreeHeadHistory(worktree: string): Promise<string[]> {
+  const output = await runGit(worktree, [
+    "reflog",
+    "show",
+    "--format=%H",
+    `-n${REFLOG_ENTRIES}`,
+    "HEAD",
+  ]);
+  return output.split("\n").filter(Boolean);
 }
 
 /**
@@ -50,12 +55,7 @@ export async function droppedByPush(input: {
   readonly sourceCommit: string | null;
 }): Promise<string[]> {
   if (input.remote === null || input.sourceCommit === null) return [];
-  const tracking = await runGit(input.directory, [
-    "rev-parse",
-    "--verify",
-    "--quiet",
-    `refs/remotes/${input.remote}/${input.branch}^{commit}`,
-  ]).catch(() => null);
+  const tracking = await trackingTip(input.directory, input.remote, input.branch);
   if (tracking === null || tracking === input.sourceCommit) return [];
   return foreignDroppedCommits({
     directory: input.directory,
@@ -73,7 +73,10 @@ export async function worktreeThatMade(
   worktrees: readonly string[],
 ): Promise<string | null> {
   const wanted = new Set(commits);
-  for (const worktree of worktrees)
-    if ((await worktreeHeadHistory(worktree)).some((commit) => wanted.has(commit))) return worktree;
+  for (const worktree of worktrees) {
+    // Another worktree Lervo cannot read only goes unnamed.
+    const history = await worktreeHeadHistory(worktree).catch(() => []);
+    if (history.some((commit) => wanted.has(commit))) return worktree;
+  }
   return null;
 }

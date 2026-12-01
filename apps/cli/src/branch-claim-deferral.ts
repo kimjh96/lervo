@@ -5,7 +5,7 @@
 import type { HostedWriteIntent } from "@lervo/adapter-contract";
 
 import { deferredBranchNotice } from "./branch-claim-message.js";
-import type { ClaimDecision } from "./claim-contract.js";
+import type { ClaimBranch, ClaimDecision } from "./claim-contract.js";
 import { unverifiedClaim } from "./claim-deferral.js";
 
 /** How long before the claim's deadline a recheck of earlier calls stops, so the claim answers. */
@@ -22,31 +22,35 @@ export function claimsAnything(intent: HostedWriteIntent | null): intent is Host
 }
 
 /**
- * The answer for a claim that deferred with `code`: a branch-only call of a found conversation
- * goes ahead with a notice and names its branches for the claim log; anything else is refused as
- * unverified, naming `paths`.
+ * The answer for a claim that deferred with `code`. A branch-only call of a found conversation,
+ * whose branches `snapshot` resolved before the deadline, goes ahead with a notice and names them
+ * for the claim log; one that claims no branch goes ahead as allowed. Anything else is refused as
+ * unverified, naming `paths`: nothing could check it afterwards.
  */
 export function undecidedClaim(input: {
   readonly decided: Extract<ClaimDecision, { decision: "defer" }>;
   readonly intent: HostedWriteIntent;
   readonly conversationFound: boolean;
   readonly paths: readonly string[];
+  /** The branches resolved before the call runs; null when that failed, undefined when it ran late. */
+  readonly snapshot: readonly ClaimBranch[] | null | undefined;
 }): ClaimDecision {
-  const { decided, intent } = input;
+  const { decided, intent, snapshot } = input;
   const branches = intent.branches ?? [];
   const branchOnly =
     branches.length !== 0 && intent.targets.length === 0 && intent.detection !== "undetected";
   if (!branchOnly) return unverifiedClaim(decided.code, input.paths);
-  if (!input.conversationFound)
+  if (!input.conversationFound || snapshot === null || snapshot === undefined)
     return unverifiedClaim(decided.code, [], "the branch this command writes is");
+  if (snapshot.length === 0) return { decision: "allow" };
   return {
     decision: "defer",
     code: decided.code,
     notice: deferredBranchNotice(
       decided.code,
-      branches.map((target) => target.operand),
+      snapshot.map((branch) => branch.target.operand),
     ),
-    branches: decided.branches ?? branches.map((target) => ({ target, remote: null, name: null })),
+    branches: snapshot,
   };
 }
 

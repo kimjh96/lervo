@@ -175,8 +175,9 @@ export function droppedAfterwardsFinding(input: {
 }): string {
   const them = input.commits.length === 1 ? "it" : "them";
   return (
-    `\`${input.operand}\` dropped ${listedCommits(input.commits)} from ` +
-    `\`${input.remote}/${input.branch}\`. ${madeSentence(input.commits, input.madeBy)} Bring ` +
+    `Since \`${input.operand}\`, \`${input.remote}/${input.branch}\` no longer holds ` +
+    `${listedCommits(input.commits)}, which this worktree never had. ` +
+    `${madeSentence(input.commits, input.madeBy)} Bring ` +
     `${them} back: merge or cherry-pick ${them}, then push without force. Tell the owner if you ` +
     `cannot.${droppedChoices(input.commits, input.madeBy, input.claimantAgentId)}`
   );
@@ -184,14 +185,28 @@ export function droppedAfterwardsFinding(input: {
 
 /**
  * The after-the-fact notice of the calls Lervo checked once it could: what it found, or that it
- * found nothing, so the agent knows the earlier unchecked call is now checked.
+ * found nothing, so the agent knows the earlier unchecked call is now checked, and which calls it
+ * could not check yet, with the cause. Empty when there is nothing to say.
  */
-export function afterwardsNotice(findings: readonly string[], clean: number): string {
-  const checked =
-    findings.length === 0
-      ? `Lervo has now checked ${clean === 1 ? "the branch command" : `${clean} branch commands`} ` +
-        `that went ahead unchecked: no other conversation holds the branch, and no commit was ` +
-        `dropped.`
-      : `Lervo has now checked what went ahead unchecked. ${findings.join(" ")}`;
-  return bounded(checked);
+export function afterwardsNotice(input: {
+  readonly findings: readonly string[];
+  readonly clean: number;
+  readonly kept: readonly { readonly operand: string; readonly reason: string }[];
+}): string {
+  const { findings, clean, kept } = input;
+  const parts: string[] = [];
+  if (findings.length !== 0)
+    parts.push(`Lervo has now checked what went ahead unchecked. ${findings.join(" ")}`);
+  else if (clean !== 0)
+    parts.push(
+      `Lervo has now checked ${clean === 1 ? "the branch command" : `${clean} branch commands`} ` +
+        `that went ahead unchecked: no other conversation holds the branch, and the branch lost ` +
+        `no commit this worktree never had.`,
+    );
+  if (kept.length !== 0)
+    parts.push(
+      `Lervo could not check ${kept.map(({ operand, reason }) => `\`${operand}\` (${reason})`).join(", ")} ` +
+        `yet. It checks again at your next tool call or when this turn ends.`,
+    );
+  return parts.length === 0 ? "" : bounded(parts.join(" "));
 }
