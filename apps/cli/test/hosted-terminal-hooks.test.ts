@@ -113,6 +113,22 @@ describe("the terminal hooks a hosted session adds", () => {
     expect(found?.observeEvents).toEqual(["PostToolUseFailure"]);
   });
 
+  it("knows the observation handler by its command, whatever matcher older settings gave it", async () => {
+    // Settings written before the matcher took GitHub tools: adding the handler again would run
+    // it twice for every Bash call.
+    const old = [
+      { matcher: "Bash", hooks: [{ type: "command", command: `${projectCommand} --observe` }] },
+    ];
+    const worktree = await folder({
+      ".claude/settings.json": JSON.stringify({
+        hooks: { PreToolUse: old, PostToolUse: old, PostToolUseFailure: old },
+      }),
+    });
+    expect((await plan(worktree))?.events ?? []).not.toContainEqual(
+      expect.objectContaining({ name: "PostToolUse" }),
+    );
+  });
+
   it("runs the host launcher, quoted as one shell word, only when it is this CLI's launcher", async () => {
     const launcherPath = await hostLauncher();
     const quoted = `'${launcherPath.replaceAll("'", `'"'"'`)}'`;

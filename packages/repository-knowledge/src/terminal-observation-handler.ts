@@ -57,12 +57,14 @@ export function mergeObservationHandler(
 }
 
 /**
- * The events at which a session's settings files do not yet run the observation handler for
- * `matcher`, so a hosted session adds it only there and no event runs it twice.
+ * The events at which a session's settings files do not yet run the observation handler, so a
+ * hosted session adds it only there and no event runs it twice. A handler is known by its command,
+ * whatever its matcher: one written with an older matcher still runs for the shell, so adding a
+ * second would run it twice, and the repository's integration replaces that matcher at its next
+ * write (`mergeObservationHandler`).
  */
 export function observationEventsMissing(
   settings: readonly string[],
-  matcher: string,
 ): (typeof OBSERVATION_HOOK_EVENTS)[number][] {
   const runs = (event: (typeof OBSERVATION_HOOK_EVENTS)[number]) =>
     settings.some((text) => {
@@ -75,7 +77,6 @@ export function observationEventsMissing(
         groups.some(
           (group) =>
             isObject(group) &&
-            group.matcher === matcher &&
             Array.isArray(group.hooks) &&
             group.hooks.some((entry) => isObject(entry) && isObservationCommand(entry.command)),
         )

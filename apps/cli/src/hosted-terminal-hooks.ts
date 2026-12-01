@@ -136,7 +136,7 @@ export async function hostedTerminalHooks(
     events.push({ name: "PreToolUse", matcher: claims });
   // ADR-0696 part 2: a session's own forge events, recorded after each shell call.
   const observed = OBSERVATION_HOOK_TOOLS[provider];
-  const observeEvents = observed === undefined ? [] : observationEventsMissing(settings, observed);
+  const observeEvents = observed === undefined ? [] : observationEventsMissing(settings);
   if (observed !== undefined && observeEvents.length > 0)
     events.push({ name: "PostToolUse", matcher: observed });
   if (events.length === 0) return undefined;
