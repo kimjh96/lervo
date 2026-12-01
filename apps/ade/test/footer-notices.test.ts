@@ -202,7 +202,7 @@ describe("one restart for every pending update", () => {
     unbind();
   });
 
-  it("restarts nothing when the session host offers no restart in time", async () => {
+  it("leaves a later offer to the person, since nobody pressed Restart for it", async () => {
     const fake = fakes({ planned: true });
     let time = 0;
     const unbind = bindPlannedHostRestart(fake.application, fake.replacement, () => time);

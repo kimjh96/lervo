@@ -4,8 +4,13 @@ import { useConnectionStore } from "./store";
 import { restartHost } from "./update";
 
 /**
- * How long a relaunched window waits to offer the session host restart its relaunch planned. A
- * window whose session host never offers it within this time restarts nothing on its own.
+ * How long a relaunched window waits to offer the session host restart its relaunch planned. The
+ * plan lives in the shell's process, so it never outlives a launch; the limit covers a window
+ * whose session host does not offer the restart right away, such as one already current or one
+ * whose core reports nothing. A restart the session host offers later, for example after a CLI
+ * upgrade hours on, is a new offer the person has not pressed, so it must not restart the session
+ * host and stop working agents' turns on its own. 120 s covers a cold start, the connection's
+ * retries, and the core's first report several times over.
  */
 export const PLANNED_HOST_RESTART_MS = 120_000;
 

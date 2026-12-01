@@ -19,7 +19,9 @@ use tauri::{AppHandle, Runtime, State};
 const RESTART_HOST_ARGUMENT: &str = "--restart-host";
 
 /// Whether this instance was launched to restart the session host, until the interface clears it
-/// after handling. It lives in the process, so it survives a reload of the page but no relaunch.
+/// after handling. The shell reads `--restart-host` once at startup and the window reads only this
+/// state, never the arguments, which stay in the process for its whole life; so once cleared, a
+/// reloaded or remounted page restarts nothing again.
 pub struct LaunchPlan {
     host_restart: AtomicBool,
 }
