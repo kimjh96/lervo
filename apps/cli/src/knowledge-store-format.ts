@@ -55,19 +55,24 @@ export function formatKnowledgeSkills(input: {
 }
 
 function share(count: KnowledgeUseCount): string {
-  return count.usedShare === null
-    ? "nothing loaded"
-    : `${count.used}/${count.loaded} sessions (${Math.round(count.usedShare * 100)}%)`;
+  const used =
+    count.usedShare === null
+      ? "unknown"
+      : `${count.used}/${count.loaded} rule loads (${Math.round(count.usedShare * 100)}%)`;
+  return count.loadedUnacknowledged === 0
+    ? used
+    : `${used}; ${count.loadedUnacknowledged} more in sessions with no acknowledgement`;
 }
 
 /**
- * The used share per repository, adapter, and rule. `used` counts only rules an acknowledgement
- * named, so a low share means selection, or naming, needs work, never that a rule was ignored.
+ * The used share per repository, adapter, and rule. A rule load is one rule delivered in full to
+ * one session. `used` counts only rules an acknowledgement named, and only sessions that recorded
+ * an acknowledgement count at all, so a share is unknown until they exist, never zero.
  */
 export function formatKnowledgeUse(use: KnowledgeUseMeasurement): string {
   const lines = [
-    `Owner rules used, of sessions that loaded them: ${share(use.repository)}.`,
-    "Used counts only rules an acknowledgement named (`lervo knowledge ack --applied <rule-id>`).",
+    `Owner rules used, of rule loads in acknowledged sessions: ${share(use.repository)}.`,
+    "A rule load is one rule delivered in full to one session. Used counts only rules an acknowledgement named (`lervo knowledge ack --applied <rule-id>`).",
   ];
   for (const [adapter, count] of Object.entries(use.byAdapter))
     lines.push(`  ${adapter}: ${share(count)}`);

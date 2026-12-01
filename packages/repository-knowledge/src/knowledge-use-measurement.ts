@@ -1,10 +1,15 @@
 /**
  * The used share of owner rules (delivery, "Observing injection and use"): `used` over `loaded`,
- * per rule, per repository, and per adapter. Both count distinct sessions, so a rule loaded twice
- * in one session after a compaction counts once. A rule is `used` in a session only when that
- * session's acknowledgement names it, and only where the session loaded it (invariant 3: nothing
- * is inferred from delivery alone). A named rule the session never loaded is counted apart, since
- * it may have been read some other way.
+ * per rule, per repository, and per adapter. Every count is of rule loads, one per rule per
+ * session, so a rule loaded twice in one session after a compaction counts once; per rule that is
+ * a count of sessions. A rule is `used` in a session only when that session's acknowledgement
+ * names it (invariant 3: nothing is inferred from delivery alone).
+ *
+ * Only a session that recorded an acknowledgement, even one that applied none, can show use or
+ * non-use. A load in a session that never acknowledged anything is counted apart, as
+ * `loadedUnacknowledged`, so a share stays unknown until acknowledgements exist instead of reading
+ * as zero. A named rule the session never loaded is counted apart too, since it may have been read
+ * some other way.
  */
 export interface KnowledgeUseDelivery {
   sessionDigest: string;
@@ -18,12 +23,14 @@ export interface KnowledgeUseAcknowledgement {
 }
 
 export interface KnowledgeUseCount {
-  /** Sessions that received the rule's full text. */
+  /** Rule loads in sessions that acknowledged: one per rule per session. */
   loaded: number;
-  /** Of those, sessions whose acknowledgement named the rule. */
+  /** Of those, loads the session's acknowledgement named. */
   used: number;
-  /** `used` over `loaded`, or null when nothing was loaded. */
+  /** `used` over `loaded`, or null when no acknowledged session loaded anything. */
   usedShare: number | null;
+  /** Rule loads in sessions that never acknowledged, so neither used nor unused is known. */
+  loadedUnacknowledged: number;
 }
 
 export interface KnowledgeUseMeasurement {
@@ -37,11 +44,13 @@ export interface KnowledgeUseMeasurement {
 class Tally {
   loaded = 0;
   used = 0;
+  loadedUnacknowledged = 0;
   count(): KnowledgeUseCount {
     return {
       loaded: this.loaded,
       used: this.used,
       usedShare: this.loaded === 0 ? null : this.used / this.loaded,
+      loadedUnacknowledged: this.loadedUnacknowledged,
     };
   }
 }
@@ -79,9 +88,10 @@ export function measureKnowledgeUse(input: {
   const byRule = new Map<string, Tally>();
   const byRuleAdapter = new Map<string, Map<string, Tally>>();
   for (const [sessionDigest, session] of sessions) {
-    const sessionNamed = named.get(sessionDigest) ?? new Set<string>();
+    // An acknowledgement that applied none still says which rules were used; no record says nothing.
+    const sessionNamed = named.get(sessionDigest);
     for (const ruleId of session.loaded) {
-      const used = sessionNamed.has(ruleId);
+      const used = sessionNamed?.has(ruleId) === true;
       const ruleAdapters = byRuleAdapter.get(ruleId) ?? new Map<string, Tally>();
       byRuleAdapter.set(ruleId, ruleAdapters);
       for (const counter of [
@@ -90,8 +100,11 @@ export function measureKnowledgeUse(input: {
         tally(byRule, ruleId),
         tally(ruleAdapters, session.adapter),
       ]) {
-        counter.loaded += 1;
-        if (used) counter.used += 1;
+        if (sessionNamed === undefined) counter.loadedUnacknowledged += 1;
+        else {
+          counter.loaded += 1;
+          if (used) counter.used += 1;
+        }
       }
     }
   }
