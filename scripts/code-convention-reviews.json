@@ -66,6 +66,13 @@
       "disposition": "cohesive"
     },
     {
+      "path": "packages/application-contract/src/operating-attention.ts",
+      "contentHash": "sha256:b41ca31d7ff3e4249d45367d6033c7bcb25775dfe440efe9b55a9f0d0b1a5ca6",
+      "responsibility": "Operating attention report V1 contract",
+      "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle and documentation, such as the conversation sweep's items, live in their own contract modules and join the union by import.",
+      "disposition": "cohesive"
+    },
+    {
       "path": "packages/deliberation-runtime/src/runtime.ts",
       "contentHash": "sha256:c7239ed7b4ee0bba19ac8c4321fbb93568f2598d1a3ed85456d34ec7cd9d0714",
       "responsibility": "Stateful deliberation lifecycle coordinator",
@@ -123,7 +130,7 @@
     },
     {
       "path": "packages/repository-knowledge-runtime/src/index.ts",
-      "contentHash": "sha256:44c133795d1cc4596df364b1dd1b7cac23c005f15ee6a93931f0faf4ac8f4801",
+      "contentHash": "sha256:e386cc5a10a570bf564d244ebfed60624c07489ba86382f1ef03d2054daef9f6",
       "responsibility": "Repository knowledge runtime public surface",
       "rationale": "A facade of named re-exports only, with no logic, so consumers import the runtime through one package contract. Each export names a current consumer; the knowledge store migration adds one entry per module it exposes.",
       "disposition": "cohesive"

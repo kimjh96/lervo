@@ -27,6 +27,7 @@ export {
   type KnowledgeStoreErrorCode,
 } from "./knowledge-store.js";
 export {
+  knowledgeStoreEmptyHost,
   listKnowledgeRules,
   listKnowledgeSkills,
   readDeliverableKnowledgeRules,

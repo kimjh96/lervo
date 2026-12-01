@@ -176,6 +176,14 @@ button.summary {
   overflow-wrap: anywhere;
 }
 
+/* A command in a detail, such as `lervo knowledge store export`: the mono face, at the detail's
+   size, wrapping inside the 160px sidebar like the rest of the detail. */
+.command {
+  font-family: var(--font-family-mono);
+  font-size: inherit;
+  overflow-wrap: anywhere;
+}
+
 .separator {
   height: 1px;
   margin: var(--space-4) var(--space-8);

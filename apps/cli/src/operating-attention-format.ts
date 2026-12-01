@@ -49,6 +49,12 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
     `${item.role} · ${item.reason}${item.failureCode === null ? "" : ` · ${item.failureCode}${item.httpStatus === null ? "" : ` HTTP ${item.httpStatus}`}`}${item.holderLabel === null ? "" : ` · holder ${item.holderLabel}`}`,
   knowledge_publication: (item) =>
     `${item.failureCode}${item.detail === null ? "" : ` · ${item.detail}`} · occurrences ${item.occurrences}${item.pullRequestUrl === null ? "" : ` · ${item.pullRequestUrl}`}`,
+  conversations_cleaned: (item) =>
+    `${item.count} removed · ${item.bytesFreed} bytes freed · since ${item.since} · ${item.titles.join(", ")}`,
+  conversations_unrecoverable: (item) =>
+    `${item.path} · kept · ${item.reason} · ${item.bytes} bytes · since ${item.since}`,
+  conversation_cleanup_degraded: (item) =>
+    `${item.cause}${item.detail === null ? "" : ` · ${item.detail}`} · since ${item.since}`,
   knowledge_convergence_continuity: (item) =>
     `${item.severity} · ${item.findingCode}${item.detail === null ? "" : ` · ${item.detail}`}`,
 };
