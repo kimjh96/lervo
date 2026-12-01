@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { feedbackEntries } from "./entries-feedback";
 import { sheetEntries } from "./entries-sheets";
 import { MovingRowsDemo } from "./MovingRowsDemo";
+import { ScrollEdgesDemo } from "./ScrollEdgesDemo";
 
 import { Button } from "../src/ui/Button";
 import { FloatingButton } from "../src/ui/FloatingButton";
@@ -132,6 +133,7 @@ export const entries: readonly Entry[] = [
         ),
       },
       { name: "Moving a row", render: () => <MovingRowsDemo /> },
+      { name: "Scroll edges", render: () => <ScrollEdgesDemo /> },
     ],
   },
   {

@@ -31,8 +31,8 @@ export type AgentMemoryEvidence =
   | { kind: "file"; path: string; sha256: string };
 
 /**
- * The events a commitment can wait on (ADR-0695, "The event a commitment waits on is the agent's
- * next turn"). The names are ADR-0695's, so the gate and event resume read the same values.
+ * The events a commitment can wait on (ADR-0696, "The event a commitment waits on is the agent's
+ * next turn"). The names are ADR-0696's, so the gate and event resume read the same values.
  */
 export const AGENT_MEMORY_WAIT_EVENTS = [
   "ci_completed",
@@ -84,7 +84,7 @@ export interface AgentMemoryEntry {
   closesOn: Anchor[];
   /**
    * For a commitment: what it waits on, or absent when it waits on nothing. A commitment without
-   * a wait, or whose awaited event already happened, is actionable (ADR-0695).
+   * a wait, or whose awaited event already happened, is actionable (ADR-0696).
    */
   waitsOn?: AgentMemoryWait | null;
   /** `agent` when written; `role` and `repository` only after it rises (ADR-0693 decision 8). */
@@ -173,7 +173,7 @@ function agentMemoryWaitProblem(entry: AgentMemoryEntry): string | null {
 }
 
 /**
- * Whether an open commitment can be acted on now (ADR-0695): it waits on nothing, or the event it
+ * Whether an open commitment can be acted on now (ADR-0696): it waits on nothing, or the event it
  * waits on already happened. `happened` answers from the recorded events; `unknown` keeps it
  * waiting, so the gate never refuses a turn on a wait it could not check.
  */

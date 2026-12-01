@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_e1e2214792f062659e885e69"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "An agent whose session fails at start no longer shows as working: its session ends as failed, and the conversation that mentioned it shows one line with the reason and the failures in a row."

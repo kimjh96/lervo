@@ -24,10 +24,14 @@ use crate::session::{Command, Fanout, Reply, linger, undelivered};
 use lervo_session_core::ports::{Decoded, Failure, SentImage, StreamDecoder};
 
 mod deliveries;
+mod first_turn;
 mod prepare;
 mod range;
 
+pub(crate) use first_turn::Outcome;
 pub(crate) use prepare::{IndexPlace, StartError, prepare};
+
+use first_turn::FirstTurn;
 
 /// How long a provider may run after closing its output before the session host stops it.
 const EXIT_GRACE: Duration = Duration::from_secs(5);
@@ -66,6 +70,8 @@ struct Native<D> {
     in_turn: bool,
     /// Delivered turns waiting for the running turn, oldest first.
     waiting: VecDeque<(String, String)>,
+    /// Whether the run's provider finished a turn yet, which tells a start failure.
+    first_turn: FirstTurn,
 }
 
 impl<D: StreamDecoder> Native<D> {
@@ -184,6 +190,10 @@ impl<D: StreamDecoder> Native<D> {
             }
         }
         self.apply(vec![Decoded::Conversation(Input::Finish)]);
+        let (unreported, failed_at_start) = self.first_turn.end();
+        if let Some(outcome) = unreported {
+            self.first_turn_ended(outcome);
+        }
         self.drop_waiting();
         process.close_input();
         let exit = match tokio::time::timeout(EXIT_GRACE, process.wait()).await {
@@ -205,10 +215,13 @@ impl<D: StreamDecoder> Native<D> {
             report(code, decoder);
         }
         let exited_cleanly = exit.ok().map(|exit| exit.success);
-        self.fanout.change(SessionEvent::Exited(EndReason::of_exit(
-            stopped,
-            exited_cleanly,
-        )));
+        // A run that never finished a turn ends as failed, not as one that worked and exited.
+        let reason = if failed_at_start && !stopped {
+            EndReason::Failed
+        } else {
+            EndReason::of_exit(stopped, exited_cleanly)
+        };
+        self.fanout.change(SessionEvent::Exited(reason));
         // A session that rested until it stopped does not linger: the next attach finds none, and
         // the interface opens it again, which resumes the provider's session.
         if !idled {
@@ -291,6 +304,9 @@ impl<D: StreamDecoder> Native<D> {
     fn apply(&mut self, decoded: Vec<Decoded>) {
         let mut pending = Vec::new();
         for decoded in decoded {
+            if let Some(outcome) = self.first_turn.observe(&decoded) {
+                self.first_turn_ended(outcome);
+            }
             match decoded {
                 Decoded::Status(event) => {
                     self.flush(&mut pending);
