@@ -28,13 +28,10 @@ Each of these already has a defined no-Hub path. AGENTS.md invariant 1 requires 
    - **ADR-0466, ADR-0467, ADR-0469, ADR-0471, ADR-0602:** amended, not superseded, because each defines a no-Hub path this decision keeps. Gone are Hub mode and its owner lease, the candidate exchange, Hub host records, peer adoption, the Hub permission, migration to Hub mode, unproven coordinates, the Hub long-poll `knowledge` topic, Hub presence as liveness, and the Hub cursor in history checks. Staying are `standalone` coordination, capture without a Hub, delegation continuity, the doctor, local change tokens, presence sockets, and the idle-timer guard.
    - **ADR-0469 and ADR-0473, publication:** a host that owns the repository, proven Hub or `standalone`, probes and keeps publication settings. Until now only a proven Hub host did, so a `standalone` owner committed knowledge that never reached a pull request. A host held read-only on unproven coordinates still gains none.
    - **ADR-0693:** the exchange between hosts, its Hub record kind, sequence, and retention, and the gate that held delivery and recall until the exchange ran are all removed. Delivery and recall open with ADR-0693's rollout step 5. The owner's question on those Hub changes no longer applies.
-4. **Owner rules about a second host.** Four owner rules assume one. Each change below rests on the owner's 2026-12-01 statement as evidence. Each can be undone with `lervo knowledge rules restore <rule-id>` and is reported in the after-the-fact notice. None of the rule wording is rewritten; changing an owner's wording goes through the owner.
-   - `rule_f5f3724f` (resolve Mac and WSL conflicts by coordination, never by restricting to one host) goes dormant: there is no second host to coordinate.
-   - `rule_48c0b1aa` (background knowledge maintenance prefers the always-on WSL host, with Mac failover) goes dormant. It contradicts decision 2.
-   - `rule_304aa249` (new projects receive automatic knowledge maintenance on Mac or WSL) stays active. The Mac alone satisfies it.
+4. **Owner rules about a second host.** Four owner rules assume one.
+   - `rule_48c0b1aa` (WSL first, Mac failover), `rule_f5f3724f` (resolve Mac and WSL conflicts by coordination, never by restricting to one host), and `rule_304aa249` (maintenance on Mac or WSL) are replaced by owner rule `rule_93b79e19`, captured from the owner's 2026-12-01 statement: until the Hub is rebuilt, Lervo runs on one Mac, the Hub, workers, and the WSL host are retired, and knowledge maintenance, new projects included, runs `standalone` on the Mac and still publishes pull requests. Its `replaces` names all three, and the replacement is undone like any other.
    - `rule_53ad90c7` (sidebar footer notices) stays active. Its "Hub disconnect" clause has nothing left to report, and the ADE removes that line in its cleanup pull request. Dropping the clause from the owner's wording is offered to the owner in the learned notice.
-
-   Each rule returns when the owner works on more than one host again.
+   - The duplicate candidate `rule_910e4b50` replaces nothing. It is retired on the Mac after step 5.
 
 5. **Order, each step reversible:**
    1. Sena lists every Hub dependency. Each entry names its replacement and its undo, and Orin reviews the list. The list covers:
@@ -44,7 +41,7 @@ Each of these already has a defined no-Hub path. AGENTS.md invariant 1 requires 
       - the Hub deployment;
       - the ADE's Hub line.
    2. Before anything stops, every project a WSL `lervo-node-*` unit serves is confirmed to have a Mac checkout with a running resident. The owner decides which of those projects move to the Mac. A project that does not move has its pause reported as attention. None stops silently. A repository whose only copy is on the WSL disk, with no remote, is backed up to a recorded location before WSL stops.
-   3. Every open owner-rule candidate on the Hub exchange is applied or resolved.
+   3. Every open owner-rule candidate on the Hub exchange is applied or resolved. `rule_93b79e19` is on `main` as a `Lervo Knowledge` commit, and the three rule files it replaces are gone, because the WSL owner applies it and no owner is left to apply it once WSL stops.
    4. The WSL residents stop, which ends the WSL host's lease, so two hosts never converge one project at once.
    5. The Mac switches each project to `standalone` and verifies one resident cycle per project. Convergence pauses for minutes between steps 4 and 5. The Mac first runs a release that publishes from a `standalone` owner; that release is never installed on WSL while its residents run, since two `standalone` hosts would both publish. The switch backs up and removes the Mac's Hub coordinate sources (`nodes/<projectId>/config.json` and the Hub operator entry), then runs `lervo upgrade`, so derivation chooses `standalone` itself. A hand-edited configuration would become operator-owned and stop being maintained. Each project then shows publication `configured`, or `unavailable` with its cause.
    6. The Hub service stops after a backup of its data, which is kept.
@@ -64,5 +61,5 @@ Each of these already has a defined no-Hub path. AGENTS.md invariant 1 requires 
 - The Mac's resident health shows `standalone` ownership and configured publication for every project, and convergence runs a cycle and opens its knowledge pull request without Hub access.
 - An owner rule stated on the Mac applies locally with no Hub request.
 - No released CLI, resident, or ADE path calls the Hub after step 7. CI fails on an import of a removed Hub package.
-- `rule_f5f3724f` and `rule_48c0b1aa` are dormant with the owner's statement as evidence, and each restore works.
+- `rule_93b79e19` is delivered in place of `rule_48c0b1aa`, `rule_f5f3724f`, and `rule_304aa249`, and `rule_910e4b50` is retired.
 - Between stopping WSL and switching the Mac, no project has knowledge commits from two hosts.
