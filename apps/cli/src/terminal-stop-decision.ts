@@ -1,5 +1,5 @@
 // What a `Stop` answers before the turn is recorded: the conversation's reconciliation (Lervo ADE
-// coordination, "Reconciliation") and the agent's commitment gate (ADR-0695 part 1). Either one's
+// coordination, "Reconciliation") and the agent's commitment gate (ADR-0696 part 1). Either one's
 // block refuses the turn; an allowed turn may carry the gate's `systemMessage`.
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
@@ -30,7 +30,7 @@ export async function answerStopWithoutContext(
 }
 
 /**
- * The `Stop` gate on the agent's commitments (ADR-0695 part 1), joined with the conversation's
+ * The `Stop` gate on the agent's commitments (ADR-0696 part 1), joined with the conversation's
  * reconciliation: either one's block refuses the turn, and both reasons are given.
  */
 export async function gateStop(

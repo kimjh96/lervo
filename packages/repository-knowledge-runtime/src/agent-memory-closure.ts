@@ -62,7 +62,7 @@ function closedResult(
 
 /**
  * Closes the open commitments whose `closesOn` fired, at most `ANCHOR_LIMIT` anchors per call,
- * of one agent when `agentId` names it (the `Stop` gate, ADR-0695) or of every agent. Returns how
+ * of one agent when `agentId` names it (the `Stop` gate, ADR-0696) or of every agent. Returns how
  * many closed; one whose result the evidence check refuses stays open.
  */
 export async function closeFulfilledCommitments(input: {

@@ -125,7 +125,7 @@ interface CommitmentContext {
 
 /**
  * The caller's open commitment that `<item>` names: an argument starting `memory_` is an item ID,
- * any other a subject of the caller's own items (ADR-0695). A refusal always names the item ID.
+ * any other a subject of the caller's own items (ADR-0696). A refusal always names the item ID.
  */
 async function heldCommitment(context: CommitmentContext): Promise<AgentMemoryEntry> {
   const item = context.item;
@@ -231,7 +231,7 @@ async function hand(context: CommitmentContext) {
 const actions = { add, done, wait, hand } as const;
 
 /**
- * `lervo agent commitment add|done|wait|hand` (ADR-0695 part 1): the caller's commitments,
+ * `lervo agent commitment add|done|wait|hand` (ADR-0696 part 1): the caller's commitments,
  * recorded at once through ADR-0693's store write, so its `Stop` gate reads them in the same turn.
  * Agent bookkeeping, never asked of the owner.
  */

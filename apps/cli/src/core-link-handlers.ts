@@ -75,7 +75,7 @@ export interface CoreLinkHandlers {
   settleSend?(sendId: string): Promise<void>;
   /** Notes the owner's turn in a conversation for the send backstop (ADR-0670). */
   noteOwnerTurn?(workspaceId: string): Promise<void>;
-  /** Takes the `Stop` gate's notices of an agent's session in a conversation (ADR-0695). */
+  /** Takes the `Stop` gate's notices of an agent's session in a conversation (ADR-0696). */
   takeCommitmentNotices?(
     agentId: string,
     workspaceId: string | null,

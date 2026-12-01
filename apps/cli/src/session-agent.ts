@@ -1,4 +1,4 @@
-// The agent a provider session runs as (ADR-0695 part 1): only the session's hosted launch record
+// The agent a provider session runs as (ADR-0696 part 1): only the session's hosted launch record
 // names it. A hook the resident context server answers runs with the server's environment, which
 // may name whichever agent started that server, and a command's environment is the caller's own,
 // so neither `LERVO_AGENT_ID` alone identifies the agent.

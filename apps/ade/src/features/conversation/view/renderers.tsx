@@ -159,7 +159,7 @@ const roomMessages: Readonly<Record<string, MessageDescriptor>> = {
   room_rejoin_failed: { id: "room.rejoinFailed" },
   room_resume_unavailable: { id: "room.resumeUnavailable" },
   claim_deferred: { id: "room.claimDeferred" },
-  // The `Stop` gate's lines for the lead (ADR-0695).
+  // The `Stop` gate's lines for the lead (ADR-0696).
   commitment_unfinished: { id: "room.commitmentUnfinished" },
   commitment_gate_unchecked: { id: "room.commitmentGateUnchecked" },
 };

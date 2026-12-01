@@ -1,4 +1,4 @@
-// The `Stop` gate on an agent's commitments (ADR-0695 part 1). An agent session's `Stop` is
+// The `Stop` gate on an agent's commitments (ADR-0696 part 1). An agent session's `Stop` is
 // refused while the agent holds work it can do now, at most three times in one turn; the fourth
 // ends the turn and records `agent.commitment.unfinished`. A gate that could not read the store
 // ends the turn and records `agent.commitment.gate_unchecked`, never a silent pass. Events are
@@ -44,7 +44,7 @@ import {
 import { providerSessionDigest } from "./hosted-session-events.js";
 import { sessionAgentOf, type SessionAgent } from "./session-agent.js";
 
-/** Refusals in one turn; the next `Stop` ends it (ADR-0695, "Bound"). */
+/** Refusals in one turn; the next `Stop` ends it (ADR-0696, "Bound"). */
 export const COMMITMENT_REFUSAL_LIMIT = 3;
 /** The anchor check's share of the `Stop` hook's budget, after the reconciliation's. */
 const ANCHOR_CALL_MS = 4_000;

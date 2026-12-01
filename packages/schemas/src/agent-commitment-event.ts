@@ -2,7 +2,7 @@ import type { FromSchema } from "json-schema-to-ts";
 import { sha256Schema, timestampSchema, workforceAgentIdSchema } from "./common.js";
 
 /**
- * Schema 21: ADR-0695, agents finish what they take. The `Stop` gate records each refusal, the
+ * Schema 21: ADR-0696, agents finish what they take. The `Stop` gate records each refusal, the
  * turn that ended after three, and a gate that could not check; event resume records the event
  * that ended a wait, and routing records a mention redirected to the session holding its task.
  * Each record carries identifiers, enumerated names, and times only: never message, comment, or
@@ -16,7 +16,7 @@ export const agentCommitmentEventTypes = [
   "room.mention.redirected",
 ] as const;
 
-/** The events a commitment can wait on, as ADR-0695 part 2 names them. */
+/** The events a commitment can wait on, as ADR-0696 part 2 names them. */
 export const agentCommitmentWaitEvents = [
   "ci_completed",
   "review_commented",

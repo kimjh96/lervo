@@ -26,7 +26,7 @@ import { readKnowledgeContent, readKnowledgeStore } from "./knowledge-store.js";
 import { agentMemoryWritable } from "./knowledge-store-writability.js";
 
 /**
- * The `Stop` gate's check of one agent's commitments (ADR-0695 part 1), provider-neutral. It reads
+ * The `Stop` gate's check of one agent's commitments (ADR-0696 part 1), provider-neutral. It reads
  * the agent's open commitments, runs one anchor check over what closes them and what they wait on,
  * closes each whose condition already holds as a `result`, and sorts the rest into actionable,
  * waiting, and unchecked. It records nothing itself: the caller records events only from what this
@@ -64,7 +64,7 @@ export interface CommitmentGateInput {
   agentId: string;
   checkAnchors: AnchorCheck;
   checkEvidence: AgentMemoryEvidenceCheck;
-  /** The `agent.commitment.resumed` records event resume (ADR-0695 part 2) wrote. */
+  /** The `agent.commitment.resumed` records event resume (ADR-0696 part 2) wrote. */
   resumed: readonly ResumedCommitmentRecord[];
   /** The reviews and comments observed on a wait's pull request; none until event resume reads them. */
   comments?: (wait: AgentMemoryWait) => readonly ObservedReviewComment[];

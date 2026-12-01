@@ -83,7 +83,7 @@ export class RoomLink {
     /** Absent, the room keeps nothing across a restart, as before. */
     kept?: RoomKept,
     checks?: Omit<TurnCheckRetryPorts, "deliver">,
-    /** The `Stop` gate's lines for a finished turn (ADR-0695); absent, none are shown. */
+    /** The `Stop` gate's lines for a finished turn (ADR-0696); absent, none are shown. */
     private readonly commitmentNotices?: TakeCommitmentNotices,
   ) {
     this.checks =
@@ -384,7 +384,7 @@ export class RoomLink {
     return take(agentId, this.router.conversationOf(sessionId)).then(
       (notices) => ({
         events: commitmentLines(notices, agent, (code, parameters) =>
-          this.router.line(code, parameters),
+          this.router.notice(code, parameters),
         ),
       }),
       () => ({ events: [] }),

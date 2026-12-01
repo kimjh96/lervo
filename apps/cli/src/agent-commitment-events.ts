@@ -1,4 +1,4 @@
-// The `Stop` gate's records (ADR-0695, "Events"): each refusal, a turn that ended after three, and
+// The `Stop` gate's records (ADR-0696, "Events"): each refusal, a turn that ended after three, and
 // a gate that could not check, by identifiers and times only, never commitment text or a session's
 // UUID. They need event schema 21; below it the gate is off and records nothing.
 import { resolve } from "node:path";

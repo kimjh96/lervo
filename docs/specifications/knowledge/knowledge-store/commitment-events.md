@@ -3,7 +3,7 @@
 Status: `active`
 As of: 2026-12-01
 
-These are the five events of [ADR-0695](https://github.com/kimjh96/lervo/pull/886), at event schema 21. They ride on 21, with ADR-0693's agent memory, because they ship in the same CLI release as its readers; if a release ships schema 21 without them, they move to 22. Schemas 1 through 20 reject the types ([event envelope compatibility](../../execution/events-and-privacy/event-envelope-compatibility.md)). Below 21 the store holds no memory, so the `Stop` gate is off and records nothing.
+These are the five events of [ADR-0696](https://github.com/kimjh96/lervo/pull/886), at event schema 21. They ride on 21, with ADR-0693's agent memory, because they ship in the same CLI release as its readers; if a release ships schema 21 without them, they move to 22. Schemas 1 through 20 reject the types ([event envelope compatibility](../../execution/events-and-privacy/event-envelope-compatibility.md)). Below 21 the store holds no memory, so the `Stop` gate is off and records nothing.
 
 Each event is recorded in the repository's event store with `actor.kind: system` and carries `occurredAt`. None carries message text, comment text, commitment text, or a provider session UUID: agents appear by ID, a session only as `providerSessionDigest` (the sha256 of the provider and its session ID, as room events name it), and a commitment by its ADR-0693 item ID (`memory_…`). The payload screen drops any other field before validation.
 
@@ -28,7 +28,7 @@ These three are recorded by the gate ([agent commitments and the Stop gate](agen
 
 ## Event resume and routing
 
-Event resume and one session per task (ADR-0695 parts 2 and 3) record these two. Their payloads are defined here so the gate and their writers read one shape.
+Event resume and one session per task (ADR-0696 parts 2 and 3) record these two. Their payloads are defined here so the gate and their writers read one shape.
 
 ### `agent.commitment.resumed`
 

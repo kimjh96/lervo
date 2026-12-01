@@ -1,5 +1,5 @@
 /**
- * ADR-0695 (schema 21): the `Stop` gate's records, event resume, and a redirected mention keep
+ * ADR-0696 (schema 21): the `Stop` gate's records, event resume, and a redirected mention keep
  * identifiers, enumerated names, and times only, never message, comment, or commitment text, and
  * a session only as its digest.
  */

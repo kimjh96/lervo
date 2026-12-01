@@ -19,7 +19,7 @@ afterEach(async () => {
   );
 });
 
-describe("the Stop gate's lines for a conversation's lead (ADR-0695)", () => {
+describe("the Stop gate's lines for a conversation's lead (ADR-0696)", () => {
   it("shows each notice once, as a room line, when the agent's turn in that conversation ends", async () => {
     const directory = await mkdtemp(join(tmpdir(), "lervo-commitment-lines-"));
     directories.push(directory);

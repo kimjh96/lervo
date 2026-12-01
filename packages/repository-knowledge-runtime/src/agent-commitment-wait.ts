@@ -10,13 +10,13 @@ import {
 } from "@lervo/repository-knowledge";
 
 /**
- * Whether a commitment's wait ended (ADR-0695, "When a wait ends"): the one place Lervo decides it,
+ * Whether a commitment's wait ended (ADR-0696, "When a wait ends"): the one place Lervo decides it,
  * for the `Stop` gate and for event resume alike. This module holds the function and every type
  * its input names, so both read one contract.
  */
 export type { PullRequestCiSummary };
 
-/** An `agent.commitment.resumed` record, as the wait reads it (ADR-0695, "Events"). */
+/** An `agent.commitment.resumed` record, as the wait reads it (ADR-0696, "Events"). */
 export interface ResumedCommitmentRecord {
   readonly itemId: string;
   readonly event: AgentMemoryWaitEvent;
@@ -38,7 +38,7 @@ export interface ObservedReviewComment {
 /**
  * One version of an item on the commitment's subject, of the holder or any other agent: every
  * agent's current version, and the earlier ones the store keeps, oldest first. A giver's hand-off
- * `decision` (`Handed to <agent ID>`) and its `recordedAt`, the hand-off time, are among them.
+ * `decision` (`Handed to <agent ID>.`) and its `recordedAt`, the hand-off time, are among them.
  */
 export interface CommitmentHistoryVersion {
   readonly itemId: string;
@@ -211,7 +211,7 @@ function answered(input: CommitmentWaitInput): boolean {
 }
 
 /**
- * Whether a commitment's wait ended, still waits, or could not be checked (ADR-0695):
+ * Whether a commitment's wait ended, still waits, or could not be checked (ADR-0696):
  *
  * - a wait two agents hold after an unfinished hand-off is unchecked, `handoff_incomplete`;
  * - `pr_merged`, `pr_closed`, `tag_published`, and `ci_completed` are states, from the anchor

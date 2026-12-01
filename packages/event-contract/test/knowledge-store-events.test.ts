@@ -230,7 +230,7 @@ describe("the knowledge store (schemas 19 through 21, ADR-0687, ADR-0693)", () =
         );
   });
 
-  it("adds only ADR-0695's types at 21, so a writer moves from 20 to 21 with every type it wrote", () => {
+  it("adds only ADR-0696's types at 21, so a writer moves from 20 to 21 with every type it wrote", () => {
     expect(agentMemoryEventSchemaVersion).toBe(21);
     expect(eventTypesV21).toEqual([...eventTypesV20, ...agentCommitmentEventTypes]);
   });

@@ -15,7 +15,7 @@ import {
 
 useCommitmentFixture();
 
-describe("lervo agent commitment (ADR-0695 part 1)", () => {
+describe("lervo agent commitment (ADR-0696 part 1)", () => {
   it("takes the caller from the session's agent, refusing --agent and an unidentified session", async () => {
     const { root, juno, orin } = await repository();
     const add = ["add", "--subject", "release/0.78", "--closes-on", "pr:o/r#5"];

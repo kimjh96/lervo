@@ -22,7 +22,7 @@ export type Anchor =
   | { readonly kind: "file"; readonly path: string; readonly sha256: string };
 
 /**
- * The checks on one commit of a pull request (ADR-0695, `ci_completed`): the anchor's `commit`
+ * The checks on one commit of a pull request (ADR-0696, `ci_completed`): the anchor's `commit`
  * when it names one, else the pull request's current head. Absent until a probe reads checks.
  */
 export interface PullRequestCiSummary {

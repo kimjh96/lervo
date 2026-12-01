@@ -1,4 +1,4 @@
-// The room lines the `Stop` gate leaves for a conversation's lead (ADR-0695 part 1): a turn that
+// The room lines the `Stop` gate leaves for a conversation's lead (ADR-0696 part 1): a turn that
 // ended with work its agent could still do, and a turn whose gate could not check. The hook
 // records each as a notice; the session's finished turn shows it here, once.
 import type { HostedDecodedEvent } from "@lervo/adapter-contract";

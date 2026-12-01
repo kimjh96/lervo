@@ -1,4 +1,4 @@
-// The entries `lervo agent commitment` writes (ADR-0695 part 1): each one an ADR-0693 entry on
+// The entries `lervo agent commitment` writes (ADR-0696 part 1): each one an ADR-0693 entry on
 // the caller's subject, recorded through the same store write and evidence check as
 // `lervo agent memory record`. Nothing here reads the store or the forge.
 import {

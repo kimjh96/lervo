@@ -1,4 +1,4 @@
-// The lines the `Stop` gate leaves for a conversation's lead (ADR-0695 part 1): a turn that ended
+// The lines the `Stop` gate leaves for a conversation's lead (ADR-0696 part 1): a turn that ended
 // after three refusals with work its agent could still do, and a turn whose gate could not check.
 // The hook records one here; the core shows it as a room line when that session's turn finishes.
 // Host-local and owner-only, beside the pending sends, and never holding commitment text.

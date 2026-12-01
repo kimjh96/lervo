@@ -113,7 +113,7 @@ async function add(root: string, environment: NodeJS.ProcessEnv, subject: string
   expect(added.code, JSON.stringify(added.output)).toBe(0);
 }
 
-describe("the Stop gate on an agent's commitments (ADR-0695 part 1)", () => {
+describe("the Stop gate on an agent's commitments (ADR-0696 part 1)", () => {
   it("refuses naming each commitment, then ends the fourth Stop as unfinished for the lead", async () => {
     const { root, juno } = await repository();
     const session = caller(juno);

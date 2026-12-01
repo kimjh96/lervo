@@ -386,12 +386,8 @@ export class RoomRouter {
     return this.closings.interrupt(context, turn);
   }
 
-  /** A Lervo line in a session's conversation, such as the `Stop` gate's (ADR-0695). */
-  line(code: string, parameters: Record<string, string | number>): HostedDecodedEvent {
-    return this.notice(code, parameters);
-  }
-
-  private notice(code: string, parameters: Record<string, string | number>): HostedDecodedEvent {
+  /** A Lervo line in a session's conversation, such as the `Stop` gate's (ADR-0696). */
+  notice(code: string, parameters: Record<string, string | number>): HostedDecodedEvent {
     return {
       kind: "item",
       content: { kind: "lervo_notice", code, parameters },

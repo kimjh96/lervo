@@ -129,7 +129,7 @@ const ci = (summary: Partial<PullRequestCiSummary>): PullRequestCiSummary => ({
   ...summary,
 });
 
-describe("whether a commitment's wait ended (ADR-0695)", () => {
+describe("whether a commitment's wait ended (ADR-0696)", () => {
   it("reads pull request and tag states, ending a state that held before the wait began", () => {
     const merged = waitOn("pr_merged");
     expect(commitmentWaitOutcome(input(merged, { anchorStates: prWith("merged") }))).toEqual({

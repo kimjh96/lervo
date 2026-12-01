@@ -82,7 +82,7 @@ export async function completeTerminalHookTurn({
   io: CliIo;
   /** ADR-0636: called once the turn's repository is captured; a served Stop may answer then. */
   onRepositoryCaptured?: () => void;
-  /** The reconciliation's and commitment gate's block, or an allowed end's message (ADR-0695). */
+  /** The reconciliation's and commitment gate's block, or an allowed end's message (ADR-0696). */
   stop?: CommitmentGateAnswer;
 }): Promise<number> {
   const lifecycle = await timing.measure("lifecycle_inspection", () =>

@@ -1,4 +1,4 @@
-// The `Stop` gate's per-session state (ADR-0695 part 1): how many times it refused the turn that
+// The `Stop` gate's per-session state (ADR-0696 part 1): how many times it refused the turn that
 // runs now, and the unchecked waits its last allowed `Stop` named, which the session's next
 // prompt carries once. Host-local and owner-only, keyed by the session's digest, never its UUID.
 // The count never depends on a provider's `stop_hook_active`: the next prompt resets it, and a

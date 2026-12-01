@@ -59,7 +59,7 @@ function envelope(type: EventType, schemaVersion: number, payload: Record<string
   };
 }
 
-describe("ADR-0695 commitment events (schema 21)", () => {
+describe("ADR-0696 commitment events (schema 21)", () => {
   it("are event types only from schema 21, so a schema-20 envelope carrying one is refused", () => {
     expect(agentCommitmentEventSchemaVersion).toBe(21);
     for (const type of types)

@@ -1,4 +1,4 @@
-// A repository for the ADR-0695 commitment tests: a Git checkout whose event writer is activated
+// A repository for the ADR-0696 commitment tests: a Git checkout whose event writer is activated
 // at a schema, with two hired agents, and the environment an agent's session runs commands in.
 import { execFile } from "node:child_process";
 import { mkdtemp, realpath, rm } from "node:fs/promises";

@@ -227,7 +227,7 @@ export function parseAgentMemoryEntry(bytes: Uint8Array): AgentMemoryEntry | nul
 const HANDED_TO = /^Handed to (agt_[a-f0-9]{24})\.$/u;
 
 /**
- * The text of a giver's `decision` after `lervo agent commitment hand` (ADR-0695): it names the
+ * The text of a giver's `decision` after `lervo agent commitment hand` (ADR-0696): it names the
  * receiver, and the version's `recordedAt` is the hand-off time, so event resume follows the
  * chain of holders back without a new field.
  */

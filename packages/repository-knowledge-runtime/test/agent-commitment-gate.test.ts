@@ -129,7 +129,7 @@ async function record(storage: ProjectStorage, ...entries: AgentMemoryEntry[]) {
 
 const id = (subject: string, owner = agentId) => agentMemoryItemId(owner, subject);
 
-describe("the Stop gate's commitment check (ADR-0695 part 1)", () => {
+describe("the Stop gate's commitment check (ADR-0696 part 1)", () => {
   it("is off where the store writes below schema 21, distinct from a store it cannot read", async () => {
     const below = await project(20);
     expect(await gate(below, []).result).toEqual({ status: "off" });

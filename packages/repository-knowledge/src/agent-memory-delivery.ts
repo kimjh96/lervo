@@ -87,7 +87,7 @@ export function anchorLabel(anchor: Anchor): string {
 }
 
 /**
- * What a wait is on, as session start and the `Stop` gate name it (ADR-0695): `waiting on
+ * What a wait is on, as session start and the `Stop` gate name it (ADR-0696): `waiting on
  * ci_completed PR #886`, or the awaited agent for `room_answered`.
  */
 export function agentMemoryWaitLabel(wait: AgentMemoryWait): string {

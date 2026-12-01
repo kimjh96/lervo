@@ -85,7 +85,7 @@ async function promptContextWithKnowledge(input: {
         now: new Date(input.occurredAt),
       }),
     ).catch(() => null),
-    // ADR-0695: a prompt begins the turn the commitment gate counts refusals in, and carries the
+    // ADR-0696: a prompt begins the turn the commitment gate counts refusals in, and carries the
     // waits the session's last `Stop` could not check, once. Keyed by the provider session, never
     // by an agent identity a served hook would take from the server's environment.
     withinTerminalDeadline(input.deadlineMs, () =>
