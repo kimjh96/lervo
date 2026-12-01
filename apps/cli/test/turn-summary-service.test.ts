@@ -207,6 +207,7 @@ describe("turn summaries from a session's records", () => {
             // Turn 2 delivers nothing: every rule it could need was already given.
           ],
           observed: [reached("t1", [a]), reached("t1c", [c]), reached("t9", [b])],
+          observable: true,
         },
       },
       digest,
@@ -227,6 +228,7 @@ describe("turn summaries from a session's records", () => {
         deliveries: {
           recorded: [delivery(40_000, "t0", [a], [], "session_start")],
           observed: [reached("t0", [a])],
+          observable: true,
         },
       },
       digest,
@@ -236,6 +238,18 @@ describe("turn summaries from a session's records", () => {
       { prepared: 1, omitted: 0, reached: 1 },
       undefined,
     ]);
+    // An adapter that cannot observe reach leaves `reached` out: unobserved is unknown, not 0.
+    const unobservable = summarizeSessionTurns(
+      {
+        session: [context("evt_u1", 85_000)],
+        usage: [],
+        changes: [],
+        deliveries: { recorded: [delivery(85_100, "tu", [a, b])], observed: [], observable: false },
+      },
+      digest,
+      [{ startedAtMs: 85_000 }],
+    );
+    expect(unobservable.turns[0]?.given.ownerRules).toEqual({ prepared: 2, omitted: 0 });
     // Without the knowledge store's records, Lervo shows no rule counts rather than a guess.
     const unrecorded = summarizeSessionTurns(
       { session: [context("evt_r4", 90_000)], usage: [], changes: [] },

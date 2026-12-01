@@ -20,7 +20,7 @@ export const turnSummarySchema = {
      * Documents Lervo selected for the turn, the workstream revision it gave, and the owner rules
      * the knowledge store recorded for it (ADR-0687 delivery): `prepared` rules delivered during
      * the turn, `omitted` rules a delivery's character budget cut and the turn never received, and
-     * `reached` rules the provider's transcript shows reaching the model. A rule not yet due, by
+     * `reached` rules the provider's transcript shows reaching the model, present only when the session's adapter can observe that. A rule not yet due, by
      * scope or by action, is neither. The counts say delivered, never applied.
      */
     given: {

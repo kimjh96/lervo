@@ -13,6 +13,7 @@ import type { EventEnvelope } from "@lervo/schemas";
 import type { TurnSummary, TurnSummaryResult } from "@lervo/session-host-contract";
 
 import { CommandFailure } from "./command-error-output.js";
+import { knowledgeReading } from "./terminal-knowledge-hooks.js";
 import { terminalProviderSessionDigest } from "./terminal-event-coordinates.js";
 import { locateWorkspaceSession } from "./workspace-launch-service.js";
 
@@ -107,6 +108,11 @@ function runEvents(
 export interface KnowledgeDeliveryRecords {
   readonly recorded: readonly EventEnvelope[];
   readonly observed: readonly EventEnvelope[];
+  /**
+   * Whether the session's adapter can observe a delivery reach the model. Without it, a rule
+   * not observed is unknown, not unreached, so the summary leaves `reached` out.
+   */
+  readonly observable: boolean;
 }
 
 const ids = (value: unknown) =>
@@ -119,8 +125,8 @@ const ids = (value: unknown) =>
  */
 function deliveredOwnerRules(
   deliveries: readonly EventEnvelope[],
-  observed: readonly EventEnvelope[],
-): { prepared: number; omitted: number; reached: number } | undefined {
+  records: KnowledgeDeliveryRecords,
+): { prepared: number; omitted: number; reached?: number } | undefined {
   const delivered = new Set(deliveries.flatMap((event) => ids(payload(event).loadedRuleIds)));
   const cut = new Set(
     deliveries.flatMap((event) =>
@@ -131,9 +137,10 @@ function deliveredOwnerRules(
   );
   for (const ruleId of delivered) cut.delete(ruleId);
   if (delivered.size === 0 && cut.size === 0) return undefined;
+  if (!records.observable) return { prepared: delivered.size, omitted: cut.size };
   const turns = new Set(deliveries.map((event) => payload(event).turnDigest));
   const reached = new Set(
-    observed
+    records.observed
       .filter((event) => turns.has(payload(event).turnDigest))
       .flatMap((event) => ids(payload(event).observedRuleIds)),
   );
@@ -264,9 +271,7 @@ export function summarizeSessionTurns(
           timeOf(event) <= timeOf(context)),
     );
     const ownerRules =
-      delivered === undefined
-        ? undefined
-        : deliveredOwnerRules(delivered, records.deliveries!.observed);
+      delivered === undefined ? undefined : deliveredOwnerRules(delivered, records.deliveries!);
     return summary(context, observed, selected, change, used, ownerRules);
   });
   return { turns };
@@ -378,9 +383,15 @@ async function sessionDeliveries(
     const events = recentEvents(store, types, sinceMs).filter(
       (event) => payload(event).sessionDigest === session,
     );
+    const recorded = events.filter((event) => event.type === types[0]);
+    const observed = events.filter((event) => event.type === types[1]);
     return {
-      recorded: events.filter((event) => event.type === types[0]),
-      observed: events.filter((event) => event.type === types[1]),
+      recorded,
+      observed,
+      // An adapter Lervo reads transcripts for, or a session that already has an observation.
+      observable:
+        observed.length > 0 ||
+        recorded.some((event) => knowledgeReading(String(payload(event).adapter)) !== null),
     };
   } finally {
     await store.close();
