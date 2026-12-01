@@ -20,35 +20,38 @@ export interface Crossing {
   readonly line: { readonly code: string; readonly workspace: string };
 }
 
+/** A report a conversation took: the sub-conversation it came from, and the agent it went to. */
+interface Report {
+  readonly workspaceId: string;
+  readonly reportedTo: string;
+}
+
 /**
  * The reports each conversation took from its sub-conversations, by reporter, so the answer to a
  * report goes back to the sub-conversation it came from.
  */
 export class Crossings {
-  private readonly reported = new Map<string, Map<string, string>>();
+  private readonly reported = new Map<string, Map<string, Report>>();
+
+  /** Whether a turn for `agentId` at the end of a turn in `context` would cross, changing nothing. */
+  crosses(context: RoomContext, agentId: string): boolean {
+    return context.parent?.startedBy === agentId || this.answered(context, agentId) !== undefined;
+  }
 
   /**
    * Where `agentId`, mentioned at the end of a turn in `context`, is reached across conversations,
    * or null when the mention stays in the conversation.
    * - In a sub-conversation, the agent that started it is reached in the conversation it started
    *   it from: the turn is a report.
-   * - In a conversation that took a report from `agentId`, the agent is reached in the
-   *   sub-conversation the report came from: the turn is an answer.
+   * - In a conversation that took a report from `agentId`, the agent the report went to reaches it
+   *   in the sub-conversation the report came from: the turn is an answer.
    */
-  /** Whether a turn for `agentId` at the end of a turn in `context` would cross, changing nothing. */
-  crosses(context: RoomContext, agentId: string): boolean {
-    return (
-      context.parent?.startedBy === agentId ||
-      this.reported.get(context.workspaceId)?.has(agentId) === true
-    );
-  }
-
   crossing(context: RoomContext, agentId: string): Crossing | null {
     const parent = context.parent;
     if (parent !== undefined && parent.startedBy === agentId) {
-      const reporters = this.reported.get(parent.workspaceId) ?? new Map<string, string>();
+      const reporters = this.reported.get(parent.workspaceId) ?? new Map<string, Report>();
       reporters.delete(context.agentId);
-      reporters.set(context.agentId, context.workspaceId);
+      reporters.set(context.agentId, { workspaceId: context.workspaceId, reportedTo: agentId });
       if (reporters.size > REMEMBERED_REPORTS)
         reporters.delete(reporters.keys().next().value as string);
       this.reported.set(parent.workspaceId, reporters);
@@ -59,16 +62,28 @@ export class Crossings {
         line: { code: "reported_to", workspace: parent.workspaceId },
       };
     }
-    const reporters = this.reported.get(context.workspaceId);
-    const below = reporters?.get(agentId);
-    if (below === undefined) return null;
-    reporters?.delete(agentId);
+    const report = this.answered(context, agentId);
+    if (report === undefined) return null;
+    this.reported.get(context.workspaceId)?.delete(agentId);
     return {
-      workspaceId: below,
+      workspaceId: report.workspaceId,
       reason: "answer",
       origin: { code: "answered_from", workspace: context.workspaceId },
-      line: { code: "answered_to", workspace: below },
+      line: { code: "answered_to", workspace: report.workspaceId },
     };
+  }
+
+  /**
+   * The report from `agentId` that a mention of it in `context` answers, or undefined when the
+   * mention stays in the conversation. Only the agent the report went to answers it below. Another
+   * agent's mention, or one for a reporter that has a session here, reaches the reporter here: on
+   * 2026-11-29 a third agent's answer to the product owner went to the owner's session in a
+   * sub-conversation, not the one that asked.
+   */
+  private answered(context: RoomContext, agentId: string): Report | undefined {
+    const report = this.reported.get(context.workspaceId)?.get(agentId);
+    if (report?.reportedTo !== context.agentId || context.sessions.has(agentId)) return undefined;
+    return report;
   }
 }
 

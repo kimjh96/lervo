@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_81a0813a3998250751bc0cdc"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Rooms: only the agent a sub-conversation reported to answers it below, and only for a reporter with no session in the parent; other answers stay where they were asked."
