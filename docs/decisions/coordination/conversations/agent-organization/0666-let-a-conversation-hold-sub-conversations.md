@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-11-29
 Amends: [ADR-0657](0657-let-an-agent-hand-work-to-a-teammates-own-conversation.md) (conversations agents start), [ADR-0644](0644-keep-agent-coordination-in-conversations.md) (reporting back), [Lervo ADE rooms](../../../../specifications/execution/product-surfaces/ade-rooms.md)
+Amended by: [ADR-0695](0695-close-finished-conversations-from-the-core.md) (the core closes finished conversations without a declaration)
 Related: [ADR-0661](0661-let-every-member-of-a-conversation-work-in-it-from-its-own-worktree.md), [ADR-0664](0664-keep-a-working-conversation-working.md)
 
 ## Context
