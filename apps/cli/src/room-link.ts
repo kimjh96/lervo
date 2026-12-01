@@ -114,7 +114,13 @@ export class RoomLink {
     // still open: those whose transcripts show they ended are routed now.
     const read = this.routing.sync();
     this.restored = read;
-    this.track(read.then(() => this.look(undefined, null)));
+    this.track(
+      read.then(() => {
+        // What a process before this one held for a busy session is gone with its memory.
+        this.keep(this.router.lostHeld());
+        return this.look(undefined, null);
+      }),
+    );
   }
 
   /** Looks at the delivered turns still open, off the decoder's path. */
@@ -294,6 +300,9 @@ export class RoomLink {
     sessionId: string | undefined,
     events: readonly HostedDecodedEvent[],
   ): RoomOutput {
+    // A busy session that wrote nothing for the hold limit gets what it held, as one turn that
+    // rides the next decoder answer, as recovered deliveries do.
+    this.track(this.router.releaseDue().then((released) => this.keep(released)));
     if (sessionId === undefined || !this.delivering.has(decoderId)) {
       // A decoder that names no session, or does not route, cannot say whose turn ended. That
       // turn may be a delivered one still open, so every open turn's transcript is asked.

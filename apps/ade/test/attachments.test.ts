@@ -1,9 +1,20 @@
 import { MAX_SENT_IMAGES } from "@lervo/session-host-contract";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createIntl, IntlProvider } from "react-intl";
 import { describe, expect, it, vi } from "vitest";
 
-import { type AttachmentPorts, Attachments } from "../src/features/conversation/model/attachments";
+import { hostKnows } from "../src/features/connection/model/update";
+import {
+  type AttachmentPorts,
+  Attachments,
+  type Waiting,
+} from "../src/features/conversation/model/attachments";
 import { MAX_ATTACHED_FILES } from "../src/features/conversation/model/files";
+import { trayOf } from "../src/features/conversation/view/attachments";
 import { type AttachedFile, ImageFailure, type PreparedImage } from "../src/ports";
+import { AttachmentTray } from "../src/ui/AttachmentTray";
+import { everyMessage } from "./every-message";
 
 const prepared: PreparedImage = { mediaType: "image/png", data: "AAAA", width: 2, height: 1 };
 const file = (path: string, more: Partial<AttachedFile> = {}): AttachedFile => ({
@@ -135,5 +146,40 @@ describe("what waits in an input card", () => {
       "/w/first.ts",
       "/w/later.ts",
     ]);
+  });
+});
+
+describe("an image in the card's tray", () => {
+  const intl = createIntl({ locale: "en", messages: everyMessage });
+  const tray = (waiting: Waiting) => {
+    const shown = trayOf(intl, waiting);
+    return renderToStaticMarkup(
+      createElement(
+        IntlProvider,
+        { locale: "en", messages: everyMessage },
+        createElement(AttachmentTray, {
+          images: shown.images,
+          files: shown.files,
+          onRemove: () => undefined,
+          onOpenImage: () => undefined,
+          onOpenFile: () => undefined,
+        }),
+      ),
+    );
+  };
+
+  it("renders a dropped PNG as its preview through a session host one release older than the app", async () => {
+    // The owner restarted into 0.17.4 while the 0.17.3 session host kept its sessions running.
+    const identity = { hostVersion: "0.17.3", appVersion: "0.17.4", replaceable: true };
+    const card = new Attachments(ports({ described: [file("/w/shot.png")] }).fake, {
+      key: "reply:1",
+    });
+    card.drop("reply:1", ["/w/shot.png"], hostKnows(identity, "images"));
+    await settle();
+    await settle();
+    const markup = tray(card.held("reply:1"));
+    expect(markup).toContain('src="data:image/png;base64,AAAA"');
+    expect(markup).toContain('alt="Image 1, 2 × 1"');
+    expect(markup).not.toContain(">PNG<");
   });
 });

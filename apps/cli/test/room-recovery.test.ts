@@ -279,7 +279,11 @@ function host(readTurn: () => Promise<DeliveredTurnEnd | null>) {
   };
 }
 
-const nothing: HostedDecodedEvent[] = [{ kind: "delta", text: "" }];
+/**
+ * A decoder answer that only carries what waits for one. It decodes nothing: decoded output, even
+ * an empty delta, means the session's turn runs, and a turn for a busy session waits for it.
+ */
+const nothing: HostedDecodedEvent[] = [];
 
 describe("a room that recovers answers after its resident core restarted", () => {
   it("returns the answer of a turn that ended while no process followed it", async () => {

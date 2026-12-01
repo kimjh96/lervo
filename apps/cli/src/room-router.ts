@@ -17,6 +17,8 @@ import { NOTHING, TurnClosing } from "./room-turn-closing.js";
 import type { PendingSend } from "./room-sends.js";
 import type { PendingStart } from "./room-starts.js";
 import { endTurn, followTurn, resumedTurn, type SessionTurn } from "./room-turn.js";
+import type { CheckWaitedAnchors } from "./room-waited-batch.js";
+import { WaitedTurns } from "./room-waited-turns.js";
 import type { TeamAgent } from "./workspace-participants.js";
 
 export type { RoomContext, RoomDelivery } from "./room-delivery.js";
@@ -46,6 +48,8 @@ export class RoomRouter {
   private readonly ownerTurns: OwnerTurns;
   /** Claims and closes delivered turns, so each is routed once between processes. */
   private readonly closings: TurnClosing;
+  /** What a busy session's turn holds back, given to it as one turn when that turn ends. */
+  private readonly waited: WaitedTurns;
 
   constructor(
     private readonly now: () => number = Date.now,
@@ -67,6 +71,25 @@ export class RoomRouter {
       (workspaceId, agentId, sessions) => this.working(workspaceId, agentId, sessions),
     );
     this.closings = new TurnClosing(routing, this.exchange, this.ledger, this.late, this.turns);
+    this.waited = new WaitedTurns(now, newId, routing, this.activity, this.exchange, this.closings);
+  }
+
+  /** How a waited batch checks the anchors its messages name (Lervo ADE rooms). */
+  checkAnchorsWith(check: CheckWaitedAnchors): void {
+    this.waited.checkAnchorsWith(check);
+  }
+
+  /**
+   * The batches of busy sessions that wrote nothing for the hold limit, as after a turn end this
+   * process never saw; they ride the next decoder answer, as recovered deliveries do.
+   */
+  releaseDue(): Promise<RoomDelivery[]> {
+    return this.waited.due();
+  }
+
+  /** Lervo's line for each held delivery a process that ended took with it. */
+  lostHeld(): RoomDelivery[] {
+    return this.waited.lost();
   }
 
   /** Records what the core loaded about a session's conversation. */
@@ -174,10 +197,13 @@ export class RoomRouter {
     // and the message it has so far, and its end is routed as its own.
     const earlier = deliveryId === undefined ? this.taken(sessionId) : undefined;
     const running = earlier?.receipt === undefined ? undefined : earlier;
-    const receipt =
-      deliveryId !== undefined && delivery?.mention !== undefined
-        ? this.exchange.received(sessionId, deliveryId, delivery, delivery.mention)
-        : running?.receipt;
+    const { receipt, members, senders } = this.waited.opening(
+      sessionId,
+      deliveryId,
+      delivery,
+      earlier,
+      running?.receipt,
+    );
     const owned = deliveryId === undefined || delivery?.owner === true;
     // The owner's words written into a running turn leave the delivery that started it.
     const started = deliveryId ?? earlier?.delivery;
@@ -188,6 +214,8 @@ export class RoomRouter {
       receipt,
       ...(delivery?.progress === true ? { progress: true as const } : {}),
       ...(started === undefined ? {} : { delivery: started }),
+      ...(members === undefined ? {} : { members }),
+      ...(senders === undefined ? {} : { senders }),
       // The owner's turns of a session that had not ended its turn stay to be checked.
       ...(owned ? { owner: [...(this.turns.get(sessionId)?.owner ?? [])] } : {}),
       ...(deliveryId !== undefined && delivery === undefined
@@ -282,14 +310,18 @@ export class RoomRouter {
       }
       routed.deliveries.push(...this.unchecked(context, owner, ended?.text ?? null));
       if (ended === null) continue;
-      const finished = this.closings.settle(context, ended);
+      const unseen = this.waited.unseen(sessionId);
+      const finished = this.closings.settle(
+        context,
+        unseen.size === 0 ? ended : { ...ended, unseen },
+      );
       if (finished instanceof Promise) routed.later.push(finished);
       else {
         routed.events.push(...finished.events);
         routed.deliveries.push(...finished.deliveries);
       }
     }
-    return routed;
+    return this.waited.route(sessionId, events, routed);
   }
 
   /** The owner's turn was given to `agentId` with its join, as the interface routes it. */
