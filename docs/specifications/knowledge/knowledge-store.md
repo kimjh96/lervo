@@ -29,12 +29,44 @@ Each clone of a project still activates its own event writer. Once the project's
 
 Every writer of Lervo knowledge asks `knowledgeOwnerWriteRoute` where to write before it writes:
 
-| Writer                             | `repository`                           | `store`                                                                                              | `held`                                                                              |
-| ---------------------------------- | -------------------------------------- | ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| Intake (owner rules)               | The rule file, committed as before     | One version with the rule, its profile, and its lifecycle events; any branch                         | Stays queued with `knowledge_writer_upgrade_pending` attention; retried every cycle |
-| Practice (learned skills)          | The skill file, committed as before    | A `learned_skill` item; a name a skill people wrote takes is refused with `skill_name_taken`         | Waits a minute at a time with `knowledge_writer_upgrade_pending`                    |
-| Freshness                          | The document edit, committed as before | A `document_proposal` item and `knowledge.proposal.recorded` (`stored`); the document is not written | The candidate stays verified                                                        |
-| Canonicalization and normalization | As before                              | Wait as `knowledge_store_convergence_pending`                                                        | Wait as `knowledge_writer_upgrade_pending`                                          |
+| Writer                             | `repository`                           | `store`                                                                                                                                                 | `held`                                                                               |
+| ---------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Intake (owner rules)               | The rule file, committed as before     | One version with the rule, its profile, and its lifecycle events; any branch                                                                            | Stays queued with `knowledge_writer_upgrade_pending` attention; retried every cycle  |
+| Practice (learned skills)          | The skill file, committed as before    | A `learned_skill` item; a name a skill people wrote takes is refused with `skill_name_taken`                                                            | Waits a minute at a time with `knowledge_writer_upgrade_pending`                     |
+| Freshness                          | The document edit, committed as before | A `document_proposal` item on the committed bytes, over any pending proposal, and `knowledge.proposal.recorded` (`stored`); the document is not written | The candidate stays verified                                                         |
+| Canonicalization and normalization | As before                              | Run in the checkout's convergence view; harvest stores items and `document_proposal` items ([below](#convergence-under-store-authority))                | Wait as `knowledge_writer_upgrade_pending`, also on a schema 20 writer under `store` |
+
+## Convergence under store authority
+
+Under `store` authority, canonicalization and normalization keep running, but Lervo never writes the checkout. Each checkout that runs convergence has a convergence view: a linked worktree at `.lervo/state/knowledge/store-view/tree`, registered in `view.json` beside it.
+
+- **Base.** The view's HEAD is a base commit built from plumbing on the checkout's committed HEAD:
+  - every store item that is a repository file, written at its former path;
+  - every owner rule that is not retired or superseded;
+  - every document proposal still pending against those committed bytes;
+  - the repository policy at `repository` authority.
+
+  Convergence there reads what a repository-authority checkout would hold, so every reader, `lervo knowledge lint`, and the verification suites run unchanged. The checkout's uncommitted edits never enter the view. The view moves only when its base's content changes, so a harvest that already stored a result opens no new obligation. A move runs `git clean -fd`, which removes untracked results and keeps ignored state.
+
+- **Writers in the view.** A root inside a registered view, including a canonical workspace under the view's state, gets the `repository` route. Freshness, practice, and intake refuse a view root with `knowledge_store_view_root`, and authority agreement lint skips it. Canonical integration advances the view's own ref, `refs/heads/lervo/knowledge-store-view/<checkout digest>`. That ref is reset on each base move and deleted with the view; the checkout's integration ref is never written. Events, artifacts, and leases are the checkout's, and `lervo knowledge convergence status` reads the view under `store`.
+- **Harvest.** Harvest is the only writer of convergence results to the store. After each turn it compares the view's working tree with its base and writes versions of at most 200 changes. A version never splits a normalization record from its source and outputs.
+  - A file under a moved root becomes its item: `<kind>_<digest of the path>`. An item without an alias gets a `knowledge_path` item that names its path, written in the same version. Where both name an item, the `knowledge_path` item wins.
+  - A document the ownership registry does not mark `lervo_generated`, including one with managed blocks, becomes a document proposal.
+  - Some paths are skipped and reported as attention, once per path and content:
+    - an owner rule or learned skill file (`knowledge_store_view_rule_effect`);
+    - a Lervo-managed file that stays in the repository (`knowledge_store_view_stays_effect`);
+    - a `.lervo` path the inventory does not name (`knowledge_store_view_path_unknown`);
+    - an item over 64 KiB (`knowledge_store_view_item_too_large`);
+    - a link (`knowledge_store_view_path_unsupported`);
+    - the rest of a group with a skipped member (`knowledge_store_view_group_skipped`).
+- **Holds.** Harvest needs event writer schema 21 for `knowledge_path` items and `canonicalization` proposals. Below 21, convergence waits as `knowledge_writer_upgrade_pending`. An effect still in flight is harvested next turn. A view whose effect crashed is removed and rebuilt, because everything in it can be rebuilt. Once the repository is back at `repository` authority, restore and the next worker turn remove the view.
+
+A document proposal is one `document_proposal` item per document and base, `{path, baseHash, contentHash, checkoutDigest, kinds}`. Its base and proposed bytes are in the store's CAS and travel with an export.
+
+- `baseHash` is the document's committed bytes, never a working tree. The proposal is pending in a checkout while that checkout's committed bytes are its base.
+- Later changes to the same base accumulate in the same proposal. Freshness applies its exact hunks over a pending proposal, and the view's base already holds every pending proposal, so neither writer loses the other's change.
+- When the same checkout's base moves, harvest removes that checkout's earlier proposal for the path. Proposals from another checkout stay, because their bases differ.
+- Offering a proposal at the commit gate as a three-way merge of base, staged bytes, and proposal is plan item `pli_17d6f7f9`. So are recording `offered`, `applied` with its commit, and `declined`, and raising `knowledge_proposal_aged` only for pending proposals. A pull request that applies a proposal also deletes that path's frozen-list line.
 
 Intake plans an owner statement against the store's rules, not the files left in the checkout until its cleanup pull request merges. A rule that is not active reads as absent there, so restating it, or returning to its earlier wording, reactivates it with its event instead of reading as already covered.
 

@@ -115,7 +115,7 @@ Each pair marked "none," `git commit --no-verify`, an unbound agent session, a f
 
 The owner delegated this decision to the product owner, who made it on 2026-11-30: Lervo keeps a fix proposal in the store, the next pull request that touches the document applies it, and Lervo never writes repository bytes on its own.
 
-- A freshness or normalization proposal is offered when the session's staged change includes the document it is about. The commit gate or the Stop hook reads the staged paths, so no pre-edit hook is needed.
+- A freshness, normalization, or canonicalization proposal is offered when the session's staged change includes the document it is about. The commit gate or the Stop hook reads the staged paths, so no pre-edit hook is needed. A proposal is based on the document's committed bytes, so the offer merges base, staged bytes, and proposal three ways ([the store contract](../knowledge-store.md#convergence-under-store-authority)).
 - The agent applies the proposal as a separate commit in the same pull request, or declines it with a reason code.
 - A proposal left unapplied for 7 days raises `knowledge_proposal_aged` attention.
 - Each step is recorded as `knowledge.proposal.recorded`, so check 5 can count proposals offered, applied, declined, and aged.
