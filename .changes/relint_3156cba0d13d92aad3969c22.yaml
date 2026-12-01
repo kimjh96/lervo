@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_3156cba0d13d92aad3969c22"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Knowledge: an anchor check tells whether a pull request head, plan item, tag, or file a message names is current, moved, or closed, for room batches and agent memory."
