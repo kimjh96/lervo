@@ -1,5 +1,5 @@
 // The repository, hooks, and records the knowledge delivery tests share (ADR-0687): three owner
-// rule files (required, path-scoped, commit-scoped) in a repository whose writer is at schema 19.
+// rule files (required, path-scoped, commit-scoped) in a repository whose writer is at schema 20.
 import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -80,7 +80,7 @@ export function io(root: string, stdin = "") {
   return { value, stdout, stderr };
 }
 
-/** A committed repository with three owner rule files and its writer at event schema 19. */
+/** A committed repository with three owner rule files and its writer at event schema 20. */
 export async function repository(): Promise<string> {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-knowledge-delivery-"));
   roots.push(root);
@@ -100,7 +100,7 @@ export async function repository(): Promise<string> {
   const plan = io(root, evidence.stdout.join(""));
   expect(
     await runEventContractCommand(
-      ["activate", "--stdin", "--schema-version", "19", "--json"],
+      ["activate", "--stdin", "--schema-version", "20", "--json"],
       plan.value,
     ),
   ).toBe(0);
@@ -108,7 +108,7 @@ export async function repository(): Promise<string> {
   const applied = io(root, evidence.stdout.join(""));
   expect(
     await runEventContractCommand(
-      ["activate", "--stdin", "--schema-version", "19", "--apply", planId, "--json"],
+      ["activate", "--stdin", "--schema-version", "20", "--apply", planId, "--json"],
       applied.value,
     ),
   ).toBe(0);

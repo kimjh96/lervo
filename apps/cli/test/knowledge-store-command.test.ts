@@ -56,7 +56,7 @@ function io(root: string, stdin = "") {
 }
 
 /** A committed repository with one generated owner rule, its writer activated at `schema`. */
-async function repository(schema: 18 | 19 = 19): Promise<string> {
+async function repository(schema: 18 | 19 | 20 = 20): Promise<string> {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-knowledge-store-command-"));
   roots.push(root);
   await applyInitPlan(await createInitPlan({ root, projectId: "prj_knowledgecmd01" }));
@@ -116,7 +116,7 @@ async function migrate(root: string, rules: Map<string, string>) {
       runId: "run_knowledgemigrate1",
       sessionId: "ses_knowledgemigrate1",
       type: "knowledge.migration.recorded",
-      schemaVersion: 19,
+      schemaVersion: 20,
       occurredAt: "2026-11-30T08:00:00.000Z",
       actor: { kind: "system" },
       policyVersion: sha256("lervo.knowledge-store.v1"),
@@ -218,8 +218,9 @@ describe("lervo knowledge rules, skills, and ack (ADR-0687)", () => {
     expect(sessionless.stderr.join("")).toContain("pass --session");
   });
 
-  it("refuses an acknowledgement before the repository activates writer 19", async () => {
-    const root = await repository(18);
+  it("refuses an acknowledgement before the repository activates writer 20", async () => {
+    // Schema 19 is the store's first definition, as 0.76.0 shipped it; records start at 20.
+    const root = await repository(19);
     const output = io(root);
     expect(
       await runKnowledgeAck(["--version", "0", "--json"], output.value, {

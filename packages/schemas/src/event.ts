@@ -17,6 +17,10 @@ import { terminalBaseDeliveryEventTypes } from "./terminal-base-delivery-event.j
 import { roomEventTypes } from "./room-event.js";
 import { coordinationEventTypes, leaseNarrowingEventTypes } from "./coordination-event.js";
 import { knowledgeStoreEventTypes } from "./knowledge-store-event.js";
+import {
+  knowledgeStoreBeforeV20,
+  knowledgeStoreFromV20,
+} from "./knowledge-store-event-versions.js";
 import { agentContextPromotedBeforeV16 } from "./agent-context-event.js";
 import {
   terminalTurnObservedBeforeV17,
@@ -240,7 +244,13 @@ export const eventTypesV17 = [...eventTypesV16, ...terminalUnobservedTurnEventTy
 export const eventTypesV18 = [...eventTypesV17, ...leaseNarrowingEventTypes] as const;
 /** ADR-0687: the Lervo knowledge store, its versions, and their delivery to agents. */
 export const eventTypesV19 = [...eventTypesV18, ...knowledgeStoreEventTypes] as const;
-export const eventTypes = eventTypesV19;
+/**
+ * ADR-0687: the knowledge records as Lervo writes them. Schema 19 stays as 0.76.0 shipped it;
+ * `knowledgeStoreBeforeV20` keeps a delivery's adapter, decision, and missing agent, and the
+ * `rule_profile` item kind, out of it.
+ */
+export const eventTypesV20 = eventTypesV19;
+export const eventTypes = eventTypesV20;
 
 const eventEnvelopeProperties = {
   eventId: eventIdSchema,
@@ -312,6 +322,8 @@ const eventEnvelopeInvariants = [
   terminalContextPreparedBeforeV15,
   agentContextPromotedBeforeV16,
   terminalTurnObservedBeforeV17,
+  knowledgeStoreBeforeV20,
+  knowledgeStoreFromV20,
 ] as const;
 
 export const eventEnvelopeV1Schema = {
@@ -401,6 +413,7 @@ export const eventEnvelopeSchema = {
     { properties: { type: { enum: eventTypesV17 }, schemaVersion: { const: 17 } } },
     { properties: { type: { enum: eventTypesV18 }, schemaVersion: { const: 18 } } },
     { properties: { type: { enum: eventTypesV19 }, schemaVersion: { const: 19 } } },
+    { properties: { type: { enum: eventTypesV20 }, schemaVersion: { const: 20 } } },
   ],
 } as const;
 
@@ -474,7 +487,11 @@ export type EventEnvelopeV19 = Omit<EventEnvelopeV2, "schemaVersion" | "type"> &
   schemaVersion: 19;
   type: (typeof eventTypesV19)[number];
 };
-export type EventEnvelope = Omit<EventEnvelopeV19, "schemaVersion"> & {
+export type EventEnvelopeV20 = Omit<EventEnvelopeV2, "schemaVersion" | "type"> & {
+  schemaVersion: 20;
+  type: (typeof eventTypesV20)[number];
+};
+export type EventEnvelope = Omit<EventEnvelopeV20, "schemaVersion"> & {
   schemaVersion:
     | EventEnvelopeV1["schemaVersion"]
     | EventEnvelopeV2["schemaVersion"]
@@ -494,7 +511,8 @@ export type EventEnvelope = Omit<EventEnvelopeV19, "schemaVersion"> & {
     | 16
     | 17
     | 18
-    | 19;
+    | 19
+    | 20;
 };
 /**
  * `T` with its `events` typed as non-empty `EventEnvelope`s, keeping every other property and any
@@ -506,4 +524,4 @@ export type WithEnvelopeEvents<T> = {
 };
 export type EventTypeV1 = (typeof eventTypesV1)[number];
 export type EventTypeV2 = (typeof eventTypesV2)[number];
-export type EventType = (typeof eventTypesV19)[number];
+export type EventType = (typeof eventTypesV20)[number];

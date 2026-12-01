@@ -54,6 +54,8 @@ const itemKind = {
     "citation",
     "document_proposal",
     "lifecycle_baseline",
+    // A rule's lifecycle profile (ADR-0687 rule lifecycle), from schema 20 only.
+    "rule_profile",
   ],
 } as const;
 const occurredAt = timestampSchema;
@@ -159,32 +161,40 @@ export const knowledgeStoreMergedEventPayloadSchema = payload("knowledge-store-m
   occurredAt,
 });
 
-export const knowledgeDeliveryRecordedEventPayloadSchema = payload("knowledge-delivery-recorded", {
-  sessionDigest,
-  /** `null` for a session no Lervo agent identity names, such as the owner's own terminal. */
-  agentId: { anyOf: [workforceAgentIdSchema, { type: "null" }] },
-  /** The adapter whose hook delivered, such as `claude`, so use is measured per adapter. */
-  adapter: { type: "string", pattern: "^[a-z][a-z0-9-]{0,31}$" },
-  turnDigest: sha256Schema,
-  version,
-  trigger: { enum: ["session_start", "prompt", "tool_call", "gate"] },
-  /** `deny` refused the call with the loaded rules as its reason; it ran after a repeat. */
-  decision: { enum: ["context", "deny"] },
-  selectedRuleIds: itemIds,
-  loadedRuleIds: itemIds,
-  omittedRules: {
-    type: "array",
-    maxItems: 256,
-    items: {
-      type: "object",
-      additionalProperties: false,
-      properties: { itemId, reason: { enum: ["character_limit", "not_applicable"] } },
-      required: ["itemId", "reason"],
+export const knowledgeDeliveryRecordedEventPayloadSchema = payload(
+  "knowledge-delivery-recorded",
+  {
+    sessionDigest,
+    /**
+     * `null` for a session no Lervo agent identity names, such as the owner's own terminal; from
+     * schema 20 only (`knowledgeStoreBeforeV20`).
+     */
+    agentId: { anyOf: [workforceAgentIdSchema, { type: "null" }] },
+    /** The adapter whose hook delivered, such as `claude`, so use is measured per adapter. */
+    adapter: { type: "string", pattern: "^[a-z][a-z0-9-]{0,31}$" },
+    turnDigest: sha256Schema,
+    version,
+    trigger: { enum: ["session_start", "prompt", "tool_call", "gate"] },
+    /** `deny` refused the call with the loaded rules as its reason; it ran after a repeat. */
+    decision: { enum: ["context", "deny"] },
+    selectedRuleIds: itemIds,
+    loadedRuleIds: itemIds,
+    omittedRules: {
+      type: "array",
+      maxItems: 256,
+      items: {
+        type: "object",
+        additionalProperties: false,
+        properties: { itemId, reason: { enum: ["character_limit", "not_applicable"] } },
+        required: ["itemId", "reason"],
+      },
     },
+    outputCharacters: { type: "integer", minimum: 0 },
+    occurredAt,
   },
-  outputCharacters: { type: "integer", minimum: 0 },
-  occurredAt,
-});
+  // Schema 20 requires both; schema 19, as 0.76.0 shipped it, has neither.
+  ["adapter", "decision"],
+);
 
 export const knowledgeDeliveryObservedEventPayloadSchema = payload("knowledge-delivery-observed", {
   sessionDigest,

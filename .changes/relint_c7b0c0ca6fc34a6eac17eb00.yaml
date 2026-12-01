@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_c7b0c0ca6fc34a6eac17eb00"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Record Lervo knowledge from event schema 20 (ADR-0687): schema 19 stays as 0.76.0 shipped it, and lervo upgrade raises the event writer to 20 once every reader supports it, so deliveries, their use, and what reached the model are recorded."

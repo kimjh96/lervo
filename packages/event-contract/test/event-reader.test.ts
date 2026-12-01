@@ -47,7 +47,7 @@ describe("event reader compatibility", () => {
   });
 
   it("distinguishes unsupported versions from invalid supported envelopes", () => {
-    expect(() => readEventEnvelope(event(20))).toThrowError(
+    expect(() => readEventEnvelope(event(21))).toThrowError(
       expect.objectContaining({ code: "event_schema_unsupported" }),
     );
     expect(() => readEventEnvelope({ ...event(2), eventId: "invalid" })).toThrowError(

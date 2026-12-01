@@ -9,11 +9,13 @@ This page lists the implementation pull requests for [ADR-0687](../../../decisio
 
 Each step is its own pull request, reviewed by Orin, with CLI release intent.
 
+The knowledge records start at event schema 20; schema 19 stays as 0.76.0 shipped it. The schema 20 pull request raises `lervo upgrade`'s writer target to 20 in 0.77.0, after delivery (2a) and observation, so the records begin when every reader of a repository reports 20 ([events](events.md)).
+
 1. The store, versions, single writer, conflict rule, events, `lervo knowledge rules`, `skills`, and `ack`, the authority flag, and the B1, B2, and B5 find fixes.
 2. Delivery and enforcement (with Juno), in two pull requests:
    - 2a, delivery: adapter capabilities, the session-start set, the per-session delivered set and its reset on compaction, selection by scope, weight, and relevance within the budgets, `omittedRules`, the pre-tool hook on the first read and before a commit, push, merge, or claim, the once-per-scope deny, the same selection over a repository's rule files while its authority is `repository`, the used share per rule, repository, and adapter, and the B3 and B5 omission tests.
    - 2b, enforcement: change delivery at the next tool call with its latency measurement, the acknowledgement gate, the Git hooks, and the Codex `.codex/hooks.json` entry.
-3. The Hub writer, read-only replicas, the 15-second heartbeat and reachability, the write outbox for held rules and messages, causal request chains, and history merging.
+3. The Hub writer, read-only replicas, the 15-second heartbeat and reachability, the write outbox for held rules and messages, causal request chains, and history merging. The Hub keeps the read contract that events are checked by their envelope only: it does not run received knowledge events through the append path's payload check (`sanitizeEventPayload`) again, so a host on an earlier release never refuses a payload field or item kind a later release added. Hosts that join a Hub have no lowest version, because local execution works without a Hub.
 4. Writers made authority-aware: intake, canonicalization, normalization, freshness proposals, and practice, each routed by `knowledgeOwnerWriteRoute`, which PR 1 adds; a held route queues the rule with `knowledge_writer_upgrade_pending` attention. Capacity parking removed.
 5. The `lervo upgrade` knowledge-store step: plan, apply, verify, restore, history import, the alias table, store export and import, the empty-store notice in the CLI and the ADE, store-mode CI lint, the frozen list, and B4.
 6. Publication, its release holds, and base catch-up removed, after all seven repositories are at `store` authority.

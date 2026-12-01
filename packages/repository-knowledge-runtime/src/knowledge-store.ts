@@ -1,4 +1,4 @@
-import type { EventDraftV19 } from "@lervo/event-contract";
+import type { EventDraftV20 } from "@lervo/event-contract";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   decideKnowledgeWrite,
@@ -15,10 +15,10 @@ import {
 } from "@lervo/repository-knowledge";
 
 /**
- * ADR-0687 events are read by every release that knows event schema 19, and written only once a
+ * ADR-0687 records are read by every release that knows event schema 20, and written only once a
  * repository activates that writer, like every event a new reader must know first.
  */
-export const KNOWLEDGE_STORE_EVENT_SCHEMA_VERSION = 19;
+export const KNOWLEDGE_STORE_EVENT_SCHEMA_VERSION = 20;
 const PAGE = 500;
 const MAXIMUM_ITEM_BYTES = 64 * 1024;
 
@@ -56,7 +56,7 @@ export function readKnowledgeStore(storage: KnowledgeStoreStorage): KnowledgeSto
   return foldKnowledgeStore(events);
 }
 
-/** Whether this repository's writer records schema 19 events yet. */
+/** Whether this repository's writer records schema 20 events yet. */
 export function knowledgeStoreWritable(storage: KnowledgeStoreStorage): boolean {
   return (storage.writableEventSchemaVersion ?? 1) >= KNOWLEDGE_STORE_EVENT_SCHEMA_VERSION;
 }
@@ -64,10 +64,10 @@ export function knowledgeStoreWritable(storage: KnowledgeStoreStorage): boolean 
 /**
  * Where an owner rule captured in this checkout goes (product owner, 2026-12-01). Two clones of a
  * project on one host share its store but each activates its own event writer. Once the project's
- * authority is `store`, a clone whose writer is older than schema 19 can write neither the store
+ * authority is `store`, a clone whose writer is older than schema 20 can write neither the store
  * nor its own rule files, which no store reader reads. Its captured rule is therefore held in its
  * capture queue, with attention that the rule applies after an upgrade, and retried once the
- * follower activates schema 19 there. Nothing is dropped and nothing goes where no one reads it.
+ * follower activates schema 20 there. Nothing is dropped and nothing goes where no one reads it.
  */
 export type KnowledgeOwnerWriteRoute =
   | { route: "repository" }
@@ -93,13 +93,13 @@ function requireWritable(storage: KnowledgeStoreStorage): void {
   if (!knowledgeStoreWritable(storage))
     throw new KnowledgeStoreError(
       "knowledge_store_inactive",
-      "The knowledge store writes event schema 19, which this repository activates once every reader supports it (`lervo upgrade`).",
+      "The knowledge store writes event schema 20, which this repository activates once every reader supports it (`lervo upgrade`).",
     );
 }
 
 function append(
   storage: KnowledgeStoreStorage,
-  type: Extract<EventDraftV19["type"], `knowledge.${string}`>,
+  type: Extract<EventDraftV20["type"], `knowledge.${string}`>,
   payload: Record<string, unknown>,
 ): string {
   const id = sha256(JSON.stringify([type, payload])).slice(7, 39);
