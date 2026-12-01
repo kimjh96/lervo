@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runAgentCommand } from "../src/agent-command.js";
 import { runAgentMemoryCommand } from "../src/agent-memory-command.js";
 import { runEventContractCommand } from "../src/event-contract-command.js";
+import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
 import type { CliIo } from "../src/types.js";
 
 const execute = promisify(execFile);
@@ -43,6 +44,37 @@ afterEach(async () => {
 /** The agent each repository hires; only a registered agent records its memory. */
 let agentId = "";
 let environment: Record<string, string> = {};
+
+const sessionOf = (agent: string) => `0f8a2c1e-9b7d-4e3f-8a6b-${agent.slice(-12)}`;
+
+/** Records the hosted launch of `agent`'s Claude session, which names the agent it runs as. */
+async function launchSession(agent: string): Promise<void> {
+  await recordHostedLaunch(
+    hostedLaunchRecordsPath({ LERVO_USER_STATE_DIRECTORY: stateDirectory }),
+    {
+      schemaVersion: 1,
+      workspaceId: `wsp_${"d".repeat(24)}`,
+      sessionId: sessionOf(agent),
+      provider: "claude",
+      projectId: "prj_agentmemory01",
+      branch: "lervo/agent-memory",
+      conversationMode: "native",
+      argumentDigest: `sha256:${"0".repeat(64)}`,
+      settingsDigest: null,
+      mcpConfigDigest: null,
+      preparedAt: new Date().toISOString(),
+      agentId: agent,
+    },
+  );
+}
+
+/** The environment of `agent`'s hosted Claude session. */
+const sessionEnvironment = (agent: string): Record<string, string> => ({
+  LERVO_AGENT_ID: agent,
+  LERVO_CONVERSATION_ID: `wsp_${"d".repeat(24)}`,
+  LERVO_USER_STATE_DIRECTORY: stateDirectory,
+  CLAUDE_CODE_SESSION_ID: sessionOf(agent),
+});
 
 function io(root: string, stdin = "") {
   const stdout: string[] = [];
@@ -81,7 +113,8 @@ async function repository(schema: 20 | 21 = 21) {
     hired.stderr.join(""),
   ).toBe(0);
   agentId = (JSON.parse(hired.stdout.join("")) as { agentId: string }).agentId;
-  environment = { LERVO_AGENT_ID: agentId, LERVO_CONVERSATION_ID: `wsp_${"d".repeat(24)}` };
+  await launchSession(agentId);
+  environment = sessionEnvironment(agentId);
   return { root, commit: (await git("rev-parse", "HEAD")).stdout.trim() };
 }
 
@@ -170,7 +203,7 @@ describe("lervo agent memory record (ADR-0693)", () => {
     expect((await stored(root)).version).toBe(0);
   });
 
-  it("records only as the calling agent, registered, and never from the owner's terminal", async () => {
+  it("records only as the session's launched agent, registered, and never from the owner's terminal", async () => {
     const { root } = await repository();
     const args = ["record", "--kind", "decision", "--subject", "x", "--text", "y"];
     const refused = async (environment: Record<string, string>, extra: string[] = []) => {
@@ -178,18 +211,22 @@ describe("lervo agent memory record (ADR-0693)", () => {
       expect(await runAgentMemoryCommand([...args, ...extra], output.value, environment)).toBe(1);
       return output.stderr.join("");
     };
-    // The owner's terminal names no agent, so it records none, even naming one.
+    const other = `agt_${"e".repeat(24)}`;
+    // The owner's terminal names no agent and has no launch record, so it records none.
     expect(await refused({}, ["--agent", agentId])).toContain("agent_not_caller");
-    // An agent never writes another agent's memory.
-    expect(await refused(environment, ["--agent", `agt_${"e".repeat(24)}`])).toContain(
+    // Naming the agent without a session Lervo launched for it is not enough.
+    expect(await refused({ ...environment, CLAUDE_CODE_SESSION_ID: sessionOf(other) })).toContain(
       "agent_not_caller",
     );
-    // An identity no agent of the project holds records nothing.
-    expect(await refused({ LERVO_AGENT_ID: `agt_${"e".repeat(24)}` })).toContain(
-      "agent_not_registered",
-    );
+    // The session's launch record, not LERVO_AGENT_ID, says which agent it runs as.
+    expect(await refused({ ...environment, LERVO_AGENT_ID: other })).toContain("agent_not_caller");
+    // An agent never writes another agent's memory.
+    expect(await refused(environment, ["--agent", other])).toContain("agent_not_caller");
+    // A launched identity no agent of the project holds records nothing.
+    await launchSession(other);
+    expect(await refused(sessionEnvironment(other))).toContain("agent_not_registered");
     expect((await stored(root)).version).toBe(0);
-    vi.stubEnv("LERVO_AGENT_ID", agentId);
+    for (const [name, value] of Object.entries(environment)) vi.stubEnv(name, value);
     const routed = io(root);
     expect(
       await runAgentCommand(
@@ -210,6 +247,26 @@ describe("lervo agent memory record (ADR-0693)", () => {
       routed.stderr.join(""),
     ).toBe(0);
     vi.unstubAllEnvs();
+  });
+
+  it("refuses with launch_records_unreadable when the launch records cannot be read", async () => {
+    const { root } = await repository();
+    const path = hostedLaunchRecordsPath({ LERVO_USER_STATE_DIRECTORY: stateDirectory });
+    for (const bytes of ["{ not json", `{"records":${JSON.stringify("x".repeat(1024 * 1024))}}`]) {
+      await writeFile(path, bytes);
+      const refused = io(root);
+      expect(
+        await runAgentMemoryCommand(
+          ["record", "--kind", "decision", "--subject", "x", "--text", "y", "--json"],
+          refused.value,
+          environment,
+        ),
+      ).toBe(1);
+      expect(JSON.parse(refused.stderr.join(""))).toMatchObject({
+        code: "launch_records_unreadable",
+      });
+    }
+    expect((await stored(root)).version).toBe(0);
   });
 
   it("writes no memory while the repository's writer is at 20", async () => {
