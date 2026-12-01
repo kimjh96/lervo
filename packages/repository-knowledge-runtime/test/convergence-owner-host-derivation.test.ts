@@ -146,59 +146,40 @@ describe("owner-host derivation", () => {
     });
   }
 
-  it("moves another project's pinned token to this project's own path, read-only (ADR-0656)", async () => {
+  it("retires a configuration pinned to another project's token (ADR-0694)", async () => {
     for (const unproven of [true, false]) {
       const root = await checkout();
       await borrowed(root, unproven);
-      const result = await derive(root, {
-        project: { projectId: "prj_this", hubSyncEnabled: true },
-        candidates: [],
+      const hostId = (await readConvergenceOwnerHost(root))?.config.hostId;
+      const result = await derive(root, { project: { projectId: "prj_this" }, candidates: [] });
+      expect(result).toMatchObject({
+        derivation: { status: "derived", mode: "standalone", source: "none" },
+        publication: "configured",
       });
-      expect(result).toMatchObject({ derivation: { mode: "hub" }, credentialAbsent: true });
-      expect((await readConvergenceOwnerHost(root))?.config.coordination).toEqual({
-        mode: "hub",
-        hub: { ...hub, bearerTokenFile: ownToken },
+      expect(result).not.toHaveProperty("credentialAbsent");
+      expect((await readConvergenceOwnerHost(root))?.config).toMatchObject({
+        hostId,
+        coordination: { mode: "standalone" },
       });
     }
   });
 
-  it("stays read-only, never standalone, when Hub sync is on and no own candidate exists", async () => {
-    const root = await checkout();
-    await derive(root, {
-      candidates: [
-        {
-          source: "host_repository",
-          hub: { ...hub, bearerTokenFile: ownToken },
-          credential: "absent",
-        },
-      ],
-      probe: async () => ({ failureCode: "token_file_unreadable", httpStatus: null }),
-    });
-    const kept = await derive(root, {
-      project: { projectId: "prj_this", hubSyncEnabled: true },
-      candidates: [],
-    });
-    expect(kept).toMatchObject({
-      derivation: { status: "unchanged", mode: "hub" },
-      credentialAbsent: true,
-    });
-  });
-
-  it("maintains a project without Hub sync standalone when it has no credential of its own", async () => {
+  it("never holds a host on a Hub it has no credential for (ADR-0694)", async () => {
+    const absent = [
+      {
+        source: "host_repository" as const,
+        hub: { ...hub, bearerTokenFile: ownToken },
+        credential: "absent" as const,
+      },
+    ];
     for (const unproven of [true, false]) {
       const root = await checkout();
       // Even coordinates a borrowed token once proved are another project's, so they never stay.
       await borrowed(root, unproven);
       let probes = 0;
       const local = await derive(root, {
-        project: { projectId: "prj_this", hubSyncEnabled: false },
-        candidates: [
-          {
-            source: "host_repository",
-            hub: { ...hub, bearerTokenFile: ownToken },
-            credential: "absent",
-          },
-        ],
+        project: { projectId: "prj_this" },
+        candidates: absent,
         probe: async () => {
           probes += 1;
           return null;
@@ -210,12 +191,18 @@ describe("owner-host derivation", () => {
         hubFailure: null,
       });
     }
+    // A proven Hub whose own source is gone is retired although other checkouts still use it.
+    const proven = await checkout();
+    await derive(proven);
+    expect(
+      (await derive(proven, { project: { projectId: "prj_this" }, candidates: absent })).derivation,
+    ).toMatchObject({ mode: "standalone" });
     // The project's own credential still coordinates it through the Hub.
     const coordinated = await checkout();
     expect(
       (
         await derive(coordinated, {
-          project: { projectId: "prj_this", hubSyncEnabled: false },
+          project: { projectId: "prj_this" },
           probe: async () => null,
         })
       ).derivation,
@@ -279,6 +266,14 @@ describe("owner-host derivation", () => {
     expect((await readConvergenceOwnerHost(root))?.config.publication).toBeUndefined();
   });
 
+  it("keeps the Hub owner's publication setting when the Hub is retired (ADR-0694)", async () => {
+    const root = await checkout();
+    await derive(root);
+    const left = await derive(root, { candidates: [], publication: async () => null });
+    expect(left).toMatchObject({ derivation: { mode: "standalone" }, publication: "configured" });
+    expect((await readConvergenceOwnerHost(root))?.config.publication).toEqual(publication);
+  });
+
   it("never rewrites an operator-written configuration", async () => {
     const root = await checkout();
     await writeHostConfig(root, { hostId: `hst_${"3".repeat(32)}`, label: "mac", mode: "hub" });
@@ -287,7 +282,7 @@ describe("owner-host derivation", () => {
     expect(await readFile(resolve(root, CONVERGENCE_OWNER_HOST_PATH), "utf8")).toBe(before);
   });
 
-  it("follows changed coordinates of a configuration it wrote, and keeps Hub mode when sources vanish", async () => {
+  it("follows changed coordinates of a configuration it wrote, and retires the Hub when sources vanish (ADR-0694)", async () => {
     const root = await checkout();
     await derive(root);
     const moved = { ...hub, baseUrl: "https://hub2.example/" };
@@ -296,10 +291,25 @@ describe("owner-host derivation", () => {
       mode: "hub",
       hub: moved,
     });
+    // A failed probe of a still-named Hub keeps the proven coordinates (ADR-0471).
+    expect(
+      (
+        await derive(root, {
+          candidates: [{ source: "node_runtime", hub: moved }],
+          probe: async () => ({ failureCode: "hub_unreachable", httpStatus: null }),
+        })
+      ).derivation,
+    ).toEqual({ status: "unchanged", mode: "hub", source: "node_runtime" });
+    const hostId = (await readConvergenceOwnerHost(root))?.config.hostId;
     expect((await derive(root, { candidates: [] })).derivation).toEqual({
-      status: "unchanged",
-      mode: "hub",
-      source: "node_runtime",
+      status: "derived",
+      mode: "standalone",
+      source: "none",
+    });
+    expect((await readConvergenceOwnerHost(root))?.config).toMatchObject({
+      hostId,
+      coordination: { mode: "standalone" },
+      publication,
     });
   });
 
