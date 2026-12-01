@@ -2,6 +2,7 @@ import type { HostedDecodedEvent } from "@lervo/adapter-contract";
 import type { AnchorState } from "@lervo/repository-knowledge";
 import { describe, expect, it } from "vitest";
 
+import type { RoomDelivery } from "../src/room-delivery.js";
 import type { RoomEvent } from "../src/room-events.js";
 import { type RoomContext, RoomRouter } from "../src/room-router.js";
 import {
@@ -74,7 +75,7 @@ function room() {
   return { router, recorded, pass, busyCiel, mention };
 }
 
-async function ended(routed: { later: Promise<{ deliveries: { text: string }[] }>[] }) {
+async function ended(routed: { later: Promise<{ deliveries: RoomDelivery[] }>[] }) {
   const later = await Promise.all(routed.later);
   return later.flatMap((item) => item.deliveries);
 }
@@ -99,7 +100,7 @@ describe("turns that wait for a busy session (Lervo ADE rooms, #734)", () => {
 
     // One write of the batch records each mention's receipt, and its end answers each sender.
     const before = recorded.length;
-    router.sent("s-ciel", (batch as { deliveryId: string }).deliveryId, owner(batch?.text ?? ""));
+    router.sent("s-ciel", batch?.deliveryId, owner(batch?.text ?? ""));
     expect(recorded.slice(before).map((event) => event.type)).toEqual([
       "room.mention.delivered",
       "room.mention.delivered",
@@ -238,7 +239,7 @@ describe("turns that wait for a busy session (Lervo ADE rooms, #734)", () => {
     expect(end.deliveries.map((item) => item.agentId)).toEqual(["agt_elio"]);
     // The follow-up comes as the next turn, whose end answers Elio again.
     const [batch] = await ended(end);
-    router.sent("s-ciel", (batch as { deliveryId: string }).deliveryId, owner(batch?.text ?? ""));
+    router.sent("s-ciel", batch?.deliveryId, owner(batch?.text ?? ""));
     const next = router.observe("s-ciel", said("Header fixed."));
     const answers = [
       ...next.deliveries,
