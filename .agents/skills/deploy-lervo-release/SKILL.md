@@ -103,13 +103,28 @@ When a release starts writing a field that older readers reject, such as the mod
 
 A release that raises the event writer target, such as 0.77.0 to schema 20 (ADR-0692), is its own writer. Followers install a public release and run `lervo upgrade` at once, so switch the Hub before the Release is public. Build it from the tagged commit and back up its database first. A repository upgraded before the Hub moves holds with `event_writer_activation_blocked`. That is expected; run `lervo upgrade` there again after the Hub moves. Before deploying, record each repository's `selectedEventSchemaVersion`. A repository at 1 has no saved coordinate to roll back to.
 
-Rollback after a raised target: once any repository writes 20, the rollback floor is 0.77.0, because a 0.76.0 reader refuses that history. Never run `lervo event-contract rollback`: it drops the writer to 1, and the host resident activates 20 again over the backup. Follow ADR-0692's "Rollback" in this order:
+Rollback after a raised target: once any repository writes 20, the rollback floor is 0.77.0, because a 0.76.0 reader refuses that history. Never run `lervo event-contract rollback`: it drops the writer to 1, and the host resident activates 20 again over the backup. Follow ADR-0692's "Rollback". Each repository takes one of three paths. A writer-1 repository is one whose `schema-20/backup.json` shows `coordinate: absent`.
+
+To stop writing 17 through 20 and stay on 0.77.x (writer 16 or later before the deployment only):
 
 1. Copy `schema-20/` out of `.lervo/data`.
-2. Pause the follower.
+2. Run `lervo host upgrade --follow --pause`.
 3. Restore the backup's `event-contract.json`, which selects 16.
-4. Restart the resident and every long-running Lervo process.
-   To go below 0.77.0, which a writer-1 repository always must, first replace `events.sqlite` from the copy. Then move the host knowledge store aside and restore the Hub from its pre-0.77 backup. Run `lervo host upgrade --rollback` last.
+4. Restart the host resident and every long-running Lervo process, then check that `lervo event-contract status --json` selects 16.
+
+To go below 0.77.0 from a repository that had writer 16 or later:
+
+1. Take the four steps above.
+2. Replace `events.sqlite` from the `schema-20/` copy.
+3. Move the host's knowledge store directory aside, and restore the Hub from the database backup taken before its 0.77 switch.
+4. Lower the CLI and the Hub last: the CLI with `lervo host upgrade --rollback <activation-id> --apply`, the Hub by switching back to its previous unit.
+
+A writer-1 repository has no saved coordinate. It cannot stay on 0.77.x with writing stopped, and restarting its resident before it goes down activates 20 again. Its only path:
+
+1. Run `lervo host upgrade --follow --pause`, and stop the host resident service before anything else: `launchctl bootout gui/$(id -u)/com.lervo.knowledge.host` on macOS, or `systemctl --user stop lervo-knowledge-host.service` on WSL.
+2. Replace `events.sqlite` from the `schema-20/` copy, and remove `.lervo/data/event-contract.json`.
+3. Move the host's knowledge store directory aside, and restore the Hub from its pre-0.77 backup.
+4. Lower the CLI and the Hub last, as above. Then start the resident again; 0.76.0 activates its own target, 16.
 
 ## Order across hosts
 
