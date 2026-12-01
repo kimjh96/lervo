@@ -64,6 +64,8 @@ export interface CommitmentWaitInput {
   /** For `review_commented`: every review and comment observed on the wait's pull request. */
   readonly comments: readonly ObservedReviewComment[];
   readonly history: readonly CommitmentHistoryVersion[];
+  /** False when an item on the subject has more versions than `history` holds. */
+  readonly historyComplete: boolean;
   readonly now: Date;
 }
 
@@ -144,17 +146,17 @@ function holderPeriods(input: CommitmentWaitInput, holder: string): HolderPeriod
  */
 function reviewOutcome(input: CommitmentWaitInput, holder: string | null): CommitmentWaitOutcome {
   const since = Date.parse(input.wait.since);
+  const after = input.comments.filter((comment) => Date.parse(comment.at) > since);
+  if (after.some((comment) => comment.authorAgentId === null)) return ENDED;
+  if (after.length === 0) return WAITING;
+  // A chain cut at the history bound may hide an earlier holder's period: never an end.
+  if (!input.historyComplete) return unchecked("handoff_chain_unreadable");
   const periods = holder === null ? [] : holderPeriods(input, holder);
   const own = (comment: ObservedReviewComment, at: number) =>
     periods.some(
       (period) => period.agentId === comment.authorAgentId && period.start <= at && at < period.end,
     );
-  return input.comments.some((comment) => {
-    const at = Date.parse(comment.at);
-    return at > since && !own(comment, at);
-  })
-    ? ENDED
-    : WAITING;
+  return after.some((comment) => !own(comment, Date.parse(comment.at))) ? ENDED : WAITING;
 }
 
 /** A state wait's outcome from the anchor check's answer for the wait's anchor. */

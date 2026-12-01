@@ -89,17 +89,23 @@ function gateAnchors(commitments: readonly StoredAgentMemory[]): Anchor[] {
   return [...anchors.values()];
 }
 
-/** Every version of the items on `subject`, oldest first; throws when one does not read. */
+/**
+ * Every version of the items on `subject`, oldest first, and whether no item had more than the
+ * bound; throws when one does not read.
+ */
 async function subjectHistory(
   storage: KnowledgeStoreStorage,
   subject: string,
   all: readonly StoredAgentMemory[],
-): Promise<CommitmentHistoryVersion[]> {
+): Promise<{ versions: CommitmentHistoryVersion[]; complete: boolean }> {
   const ledger = readKnowledgeStore(storage);
   const versions: CommitmentHistoryVersion[] = [];
+  let complete = true;
   for (const stored of all) {
     if (stored.entry.subject !== subject) continue;
-    const changes = (ledger.history.get(stored.itemId) ?? []).slice(-HISTORY_VERSIONS);
+    const every = ledger.history.get(stored.itemId) ?? [];
+    if (every.length > HISTORY_VERSIONS) complete = false;
+    const changes = every.slice(-HISTORY_VERSIONS);
     for (const change of changes) {
       if (change.contentHash === null) continue;
       const current = change === changes.at(-1);
@@ -110,7 +116,8 @@ async function subjectHistory(
       versions.push({ itemId: stored.itemId, version: change.version, entry, current });
     }
   }
-  return versions.sort((left, right) => left.version - right.version);
+  versions.sort((left, right) => left.version - right.version);
+  return { versions, complete };
 }
 
 const isCommitment = (stored: StoredAgentMemory) => stored.entry.kind === "commitment";
@@ -147,7 +154,8 @@ async function sortCommitments(
         anchorStates: states,
         resumed: input.resumed,
         comments: input.comments?.(wait) ?? [],
-        history,
+        history: history.versions,
+        historyComplete: history.complete,
         now: input.now,
       });
       if (outcome.outcome === "unchecked")

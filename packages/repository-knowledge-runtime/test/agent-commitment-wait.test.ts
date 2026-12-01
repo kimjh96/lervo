@@ -89,6 +89,7 @@ function input(
     resumed: [],
     comments: [],
     history: history(juno, wait),
+    historyComplete: true,
     now: new Date(at(1)),
     ...overrides,
   };
@@ -212,6 +213,20 @@ describe("whether a commitment's wait ended (ADR-0695)", () => {
     expect(outcome([{ at: at(25), authorAgentId: juno }], back)).toEqual({ outcome: "waiting" });
     expect(outcome([{ at: at(15), authorAgentId: juno }], back)).toEqual({ outcome: "ended" });
     expect(outcome([{ at: at(15), authorAgentId: haru }], back)).toEqual({ outcome: "waiting" });
+  });
+
+  it("calls a review wait whose hand-off chain was cut at the history bound unchecked", () => {
+    const wait = waitOn("review_commented");
+    const cut = (comments: ObservedReviewComment[]) =>
+      commitmentWaitOutcome(input(wait, { comments, historyComplete: false }));
+    // An attributed comment could be an earlier holder's own, which the cut chain hides.
+    expect(cut([{ at: at(5), authorAgentId: orin }])).toEqual({
+      outcome: "unchecked",
+      reason: "handoff_chain_unreadable",
+    });
+    // One no session wrote ends it whatever the chain; with none after since, nothing is needed.
+    expect(cut([{ at: at(5), authorAgentId: null }])).toEqual({ outcome: "ended" });
+    expect(cut([{ at: at(-5), authorAgentId: orin }])).toEqual({ outcome: "waiting" });
   });
 
   it("ends room_answered only on a resumed record from the awaited agent after since", () => {
