@@ -10,6 +10,7 @@ import {
   type InstructionCaptureAssessment,
 } from "@lervo/repository-knowledge";
 import type { InstructionCaptureContext } from "./instruction-capture-assessment.js";
+import { readStoreInstructionPlanning } from "./instruction-store-planning.js";
 import { crossCheckCapturedInstruction } from "./instruction-capture-cross-check.js";
 import { appendInstructionCaptureEvent } from "./instruction-capture-events.js";
 import {
@@ -100,14 +101,22 @@ async function materializeInstruction(input: {
 }): Promise<CaptureOutcome> {
   const { assessment, capture, catalog } = input;
   const root = input.context.storage.paths.repositoryRoot;
+  // ADR-0687: once the store holds the owner rules, the statement is planned against them.
+  const store = await readStoreInstructionPlanning(root);
   const plan = await createDurableInstructionPlan({
     repositoryRoot: root,
     projectId: input.context.storage.manifest.projectId,
     requestDigest: capture.promptDigest,
     resolverResultDigest: sha256(canonicalJson(assessment)),
     instruction: assessment.durableInstruction,
+    ...(store === null ? {} : { readRule: store.readRule, readTarget: store.readTarget }),
   });
-  if (plan.status === "current" || assessment.durableInstruction.conflict === "covered")
+  // Restating a dormant, superseded, or retired rule reactivates it, so it is never covered.
+  const restated = plan.ruleId !== null && store?.inactiveRuleIds.has(plan.ruleId) === true;
+  if (
+    !restated &&
+    (plan.status === "current" || assessment.durableInstruction.conflict === "covered")
+  )
     return "covered";
   if (plan.status === "ungrounded") return "retry";
   if (plan.status !== "ready") return "ignored";

@@ -4,6 +4,7 @@ import {
   knowledgeManifestDigest,
   knowledgeRuleSetDigest,
   ownerKnowledgeKind,
+  writableKnowledgeItemKind,
   type KnowledgeItemChange,
   type KnowledgeItemKind,
   type KnowledgeStoreLedger,
@@ -43,7 +44,10 @@ export type KnowledgeWriteDecision =
        */
       supersededOwnerItems: { itemId: string; discardedContentHash: string | null }[];
     }
-  /** A derived write whose owner text changed since its base; the deriving stage runs again. */
+  /**
+   * A derived write whose owner text changed since its base, or any write whose rule profile
+   * changed since its base; its author decides again on the current version.
+   */
   | { outcome: "rejected"; failureCode: "base_superseded"; itemIds: string[] }
   | { outcome: "rejected"; failureCode: "request_invalid"; detail: string }
   /** Nothing would change: every item already has the requested content. */
@@ -80,6 +84,9 @@ function invalid(request: KnowledgeWriteRequest, ledger: KnowledgeStoreLedger): 
   const ids = new Set(request.changes.map((change) => change.itemId));
   if (ids.size !== request.changes.length) return "A write names each item once.";
   for (const change of request.changes) {
+    // A reader admits a later release's kinds; a writer publishes only the kinds it knows.
+    if (!writableKnowledgeItemKind(change.kind))
+      return `Item ${change.itemId} has kind ${String(change.kind)}, which this release does not write.`;
     const existing = ledger.items.get(change.itemId);
     if (existing !== undefined && existing.kind !== change.kind)
       return `Item ${change.itemId} is a ${existing.kind}, not a ${change.kind}.`;
@@ -115,6 +122,19 @@ export function decideKnowledgeWrite(
   }
   if (ownerConflicts.length > 0 && request.origin !== "owner")
     return { outcome: "rejected", failureCode: "base_superseded", itemIds: ownerConflicts };
+  // A rule's profile is decided on the profile its author read. One changed since then, by the
+  // owner or by Lervo, is decided again on the new one, so no write replaces a state change it
+  // never saw and a transition never lands without its event (rule lifecycle).
+  const profileConflicts = request.changes
+    .filter(
+      (change) =>
+        change.kind === "rule_profile" &&
+        (ledger.items.get(change.itemId)?.contentHash ?? null) !==
+          effectiveBaseHash(ledger, request, change.itemId),
+    )
+    .map((change) => change.itemId);
+  if (profileConflicts.length > 0)
+    return { outcome: "rejected", failureCode: "base_superseded", itemIds: profileConflicts };
 
   const itemChanges: KnowledgeItemChange[] = [];
   for (const change of request.changes) {

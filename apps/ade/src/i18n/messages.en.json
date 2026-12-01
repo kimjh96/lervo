@@ -159,49 +159,73 @@
     "defaultMessage": "Lervo",
     "description": "The product name, shown beside the logo."
   },
-  "connection.app.available": {
-    "defaultMessage": "Lervo {version} is installed. Restart to use it; working agents keep working.",
-    "description": "A newer Lervo was installed under this window, which still runs the older one; restarting the window leaves the session host and its agents running."
+  "connection.notice.connecting": {
+    "defaultMessage": "Connecting to Lervo",
+    "description": "Sidebar footer wait: the interface is reaching the session host."
   },
-  "connection.app.failed": {
-    "defaultMessage": "Lervo could not restart ({code}).",
-    "description": "Relaunching from the installed bundle failed; code names why."
+  "connection.notice.hubUnreachable": {
+    "defaultMessage": "Hub unreachable",
+    "description": "Sidebar footer notice, with a caret: the Hub this project coordinates through has not answered. When it doesn't fit beside +N and the caret, it wraps onto a second line; never an ellipsis."
   },
-  "connection.connecting": {
-    "defaultMessage": "Connecting to this computer",
-    "description": "The interface is reaching the session host."
+  "connection.notice.hubUnreachable.detail": {
+    "defaultMessage": "Last heard at {since}. Showing that state; new rules wait.",
+    "description": "since is the time of the Hub's last answer"
   },
-  "connection.reconnecting": {
+  "connection.notice.more": {
+    "defaultMessage": "+{count}",
+    "description": "How many other notices the footer line stands for; pressing the line shows them."
+  },
+  "connection.notice.moreLabel": {
+    "defaultMessage": "{count, plural, one {# more notice} other {# more notices}}",
+    "description": "The accessible name of the +N count beside a sidebar footer notice."
+  },
+  "connection.notice.reconnecting": {
     "defaultMessage": "Reconnecting",
-    "description": "The connection to the session host ended, and the interface is reaching it again."
+    "description": "Sidebar footer wait: the connection to the session host ended, and the interface is reaching it again."
   },
-  "connection.unavailable": {
-    "defaultMessage": "Lervo could not start its session host",
-    "description": "The shell could not find or start the session host."
-  },
-  "connection.update.available": {
-    "defaultMessage": "Lervo was updated. Restart its session host to finish: working agents stop, and each conversation continues when you open it.",
-    "description": "The session host that an older Lervo started is still running; restarting it ends its sessions."
-  },
-  "connection.update.coreOutdated": {
-    "defaultMessage": "The Lervo CLI was updated. Restart the session host to use it: working agents' turns stop, and each conversation continues when you open it.",
-    "description": "The session host's resident core still runs the Lervo CLI from before an upgrade; restarting the session host ends its sessions and starts the installed CLI."
-  },
-  "connection.update.failed": {
-    "defaultMessage": "Lervo could not restart its session host ({code}).",
-    "description": "Ending the older session host failed; code names why."
-  },
-  "connection.update.restart": {
+  "connection.notice.restart": {
     "defaultMessage": "Restart",
-    "description": "Restarts into what the offer above names: the newer Lervo that was installed, or the session host this Lervo carries."
+    "description": "The small action beside \"Lervo updated\": restarts into everything the line stands for."
   },
-  "connection.update.restarted": {
-    "defaultMessage": "Restarted the session host",
-    "description": "The new session host answered after a restart; the line stays a few seconds, since nothing else on screen shows it."
+  "connection.notice.restartFailed": {
+    "defaultMessage": "Restart failed",
+    "description": "Sidebar footer notice, beside Try again: restarting the application or the session host failed. When it doesn't fit beside +N and Try again, Try again moves to a second row; never an ellipsis."
   },
-  "connection.update.restarting": {
-    "defaultMessage": "Restarting the session host",
-    "description": "The older session host was asked to end, and the interface waits for the new one."
+  "connection.notice.restartFailed.detail": {
+    "defaultMessage": "Nothing stopped ({code}).",
+    "description": "The opened detail under \"Restart failed\": the running application and session host kept running; code names why."
+  },
+  "connection.notice.restarted": {
+    "defaultMessage": "Restarted",
+    "description": "Sidebar footer line for a few seconds after the new session host answered, since nothing else on screen shows it."
+  },
+  "connection.notice.restarting": {
+    "defaultMessage": "Restarting",
+    "description": "Sidebar footer wait: the session host was asked to end, and the interface waits for the new one."
+  },
+  "connection.notice.retry": {
+    "defaultMessage": "Try again",
+    "description": "The small action beside \"Lervo could not start\" or \"Restart failed\": tries again now. When the sentence and +N do not fit beside it, it moves to a second row."
+  },
+  "connection.notice.startFailed": {
+    "defaultMessage": "Lervo could not start",
+    "description": "Sidebar footer notice, beside Try again: the shell could not start or reach the session host. When it doesn't fit beside +N and Try again, Try again moves to a second row; never an ellipsis."
+  },
+  "connection.notice.startFailed.detail": {
+    "defaultMessage": "The session host did not start ({code}).",
+    "description": "The opened detail under \"Lervo could not start\"; code names why."
+  },
+  "connection.notice.updated": {
+    "defaultMessage": "Lervo updated",
+    "description": "Sidebar footer notice, beside Restart: a newer application was installed, the session host is older than the application, or its core runs a CLI from before an upgrade. One Restart restarts all of them. When it doesn't fit beside Restart, Restart moves to a second row; never an ellipsis."
+  },
+  "connection.notice.updated.keepsWorking": {
+    "defaultMessage": "Working agents keep working.",
+    "description": "The opened detail under \"Lervo updated\" when only the application restarts; the session host and its agents keep running."
+  },
+  "connection.notice.updated.stopsTurns": {
+    "defaultMessage": "Working agents' turns stop; conversations continue.",
+    "description": "The opened detail under \"Lervo updated\" when Restart also restarts the session host, which ends its sessions."
   },
   "conversation.activity.starting": {
     "defaultMessage": "Creating the workspace",
@@ -1966,5 +1990,13 @@
   "room.closedConversation": {
     "defaultMessage": "a closed conversation",
     "description": "Stands in for the title of a conversation that is no longer listed, in a quiet line that names it."
+  },
+  "room.startFailed": {
+    "defaultMessage": "{agent} could not start ({code}).",
+    "description": "A room line: the mentioned agent's session ended its first turn as failed before any turn succeeded; {code} is the provider's reason, such as error_during_execution."
+  },
+  "room.startFailedAgain": {
+    "defaultMessage": "{agent} could not start again ({code}, {attempts} times in a row).",
+    "description": "A room line: the mentioned agent's session failed at start again; {attempts} counts its start failures in a row, at least 2."
   }
 }

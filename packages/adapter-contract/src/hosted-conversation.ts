@@ -153,6 +153,26 @@ export function hasTranscriptReader(
   return typeof (adapter as Partial<HostedTranscriptReading>).readTranscript === "function";
 }
 
+/**
+ * A hosted-session adapter that can tell whether its provider holds a record of a session. A
+ * session the core prepared but that never ran, such as a newly hired agent's, has none, and a
+ * provider fails a resume of it before its first turn.
+ */
+export interface HostedSessionRecords {
+  /** Whether the provider holds a record of the session that a resume can continue. */
+  hasSessionRecord(session: {
+    readonly sessionId: string;
+    readonly workingDirectory: string;
+  }): Promise<boolean>;
+}
+
+/** Whether `adapter` can tell if its provider holds a record of a session. */
+export function hasSessionRecords(
+  adapter: HostedSessionAdapter,
+): adapter is HostedSessionAdapter & HostedSessionRecords {
+  return typeof (adapter as Partial<HostedSessionRecords>).hasSessionRecord === "function";
+}
+
 /** Whether `adapter` can decode the native conversation it declares. */
 export function hasStreamDecoder(
   adapter: HostedSessionAdapter,

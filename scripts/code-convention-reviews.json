@@ -221,9 +221,16 @@
     },
     {
       "path": "packages/schemas/src/event.ts",
-      "contentHash": "sha256:d15594d1aba49498447405547d21d30769dda414c2136cece37bc8d4ca45a3c6",
+      "contentHash": "sha256:c3e9436c5e566793458121ff8fd4726f86d342e302ee4342b3e81d4c29ebabe2",
       "responsibility": "Versioned event envelope schema and types",
       "rationale": "The module defines the event envelope schema once and the cumulative event type list of every schema version, with one discriminated branch and one envelope type per version. Each new version adds one list, one branch, and one type. Cross-version invariants, such as the schema-11 resource usage boundary, are defined in their payload modules and only listed here. Validation, redaction, persistence, and reader capabilities stay outside it.",
+      "disposition": "cohesive"
+    },
+    {
+      "path": "packages/schemas/src/knowledge-store-event.ts",
+      "contentHash": "sha256:53fa079ab9127d51b879b73f083c4dfd7d93ebdf7434fa9669f852509e4e65a0",
+      "responsibility": "Knowledge store event payload schemas",
+      "rationale": "A declarative catalog: each knowledge store event's payload schema (ADR-0687, ADR-0693), the item kinds a reader admits and a writer publishes, and two schema builders. No I/O and no decisions. Which fields each envelope version admits lives in knowledge-store-event-versions.ts; validation, redaction, the fold, and the writer live elsewhere.",
       "disposition": "cohesive"
     },
     {

@@ -1,7 +1,7 @@
 # Rule lifecycle
 
 Status: `active`
-As of: 2026-11-30
+As of: 2026-12-01
 
 This page defines how an owner rule in [the knowledge store](../knowledge-store.md) enters, is used, and is consolidated, for [ADR-0687](../../../decisions/knowledge/store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md#rule-lifecycle). [Events](events.md#rule-lifecycle) records each transition, and [delivery](delivery.md) decides when a rule reaches an agent. Until the store migration applies to a repository, [durable instruction intake](../../execution/events-and-privacy/knowledge-and-terminal-integration/durable-instruction-intake.md) applies there. A generated rule is deleted there only when a newer rule declares that it replaces it and names its rule ID. A listed rule the newer rule does not name stays, and the learned notice reports it as kept.
 
@@ -72,7 +72,16 @@ A `required` rule never goes dormant by itself. No transition deletes a rule's t
 
 Each owner rule has one `rule_profile` item in the store, `profile_<the rule's digest>`, holding its state, weight, scope, and why it last changed, with the content hash of the rule text it was decided on. A change is a new version of that item, so it never touches the rule's text. `knowledge.rule.state_changed` or `knowledge.rule.weight_changed` names that version and the change's evidence and is recorded in the same transaction as the version, so neither exists without the other. Retrying a change that is complete writes nothing and returns its event. A profile version left without its event, by a write that stopped in between, gets that event exactly once when the same change is retried.
 
-Until a rule has a profile, its state, weight, and scope are what its frontmatter says. Delivery reads the profile over the frontmatter while the rule's text is the one the profile was decided on. Once the owner rewrites the rule, the rewrite is the owner stating it again, and the owner can change any decision by saying so. The new text's state, scope, and weight apply. A dormant, superseded, or retired rule the owner rewrites is active and delivered again, unless the text names another state. A weight Lervo raised on violations stays only while the new text names no weight of its own. Until owner writes reach the store (rollout step 4), this reactivation is read from the profile and the text and records no `knowledge.rule.state_changed` event. Step 4's owner writer records it then, with `by: owner` and `reason: stated`.
+Until a rule has a profile, its state, weight, and scope are what its frontmatter says. Delivery reads the profile over the frontmatter while the rule's text is the one the profile was decided on.
+
+When the owner rewrites a rule, the rewrite is the owner stating it again, and the owner can change any decision by saying so. The owner writer publishes the new text, the profile it gives the rule, and the events of what it changed in one version:
+
+- The new text's state, scope, and weight apply. A dormant, superseded, or retired rule the owner rewrites is active and delivered again, unless the text names another state.
+- A weight Lervo raised on violations stays only while the new text names no weight of its own.
+- A changed state records `knowledge.rule.state_changed`, and a changed weight `knowledge.rule.weight_changed`, each with `by: owner` and `reason: stated`. A rule the store did not hold records `fromState: null`.
+- A rule the statement declares and names as replaced becomes `superseded` in the same version, with `reason: newer_statement`. Its text stays in the store.
+
+Text a profile was not decided on therefore changed without the owner: a migration import, formatting, or a Lervo write. That change moves only the profile's `basedOn` and the scope the text names. The state and the weight stay, a weight Lervo raised included, so a dormant rule stays dormant.
 
 Each evidence reference counts once. A raise to `required` names three distinct `knowledge.rule.violation_observed` events of that rule from the last 30 days, and the store checks each before the change.
 

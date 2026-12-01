@@ -1,7 +1,7 @@
 # Lervo ADE patterns and content
 
 Status: `active`
-As of: 2026-11-30
+As of: 2026-12-01
 
 This specification is the patterns and content chapter of the [design system](ade-design-system.md). A pattern says how the ADE handles one recurring situation, with the components, copy, and motion it uses. Content rules say how the ADE writes. Both follow the design language. Components and their rules are in the design system, colors and type in the [visual language](ade-visual-language.md), and timing in the [motion principles](ade-motion.md).
 
@@ -38,8 +38,8 @@ Every wait in Lervo follows one system, so the person always reads a wait the sa
 - **One look.** The words are tertiary, and a band of `color.text.highlight` sweeps across them over `motion.duration.shimmer`: brighter words in dark mode, lighter words in light mode, so it reads as light passing in both. A darker band in light mode barely showed (2026-11-24). Under reduced motion the words stay still. Lervo has no spinner, no progress ring, and no placeholder that looks like data.
 - **Steps, not a stalled line.** An action with several steps names each one as it begins, in the same place: "Stopping the session", then "Removing the workspace".
 - **The control gives way.** Pressing a control answers at once: the control, and an offer or question it belongs to, fades out. Its wait takes the same place only if the action outlasts `motion.duration.wait`, so a fast action never flashes a loading line, and the result follows there. A disabled control is never left beside it.
-- **One wait per place.** Two waits never stack in one place: while a session host restart runs, its line stands for the connection status, which hides until the restart ends.
-- **The result is the confirmation.** A wait ends in the result itself, such as the row leaving the list, never a "Done" message. When the screen shows no sign of the result, such as a restarted session host, a past-tense line states it in place for `motion.duration.settle` and then leaves: "Restarted the session host". A failure ends the wait with the failure where it happened, as "Failures" defines.
+- **One wait per place.** Two waits never stack in one place: while a session host restart runs, its line stands for the connection status, which hides until the restart ends. The sidebar footer shows one line in all ("Sidebar footer notices").
+- **The result is the confirmation.** A wait ends in the result itself, such as the row leaving the list, never a "Done" message. When the screen shows no sign of the result, such as a restarted session host, a past-tense line states it in place for `motion.duration.settle` and then leaves: "Restarted" in the sidebar footer. A failure ends the wait with the failure where it happened, as "Failures" defines.
 - **Nothing pops in or vanishes.** A notice, a line, or a wait that comes or goes while the person watches fades in and out (motion, "Coming and going").
 
 **Kinds and components**
@@ -50,7 +50,7 @@ Every wait in Lervo follows one system, so the person always reads a wait the sa
 | The core creates work     | The pending workspace at once, with the instruction as its first message and "Creating the workspace" as its working line.         | `WorkingLine` |
 | The person's action       | The wait replaces the control the action came from and names each step: removing a workspace, restarting the session host.         | `Waiting`     |
 | A view opens              | Where the content will appear: "Opening the conversation". A conversation seen recently shows its last window at once instead.     | `Waiting`     |
-| Reaching the session host | The connection status in the workspace list footer: "Connecting to this computer", "Reconnecting". Open views stay.                | `Waiting`     |
+| Reaching the session host | The sidebar footer's line with a breathing dot: "Connecting to Lervo", "Reconnecting". Open views stay.                            | Footer notice |
 | Paging within a view      | Nothing: the view keeps its place, and the page joins when it arrives.                                                             | None          |
 | Loading a list            | The last list stays. A first load shows nothing until it arrives, never a placeholder that looks like data.                        | None          |
 | Known progress            | Determinate progress that animates `transform: scaleX`, with the count or size in words. It ships with its first use.              | Not yet       |
@@ -58,11 +58,11 @@ Every wait in Lervo follows one system, so the person always reads a wait the sa
 
 **Other situations**
 
-| Situation                | What the ADE shows                                                                                                                                          |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A reply streaming        | The text flows in at the pace the motion principles set. The working line names the activity.                                                               |
-| Session host unavailable | The connection status names it and stays still: it is a failure, not a wait. Commands that need the session host fail with their code where they were made. |
-| An older installed Lervo | The start screen starts the core's default agent and says that updating Lervo adds the choice. Nothing else changes.                                        |
+| Situation                | What the ADE shows                                                                                                                                                                |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A reply streaming        | The text flows in at the pace the motion principles set. The working line names the activity.                                                                                     |
+| Session host unavailable | The sidebar footer's "Lervo could not start · Try again" stays still: it is a failure, not a wait. Commands that need the session host fail with their code where they were made. |
+| An older installed Lervo | The start screen starts the core's default agent and says that updating Lervo adds the choice. Nothing else changes.                                                              |
 
 **Copy.** A wait is a present participle and its object, in sentence case, without a period: "Opening the conversation". It never uses an ellipsis, "Loading", or "Please wait". The message catalog test rejects all three.
 
@@ -100,6 +100,17 @@ Every wait in Lervo follows one system, so the person always reads a wait the sa
 
 - **Desktop notifications** follow the status pattern and carry the workspace's title.
 - **Lervo notices** in a conversation state a condition and what continues, fade in once, and never interrupt.
+
+#### Sidebar footer notices
+
+The sidebar footer holds the notices about Lervo itself: the session host, the Hub, restarts, and updates (owner-confirmed mockup, 2026-11-30).
+
+- **One line, one shape.** Every notice is the same line: a status dot, a short sentence, at most "+N", then one small outlined action or a caret. The dot is amber when work is blocked or the state is stale, accent when there is something to do, a breathing working dot while Lervo waits, and tertiary for a passing result. The sentence is short, but a sentence that does not fit is never shortened or cut with an ellipsis. When a sentence and "+N" do not fit beside the action, the action alone moves to the right end of a second row, under "+N"; "+N" and the caret stay at the right end of the first row, on the sentence's first line. Lines that fit keep one row, and nothing ends in an ellipsis at any width. On one row, the dot, the sentence, "+N", and the action or caret share one vertical center; a wrapped line centers its first row the same way. The layout follows the content, never the notice's kind. At 232 px the start failure, worded by owner rule `rule_53ad90c706c3bb565c226236` as "Lervo could not start · Try again", takes two rows; at the 160 px minimum, which applies below a 760 px window, every line with an action does. A sentence too long for the narrowest sidebar wraps between words, with the dot, "+N", and the caret on its first line, and a detail's code breaks inside the sidebar.
+- **The most urgent notice shows.** Highest first: "Lervo could not start · Try again" (the session host could not be started or reached, with its code in the detail), "Hub unreachable", "Restart failed · Try again", "Lervo updated · Restart", then one wait ("Restarting", "Reconnecting", "Connecting to Lervo"), then "Restarted". "+N" counts the other notices among the first four; waits and "Restarted" count in nothing. A wait shows only when nothing counts and only after its delay ("Waiting"); "Restarted" shows for `motion.duration.settle` only when nothing else does.
+- **Details open in place.** Pressing a line opens every counted notice in the same line shape, each with its detail of two lines or fewer, under the line, as a disclosure does. No dialog or sheet. A new top notice closes the details.
+- **One restart.** "Lervo updated" is one line for a newer installed application, a session host older than the application, and a resident core that runs an outdated CLI. Its detail says what Restart ends: "Working agents' turns stop; conversations continue." when the session host restarts, and "Working agents keep working." when only the application does. One press restarts everything the line stands for ([session-host protocol](ade-session-host-protocol.md), "Restarting into a newer application"). A failure reads "Restart failed", with "Nothing stopped ({code})." as its detail, and Try again runs the same restart again.
+- **The Hub line waits for a Hub state.** "Hub unreachable", with "Last heard at {since}. Showing that state; new rules wait." as its detail, has its place and copy, but the ADE has no Hub connection state yet, so nothing shows it.
+- **Place.** The footer is the list's sibling under it, on the sidebar's own surface, with a `color.border.subtle` top border. The list scrolls above the border and never behind the footer. With no notice there is no footer and no border.
 
 ### An agent's Markdown
 
@@ -167,6 +178,6 @@ The interface and the documentation use these words with these meanings, and no 
 - **Regions.** The workspace list is a navigation landmark and the content is the main landmark.
 - **Live updates.**
   - The conversation is a polite log.
-  - The working line and the connection status are status regions.
+  - The working line and the sidebar footer's notices are status regions.
   - An inline failure is an alert.
 - **Decoration** carries no name: the launch view and icons beside text are hidden from assistive technology.

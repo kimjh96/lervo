@@ -15,7 +15,12 @@ function fakeApplication(
   versions: () => Promise<ApplicationVersions>,
   restart: () => Promise<unknown> = () => new Promise(() => undefined),
 ): Application {
-  return { versions, restart };
+  return {
+    versions,
+    restart,
+    plannedHostRestart: async () => false,
+    clearPlannedHostRestart: async () => undefined,
+  };
 }
 
 /** Lets the versions' promise settle. */

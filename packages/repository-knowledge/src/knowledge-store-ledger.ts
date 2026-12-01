@@ -18,7 +18,17 @@ export type KnowledgeItemKind =
   | "document_proposal"
   | "lifecycle_baseline"
   /** A rule's lifecycle state and weight (rule lifecycle); schema 20 only, never an owner rule. */
-  | "rule_profile";
+  | "rule_profile"
+  /** An agent's memory entry (ADR-0693); schema 21 only, never an owner rule. */
+  | "agent_memory";
+
+/**
+ * A kind as the store reads it. From schema 21 a reader admits any kind of the schema's pattern, so
+ * an item a later release wrote folds as an opaque item: it counts in the manifest digest, which
+ * keeps the next write's digest true, and no reader of this release delivers or lists it
+ * (ADR-0693). A writer publishes only a `KnowledgeItemKind`.
+ */
+export type KnowledgeReadItemKind = KnowledgeItemKind | (string & Record<never, never>);
 
 export const KNOWLEDGE_ITEM_KINDS: readonly KnowledgeItemKind[] = [
   "owner_rule",
@@ -32,10 +42,16 @@ export const KNOWLEDGE_ITEM_KINDS: readonly KnowledgeItemKind[] = [
   "document_proposal",
   "lifecycle_baseline",
   "rule_profile",
+  "agent_memory",
 ];
 
+/** Whether this release may write the kind; a kind only read from a later release is not. */
+export function writableKnowledgeItemKind(kind: string): kind is KnowledgeItemKind {
+  return (KNOWLEDGE_ITEM_KINDS as readonly string[]).includes(kind);
+}
+
 /** Only an owner statement changes these without conflict review; see the conflict rule. */
-export function ownerKnowledgeKind(kind: KnowledgeItemKind): boolean {
+export function ownerKnowledgeKind(kind: KnowledgeReadItemKind): boolean {
   return kind === "owner_rule";
 }
 
@@ -44,7 +60,7 @@ export type KnowledgeChange = "added" | "changed" | "removed";
 
 export interface KnowledgeItemChange {
   itemId: string;
-  kind: KnowledgeItemKind;
+  kind: KnowledgeReadItemKind;
   change: KnowledgeChange;
   /** The new content hash, or `null` when the item was removed. */
   contentHash: string | null;
@@ -52,7 +68,7 @@ export interface KnowledgeItemChange {
 
 export interface KnowledgeItem {
   itemId: string;
-  kind: KnowledgeItemKind;
+  kind: KnowledgeReadItemKind;
   contentHash: string;
 }
 
@@ -183,6 +199,16 @@ export function knowledgeRuleSetDigest(items: Iterable<KnowledgeItem>): string {
 }
 
 export const EMPTY_KNOWLEDGE_MANIFEST_DIGEST = knowledgeManifestDigest([]);
+
+/** The item of a learned skill: one per skill name, so a new version replaces the old. */
+export function knowledgeSkillItemId(name: string): string {
+  return `skill_${sha256(name).slice("sha256:".length, "sha256:".length + 24)}`;
+}
+
+/** The document proposal of one source, such as a freshness candidate (ADR-0687). */
+export function knowledgeProposalItemId(sourceId: string): string {
+  return `proposal_${sha256(sourceId).slice("sha256:".length, "sha256:".length + 24)}`;
+}
 
 /** The profile item of an owner rule: the same digest under the `profile_` prefix. */
 export function knowledgeRuleProfileItemId(ruleId: string): string {

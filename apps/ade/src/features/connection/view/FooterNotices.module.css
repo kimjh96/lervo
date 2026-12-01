@@ -1,0 +1,189 @@
+/* The sidebar footer's notices (owner-confirmed mockup, 2026-11-30): one line, one shape for every
+   kind. The footer sits under the list, never over it: its top border cuts the list, and it keeps
+   the sidebar's own surface. */
+.footer {
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-6) var(--space-10) var(--space-10);
+  border-block-start: 1px solid var(--color-border-subtle);
+}
+
+/* A status dot, a short sentence, at most "+N", then one action or the caret. A line whose
+   sentence and action do not fit side by side wraps instead of cutting the sentence: the action
+   alone moves to the right end of a second row, under "+N", and nothing ends in an ellipsis
+   (Mira, 2026-12-01). Lines that fit stay on one row. */
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4) var(--space-6);
+  align-items: center;
+  min-height: var(--size-control-md);
+  padding-inline: var(--space-6) var(--space-2);
+  border-radius: var(--radius-md);
+  color: var(--color-text-primary);
+  font-size: var(--type-meta-size);
+  transition: background-color var(--motion-duration-change) var(--motion-easing-standard);
+}
+
+.line[data-pressable]:hover {
+  background: var(--color-surface-hover);
+}
+
+/* The part of the line that opens its details: everything but the action. It asks for its whole
+   sentence, so an action that does not fit beside it wraps. Its parts sit on the sentence's first
+   line, so the dot, "+N", and the caret stay there when the sentence wraps in the narrowest
+   sidebar. The padding centers that first line in the line's one-row height, where the action
+   centers too, so a line that fits on one row shares one vertical center. */
+.summary {
+  --first-line: calc(var(--type-meta-size) * var(--type-meta-line-height));
+  --first-line-inset: calc((var(--size-control-md) - var(--first-line)) / 2);
+
+  display: flex;
+  flex: 1 1 auto;
+  gap: var(--space-6);
+  align-items: flex-start;
+  align-self: stretch;
+  box-sizing: border-box;
+  min-width: 0;
+  margin: 0;
+  padding: var(--first-line-inset) 0;
+  line-height: var(--type-meta-line-height);
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  background: none;
+}
+
+button.summary {
+  cursor: pointer;
+}
+
+.summary:focus-visible,
+.action:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-offset);
+  border-radius: var(--radius-sm);
+}
+
+.dot {
+  flex: none;
+  margin-block-start: calc((var(--first-line) - var(--size-dot-attention)) / 2);
+  width: var(--size-dot-attention);
+  height: var(--size-dot-attention);
+  border-radius: var(--radius-full);
+  background: var(--color-text-tertiary);
+}
+
+.dot[data-tone="attention"] {
+  background: var(--color-status-needs-you);
+}
+
+.dot[data-tone="accent"] {
+  background: var(--color-accent);
+}
+
+/* A wait's dot breathes, as the working ring does, from full strength. */
+.dot[data-tone="waiting"] {
+  background: var(--color-status-working);
+  animation: breathe var(--motion-duration-breathe) var(--motion-easing-breathe) infinite
+    alternate-reverse;
+}
+
+@keyframes breathe {
+  from {
+    opacity: var(--motion-breathe-min-opacity);
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+/* The sentence is never cut: alone on its row in the narrowest sidebar, it wraps at spaces. A word
+   wider than its space breaks only as a last resort, which only a translation needs; never with a
+   hyphen. */
+.text {
+  flex: 1 1 auto;
+  min-width: 0;
+  line-height: var(--type-meta-line-height);
+  overflow-wrap: break-word;
+}
+
+.more {
+  display: inline-block;
+  vertical-align: top;
+  margin-block-start: calc(
+    (var(--first-line) - var(--type-caption-size) * var(--type-caption-line-height)) / 2
+  );
+  padding-inline: var(--space-4);
+  border-radius: var(--radius-full);
+  color: var(--color-text-secondary);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line-height);
+  background: var(--color-surface-hover-filled);
+}
+
+.action {
+  display: inline-flex;
+  flex: none;
+  margin-inline-start: auto;
+  align-items: center;
+  height: var(--size-control-sm);
+  padding-inline: var(--space-8);
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: var(--type-meta-size);
+  background: transparent;
+  cursor: pointer;
+  transition: background-color var(--motion-duration-change) var(--motion-easing-standard);
+}
+
+.action:hover {
+  background: var(--color-surface-hover);
+}
+
+/* The caret marks that the line opens; the whole line is the press target, so its box is only the
+   icon's, which leaves the sentence its room. It sits on the sentence's first line. */
+.caret {
+  display: inline-grid;
+  flex: none;
+  margin-block-start: calc((var(--first-line) - var(--size-icon-sm)) / 2);
+  place-items: center;
+  width: var(--size-icon-sm);
+  height: var(--size-icon-sm);
+  color: var(--color-text-tertiary);
+}
+
+.caret > svg {
+  transition: transform var(--motion-duration-change) var(--motion-easing-standard);
+}
+
+.caret[data-open] > svg {
+  transform: rotate(180deg);
+}
+
+/* What a line leaves out opens under it, aligned with its sentence. */
+.detail {
+  margin: 0 0 var(--space-6);
+  padding-inline: calc(var(--space-6) + var(--size-dot-attention) + var(--space-6)) var(--space-8);
+  color: var(--color-text-secondary);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line-height);
+  /* A code such as "(session_host_unavailable)" breaks inside the narrowest sidebar. */
+  overflow-wrap: anywhere;
+}
+
+.separator {
+  height: 1px;
+  margin: var(--space-4) var(--space-8);
+  background: var(--color-border-subtle);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dot[data-tone="waiting"] {
+    animation: none;
+  }
+}

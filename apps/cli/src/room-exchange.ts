@@ -93,6 +93,11 @@ export class RoomExchange {
     if (room.recent.length > RECENT_KEPT) room.recent.splice(0, room.recent.length - RECENT_KEPT);
   }
 
+  /** The conversation's recent turns as this process remembers them, oldest first. */
+  recentOf(workspaceId: string): readonly RoomTurn[] {
+    return [...(this.rooms.get(workspaceId)?.recent ?? [])];
+  }
+
   /** The owner's turn starts a new exchange in the conversation. */
   ownerSpoke(context: RoomContext, text: string): void {
     const room = this.room(context.workspaceId);
@@ -116,7 +121,14 @@ export class RoomExchange {
     const recalled = [...room.recent];
     this.remember(room, { speaker: self.displayName, text });
     const mentioned = mentionedAgents(text, context.team).filter((id) => id !== self.agentId);
-    const owed = new Set(this.routing.owedBy(context.workspaceId, self.agentId));
+    // An agent whose mention waits for this agent's next turn is answered by that turn, unless
+    // this turn received a message of its own too; what it owes stays for the next turn either way.
+    const unseen = ended.unseen ?? new Set<string>();
+    const owed = new Set(
+      this.routing
+        .owedBy(context.workspaceId, self.agentId)
+        .filter((waiting) => !unseen.has(waiting) || ended.seen?.has(waiting) === true),
+    );
     const heard = new Set(this.routing.toldBy(context.workspaceId, self.agentId));
     const turn = turnTargets(mentioned, owed, heard, ended.progress === true);
     // Progress stays in its conversation. A waiting agent that a turn here reaches in another
@@ -125,9 +137,10 @@ export class RoomExchange {
     const targets = turn.targets.filter(
       (target) =>
         target.reason !== "progress" ||
-        !this.crossings.crosses(context, target.agentId, ended.delivery),
+        !this.crossings.crosses(context, target.agentId, ended.started),
     );
-    for (const id of turn.settled) this.routing.settle(context.workspaceId, self.agentId, id);
+    for (const id of turn.settled)
+      if (!unseen.has(id)) this.routing.settle(context.workspaceId, self.agentId, id);
     for (const target of targets)
       if (target.reason === "progress")
         this.routing.tell(context.workspaceId, self.agentId, target.agentId);
@@ -156,12 +169,12 @@ export class RoomExchange {
       room.deliveredAt.push(now);
       // A report goes up to the agent that started this sub-conversation, and the answer to a
       // report goes back down, never joining a copy of the agent here (ADR-0666).
-      const crossing = this.crossings.crossing(context, agent.agentId, ended.delivery);
+      const crossing = this.crossings.crossing(context, agent.agentId, ended.started);
       if (crossing !== null) {
         const { code, workspace } = crossing.line;
         events.push(this.notice(code, { agent: agent.displayName, workspace }));
         const crossed = crossingText(crossing, self, text);
-        deliveries.push(this.cross(crossing, agent.agentId, self, crossed, depth + 1));
+        deliveries.push(this.cross(context, crossing, agent.agentId, self, crossed, depth + 1));
         continue;
       }
       if (target.reason === "mention")
@@ -253,7 +266,7 @@ export class RoomExchange {
     const delivery =
       crossing === null
         ? this.deliver(context, agent.agentId, depth + 1, self, text)
-        : this.cross(crossing, agent.agentId, self, text, depth + 1);
+        : this.cross(context, crossing, agent.agentId, self, text, depth + 1);
     return { events: [], deliveries: [delivery] };
   }
 
@@ -295,8 +308,15 @@ export class RoomExchange {
     return receipt;
   }
 
-  /** A turn that crosses to another conversation; the session host joins its agent there. */
+  /**
+   * A turn that crosses to another conversation; the session host joins its agent there. It is a
+   * mention like any other: recorded in the conversation it goes to, where its delivered turn runs
+   * and where the receiver's note of that turn belongs, so its receipt and the claim on its end hold
+   * across conversations. Whether its agent joins there is not known here, so the
+   * record never says it does.
+   */
   private cross(
+    context: RoomContext,
     crossing: Crossing,
     agentId: string,
     from: TeamAgent,
@@ -306,7 +326,29 @@ export class RoomExchange {
     const deliveryId = this.newId();
     if (crossing.reason === "report")
       this.crossings.reportDelivered(crossing, from.agentId, agentId, deliveryId);
-    this.routing.made({ deliveryId, depth, from: from.displayName, origin: crossing.origin });
+    const there = {
+      workspaceId: crossing.workspaceId,
+      ...(context.repositoryRoot === undefined ? {} : { repositoryRoot: context.repositoryRoot }),
+      ...(context.provider === undefined ? {} : { provider: context.provider }),
+    };
+    const mention = this.ledger.mentioned(
+      there,
+      {
+        deliveryId,
+        fromAgentId: from.agentId,
+        toAgentId: agentId,
+        depth: Math.min(depth, EXCHANGE_DEPTH),
+      },
+      false,
+    );
+    this.routing.made({
+      deliveryId,
+      depth,
+      from: from.displayName,
+      origin: crossing.origin,
+      digest: deliveryDigest(text),
+      ...(mention === undefined ? {} : { mention }),
+    });
     return { deliveryId, workspaceId: crossing.workspaceId, agentId, sessionId: null, text };
   }
 }
