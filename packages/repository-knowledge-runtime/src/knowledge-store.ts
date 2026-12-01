@@ -27,7 +27,9 @@ export type KnowledgeStoreErrorCode =
   | "knowledge_store_inactive"
   | "knowledge_content_invalid"
   | "knowledge_content_missing"
-  | "knowledge_acknowledgement_invalid";
+  | "knowledge_acknowledgement_invalid"
+  | "knowledge_rule_missing"
+  | "knowledge_rule_change_refused";
 
 export class KnowledgeStoreError extends Error {
   constructor(
@@ -325,4 +327,48 @@ export function recordKnowledgeDeliveryObservation(
     evidence: "provider_transcript_match",
     occurredAt: now.toISOString(),
   });
+}
+
+/** One recorded rule change, as `knowledge.rule.state_changed` or `weight_changed` keeps it. */
+export type KnowledgeRuleChangeRecord =
+  | {
+      kind: "state";
+      ruleId: string;
+      version: number;
+      fromState: string | null;
+      toState: string;
+      by: "owner" | "lervo";
+      reason: string;
+      supersededBy: string | null;
+      evidenceRefs: readonly string[];
+    }
+  | {
+      kind: "weight";
+      ruleId: string;
+      version: number;
+      fromWeight: string;
+      toWeight: string;
+      by: "owner" | "lervo";
+      reason: string;
+      evidenceRefs: readonly string[];
+    };
+
+/** Records a rule change that a published version made; returns its event ID. */
+export function recordKnowledgeRuleChange(
+  storage: KnowledgeStoreStorage,
+  change: KnowledgeRuleChangeRecord,
+  now: Date = new Date(),
+): string {
+  requireWritable(storage);
+  const { kind, ...fields } = change;
+  return append(
+    storage,
+    kind === "state" ? "knowledge.rule.state_changed" : "knowledge.rule.weight_changed",
+    {
+      projectId: storage.manifest.projectId,
+      ...fields,
+      evidenceRefs: [...new Set(change.evidenceRefs)],
+      occurredAt: now.toISOString(),
+    },
+  );
 }

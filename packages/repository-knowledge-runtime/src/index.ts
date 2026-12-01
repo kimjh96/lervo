@@ -21,6 +21,8 @@ export {
   readKnowledgeStore,
   recordKnowledgeDelivery,
   recordKnowledgeDeliveryObservation,
+  recordKnowledgeRuleChange,
+  type KnowledgeRuleChangeRecord,
   type KnowledgeDeliveryObservation,
   type KnowledgeDeliveryRecord,
   writeKnowledge,
@@ -38,6 +40,11 @@ export {
   type KnowledgeSkillEntry,
 } from "./knowledge-store-reads.js";
 export { measureKnowledgeStoreUse } from "./knowledge-use.js";
+export {
+  changeKnowledgeRule,
+  readKnowledgeRuleProfile,
+  restoreKnowledgeRule,
+} from "./knowledge-rule-changes.js";
 export { hostModelSelectionDirectory, readHostModelSelection } from "./model-selection-host.js";
 export { TERMINAL_SKILL_EVENT_SCHEMA_VERSION } from "./terminal-skill-events.js";
 export { runAutonomousKnowledgeWorker } from "./worker.js";

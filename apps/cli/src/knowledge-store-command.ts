@@ -8,6 +8,7 @@ import {
   listKnowledgeRules,
   listKnowledgeSkills,
   measureKnowledgeStoreUse,
+  restoreKnowledgeRule,
   readKnowledgeRule,
   readKnowledgeSkill,
 } from "@lervo/repository-knowledge-runtime";
@@ -23,7 +24,7 @@ import { resolveCommandRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
 
 export const knowledgeStoreUsage = [
-  "  lervo knowledge rules [show <rule-id> | usage] [--root <path>] [--json]",
+  "  lervo knowledge rules [show <rule-id> | usage | restore <rule-id>] [--root <path>] [--json]",
   "  lervo knowledge skills [show <name>] [--root <path>] [--json]",
   "  lervo knowledge ack --version <n> [--applied <rule-id>...] [--session <provider-session-id>] [--agent <agent-id>] [--root <path>] [--json]",
 ].join("\n");
@@ -94,9 +95,21 @@ export async function runKnowledgeRules(args: string[], io: CliIo): Promise<numb
       );
       return 0;
     }
+    if (action === "restore" && ruleId !== undefined && positionals.length === 2) {
+      // The owner undoes a lifecycle change: the rule is active again, its text unchanged.
+      const restored = await withStorage(io, values.root, (input) =>
+        restoreKnowledgeRule(input.storage, { ruleId }),
+      );
+      io.stdout(
+        json
+          ? `${JSON.stringify({ schemaVersion: 1, ruleId, version: restored.version, state: restored.profile.state }, null, 2)}\n`
+          : `Restored owner rule ${ruleId}; it is active again (Lervo knowledge v${restored.version}).\n`,
+      );
+      return 0;
+    }
     if (action !== "show" || ruleId === undefined || positionals.length !== 2)
       throw new KnowledgeStoreUsageError(
-        `Specify \`rules\`, \`rules show <rule-id>\`, or \`rules usage\`.`,
+        `Specify \`rules\`, \`rules show <rule-id>\`, \`rules usage\`, or \`rules restore <rule-id>\`.`,
       );
     const rule = await withStorage(io, values.root, (input) =>
       readKnowledgeRule(input.storage, input.executionRoot, ruleId),

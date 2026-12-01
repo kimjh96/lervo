@@ -7,8 +7,15 @@ import { promisify } from "node:util";
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { knowledgeStoreDirectory, openKnowledgeStoreStorage } from "@lervo/project-storage";
 import { defaultRepositoryRegistryPath } from "@lervo/repository-registry";
-import { sha256 } from "@lervo/repository-knowledge";
-import { writeKnowledge } from "@lervo/repository-knowledge-runtime";
+import { assertReadableEventEnvelope } from "@lervo/event-contract";
+import { knowledgeDeliverySetDigest, sha256 } from "@lervo/repository-knowledge";
+import { validateSchema } from "@lervo/schemas";
+import {
+  changeKnowledgeRule,
+  readDeliverableKnowledgeRules,
+  readKnowledgeStore,
+  writeKnowledge,
+} from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { runEventContractCommand } from "../src/event-contract-command.js";
@@ -228,5 +235,144 @@ describe("lervo knowledge rules, skills, and ack (ADR-0687)", () => {
       }),
     ).toBe(1);
     expect(output.stdout.join("") + output.stderr.join("")).toContain("knowledge_store_inactive");
+  });
+});
+
+describe("the rule lifecycle in the store (ADR-0687, rule lifecycle)", () => {
+  const scoped =
+    "---\nlervo:\n  durableInstruction:\n    ruleId: x\n    scope:\n      paths: [apps/**]\n---\n\n# Keep CLI modules small\n\nSplit by responsibility.\n";
+
+  async function events(root: string) {
+    const storage = await openKnowledgeStoreStorage(root, { home: stateDirectory });
+    try {
+      return storage.events.list({ afterSeq: 0, limit: 500 });
+    } finally {
+      await storage.close();
+    }
+  }
+
+  async function ledger(root: string) {
+    const storage = await openKnowledgeStoreStorage(root, { home: stateDirectory });
+    try {
+      return readKnowledgeStore(storage);
+    } finally {
+      await storage.close();
+    }
+  }
+
+  it("records a rule profile only at schema 20 and keeps the rule-set digest", async () => {
+    const root = await repository();
+    await migrate(root, new Map([[ruleId, scoped]]));
+    const before = await ledger(root);
+    const storage = await openKnowledgeStoreStorage(root, { home: stateDirectory });
+    try {
+      await changeKnowledgeRule(storage, {
+        ruleId,
+        request: {
+          kind: "state",
+          toState: "dormant",
+          reason: "scope_unmatched",
+          by: "lervo",
+          evidenceRefs: ["evt_lastmatch01"],
+        },
+      });
+    } finally {
+      await storage.close();
+    }
+    // Every event is written at schema 20 and reads by its envelope. Schema 19, as 0.76.0 shipped
+    // it, refuses the version that publishes a rule_profile item, so a 0.76.0 reader never folds
+    // one; it blocks the writer from activating 20 instead.
+    const recorded = await events(root);
+    const published = recorded.filter((event) => event.type === "knowledge.version.published");
+    expect(recorded.some((event) => event.type === "knowledge.rule.state_changed")).toBe(true);
+    for (const event of recorded) {
+      expect(event.schemaVersion).toBe(20);
+      expect(() => assertReadableEventEnvelope(event)).not.toThrow();
+    }
+    expect(
+      published.map((event) => validateSchema("event", { ...event, schemaVersion: 19 }).valid),
+    ).toEqual([true, false]);
+    const after = await ledger(root);
+    expect([...after.items.values()].map((item) => item.kind).sort()).toEqual([
+      "owner_rule",
+      "rule_profile",
+    ]);
+    expect(after.version).toBe(before.version + 1);
+    expect(after.ruleSetDigest).toBe(before.ruleSetDigest);
+    // The acknowledgement gate compares what delivery gives, which the change did move.
+    expect(knowledgeDeliverySetDigest(after.items.values())).not.toBe(
+      knowledgeDeliverySetDigest(before.items.values()),
+    );
+  });
+
+  it("stores a decided change as a version with its evidence, and restores it without retyping", async () => {
+    const root = await repository();
+    await migrate(root, new Map([[ruleId, scoped]]));
+    const ruleHash = (await ledger(root)).items.get(ruleId)!.contentHash;
+    const storage = await openKnowledgeStoreStorage(root, { home: stateDirectory });
+    try {
+      // Lervo names no evidence: refused, and nothing is stored.
+      await expect(
+        changeKnowledgeRule(storage, {
+          ruleId,
+          request: {
+            kind: "state",
+            toState: "dormant",
+            reason: "scope_unmatched",
+            by: "lervo",
+            evidenceRefs: [],
+          },
+        }),
+      ).rejects.toMatchObject({ code: "knowledge_rule_change_refused" });
+      const dormant = await changeKnowledgeRule(storage, {
+        ruleId,
+        request: {
+          kind: "state",
+          toState: "dormant",
+          reason: "scope_unmatched",
+          by: "lervo",
+          evidenceRefs: ["evt_lastmatch01"],
+        },
+      });
+      const delivered = await readDeliverableKnowledgeRules(storage, root);
+      expect(delivered.rules.find((rule) => rule.ruleId === ruleId)).toMatchObject({
+        state: "dormant",
+        dormantBecause: "scope_unmatched",
+      });
+      expect(dormant.profile.state).toBe("dormant");
+    } finally {
+      await storage.close();
+    }
+    const restore = io(root);
+    expect(await runKnowledgeRules(["restore", ruleId, "--json"], restore.value)).toBe(0);
+    expect(JSON.parse(restore.stdout.join(""))).toMatchObject({ ruleId, state: "active" });
+    const changes = (await events(root))
+      .filter((event) => event.type === "knowledge.rule.state_changed")
+      .map((event) => event.payload);
+    expect(changes).toMatchObject([
+      {
+        fromState: "active",
+        toState: "dormant",
+        by: "lervo",
+        reason: "scope_unmatched",
+        evidenceRefs: ["evt_lastmatch01"],
+      },
+      {
+        fromState: "dormant",
+        toState: "active",
+        by: "owner",
+        reason: "restored",
+        evidenceRefs: [],
+      },
+    ]);
+    // The rule's own text never changed.
+    expect((await ledger(root)).items.get(ruleId)!.contentHash).toBe(ruleHash);
+  });
+
+  it("refuses lifecycle changes while the repository holds its rules", async () => {
+    const root = await repository();
+    const restore = io(root);
+    expect(await runKnowledgeRules(["restore", ruleId], restore.value)).toBe(1);
+    expect(restore.stderr.join("")).toContain("still holds its owner rules");
   });
 });

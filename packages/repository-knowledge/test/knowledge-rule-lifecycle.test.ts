@@ -34,6 +34,15 @@ describe("rule state and weight changes (ADR-0687, rule lifecycle)", () => {
         evidenceRefs: [],
       }),
     ).toEqual({ outcome: "refused", refusal: "evidence_required" });
+    expect(
+      decideKnowledgeRuleChange(active, {
+        kind: "state",
+        toState: "dormant",
+        reason: "scope_unmatched",
+        by: "lervo",
+        evidenceRefs: ["the classifier said so"],
+      }),
+    ).toEqual({ outcome: "refused", refusal: "evidence_invalid" });
     for (const request of [
       { kind: "state", toState: "dormant", reason: "unused", by: "lervo", evidenceRefs: evidence },
       {
@@ -282,7 +291,11 @@ describe("scope-based dormancy and retirement (ADR-0687, rule lifecycle)", () =>
       scoped("rule_everywhere", []),
     ];
     expect(
-      scopeGoneRequests({ rules, repositoryPaths: ["apps/a.ts"], revisionRef: "commit_abc" }),
+      scopeGoneRequests({
+        rules,
+        repositoryPaths: ["apps/a.ts"],
+        fileListDigest: sha256("apps/a.ts"),
+      }),
     ).toEqual([
       {
         ruleId: "rule_gone",
@@ -291,7 +304,7 @@ describe("scope-based dormancy and retirement (ADR-0687, rule lifecycle)", () =>
           toState: "retired",
           reason: "scope_gone",
           by: "lervo",
-          evidenceRefs: ["commit_abc"],
+          evidenceRefs: [sha256("apps/a.ts")],
         },
       },
     ]);

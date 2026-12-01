@@ -49,14 +49,14 @@ export function scopeDormancyRequests(input: {
 
 /**
  * Rules retired because every path their scope names is gone from the repository. A rule whose
- * scope names no path is never retired this way. The evidence is the revision whose file list
- * showed it.
+ * scope names no path is never retired this way. The evidence is the sha256 digest of the file
+ * list that showed it.
  */
 export function scopeGoneRequests(input: {
   rules: readonly KnowledgeRuleScopeState[];
-  /** The repository's file paths at `revisionRef`, relative with forward slashes. */
+  /** The repository's file paths, relative with forward slashes. */
   repositoryPaths: readonly string[];
-  revisionRef: string;
+  fileListDigest: string;
 }): { ruleId: string; request: KnowledgeRuleChangeRequest }[] {
   return input.rules
     .filter(
@@ -74,7 +74,7 @@ export function scopeGoneRequests(input: {
         toState: "retired",
         reason: "scope_gone",
         by: "lervo",
-        evidenceRefs: [input.revisionRef],
+        evidenceRefs: [input.fileListDigest],
       },
     }));
 }

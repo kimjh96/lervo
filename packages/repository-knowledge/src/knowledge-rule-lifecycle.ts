@@ -59,6 +59,8 @@ export type KnowledgeRuleChangeRequest =
 export type KnowledgeRuleChangeRefusal =
   /** `by: lervo` names no evidence; the event schema refuses such a change too. */
   | "evidence_required"
+  /** Evidence is an event ID or the sha256 digest of what was matched, never free text. */
+  | "evidence_invalid"
   /** Dormancy and lowered weight for disuse wait for a citation measure (rule lifecycle, "Measurement"). */
   | "disuse_measurement_off"
   /** A `required` rule never goes dormant by itself. */
@@ -82,6 +84,9 @@ export type KnowledgeRuleChangeDecision =
       to: KnowledgeRuleState | KnowledgeRuleWeight;
     }
   | { outcome: "refused"; refusal: KnowledgeRuleChangeRefusal };
+
+/** An event ID, or the sha256 digest of a matched sentence or file list, as the event schema takes. */
+const EVIDENCE_REF = /^(?:evt_[A-Za-z0-9_]{1,64}|sha256:[a-f0-9]{64})$/u;
 
 /** Three `knowledge.rule.violation_observed` events within 30 days raise `normal` to `required`. */
 export const KNOWLEDGE_RULE_RAISE_VIOLATIONS = 3;
@@ -187,5 +192,7 @@ export function decideKnowledgeRuleChange(
 ): KnowledgeRuleChangeDecision {
   if (request.by === "lervo" && request.evidenceRefs.length === 0)
     return refused("evidence_required");
+  if (!request.evidenceRefs.every((ref) => EVIDENCE_REF.test(ref)))
+    return refused("evidence_invalid");
   return request.kind === "state" ? decideState(rule, request) : decideWeight(rule, request);
 }

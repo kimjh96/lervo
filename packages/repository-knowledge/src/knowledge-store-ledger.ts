@@ -184,6 +184,23 @@ export function knowledgeRuleSetDigest(items: Iterable<KnowledgeItem>): string {
 
 export const EMPTY_KNOWLEDGE_MANIFEST_DIGEST = knowledgeManifestDigest([]);
 
+/** The profile item of an owner rule: the same digest under the `profile_` prefix. */
+export function knowledgeRuleProfileItemId(ruleId: string): string {
+  return `profile_${ruleId.slice("rule_".length)}`;
+}
+
+/**
+ * The digest of what delivery gives agents: the owner rules' text and their profiles, so a rule
+ * going dormant, being retired, or changing weight asks for a new acknowledgement. The rule-set
+ * digest keeps its meaning, the owner rules' text alone, because released readers read it; the
+ * acknowledgement gate compares this one (rule lifecycle, "Acknowledgement").
+ */
+export function knowledgeDeliverySetDigest(items: Iterable<KnowledgeItem>): string {
+  return knowledgeManifestDigest(
+    [...items].filter((item) => item.kind === "owner_rule" || item.kind === "rule_profile"),
+  );
+}
+
 /** Applies item changes to a set of items, returning the next set without changing the input. */
 export function applyKnowledgeItemChanges(
   items: ReadonlyMap<string, KnowledgeItem>,

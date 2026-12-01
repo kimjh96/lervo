@@ -7,7 +7,10 @@ import {
   GENERATED_DURABLE_INSTRUCTION_DIRECTORY,
   knowledgeAuthority,
   knowledgeRuleProfile,
+  knowledgeRuleProfileItemId,
   knowledgeRuleSetDigest,
+  parseKnowledgeRuleProfile,
+  withStoredKnowledgeRuleProfile,
   knowledgeRuleTitle,
   knowledgeSkillSummary,
   sha256,
@@ -208,6 +211,23 @@ export async function readDeliverableKnowledgeRules(
     if (profile === null) unreadable.push(ruleId);
     else rules.push(profile);
   }
+  // In the store, a rule's lifecycle profile overrides what its frontmatter says.
+  const profiled =
+    authority === "store"
+      ? await Promise.all(
+          rules.map(async (rule) => {
+            const item = ledger.items.get(knowledgeRuleProfileItemId(rule.ruleId));
+            const stored =
+              item === undefined
+                ? null
+                : await readKnowledgeContent(storage, item.contentHash).then(
+                    parseKnowledgeRuleProfile,
+                    () => null,
+                  );
+            return withStoredKnowledgeRuleProfile(rule, stored);
+          }),
+        )
+      : rules;
   return {
     authority,
     version: ledger.version,
@@ -221,7 +241,7 @@ export async function readDeliverableKnowledgeRules(
               contentHash: rule.contentHash,
             })),
           ),
-    rules,
+    rules: profiled,
     unreadable,
   };
 }

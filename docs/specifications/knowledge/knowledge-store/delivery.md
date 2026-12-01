@@ -87,7 +87,7 @@ The hook's fast path reads only the store's current rule-set digest and the sess
 
 ### Acknowledgement
 
-`lervo knowledge ack --version <n> [--applied <rule-id>...]` records that the session saw version `n` and its rule-set digest: the hash of the applicable owner rules' text. Every later comparison uses the digest, not the version number. A version that changes only rebuildable items, or a reconnect that republishes the same rule text under a new number, holds nothing.
+`lervo knowledge ack --version <n> [--applied <rule-id>...]` records that the session saw version `n` and its rule-set digest: the hash of the applicable owner rules' text. Every later comparison uses the digest, not the version number. A version that changes only rebuildable items, or a reconnect that republishes the same rule text under a new number, holds nothing. Once rules have lifecycle profiles, the gate compares the delivery-set digest, which also covers each rule's state and weight ([rule lifecycle](rule-lifecycle.md#where-the-lifecycle-is-stored)).
 
 ## Enforcement points
 

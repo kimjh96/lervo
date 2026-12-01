@@ -68,6 +68,14 @@ Each state is a field of the rule item in the store. A state change is a store w
 
 A `required` rule never goes dormant by itself. No transition deletes a rule's text: a dormant, superseded, or retired rule stays in store history and comes back with `lervo knowledge rules restore <rule-id>`. A Lervo-derived write never changes an owner rule's text; it changes only state, weight, and scope.
 
+### Where the lifecycle is stored
+
+Each owner rule has one `rule_profile` item in the store, `profile_<the rule's digest>`, holding its state, weight, scope, and why it last changed. A change is a new version of that item, so it never touches the rule's text, and `knowledge.rule.state_changed` or `knowledge.rule.weight_changed` names that version and the change's evidence. Until a rule has a profile, its state, weight, and scope are what its frontmatter says. Delivery reads the profile over the frontmatter. `lervo knowledge rules restore <rule-id>` returns a rule to `active` as the owner, with its text unchanged. While a repository holds its own rules, their lifecycle is not stored, and a change is refused with that reason.
+
+The `rule_profile` item kind is part of event schema 20 ([events](events.md)), the only schema the store writes at. Schema 19, as 0.76.0 shipped it, refuses it, and a 0.76.0 reader blocks the writer from activating 20. A profile version leaves the rule-set digest, the hash of the owner rules' text, unchanged.
+
+The acknowledgement gate compares a delivery-set digest instead: the digest of the owner rules and their profiles. A rule going dormant, being retired, or changing weight then asks a session to acknowledge again. The rule-set digest keeps its meaning, the hash of the owner rules' text, because released readers read it. Product owner decision, 2026-12-01, on Orin's review.
+
 ## Measurement
 
 Each rule records, per session and in total:
