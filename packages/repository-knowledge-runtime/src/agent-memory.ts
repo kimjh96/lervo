@@ -37,3 +37,7 @@ export {
 } from "./agent-memory-anchors.js";
 export { recallAgentMemory, type RecalledAgentMemory } from "./agent-memory-recall.js";
 export { measureAgentMemoryUse, type AgentMemoryUse } from "./agent-memory-use.js";
+export {
+  agentMemoryCanonUnchecked,
+  type AgentMemoryCanonUnchecked,
+} from "./agent-memory-canon-state.js";
