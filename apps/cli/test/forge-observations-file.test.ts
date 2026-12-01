@@ -205,6 +205,20 @@ describe("the forge observation file", () => {
     expect(await readdir(forgeObservationMarkersDirectory(path))).toHaveLength(1);
   });
 
+  it("removes a marker older than the log's 7 days without folding it", async () => {
+    const path = await file();
+    await leaveForgeObservationMarker(path, {
+      occurredAt: "2026-11-20T10:00:00.000Z",
+      phase: "start",
+    });
+    expect((await readForgeObservations(path, now))?.observations).toEqual([]);
+    await recordForgeObservations(path, [review(juno, "2026-12-01T10:09:55.000Z")], now);
+    expect((await readForgeObservations(path, now))?.observations).toEqual([
+      review(juno, "2026-12-01T10:09:55.000Z"),
+    ]);
+    expect(await readdir(forgeObservationMarkersDirectory(path))).toEqual([]);
+  });
+
   it("reads a marker that is not one as unreadable", async () => {
     const path = await file();
     const directory = forgeObservationMarkersDirectory(path);

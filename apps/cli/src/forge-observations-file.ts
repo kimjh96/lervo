@@ -71,13 +71,15 @@ export async function clearForgeObservationMarker(file: string): Promise<void> {
 interface MarkerFile {
   readonly file: string;
   readonly marker: ForgeObservationMarker;
+  /** Older than the log's 7 days: it hides nothing any more, and a write removes it. */
+  readonly expired: boolean;
 }
 
 /**
  * The markers left beside the log: none when there are none, and null when one cannot be read, as
- * an unreadable log is. Markers older than the log's 7 days are left out.
+ * an unreadable log is.
  */
-async function readMarkers(path: string, now: Date): Promise<MarkerFile[] | null> {
+async function readMarkerFiles(path: string, now: Date): Promise<MarkerFile[] | null> {
   const directory = forgeObservationMarkersDirectory(path);
   let names: string[];
   try {
@@ -94,10 +96,16 @@ async function readMarkers(path: string, now: Date): Promise<MarkerFile[] | null
     if (read.status === "absent") continue;
     const marker = read.status === "read" ? parseForgeObservationMarker(read.value) : null;
     if (marker === null) return null;
-    if (now.getTime() - Date.parse(marker.occurredAt) <= FORGE_OBSERVATION_AGE_MS)
-      markers.push({ file, marker });
+    const expired = now.getTime() - Date.parse(marker.occurredAt) > FORGE_OBSERVATION_AGE_MS;
+    markers.push({ file, marker, expired });
   }
   return markers;
+}
+
+/** The markers still within the log's 7 days; null when one cannot be read. */
+async function readMarkers(path: string, now: Date): Promise<MarkerFile[] | null> {
+  const markers = await readMarkerFiles(path, now);
+  return markers === null ? null : markers.filter(({ expired }) => !expired);
 }
 
 /**
@@ -162,12 +170,15 @@ function updateForgeObservations(
       ...EMPTY_FORGE_OBSERVATION_LOG,
       hookEvictedThrough: now.toISOString(),
     };
-    const abandoned = ((await readMarkers(path, now)) ?? []).filter(
+    const abandoned = ((await readMarkerFiles(path, now)) ?? []).filter(
       ({ marker }) => now.getTime() - Date.parse(marker.occurredAt) > MARKER_ABANDONED_MS,
     );
-    const windows = abandoned.map(({ marker }) => forgeObservationMarkerWindow(marker));
+    const windows = abandoned
+      .filter(({ expired }) => !expired)
+      .map(({ marker }) => forgeObservationMarkerWindow(marker));
     const kept = retainForgeObservations(change(log), [...added, ...windows], now);
     await writePrivateJsonFile(path, { schemaVersion: 1, ...kept });
+    // Folded markers live on in the log; expired ones hide nothing. Both files go.
     await Promise.all(abandoned.map(({ file }) => clearForgeObservationMarker(file)));
   });
 }
