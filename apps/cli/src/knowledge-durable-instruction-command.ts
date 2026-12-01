@@ -7,7 +7,7 @@ import {
   loadDurableInstructionCandidate,
 } from "@lervo/repository-knowledge";
 import {
-  generatedInstructionCapacity,
+  instructionHeldAtIntake,
   instructionHeldSentence,
   withdrawInstructionCandidate,
   type GeneratedInstructionCapacity,
@@ -60,17 +60,13 @@ function formatCandidate(candidate: Awaited<ReturnType<typeof loadDurableInstruc
   ].join("\n");
 }
 
-/**
- * #834: the folder's limit and count when a stored rule could not be written because the folder is
- * full, so intake says the rule is held instead of looking like success. Null otherwise.
- */
+/** #834: the full folder's count and limit when intake stored a rule it holds; null otherwise. */
 async function heldAtLimit(
   repositoryRoot: string,
   result: DurableInstructionIntakeResult,
 ): Promise<GeneratedInstructionCapacity | null> {
   if (result.status !== "stored" || result.candidate === null) return null;
-  const capacity = await generatedInstructionCapacity(repositoryRoot).catch(() => null);
-  return capacity !== null && capacity.ruleCount >= capacity.limit ? capacity : null;
+  return instructionHeldAtIntake(repositoryRoot, result.candidate).catch(() => null);
 }
 
 function formatIntake(
@@ -227,7 +223,7 @@ async function withdraw(args: string[], io: CliIo): Promise<number> {
       ? `${JSON.stringify({ schemaVersion: 1, status: restore ? "restored" : "withdrawn", candidateId, ruleId: candidate.ruleId }, null, 2)}\n`
       : restore
         ? `Restored candidate ${candidateId} (${title}); the knowledge resident applies it in its next cycle.\nUndo with lervo knowledge instruction withdraw ${candidateId}.\n`
-        : `Withdrew candidate ${candidateId} (${title}); it will not be applied.\nUndo with lervo knowledge instruction withdraw ${candidateId} --restore.\n`,
+        : `Withdrew candidate ${candidateId} (${title}); it will not be applied.\nUndo with lervo knowledge instruction withdraw ${candidateId} --restore; restore keeps the newest 64 withdrawals.\n`,
   );
   return 0;
 }

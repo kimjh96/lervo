@@ -14,9 +14,12 @@ import {
   removeDurableInstructionCandidate,
   scanConfiguredRepositoryKnowledge,
   sha256,
+  withDurableInstructionCandidateLock,
   type DurableInstructionCandidateInspection,
   type DurableInstructionPlan,
 } from "@lervo/repository-knowledge";
+
+import { instructionCandidateApplyDigest } from "./instruction-candidate-apply-digest.js";
 
 import { checkoutOnBaseBranch, repositoryCommittable } from "./checkout-base-branch.js";
 import {
@@ -29,8 +32,7 @@ import {
 import { recordInstructionCandidateResolution } from "./instruction-candidate-exchange-state.js";
 import { collectLocalKnowledgeSources } from "./knowledge-supplemental-sources.js";
 
-/** The settling identity recorded for every rule Lervo applies; no person reviews it (ADR-0561). */
-export const LERVO_INSTRUCTION_SETTLER = "lervo";
+export { LERVO_INSTRUCTION_SETTLER } from "./instruction-candidate-apply-digest.js";
 
 function plainCandidate(candidate: DurableInstructionCandidateInspection) {
   const { candidateHash: _hash, artifactPath: _path, ...plain } = candidate;
@@ -243,6 +245,17 @@ export async function applyDurableInstructionCandidate(input: {
   candidateId: string;
   now: Date;
 }): Promise<AppliedDurableInstruction> {
+  // #834: a withdrawal of this candidate waits for the apply, from load to settle, and vice versa.
+  return withDurableInstructionCandidateLock(input.repositoryRoot, input.candidateId, () =>
+    applyLockedCandidate(input),
+  );
+}
+
+async function applyLockedCandidate(input: {
+  repositoryRoot: string;
+  candidateId: string;
+  now: Date;
+}): Promise<AppliedDurableInstruction> {
   const candidate = await loadDurableInstructionCandidate(input);
   const authority = await instructionCandidateApplyAuthority(input.repositoryRoot);
   if (authority.status === "owner_elsewhere")
@@ -253,14 +266,7 @@ export async function applyDurableInstructionCandidate(input: {
   try {
     if (storage.manifest.projectId !== candidate.projectId)
       throw new Error("The durable-instruction candidate belongs to another project.");
-    const applyDigest = sha256(
-      canonicalJson({
-        candidateId: candidate.candidateId,
-        candidateHash: candidate.candidateHash,
-        settledBy: LERVO_INSTRUCTION_SETTLER,
-        decision: "apply",
-      }),
-    );
+    const applyDigest = instructionCandidateApplyDigest(candidate);
     const result = (
       status: AppliedDurableInstruction["status"],
       planId: string,

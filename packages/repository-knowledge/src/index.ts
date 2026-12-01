@@ -11,6 +11,7 @@ export {
   removeDurableInstructionCandidate,
   storeDurableInstructionCandidate,
 } from "./durable-instruction-candidate-store.js";
+export { withDurableInstructionCandidateLock } from "./durable-instruction-candidate-lock.js";
 export {
   restoreDurableInstructionCandidate,
   withdrawDurableInstructionCandidate,

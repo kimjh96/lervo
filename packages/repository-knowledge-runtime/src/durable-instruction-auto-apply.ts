@@ -4,7 +4,7 @@ import { checkoutOnBaseBranch } from "./checkout-base-branch.js";
 import { applyDurableInstructionCandidate } from "./durable-instruction-apply.js";
 import { instructionCapacityParking, layoutCapacityFailure } from "./instruction-apply-capacity.js";
 import { instructionCandidateApplyAuthority } from "./instruction-candidate-apply-authority.js";
-import { noticeInstructionCapacityHold } from "./instruction-capacity-hold.js";
+import { noticeInstructionCapacityHold, withCapacityHold } from "./instruction-capacity-hold.js";
 import {
   instructionApplyFailureCode,
   nextInstructionApplyFailure,
@@ -26,7 +26,7 @@ export interface InstructionCandidateApplyResult {
  * the node-runtime worker call this, so every host behaves the same (ADR-0594). A candidate that
  * fails stays for the next cycle, and its failure code is recorded for attention. A candidate the
  * layout refused waits until the layout's capacity hash changes, or for an hour (#762). A candidate
- * the full rule folder refuses is reported once in the learned notice (#834).
+ * the full rule folder refuses is reported in the learned notice when its hold begins (#834).
  */
 export async function applyStoredInstructionCandidates(input: {
   repositoryRoot: string;
@@ -62,14 +62,17 @@ export async function applyStoredInstructionCandidates(input: {
       capacity.attempted();
       result.deferred += 1;
       const code = instructionApplyFailureCode(error);
-      const failure = nextInstructionApplyFailure(
+      const failure = withCapacityHold(
         prior,
-        code,
-        input.now().toISOString(),
-        layoutCapacityFailure(code) ? await capacity.current().catch(() => undefined) : undefined,
+        nextInstructionApplyFailure(
+          prior,
+          code,
+          input.now().toISOString(),
+          layoutCapacityFailure(code) ? await capacity.current().catch(() => undefined) : undefined,
+        ),
       );
       failures.set(candidate.candidateId, failure);
-      // #834: a rule the full folder refuses is reported once per hold; a lost notice blocks nothing.
+      // #834: a rule the full folder refuses is reported per hold; a lost notice blocks nothing.
       await noticeInstructionCapacityHold({
         repositoryRoot: input.repositoryRoot,
         candidate,

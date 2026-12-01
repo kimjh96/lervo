@@ -33,14 +33,15 @@ function checkedId(candidateId: string): string {
   return candidateId;
 }
 
-/** Each level owner-only and never a link. */
-async function withdrawnDirectory(repositoryRoot: string): Promise<string> {
+/** Each level owner-only and never a link; `create` makes a missing level. */
+async function withdrawnDirectory(repositoryRoot: string, create = true): Promise<string> {
   let directory = resolve(repositoryRoot);
   for (const segment of WITHDRAWN.split("/")) {
     directory = resolve(directory, segment);
-    await mkdir(directory, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== "EEXIST") throw error;
-    });
+    if (create)
+      await mkdir(directory, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== "EEXIST") throw error;
+      });
     const stats = await lstat(directory);
     if (!stats.isDirectory() || stats.isSymbolicLink())
       throw new RepositoryKnowledgeError(
@@ -96,12 +97,26 @@ export async function withdrawDurableInstructionCandidate(input: {
   return candidate;
 }
 
-/** Puts a withdrawn candidate back in the apply queue, with its original bytes and time. */
+/**
+ * Puts a withdrawn candidate back in the apply queue, with its original bytes and time. Only the
+ * newest 64 withdrawals are kept, so an older one can no longer be restored.
+ */
 export async function restoreDurableInstructionCandidate(input: {
   repositoryRoot: string;
   candidateId: string;
 }): Promise<DurableInstructionCandidateInspection> {
-  const path = resolve(input.repositoryRoot, WITHDRAWN, `${checkedId(input.candidateId)}.json`);
+  const candidateId = checkedId(input.candidateId);
+  // Each level is checked as on withdrawal, without creating one, so a linked parent is refused.
+  const directory = await withdrawnDirectory(input.repositoryRoot, false).catch((error) => {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    throw new RepositoryKnowledgeError(
+      "knowledge_source_unsafe",
+      "No withdrawn durable-instruction candidate has that ID.",
+      undefined,
+      { cause: error },
+    );
+  });
+  const path = resolve(directory, `${candidateId}.json`);
   let handle;
   let value: unknown;
   try {

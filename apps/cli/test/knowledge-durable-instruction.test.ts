@@ -332,7 +332,7 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
         { cwd: root, stdout: () => undefined, stderr: (message) => stderr.push(message) },
       ),
     ).toBe(1);
-    expect(stderr.join("")).toContain("intake, status, retire, capture, and bridge");
+    expect(stderr.join("")).toContain("intake, status, retire, withdraw, capture, and bridge");
   });
 
   it("queues the request for background retry when semantic resolution fails", async () => {

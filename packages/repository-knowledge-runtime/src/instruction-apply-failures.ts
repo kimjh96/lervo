@@ -17,6 +17,11 @@ export interface InstructionApplyFailure {
   attempts: number;
   /** For a layout-capacity refusal, the parking key it met; an unchanged key parks the retry. */
   layoutCapacityKey?: string;
+  /**
+   * #834: when the refusals because the owner-rule folder is full began, which an earlier failure
+   * with another code does not move. It names the hold its learned-notice line reports.
+   */
+  capacityHoldSince?: string;
 }
 
 interface InstructionApplyFailureFile {
@@ -56,7 +61,9 @@ export async function readInstructionApplyFailures(
           Number.isSafeInteger(failure.attempts) &&
           Number.isFinite(Date.parse(failure.firstFailedAt)) &&
           Number.isFinite(Date.parse(failure.lastFailedAt)) &&
-          (failure.layoutCapacityKey === undefined || HASH.test(failure.layoutCapacityKey)),
+          (failure.layoutCapacityKey === undefined || HASH.test(failure.layoutCapacityKey)) &&
+          (failure.capacityHoldSince === undefined ||
+            Number.isFinite(Date.parse(failure.capacityHoldSince))),
       ),
     );
   } catch {
