@@ -140,4 +140,20 @@ describe("knowledge store export and import", () => {
       "does not match its bytes",
     );
   });
+
+  it("refuses a bundle holding an item kind this writer cannot publish, before writing anything", async () => {
+    const mac = await host();
+    process.env.LERVO_USER_STATE_DIRECTORY = mac.home;
+    await write(mac.storage, catalogId, "catalog_entry", "catalog\n", "lervo");
+    const exported = await exportKnowledgeStore(mac.storage);
+    // A newer Lervo's kind: readers accept it (schema 21), this writer does not.
+    const newer = new TextDecoder()
+      .decode(exported.bytes)
+      .replaceAll('"catalog_entry"', '"team_playbook"');
+    const other = await host();
+    await expect(
+      importKnowledgeStore(other.storage, new TextEncoder().encode(newer)),
+    ).rejects.toThrow("of kind team_playbook, which this Lervo cannot write");
+    expect(readKnowledgeStore(other.storage).version).toBe(0);
+  });
 });

@@ -10,6 +10,7 @@ import {
   KNOWLEDGE_STORE_LEDGER_EVENT_TYPES,
   ownerKnowledgeKind,
   sha256,
+  writableKnowledgeItemKind,
   type KnowledgeItemKind,
   type KnowledgeStoreEvent,
   type KnowledgeStoreLedger,
@@ -161,6 +162,14 @@ export function knowledgeStoreMergeChanges(
       theirs.versions
         .flatMap((version) => version.itemChanges)
         .find((change) => change.itemId === itemId)!.kind;
+    // Schema 21 reads any item kind but writes only known ones (ADR-0693 decision 6). A bundle from
+    // a newer Lervo can hold a kind this writer cannot publish, so the import is refused with the
+    // kind named, never partly applied: upgrade this host first, then import again.
+    if (!writableKnowledgeItemKind(kind))
+      throw new KnowledgeStoreError(
+        "knowledge_content_invalid",
+        `The bundle holds item ${itemId} of kind ${kind}, which this Lervo cannot write. Upgrade this host, then import again.`,
+      );
     changes.push({
       itemId,
       kind,
