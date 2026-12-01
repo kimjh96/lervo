@@ -8,12 +8,16 @@
   border-block-start: 1px solid var(--color-border-subtle);
 }
 
-/* A status dot, a short sentence, at most "+N", then one action or the caret. */
+/* A status dot, a short sentence, at most "+N", then one action or the caret. A line whose
+   sentence and action do not fit side by side wraps instead of cutting the sentence: the action
+   moves to a second row on the right, and nothing ends in an ellipsis (Mira, 2026-12-01). Lines
+   that fit stay on one row. */
 .line {
   display: flex;
-  gap: var(--space-6);
+  flex-wrap: wrap;
+  gap: var(--space-4) var(--space-6);
   align-items: center;
-  height: var(--size-control-md);
+  min-height: var(--size-control-md);
   padding-inline: var(--space-6) var(--space-2);
   border-radius: var(--radius-md);
   color: var(--color-text-primary);
@@ -25,14 +29,16 @@
   background: var(--color-surface-hover);
 }
 
-/* The part of the line that opens its details: everything but the action. */
+/* The part of the line that opens its details: everything but the action. It asks for its whole
+   sentence, so an action that does not fit beside it wraps. */
 .summary {
   display: flex;
-  flex: 1;
+  flex: 1 1 auto;
   gap: var(--space-6);
   align-items: center;
   align-self: stretch;
   min-width: 0;
+  min-height: var(--size-control-sm);
   margin: 0;
   padding: 0;
   border: 0;
@@ -86,14 +92,13 @@ button.summary {
   }
 }
 
-/* The sentences are short enough for the sidebar's narrowest width; the ellipsis only guards a
-   longer translation. */
+/* The sentence is never cut: alone on its row in the narrowest sidebar, it wraps instead, and a
+   word wider than its space breaks with a hyphen. */
 .text {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  overflow-wrap: break-word;
+  hyphens: auto;
 }
 
 .more {
@@ -109,6 +114,7 @@ button.summary {
 .action {
   display: inline-flex;
   flex: none;
+  margin-inline-start: auto;
   align-items: center;
   height: var(--size-control-sm);
   padding-inline: var(--space-8);
