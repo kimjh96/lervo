@@ -314,6 +314,34 @@ describe("routing between a conversation's agents", () => {
     ]);
   });
 
+  it("answers each of two waiting reports below, in the turn each one starts", () => {
+    let id = 0;
+    const room = new RoomRouter(
+      () => 1_000_000,
+      () => `dlv_${++id}`,
+    );
+    room.know("s-elio", context("agt_elio", { agt_elio: "s-elio" }));
+    room.know("s-ciel-sub", {
+      ...context("agt_ciel", { agt_ciel: "s-ciel-sub" }),
+      workspaceId: "wsp_sub",
+      parent: { workspaceId: "wsp_1", startedBy: "agt_elio" },
+    });
+    // Ciel reports twice while Elio works; both reports wait in Elio's queue.
+    const [first] = room.observe("s-ciel-sub", said("@Elio retries are merged.")).deliveries;
+    const [second] = room.observe("s-ciel-sub", said("@Elio backoff is merged.")).deliveries;
+    for (const report of [first, second]) {
+      room.sent("s-elio", report?.deliveryId, owner(report?.text ?? ""));
+      const answer = room.observe("s-elio", said("@Ciel thanks."));
+      expect(answer.deliveries).toEqual([
+        expect.objectContaining({ workspaceId: "wsp_sub", agentId: "agt_ciel" }),
+      ]);
+    }
+    // Both reports are answered, so a later mention stays here.
+    expect(room.observe("s-elio", said("@Ciel one more thing.")).deliveries).toEqual([
+      expect.objectContaining({ workspaceId: "wsp_1", agentId: "agt_ciel" }),
+    ]);
+  });
+
   it("keeps a new request to a reporter in the conversation it was asked in", () => {
     let id = 0;
     const room = new RoomRouter(

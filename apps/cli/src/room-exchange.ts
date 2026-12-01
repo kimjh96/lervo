@@ -305,7 +305,7 @@ export class RoomExchange {
   ): RoomDelivery {
     const deliveryId = this.newId();
     if (crossing.reason === "report")
-      this.crossings.reportDelivered(crossing, from.agentId, deliveryId);
+      this.crossings.reportDelivered(crossing, from.agentId, agentId, deliveryId);
     this.routing.made({ deliveryId, depth, from: from.displayName, origin: crossing.origin });
     return { deliveryId, workspaceId: crossing.workspaceId, agentId, sessionId: null, text };
   }

@@ -7,7 +7,9 @@ import type { HandOffOrigin } from "./room-handoffs.js";
 import type { TeamAgent } from "./workspace-participants.js";
 
 /** The most reporters a conversation remembers, so the map stays bounded. */
-const REMEMBERED_REPORTS = 64;
+const REMEMBERED_REPORTERS = 64;
+/** The most unanswered reports kept per reporter; the oldest is dropped past it. */
+const REMEMBERED_REPORTS = 8;
 
 /** Where a mention of one agent goes when it crosses, and the lines on both sides. */
 export interface Crossing {
@@ -20,22 +22,22 @@ export interface Crossing {
   readonly line: { readonly code: string; readonly workspace: string };
 }
 
-/**
- * A report a conversation took: the sub-conversation it came from, the agent it went to, and the
- * delivery that carried it, once it was made.
- */
+/** A report a conversation took and has not answered: where it came from, and where it went. */
 interface Report {
+  /** The sub-conversation it came from. */
   readonly workspaceId: string;
+  /** The agent it went to. */
   readonly reportedTo: string;
-  deliveryId?: string;
+  /** The delivery that carried it up, which starts the turn that answers it. */
+  readonly deliveryId: string;
 }
 
 /**
- * The reports each conversation took from its sub-conversations, by reporter, so the answer to a
- * report goes back to the sub-conversation it came from.
+ * The reports each conversation took from its sub-conversations and has not answered, by
+ * reporter, so the answer to a report goes back to the sub-conversation it came from.
  */
 export class Crossings {
-  private readonly reported = new Map<string, Map<string, Report>>();
+  private readonly reported = new Map<string, Map<string, Report[]>>();
 
   /**
    * Whether a turn for `agentId` at the end of a turn in `context`, which `started` delivered,
@@ -58,23 +60,16 @@ export class Crossings {
    */
   crossing(context: RoomContext, agentId: string, started?: string): Crossing | null {
     const parent = context.parent;
-    if (parent !== undefined && parent.startedBy === agentId) {
-      const reporters = this.reported.get(parent.workspaceId) ?? new Map<string, Report>();
-      reporters.delete(context.agentId);
-      reporters.set(context.agentId, { workspaceId: context.workspaceId, reportedTo: agentId });
-      if (reporters.size > REMEMBERED_REPORTS)
-        reporters.delete(reporters.keys().next().value as string);
-      this.reported.set(parent.workspaceId, reporters);
+    if (parent !== undefined && parent.startedBy === agentId)
       return {
         workspaceId: parent.workspaceId,
         reason: "report",
         origin: { code: "reported_from", workspace: context.workspaceId },
         line: { code: "reported_to", workspace: parent.workspaceId },
       };
-    }
     const report = this.answered(context, agentId, started);
     if (report === undefined) return null;
-    this.reported.get(context.workspaceId)?.delete(agentId);
+    this.forget(context.workspaceId, agentId, report);
     return {
       workspaceId: report.workspaceId,
       reason: "answer",
@@ -83,25 +78,50 @@ export class Crossings {
     };
   }
 
-  /** Names the delivery that carries `reporter`'s report up, so the turn it starts is known. */
-  reportDelivered(crossing: Crossing, reporter: string, deliveryId: string): void {
-    const report = this.reported.get(crossing.workspaceId)?.get(reporter);
-    if (report !== undefined) report.deliveryId = deliveryId;
+  /**
+   * Keeps the report that `deliveryId` carries up from `reporter` to `reportedTo`, until the turn
+   * it starts answers it. Each report is kept apart, so two that wait in the receiving session's
+   * queue are each answered below by the turn each one starts.
+   */
+  reportDelivered(
+    crossing: Crossing,
+    reporter: string,
+    reportedTo: string,
+    deliveryId: string,
+  ): void {
+    const reporters = this.reported.get(crossing.workspaceId) ?? new Map<string, Report[]>();
+    const reports = reporters.get(reporter) ?? [];
+    reporters.delete(reporter);
+    reporters.set(reporter, [
+      ...reports.slice(-(REMEMBERED_REPORTS - 1)),
+      { workspaceId: crossing.origin.workspace, reportedTo, deliveryId },
+    ]);
+    if (reporters.size > REMEMBERED_REPORTERS)
+      reporters.delete(reporters.keys().next().value as string);
+    this.reported.set(crossing.workspaceId, reporters);
   }
 
   /**
    * The report from `agentId` that a mention of it in `context` answers, or undefined when the
    * mention stays in the conversation, where the reporter joins when it has no session. Only the
-   * turn the report's own delivery started answers it below. On 2026-12-01 the product owner's
-   * new request to a reviewer, in a turn another agent's message started, crossed down to the
+   * turn a report's own delivery started answers it below. On 2026-12-01 the product owner's new
+   * request to a reviewer, in a turn another agent's message started, crossed down to the
    * reviewer's session in a sub-conversation as the answer to its report, and the work it set off
    * reached a second session of the agent that owned it.
    */
   private answered(context: RoomContext, agentId: string, started?: string): Report | undefined {
-    const report = this.reported.get(context.workspaceId)?.get(agentId);
-    if (report === undefined || started === undefined) return undefined;
-    if (report.reportedTo !== context.agentId || report.deliveryId !== started) return undefined;
-    return report;
+    if (started === undefined) return undefined;
+    return this.reported
+      .get(context.workspaceId)
+      ?.get(agentId)
+      ?.find((report) => report.deliveryId === started && report.reportedTo === context.agentId);
+  }
+
+  private forget(workspaceId: string, reporter: string, answered: Report): void {
+    const reporters = this.reported.get(workspaceId);
+    const left = (reporters?.get(reporter) ?? []).filter((report) => report !== answered);
+    if (left.length === 0) reporters?.delete(reporter);
+    else reporters?.set(reporter, left);
   }
 }
 
