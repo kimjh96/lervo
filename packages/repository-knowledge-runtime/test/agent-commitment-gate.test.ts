@@ -20,11 +20,7 @@ import {
 } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it } from "vitest";
 
-import {
-  checkCommitmentGate,
-  commitmentWaitOutcome,
-  type CommitmentGateInput,
-} from "../src/agent-commitment-gate.js";
+import { checkCommitmentGate, type CommitmentGateInput } from "../src/agent-commitment-gate.js";
 import {
   readAgentMemory,
   recordAgentMemory,
@@ -214,7 +210,7 @@ describe("the Stop gate's commitment check (ADR-0695 part 1)", () => {
     });
   });
 
-  it("ends an event wait only once event resume recorded it after the wait began", async () => {
+  it("passes each wait the observed comments and resumed records, and names what ended", async () => {
     const storage = await project();
     await record(
       storage,
@@ -222,20 +218,8 @@ describe("the Stop gate's commitment check (ADR-0695 part 1)", () => {
       commitment("work/answer", [pr(9)], wait("room_answered", null)),
       commitment("work/ci", [pr(9)], wait("ci_completed", pr(8))),
     );
+    // An answer recorded before the wait began ends nothing; a review seen by polling does.
     const resumed = [
-      {
-        itemId: id("work/review"),
-        event: "review_commented",
-        fromAgentId: null,
-        occurredAt: now.toISOString(),
-      },
-      // A record of another event, or from before the wait began, ends nothing.
-      {
-        itemId: id("work/ci"),
-        event: "review_commented",
-        fromAgentId: null,
-        occurredAt: now.toISOString(),
-      },
       {
         itemId: id("work/answer"),
         event: "room_answered",
@@ -243,8 +227,13 @@ describe("the Stop gate's commitment check (ADR-0695 part 1)", () => {
         occurredAt: "2026-12-01T10:30:00.000Z",
       },
     ] as const;
-    const checked = await gate(storage, [prState(9, "open"), prState(8, "open")], { resumed })
-      .result;
+    const comments = (waited: AgentMemoryWait) =>
+      waited.event === "review_commented" ? [{ at: now.toISOString(), authorAgentId: null }] : [];
+    const checked = await gate(storage, [prState(9, "open"), prState(8, "open")], {
+      resumed,
+      comments,
+    }).result;
+    // The CI wait has no CI summary yet, so it waits rather than going unchecked.
     expect(checked).toMatchObject({
       status: "checked",
       actionable: [{ subject: "work/review" }],
@@ -266,27 +255,5 @@ describe("the Stop gate's commitment check (ADR-0695 part 1)", () => {
       actionable: [],
       unchecked: [{ itemId: id("work/handed"), reason: "handoff_incomplete" }],
     });
-  });
-
-  it("ends an answer's wait only on a resumed record from the awaited agent", () => {
-    const answer = wait("room_answered", null);
-    const record = (fromAgentId: string) => ({
-      itemId: id("work/answer"),
-      event: "room_answered" as const,
-      fromAgentId,
-      occurredAt: now.toISOString(),
-    });
-    const outcome = (resumed: ReturnType<typeof record>[]) =>
-      commitmentWaitOutcome({
-        itemId: id("work/answer"),
-        wait: answer,
-        anchorStates: new Map(),
-        resumed,
-        history: [],
-        now,
-      });
-    expect(outcome([record(otherId)])).toEqual({ outcome: "ended" });
-    expect(outcome([record(`agt_${"c".repeat(24)}`)])).toEqual({ outcome: "waiting" });
-    expect(outcome([])).toEqual({ outcome: "waiting" });
   });
 });

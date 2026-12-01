@@ -3,15 +3,19 @@ import {
   ANCHOR_LIMIT,
   agentMemoryCommitmentState,
   anchorKey,
-  canonicalJson,
   parseAgentMemoryEntry,
-  type AgentMemoryEntry,
   type AgentMemoryWait,
-  type AgentMemoryWaitEvent,
   type Anchor,
   type AnchorState,
 } from "@lervo/repository-knowledge";
 
+import {
+  commitmentWaitOutcome,
+  type CommitmentHistoryVersion,
+  type CommitmentWaitOutcome,
+  type ObservedReviewComment,
+  type ResumedCommitmentRecord,
+} from "./agent-commitment-wait.js";
 import { closeFulfilledCommitments, type AnchorCheck } from "./agent-memory-closure.js";
 import {
   readAgentMemory,
@@ -55,44 +59,6 @@ export type CommitmentGateCheck =
       unchecked: UncheckedWait[];
     };
 
-/** An `agent.commitment.resumed` record, as the gate reads it (ADR-0695, "Events"). */
-export interface ResumedCommitmentRecord {
-  readonly itemId: string;
-  readonly event: AgentMemoryWaitEvent;
-  /** For `room_answered`: the agent that answered; null otherwise. */
-  readonly fromAgentId: string | null;
-  readonly occurredAt: string;
-}
-
-/**
- * One version of an item on the commitment's subject, of the holder or any other agent: every
- * agent's current version, and the earlier ones the store keeps, oldest first. A giver's hand-off
- * `decision` and its `recordedAt` are here, so the holder chain can be followed back.
- */
-export interface CommitmentHistoryVersion {
-  readonly itemId: string;
-  readonly version: number;
-  readonly entry: AgentMemoryEntry;
-  /** Whether this is the item's current version. */
-  readonly current: boolean;
-}
-
-export type CommitmentWaitOutcome =
-  | { readonly outcome: "ended" }
-  | { readonly outcome: "waiting" }
-  | { readonly outcome: "unchecked"; readonly reason: string };
-
-export interface CommitmentWaitInput {
-  /** The waiting commitment's item. */
-  readonly itemId: string;
-  readonly wait: AgentMemoryWait;
-  /** The anchor check's answers, keyed by `anchorKey`. */
-  readonly anchorStates: ReadonlyMap<string, AnchorState>;
-  readonly resumed: readonly ResumedCommitmentRecord[];
-  readonly history: readonly CommitmentHistoryVersion[];
-  readonly now: Date;
-}
-
 export interface CommitmentGateInput {
   storage: KnowledgeStoreStorage;
   agentId: string;
@@ -100,90 +66,14 @@ export interface CommitmentGateInput {
   checkEvidence: AgentMemoryEvidenceCheck;
   /** The `agent.commitment.resumed` records event resume (ADR-0695 part 2) wrote. */
   resumed: readonly ResumedCommitmentRecord[];
+  /** The reviews and comments observed on a wait's pull request; none until event resume reads them. */
+  comments?: (wait: AgentMemoryWait) => readonly ObservedReviewComment[];
   now: Date;
 }
 
 const ENDED = { outcome: "ended" } as const;
-const WAITING = { outcome: "waiting" } as const;
 /** Versions of one item the gate reads back, newest first: far more than hand-offs repeat. */
 const HISTORY_VERSIONS = 32;
-
-/**
- * Two agents hold one commitment when their current commitments share the subject and an
- * identical wait, `since` included, which only `hand` copies: its second write failed.
- */
-function heldTwice(input: CommitmentWaitInput): boolean {
-  const same = canonicalJson(input.wait);
-  const mine = input.history.find((version) => version.itemId === input.itemId)?.entry.agentId;
-  return input.history.some(
-    (version) =>
-      version.current &&
-      version.itemId !== input.itemId &&
-      version.entry.agentId !== mine &&
-      version.entry.kind === "commitment" &&
-      canonicalJson(version.entry.waitsOn ?? null) === same,
-  );
-}
-
-/** Whether event resume recorded the awaited event for this item after the wait began. */
-function resumedSince(input: CommitmentWaitInput): boolean {
-  const since = Date.parse(input.wait.since);
-  return input.resumed.some(
-    (record) =>
-      record.itemId === input.itemId &&
-      record.event === input.wait.event &&
-      Date.parse(record.occurredAt) > since &&
-      (input.wait.event !== "room_answered" || record.fromAgentId === input.wait.fromAgentId),
-  );
-}
-
-/** A state-like wait's outcome from the anchor check's answer. */
-function stateOutcome(
-  wait: AgentMemoryWait,
-  state: AnchorState | undefined,
-): CommitmentWaitOutcome {
-  // A tag that names nothing yet is left out of the check: it is not published.
-  if (state === undefined)
-    return wait.event === "tag_published"
-      ? WAITING
-      : { outcome: "unchecked", reason: "not_checked" };
-  if (state.verdict === "unverified") return { outcome: "unchecked", reason: state.reason };
-  const now = state.now;
-  const held =
-    wait.event === "pr_merged"
-      ? now.kind === "pull_request" && now.pullRequest.state === "merged"
-      : wait.event === "pr_closed"
-        ? now.kind === "pull_request" && now.pullRequest.state === "closed"
-        : now.kind === "tag" && now.commit !== null;
-  return held ? ENDED : WAITING;
-}
-
-/**
- * Whether a commitment's wait ended, still waits, or could not be checked (ADR-0695, "When a wait
- * ends"). The one place the gate decides it; event resume extends it with CI state and
- * `no_checks`. `pr_merged`, `pr_closed`, and `tag_published` are states, read from the anchor
- * check. `ci_completed`, `review_commented`, and `room_answered` end only on a matching
- * `agent.commitment.resumed` record; until event resume records one they wait, which neither
- * blocks the turn nor passes it unchecked.
- */
-export function commitmentWaitOutcome(input: CommitmentWaitInput): CommitmentWaitOutcome {
-  if (heldTwice(input)) return { outcome: "unchecked", reason: "handoff_incomplete" };
-  if (resumedSince(input)) return ENDED;
-  const { wait } = input;
-  switch (wait.event) {
-    case "pr_merged":
-    case "pr_closed":
-    case "tag_published":
-      return stateOutcome(
-        wait,
-        wait.anchor === null ? undefined : input.anchorStates.get(anchorKey(wait.anchor)),
-      );
-    case "ci_completed":
-    case "review_commented":
-    case "room_answered":
-      return WAITING;
-  }
-}
 
 /** The anchors one check covers: what closes each commitment, then what each waits on. */
 function gateAnchors(commitments: readonly StoredAgentMemory[]): Anchor[] {
@@ -256,6 +146,7 @@ async function sortCommitments(
         wait,
         anchorStates: states,
         resumed: input.resumed,
+        comments: input.comments?.(wait) ?? [],
         history,
         now: input.now,
       });

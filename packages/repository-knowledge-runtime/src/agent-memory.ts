@@ -38,13 +38,18 @@ export {
 export { recallAgentMemory, type RecalledAgentMemory } from "./agent-memory-recall.js";
 export {
   checkCommitmentGate,
-  commitmentWaitOutcome,
   type CommitmentGateCheck,
-  type CommitmentHistoryVersion,
-  type CommitmentWaitInput,
-  type CommitmentWaitOutcome,
-  type ResumedCommitmentRecord,
   type CommitmentGateInput,
   type GateCommitment,
   type UncheckedWait,
 } from "./agent-commitment-gate.js";
+export {
+  NO_CHECKS_MS,
+  commitmentWaitOutcome,
+  type CommitmentHistoryVersion,
+  type CommitmentWaitInput,
+  type CommitmentWaitOutcome,
+  type ObservedReviewComment,
+  type PullRequestCiSummary,
+  type ResumedCommitmentRecord,
+} from "./agent-commitment-wait.js";
