@@ -1,8 +1,9 @@
+import { lstat, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { sha256, type AgentMemoryEntry } from "@lervo/repository-knowledge";
 
-import { readPrivate, writePrivate } from "./instruction-capture-private-file.js";
+import { writePrivate } from "./instruction-capture-private-file.js";
 
 /**
  * What the check against canon (ADR-0693 decision 3) settled, kept apart from the check itself so
@@ -10,7 +11,11 @@ import { readPrivate, writePrivate } from "./instruction-capture-private-file.js
  */
 const STATE_ROOT = ".lervo/state/knowledge/agent-memory";
 const STATE_FILE = "canon-checks.json";
-const STATE_ENTRIES = 512;
+/**
+ * The state keeps only the keys of current entries under the current rule set, so it grows with
+ * the store's decisions and corrections, never with history; its own reader allows this much.
+ */
+const STATE_BYTES = 4 * 1024 * 1024;
 
 /** Why an entry is not checked against the rules in force yet. */
 export type AgentMemoryCanonUnchecked =
@@ -18,32 +23,44 @@ export type AgentMemoryCanonUnchecked =
   /** The call failed, or its response could not be read. */
   | "check_failed"
   /** The rules in force exceed what one call carries; only a contradiction is ever settled. */
-  | "rules_over_cap";
+  | "rules_over_cap"
+  /** The record of checks could not be read, so no entry counts as checked until it is rewritten. */
+  | "state_unreadable";
 
 export interface AgentMemoryCanonState {
   checked: Record<string, "consistent" | "contradicts">;
   failed: Record<
     string,
-    {
-      reason: Exclude<AgentMemoryCanonUnchecked, "not_checked_yet">;
-      attempts: number;
-      retryAt: string;
-    }
+    { reason: "check_failed" | "rules_over_cap"; attempts: number; retryAt: string }
   >;
+  /** True when a record existed but could not be read; it is never taken for an empty one. */
+  unreadable?: true;
 }
 
 export async function readAgentMemoryCanonState(root: string): Promise<AgentMemoryCanonState> {
-  const value = (await readPrivate(resolve(root, STATE_ROOT, STATE_FILE))) as {
-    schemaVersion?: unknown;
-    checked?: unknown;
-    failed?: unknown;
-  } | null;
+  const path = resolve(root, STATE_ROOT, STATE_FILE);
+  const unreadable: AgentMemoryCanonState = { checked: {}, failed: {}, unreadable: true };
+  let value: { schemaVersion?: unknown; checked?: unknown; failed?: unknown } | null;
+  try {
+    const observed = await lstat(path);
+    if (!observed.isFile() || observed.size > STATE_BYTES) return unreadable;
+    value = JSON.parse(await readFile(path, "utf8")) as typeof value;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT"
+      ? { checked: {}, failed: {} }
+      : unreadable;
+  }
   const record = (field: unknown) =>
-    field !== null && typeof field === "object" ? (field as Record<string, never>) : {};
-  if (value?.schemaVersion === 1) return { checked: record(value.checked), failed: {} };
-  if (value?.schemaVersion === 2)
-    return { checked: record(value.checked), failed: record(value.failed) };
-  return { checked: {}, failed: {} };
+    field !== null && typeof field === "object" ? (field as Record<string, never>) : null;
+  const checked = record(value?.checked);
+  const failed = value?.schemaVersion === 1 ? {} : record(value?.failed);
+  if (
+    (value?.schemaVersion !== 1 && value?.schemaVersion !== 2) ||
+    checked === null ||
+    failed === null
+  )
+    return unreadable;
+  return { checked, failed };
 }
 
 /** The entry's text and the rule set it was checked against; a change to either checks again. */
@@ -71,7 +88,12 @@ export async function agentMemoryCanonUnchecked(
     if (!agentMemoryCanonCheckable(stored)) continue;
     const key = agentMemoryCanonKey(stored, ruleSetDigest);
     if (state.checked[key] !== undefined) continue;
-    unchecked.set(stored.itemId, state.failed[key]?.reason ?? "not_checked_yet");
+    unchecked.set(
+      stored.itemId,
+      state.unreadable === true
+        ? "state_unreadable"
+        : (state.failed[key]?.reason ?? "not_checked_yet"),
+    );
   }
   return unchecked;
 }
@@ -82,13 +104,20 @@ interface CanonStored {
   entry: AgentMemoryEntry;
 }
 
+/**
+ * Writes the state with only the keys in `current`, the keys of today's entries under today's
+ * rule set: a key of an old text or an old rule set can never be read again.
+ */
 export async function writeAgentMemoryCanonState(
   root: string,
   state: AgentMemoryCanonState,
+  current: ReadonlySet<string>,
 ): Promise<void> {
+  const keep = <T>(record: Record<string, T>) =>
+    Object.fromEntries(Object.entries(record).filter(([key]) => current.has(key)));
   await writePrivate(root, STATE_ROOT, STATE_FILE, {
     schemaVersion: 2,
-    checked: Object.fromEntries(Object.entries(state.checked).slice(-STATE_ENTRIES)),
-    failed: Object.fromEntries(Object.entries(state.failed).slice(-STATE_ENTRIES)),
+    checked: keep(state.checked),
+    failed: keep(state.failed),
   });
 }
