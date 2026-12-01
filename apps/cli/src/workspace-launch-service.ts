@@ -15,6 +15,7 @@ import {
   resolveRegisteredRepository,
 } from "@lervo/repository-registry";
 
+import { settleSweptMark, sweptRestoreEffects } from "./swept-workspace-restore.js";
 import { CommandFailure } from "./command-error-output.js";
 import { resumesSession } from "./hosted-resume.js";
 import { pendingStart, pendingStartsPath } from "./room-starts.js";
@@ -277,6 +278,14 @@ export async function locateWorkspaceSession(workspaceId: string) {
   if (previous === null)
     throw new CommandFailure("workspace_not_found", "No hosted launch exists for the workspace.");
   const repository = await registeredRepository(previous.projectId);
+  // A conversation the sweep removed comes back first; one it is removing is waited out
+  // (ADR-0695). One the owner removed stays removed.
+  await settleSweptMark(
+    workspaceId,
+    sweptRestoreEffects(path, workspaceId, repository.repositoryRoot, async () =>
+      Boolean(previous.retiredAt),
+    ),
+  );
   const workingDirectory = await worktreeOfRecord(repository.repositoryRoot, previous);
   if (workingDirectory === null) {
     // A directory the repository does not list is not a worktree that is gone: say so.
