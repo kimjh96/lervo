@@ -19,7 +19,6 @@ import {
   readAgentMemoryCanonState,
   writeAgentMemoryCanonState,
   type AgentMemoryCanonState,
-  type AgentMemoryCanonUnchecked,
 } from "./agent-memory-canon-state.js";
 import {
   runGovernedCaptureCall,
@@ -50,7 +49,7 @@ export interface AgentMemoryCanonResult {
 function fail(
   state: AgentMemoryCanonState,
   key: string,
-  reason: Exclude<AgentMemoryCanonUnchecked, "not_checked_yet">,
+  reason: "check_failed" | "rules_over_cap",
   now: Date,
 ): void {
   const attempts = (state.failed[key]?.attempts ?? 0) + 1;
@@ -64,7 +63,7 @@ async function applyVerdict(
   stored: StoredAgentMemory,
   heldAgainstCanon: NonNullable<AgentMemoryEntry["heldAgainstCanon"]> | null,
   now: Date,
-): Promise<boolean> {
+): Promise<"written" | "superseded" | "refused"> {
   try {
     const recorded = await recordAgentMemory(store, {
       entry: { ...stored.entry, heldAgainstCanon, recordedAt: now.toISOString() },
@@ -73,10 +72,10 @@ async function applyVerdict(
       // A newer version the agent wrote meanwhile is checked on its own, never overwritten.
       expectedContentHash: stored.contentHash,
     });
-    return recorded.outcome === "recorded";
+    return recorded.outcome === "recorded" ? "written" : "superseded";
   } catch (error) {
-    if (error instanceof AgentMemoryError) return false;
-    throw error;
+    if (!(error instanceof AgentMemoryError)) throw error;
+    return error.code === "agent_memory_superseded" ? "superseded" : "refused";
   }
 }
 
@@ -101,7 +100,8 @@ export async function checkAgentMemoryAgainstCanon(
   );
   const partial = carried.length < active.length;
   const state = await readAgentMemoryCanonState(root);
-  const candidates = (await readAgentMemory(store, null)).entries.filter((stored) => {
+  const all = (await readAgentMemory(store, null)).entries;
+  const candidates = all.filter((stored) => {
     if (!agentMemoryCanonCheckable(stored)) return false;
     const key = agentMemoryCanonKey(stored, rules.ruleSetDigest);
     const failed = state.failed[key];
@@ -153,9 +153,6 @@ export async function checkAgentMemoryAgainstCanon(
       result.failed += 1;
       continue;
     }
-    result.checked += 1;
-    state.checked[key] = verdict.verdict;
-    delete state.failed[key];
     const wasHeld = (stored.entry.heldAgainstCanon ?? null) !== null;
     const heldAgainstCanon =
       verdict.verdict === "contradicts"
@@ -165,12 +162,33 @@ export async function checkAgentMemoryAgainstCanon(
             checkedAt: now.toISOString(),
           }
         : null;
-    if (heldAgainstCanon === null && !wasHeld) continue;
-    if (await applyVerdict(store, stored, heldAgainstCanon, now)) {
-      if (heldAgainstCanon === null) result.released += 1;
-      else result.held += 1;
+    // A verdict counts as settled only once what it asks for is written, or a newer version
+    // superseded it; a refused hold is a check that did not finish, never one passed.
+    const applied =
+      heldAgainstCanon === null && !wasHeld
+        ? "written"
+        : await applyVerdict(store, stored, heldAgainstCanon, now);
+    if (applied === "refused") {
+      fail(state, key, "check_failed", now);
+      result.failed += 1;
+      continue;
     }
+    result.checked += 1;
+    delete state.failed[key];
+    if (applied === "superseded") continue;
+    state.checked[key] = verdict.verdict;
+    if (heldAgainstCanon === null && !wasHeld) continue;
+    if (heldAgainstCanon === null) result.released += 1;
+    else result.held += 1;
   }
-  await writeAgentMemoryCanonState(root, state);
+  await writeAgentMemoryCanonState(
+    root,
+    state,
+    new Set(
+      all
+        .filter(agentMemoryCanonCheckable)
+        .map((stored) => agentMemoryCanonKey(stored, rules.ruleSetDigest)),
+    ),
+  );
   return result;
 }

@@ -10,6 +10,9 @@ import { runAgentCommand } from "../src/agent-command.js";
 import { runAgentMemoryCommand } from "../src/agent-memory-command.js";
 import { runAgentMemoryReadCommand } from "../src/agent-memory-read-command.js";
 import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
+import { openKnowledgeStoreStorage } from "@lervo/project-storage";
+import { readAgentMemory, recordAgentMemory } from "@lervo/repository-knowledge-runtime";
+
 import { deliverPromptMemory } from "../src/terminal-memory-delivery.js";
 import { deliveries, io, repository, sessionStart, tool } from "./knowledge-delivery-fixture.js";
 
@@ -235,5 +238,53 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
     expect(recalled).toContain("Non-canonical");
     expect(recalled).toContain(`agent_record in ${here}`);
     expect((await deliveries(root)).at(-1)).toMatchObject({ trigger: "recall", adapter: "cli" });
+  });
+
+  it("withholds every version of an item canon holds back, in text and in JSON", async () => {
+    const root = await agentRepository();
+    const storage = await openKnowledgeStoreStorage(root);
+    try {
+      const [current] = (await readAgentMemory(storage, agentId)).entries.filter(
+        (stored) => stored.entry.subject === "apps/layout",
+      );
+      // The hold is a new version with the same text; the version before it has none.
+      await recordAgentMemory(storage, {
+        entry: {
+          ...current!.entry,
+          heldAgainstCanon: {
+            ruleIds: [`rule_${"7".repeat(24)}`],
+            ruleSetDigest: `sha256:${"7".repeat(64)}`,
+            checkedAt: new Date().toISOString(),
+          },
+          recordedAt: new Date().toISOString(),
+        },
+        checkEvidence: async () => ({ verdict: "verified" }),
+      });
+    } finally {
+      await storage.close();
+    }
+    const read = async (args: string[]) => {
+      const output = io(root);
+      expect(
+        await runAgentMemoryReadCommand(args, output.value, {
+          LERVO_AGENT_ID: agentId,
+          CLAUDE_CODE_SESSION_ID: "session-held",
+        }),
+        output.stderr.join(""),
+      ).toBe(0);
+      return output.stdout.join("");
+    };
+    const recalled = await read(["recall", "apps", "layout", "module"]);
+    expect(recalled).toContain("its text is withheld");
+    expect(recalled).not.toContain("Keep one command per module");
+    expect(await read(["recall", "apps", "layout", "module", "--json"])).not.toContain(
+      "Keep one command per module",
+    );
+    expect(await read(["show"])).toContain("- decision apps/layout (held)");
+    expect((await deliveries(root)).at(-1)).toMatchObject({
+      trigger: "recall",
+      loadedMemory: [],
+      omittedMemory: expect.arrayContaining([expect.objectContaining({ reason: "against_canon" })]),
+    });
   });
 });
