@@ -14,6 +14,9 @@ import {
 } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it } from "vitest";
 
+// @ts-expect-error The repository format-ownership check is plain ESM.
+import * as formatOwnership from "../../../scripts/quality/lib/format-ownership.mjs";
+
 import { lintKnowledgeAuthorityAgreement } from "../src/knowledge-authority-agreement.js";
 import { readKnowledgeAliases } from "../src/knowledge-store-migration-aliases.js";
 import { knowledgeCleanupBranch } from "../src/knowledge-store-migration-cleanup-pull.js";
@@ -594,18 +597,16 @@ describe("knowledge store migration", () => {
       .filter(Boolean);
     const base = git(checkout, "show", "main:.prettierignore");
     git(checkout, "checkout", "--quiet", `origin/${branch}`);
-    const { frozenFormatListProblems, frozenFormatPathsIn } =
-      await import("../../../scripts/quality/lib/format-ownership.mjs");
     // The cleanup rewrote the document's link and keeps it listed.
     expect(changed).toContain("docs/reviewed.md");
     expect(
       knowledgeFrozenListPaths(await readFile(join(checkout, ".prettierignore"), "utf8")),
     ).toContain("docs/reviewed.md");
     expect(
-      await frozenFormatListProblems(
+      await formatOwnership.frozenFormatListProblems(
         checkout,
         async () => changed,
-        async () => frozenFormatPathsIn(base),
+        async () => formatOwnership.frozenFormatPathsIn(base),
       ),
     ).toEqual([]);
   });
