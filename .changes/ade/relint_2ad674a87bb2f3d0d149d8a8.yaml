@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_2ad674a87bb2f3d0d149d8a8"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A sidebar footer notice that fits on one row centers its dot and sentence with its action instead of sitting 2 pt above it"
