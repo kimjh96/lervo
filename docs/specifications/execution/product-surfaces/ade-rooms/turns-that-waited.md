@@ -55,7 +55,7 @@ The first line stays a delivered turn's first line, so every reader that exists 
 <the newest message>
 
 [Lervo room] Waited: the message above was sent at 08:22:58Z in "제품 개발". Marks: names commit 944d43f17, which is not the head of PR #865.
-pli_15857f49 was not checked: its prefix matches two plan items.
+pli_1a2b3c4d was not checked: its prefix matches two plan items.
 3 messages arrived while your last turn ran. The one above is the newest; older ones follow, newest first. Where two from one sender in one conversation conflict, the later one holds.
 Current state, checked 08:23:10Z, after your turn ended:
 - PR #865: open, head ca2f5721c.
