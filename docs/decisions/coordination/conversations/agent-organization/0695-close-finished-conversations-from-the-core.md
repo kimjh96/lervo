@@ -36,7 +36,7 @@ The owner asked for three things. The core decides when a conversation is finish
   - **Every session is idle.** No process has its working directory in the worktree, which is the existing retire check. The core's routing state for the conversation has no running turn, no waiting delivery, and no answer still owed. The last turn ended at least 1 hour ago.
     - No session of the conversation runs. The core counts a launch whose end is not recorded as running only while a live `application_serve` resident record exists, identified by its process identity. A session host that died without `session.exited` would otherwise leave the launch running forever.
     - The owner is not reading the conversation. Only the ADE knows that, so it tells the resident core over the core link which conversations it shows, and the resident keeps the list in memory. Because of that list, the host resident leaves the sweep to a live `application_serve` and sweeps only while none runs.
-    - An answer still owed 24 hours after its question, such as one owed by an agent that is gone, would keep the conversation open forever without anyone knowing. Such a conversation goes on the keep list with the reason `answer_owed`.
+    - An answer still owed 7 days after its question, such as one owed by an agent that is gone, would keep the conversation open forever without anyone knowing. Such a conversation goes on the keep list with the reason `answer_owed`.
     - A conversation whose lead ran `lervo workspace done` (`doneAt`) skips the hour.
     - A top-level conversation the owner started waits 7 days after its last turn instead of 1 hour. The owner may come back to read it.
   - **Its work is recoverable.** Every check below must pass. Each one covers something that leaves with the worktree's directory or its `.git/worktrees/<name>`:
@@ -73,7 +73,7 @@ The owner asked for three things. The core decides when a conversation is finish
 
 - The backlog shrinks with no step from the owner. The 68 worktrees whose `HEAD` is already in `origin/main` (101.6 GB) are removed once their conversations have been quiet long enough.
 - The 24 worktrees that hold only local commits are kept and listed. Some of them may be squash-merged work that the patch check cannot match; the owner decides those.
-- A conversation that is reopened after it was removed starts again as a restored one would: `lervo workspace restore` brings back a copy that a retire kept, and `git worktree add` brings back a branch.
+- A removed conversation comes back from its cleanup record: `git worktree add <path> <HEAD>` and the workstream copy, if one was made. `lervo workspace restore` does not apply, because a retire without `discardChanges` keeps no copy of changes, and the sweep removes only worktrees that have none.
 - `lervo workspace done` still works and only shortens the wait.
 
 ## Verification
