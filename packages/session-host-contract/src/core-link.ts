@@ -10,11 +10,15 @@ import type { FromSchema } from "json-schema-to-ts";
 import { applicationCommandNames } from "./application-results.js";
 import { providerIdSchema } from "./application-workspace-results.js";
 import { codeSchema, epochMillisecondsSchema, identifierSchema } from "./primitives.js";
-import { decodedContentSchema, decodedEventSchema } from "./core-link-decoded.js";
+import { decodedContentSchema } from "./core-link-decoded.js";
 import { sentImagesSchema } from "./image.js";
 import { watchedListNames } from "./lists-changed.js";
 import { conversationModeSchema } from "./session.js";
 import { choiceAnswersSchema } from "./choices.js";
+import {
+  backgroundCountsSchema,
+  decoderDecodedResponseSchema,
+} from "./core-link-decoder-answer.js";
 
 const requestIdSchema = { type: "integer", minimum: 1 } as const;
 const textSchema = { type: "string", maxLength: 262144 } as const;
@@ -73,6 +77,11 @@ export const decoderOpenRequestSchema = request(
      * `decoder.peer_origin`.
      */
     peerOrigin: { type: "boolean" },
+    /**
+     * Whether the session host shows the provider's background work, so `decoder.output` answers
+     * carry its snapshots. It sends it only to a core that advertised `session.background`.
+     */
+    background: { type: "boolean" },
   },
   ["decoderId", "provider"],
 );
@@ -167,6 +176,11 @@ export const sessionExitedRequestSchema = request(
     exitCode: { oneOf: [{ type: "integer", minimum: 0, maximum: 255 }, { type: "null" }] },
     /** The decoder of the run that ended, as `decoder.open` named it. */
     decoderId: identifierSchema,
+    /**
+     * The background tasks still running when the process ended, by kind. Sent only to a core
+     * that advertises `session.background`, and absent when the session could not observe them.
+     */
+    backgroundTasks: backgroundCountsSchema,
   },
   ["sessionId", "exitCode"],
 );
@@ -186,7 +200,8 @@ export const changesWatchRequestSchema = request("ChangesWatchRequest", "changes
  * `decoder.images` names `decoder.send`'s `images`, `workspace.participants` names
  * `workspace.start`'s `participants`, `decoder.peer_origin` names the `peerOrigin` of
  * `decoder.open` and `transcript.read`, and `room.running` names `room.join`'s
- * `runningSessionIds`. `room.interrupted` names no request: a core that advertises it closes a
+ * `runningSessionIds`. `session.background` names `decoder.open`'s `background` and
+ * `session.exited`'s `backgroundTasks`. `room.interrupted` names no request: a core that advertises it closes a
  * delivered turn that shows no end as interrupted and routes nothing the turn said, so a session
  * host may close a decoder when its session's process ends.
  */
@@ -203,6 +218,7 @@ export const advertisedCoreRequestNames = [
   "changes.watch",
   "room.running",
   "room.interrupted",
+  "session.background",
 ] as const;
 
 export const coreLinkRequestSchemas = [
@@ -292,44 +308,6 @@ export const coreFailedResponseSchema = {
      * `workspace.restore` could not put the kept changes back in the new worktree.
      */
     stage: { type: "string", enum: ["workspace", "workstream", "launch", "changes"] },
-  },
-} as const;
-
-/** A turn for an agent of the conversation, which joins first when `sessionId` is null. */
-export const roomDeliverySchema = {
-  title: "RoomDelivery",
-  type: "object",
-  additionalProperties: false,
-  required: ["deliveryId", "workspaceId", "agentId", "sessionId", "text"],
-  properties: {
-    deliveryId: identifierSchema,
-    workspaceId: identifierSchema,
-    agentId: identifierSchema,
-    sessionId: { oneOf: [identifierSchema, { type: "null" }] },
-    text: { type: "string", minLength: 1, maxLength: 65536 },
-  },
-} as const;
-
-export const decoderDecodedResponseSchema = {
-  title: "DecoderDecodedResponse",
-  type: "object",
-  additionalProperties: false,
-  required: ["kind", "id", "events"],
-  properties: {
-    kind: { type: "string", enum: ["decoder.decoded"] },
-    id: requestIdSchema,
-    events: { type: "array", maxItems: 4096, items: decodedEventSchema },
-    /**
-     * The Base64 bytes to write to the provider's standard input: for `decoder.send` and
-     * `decoder.answer`, the message or the answer; for `decoder.output`, the answers the decoder
-     * gives without asking, such as allowing a tool.
-     */
-    input: { type: "string", maxLength: 1398104 },
-    /**
-     * Turns for the session host to give other agents of the conversation, only for a decoder
-     * opened with `deliveries` (Lervo ADE rooms, "The core link and the session host").
-     */
-    deliveries: { type: "array", maxItems: 16, items: roomDeliverySchema },
   },
 } as const;
 

@@ -41,3 +41,20 @@ export {
   agentMemoryCanonUnchecked,
   type AgentMemoryCanonUnchecked,
 } from "./agent-memory-canon-state.js";
+export {
+  checkCommitmentGate,
+  type CommitmentGateCheck,
+  type CommitmentGateInput,
+  type GateCommitment,
+  type UncheckedWait,
+} from "./agent-commitment-gate.js";
+export {
+  NO_CHECKS_MS,
+  commitmentWaitOutcome,
+  type CommitmentHistoryVersion,
+  type CommitmentWaitInput,
+  type CommitmentWaitOutcome,
+  type ObservedReviewComment,
+  type PullRequestCiSummary,
+  type ResumedCommitmentRecord,
+} from "./agent-commitment-wait.js";
