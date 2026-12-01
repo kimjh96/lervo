@@ -29,20 +29,16 @@ export async function routeVerifiedFreshness(
     if (route.route !== "store") return route.route;
     const bytes = new TextEncoder().encode(`${canonicalJson(candidate)}\n`);
     const contentHash = sha256(bytes);
-    const proposalId = `kpr_${sha256(candidate.candidateId).slice(7, 31)}`;
+    const itemId = knowledgeProposalItemId(candidate.candidateId);
+    // The event names the proposal by the same digest as its store item.
+    const proposalId = `kpr_${itemId.slice("proposal_".length)}`;
     const decision = await writeKnowledge(storage, {
       request: {
         requestId: `kwr_${sha256(canonicalJson({ freshness: candidate.candidateId, contentHash })).slice(7, 31)}`,
         origin: "lervo",
         baseVersion: readKnowledgeStore(storage).version,
         afterRequestIds: [],
-        changes: [
-          {
-            itemId: knowledgeProposalItemId(candidate.candidateId),
-            kind: "document_proposal",
-            contentHash,
-          },
-        ],
+        changes: [{ itemId, kind: "document_proposal", contentHash }],
       },
       contents: new Map([[contentHash, bytes]]),
       writer: "local",
@@ -60,10 +56,13 @@ export async function routeVerifiedFreshness(
         },
       ],
     });
-    return decision.outcome === "rejected" ? "held" : "stored";
+    if (decision.outcome !== "rejected") return "stored";
+    // Only a write that lost a race is tried again; any other refusal is a failure to report.
+    if (decision.failureCode === "base_superseded") return "held";
+    throw new Error(`The freshness proposal was refused (${decision.failureCode}).`);
   });
   if (routed === "repository") return null;
-  // Held: the candidate stays verified and is routed again next cycle.
+  // Held, or raced: the candidate stays verified and is routed again next cycle.
   if (routed === "held") return candidate;
   const suggested: DocumentFreshnessCandidateV1 = {
     ...candidate,

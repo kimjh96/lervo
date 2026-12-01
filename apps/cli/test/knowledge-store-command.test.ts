@@ -522,6 +522,113 @@ describe("the rule lifecycle in the store (ADR-0687, rule lifecycle)", () => {
     });
   });
 
+  /** `storage` whose next content write first lets `other` land, as a concurrent writer would. */
+  function interleaved(
+    storage: KnowledgeStoreStorage,
+    other: () => Promise<unknown>,
+  ): KnowledgeStoreStorage {
+    let pending = true;
+    const artifacts = new Proxy(storage.artifacts, {
+      get(target, property) {
+        if (property === "put")
+          return async (bytes: Uint8Array) => {
+            if (pending) {
+              pending = false;
+              await other();
+            }
+            return target.put(bytes);
+          };
+        const value = Reflect.get(target, property) as unknown;
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    return { ...storage, artifacts };
+  }
+
+  const rewritten =
+    "---\nlervo:\n  durableInstruction:\n    scope:\n      paths: [packages/**]\n---\n\n# Keep CLI modules small\n\nSplit by responsibility, in packages too.\n";
+  const stateChanges = (storage: KnowledgeStoreStorage) =>
+    storage.events
+      .list({ afterSeq: 0, limit: 500, types: ["knowledge.rule.state_changed"] })
+      .map((event) => event.payload as Record<string, unknown>);
+
+  it("decides an owner rewrite again when Lervo changed the profile first", async () => {
+    const root = await repository();
+    await migrate(root, new Map([[ruleId, scoped]]));
+    await withStore(root, async (storage) => {
+      // The owner writer read an active rule; Lervo's dormancy lands before its write.
+      const written = await writeOwnerKnowledgeRule(
+        interleaved(storage, () => sleep(storage)),
+        { statementId: "kinstruction_race_a", ruleId, text: rewritten, supersedes: [] },
+      );
+      expect(written.outcome).toBe("publish");
+      // Its event names the state it really changed, and the stale attempt is recorded.
+      expect(stateChanges(storage)).toEqual([
+        expect.objectContaining({ toState: "dormant", by: "lervo" }),
+        expect.objectContaining({
+          fromState: "dormant",
+          toState: "active",
+          by: "owner",
+          reason: "stated",
+          version: (written as { version: number }).version,
+        }),
+      ]);
+      expect(
+        storage.events
+          .list({ afterSeq: 0, limit: 500, types: ["knowledge.write.failed"] })
+          .map((event) => event.payload),
+      ).toEqual([
+        expect.objectContaining({
+          origin: "owner",
+          failureCode: "base_superseded",
+          retryable: true,
+        }),
+      ]);
+      expect(
+        await readKnowledgeRuleProfile(storage, readKnowledgeStore(storage), ruleId),
+      ).toMatchObject({ state: "active", basedOn: sha256(rewritten) });
+    });
+  });
+
+  it("decides a Lervo change again when the owner's rewrite landed first", async () => {
+    const root = await repository();
+    await migrate(root, new Map([[ruleId, scoped]]));
+    await withStore(root, async (storage) => {
+      await sleep(storage);
+      // Lervo read a dormant rule and decides to restore it; the owner's rewrite lands first and
+      // already reactivated it, so Lervo's stale profile never replaces the owner's.
+      await expect(
+        changeKnowledgeRule(
+          interleaved(storage, () =>
+            writeOwnerKnowledgeRule(storage, {
+              statementId: "kinstruction_race_b",
+              ruleId,
+              text: rewritten,
+              supersedes: [],
+            }),
+          ),
+          {
+            ruleId,
+            request: {
+              kind: "state",
+              toState: "active",
+              reason: "restored",
+              by: "lervo",
+              evidenceRefs: ["evt_ownerturn01"],
+            },
+          },
+        ),
+      ).rejects.toMatchObject({ code: "knowledge_rule_change_refused" });
+      expect(stateChanges(storage)).toEqual([
+        expect.objectContaining({ toState: "dormant", by: "lervo" }),
+        expect.objectContaining({ fromState: "dormant", toState: "active", by: "owner" }),
+      ]);
+      expect(
+        await readKnowledgeRuleProfile(storage, readKnowledgeStore(storage), ruleId),
+      ).toMatchObject({ state: "active", basedOn: sha256(rewritten) });
+    });
+  });
+
   it("keeps a dormant rule dormant through a byte change no owner wrote (pli_7a29c70d)", async () => {
     const root = await repository();
     await migrate(root, new Map([[ruleId, scoped]]));

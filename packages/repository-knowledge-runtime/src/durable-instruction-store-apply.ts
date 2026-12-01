@@ -13,14 +13,12 @@ import {
   type AppliedDurableInstruction,
 } from "./durable-instruction-resolution.js";
 import { writeOwnerKnowledgeRule } from "./knowledge-owner-writes.js";
-import { readKnowledgeContent, readKnowledgeStore } from "./knowledge-store.js";
+import { generatedRuleIdOf, storeInstructionPlanning } from "./instruction-store-planning.js";
 import {
   knowledgeOwnerWriteRoute,
   KnowledgeWriterUpgradePendingError,
   withKnowledgeStoreAt,
 } from "./knowledge-write-route.js";
-
-const GENERATED_RULE_PATH = /^docs\/instructions\/generated\/(rule_[a-f0-9]{24})\.md$/u;
 
 export interface StoredDurableInstruction {
   status: "applied" | "current";
@@ -28,17 +26,6 @@ export interface StoredDurableInstruction {
   /** The rule paths whose rules this statement superseded in the store. */
   replacedPaths: string[];
   heldReplacementPaths: string[];
-}
-
-/** Reads a generated rule's text from the store by its former repository path. */
-function storeRuleReader(storage: KnowledgeStoreStorage) {
-  const ledger = readKnowledgeStore(storage);
-  return async (path: string): Promise<string | null> => {
-    const ruleId = GENERATED_RULE_PATH.exec(path)?.[1];
-    const item = ruleId === undefined ? undefined : ledger.items.get(ruleId);
-    if (item?.kind !== "owner_rule") return null;
-    return new TextDecoder().decode(await readKnowledgeContent(storage, item.contentHash));
-  };
 }
 
 /**
@@ -65,7 +52,8 @@ export async function applyDurableInstructionByRoute(input: {
     requestDigest: candidate.requestDigest,
     resolverResultDigest: candidate.resolverResultDigest,
     instruction: candidate.instruction,
-    readRule: storeRuleReader(input.storage),
+    // Planned against the store's rules; a rule that is not active reads as absent.
+    readRule: (await storeInstructionPlanning(input.storage))!.readRule,
   });
   const rule = plan.operations[0];
   if (
@@ -83,7 +71,7 @@ export async function applyDurableInstructionByRoute(input: {
     statementId: candidate.candidateId,
     ruleId: candidate.ruleId,
     text: rule.content,
-    supersedes: plan.replacedPaths.map((path) => GENERATED_RULE_PATH.exec(path)![1]!),
+    supersedes: plan.replacedPaths.map((path) => generatedRuleIdOf(path)!),
     now: input.now,
   });
   return {

@@ -191,10 +191,14 @@ async function settledKnowledgeRuleChange(
   return { version: newest.version, eventId, profile };
 }
 
+/** How often a change is decided again when another write changed the profile under it. */
+const PROFILE_ATTEMPTS = 3;
+
 /**
  * Decides and stores one change to a rule's state or weight, with its event. A refused change
  * stores nothing and says why. Only a store that holds the rules can change them; while the
- * repository holds them, its rule files are changed as before.
+ * repository holds them, its rule files are changed as before. A change whose profile another
+ * write changed first is decided again on the new profile.
  */
 export async function changeKnowledgeRule(
   storage: KnowledgeStoreStorage,
@@ -202,53 +206,70 @@ export async function changeKnowledgeRule(
 ): Promise<{ version: number; eventId: string; profile: StoredKnowledgeRuleProfile }> {
   const now = input.now ?? new Date();
   const request = { ...input.request, evidenceRefs: [...new Set(input.request.evidenceRefs)] };
+  for (let attempt = 1; ; attempt += 1) {
+    const changed = await attemptKnowledgeRuleChange(storage, input.ruleId, request, now);
+    if (changed !== "base_superseded") return changed;
+    if (attempt >= PROFILE_ATTEMPTS)
+      throw new KnowledgeStoreError(
+        "knowledge_rule_change_refused",
+        `Rule ${input.ruleId}'s profile kept changing under the change; it was not stored.`,
+      );
+  }
+}
+
+async function attemptKnowledgeRuleChange(
+  storage: KnowledgeStoreStorage,
+  ruleId: string,
+  request: KnowledgeRuleChangeRequest,
+  now: Date,
+): Promise<
+  { version: number; eventId: string; profile: StoredKnowledgeRuleProfile } | "base_superseded"
+> {
   const ledger = readKnowledgeStore(storage);
   if (knowledgeAuthority(ledger, storage.manifest.projectId) !== "store")
     throw new KnowledgeStoreError(
       "knowledge_rule_change_refused",
       "This repository still holds its owner rules, so their lifecycle is not in the store yet.",
     );
-  requireVerifiedViolations(storage, input.ruleId, request, now);
-  const settled = await settledKnowledgeRuleChange(storage, ledger, input.ruleId, request, now);
+  requireVerifiedViolations(storage, ruleId, request, now);
+  const settled = await settledKnowledgeRuleChange(storage, ledger, ruleId, request, now);
   if (settled !== null) return settled;
-  const current = await readKnowledgeRuleProfile(storage, ledger, input.ruleId);
+  const current = await readKnowledgeRuleProfile(storage, ledger, ruleId);
   const decision: KnowledgeRuleChangeDecision = decideKnowledgeRuleChange(current, request);
   if (decision.outcome === "refused")
     throw new KnowledgeStoreError(
       "knowledge_rule_change_refused",
-      `Rule ${input.ruleId} cannot change that way: ${decision.refusal}.`,
+      `Rule ${ruleId} cannot change that way: ${decision.refusal}.`,
     );
   const next: StoredKnowledgeRuleProfile = { ...current, ...decision.next };
   const bytes = serializeKnowledgeRuleProfile(next);
   const contentHash = sha256(bytes);
   const written = await writeKnowledge(storage, {
     request: {
-      requestId: ruleChangeRequestId(input.ruleId, ledger.version, request),
+      requestId: ruleChangeRequestId(ruleId, ledger.version, request),
       origin: request.by,
       baseVersion: ledger.version,
       afterRequestIds: [],
-      changes: [
-        { itemId: knowledgeRuleProfileItemId(input.ruleId), kind: "rule_profile", contentHash },
-      ],
+      changes: [{ itemId: knowledgeRuleProfileItemId(ruleId), kind: "rule_profile", contentHash }],
     },
     contents: new Map([[contentHash, bytes]]),
     writer: "local",
     now,
-    withVersion: (version) => [
-      ruleChangeEvent(storage, input.ruleId, version, current, next, request),
-    ],
+    withVersion: (version) => [ruleChangeEvent(storage, ruleId, version, current, next, request)],
   });
+  if (written.outcome === "rejected" && written.failureCode === "base_superseded")
+    return "base_superseded";
   if (written.outcome !== "publish" && written.outcome !== "already_applied")
     throw new KnowledgeStoreError(
       "knowledge_rule_change_refused",
-      `Rule ${input.ruleId}'s change was not stored (${written.outcome}).`,
+      `Rule ${ruleId}'s change was not stored (${written.outcome}).`,
     );
   // A retry of an applied change finds the event its version recorded and records no other.
-  const eventId = recordedRuleChange(storage, input.ruleId, written.version);
+  const eventId = recordedRuleChange(storage, ruleId, written.version);
   if (eventId === null)
     throw new KnowledgeStoreError(
       "knowledge_rule_change_refused",
-      `Rule ${input.ruleId}'s version ${written.version} has no change event.`,
+      `Rule ${ruleId}'s version ${written.version} has no change event.`,
     );
   return { version: written.version, eventId, profile: next };
 }

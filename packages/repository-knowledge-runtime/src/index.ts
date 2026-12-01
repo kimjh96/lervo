@@ -57,6 +57,10 @@ export {
   withKnowledgeStoreAt,
 } from "./knowledge-write-route.js";
 export { writeOwnerKnowledgeRule, type OwnerKnowledgeRuleWrite } from "./knowledge-owner-writes.js";
+export {
+  readStoreInstructionPlanning,
+  type StoreInstructionPlanning,
+} from "./instruction-store-planning.js";
 export { measureKnowledgeStoreUse } from "./knowledge-use.js";
 export {
   changeKnowledgeRule,

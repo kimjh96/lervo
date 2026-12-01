@@ -133,6 +133,9 @@ async function supersededRules(
   return { changes, events };
 }
 
+/** How often a statement is decided again when another write changed a profile under it. */
+const OWNER_WRITE_ATTEMPTS = 3;
+
 /**
  * Publishes an owner statement of one rule: its text, the profile the statement gives it, and
  * `knowledge.rule.state_changed` and `weight_changed` events (`by: owner`, `reason: stated`) in
@@ -140,6 +143,23 @@ async function supersededRules(
  * statement that changes nothing publishes nothing.
  */
 export async function writeOwnerKnowledgeRule(
+  storage: KnowledgeStoreStorage,
+  input: OwnerKnowledgeRuleWrite,
+): Promise<KnowledgeWriteDecision> {
+  // A profile another write changed first is decided again on the new one, so the statement's
+  // events always name the state it really changed (rule lifecycle).
+  for (let attempt = 1; ; attempt += 1) {
+    const decision = await attemptOwnerKnowledgeRule(storage, input);
+    if (decision.outcome !== "rejected") return decision;
+    if (decision.failureCode !== "base_superseded" || attempt >= OWNER_WRITE_ATTEMPTS)
+      throw new KnowledgeStoreError(
+        "knowledge_content_invalid",
+        `Owner rule ${input.ruleId} was not stored (${decision.failureCode}).`,
+      );
+  }
+}
+
+async function attemptOwnerKnowledgeRule(
   storage: KnowledgeStoreStorage,
   input: OwnerKnowledgeRuleWrite,
 ): Promise<KnowledgeWriteDecision> {
@@ -207,10 +227,5 @@ export async function writeOwnerKnowledgeRule(
       ...replaced.events.map((event) => event(version)),
     ],
   });
-  if (decision.outcome === "rejected")
-    throw new KnowledgeStoreError(
-      "knowledge_content_invalid",
-      `Owner rule ${input.ruleId} was not stored (${decision.failureCode}).`,
-    );
   return decision;
 }

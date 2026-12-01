@@ -24,8 +24,11 @@ import {
   type GroundedDurableInstruction,
 } from "@lervo/repository-knowledge";
 import {
+  changeKnowledgeRule,
   listKnowledgeSkills,
+  readDeliverableKnowledgeRules,
   readInstructionApplyFailures,
+  readKnowledgeContent,
   readKnowledgeStore,
   writeKnowledge,
 } from "@lervo/repository-knowledge-runtime";
@@ -51,6 +54,7 @@ import {
   instructionCaptureCompactLines,
   readInstructionCaptureAttention,
 } from "../src/instruction-capture-attention.js";
+import { runCli } from "../src/main.js";
 import type { CliIo } from "../src/types.js";
 
 const execute = promisify(execFile);
@@ -317,6 +321,112 @@ describe("intake routed by knowledgeOwnerWriteRoute (ADR-0687, rollout step 4)",
         readKnowledgeStore(storage).items.get(candidate.ruleId),
       ),
     ).toMatchObject({ kind: "owner_rule" });
+  });
+});
+
+describe("an owner restating a rule the store holds (ADR-0687, rollout step 4)", () => {
+  const request = "Resolve Mac and WSL conflicts without restricting work to one host.";
+
+  /** `lervo knowledge instruction intake`, with the provider's grounding stubbed. */
+  async function intake(root: string) {
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    const exitCode = await runCli(
+      ["knowledge", "instruction", "intake", "--provider", "codex", "--stdin", "--json"],
+      {
+        cwd: root,
+        stdout: (message) => stdout.push(message),
+        stderr: (message) => stderr.push(message),
+        stdin: async () => JSON.stringify({ schemaVersion: 1, request }),
+      },
+      {
+        groundProductionRequest: async (input: { provider: "codex" | "claude" }) => ({
+          proposal: {
+            schemaVersion: 1,
+            requestDigest: `sha256:${"a".repeat(64)}`,
+            resolver: {
+              kind: "provider_adapter",
+              providerId: input.provider,
+              resultDigest: `sha256:${"b".repeat(64)}`,
+            },
+            ambiguityReasons: [],
+            durableInstruction: statement,
+          } as never,
+          decision: {
+            schemaVersion: 1,
+            status: "ready",
+            workflowId: "knowledge.instruction.intake",
+            effectIds: ["repository.change"],
+            capabilityIds: [],
+            providerIds: [input.provider],
+            authority: "repository_write",
+            sourceClasses: ["repository_state"],
+            subjectIds: [],
+            retrievalQueries: [],
+            reasons: [],
+          } as never,
+        }),
+        crossCheckDurableInstruction: async () => ({ verdict: "agree", reasonIds: [] }),
+      },
+    );
+    expect(exitCode, stderr.join("")).toBe(0);
+    return JSON.parse(stdout.join("")) as { status: string; ruleId: string; targetPath: string };
+  }
+
+  it("reactivates a dormant rule with its event, though its old file is still in the checkout", async () => {
+    const root = await clone();
+    await migrate(root);
+    const first = await intake(root);
+    expect(first.status).toBe("applied");
+    const { ruleId } = first;
+    await withStore(root, async (storage) => {
+      await changeKnowledgeRule(storage, {
+        ruleId,
+        request: {
+          kind: "state",
+          toState: "dormant",
+          reason: "scope_unmatched",
+          by: "lervo",
+          evidenceRefs: ["evt_lastmatch01"],
+        },
+      });
+      // The rule file the checkout kept until its cleanup pull request: the same text, which a
+      // plan reading the checkout would call current.
+      const text = new TextDecoder().decode(
+        await readKnowledgeContent(
+          storage,
+          readKnowledgeStore(storage).items.get(ruleId)!.contentHash,
+        ),
+      );
+      await mkdir(resolve(root, "docs/instructions/generated"), { recursive: true });
+      await writeFile(resolve(root, first.targetPath), text);
+    });
+    // The owner says it again: it is planned against the store, where the rule is dormant.
+    expect(await intake(root)).toMatchObject({ status: "applied", ruleId });
+    await withStore(root, async (storage) => {
+      expect(
+        storage.events
+          .list({ afterSeq: 0, limit: 500, types: ["knowledge.rule.state_changed"] })
+          .map((event) => event.payload)
+          .filter((payload) => (payload as { ruleId: string }).ruleId === ruleId),
+      ).toEqual([
+        expect.objectContaining({ fromState: null, toState: "active", by: "owner" }),
+        expect.objectContaining({ fromState: "active", toState: "dormant", by: "lervo" }),
+        expect.objectContaining({
+          fromState: "dormant",
+          toState: "active",
+          by: "owner",
+          reason: "stated",
+        }),
+      ]);
+      expect(
+        (await readDeliverableKnowledgeRules(storage, root)).rules.find(
+          (rule) => rule.ruleId === ruleId,
+        ),
+      ).toMatchObject({ state: "active" });
+    });
+    // An active rule said again is current: nothing is published.
+    expect(await intake(root)).toMatchObject({ status: "current", ruleId });
   });
 });
 
