@@ -106,7 +106,7 @@ export function agentMemoryAnchorOf(ref: ResolvedAgentMemoryRef): Anchor {
 }
 
 /**
- * `<event>:<ref>` as a commitment's wait that begins at `since` (ADR-0695): `room_answered` takes
+ * `<event>:<ref>` as a commitment's wait that begins at `since` (ADR-0696): `room_answered` takes
  * the awaited agent's ID, every other event the reference it happens on. Refuses what it cannot
  * read (`agent_memory_invalid`); the entry's own check then refuses a wrong anchor kind.
  */

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_23af6e82be6fe906d167827f"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Knowledge writers follow the project's knowledge authority: in store mode, owner rules publish with their profile and events, skills and freshness proposals go to the store, convergence waits, and an older clone holds rules until it upgrades."
