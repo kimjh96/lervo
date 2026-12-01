@@ -1796,6 +1796,12 @@
       "value": "Checked the rules"
     }
   ],
+  "lervo.command.knowledge.instruction.withdraw": [
+    {
+      "type": 0,
+      "value": "Withdrew an owner rule candidate"
+    }
+  ],
   "lervo.command.knowledge.lint": [
     {
       "type": 0,

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_914f866bc339f5d373aee37e"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Tell the owner when the full owner-rule folder holds a stored rule (#834): intake, attention, and the learned notice say it is held, not in force, with the count and limit; add lervo knowledge instruction withdraw <candidate-id> [--restore]."

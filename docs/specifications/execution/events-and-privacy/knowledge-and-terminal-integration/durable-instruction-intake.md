@@ -42,6 +42,22 @@ The [ADR-0549 learned notice](../../../../decisions/execution/applications/0549-
 
 `lervo knowledge instruction retire <rule-id>` deletes one generated rule and commits the deletion as `Lervo Knowledge` with the subject `docs: retire an owner rule`, on a single host as on a Hub-coordinated owner. It never leaves a rule deleted in a working tree without a commit (issue #834): it refuses before deleting on a host that does not own convergence and on a checkout off its base branch, and puts the rule back if the commit does not land. Outside Git it only removes the file. Reverting the owner-rule commit restores a replaced rule. `lervo knowledge instruction review`, its `--reviewer`, and its `--approval` are removed.
 
+### A rule the full folder holds
+
+Issue #834: when the generated-rule folder holds its limit ([ADR-0684](../../../../decisions/knowledge/documents/capture/0684-bound-the-owner-rule-folder-by-what-context-delivers.md)), a stored rule is held, not in force. Nothing is deleted to make room, and the hold never looks like success:
+
+- Intake prints `Held, not in force` with the folder's count, its limit, and the commands that make room, only for a rule that adds a file: its target does not exist and it neither replaces nor removes a rule. `--json` adds `heldAtLimit` with `limit` and `ruleCount`.
+- A hold begins at the first refusal whose code says the folder is full, whatever failed before. It records a learned-notice line, effect `owner_rule_hold_at_folder_limit`, with the count, the limit, and the withdraw command, timed at the cycle that observed the hold, so a notice shown earlier never hides it. Cycles that only continue the hold add nothing, and a write that failed is retried at the next attempt. The journal keeps the newest 64 notices, so a hold that outlasts its line is reported again. A rule held again after it once applied starts a new hold.
+- Attention says `Held, not in force` for that candidate, and the compact prompt line counts the held candidates.
+- These surfaces are the host's own. On a Hub-coordinated project, they appear on the convergence owner, which applies candidates.
+
+`lervo knowledge instruction withdraw <candidate-id>` takes a stored candidate out of the apply queue before it is applied, such as one a later candidate replaces or one that repeats a written rule. It keeps the candidate's exact bytes under `.lervo/state/knowledge/withdrawn-instruction-candidates/`. `--restore` puts it back with its original time; only the newest 64 withdrawals are kept, so an older one cannot be restored. Each withdrawal and restore records a learned-notice line with its undo. Withdrawal and apply hold the same lock per candidate.
+
+Withdrawal and restore work on a single-host project only. On a Hub-coordinated project, every host keeps its own copy of a candidate until the exchange resolves it, so a withdrawal on one host would not reach the host that applies it. Such a project refuses both, says why, and changes nothing. Cross-host withdrawal is plan item `pli_5aa35704a6ccf2d8e30fa359`. Withdrawal also refuses two other cases and changes nothing:
+
+- **Already applied.** An apply of this candidate was recorded, which happens before its commit settles, so the candidate cannot be withdrawn even while the commit is pending. The refusal names `lervo knowledge instruction retire <rule-id>`.
+- **Already in force.** The target file already holds the text the candidate proposes, but no apply of it was recorded, so an earlier rule says the same. Retiring would delete the rule in force, so the refusal says the candidate settles on its own at the next apply instead.
+
 ## Owner-turn capture
 
 The direct `UserPromptSubmit` hook performs no semantic grounding and reports `unmanaged_terminal_retrieval_only`. It only queues the owner's turn for [owner-turn instruction capture](../../../knowledge/instruction-capture.md). The knowledge resident assesses it off the critical path and stores a candidate of this same kind, with `captureSource` and `captureId`, only after an independent cross-check agrees.
