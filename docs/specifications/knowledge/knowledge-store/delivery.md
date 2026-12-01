@@ -160,6 +160,17 @@ A provider hook that runs out of its 3-second budget, or fails, answers nothing,
 
 Each pair marked "none," `git commit --no-verify`, an unbound agent session, a failed-open hook, a checkout whose hook path holds a hook of the user's, and a checkout whose `core.hooksPath` Lervo does not own run on a possibly stale version. ADR-0687 lists these under Limits.
 
+### Order with the commitment gate
+
+ADR-0696's commitment gate and this acknowledgement gate share the terminal hooks and the launch-record resolver that names a session's agent. They answer different events, so their order is fixed:
+
+1. **Before an action:** the acknowledgement gate answers `PreToolUse`, Lervo's Git hooks, and the claim check. It holds a commit, push, merge, or claim before it runs.
+2. **When the turn would end:** the commitment gate answers `Stop`. It refuses the stop while the agent holds work it can do now.
+
+Neither runs inside the other's answer. A `PreToolUse` answer carries no commitment decision, and a `Stop` answer carries no acknowledgement. In a turn, every action the acknowledgement gate holds is decided before the commitment gate sees the turn end.
+
+The gates cannot hold each other. A commitment whose action was held stays open, so a refused `Stop` sends the agent back to work that includes acknowledging. `lervo knowledge ack` is never itself a held action.
+
 ## Proposals for repository documents
 
 The owner delegated this decision to the product owner, who made it on 2026-11-30: Lervo keeps a fix proposal in the store, the next pull request that touches the document applies it, and Lervo never writes repository bytes on its own.
