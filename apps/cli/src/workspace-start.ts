@@ -291,8 +291,13 @@ export async function startWorkspace(
           ? intent
           : { ...intent, hooks: { ...intent.hooks, terminal } },
       ),
-      request.participants?.agentId,
-      request.room ?? placement.workspaceId,
+      {
+        ...(request.participants?.agentId === undefined
+          ? {}
+          : { agentId: request.participants.agentId }),
+        conversationId: request.room ?? placement.workspaceId,
+        session: { provider: ports.adapter.provider, sessionId: request.sessionId },
+      },
     );
     if (launch.settingsFile !== null) await ports.writeSettings(launch.settingsFile);
     const written =

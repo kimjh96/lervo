@@ -351,8 +351,11 @@ export async function openWorkspace(
       // The conversation keeps answering questions with choices while it runs natively.
       ...(previous.questions === true && mode === "native" ? { questions: true } : {}),
     }),
-    previous.agentId,
-    workspaceId,
+    {
+      ...(previous.agentId === undefined ? {} : { agentId: previous.agentId }),
+      conversationId: workspaceId,
+      session: { provider: adapter.provider, sessionId },
+    },
   );
   if (launch.settingsFile !== null) await writeHostedSessionSettings(launch.settingsFile);
   const written =
