@@ -1,7 +1,6 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import { listAgents } from "@lervo/agent-workforce";
 import { openKnowledgeStoreStorage, openProjectStorage } from "@lervo/project-storage";
 import {
   AGENT_MEMORY_KINDS,
@@ -24,6 +23,7 @@ import {
   type AgentMemoryEvidenceCheck,
 } from "@lervo/repository-knowledge-runtime";
 
+import { callerAgent } from "./agent-memory-caller.js";
 import { CommandFailure, writeCommandError } from "./command-error-output.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
@@ -34,7 +34,6 @@ export const agentMemoryUsage = [
   "    --waits-on: ci_completed, review_commented, pr_merged, or pr_closed with pr:<ref>; tag_published with tag:<name>; room_answered with an agent ID",
 ].join("\n");
 
-const AGENT_ID = /^agt_[a-f0-9]{24}$/u;
 const ACTIONS: readonly KnowledgeRuleAction[] = ["edit", "commit", "push", "merge", "claim"];
 
 class AgentMemoryUsageError extends Error {}
@@ -78,37 +77,6 @@ async function readText(values: ReturnType<typeof parseRecordArguments>["values"
   if (values.text !== undefined) return values.text.trim();
   if (io.stdin === undefined) throw new AgentMemoryUsageError("This command has no stdin.");
   return (await io.stdin(16 * 1024)).trim();
-}
-
-/**
- * The agent recording: only an agent, as itself, from its own session. `--agent` may only repeat
- * the session's own agent (`agent_not_caller`), the owner's terminal records nothing (owner
- * feedback reaches an agent through intake, ADR-0693 decision 2), and the agent must be
- * registered in the project.
- */
-async function callerAgent(
-  named: string | undefined,
-  root: string,
-  environment: NodeJS.ProcessEnv,
-): Promise<string> {
-  const caller = environment.LERVO_AGENT_ID;
-  if (caller === undefined || !AGENT_ID.test(caller))
-    throw new CommandFailure(
-      "agent_not_caller",
-      "Only an agent records its memory, as itself, from its own session; the owner's terminal records none.",
-    );
-  if (named !== undefined && named !== caller)
-    throw new CommandFailure("agent_not_caller", "An agent records only its own memory.");
-  const registered = await listAgents(root, { readOnly: true }).then(
-    (agents) => agents.some((agent) => agent.agentId === caller),
-    () => false,
-  );
-  if (!registered)
-    throw new CommandFailure(
-      "agent_not_registered",
-      `Agent ${caller} is not registered in this project.`,
-    );
-  return caller;
 }
 
 /** The entry the arguments describe, its evidence resolved against the checkout. */
@@ -177,8 +145,8 @@ export async function runAgentMemoryCommand(
     if (positionals.length !== 1 || positionals[0] !== "record")
       throw new AgentMemoryUsageError("Specify a memory action: record.");
     const roots = await resolveCommandRoots(resolve(io.cwd, values.root ?? "."));
-    const agentId = await callerAgent(values.agent, roots.evidenceRoot, environment);
-    const entry = await entryOf(values, io, roots.executionRoot, environment, agentId);
+    const caller = await callerAgent(values.agent, roots.evidenceRoot, environment);
+    const entry = await entryOf(values, io, roots.executionRoot, environment, caller.agentId);
     const project = await openProjectStorage(roots.evidenceRoot);
     try {
       const storage = await openKnowledgeStoreStorage(roots.evidenceRoot);

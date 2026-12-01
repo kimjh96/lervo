@@ -134,6 +134,43 @@ describe("agent memory in the knowledge store (ADR-0693)", () => {
     expect((await readAgentMemory(storage, agentId)).entries[0]?.entry.kind).toBe("result");
   });
 
+  it("ends an open commitment by a hand-off only once the receiver holds it", async () => {
+    const storage = await project();
+    const receiver = `agt_${"f".repeat(24)}`;
+    await recordAgentMemory(storage, { entry: entry(), checkEvidence: verified });
+    const handed = entry({ kind: "decision", closesOn: [], text: `Handed to ${receiver}.` });
+    // The receiver holds nothing yet, and a hand-off to oneself is no hand-off.
+    for (const toAgentId of [receiver, agentId])
+      await expect(
+        recordAgentMemory(storage, {
+          entry: handed,
+          checkEvidence: verified,
+          handoff: { toAgentId },
+        }),
+      ).rejects.toMatchObject({ code: "agent_memory_commitment_open" });
+    await recordAgentMemory(storage, {
+      entry: entry({ agentId: receiver }),
+      checkEvidence: verified,
+    });
+    // A correction never ends it, even naming a receiver.
+    await expect(
+      recordAgentMemory(storage, {
+        entry: { ...handed, kind: "feedback" },
+        checkEvidence: verified,
+        handoff: { toAgentId: receiver },
+      }),
+    ).rejects.toMatchObject({ code: "agent_memory_commitment_open" });
+    expect(
+      await recordAgentMemory(storage, {
+        entry: handed,
+        checkEvidence: verified,
+        handoff: { toAgentId: receiver },
+      }),
+    ).toMatchObject({ outcome: "recorded" });
+    expect((await readAgentMemory(storage, agentId)).entries[0]?.entry.kind).toBe("decision");
+    expect((await readAgentMemory(storage, receiver)).entries[0]?.entry.kind).toBe("commitment");
+  });
+
   it("changes nothing for a repeat, and reads only the asking agent's entries", async () => {
     const storage = await project();
     await recordAgentMemory(storage, { entry: entry(), checkEvidence: verified });
