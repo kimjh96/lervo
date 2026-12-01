@@ -20,6 +20,12 @@ export interface ConversationSweepInput {
    * (`workstreamCopyPath`).
    */
   workstreamCopies: string;
+  /**
+   * Hands one removal to the runner as it happens, which records it before the next removal
+   * starts, so a sweep that dies later still leaves it reported. Never called on a dry run. A
+   * rejection means the report could not record it: the sweep stops and removes nothing more.
+   */
+  onRemoved(removed: RemovedConversation): Promise<void>;
 }
 
 /** A conversation the sweep removed, with what brings its worktree back (D5). */

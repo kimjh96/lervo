@@ -18,7 +18,11 @@ import {
   updateConversationCleanupReport,
   workstreamCopiesDirectory,
 } from "./conversation-cleanup-report.js";
-import type { ConversationSweep, ConversationSweepResult } from "./conversation-sweep-contract.js";
+import type {
+  ConversationSweep,
+  ConversationSweepResult,
+  RemovedConversation,
+} from "./conversation-sweep-contract.js";
 import { locateGh } from "./gh-executable.js";
 
 /** The least time between two sweeps a resident starts. */
@@ -92,7 +96,14 @@ function pullRequestNotices(
   return rest;
 }
 
-/** Records a finished sweep: its result, the removals with their restore commands, and notices. */
+function removalEntry(entry: RemovedConversation, at: Date): RemovedEntry {
+  return { ...entry, removedAt: at.toISOString(), restore: restoreCommand(entry) };
+}
+
+/**
+ * Records a finished sweep: its result, the removals `onRemoved` did not already record, and the
+ * notices.
+ */
 function recordSweep(
   report: ConversationCleanupReport,
   input: {
@@ -100,16 +111,15 @@ function recordSweep(
     rulesVersion: number;
     gh: string | null;
     result: ConversationSweepResult;
+    recorded: ReadonlySet<string>;
     finishedAt: Date;
   },
 ): ConversationCleanupReport {
   const { result, finishedAt } = input;
   const at = finishedAt.toISOString();
-  const removed = result.removed.map((entry) => ({
-    ...entry,
-    removedAt: at,
-    restore: restoreCommand(entry),
-  }));
+  const removed = result.removed
+    .filter((entry) => !input.recorded.has(entry.workspaceId))
+    .map((entry) => removalEntry(entry, finishedAt));
   return {
     ...report,
     rulesVersion: Math.max(report.rulesVersion, input.rulesVersion),
@@ -202,6 +212,19 @@ async function sweepHeld(
     if (written === "unreadable") return { status: "report_unreadable" };
   }
   const gh = await (options.locateGh ?? (() => locateGh()))();
+  const recorded = new Set<string>();
+  const onRemoved = async (entry: RemovedConversation) => {
+    if (dryRun) return;
+    const written = await update((current) => ({
+      ...current,
+      removed: [...current.removed, removalEntry(entry, now())],
+    }));
+    if (written !== "written")
+      throw Object.assign(new Error("The cleanup report could not record a removal."), {
+        code: "cleanup_report_unwritable",
+      });
+    recorded.add(entry.workspaceId);
+  };
   let result: ConversationSweepResult;
   try {
     result = await sweep.sweep({
@@ -211,6 +234,7 @@ async function sweepHeld(
       now: start,
       gh,
       workstreamCopies: workstreamCopiesDirectory(path),
+      onRemoved,
     });
   } catch (error) {
     if (!dryRun)
@@ -229,6 +253,7 @@ async function sweepHeld(
         rulesVersion: sweep.rulesVersion,
         gh,
         result,
+        recorded,
         finishedAt: finished,
       });
       ({ removed: before } = current);

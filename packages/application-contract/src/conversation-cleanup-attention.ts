@@ -26,11 +26,10 @@ export interface ConversationsCleanedAttentionItemV1 extends OperatingAttentionI
 export type ConversationKeptReasonV1 =
   | "uncommitted_changes"
   | "unpushed_commits"
-  | "stash"
-  | "ignored_files"
-  | "workstream_unrecorded"
-  | "unfinished_git_operation"
+  | "reflog_only_commits"
+  | "operation_in_progress"
   | "worktree_refs"
+  | "ignored_files"
   | "answer_owed";
 
 /**

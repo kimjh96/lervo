@@ -23,10 +23,9 @@ const KEPT_REASON_TEXT: Readonly<
 > = {
   uncommitted_changes: "it holds uncommitted changes or new files",
   unpushed_commits: "it holds commits no remote branch or the default branch has",
-  stash: "a stash entry belongs to it",
   ignored_files: "it holds ignored files that cannot be rebuilt, such as `.env`",
-  workstream_unrecorded: "its workstream snapshot is not in the project store",
-  unfinished_git_operation: "a rebase, merge, cherry-pick, or bisect in it is unfinished",
+  reflog_only_commits: "it holds commits only its HEAD reflog reaches",
+  operation_in_progress: "a rebase, merge, cherry-pick, or bisect in it is unfinished",
   worktree_refs: "it holds refs only its worktree has",
   answer_owed: "an agent that is gone still owes it an answer",
 };

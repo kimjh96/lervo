@@ -365,4 +365,64 @@ describe("runConversationSweep", () => {
     expect((await report()).removed).toEqual([]);
     await expect(readFile(copy, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
   });
+
+  it("records each removal as the sweep reports it, so one that dies afterwards still shows", async () => {
+    const other = { ...removedFix, workspaceId: "wsp_other", title: "Other" };
+    const dies: ConversationSweep = {
+      rulesVersion: 1,
+      sweep: async (input) => {
+        await input.onRemoved(removedFix);
+        throw Object.assign(new Error("lost"), { code: "git_failed" });
+      },
+    };
+    await expect(
+      runConversationSweep(dies, {
+        caller: "application_serve",
+        reportPath,
+        now: at("2026-12-01T12:00:00Z"),
+        locateGh: withGh,
+      }),
+    ).resolves.toMatchObject({ status: "failed" });
+    let written = await report();
+    expect(written.removed.map((entry) => entry.workspaceId)).toEqual(["wsp_fix"]);
+    expect(written.notices.sweep_failed?.detail).toBe("git_failed");
+
+    // A removal reported both ways is recorded once; one only in the result is still recorded.
+    const reports: ConversationSweep = {
+      rulesVersion: 1,
+      sweep: async (input) => {
+        await input.onRemoved(other);
+        return result({ removed: [other, { ...other, workspaceId: "wsp_late" }] });
+      },
+    };
+    await runConversationSweep(reports, {
+      caller: "application_serve",
+      reportPath,
+      now: at("2026-12-01T13:00:00Z"),
+      locateGh: withGh,
+    });
+    written = await report();
+    expect(written.removed.map((entry) => entry.workspaceId)).toEqual([
+      "wsp_fix",
+      "wsp_other",
+      "wsp_late",
+    ]);
+  });
+
+  it("never reports a removal on a dry run", async () => {
+    const dry: ConversationSweep = {
+      rulesVersion: 1,
+      sweep: async (input) => {
+        await input.onRemoved(removedFix);
+        return result({ removed: [removedFix] });
+      },
+    };
+    await runConversationSweep(dry, {
+      caller: "cli",
+      dryRun: true,
+      reportPath,
+      locateGh: withGh,
+    });
+    await expect(readFile(reportPath, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+  });
 });
