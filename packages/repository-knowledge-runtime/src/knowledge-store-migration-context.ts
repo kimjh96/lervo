@@ -7,11 +7,15 @@ import type {
 } from "@lervo/repository-knowledge";
 
 import type { KnowledgeStoreMigrationForge } from "./knowledge-store-migration-forge.js";
+import type {
+  KnowledgeStoreMigrationGateCode,
+  KnowledgeStoreMigrationGateOverrides,
+} from "./knowledge-store-migration-gate.js";
 import { knowledgeStoreWritable } from "./knowledge-store.js";
 
 export type KnowledgeStoreMigrationErrorCode =
   | "knowledge_store_inactive"
-  | "knowledge_store_convergence_pending"
+  | KnowledgeStoreMigrationGateCode
   | "knowledge_store_migration_blocked"
   | "knowledge_store_migration_plan_stale"
   | "knowledge_store_migration_plan_unknown"
@@ -29,7 +33,7 @@ export class KnowledgeStoreMigrationError extends Error {
   }
 }
 
-export interface KnowledgeStoreMigrationContext {
+export interface KnowledgeStoreMigrationContext extends KnowledgeStoreMigrationGateOverrides {
   repositoryRoot: string;
   evidenceRoot: string;
   storage: KnowledgeStoreStorage;
@@ -37,8 +41,6 @@ export interface KnowledgeStoreMigrationContext {
   remote?: string;
   baseBranch?: string;
   now?: () => Date;
-  /** Tests stand in for the rollout gate; the CLI never sets it. */
-  convergenceProposalsStored?: boolean;
 }
 
 export const clock = (context: KnowledgeStoreMigrationContext) =>

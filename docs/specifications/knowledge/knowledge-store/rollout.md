@@ -21,7 +21,11 @@ Each step is its own pull request, reviewed by Orin, with CLI release intent.
 
 They ship in the CLI release after 0.75.3, not in 0.75.2. Then Sena runs the migration and one cleanup pull request per repository, lervo first.
 
-Before Sena migrates the first repository, the follow-up to step 4 (plan item `pli_cd614736`) must be merged. That follow-up stores canonicalization and normalization results as proposals and reads their pending documents from the store. Until then, a repository at `store` authority stops all convergence, from assessment through lifecycle verification. A stop of unknown length would leave that repository's documents unassessed and stale with no end date, so it is not accepted even as a temporary state.
+Before Sena migrates the first repository, three things must be merged, and apply checks each one ([migration](migration.md#phases)):
+
+- The follow-up to step 4 (plan item `pli_cd614736`). It stores canonicalization and normalization results as proposals, and convergence reads its pending documents from the store. Without it, a repository at `store` authority would stop all convergence, from assessment through lifecycle verification. A stop of unknown length would leave that repository's documents unassessed and stale with no end date, so it is not accepted even as a temporary state.
+- The restore follow-ups `pli_55497a33`, `pli_e8734011`, and `pli_8017f5db`. Whichever lands last sets `KNOWLEDGE_STORE_RESTORE_READY`. Releases are batched, so this gate lives in code. Merge order alone is not enough.
+- Event writer schema 21 active on the checkout.
 
 ## Documents to update
 

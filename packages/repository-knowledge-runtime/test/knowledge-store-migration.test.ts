@@ -145,14 +145,14 @@ async function fixture(projectId = "prj_store_migration"): Promise<Fixture> {
   const events = await SQLiteEventStore.open({
     path: join(directory, "events.sqlite"),
     projectId: manifest.projectId,
-    writableEventSchemaVersion: 20,
+    writableEventSchemaVersion: 21,
   });
   const artifacts = await FileSystemCas.open(join(directory, "cas"));
   const storage: KnowledgeStoreStorage = {
     manifest,
     events,
     artifacts,
-    writableEventSchemaVersion: 20,
+    writableEventSchemaVersion: 21,
     close: async () => events.close(),
   };
   closers.push(storage.close);
@@ -167,7 +167,7 @@ async function fixture(projectId = "prj_store_migration"): Promise<Fixture> {
       evidenceRoot: checkout,
       storage,
       forge,
-      convergenceProposalsStored: true,
+      restoreReady: true,
       now: () => new Date("2026-12-01T00:00:00.000Z"),
     },
   };
@@ -220,13 +220,13 @@ describe("knowledge store migration", () => {
 
   it("fails a tracked .lervo root the inventory does not name instead of guessing", async () => {
     const { context, checkout, storage } = await fixture();
-    await write(checkout, ".lervo/knowledge/claims/c.json", "{}\n");
+    await write(checkout, ".lervo/knowledge/bundles/c.json", "{}\n");
     git(checkout, "add", "-A");
     git(checkout, "commit", "--quiet", "-m", "chore: claim");
     git(checkout, "push", "--quiet", "origin", "main");
     const planned = await planKnowledgeStoreMigration(context, { record: true });
     expect(planned.blockers).toEqual([
-      { code: "knowledge_store_migration_root_unlisted", path: ".lervo/knowledge/claims/" },
+      { code: "knowledge_store_migration_root_unlisted", path: ".lervo/knowledge/bundles/" },
     ]);
     expect(planned.recorded).toBe(false);
     expect(readKnowledgeStore(storage).migrations.size).toBe(0);
@@ -235,11 +235,21 @@ describe("knowledge store migration", () => {
     });
   });
 
-  it("waits for stored convergence proposals before any repository moves", async () => {
-    const { context } = await fixture();
+  it("waits for every rollout condition before any repository moves", async () => {
+    const { context, storage } = await fixture();
     await expect(
       applyKnowledgeStoreMigration({ ...context, convergenceProposalsStored: false }),
     ).rejects.toMatchObject({ code: "knowledge_store_convergence_pending" });
+    await expect(
+      applyKnowledgeStoreMigration({ ...context, restoreReady: false }),
+    ).rejects.toMatchObject({ code: "knowledge_store_restore_pending" });
+    await expect(
+      applyKnowledgeStoreMigration({
+        ...context,
+        storage: { ...storage, writableEventSchemaVersion: 20 },
+      }),
+    ).rejects.toMatchObject({ code: "knowledge_store_writer_pending" });
+    expect(readKnowledgeStore(storage).authorities.size).toBe(0);
   });
 
   it("imports items from an open publication pull request and closes it after apply", async () => {
