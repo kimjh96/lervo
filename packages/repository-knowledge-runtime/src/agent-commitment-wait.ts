@@ -7,6 +7,7 @@ import {
   type AgentMemoryWaitEvent,
   type AnchorState,
   type PullRequestCiSummary,
+  type PullRequestNow,
 } from "@lervo/repository-knowledge";
 
 /**
@@ -186,24 +187,28 @@ function stateOutcome(input: CommitmentWaitInput): CommitmentWaitOutcome {
   if (now.kind !== "pull_request") return WAITING;
   if (wait.event === "pr_merged") return now.pullRequest.state === "merged" ? ENDED : WAITING;
   if (wait.event === "pr_closed") return now.pullRequest.state === "closed" ? ENDED : WAITING;
-  return ciOutcome(input, now.pullRequest.ci);
+  return ciOutcome(input, now.pullRequest);
 }
 
 /**
  * `ci_completed` is a state of one head: the anchor's `commit`, else the current head. Checks that
- * finished before `since` end it; a run on an older head does not. A head with no checks waits,
- * and is unchecked with `no_checks` once 10 minutes passed since the wait began. Until the anchor
- * check reads CI, the wait waits.
+ * finished before `since` end it; a run on another commit never does, and is unchecked with
+ * `checks_other_commit`. A head with no checks waits, and is unchecked with `no_checks` once 10
+ * minutes passed since the wait began. A commit the forge does not know, as after a force-push,
+ * is `commit_unknown`; a merged or closed pull request, whose checks are not read, is
+ * `pull_request_ended`. An open one whose checks were not read yet waits.
  */
-function ciOutcome(
-  input: CommitmentWaitInput,
-  ci: PullRequestCiSummary | undefined,
-): CommitmentWaitOutcome {
-  if (ci === undefined) return WAITING;
+function ciOutcome(input: CommitmentWaitInput, pullRequest: PullRequestNow): CommitmentWaitOutcome {
+  const ci = pullRequest.ci;
+  // A merged or closed pull request's checks are not read: named at the turn's end, never a stall.
+  if (ci === undefined)
+    return pullRequest.state === "open" ? WAITING : unchecked("pull_request_ended");
+  if (ci === null) return unchecked("commit_unknown");
   const anchor = input.wait.anchor;
-  const named = anchor?.kind === "pull_request" ? anchor.commit : undefined;
-  if (named !== undefined && !ci.headSha.toLowerCase().startsWith(named.toLowerCase()))
-    return WAITING;
+  const commit = (anchor?.kind === "pull_request" ? anchor.commit : undefined) ?? pullRequest.head;
+  // Another commit's result never ends the wait.
+  if (!ci.headSha.toLowerCase().startsWith(commit.toLowerCase()))
+    return unchecked("checks_other_commit");
   if (ci.checkCount === 0)
     return input.now.getTime() - Date.parse(input.wait.since) >= NO_CHECKS_MS
       ? unchecked("no_checks")

@@ -120,7 +120,8 @@ async function sortCommitments(
         wait,
         anchorStates: states,
         resumed: input.resumed,
-        comments: input.comments?.(wait) ?? [],
+        // Null, observations that could not be read, reaches the wait function as it is.
+        comments: input.comments === undefined ? [] : input.comments(wait),
         history: history.versions,
         historyComplete: history.complete,
         now: input.now,

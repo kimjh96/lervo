@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { ForgeObservation } from "@lervo/repository-knowledge";
+import { reviewCommentsOn, type ForgeObservation } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -23,6 +23,7 @@ async function file(): Promise<string> {
 }
 
 const juno = `agt_${"a".repeat(24)}`;
+const orin = `agt_${"b".repeat(24)}`;
 const now = new Date("2026-12-01T10:10:00.000Z");
 const review = (agentId: string | null, occurredAt: string): ForgeObservation => ({
   anchor: { kind: "pull_request", repository: "kimjh96/lervo", number: 908 },
@@ -77,6 +78,33 @@ describe("the forge observation file", () => {
       hookEvictedThrough: now.toISOString(),
       keepHooksAfter: null,
     });
+  });
+
+  it("never lets a recreated file's lost hook record end its holder's own wait", async () => {
+    const path = await file();
+    await writeFile(path, "{ not json", { mode: 0o600 });
+    // The file is recreated; Juno's hook record of its own review at 10:00 was in what was lost.
+    await recordForgeObservations(path, [review(orin, "2026-12-01T10:05:00.000Z")], now);
+    // The next poll reads Juno's review again, as the shared account's, with no hook record.
+    await recordForgeObservations(
+      path,
+      [
+        {
+          ...review(null, "2026-12-01T10:00:00.000Z"),
+          source: "poll",
+          forgeId: "PRR_juno",
+          ownAccount: true,
+        },
+      ],
+      now,
+    );
+    const log = await readForgeObservations(path);
+    if (log === null) throw new Error("unreadable");
+    const later = new Date("2026-12-01T11:00:00.000Z");
+    expect(reviewCommentsOn(log, { repository: "kimjh96/lervo", number: 908 }, later)).toEqual([
+      { at: "2026-12-01T10:00:00.000Z", authorAgentId: null, unattributed: true },
+      { at: "2026-12-01T10:05:00.000Z", authorAgentId: orin },
+    ]);
   });
 
   it("keeps hook records after the oldest open review wait past 7 days", async () => {

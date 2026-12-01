@@ -69,8 +69,8 @@ export function createAnchorProbes(options: AnchorProbeOptions): AnchorProbes {
             ? true
             : onBranch(gh, repository, commit, read.head),
       ]);
-      // A commit the forge does not know has no checks to read; the summary is left out.
-      return { ...read, commitOnBranch, ...(ci == null ? {} : { ci }) };
+      // A commit the forge does not know, as after a force-push, has a null summary.
+      return { ...read, commitOnBranch, ...(ci === undefined ? {} : { ci }) };
     },
     planItems: async (prefix) =>
       [...options.readPlanLedger().items.values()].filter((item) => item.itemId.startsWith(prefix)),

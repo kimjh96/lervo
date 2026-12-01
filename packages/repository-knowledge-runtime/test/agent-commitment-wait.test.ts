@@ -100,7 +100,7 @@ function input(
 
 function prWith(
   state: "open" | "merged" | "closed",
-  ci?: PullRequestCiSummary,
+  ci?: PullRequestCiSummary | null,
   anchor: Anchor = pr,
 ): Map<string, AnchorState> {
   return new Map([
@@ -175,13 +175,31 @@ describe("whether a commitment's wait ended (ADR-0696)", () => {
       outcome: "unchecked",
       reason: "no_checks",
     });
-    // A run on another head than the commit the wait names does not end it.
+    // A run on another commit than the one the wait names, or than the head, never ends it.
     const named: Anchor = { ...pr, commit: "b".repeat(40) } as Anchor;
     expect(
       commitmentWaitOutcome(
         input(waitOn("ci_completed", named), { anchorStates: prWith("open", ci({}), named) }),
       ),
-    ).toEqual({ outcome: "waiting" });
+    ).toEqual({ outcome: "unchecked", reason: "checks_other_commit" });
+    expect(outcome(prWith("open", ci({ headSha: "c".repeat(40) })))).toEqual({
+      outcome: "unchecked",
+      reason: "checks_other_commit",
+    });
+    // A commit the forge does not know, as after a force-push, is named.
+    expect(outcome(prWith("open", null))).toEqual({
+      outcome: "unchecked",
+      reason: "commit_unknown",
+    });
+    // A merged or closed pull request's checks are not read: named, never a silent stall.
+    expect(outcome(prWith("merged"))).toEqual({
+      outcome: "unchecked",
+      reason: "pull_request_ended",
+    });
+    expect(outcome(prWith("closed"))).toEqual({
+      outcome: "unchecked",
+      reason: "pull_request_ended",
+    });
   });
 
   it("ends review_commented on a review after since that no holder made while it held it", () => {
