@@ -20,6 +20,7 @@ export { createWorkstreamSuccessorSnapshot } from "./workstream-snapshot.js";
 export * from "./agent-artifact-profile.js";
 export * from "./anchor-check.js";
 export * from "./anchor-find.js";
+export * from "./agent-memory-entry.js";
 export * from "./agent-artifact-summary.js";
 export * from "./apply.js";
 export * from "./artifact-paths.js";

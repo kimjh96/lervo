@@ -21,6 +21,7 @@ export const lervoCommandMessages: Readonly<Record<LervoCommandId, MessageDescri
   "agent mandate revoke": { id: "lervo.command.agent.mandate.revoke" },
   "agent mandate scope": { id: "lervo.command.agent.mandate.scope" },
   "agent mark": { id: "lervo.command.agent.mark" },
+  "agent memory record": { id: "lervo.command.agent.memory.record" },
   "agent model": { id: "lervo.command.agent.model" },
   "agent rename": { id: "lervo.command.agent.rename" },
   "agent role": { id: "lervo.command.agent.role" },
