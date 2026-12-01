@@ -70,6 +70,8 @@ export async function offerAgentMemoryGrowth(
   store: KnowledgeStoreStorage,
   entries: readonly StoredAgentMemory[],
   now: Date,
+  /** Every agent memory item in the store, readable or not: offers are pruned against these. */
+  items: ReadonlySet<string> = new Set(entries.map((stored) => stored.itemId)),
 ): Promise<number> {
   const due = entries.filter((stored) => {
     const rise = stored.entry.rise ?? null;
@@ -103,6 +105,6 @@ export async function offerAgentMemoryGrowth(
     offered[stored.itemId] = stored.contentHash;
     count += 1;
   }
-  await writeAgentMemoryOffers(root, offered, new Set(entries.map((stored) => stored.itemId)));
+  await writeAgentMemoryOffers(root, offered, items);
   return count;
 }

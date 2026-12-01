@@ -44,15 +44,19 @@ async function retire(
     );
     if (found === undefined)
       throw new AgentMemoryPromoteUsageError(`No current memory entry ${itemId}.`);
+    // The notice comes first: a retire the owner cannot see afterwards never happens.
+    await noticeOwnerAct(roots.evidenceRoot, environment, {
+      kind: "retire",
+      itemId,
+      undo:
+        found.entry.level === "agent"
+          ? "none from the owner's terminal: the entry wakes when its own agent records the subject again"
+          : "none yet: no command restores a retired team lesson",
+    });
     const at = new Date().toISOString();
     const recorded = await recordAgentMemory(storage, {
       entry: { ...found.entry, dormant: { reason: "retired", at }, recordedAt: at },
       checkEvidence: async () => ({ verdict: "verified" }),
-    });
-    await noticeOwnerAct(roots.evidenceRoot, environment, {
-      kind: "retire",
-      itemId,
-      undo: `lervo agent memory record --kind ${found.entry.kind} --subject ${found.entry.subject} --text <its text>`,
     });
     io.stdout(
       json

@@ -407,6 +407,59 @@ describe("learning as a team (ADR-0693 decision 8)", () => {
     ).toMatchObject({ rose: 0 });
   });
 
+  it("keeps a declined lesson in view past many newer ones, and refuses its exact text", async () => {
+    const storage = await project();
+    const roleLesson = (subject: string, text: string, overrides: Partial<AgentMemoryEntry> = {}) =>
+      ({
+        ...lesson(noel, subject, `turn-${subject}`),
+        text,
+        level: "role",
+        source: { origin: "rise", sessionDigest: null, workDigest: null, evidence: [] },
+        rise: {
+          role: "core-engineer",
+          sources: [`memory_${"1".repeat(24)}`, `memory_${"2".repeat(24)}`],
+          shape: "procedure",
+          at: now.toISOString(),
+        },
+        ...overrides,
+      }) as AgentMemoryEntry;
+    await remember(
+      storage,
+      roleLesson("build/declined", "Build the hook bundle first.", {
+        dormant: { reason: "retired", at: now.toISOString() },
+      }),
+    );
+    for (let index = 0; index < 17; index += 1)
+      await remember(storage, roleLesson(`area/awake-${index}`, `Awake lesson ${index}.`));
+    await remember(storage, lesson(noel, "build/bundle-first", "turn-1"));
+    await remember(storage, lesson(haru, "runtime/bundle-first", "turn-2"));
+    answer({
+      agent_memory_rise: {
+        schemaVersion: 1,
+        groups: [
+          {
+            indexes: [0, 1],
+            subject: "build/new-name",
+            text: "Build the hook bundle first.",
+            shape: "procedure",
+          },
+        ],
+      },
+      agent_memory_rise_check: {
+        schemaVersion: 1,
+        verdicts: [{ index: 0, verdict: "agree", existing: [] }],
+      },
+    });
+    expect(
+      await riseAgentMemory(context(storage), storage, { roles: async () => roles }),
+    ).toMatchObject({ rose: 0 });
+    const check = (await governed.mock.calls[1]![0].request()) as unknown as {
+      existing: { state: string }[];
+    };
+    expect(check.existing[0]).toMatchObject({ state: "retired" });
+    expect(check.existing).toHaveLength(18);
+  });
+
   it("counts only the team's active agents, never Lervo's own", async () => {
     const storage = await project();
     await remember(storage, lesson(noel, "build/hook-bundle", "turn-1"));
