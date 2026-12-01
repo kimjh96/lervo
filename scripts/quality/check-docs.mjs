@@ -96,7 +96,30 @@ const markdownDocuments = [
   ...knowledgeDesignDocuments,
 ];
 
+// B4 (ADR-0687 migration.md): every specification under `docs/specifications/`, subfolders included,
+// has its links checked, so a link the knowledge store cleanup rewrites or breaks there fails. Only
+// links: the size bounds above apply to entrypoints and lifecycle documents.
+const specificationDocuments = (await markdownUnder("docs/specifications")).filter(
+  (path) => !markdownDocuments.includes(path),
+);
+
 const failures = [];
+
+async function checkLinks(document, content) {
+  const absoluteDocument = resolve(repositoryRoot, document);
+  for (const match of content.matchAll(/\[[^\]]+\]\(([^)]+)\)/g)) {
+    const target = match[1];
+    if (!target || /^(?:https?:|#)/.test(target)) continue;
+    const path = target.split("#", 1)[0];
+    if (!path) continue;
+    try {
+      await access(resolve(dirname(absoluteDocument), path));
+    } catch {
+      failures.push(`${document}: link target does not exist: ${target}`);
+    }
+  }
+}
+
 const decisionLeafCounts = new Map();
 const allowedDecisionLeaves = new Set(
   decisionTaxonomy.routes.map((route) => `${decisionTaxonomy.decisionRoot}/${route.path}`),
@@ -179,27 +202,17 @@ for (const document of markdownDocuments) {
       `${document}: ${lineCount} lines exceeds the ${bounds.lines}-line document bound; split independent concerns.`,
     );
   }
-  const links = content.matchAll(/\[[^\]]+\]\(([^)]+)\)/g);
-  for (const match of links) {
-    const target = match[1];
-    if (!target || /^(?:https?:|#)/.test(target)) {
-      continue;
-    }
-    const path = target.split("#", 1)[0];
-    if (!path) {
-      continue;
-    }
-    try {
-      await access(resolve(dirname(absoluteDocument), path));
-    } catch {
-      failures.push(`${document}: link target does not exist: ${target}`);
-    }
-  }
+  await checkLinks(document, content);
 }
+
+for (const document of specificationDocuments)
+  await checkLinks(document, await readFile(resolve(repositoryRoot, document), "utf8"));
 
 if (failures.length > 0) {
   console.error(failures.join("\n"));
   process.exitCode = 1;
 } else {
-  console.log(`Documentation lifecycle checks passed (${markdownDocuments.length} documents)`);
+  console.log(
+    `Documentation lifecycle checks passed (${markdownDocuments.length} documents; links of ${specificationDocuments.length} more specifications)`,
+  );
 }

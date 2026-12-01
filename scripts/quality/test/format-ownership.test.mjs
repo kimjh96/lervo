@@ -4,7 +4,10 @@ import { resolve } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { lervoLifecycleOwnedFormatPaths } from "../lib/format-ownership.mjs";
+import {
+  frozenFormatListProblems,
+  lervoLifecycleOwnedFormatPaths,
+} from "../lib/format-ownership.mjs";
 
 const roots = [];
 afterEach(async () =>
@@ -81,5 +84,42 @@ describe("formatter ownership", () => {
     await expect(lervoLifecycleOwnedFormatPaths(root)).rejects.toThrow(
       "Unsafe Lervo normalization output path",
     );
+  });
+
+  it("fails a missing normalization folder while the repository holds its knowledge (B2)", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-format-ownership-"));
+    roots.push(root);
+    await expect(lervoLifecycleOwnedFormatPaths(root)).rejects.toThrow("is missing");
+  });
+
+  it("reads the frozen list in store mode and keeps it shrinking", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-format-ownership-"));
+    roots.push(root);
+    await mkdir(resolve(root, ".lervo/knowledge"), { recursive: true });
+    await mkdir(resolve(root, "docs"), { recursive: true });
+    await writeFile(
+      resolve(root, ".lervo/knowledge/policy.yaml"),
+      "schemaVersion: 1\nknowledge:\n  authority: store\n",
+    );
+    await writeFile(resolve(root, "docs/kept.md"), "# Kept\n");
+    await writeFile(
+      resolve(root, ".prettierignore"),
+      [
+        "node_modules/",
+        "# lervo:begin knowledge-format-frozen schema=1",
+        "/docs/kept.md",
+        "/docs/gone.md",
+        "# lervo:end knowledge-format-frozen",
+        "",
+      ].join("\n"),
+    );
+    expect([...(await lervoLifecycleOwnedFormatPaths(root))].sort()).toEqual([
+      "docs/gone.md",
+      "docs/kept.md",
+    ]);
+    expect(await frozenFormatListProblems(root, async () => ["docs/kept.md"])).toEqual([
+      "docs/kept.md changed but is still in the frozen list; delete its line.",
+      "docs/gone.md is in the frozen list but no longer exists; delete its line.",
+    ]);
   });
 });
