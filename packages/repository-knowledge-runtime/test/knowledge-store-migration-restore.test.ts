@@ -71,6 +71,8 @@ function statedText(revision: number, id = stated): Uint8Array {
   );
 }
 
+const statedPath = `docs/instructions/generated/${stated}.md`;
+
 const extra = `rule_${"b".repeat(24)}`;
 const extraPath = `docs/instructions/generated/${extra}.md`;
 
@@ -281,6 +283,124 @@ describe("knowledge store restore", { timeout: 20_000 }, () => {
     expect(readKnowledgeStore(storage).authorities.get(storage.manifest.projectId)).toBe(
       "repository",
     );
+  });
+
+  it("takes a rule the store removed again off the open restore branch", async () => {
+    const setup = await fixture();
+    const { context, storage, remote, checkout } = setup;
+    const { planId } = await applyKnowledgeStoreMigration(context);
+    await storeWrite(storage, "owner", [
+      { itemId: stated, kind: "owner_rule", bytes: statedText(1) },
+    ]);
+    expect((await restoreKnowledgeStoreMigration(context, { planId })).state).toBe(
+      "restore_opened",
+    );
+    await storeWrite(storage, "owner", [{ itemId: stated, kind: "owner_rule", bytes: null }]);
+    expect((await restoreKnowledgeStoreMigration(context, { planId })).state).toBe(
+      "restore_pending",
+    );
+    const branch = `lervo/knowledge-store-restore-${planId}`;
+    expect(remoteFile(remote, branch, statedPath)).toBeNull();
+    mergePull(setup, branch);
+    expect((await restoreKnowledgeStoreMigration(context, { planId })).state).toBe("restored");
+    expect(remoteFile(remote, "main", statedPath)).toBeNull();
+    expect(await exists(join(checkout, statedPath))).toBe(false);
+  });
+
+  it("follows up a rule the store removed after the restore merged by removing it", async () => {
+    const setup = await fixture();
+    const { context, storage, remote } = setup;
+    const { planId } = await applyKnowledgeStoreMigration(context);
+    await storeWrite(storage, "owner", [
+      { itemId: stated, kind: "owner_rule", bytes: statedText(1) },
+    ]);
+    await restoreKnowledgeStoreMigration(context, { planId });
+    const branch = `lervo/knowledge-store-restore-${planId}`;
+    mergePull(setup, branch);
+    await storeWrite(storage, "owner", [{ itemId: stated, kind: "owner_rule", bytes: null }]);
+    expect((await restoreKnowledgeStoreMigration(context, { planId })).state).toBe(
+      "restore_opened",
+    );
+    expect(remoteFile(remote, `${branch}-carry`, statedPath)).toBeNull();
+    mergePull(setup, `${branch}-carry`);
+    expect((await restoreKnowledgeStoreMigration(context, { planId })).state).toBe("restored");
+    expect(remoteFile(remote, "main", statedPath)).toBeNull();
+  });
+
+  it("puts a rule's lifecycle changed back while the restore is open back on its branch", async () => {
+    const setup = await fixture();
+    const { context, storage, remote } = setup;
+    const { planId } = await applyKnowledgeStoreMigration(context);
+    const change = (toState: "retired" | "active", reason: "owner_said" | "restored") =>
+      changeKnowledgeRule(storage, {
+        ruleId,
+        request: { kind: "state", toState, reason, by: "owner", evidenceRefs: [] },
+      });
+    await change("retired", "owner_said");
+    expect((await restoreKnowledgeStoreMigration(context, { planId })).state).toBe(
+      "restore_opened",
+    );
+    const branch = `lervo/knowledge-store-restore-${planId}`;
+    expect(lifecycleOf(remoteFile(remote, branch, rulePath))?.state).toBe("retired");
+    await change("active", "restored");
+    expect((await restoreKnowledgeStoreMigration(context, { planId })).state).toBe(
+      "restore_pending",
+    );
+    expect(remoteFile(remote, branch, rulePath)).toBe(ruleText);
+    mergePull(setup, branch);
+    expect((await restoreKnowledgeStoreMigration(context, { planId })).state).toBe("restored");
+    expect(remoteFile(remote, "main", rulePath)).toBe(ruleText);
+  });
+
+  it("adds to an open restore branch without dropping a commit someone else pushed", async () => {
+    const { context, storage, remote, checkout } = await fixture();
+    const { planId } = await applyKnowledgeStoreMigration(context);
+    await storeWrite(storage, "owner", [
+      { itemId: stated, kind: "owner_rule", bytes: statedText(1) },
+    ]);
+    await restoreKnowledgeStoreMigration(context, { planId });
+    const branch = `lervo/knowledge-store-restore-${planId}`;
+    git(checkout, "fetch", "--quiet", "origin", branch);
+    git(checkout, "checkout", "--quiet", "-b", "resolve", `origin/${branch}`);
+    await write(checkout, "docs/resolution.md", "# Resolved by hand\n");
+    git(checkout, "add", "-A");
+    git(checkout, "commit", "--quiet", "-m", "docs: resolve a conflict");
+    git(checkout, "push", "--quiet", "origin", `resolve:${branch}`);
+    git(checkout, "checkout", "--quiet", "main");
+    await storeWrite(storage, "owner", [
+      { itemId: stated, kind: "owner_rule", bytes: statedText(2) },
+    ]);
+    expect((await restoreKnowledgeStoreMigration(context, { planId })).state).toBe(
+      "restore_pending",
+    );
+    expect(remoteFile(remote, branch, "docs/resolution.md")).toBe("# Resolved by hand\n");
+    expect(remoteFile(remote, branch, statedPath)).toBe(new TextDecoder().decode(statedText(2)));
+  });
+
+  it("stops at a follow-up someone closed and opens no other", async () => {
+    const setup = await fixture();
+    const { context, storage, forge } = setup;
+    const { planId } = await applyKnowledgeStoreMigration(context);
+    await storeWrite(storage, "owner", [
+      { itemId: stated, kind: "owner_rule", bytes: statedText(1) },
+    ]);
+    await restoreKnowledgeStoreMigration(context, { planId });
+    const branch = `lervo/knowledge-store-restore-${planId}`;
+    mergePull(setup, branch);
+    await storeWrite(storage, "owner", [
+      { itemId: stated, kind: "owner_rule", bytes: statedText(2) },
+    ]);
+    await restoreKnowledgeStoreMigration(context, { planId });
+    const followUp = forge.pulls.at(-1)!;
+    expect(followUp.head).toBe(`${branch}-carry`);
+    followUp.state = "closed";
+    const pulls = forge.pulls.length;
+    expect(await restoreKnowledgeStoreMigration(context, { planId })).toMatchObject({
+      state: "restore_declined",
+      pullRequest: { number: followUp.number },
+    });
+    expect(forge.pulls).toHaveLength(pulls);
+    expect(readKnowledgeStore(storage).authorities.get(storage.manifest.projectId)).toBe("store");
   });
 
   it("restores from the store's own bytes on a host without the backup", async () => {

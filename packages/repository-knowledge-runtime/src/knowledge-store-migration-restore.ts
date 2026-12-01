@@ -17,6 +17,7 @@ import {
 
 import {
   knowledgeCleanupBranch,
+  knowledgeRestoreBranch,
   reopenImportedPublicationPullRequests,
 } from "./knowledge-store-migration-cleanup-pull.js";
 import {
@@ -68,7 +69,11 @@ export type KnowledgeStoreMigrationRestoreResult =
       notCarriedItems: KnowledgeRestoreNotCarried[];
     }
   | {
-      state: "restore_opened" | "restore_pending";
+      /**
+       * `restore_declined`: someone closed the follow-up pull request unmerged. Restore stops there
+       * until it is reopened or the base branch matches the store.
+       */
+      state: "restore_opened" | "restore_pending" | "restore_declined";
       planId: string;
       pullRequest: KnowledgeStoreMigrationPullRequest;
       /** Owner rules whose text or lifecycle the store changed since apply; the pull request writes each. */
@@ -261,7 +266,13 @@ async function restoreOnce(
         `Lervo is restoring this repository's knowledge to the repository (plan ${options.planId}).`,
       );
   };
-  if (cleanup?.state !== "merged" && !carriesAnything(carry)) {
+  // Once a restore pull request is open or merged, its branch or the base may hold what the store
+  // has since taken back, so only the pull requests' comparison can say the restore is done.
+  const restorePull = await context.forge.pullRequest(
+    knowledgeRestoreBranch(options.planId, cycle),
+  );
+  const restoreUnderway = restorePull?.state === "open" || restorePull?.state === "merged";
+  if (cleanup?.state !== "merged" && !restoreUnderway && !carriesAnything(carry)) {
     await closeCleanup();
     return finish(
       await restoreMissingFiles(context.repositoryRoot, await backedUpFiles(context, plan)),

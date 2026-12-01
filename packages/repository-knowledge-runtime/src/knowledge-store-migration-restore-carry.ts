@@ -52,9 +52,22 @@ export interface KnowledgeRestoreCarry {
   ruleIds: string[];
   /** Learned skill names whose repository file changes. */
   skills: string[];
+  /** What changes from the repository at apply: the restore pull request's own changes. */
   write: Map<string, { bytes: Uint8Array; mode: string }>;
   remove: string[];
+  /**
+   * The state the base branch must reach at every path of a rule or skill the store touched since
+   * apply: these bytes, or `null` for no file. It also covers what a carried change undoes, such as
+   * a rule added and removed again, or a lifecycle changed and changed back, so a restore branch
+   * built before such a change is found to hold too much.
+   */
+  expected: Map<string, KnowledgeRestoreFile | null>;
   notCarried: KnowledgeRestoreNotCarried[];
+}
+
+export interface KnowledgeRestoreFile {
+  bytes: Uint8Array;
+  mode: string;
 }
 
 function profileRuleId(profileItemId: string): string {
@@ -89,6 +102,25 @@ async function ruleFile(
     : { bytes: new TextEncoder().encode(written), problem: null };
 }
 
+/** Every valid name a skill's text had in the versions after `appliedVersion`. */
+async function namesSinceApply(
+  storage: KnowledgeStoreStorage,
+  ledger: KnowledgeStoreLedger,
+  skillId: string,
+  appliedVersion: number,
+): Promise<string[]> {
+  const names = new Set<string>();
+  for (const entry of ledger.history.get(skillId) ?? []) {
+    if (entry.version <= appliedVersion || entry.contentHash === null) continue;
+    const text = new TextDecoder("utf8").decode(
+      await readKnowledgeContent(storage, entry.contentHash),
+    );
+    const name = knowledgeSkillSummary(text)?.name;
+    if (name !== undefined && SKILL_NAME.test(name)) names.add(name);
+  }
+  return [...names];
+}
+
 /**
  * Everything the store changed after version `appliedVersion` that the repository must get back,
  * compared with what the repository held at apply. A rule whose lifecycle the store changed and
@@ -116,8 +148,11 @@ export async function knowledgeChangedSinceApply(
     skills: [],
     write: new Map(),
     remove: [],
+    expected: new Map(),
     notCarried: [],
   };
+  const fromPublication = (itemId: string) =>
+    planned.get(itemId)?.from.source === "publication_pull_request";
   // Only a path on the base branch can be removed; restore reopens the publication pull requests.
   const removeItem = (itemId: string, kind: string): string | null => {
     const item = planned.get(itemId);
@@ -134,20 +169,30 @@ export async function knowledgeChangedSinceApply(
     carry.remove.push(item!.path, ...item!.companions);
     return item!.path;
   };
+  // Nothing at a removed item's paths; a publication pull request's own path is not the base's.
+  const expectAbsent = (...paths: string[]) => {
+    for (const path of paths) carry.expected.set(path, null);
+  };
 
   for (const ruleId of [...ruleIds].sort()) {
     const now = ledger.items.get(ruleId);
     const atApply = knowledgeItemHashAt(ledger, ruleId, appliedVersion);
+    const path = `${RULE_DIRECTORY}/${ruleId}.md`;
     if (now === undefined || now.kind !== "owner_rule") {
+      expectAbsent(path);
       if (atApply !== null && removeItem(ruleId, "owner_rule") !== null) carry.ruleIds.push(ruleId);
       continue;
     }
     const file = await ruleFile(storage, ledger, ruleId, now.contentHash);
     if (file.problem !== null)
       carry.notCarried.push({ itemId: ruleId, kind: "owner_rule", reason: file.problem });
-    // The repository held the rule's applied text as its file, so equal bytes change nothing.
-    if (sha256(file.bytes) === atApply) continue;
-    carry.write.set(`${RULE_DIRECTORY}/${ruleId}.md`, { bytes: file.bytes, mode: "100644" });
+    // The repository held the rule's applied text as its file, so equal bytes change nothing; a
+    // publication pull request's rule at its applied bytes stays that pull request's.
+    const unchanged = sha256(file.bytes) === atApply;
+    if (unchanged && fromPublication(ruleId)) expectAbsent(path);
+    else carry.expected.set(path, { bytes: file.bytes, mode: "100644" });
+    if (unchanged) continue;
+    carry.write.set(path, { bytes: file.bytes, mode: "100644" });
     carry.ruleIds.push(ruleId);
   }
 
@@ -155,11 +200,22 @@ export async function knowledgeChangedSinceApply(
   const linksSkills = plan.items.some((item) =>
     item.companions.some((path) => path.startsWith(SKILL_LINKS)),
   );
+  const skillPaths = (name: string) => [
+    `.agents/skills/${name}/SKILL.md`,
+    ...(linksSkills ? [`${SKILL_LINKS}${name}`] : []),
+  ];
   for (const skillId of [...skillIds].sort()) {
     const now = ledger.items.get(skillId);
     const atApply = knowledgeItemHashAt(ledger, skillId, appliedVersion);
-    if ((now?.contentHash ?? null) === atApply) continue;
+    const item = planned.get(skillId);
+    // A skill new since apply took the path of each name it had; none of them stays but the last.
+    if (item === undefined)
+      for (const name of await namesSinceApply(storage, ledger, skillId, appliedVersion))
+        expectAbsent(...skillPaths(name));
     if (now === undefined) {
+      if (item !== undefined)
+        expectAbsent(...(item.from.source === "base_tree" ? [item.path] : []), ...item.companions);
+      if (atApply === null) continue;
       const path = removeItem(skillId, "learned_skill");
       if (path !== null) carry.skills.push(path.split("/")[2]!);
       continue;
@@ -169,17 +225,24 @@ export async function knowledgeChangedSinceApply(
     const name = stated !== undefined && SKILL_NAME.test(stated) ? stated : null;
     // A moved skill goes back to the path it moved from, even if the store renamed it, so the
     // repository never holds two copies; only a skill new since apply takes its name's path.
-    const item = planned.get(skillId);
     if (item === undefined && name === null) {
       carry.notCarried.push({ itemId: skillId, kind: "learned_skill", reason: "skill_unnamed" });
       continue;
     }
-    carry.write.set(item?.path ?? `.agents/skills/${name}/SKILL.md`, { bytes, mode: "100644" });
+    const files = new Map<string, KnowledgeRestoreFile>([
+      [item?.path ?? `.agents/skills/${name}/SKILL.md`, { bytes, mode: "100644" }],
+    ]);
     if (linksSkills && item === undefined)
-      carry.write.set(`${SKILL_LINKS}${name}`, {
+      files.set(`${SKILL_LINKS}${name}`, {
         bytes: new TextEncoder().encode(`../../.agents/skills/${name}`),
         mode: SYMLINK_MODE,
       });
+    const unchanged = now.contentHash === atApply;
+    for (const [path, file] of files)
+      if (unchanged && fromPublication(skillId)) expectAbsent(path);
+      else carry.expected.set(path, file);
+    if (unchanged) continue;
+    for (const [path, file] of files) carry.write.set(path, file);
     carry.skills.push(name ?? item!.path.split("/")[2]!);
   }
 

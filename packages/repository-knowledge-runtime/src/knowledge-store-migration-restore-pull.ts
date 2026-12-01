@@ -1,10 +1,11 @@
 // The restore pull requests of a knowledge store migration (migration.md "Rollback"). The restore
 // pull request reverts a merged cleanup and writes back what the store changed since apply. The
 // store keeps the authority until the repository holds all of it, so owner rules can still be
-// stated in the store meanwhile: each run compares what the store changed with what the open
-// restore branch, or after it merged the base branch, holds. An open branch is rebuilt; after the
-// merge, a follow-up pull request carries the rest. Only a base branch that holds everything lets
-// restore record the move back.
+// stated in the store meanwhile: each run compares the state the store expects with what the open
+// restore branch, or after it merged the base branch, holds. An open branch gets one more commit,
+// never a rewrite, so a commit someone else pushed to it stays; after the merge, a follow-up pull
+// request carries the rest. Only a base branch that holds everything lets restore record the move
+// back.
 import type { KnowledgeStoreMigrationPlan } from "@lervo/repository-knowledge";
 
 import { knowledgeRestoreBranch } from "./knowledge-store-migration-cleanup-pull.js";
@@ -21,7 +22,10 @@ import {
   type KnowledgeCleanupChanges,
 } from "./knowledge-store-migration-git.js";
 import type { KnowledgeStoreMigrationBackupFile } from "./knowledge-store-migration-records.js";
-import type { KnowledgeRestoreCarry } from "./knowledge-store-migration-restore-carry.js";
+import type {
+  KnowledgeRestoreCarry,
+  KnowledgeRestoreFile,
+} from "./knowledge-store-migration-restore-carry.js";
 
 type BackupFile = KnowledgeStoreMigrationBackupFile & { bytes: Uint8Array };
 type Changes = KnowledgeCleanupChanges & {
@@ -89,37 +93,54 @@ function restorePullRequestBody(
               ]
             : []),
         ]),
+    ...(kind === "follow_up"
+      ? [
+          "",
+          "The bytes come from the Lervo store, which holds this repository's knowledge until the restore is recorded. To change one, change it in the store, such as with `lervo knowledge rules`, rather than on this branch; the next restore run adds a commit with the store's state. Closing this pull request declines it: restore then stops and reports it until the pull request is reopened or the base branch matches the store.",
+        ]
+      : []),
     "",
     `The store authority stays \`store\` until this merges; then \`lervo knowledge store restore --plan ${planId}\` records the restore and returns the repository to \`repository\` authority.`,
   ].join("\n");
 }
 
-function empty(changes: Changes): boolean {
-  return changes.write.size === 0 && changes.remove.length === 0;
-}
-
-/** The part of `changes` that `revision` does not hold: other or missing bytes, or a kept path. */
-async function missingAt(root: string, revision: string, changes: Changes): Promise<Changes> {
-  const paths = [...changes.write.keys(), ...changes.remove];
-  if (paths.length === 0) return changes;
-  const wanted = new Set(paths);
+/**
+ * What `revision` lacks of the expected state: files to write with other or missing bytes, and
+ * paths that hold a file where none is expected.
+ */
+async function missingAt(
+  root: string,
+  revision: string,
+  expected: ReadonlyMap<string, KnowledgeRestoreFile | null>,
+): Promise<Changes> {
+  const paths = [...expected.keys()];
+  if (paths.length === 0) return { write: new Map(), remove: [] };
   const entries = new Map(
     (await treeEntries(root, revision, paths))
-      .filter((entry) => wanted.has(entry.path))
+      .filter((entry) => expected.has(entry.path))
       .map((entry) => [entry.path, entry]),
   );
   const blobs = await readBlobs(
     root,
     [...entries.values()].map((entry) => entry.blob),
   );
-  const write = new Map(
-    [...changes.write].filter(([path, file]) => {
-      const entry = entries.get(path);
-      const held = entry === undefined ? undefined : blobs.get(entry.blob);
-      return held === undefined || entry!.mode !== file.mode || !held.equals(file.bytes);
-    }),
-  );
-  return { write, remove: changes.remove.filter((path) => entries.has(path)) };
+  const write = new Map<string, KnowledgeRestoreFile>();
+  const remove: string[] = [];
+  for (const [path, file] of expected) {
+    const entry = entries.get(path);
+    if (file === null) {
+      if (entry !== undefined) remove.push(path);
+      continue;
+    }
+    const held = entry === undefined ? undefined : blobs.get(entry.blob);
+    if (held === undefined || entry!.mode !== file.mode || !held.equals(file.bytes))
+      write.set(path, file);
+  }
+  return { write, remove: remove.sort() };
+}
+
+function empty(changes: Changes): boolean {
+  return changes.write.size === 0 && changes.remove.length === 0;
 }
 
 export interface KnowledgeRestorePullRequestsInput {
@@ -134,27 +155,31 @@ export interface KnowledgeRestorePullRequestsInput {
   beforeFirstPush: () => Promise<void>;
 }
 
+export type KnowledgeRestorePullRequestsState =
+  | "base_holds_carry"
+  | {
+      /** `restore_declined`: someone closed the follow-up pull request without merging it. */
+      state: "restore_opened" | "restore_pending" | "restore_declined";
+      pullRequest: KnowledgeStoreMigrationPullRequest;
+    };
+
 /**
- * Opens, updates, or follows up the restore pull request until the base branch holds what the
- * store changed since apply; `base_holds_carry` once it does.
+ * Opens, extends, or follows up the restore pull request until the base branch holds the state
+ * the store expects; `base_holds_carry` once it does.
  */
 export async function advanceKnowledgeRestorePullRequests(
   input: KnowledgeRestorePullRequestsInput,
-): Promise<
-  | "base_holds_carry"
-  | { state: "restore_opened" | "restore_pending"; pullRequest: KnowledgeStoreMigrationPullRequest }
-> {
+): Promise<KnowledgeRestorePullRequestsState> {
   const { context, plan, carry } = input;
   const root = context.repositoryRoot;
   const remote = remoteOf(context);
   const branch = knowledgeRestoreBranch(plan.planId, input.cycle);
-  const push = async (target: string, revision: string, changes: Changes, revert: string | null) =>
+  const push = (target: string, revision: string, changes: Changes, extra?: object) =>
     pushCleanupBranch({
       repositoryRoot: root,
       remote,
       baseRevision: revision,
       branch: target,
-      ...(revert === null ? {} : { revert }),
       message: [
         TITLE,
         "",
@@ -163,20 +188,18 @@ export async function advanceKnowledgeRestorePullRequests(
         "with the lifecycle the store delivers each rule under.",
       ].join("\n"),
       changes,
+      ...extra,
     });
-  const full = async () =>
-    restoreChanges(input.revert === null ? null : await input.backedUpFiles(), carry);
+  // An open branch gets one commit with what it lacks on top of its head, pushed only while the
+  // head is still the one compared, so nothing anyone pushed to it is lost.
+  const extend = async (target: string) => {
+    const head = await fetchBaseRevision(root, remote, target);
+    const missing = await missingAt(root, head, carry.expected);
+    if (!empty(missing)) await push(target, head, missing, { lease: head });
+  };
   const restore = await context.forge.pullRequest(branch);
   if (restore?.state === "open") {
-    // Rebuilt from the current base when the store changed after the branch was pushed.
-    const head = await fetchBaseRevision(root, remote, branch);
-    if (!empty(await missingAt(root, head, restoreChanges(null, carry))))
-      await push(
-        branch,
-        await fetchBaseRevision(root, remote, plan.baseBranch),
-        await full(),
-        input.revert,
-      );
+    await extend(branch);
     return { state: "restore_pending", pullRequest: restore };
   }
   if (restore?.state !== "merged") {
@@ -184,8 +207,8 @@ export async function advanceKnowledgeRestorePullRequests(
     await push(
       branch,
       await fetchBaseRevision(root, remote, plan.baseBranch),
-      await full(),
-      input.revert,
+      restoreChanges(input.revert === null ? null : await input.backedUpFiles(), carry),
+      input.revert === null ? {} : { revert: input.revert },
     );
     return {
       state: "restore_opened",
@@ -201,12 +224,12 @@ export async function advanceKnowledgeRestorePullRequests(
       }),
     };
   }
-  // The restore merged. What the store changed after its branch was pushed goes in a follow-up,
-  // built from the base branch, which no longer needs the revert or the backup.
+  // The restore merged. What the base branch still lacks goes in a follow-up built from it, which
+  // no longer needs the revert or the backup.
   const followUpBranch = `${branch}-carry`;
   const followUp = await context.forge.pullRequest(followUpBranch);
   const base = await fetchBaseRevision(root, remote, plan.baseBranch);
-  const missing = await missingAt(root, base, restoreChanges(null, carry));
+  const missing = await missingAt(root, base, carry.expected);
   if (empty(missing)) {
     if (followUp?.state === "open")
       await context.forge.closePullRequest(
@@ -216,12 +239,12 @@ export async function advanceKnowledgeRestorePullRequests(
     return "base_holds_carry";
   }
   if (followUp?.state === "open") {
-    const head = await fetchBaseRevision(root, remote, followUpBranch);
-    if (!empty(await missingAt(root, head, missing)))
-      await push(followUpBranch, base, missing, null);
+    await extend(followUpBranch);
     return { state: "restore_pending", pullRequest: followUp };
   }
-  await push(followUpBranch, base, missing, null);
+  // A follow-up closed unmerged is the reviewer's no; restore never opens another over it.
+  if (followUp?.state === "closed") return { state: "restore_declined", pullRequest: followUp };
+  await push(followUpBranch, base, missing);
   return {
     state: "restore_opened",
     pullRequest: await context.forge.createPullRequest({
