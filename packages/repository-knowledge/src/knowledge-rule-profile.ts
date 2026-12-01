@@ -183,6 +183,7 @@ export function knowledgeRuleTextWithLifecycle(
     return null;
   }
   const body = end === 0 ? lines : lines.slice(end + 1);
-  const written = ["---", head.toString().trimEnd(), "---", ...body].join("\n");
+  // No folding: a long value the owner wrote on one line stays on one line.
+  const written = ["---", head.toString({ lineWidth: 0 }).trimEnd(), "---", ...body].join("\n");
   return reads(written) === true ? written : null;
 }

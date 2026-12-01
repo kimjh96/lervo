@@ -85,6 +85,11 @@ function notCarriedLines(items: readonly KnowledgeRestoreNotCarried[]): string[]
           .sort()
           .map(([key, count]) => `${count} ${key}`)
           .join(", ")}`,
+        ...(items.some((item) => item.reason === "in_publication_pull_request")
+          ? [
+              "  Removed in the store, but their publication pull request still holds them: merging it after restore reopens it brings them back.",
+            ]
+          : []),
       ];
 }
 

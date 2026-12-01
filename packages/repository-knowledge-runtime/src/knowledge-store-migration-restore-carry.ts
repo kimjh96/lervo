@@ -35,7 +35,10 @@ export type KnowledgeRestoreNotCarriedReason =
   | "skill_unnamed"
   /** The store removed an item the plan did not move, so the repository path is unknown. */
   | "path_unknown"
-  /** The store removed an item that came from a publication pull request, which still holds it. */
+  /**
+   * The store removed an item that came from a publication pull request. That pull request still
+   * holds it, so merging it after restore reopens it brings the item back.
+   */
   | "in_publication_pull_request";
 
 export interface KnowledgeRestoreNotCarried {
@@ -162,18 +165,22 @@ export async function knowledgeChangedSinceApply(
       continue;
     }
     const bytes = await readKnowledgeContent(storage, now.contentHash);
-    const name = knowledgeSkillSummary(new TextDecoder("utf8").decode(bytes))?.name;
-    if (name === undefined || !SKILL_NAME.test(name)) {
+    const stated = knowledgeSkillSummary(new TextDecoder("utf8").decode(bytes))?.name;
+    const name = stated !== undefined && SKILL_NAME.test(stated) ? stated : null;
+    // A moved skill goes back to the path it moved from, even if the store renamed it, so the
+    // repository never holds two copies; only a skill new since apply takes its name's path.
+    const item = planned.get(skillId);
+    if (item === undefined && name === null) {
       carry.notCarried.push({ itemId: skillId, kind: "learned_skill", reason: "skill_unnamed" });
       continue;
     }
-    carry.write.set(`.agents/skills/${name}/SKILL.md`, { bytes, mode: "100644" });
-    if (linksSkills && !planned.has(skillId))
+    carry.write.set(item?.path ?? `.agents/skills/${name}/SKILL.md`, { bytes, mode: "100644" });
+    if (linksSkills && item === undefined)
       carry.write.set(`${SKILL_LINKS}${name}`, {
         bytes: new TextEncoder().encode(`../../.agents/skills/${name}`),
         mode: SYMLINK_MODE,
       });
-    carry.skills.push(name);
+    carry.skills.push(name ?? item!.path.split("/")[2]!);
   }
 
   for (const [itemId, kind] of [...others].sort(([left], [right]) => (left < right ? -1 : 1)))

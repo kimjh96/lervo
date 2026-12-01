@@ -42,6 +42,16 @@ describe("a rule's lifecycle written into its frontmatter (migration.md, Rollbac
     );
   });
 
+  it("keeps a long value the owner wrote on one line unfolded", () => {
+    const note = `    note: ${"keep this exactly as the owner wrote it ".repeat(4).trim()}`;
+    const text = withFrontmatter.replace(
+      "    authority: explicit_user\n",
+      `    authority: explicit_user\n${note}\n`,
+    );
+    const dormant = { state: "dormant", weight: "normal", dormantBecause: "imported" } as const;
+    expect(knowledgeRuleTextWithLifecycle(ruleId, text, dormant)).toContain(`\n${note}\n`);
+  });
+
   it("adds frontmatter to a rule that has none", () => {
     const superseded = { state: "superseded", weight: "normal", dormantBecause: null } as const;
     const written = knowledgeRuleTextWithLifecycle(ruleId, "# Plain rule\n\nBody.\n", superseded)!;

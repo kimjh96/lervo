@@ -83,8 +83,9 @@ export type KnowledgeStoreMigrationRestoreResult =
     };
 
 /**
- * The paths the plan read from its base branch: base-tree items and every companion. An item a
- * publication pull request added or changed is not one; that pull request carries it.
+ * The paths the plan read from its base branch: base-tree items, and every companion, which
+ * planning takes only from the base tree, even for an item a publication pull request added or
+ * changed. Such an item's own path is not one; that pull request carries it.
  */
 function baseTreePaths(plan: KnowledgeStoreMigrationPlan): Set<string> {
   return new Set(
@@ -341,6 +342,12 @@ function restorePullRequestBody(
           "The store changed these since the move and keeps them in its history; this pull request does not write them:",
           "",
           ...[...notCarried].sort().map(([reason, count]) => `- \`${reason}\`: ${count}`),
+          ...(notCarried.has("in_publication_pull_request")
+            ? [
+                "",
+                "An item counted as `in_publication_pull_request` was removed in the store, but the publication pull request it came from still holds it. Restore reopens that pull request, and merging it brings the item back.",
+              ]
+            : []),
         ]),
     "",
     `The store authority stays \`store\` until this merges; then \`lervo knowledge store restore --plan ${planId}\` records the restore and returns the repository to \`repository\` authority.`,
