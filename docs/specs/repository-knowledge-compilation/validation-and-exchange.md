@@ -2,20 +2,20 @@
 
 ## Exchange
 
-[ADR-0560](../../decisions/foundation/0560-remove-unused-subsystems-to-harden-the-core.md) removed OKF v0.2 export and import. Repository knowledge travels with Git: a clone or another installation can lint and query tracked publications and sidecars without a Hub. Once a repository's knowledge authority is `store` ([ADR-0687](../../decisions/knowledge/store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md)), Lervo knowledge no longer travels with Git: its writers write only the host knowledge store ([writers](../../specifications/knowledge/knowledge-store.md#stores-and-writers)), and another host receives it through the Hub or a store export. Hub document sharing uses structured shared-context coordinates plus CAS bytes, and capability packages use their separate kind-tagged envelope.
+[ADR-0560](../../decisions/foundation/0560-remove-unused-subsystems-to-harden-the-core.md) removed OKF v0.2 export and import. Repository knowledge travels with Git: a clone or another installation can lint and query tracked publications and sidecars without a Hub. Once a repository's knowledge authority is `store` ([ADR-0687](../../decisions/knowledge/store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md)), Lervo knowledge no longer travels with Git: its writers write only the host knowledge store ([writers](../../specifications/knowledge/knowledge-store.md#stores-and-writers)), and another host receives it through a store export and import (`lervo knowledge store export`, `import --from <bundle>`). Hub document sharing uses structured shared-context coordinates plus CAS bytes, and capability packages use their separate kind-tagged envelope.
 
 ## Failure meaning
 
-| Failure | Meaning |
-| --- | --- |
-| source unsafe | Path, symlink, race, or source contract prevents safe reading. |
-| limit exceeded | File, byte, unit, nesting, response, or navigation bound exceeded. |
-| plan stale | Source, policy, registry, approval, or target changed. |
-| reconciliation conflict | Ownership or identity cannot be resolved automatically. |
-| approval required | User-byte or conflict operation lacks exact authorization. |
-| apply failed | Commit failed and pre-event bytes were restored. |
-| recovery required | Interrupted or post-commit transaction requires recovery. |
-| lint failed | Publications, sidecars, manifests, or bridges disagree. |
+| Failure                 | Meaning                                                            |
+| ----------------------- | ------------------------------------------------------------------ |
+| source unsafe           | Path, symlink, race, or source contract prevents safe reading.     |
+| limit exceeded          | File, byte, unit, nesting, response, or navigation bound exceeded. |
+| plan stale              | Source, policy, registry, approval, or target changed.             |
+| reconciliation conflict | Ownership or identity cannot be resolved automatically.            |
+| approval required       | User-byte or conflict operation lacks exact authorization.         |
+| apply failed            | Commit failed and pre-event bytes were restored.                   |
+| recovery required       | Interrupted or post-commit transaction requires recovery.          |
+| lint failed             | Publications, sidecars, manifests, or bridges disagree.            |
 
 ## Acceptance
 
