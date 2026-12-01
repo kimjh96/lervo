@@ -6,7 +6,7 @@ export const START_FAILED_CODE = "session_host_unavailable";
 
 /**
  * One notice the sidebar footer can show, most urgent kind first (owner-confirmed mockup,
- * 2026-11-30). The first four block or offer something, so each has a detail and counts in "+N";
+ * 2026-11-30). The first five block or offer something, so each has a detail and counts in "+N";
  * the waits and `restarted` pass by themselves and count in nothing.
  */
 export type Notice =
@@ -16,6 +16,8 @@ export type Notice =
   | { readonly kind: "restartFailed"; readonly code: string }
   /** One line for every pending update; `stopsTurns` when the session host restarts too. */
   | { readonly kind: "updated"; readonly stopsTurns: boolean }
+  /** The current project keeps its Lervo knowledge in the store, and this host has none of it. */
+  | { readonly kind: "knowledgeEmpty" }
   | { readonly kind: "restarting" }
   | { readonly kind: "reconnecting" }
   | { readonly kind: "connecting" }
@@ -41,6 +43,8 @@ export interface NoticeSources {
   readonly state: ConnectionState;
   readonly update: HostUpdate;
   readonly appUpdate: AppUpdate;
+  /** The core reports the current project's knowledge missing on this host (ADR-0687). */
+  readonly knowledgeEmpty: boolean;
 }
 
 /**
@@ -49,7 +53,7 @@ export interface NoticeSources {
  * connection's, so only one wait is listed.
  */
 export function footerNotices(sources: NoticeSources): readonly Notice[] {
-  const { state, update, appUpdate } = sources;
+  const { state, update, appUpdate, knowledgeEmpty } = sources;
   const notices: Notice[] = [];
   if (state === "unavailable") notices.push({ kind: "startFailed", code: START_FAILED_CODE });
   if (appUpdate.kind === "failed") notices.push({ kind: "restartFailed", code: appUpdate.code });
@@ -61,6 +65,7 @@ export function footerNotices(sources: NoticeSources): readonly Notice[] {
   const hostPending = update.kind === "available" || update.kind === "failed";
   if (!relaunching && (appPending || update.kind === "available"))
     notices.push({ kind: "updated", stopsTurns: hostPending });
+  if (knowledgeEmpty) notices.push({ kind: "knowledgeEmpty" });
   if (update.kind === "restarting") notices.push({ kind: "restarting" });
   else if (state === "reconnecting" || state === "connecting") notices.push({ kind: state });
   if (update.kind === "restarted") notices.push({ kind: "restarted" });

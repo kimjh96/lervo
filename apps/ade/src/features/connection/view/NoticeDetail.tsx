@@ -43,6 +43,8 @@ function detailOf(notice: Notice) {
       ) : (
         <FormattedMessage id="connection.notice.updated.keepsWorking" />
       );
+    case "knowledgeEmpty":
+      return <FormattedMessage id="connection.notice.knowledgeEmpty.detail" />;
     default:
       return null;
   }

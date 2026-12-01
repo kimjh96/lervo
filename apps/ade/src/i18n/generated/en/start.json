@@ -375,6 +375,18 @@
       "value": ". Showing that state; new rules wait."
     }
   ],
+  "connection.notice.knowledgeEmpty": [
+    {
+      "type": 0,
+      "value": "No Lervo knowledge yet"
+    }
+  ],
+  "connection.notice.knowledgeEmpty.detail": [
+    {
+      "type": 0,
+      "value": "Export the store on another host, then import it here."
+    }
+  ],
   "connection.notice.more": [
     {
       "type": 0,

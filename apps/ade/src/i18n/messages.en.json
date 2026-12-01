@@ -171,6 +171,14 @@
     "defaultMessage": "Last heard at {since}. Showing that state; new rules wait.",
     "description": "since is the time of the Hub's last answer"
   },
+  "connection.notice.knowledgeEmpty": {
+    "defaultMessage": "No Lervo knowledge yet",
+    "description": "Sidebar footer notice, with a caret: the current project keeps its Lervo knowledge (owner rules, skills) in the Lervo store, and this host's store has none of it yet, so agents here work without it. When it doesn't fit beside +N and the caret, it wraps onto a second line; never an ellipsis."
+  },
+  "connection.notice.knowledgeEmpty.detail": {
+    "defaultMessage": "Export the store on another host, then import it here.",
+    "description": "The opened detail under \"No Lervo knowledge yet\": run lervo knowledge store export on a host that has the knowledge, then lervo knowledge store import on this one. The CLI and session start give the full commands."
+  },
   "connection.notice.more": {
     "defaultMessage": "+{count}",
     "description": "How many other notices the footer line stands for; pressing the line shows them."
