@@ -34,7 +34,7 @@ Each failure needed a person to notice. The owner approved a structural fix with
   - `lervo agent commitment add --subject <s> --closes-on <anchor>` takes on new work;
   - `lervo agent commitment done <item> --evidence <ref>` closes one with its evidence;
   - `lervo agent commitment wait <item> --on <event> --anchor <anchor>` says what it waits on;
-  - `lervo agent commitment hand <item> --to <agent>` hands it to another agent, which then holds it.
+  - `lervo agent commitment hand <item> --to <agent>` hands it to another agent, which then holds it. An item is one agent's entry on one subject (ADR-0693), so the command records a new commitment for the receiver and a `decision` version of the giver's item naming the receiver, which ends the giver's commitment.
 - **Checked before refusing.** Before it refuses, the gate runs the anchor check on each commitment's closing condition. A commitment whose condition already holds, such as a merge that has landed, closes as a `result` (ADR-0693) instead of blocking the turn.
 - **Bound.** The gate refuses at most 3 times in one turn. On the fourth `Stop` the turn ends. The agent's conversation lead and the product owner then see an `agent.commitment.unfinished` line naming the commitment. That is a backstop, never a silent pass.
 - **What the gate sees.** It sees commitments recorded by the commands above at once, and ones captured from earlier turns (ADR-0693). A commitment the agent only wrote in prose in this turn is captured afterwards and checked at its next `Stop`.
@@ -48,6 +48,8 @@ Each failure needed a person to notice. The owner approved a structural fix with
   - `pr_merged` and `pr_closed`;
   - `tag_published`: a release tag was pushed;
   - `room_answered`: an agent answered in a conversation, the most common wait ("waiting for Orin"). The room router already delivers each answer as a turn, so this event needs no new source.
+- **When a wait ends.** A wait records when it began (`since`). `ci_completed`, `review_commented`, and `room_answered` end it only when they happen after that time. `pr_merged`, `pr_closed`, and `tag_published` are states, so a wait on them ends as soon as the state holds, even when it held before the wait was recorded.
+- **A wait that could not be checked** keeps the commitment waiting, so the gate does not refuse a turn on it. It is not a silent pass: the anchor check records why it could not check, and session start names the wait as unchecked until a later check finds its outcome.
 - **Where Lervo learns of them.**
   - **Through its own sessions, by hook.** A merge, a close, a review, a comment, and a tag push made by a Lervo session are seen by the session's `PostToolUse` hook, which receives the tool's input, such as `gh pr merge 865`. Decoded tool activity carries no input, so it is not the source. The team works through Lervo, so this covers almost every event.
   - **For CI and anything made outside Lervo, by polling the forge on demand. This needs the owner's decision,** because the owner approved the fix without periodic polling:
@@ -79,12 +81,12 @@ Each failure needed a person to notice. The owner approved a structural fix with
 
 Every event is recorded by the resident core in the repository's store, as room events are, with `actor.kind: system`. Each carries `occurredAt`. None carries message text, comment text, commitment text, or a provider session UUID. Agents are named by ID, sessions by digest, and commitments by their ADR-0693 item ID.
 
-| Event                         | Required fields                                                                                                            | Failure meaning                                                                                                             |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `agent.commitment.gated`      | `agentId`, `providerSessionDigest`, `itemIds` (the actionable commitments), `refusal` (1 to 3)                             | The gate could not read the store: the turn ends, and `agent.commitment.gate_unchecked` is recorded and shown, never a pass |
-| `agent.commitment.unfinished` | `agentId`, `providerSessionDigest`, `itemIds`                                                                              | The turn ended after 3 refusals with work it could still do; the lead and the product owner see it                          |
-| `agent.commitment.resumed`    | `agentId`, `itemId`, `event` (one of the five names), `anchor` (kind and identifier, as in the anchor check), `deliveryId` | The session that held the commitment is gone: the delivery goes to the agent's session that worked last, as any turn does   |
-| `room.mention.redirected`     | `mentionId`, `fromWorkspaceId`, `toWorkspaceId`, `providerSessionDigest`, `itemIds` (the task it matched)                  | No session holds the task: no event is recorded and routing is unchanged                                                    |
+| Event                         | Required fields                                                                                                                                                                          | Failure meaning                                                                                                             |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `agent.commitment.gated`      | `agentId`, `providerSessionDigest`, `itemIds` (the actionable commitments), `refusal` (1 to 3)                                                                                           | The gate could not read the store: the turn ends, and `agent.commitment.gate_unchecked` is recorded and shown, never a pass |
+| `agent.commitment.unfinished` | `agentId`, `providerSessionDigest`, `itemIds`                                                                                                                                            | The turn ended after 3 refusals with work it could still do; the lead and the product owner see it                          |
+| `agent.commitment.resumed`    | `agentId`, `itemId`, `event` (one of the six names in part 2), `anchor` (kind and identifier, as in the anchor check; for `room_answered`, the awaited agent's ID instead), `deliveryId` | The session that held the commitment is gone: the delivery goes to the agent's session that worked last, as any turn does   |
+| `room.mention.redirected`     | `mentionId`, `fromWorkspaceId`, `toWorkspaceId`, `providerSessionDigest`, `itemIds` (the task it matched)                                                                                | No session holds the task: no event is recorded and routing is unchanged                                                    |
 
 A forge poll that fails, such as when `gh` is missing or the forge is unreachable, records the anchor check's `anchor_forge_unavailable` attention item once and stops until the next waited commitment. The commitment stays waiting, and its next anchor check finds the run's outcome.
 
@@ -93,7 +95,7 @@ A forge poll that fails, such as when `gh` is missing or the forge is unreachabl
 - An agent no longer ends a turn on work it can do, and is not left waiting on events nobody delivers. The owner and the product owner stop being the wake-up mechanism.
 - Event delivery depends on the batch turn (C2), so an event that arrives while the agent is busy joins its next turn with the current state, never alone and never stale.
 - With the owner's approval, CI and events made outside Lervo arrive within about a minute, at a bounded request cost. Without it, they are found only at the next anchor check.
-- **Open:** ADR-0693 entries gain `waitsOn` (an event name and an anchor) next to their closing condition. Noel owns that field.
+- ADR-0693 commitments gain `waitsOn` next to `closesOn` (Noel, PR 901). It holds `event`; `anchor`, a pull request for the four pull-request events, a tag for `tag_published`, and none for `room_answered`; `fromAgentId` and `conversationId`, for `room_answered` only; and `since`. Whether a commitment is actionable or waiting is derived from these fields and the recorded events, never stored.
 
 ## Verification
 
