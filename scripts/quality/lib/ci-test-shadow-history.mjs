@@ -1,6 +1,7 @@
-import { execFileSync } from "node:child_process";
-import { readFile, readdir } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { readFile, readdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
+import { promisify } from "node:util";
 
 import { readCiTestLedgerFiles } from "./ci-test-ledger-read.mjs";
 import { readCiTestLedgers } from "./ci-test-ledger-runs.mjs";
@@ -9,8 +10,9 @@ import { readCiTestInputIndex } from "./ci-test-shadow-index.mjs";
 /**
  * Loads earlier Code quality runs for the shadow predictor (ADR-0565, Stage 2) through the
  * read-only Actions API. Only runs of this workflow in this repository count; forks never do.
- * A run is trusted when it verified `main` (a push or the daily audit) or when it is a pull request
- * whose four test shards all succeeded. Untrusted runs still load their ledgers, because a failure
+ * A run is trusted when it verified `main` (a push or the daily audit that succeeded with all four
+ * test shards passing) or when it is a pull request whose four test shards all succeeded.
+ * Untrusted runs still load their ledgers, because a failure
  * they recorded revokes reuse; a reused result only ever comes from a trusted run. Any API or
  * download failure makes the whole history incomplete, so every file reruns.
  */
@@ -19,19 +21,70 @@ const SHARD_JOBS = [1, 2, 3, 4].map((shard) => `Tests (shard ${shard}/4)`);
 export const CI_TEST_INPUT_INDEX_ARTIFACT = "lervo-ci-test-input-index";
 const ledgerArtifact = /^lervo-ci-test-ledger-\d+$/u;
 const defaultMaximumPages = 10;
+/** Runs read at once; the window holds over a hundred runs, each a few seconds to fetch. */
+const defaultConcurrency = 8;
+// A server error or a rate limit is worth one more try; anything else fails the run at once.
+const transientFailure =
+  /HTTP 5\d\d|HTTP 429|API rate limit exceeded|secondary rate limit|ETIMEDOUT|ECONNRESET/iu;
+export const CI_TEST_HISTORY_RETRY_DELAYS_MS = Object.freeze([5_000, 20_000]);
 
-/** Reads one Actions API path with the job's read-only token. */
-export function readCiTestHistoryApi(path) {
-  return JSON.parse(
-    execFileSync("gh", ["api", path], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }),
-  );
+const execFileAsync = promisify(execFile);
+const sleep = (milliseconds) => new Promise((done) => setTimeout(done, milliseconds));
+
+/** Runs `operation`, retrying transient GitHub failures after each of `delays`. */
+export async function retryCiTestHistory(
+  operation,
+  { delays = CI_TEST_HISTORY_RETRY_DELAYS_MS, wait = sleep } = {},
+) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await operation();
+    } catch (error) {
+      const text = [error?.stderr, error?.message].filter(Boolean).join("\n");
+      if (attempt >= delays.length || !transientFailure.test(text)) throw error;
+      await wait(delays[attempt]);
+    }
+  }
 }
 
-/** Downloads named artifacts of one run into `directory`. */
-export function downloadCiTestHistoryArtifacts({ repository, runId, names, directory }) {
-  execFileSync(
-    "gh",
-    [
+/** Applies `task` to every item with at most `limit` in flight; results keep the input order. */
+export async function mapBounded(items, limit, task) {
+  const results = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const index = next;
+      next += 1;
+      results[index] = await task(items[index]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
+
+/** Reads one Actions API path with the job's read-only token. */
+export async function readCiTestHistoryApi(path) {
+  const { stdout } = await retryCiTestHistory(() =>
+    execFileAsync("gh", ["api", path], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }),
+  );
+  return JSON.parse(stdout);
+}
+
+/**
+ * Downloads named artifacts of one run into `directory`. `gh` refuses to overwrite a file, so
+ * each attempt starts from an empty directory rather than a partial earlier download.
+ */
+export async function downloadCiTestHistoryArtifacts({
+  repository,
+  runId,
+  names,
+  directory,
+  exec = execFileAsync,
+  retry = {},
+}) {
+  await retryCiTestHistory(async () => {
+    await rm(directory, { recursive: true, force: true });
+    return exec("gh", [
       "run",
       "download",
       String(runId),
@@ -40,9 +93,8 @@ export function downloadCiTestHistoryArtifacts({ repository, runId, names, direc
       "-D",
       directory,
       ...names.flatMap((name) => ["-n", name]),
-    ],
-    { stdio: "ignore" },
-  );
+    ]);
+  }, retry);
 }
 
 /** Returns `{ use: false }` or `{ use: true, trusted }` for one run and its latest jobs. */
@@ -54,12 +106,18 @@ export function classifyCiTestHistoryRun({ run, jobs, repository }) {
     run.head_repository?.full_name !== repository
   )
     return { use: false };
-  const verifiedMain = ["push", "schedule"].includes(run.event) && run.head_branch === "main";
   const succeeded = new Set(
     (jobs ?? []).filter((job) => job.conclusion === "success").map((job) => job.name),
   );
-  const pullRequestPassed =
-    run.event === "pull_request" && SHARD_JOBS.every((name) => succeeded.has(name));
+  const shardsPassed = SHARD_JOBS.every((name) => succeeded.has(name));
+  // A main run is cancelled when the next push supersedes it, and then holds partial ledgers;
+  // only a main run that finished with every shard passing verified the branch.
+  const verifiedMain =
+    ["push", "schedule"].includes(run.event) &&
+    run.head_branch === "main" &&
+    run.conclusion === "success" &&
+    shardsPassed;
+  const pullRequestPassed = run.event === "pull_request" && shardsPassed;
   return { use: true, trusted: verifiedMain || pullRequestPassed };
 }
 
@@ -119,8 +177,9 @@ function shardsThatRanTests(jobs) {
  * Loads every completed run of this workflow created since `since` (milliseconds), except the
  * current run. Loading fails closed: a page, run, job list, ledger or index that cannot be read,
  * a shard that ran tests without a ledger, or more than `maximumPages` pages of runs makes the
- * history incomplete, because the missing run could hold a failure. Returns
- * `{ complete, entries, problems }`.
+ * history incomplete, because the missing run could hold a failure. Runs load `concurrency` at
+ * a time. A problem found while listing what runs published returns before any download, with
+ * no entries. Returns `{ complete, entries, problems }`.
  */
 export async function loadCiTestShadowHistory({
   repository,
@@ -128,6 +187,7 @@ export async function loadCiTestShadowHistory({
   since,
   directory,
   maximumPages = defaultMaximumPages,
+  concurrency = defaultConcurrency,
   request = readCiTestHistoryApi,
   download = downloadCiTestHistoryArtifacts,
 }) {
@@ -139,7 +199,7 @@ export async function loadCiTestShadowHistory({
   try {
     for (let page = 1; ; page += 1) {
       if (page > maximumPages) throw new Error("ci_test_history_too_many_runs");
-      const { workflow_runs: batch } = request(
+      const { workflow_runs: batch } = await request(
         `repos/${repository}/actions/workflows/code-quality.yml/runs?status=completed&created=${created}&per_page=100&page=${page}`,
       );
       if (!Array.isArray(batch)) throw new Error("ci_test_history_unavailable");
@@ -149,19 +209,19 @@ export async function loadCiTestShadowHistory({
   } catch (error) {
     return { complete: false, entries: [], problems: [{ run: null, code: failureCode(error) }] };
   }
-  const entries = [];
-  for (const run of runs
+  const candidates = runs
     .filter((candidate) => String(candidate.id) !== String(currentRunId))
-    .sort((left, right) => Date.parse(right.created_at) - Date.parse(left.created_at))) {
     // A fork or another workflow is not this repository's verification at all.
-    if (!classifyCiTestHistoryRun({ run, jobs: [], repository }).use) continue;
+    .filter((run) => classifyCiTestHistoryRun({ run, jobs: [], repository }).use)
+    .sort((left, right) => Date.parse(right.created_at) - Date.parse(left.created_at));
+  // First learn what every run published. An incomplete history reruns every file whatever the
+  // other runs hold, so one run that cannot load ends loading before any download.
+  const inspected = await mapBounded(candidates, concurrency, async (run) => {
     try {
-      const { artifacts } = request(
-        `repos/${repository}/actions/runs/${run.id}/artifacts?per_page=100`,
-      );
-      const { jobs } = request(
-        `repos/${repository}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`,
-      );
+      const [{ artifacts }, { jobs }] = await Promise.all([
+        request(`repos/${repository}/actions/runs/${run.id}/artifacts?per_page=100`),
+        request(`repos/${repository}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`),
+      ]);
       if (!Array.isArray(artifacts) || !Array.isArray(jobs))
         throw new Error("ci_test_history_unavailable");
       const live = artifacts
@@ -172,17 +232,33 @@ export async function loadCiTestShadowHistory({
         shardsThatRanTests(jobs).some((shard) => !ledgers.includes(`lervo-ci-test-ledger-${shard}`))
       )
         throw new Error("ci_test_history_ledger_missing");
-      if (ledgers.length === 0) continue;
+      if (ledgers.length === 0) return null;
       const { trusted } = classifyCiTestHistoryRun({ run, jobs, repository });
       const names = [...ledgers];
       if (trusted && live.includes(CI_TEST_INPUT_INDEX_ARTIFACT))
         names.push(CI_TEST_INPUT_INDEX_ARTIFACT);
-      const runDirectory = resolve(directory, String(run.id));
-      await download({ repository, runId: run.id, names, directory: runDirectory });
-      entries.push(await readCiTestHistoryRun({ run, trusted, directory: runDirectory }));
+      return { run, trusted, names };
     } catch (error) {
-      problems.push({ run: String(run.id), code: failureCode(error) });
+      return { run, problem: failureCode(error) };
     }
-  }
+  });
+  for (const { run, problem } of inspected.filter((item) => item?.problem))
+    problems.push({ run: String(run.id), code: problem });
+  if (problems.length > 0) return { complete: false, entries: [], problems };
+  const loaded = await mapBounded(
+    inspected.filter(Boolean),
+    concurrency,
+    async ({ run, trusted, names }) => {
+      try {
+        const runDirectory = resolve(directory, String(run.id));
+        await download({ repository, runId: run.id, names, directory: runDirectory });
+        return { entry: await readCiTestHistoryRun({ run, trusted, directory: runDirectory }) };
+      } catch (error) {
+        return { problem: { run: String(run.id), code: failureCode(error) } };
+      }
+    },
+  );
+  for (const { problem } of loaded) if (problem) problems.push(problem);
+  const entries = loaded.filter(({ entry }) => entry).map(({ entry }) => entry);
   return { complete: problems.length === 0, entries, problems };
 }
