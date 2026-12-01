@@ -24,6 +24,7 @@ import {
   KnowledgeStoreError,
   readKnowledgeContent,
   readKnowledgeStore,
+  recordMissingKnowledgeVersionEvent,
   writeKnowledge,
   type KnowledgeVersionEvent,
 } from "./knowledge-store.js";
@@ -132,6 +133,64 @@ function requireVerifiedViolations(
     );
 }
 
+/** One write request per rule, base version, and change, so a retry is the same request. */
+function ruleChangeRequestId(
+  ruleId: string,
+  baseVersion: number,
+  request: KnowledgeRuleChangeRequest,
+): string {
+  return `kwr_${sha256(canonicalJson({ ruleId, base: baseVersion, request })).slice(7, 31)}`;
+}
+
+/** The rule profile a version wrote, or null when it wrote none or removed it. */
+async function profileAt(
+  storage: KnowledgeStoreStorage,
+  entry: { contentHash: string | null } | undefined,
+): Promise<StoredKnowledgeRuleProfile | null> {
+  if (entry === undefined || entry.contentHash === null) return null;
+  return parseKnowledgeRuleProfile(await readKnowledgeContent(storage, entry.contentHash));
+}
+
+/**
+ * A retry of a change the rule's newest profile version already made: that version's event, with
+ * a missing one recorded exactly once, and nothing else written. A change is this retry when that
+ * version came from this same request and applying it to the profile before that version gives
+ * the newest profile, byte for byte.
+ */
+async function settledKnowledgeRuleChange(
+  storage: KnowledgeStoreStorage,
+  ledger: KnowledgeStoreLedger,
+  ruleId: string,
+  request: KnowledgeRuleChangeRequest,
+  now: Date,
+): Promise<{ version: number; eventId: string; profile: StoredKnowledgeRuleProfile } | null> {
+  const history = ledger.history.get(knowledgeRuleProfileItemId(ruleId)) ?? [];
+  const newest = history.at(-1);
+  const profile = await profileAt(storage, newest);
+  if (newest === undefined || profile === null) return null;
+  const version = ledger.versions.find((entry) => entry.version === newest.version);
+  if (version?.requestId !== ruleChangeRequestId(ruleId, version?.baseVersion ?? -1, request))
+    return null;
+  const rule = ledger.items.get(ruleId);
+  if (rule === undefined || rule.contentHash !== profile.basedOn) return null;
+  const text = new TextDecoder().decode(await readKnowledgeContent(storage, rule.contentHash));
+  const fromText = knowledgeRuleProfile(ruleId, text, rule.contentHash);
+  if (fromText === null) return null;
+  const before = currentKnowledgeRuleProfile(fromText, await profileAt(storage, history.at(-2)));
+  const decision = decideKnowledgeRuleChange(before, request);
+  if (decision.outcome === "refused") return null;
+  const made = serializeKnowledgeRuleProfile({ ...before, ...decision.next });
+  if (sha256(made) !== newest.contentHash) return null;
+  const eventId =
+    recordedRuleChange(storage, ruleId, newest.version) ??
+    recordMissingKnowledgeVersionEvent(
+      storage,
+      ruleChangeEvent(storage, ruleId, newest.version, before, profile, request),
+      now,
+    );
+  return { version: newest.version, eventId, profile };
+}
+
 /**
  * Decides and stores one change to a rule's state or weight, with its event. A refused change
  * stores nothing and says why. Only a store that holds the rules can change them; while the
@@ -149,6 +208,9 @@ export async function changeKnowledgeRule(
       "knowledge_rule_change_refused",
       "This repository still holds its owner rules, so their lifecycle is not in the store yet.",
     );
+  requireVerifiedViolations(storage, input.ruleId, request, now);
+  const settled = await settledKnowledgeRuleChange(storage, ledger, input.ruleId, request, now);
+  if (settled !== null) return settled;
   const current = await readKnowledgeRuleProfile(storage, ledger, input.ruleId);
   const decision: KnowledgeRuleChangeDecision = decideKnowledgeRuleChange(current, request);
   if (decision.outcome === "refused")
@@ -156,13 +218,12 @@ export async function changeKnowledgeRule(
       "knowledge_rule_change_refused",
       `Rule ${input.ruleId} cannot change that way: ${decision.refusal}.`,
     );
-  requireVerifiedViolations(storage, input.ruleId, request, now);
   const next: StoredKnowledgeRuleProfile = { ...current, ...decision.next };
   const bytes = serializeKnowledgeRuleProfile(next);
   const contentHash = sha256(bytes);
   const written = await writeKnowledge(storage, {
     request: {
-      requestId: `kwr_${sha256(canonicalJson({ ruleId: input.ruleId, base: ledger.version, request })).slice(7, 31)}`,
+      requestId: ruleChangeRequestId(input.ruleId, ledger.version, request),
       origin: request.by,
       baseVersion: ledger.version,
       afterRequestIds: [],

@@ -70,7 +70,7 @@ A `required` rule never goes dormant by itself. No transition deletes a rule's t
 
 ### Where the lifecycle is stored
 
-Each owner rule has one `rule_profile` item in the store, `profile_<the rule's digest>`, holding its state, weight, scope, and why it last changed, with the content hash of the rule text it was decided on. A change is a new version of that item, so it never touches the rule's text. `knowledge.rule.state_changed` or `knowledge.rule.weight_changed` names that version and the change's evidence and is recorded in the same transaction as the version, so neither exists without the other. A retried change that was already applied finds that event and records no second one.
+Each owner rule has one `rule_profile` item in the store, `profile_<the rule's digest>`, holding its state, weight, scope, and why it last changed, with the content hash of the rule text it was decided on. A change is a new version of that item, so it never touches the rule's text. `knowledge.rule.state_changed` or `knowledge.rule.weight_changed` names that version and the change's evidence and is recorded in the same transaction as the version, so neither exists without the other. Retrying a change that is complete writes nothing and returns its event. A profile version left without its event, by a write that stopped in between, gets that event exactly once when the same change is retried.
 
 Until a rule has a profile, its state, weight, and scope are what its frontmatter says. Delivery reads the profile over the frontmatter while the rule's text is the one the profile was decided on. Once the owner rewrites the rule, the new text's scope and weight apply, except a weight Lervo raised on violations; the state Lervo decided and why stay.
 

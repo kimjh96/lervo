@@ -141,6 +141,19 @@ function append(
 }
 
 /**
+ * Records an event a published version should have carried and does not, such as one a write
+ * before versions carried their events left out. A version publishes its events with it now.
+ */
+export function recordMissingKnowledgeVersionEvent(
+  storage: KnowledgeStoreStorage,
+  event: KnowledgeVersionEvent,
+  now: Date,
+): string {
+  requireWritable(storage);
+  return append(storage, event.type, { ...event.payload, occurredAt: now.toISOString() });
+}
+
+/**
  * Applies one write to the store. Content goes to CAS first and is checked against the hash the
  * request names, so a version never points at bytes the store does not hold. Then the decision
  * is recorded: a new version, with any owner text a later owner statement replaced, or a failed write.

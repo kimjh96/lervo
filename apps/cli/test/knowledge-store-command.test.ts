@@ -12,11 +12,18 @@ import {
 } from "@lervo/project-storage";
 import { defaultRepositoryRegistryPath } from "@lervo/repository-registry";
 import { assertReadableEventEnvelope } from "@lervo/event-contract";
-import { knowledgeDeliverySetDigest, sha256 } from "@lervo/repository-knowledge";
+import {
+  canonicalJson,
+  decideKnowledgeRuleChange,
+  knowledgeDeliverySetDigest,
+  serializeKnowledgeRuleProfile,
+  sha256,
+} from "@lervo/repository-knowledge";
 import { validateSchema } from "@lervo/schemas";
 import {
   changeKnowledgeRule,
   readDeliverableKnowledgeRules,
+  readKnowledgeRuleProfile,
   readKnowledgeStore,
   writeKnowledge,
 } from "@lervo/repository-knowledge-runtime";
@@ -521,6 +528,82 @@ describe("the rule lifecycle in the store (ADR-0687, rule lifecycle)", () => {
         toWeight: "required",
         evidenceRefs: recent,
       });
+    });
+  });
+
+  it("fills a change event a stopped write left out exactly once, and a retry adds none", async () => {
+    const root = await repository();
+    await migrate(root, new Map([[ruleId, scoped]]));
+    const request = {
+      kind: "state" as const,
+      toState: "dormant" as const,
+      reason: "scope_unmatched" as const,
+      by: "lervo" as const,
+      evidenceRefs: ["evt_lastmatch01"],
+    };
+    const stateEvents = (storage: KnowledgeStoreStorage) =>
+      storage.events
+        .list({ afterSeq: 0, limit: 500 })
+        .filter((event) => event.type === "knowledge.rule.state_changed");
+    await withStore(root, async (storage) => {
+      // A write that stopped after the profile version and before its event.
+      const ledgerBefore = readKnowledgeStore(storage);
+      const current = await readKnowledgeRuleProfile(storage, ledgerBefore, ruleId);
+      const decided = decideKnowledgeRuleChange(current, request);
+      if (decided.outcome !== "change") throw new Error("expected a change");
+      const bytes = serializeKnowledgeRuleProfile({ ...current, ...decided.next });
+      await writeKnowledge(storage, {
+        request: {
+          requestId: `kwr_${sha256(canonicalJson({ ruleId, base: ledgerBefore.version, request })).slice(7, 31)}`,
+          origin: "lervo",
+          baseVersion: ledgerBefore.version,
+          afterRequestIds: [],
+          changes: [
+            {
+              itemId: `profile_${"a".repeat(24)}`,
+              kind: "rule_profile",
+              contentHash: sha256(bytes),
+            },
+          ],
+        },
+        contents: new Map([[sha256(bytes), bytes]]),
+        writer: "local",
+      });
+      const stopped = readKnowledgeStore(storage).version;
+      expect(stateEvents(storage)).toHaveLength(0);
+
+      const retried = await changeKnowledgeRule(storage, { ruleId, request });
+      expect(retried.version).toBe(stopped);
+      expect(readKnowledgeStore(storage).version).toBe(stopped);
+      expect(stateEvents(storage).map((event) => event.payload)).toMatchObject([
+        {
+          version: stopped,
+          fromState: "active",
+          toState: "dormant",
+          evidenceRefs: ["evt_lastmatch01"],
+        },
+      ]);
+      // Retrying a change that is complete writes nothing and returns its event.
+      const again = await changeKnowledgeRule(storage, { ruleId, request });
+      expect(again).toMatchObject({ version: stopped, eventId: retried.eventId });
+      expect(stateEvents(storage)).toHaveLength(1);
+      expect(readKnowledgeStore(storage).version).toBe(stopped);
+    });
+  });
+
+  it("retries a complete change without a second version or event", async () => {
+    const root = await repository();
+    await migrate(root, new Map([[ruleId, scoped]]));
+    await withStore(root, async (storage) => {
+      const first = await sleep(storage);
+      const second = await sleep(storage);
+      expect(second).toMatchObject({ version: first.version, eventId: first.eventId });
+      expect(readKnowledgeStore(storage).version).toBe(first.version);
+      expect(
+        storage.events
+          .list({ afterSeq: 0, limit: 500 })
+          .filter((event) => event.type === "knowledge.rule.state_changed"),
+      ).toHaveLength(1);
     });
   });
 
