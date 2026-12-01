@@ -123,6 +123,12 @@ export async function runAgentMemoryPromoteCommand(
     } finally {
       await storage.close();
     }
+    // The notice comes first: a promote the owner cannot see afterwards never happens.
+    await noticeOwnerAct(roots.evidenceRoot, environment, {
+      kind: "promote",
+      itemId,
+      undo: "lervo knowledge instruction retire <the rule it produces>",
+    });
     const queued = await enqueueInstructionCapture({
       repositoryRoot: roots.evidenceRoot,
       source: "terminal_prompt",
@@ -133,12 +139,6 @@ export async function runAgentMemoryPromoteCommand(
       now: new Date(),
     });
     if (queued.status === "queued") await requestKnowledgeResidentCycle(roots.evidenceRoot);
-    if (queued.status === "queued" || queued.status === "already_queued")
-      await noticeOwnerAct(roots.evidenceRoot, environment, {
-        kind: "promote",
-        itemId,
-        undo: "lervo knowledge instruction retire <the rule it produces>",
-      });
     io.stdout(
       json
         ? `${JSON.stringify({ schemaVersion: 1, itemId, capture: queued }, null, 2)}\n`
