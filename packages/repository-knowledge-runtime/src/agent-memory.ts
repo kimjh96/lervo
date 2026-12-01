@@ -53,3 +53,15 @@ export {
   type PullRequestCiSummary,
   type ResumedCommitmentRecord,
 } from "./agent-commitment-wait.js";
+// Event resume (ADR-0696 part 2): which forge waits ended, read with one forge poll.
+export {
+  decideCommitmentResumes,
+  forgeWaits,
+  oldestReviewSince,
+  polledAnchors,
+  type CommitmentResumeDecision,
+  type CommitmentResumeInput,
+  type ForgeWaitingCommitment,
+  type ForgeWaits,
+} from "./commitment-resume.js";
+export { pollForge, type ForgePoll, type PolledAnchor } from "./forge-poll.js";
