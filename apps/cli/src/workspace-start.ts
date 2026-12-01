@@ -11,7 +11,11 @@ import {
 import { workspaceTitle } from "@lervo/session-host-contract";
 
 import { CommandFailure } from "./command-error-output.js";
-import { type HostedLaunchRecord, launchArgumentDigest } from "./hosted-launch-records.js";
+import {
+  type HostedLaunchRecord,
+  type HostedWorkspaceBase,
+  launchArgumentDigest,
+} from "./hosted-launch-records.js";
 import {
   launchPreparedEvent,
   workspaceStartedEvent,
@@ -324,19 +328,7 @@ export async function startWorkspace(
           }),
       ...(request.startedBy === undefined ? {} : { startedBy: request.startedBy }),
       ...conversationLinks(request),
-      ...(base === undefined
-        ? {}
-        : {
-            base: {
-              commit: base.commit,
-              source: base.source,
-              upstream: base.upstream,
-              replayed: [...replay.replayed],
-              skipped: [...replay.skipped],
-              carried: [...replay.carried],
-              notice: replay.complete ? base.notice : "replay_incomplete",
-            },
-          }),
+      ...(base === undefined ? {} : { base: recordedBase(base, replay) }),
     };
     await ports.recordLaunch(record);
     const hostedEvents = await ports.recordEvents([
@@ -356,23 +348,37 @@ export async function startWorkspace(
       provider: ports.adapter.provider,
       launch,
       hostedEvents,
-      ...(record.base === undefined
-        ? {}
-        : {
-            base: {
-              source: record.base.source,
-              upstream: record.base.upstream,
-              notice: record.base.notice,
-              replayed: record.base.replayed.length,
-              skipped: record.base.skipped.length,
-              carried: record.base.carried.length,
-            },
-          }),
+      ...(record.base === undefined ? {} : { base: baseSummary(record.base) }),
       ...(coordination === undefined ? {} : { coordination }),
     };
   } catch (error) {
     throw stageFailure(stage, error, await undo(ports, placement));
   }
+}
+
+/** Where the workspace began, as its launch record keeps it, with what the replay carried. */
+function recordedBase(base: WorkspaceBase, replay: EffectReplay): HostedWorkspaceBase {
+  return {
+    commit: base.commit,
+    source: base.source,
+    upstream: base.upstream,
+    replayed: [...replay.replayed],
+    skipped: [...replay.skipped],
+    carried: [...replay.carried],
+    notice: replay.complete ? base.notice : "replay_incomplete",
+  };
+}
+
+/** The recorded base as the start answers it: the replay's commits as counts. */
+function baseSummary(base: HostedWorkspaceBase) {
+  return {
+    source: base.source,
+    upstream: base.upstream,
+    notice: base.notice,
+    replayed: base.replayed.length,
+    skipped: base.skipped.length,
+    carried: base.carried.length,
+  };
 }
 
 /** Runs the coordination stage for a conversation with a lead, when the start has one. */
