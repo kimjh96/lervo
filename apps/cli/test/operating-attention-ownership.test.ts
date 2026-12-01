@@ -179,8 +179,10 @@ describe("attention authority at consequential effects", () => {
       state: "action_required",
       itemId: "agent_memory_unattributed",
       reason: "launch_records_unreadable",
+      firstAt: healthNow.toISOString(),
       since: healthNow.toISOString(),
       ageSeconds: 60,
+      recoveredAt: null,
       captures: 2,
       deliveries: 5,
     },
@@ -307,6 +309,18 @@ describe("attention authority at consequential effects", () => {
     expect(attributeOperatingAttention(items[kind], healthNow)).toMatchObject({
       requiresUserAction,
       attribution: { actor, requiresUserAction },
+    });
+  });
+
+  it("tells what a recovered miss of agent memory lost, as no owner work", () => {
+    const recovered = {
+      ...items.agent_memory_unattributed,
+      state: "informational" as const,
+      recoveredAt: healthNow.toISOString(),
+    };
+    expect(attributeOperatingAttention(recovered, healthNow)).toMatchObject({
+      requiresUserAction: false,
+      attribution: { actor: "agent memory", requiresUserAction: false },
     });
   });
 

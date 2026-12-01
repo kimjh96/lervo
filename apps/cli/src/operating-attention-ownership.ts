@@ -293,13 +293,22 @@ function ownerStep(
     };
   // ADR-0693: a hook cannot repair the host's launch records; only the owner can look at them.
   if (item.kind === "agent_memory_unattributed")
-    return {
-      actor: "owner",
-      consequence: "owner_host_file",
-      waitingSince: item.since,
-      recommendation: "Make the hosted launch records readable again",
-      inspectCommand: ATTENTION,
-    };
+    return item.recoveredAt === null
+      ? {
+          actor: "owner",
+          consequence: "owner_host_file",
+          waitingSince: item.since,
+          recommendation: "Make the hosted launch records readable again",
+          inspectCommand: ATTENTION,
+        }
+      : {
+          // Recovered: nothing brings the lost memory back, so the item only tells what was lost.
+          actor: "agent memory",
+          consequence: null,
+          waitingSince: item.recoveredAt,
+          recommendation: `Name the ${item.captures} uncaptured turns in the turn report; their memory is not recovered`,
+          inspectCommand: ATTENTION,
+        };
   if (item.kind === "room_routing_unreadable")
     return {
       // The file set aside is the only record of what the room lost, so only the owner removes it.
