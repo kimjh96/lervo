@@ -182,6 +182,16 @@ describe("when a sweep looks again", () => {
 
   it("looks again at the earliest deadline, and within 6 hours of its start while any waits outside", () => {
     expect(nextCheckAt([{ kind: "remove" }, { kind: "wait" }], now)).toBeNull();
+    // Every waiting conversation waits on outside state, and none has a time of its own.
+    expect(
+      nextCheckAt(
+        [
+          { kind: "wait", outside: true },
+          { kind: "wait", outside: true },
+        ],
+        now,
+      ),
+    ).toBe(now + OUTSIDE_RECHECK_MS);
     expect(
       nextCheckAt(
         [
