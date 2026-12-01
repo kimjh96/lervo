@@ -169,9 +169,30 @@ describe("review comment attribution", () => {
     ]);
   });
 
-  it("names a session without an agent, such as the owner's terminal, as no agent", () => {
+  it("calls a comment unattributed when a session without an agent was posting then", () => {
+    // The owner's own terminal has no agent: its comment could hide a holder's own beside it.
     expect(on([poll(at(10)), started(null, at(9), at(11))])).toEqual([
-      { at: at(10), authorAgentId: null },
+      { at: at(10), authorAgentId: null, unattributed: true },
+    ]);
+  });
+
+  it("takes neither author when two agents' commands overlap on the pull request", () => {
+    // Juno's example: B's `gh pr review` runs 0-5 s and its review lands at 3 s; holder A's
+    // `gh pr comment ... && gh pr checks --watch` starts at 2 s and its comment lands at 4 s.
+    const b = started(orin, at(0), at(5));
+    const a = started(juno, at(2));
+    expect(on([poll(at(3)), poll(at(4)), b, a])).toEqual([
+      { at: at(3), authorAgentId: null, unattributed: true },
+      { at: at(4), authorAgentId: null, unattributed: true },
+    ]);
+  });
+
+  it("gives each comment its own author when the commands do not overlap", () => {
+    const b = started(orin, at(0), at(5));
+    const a = started(juno, at(30));
+    expect(on([poll(at(3)), poll(at(34)), b, a])).toEqual([
+      { at: at(3), authorAgentId: orin },
+      { at: at(34), authorAgentId: juno },
     ]);
   });
 

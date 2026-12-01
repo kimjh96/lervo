@@ -4,7 +4,8 @@
  * forge poll read is a comment; a hook record never is one, because a command that exits 0 may
  * have posted nothing. A hook record only names the author of a polled comment the shared account
  * wrote while that record's command ran, from its start (`PreToolUse`) to its end (`PostToolUse`).
- * A comment of the shared account no hook record names may be a holder's own, so it is
+ * A comment of the shared account that no one agent's hook records name, because none ran then,
+ * or several agents' did, or a session without an agent's did, may be a holder's own, so it is
  * unattributed: it never ends a wait. A comment of another account is anyone's.
  */
 import type { ForgeObservation, ForgeObservationLog } from "./forge-observations.js";
@@ -57,9 +58,34 @@ function distance(record: ForgeObservation, atMs: number): number {
 }
 
 /**
+ * The one agent a comment made at `atMs` can be from: the unused hook records whose command was
+ * running then, or else those nearest within the clock skew, must all name the same agent, and
+ * the latest started of them is used. Null when there is none, when they name different agents,
+ * or when one names no agent: two commands that overlap on one pull request cannot tell whose
+ * comment is whose, so neither is taken, and none of their records is used.
+ */
+function soleAuthor(
+  hooks: readonly ForgeObservation[],
+  unused: ReadonlySet<number>,
+  atMs: number,
+): { agentId: string; record: number } | null {
+  let best = Infinity;
+  for (const index of unused) best = Math.min(best, distance(hooks[index]!, atMs));
+  if (best > CLOCK_SKEW_MS) return null;
+  const candidates = [...unused].filter((index) => distance(hooks[index]!, atMs) === best);
+  const agents = new Set(candidates.map((index) => hooks[index]!.agentId));
+  const [agentId] = agents;
+  if (agents.size !== 1 || agentId === null || agentId === undefined) return null;
+  const record = candidates.reduce((latest, index) =>
+    Date.parse(hooks[index]!.occurredAt) > Date.parse(hooks[latest]!.occurredAt) ? index : latest,
+  );
+  return { agentId, record };
+}
+
+/**
  * The reviews and comments on `pullRequest` the poll read, each attributed. A comment of the
- * shared account takes the agent of the hook record whose command was running when the forge
- * made it, or the nearest within the clock skew, the latest started first, each record used once. With none, it is unattributed. A
+ * shared account takes the one agent whose hook records were running when the forge made it, or
+ * were nearest within the clock skew, each record used once. Otherwise it is unattributed. A
  * comment of another account is anyone's.
  */
 export function reviewCommentsOn(
@@ -85,21 +111,11 @@ export function reviewCommentsOn(
       comments.push({ at, authorAgentId: null });
       continue;
     }
-    const createdMs = Date.parse(at);
-    // The command running when the forge made it, else the nearest within the clock skew.
-    let match: number | null = null;
-    for (const index of unused) {
-      const gap = distance(hooks[index]!, createdMs);
-      if (gap > CLOCK_SKEW_MS) continue;
-      const best = match === null ? null : distance(hooks[match]!, createdMs);
-      const later = (index_: number) => Date.parse(hooks[index_]!.occurredAt);
-      if (best === null || gap < best || (gap === best && later(index) > later(match!)))
-        match = index;
-    }
-    if (match === null) comments.push({ at, authorAgentId: null, unattributed: true });
+    const author = soleAuthor(hooks, unused, Date.parse(at));
+    if (author === null) comments.push({ at, authorAgentId: null, unattributed: true });
     else {
-      unused.delete(match);
-      comments.push({ at, authorAgentId: hooks[match]!.agentId });
+      unused.delete(author.record);
+      comments.push({ at, authorAgentId: author.agentId });
     }
   }
   return comments;

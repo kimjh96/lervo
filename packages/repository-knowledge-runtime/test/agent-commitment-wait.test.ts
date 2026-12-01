@@ -286,6 +286,41 @@ describe("whether a commitment's wait ended (ADR-0696)", () => {
     });
   });
 
+  it("never ends the holder's wait when its command overlaps another agent's on the pull request", () => {
+    // Juno's example: Orin's review at 3 s from a command running 0-5 s; Juno, the holder, comments
+    // at 4 s from a command that started at 2 s and still runs.
+    const wait = waitOn("review_commented");
+    const pull = { kind: "pull_request" as const, repository: "o/r", number: 908 };
+    const second = (value: number) => new Date(Date.parse(at(1)) + value * 1000).toISOString();
+    const hook = (agentId: string, start: number, end?: number) => ({
+      anchor: pull,
+      event: "review_commented" as const,
+      agentId,
+      source: "hook" as const,
+      occurredAt: second(start),
+      toolUseId: `toolu_${agentId}`,
+      ...(end === undefined ? {} : { endedAt: second(end) }),
+    });
+    const poll = (value: number) => ({
+      anchor: pull,
+      event: "review_commented" as const,
+      agentId: null,
+      source: "poll" as const,
+      occurredAt: second(value),
+      forgeId: `PRR_${value}`,
+      ownAccount: true,
+    });
+    const log = {
+      ...EMPTY_FORGE_OBSERVATION_LOG,
+      observations: [hook(orin, 0, 5), hook(juno, 2), poll(3), poll(4)],
+    };
+    const comments = reviewCommentsOn(log, { repository: "o/r", number: 908 });
+    expect(commitmentWaitOutcome(input(wait, { comments }))).toEqual({
+      outcome: "unchecked",
+      reason: "observation_unattributed",
+    });
+  });
+
   it("keeps a review wait event resume ended, after the log dropped its comment", () => {
     const wait = waitOn("review_commented");
     const resumed = (occurredAt: string) => [
