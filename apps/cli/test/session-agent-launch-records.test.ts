@@ -9,7 +9,7 @@ import {
   hostedLaunchRecordsPath,
   recordHostedLaunch,
 } from "../src/hosted-launch-records.js";
-import { commandProviderSession, lookUpSessionAgent } from "../src/session-agent.js";
+import { lookUpCommandSessionAgent, lookUpSessionAgent } from "../src/session-agent.js";
 
 const AGENT = `agt_${"a".repeat(24)}`;
 const CONVERSATION = `wsp_${"b".repeat(24)}`;
@@ -24,12 +24,16 @@ afterEach(async () => {
   await rm(environment.LERVO_USER_STATE_DIRECTORY!, { recursive: true, force: true });
 });
 
-async function launch(sessionId: string, agentId?: string): Promise<void> {
+async function launch(
+  sessionId: string,
+  agentId?: string,
+  provider: "claude" | "codex" = "claude",
+): Promise<void> {
   await recordHostedLaunch(hostedLaunchRecordsPath(environment), {
     schemaVersion: 1,
     workspaceId: CONVERSATION,
     sessionId,
-    provider: "claude",
+    provider,
     projectId: "prj_sessionagent01",
     branch: "lervo/session-agent",
     conversationMode: "native",
@@ -104,17 +108,37 @@ describe("lookUpSessionAgent (ADR-0696 part 1)", () => {
   });
 });
 
-describe("commandProviderSession", () => {
-  it("takes the session the command's provider names, or none", () => {
-    expect(commandProviderSession({ CLAUDE_CODE_SESSION_ID: "s" })).toEqual({
-      provider: "claude",
-      providerSessionId: "s",
+describe("lookUpCommandSessionAgent", () => {
+  const OTHER = `agt_${"c".repeat(24)}`;
+
+  it("finds the agent of whichever named session Lervo launched for one", async () => {
+    // A Codex agent launched by a session host restarted inside a Claude session inherits that
+    // Claude session's variable, which has no launch record naming an agent.
+    await launch("thread-a", AGENT, "codex");
+    const codex = { ...environment, CLAUDE_CODE_SESSION_ID: "outer", CODEX_THREAD_ID: "thread-a" };
+    expect(await lookUpCommandSessionAgent(codex)).toEqual({
+      status: "agent",
+      agent: { agentId: AGENT, conversationId: CONVERSATION },
+      session: { provider: "codex", providerSessionId: "thread-a" },
     });
-    expect(commandProviderSession({ CODEX_THREAD_ID: "t" })).toEqual({
-      provider: "codex",
-      providerSessionId: "t",
+    // The outer session is an agent's too: the one LERVO_AGENT_ID names wins.
+    await launch("outer", OTHER);
+    expect(await lookUpCommandSessionAgent({ ...codex, LERVO_AGENT_ID: AGENT })).toMatchObject({
+      session: { provider: "codex", providerSessionId: "thread-a" },
     });
-    expect(commandProviderSession({ CLAUDE_CODE_SESSION_ID: "" })).toBeNull();
-    expect(commandProviderSession({})).toBeNull();
+    expect(await lookUpCommandSessionAgent({ ...codex, LERVO_AGENT_ID: OTHER })).toMatchObject({
+      session: { provider: "claude", providerSessionId: "outer" },
+    });
+  });
+
+  it("finds none without a named session or a record naming an agent, and keeps unreadable", async () => {
+    expect(await lookUpCommandSessionAgent(environment)).toEqual({ status: "none" });
+    expect(await lookUpCommandSessionAgent({ ...environment, CLAUDE_CODE_SESSION_ID: "" })).toEqual(
+      { status: "none" },
+    );
+    const both = { ...environment, CLAUDE_CODE_SESSION_ID: "outer", CODEX_THREAD_ID: "thread-a" };
+    expect(await lookUpCommandSessionAgent(both)).toEqual({ status: "none" });
+    await writeFile(hostedLaunchRecordsPath(environment), "{ not json");
+    expect(await lookUpCommandSessionAgent(both)).toEqual({ status: "unreadable" });
   });
 });
