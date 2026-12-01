@@ -1,7 +1,10 @@
 import { existsSync } from "node:fs";
-import { sha256 } from "@lervo/repository-knowledge";
+import { knowledgeAuthority, sha256 } from "@lervo/repository-knowledge";
 
 import { KnowledgeConvergenceRuntimeError } from "./failure.js";
+import { readStoredLifecycleBaseline } from "./knowledge-store-migration-aliases.js";
+import { readKnowledgeStore } from "./knowledge-store.js";
+import { withKnowledgeStoreAt } from "./knowledge-write-route.js";
 import { ordinaryConvergenceSourceBytes } from "./source-file.js";
 
 export const HISTORY_ACCEPTANCE_PATH = ".lervo/knowledge/history-acceptance.json";
@@ -18,16 +21,10 @@ export interface HistoricalAcceptance {
 
 const HASH = /^sha256:[a-f0-9]{64}$/u;
 
-/**
- * Accepted history never claims semantic coverage; it only closes the exact listed obligations.
- * An absent file accepts nothing, and a malformed file fails closed.
- */
-export function loadHistoricalAcceptance(
-  root: string,
-  projectId: string,
-): { contentHash: string; accepted: Set<string> } | null {
-  if (!existsSync(`${root}/${HISTORY_ACCEPTANCE_PATH}`)) return null;
-  const bytes = ordinaryConvergenceSourceBytes(root, HISTORY_ACCEPTANCE_PATH, 4 * 1024 * 1024);
+type LoadedAcceptance = { contentHash: string; accepted: Set<string> };
+
+/** Parses accepted history bytes; a malformed document fails closed. */
+function parseHistoricalAcceptance(bytes: Uint8Array, projectId: string): LoadedAcceptance {
   let value: HistoricalAcceptance;
   try {
     value = JSON.parse(new TextDecoder("utf8", { fatal: true }).decode(bytes)) as typeof value;
@@ -56,6 +53,35 @@ export function loadHistoricalAcceptance(
     contentHash: sha256(bytes),
     accepted: new Set(value.events.map((event) => `${event.eventId}\0${event.eventHash}`)),
   };
+}
+
+/**
+ * Accepted history never claims semantic coverage; it only closes the exact listed obligations.
+ * An absent file accepts nothing, and a malformed file fails closed.
+ */
+export function loadHistoricalAcceptance(root: string, projectId: string): LoadedAcceptance | null {
+  if (!existsSync(`${root}/${HISTORY_ACCEPTANCE_PATH}`)) return null;
+  return parseHistoricalAcceptance(
+    ordinaryConvergenceSourceBytes(root, HISTORY_ACCEPTANCE_PATH, 4 * 1024 * 1024),
+    projectId,
+  );
+}
+
+/**
+ * The accepted history baseline assessment uses (migration.md "Repository checks"): the
+ * repository's file while the repository holds its knowledge, and the store's copy once the
+ * repository moved, so a file left in the checkout until its cleanup merges is not read.
+ */
+export async function loadHistoricalAcceptanceByAuthority(
+  root: string,
+  projectId: string,
+): Promise<LoadedAcceptance | null> {
+  return withKnowledgeStoreAt(root, async (storage) => {
+    if (knowledgeAuthority(readKnowledgeStore(storage), projectId) === "repository")
+      return loadHistoricalAcceptance(root, projectId);
+    const bytes = await readStoredLifecycleBaseline(storage);
+    return bytes === null ? null : parseHistoricalAcceptance(bytes, projectId);
+  });
 }
 
 export const historicalAcceptanceKey = (event: { eventId: string; eventHash: string }) =>
