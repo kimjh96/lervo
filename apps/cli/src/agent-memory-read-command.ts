@@ -36,10 +36,21 @@ function source(entry: AgentMemoryEntry): string {
   return `${entry.source.origin} in ${conversation}${turn}, ${entry.recordedAt}`;
 }
 
+/** Canon wins over memory: a held entry is named so wherever it is read. */
+function heldBy(entry: AgentMemoryEntry): string | null {
+  const ruleIds = entry.heldAgainstCanon?.ruleIds ?? null;
+  return ruleIds === null ? null : ruleIds.join(", ");
+}
+
 function detail(entry: AgentMemoryEntry, label: string): string {
-  return [`${label} ${entry.kind} ${entry.subject}`, entry.text, `Source: ${source(entry)}.`].join(
-    "\n",
-  );
+  const held = heldBy(entry);
+  return [
+    held === null
+      ? `${label} ${entry.kind} ${entry.subject}`
+      : `Held ${entry.kind} ${entry.subject} (owner rule ${held} decides differently; supersede it)`,
+    entry.text,
+    `Source: ${source(entry)}.`,
+  ].join("\n");
 }
 
 function share(count: { loaded: number; used: number; usedShare: number | null; shown: number }) {
@@ -116,7 +127,7 @@ export async function runAgentMemoryReadCommand(
         else if (chosen.length === 0) io.stdout("No memory entries.\n");
         else if (rest[0] === undefined)
           io.stdout(
-            `${NON_CANONICAL}\n${chosen.map((s) => `- ${s.entry.kind} ${s.entry.subject}`).join("\n")}\n`,
+            `${NON_CANONICAL}\n${chosen.map((s) => `- ${s.entry.kind} ${s.entry.subject}${heldBy(s.entry) === null ? "" : " (held)"}`).join("\n")}\n`,
           );
         else io.stdout(`${NON_CANONICAL}\n${detail(chosen[0]!.entry, "Current")}\n`);
         return 0;
@@ -129,6 +140,8 @@ export async function runAgentMemoryReadCommand(
           limit: RECALL_LIMIT,
         });
         const sessionId = values.session ?? environment.CLAUDE_CODE_SESSION_ID;
+        // A held entry's text reaches no session as memory, so it is recorded omitted.
+        const loadable = found.filter((item) => heldBy(item.entry) === null);
         if (found.length > 0 && sessionId !== undefined && agentMemoryWritable(storage))
           recordKnowledgeDelivery(storage, {
             sessionDigest: sha256(sessionId),
@@ -141,15 +154,17 @@ export async function runAgentMemoryReadCommand(
             selectedRuleIds: [],
             loadedRuleIds: [],
             omittedRules: [],
-            outputCharacters: found.reduce((sum, item) => sum + item.entry.text.length, 0),
+            outputCharacters: loadable.reduce((sum, item) => sum + item.entry.text.length, 0),
             memory: {
               selectedMemoryIds: found.map((item) => item.itemId),
-              loadedMemory: found.map((item) => ({
+              loadedMemory: loadable.map((item) => ({
                 itemId: item.itemId,
                 form: "text",
                 anchors: "unknown",
               })),
-              omittedMemory: [],
+              omittedMemory: found
+                .filter((item) => heldBy(item.entry) !== null)
+                .map((item) => ({ itemId: item.itemId, reason: "against_canon" as const })),
             },
           });
         io.stdout(
@@ -157,7 +172,7 @@ export async function runAgentMemoryReadCommand(
             ? `${JSON.stringify({ schemaVersion: 1, nonCanonical: true, results: found }, null, 2)}\n`
             : found.length === 0
               ? "No memory matches.\n"
-              : `${NON_CANONICAL}\n\n${found.map((item) => detail(item.entry, item.current ? "Current" : "Replaced")).join("\n\n")}\n`,
+              : `${NON_CANONICAL}\n\n${found.map((item) => (heldBy(item.entry) === null ? detail(item.entry, item.current ? "Current" : "Replaced") : `Held ${item.entry.kind} ${item.entry.subject} (owner rule ${heldBy(item.entry)} decides differently; its text is withheld)`)).join("\n\n")}\n`,
         );
         return 0;
       }

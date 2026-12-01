@@ -27,6 +27,15 @@ export interface DeliverableAgentMemory {
   contentHash: string;
   version: number;
   entry: AgentMemoryEntry;
+  /** Why the check against canon has not settled this entry yet, when it has not. */
+  canonUnchecked?: string;
+}
+
+/** An entry no check against the owner rules settled says so, never passing as checked. */
+function canonNote(stored: DeliverableAgentMemory): string {
+  return stored.canonUnchecked === undefined
+    ? ""
+    : ` (unchecked against owner rules: ${stored.canonUnchecked})`;
 }
 
 export interface AgentMemoryLoad {
@@ -175,7 +184,7 @@ export function selectAgentMemoryAtStart(input: {
   const omitted: AgentMemorySelection["omittedMemory"] = [];
   let used = START_HEADER.length;
   for (const stored of ordered) {
-    const line = `- ${stored.entry.kind} ${stored.entry.subject}${mark(stored.entry, input.states, checks.get(stored.itemId) ?? null)}`;
+    const line = `- ${stored.entry.kind} ${stored.entry.subject}${canonNote(stored)}${mark(stored.entry, input.states, checks.get(stored.itemId) ?? null)}`;
     if (used + 1 + line.length > limit) {
       omitted.push({ itemId: stored.itemId, reason: "character_limit" });
       continue;
@@ -232,7 +241,7 @@ function textSelection(
     }
     // A handed-over entry's text arrives as for the agent's own (ADR-0693), saying whose it is.
     const whose = handedOver(stored, delivered) ? ` (handed over: ${stored.entry.agentId}'s)` : "";
-    const block = `- ${stored.entry.kind} ${stored.entry.subject}${whose}${mark(stored.entry, states, (stored.entry.waitsOn ?? null) === null ? null : NO_WAIT_CHECK())}: ${stored.entry.text}`;
+    const block = `- ${stored.entry.kind} ${stored.entry.subject}${whose}${canonNote(stored)}${mark(stored.entry, states, (stored.entry.waitsOn ?? null) === null ? null : NO_WAIT_CHECK())}: ${stored.entry.text}`;
     if (used + 1 + block.length > characterLimit) {
       omitted.push({ itemId: stored.itemId, reason: "character_limit" });
       continue;
