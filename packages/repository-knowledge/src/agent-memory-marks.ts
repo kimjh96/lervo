@@ -3,7 +3,11 @@
  * what a commitment waits on and whether that was checked, and which of its anchors moved. Pure
  * text; delivery decides which lines go out.
  */
-import type { AgentMemoryEntry, AgentMemoryWaitCheck } from "./agent-memory-entry.js";
+import type {
+  AgentMemoryEntry,
+  AgentMemoryWait,
+  AgentMemoryWaitCheck,
+} from "./agent-memory-entry.js";
 import { anchorKey, type Anchor } from "./anchor-check.js";
 
 /** An anchor's state as delivery shows it; `unknown` when no check finished. */
@@ -31,6 +35,15 @@ export function anchorLabel(anchor: Anchor): string {
     case "file":
       return anchor.path;
   }
+}
+
+/**
+ * What a wait is on, as the `Stop` gate names it (ADR-0696): `waiting on ci_completed PR #886`,
+ * or the awaited agent for `room_answered`.
+ */
+export function agentMemoryWaitLabel(wait: AgentMemoryWait): string {
+  const on = wait.anchor !== null ? anchorLabel(wait.anchor) : (wait.fromAgentId ?? "");
+  return `waiting on ${wait.event} ${on}`;
 }
 
 /** Until event resume checks waits (ADR-0696 part 2), session start names every wait unchecked. */

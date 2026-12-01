@@ -20,7 +20,11 @@ import {
 import { anchorKey, type Anchor } from "./anchor-check.js";
 import { knowledgeGlobMatch, type KnowledgeDeliveryTrigger } from "./knowledge-delivery-scope.js";
 
-export { anchorLabel, type AgentMemoryAnchorView } from "./agent-memory-marks.js";
+export {
+  agentMemoryWaitLabel,
+  anchorLabel,
+  type AgentMemoryAnchorView,
+} from "./agent-memory-marks.js";
 
 export interface DeliverableAgentMemory {
   itemId: string;

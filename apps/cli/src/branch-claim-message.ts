@@ -1,6 +1,6 @@
 // What a branch claim tells the agent (Lervo ADE coordination, "Branch claims"): a refusal names
-// the branch, the conversation that holds it with its title and ID, and its agent, then what to do
-// next. A notice says that a check did not finish, or what Lervo found when it checked afterwards.
+// the branch, the conversation that holds it with its title and ID, its agent and that agent's
+// session, then what to do next. A notice says that a check did not finish, or what Lervo found when it checked afterwards.
 import { MAX_CLAIM_REASON_CHARACTERS } from "@lervo/adapter-contract";
 
 import type { ClaimHolder } from "./claim-contract.js";
@@ -73,11 +73,22 @@ export function branchHeldMessage(input: {
   const again = input.operation === "push" ? "push to it" : "start work on it";
   return bounded(
     `Lervo stopped this ${what}. Branch ${branchLabel(input.remote, input.branch)} belongs to ` +
-      `${conversationLabel(holder)}, where ${holderLabel(holder)} ` +
+      `${conversationLabel(holder)}, where ${sessionHolderLabel(holder)} ` +
       `${heldAs(input.branch, input.localBranch)} in \`${holder.worktree ?? "its worktree"}\`. ` +
       `${BRANCH_CONFLICT_REASON} Do not ${again} another way. ` +
       branchChoices(holder, input.claimantAgentId),
   );
+}
+
+/**
+ * The holder's agent, with the Lervo session label of its session when Lervo knows it, so two
+ * sessions of one agent are told apart.
+ */
+function sessionHolderLabel(holder: ClaimHolder): string {
+  const session = holder.session ?? null;
+  return session === null
+    ? holderLabel(holder)
+    : `${holderLabel(holder)} in session \`${session}\``;
 }
 
 /** Where dropped commits were made: the conversation and its agent, when Lervo found them. */
@@ -85,7 +96,7 @@ function madeSentence(commits: readonly string[], madeBy: ClaimHolder | null): s
   const they = commits.length === 1 ? "It was" : "They were";
   return madeBy === null
     ? `${they} made outside this worktree.`
-    : `${they} made in ${conversationLabel(madeBy)} by ${holderLabel(madeBy)}.`;
+    : `${they} made in ${conversationLabel(madeBy)} by ${sessionHolderLabel(madeBy)}.`;
 }
 
 /** Who to ask when the dropped commits should not stay: their maker, never by dropping them. */

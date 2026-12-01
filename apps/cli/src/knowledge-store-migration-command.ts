@@ -136,7 +136,7 @@ export async function runKnowledgeStoreMigration(args: string[], io: CliIo): Pro
         case "restore": {
           const result = await restoreKnowledgeStoreMigration(context, { planId: requirePlan() });
           output(io, json, result, formatKnowledgeStoreRestore(result));
-          return 0;
+          return result.state === "restore_declined" ? 1 : 0;
         }
         case "export": {
           const exported = await exportKnowledgeStore(storage);
