@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_8257f68d1a747e7402c91d9a"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Knowledge store: stored document proposals name the frozen-list lines their pull request must delete, pending proposals show as Lervo debt and on convergence status, and the store migration no longer waits for restore readiness."
