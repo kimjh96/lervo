@@ -2,6 +2,7 @@ import { FormattedMessage, useIntl } from "react-intl";
 
 import { ChevronDownIcon } from "../../../ui/icons";
 import { Presence } from "../../../ui/Presence";
+import { useResizeSpace } from "../../../ui/space";
 import type { Notice, NoticeKind } from "../model/notices";
 import styles from "./FooterNotices.module.css";
 
@@ -57,6 +58,8 @@ export function NoticeLine(props: {
   const intl = useIntl();
   const { notice, more, open } = props;
   const action = actionOf(notice);
+  // A line whose action wraps to a second row, or back, opens or closes like a disclosure.
+  const line = useResizeSpace<HTMLDivElement>();
   const content = (
     <>
       <span className={styles.dot} data-tone={tones[notice.kind]} />
@@ -82,7 +85,11 @@ export function NoticeLine(props: {
     </>
   );
   return (
-    <div className={styles.line} data-pressable={props.onToggle === undefined ? undefined : ""}>
+    <div
+      ref={line}
+      className={styles.line}
+      data-pressable={props.onToggle === undefined ? undefined : ""}
+    >
       {/* motion: Fixed parts */}
       {props.onToggle === undefined ? (
         <p className={styles.summary}>{content}</p>
