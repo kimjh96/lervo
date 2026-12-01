@@ -56,6 +56,8 @@ Schema 19 adds the thirteen events of the [Lervo knowledge store](../../knowledg
 
 Schema 20 adds no event type. Schema 19 is frozen as shipped in 0.76.0, and the knowledge store changes after it, starting with the delivery's `adapter`, `decision`, and a `null` `agentId`, are written only at schema 20. A writer activation checks that every reader announces the target version, so a 0.76.0 reader, which announces 19, blocks activating 20 instead of meeting a field it refuses. A schema 19 delivery that 0.76.0 wrote still reads without those fields.
 
+[ADR-0692](../../../decisions/distribution/0692-raise-the-event-writer-target-to-schema-20-for-the-knowledge-store.md) raises the automatic writer target from 16 to 20 in 0.77.0. That opens the writers of 17, 18, and 20 in a repository once every configured reader, the Hub included, reports 1 through 20. It also raises the host's rollback floor to 0.77.0, because a 0.76.0 reader refuses schema-20 history.
+
 Repository activation supports explicit `--schema-version 3` with fresh authoritative evidence that all required readers support versions 1, 2, and 3. Its coordinate uses schema version 2. Existing version 1 coordinates and version 2 activation identifiers retain their meaning.
 
 The default activation target remains version 2. Production Node supervision composition remains open. Existing lower-version drafts retain their established behavior; version 3 does not silently rewrite them.

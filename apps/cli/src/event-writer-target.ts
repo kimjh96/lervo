@@ -1,14 +1,13 @@
-import { coordinationEventSchemaVersion } from "@lervo/event-contract";
+import { knowledgeStoreWriteEventSchemaVersion } from "@lervo/event-contract";
 
 /**
- * The writer version repository upgrades converge on: the newest one a Lervo writer needs. Schema
- * 16 records a conversation's claims (`assignment.lease.widened`, `assignment.claim.refused`) and
- * an agent's `conversation_note` promotions; schema 15 records a room's mentions
- * (`room.participant.joined`, `room.mention.recorded`, `room.mention.delivered`,
- * `room.mention.failed`, `room.exchange.paused`) and the owner rules counted on
- * `terminal.context.prepared`. The earlier versions carry `terminal.context.base_delivered`, a
- * terminal hook's `delivery`, the turn ending of `terminal.turn.observed`, the hosted session
- * usage records, and the hosted session and plan ledger events (ADR-0650). A leaf module, so a
- * remedy can name it without loading the upgrade stages.
+ * The writer version repository upgrades converge on: the newest one a Lervo writer needs
+ * (ADR-0692). Schema 20 is the knowledge store's writer: its versions, deliveries with their
+ * adapter and decision, and observed deliveries. Raising the target from 16 also opens 17's turn
+ * evidence (`terminal.turn.cached_base_observed` and unobserved or expired turn ends, ADR-0669)
+ * and 18's `assignment.lease.narrowed`. Schema 16 records a conversation's claims, 15 a room's
+ * mentions and the owner rules counted on `terminal.context.prepared`, and the earlier versions
+ * the base delivery, hook delivery, turn ending, and hosted session records (ADR-0650). A leaf
+ * module, so a remedy can name it without loading the upgrade stages.
  */
-export const TARGET_EVENT_SCHEMA_VERSION = coordinationEventSchemaVersion;
+export const TARGET_EVENT_SCHEMA_VERSION = knowledgeStoreWriteEventSchemaVersion;

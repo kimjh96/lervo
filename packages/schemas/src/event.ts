@@ -17,6 +17,10 @@ import { terminalBaseDeliveryEventTypes } from "./terminal-base-delivery-event.j
 import { roomEventTypes } from "./room-event.js";
 import { coordinationEventTypes, leaseNarrowingEventTypes } from "./coordination-event.js";
 import { knowledgeStoreEventTypes } from "./knowledge-store-event.js";
+import {
+  knowledgeStoreBeforeV20,
+  knowledgeStoreFromV20,
+} from "./knowledge-store-event-versions.js";
 import { agentContextPromotedBeforeV16 } from "./agent-context-event.js";
 import {
   terminalTurnObservedBeforeV17,
@@ -318,6 +322,8 @@ const eventEnvelopeInvariants = [
   terminalContextPreparedBeforeV15,
   agentContextPromotedBeforeV16,
   terminalTurnObservedBeforeV17,
+  knowledgeStoreBeforeV20,
+  knowledgeStoreFromV20,
 ] as const;
 
 export const eventEnvelopeV1Schema = {

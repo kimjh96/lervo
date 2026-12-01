@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { knowledgeStoreEventTypes, validateSchema, type EventType } from "@lervo/schemas";
+import {
+  eventTypesV17,
+  eventTypesV18,
+  eventTypesV20,
+  knowledgeStoreEventTypes,
+  validateSchema,
+  type EventType,
+} from "@lervo/schemas";
 import {
   knowledgeStoreEventSchemaVersion,
   knowledgeStoreWriteEventSchemaVersion,
@@ -197,8 +204,8 @@ function envelope(type: EventType, schemaVersion: number, payload: Record<string
   };
 }
 
-describe("the knowledge store (schema 19, ADR-0687)", () => {
-  it("covers every event type and only from schema 19", () => {
+describe("the knowledge store (schemas 19 and 20, ADR-0687)", () => {
+  it("covers every event type from schema 19, and writes a delivery as recorded at 20", () => {
     expect(knowledgeStoreEventSchemaVersion).toBe(19);
     expect(types.sort()).toEqual([...knowledgeStoreEventTypes].sort());
     for (const type of types)
@@ -206,20 +213,56 @@ describe("the knowledge store (schema 19, ADR-0687)", () => {
         expect(
           validateSchema("event", envelope(type, schemaVersion, payloads[type])).valid,
           `${type} ${schemaVersion}`,
-        ).toBe(schemaVersion >= 19);
+        ).toBe(
+          schemaVersion === 20 || (schemaVersion === 19 && type !== "knowledge.delivery.recorded"),
+        );
   });
 
-  it("writes at schema 20 and still reads a delivery as 0.76.0 wrote it at 19", () => {
+  it("lets a writer move from 16 to 20 directly: 20 holds every type 17 and 18 added", () => {
+    expect(eventTypesV20).toEqual(expect.arrayContaining([...eventTypesV17, ...eventTypesV18]));
+  });
+
+  it("reads a schema 19 delivery as 0.76.0 wrote it, and keeps 20's fields out of 19", () => {
     // Schema 19 is frozen as shipped in 0.76.0; the adapter and decision arrived with schema 20.
     expect(knowledgeStoreWriteEventSchemaVersion).toBe(20);
     const { adapter, decision, ...shipped } = payloads["knowledge.delivery.recorded"];
     expect([adapter, decision]).toEqual(["claude", "context"]);
-    for (const schemaVersion of [19, 20])
-      expect(
-        validateSchema("event", envelope("knowledge.delivery.recorded", schemaVersion, shipped))
-          .valid,
-      ).toBe(true);
+    expect(
+      validateSchema("event", envelope("knowledge.delivery.recorded", 19, shipped)).valid,
+    ).toBe(true);
     expect(sanitizeEventPayload("knowledge.delivery.recorded", shipped).payload).toEqual(shipped);
+    for (const later of [
+      { ...shipped, adapter: "claude" },
+      { ...shipped, decision: "context" },
+      { ...shipped, agentId: null },
+    ])
+      expect(
+        validateSchema("event", envelope("knowledge.delivery.recorded", 19, later)).valid,
+      ).toBe(false);
+    // Schema 20 names the adapter and the decision of every delivery.
+    expect(
+      validateSchema("event", envelope("knowledge.delivery.recorded", 20, shipped)).valid,
+    ).toBe(false);
+  });
+
+  it("publishes a rule_profile item only from schema 20", () => {
+    const profile = {
+      ...payloads["knowledge.version.published"],
+      itemChanges: [
+        {
+          itemId: `profile_${"a".repeat(24)}`,
+          kind: "rule_profile",
+          change: "added",
+          contentHash: digest("9"),
+        },
+      ],
+    };
+    expect(
+      validateSchema("event", envelope("knowledge.version.published", 19, profile)).valid,
+    ).toBe(false);
+    expect(
+      validateSchema("event", envelope("knowledge.version.published", 20, profile)).valid,
+    ).toBe(true);
   });
 
   it("keeps identifiers, digests, and counts, and drops text, paths, and raw session ids", () => {
@@ -240,7 +283,7 @@ describe("the knowledge store (schema 19, ADR-0687)", () => {
     }
   });
 
-  it("records a delivery to a session no agent identity names", () => {
+  it("records a delivery to a session no agent identity names, from schema 20", () => {
     const delivery = {
       ...payloads["knowledge.delivery.recorded"],
       agentId: null,
@@ -248,7 +291,7 @@ describe("the knowledge store (schema 19, ADR-0687)", () => {
       decision: "deny",
     };
     expect(
-      validateSchema("event", envelope("knowledge.delivery.recorded", 19, delivery)).valid,
+      validateSchema("event", envelope("knowledge.delivery.recorded", 20, delivery)).valid,
     ).toBe(true);
   });
 
