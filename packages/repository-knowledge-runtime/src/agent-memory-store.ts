@@ -2,6 +2,7 @@ import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   agentMemoryEntryProblem,
   agentMemoryEntryItemId,
+  agentMemoryItemId,
   canonicalJson,
   parseAgentMemoryEntry,
   serializeAgentMemoryEntry,
