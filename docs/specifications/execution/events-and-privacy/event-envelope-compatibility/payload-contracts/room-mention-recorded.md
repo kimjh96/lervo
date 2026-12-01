@@ -6,7 +6,7 @@ In [Lervo ADE rooms](../../../product-surfaces/ade-rooms.md), each mention of a 
 
 All six fields are required, and no other key is kept: the payload screen drops any other field before validation.
 
-- `workspaceId`: the conversation, `wsp_` and 24 hex digits.
+- `workspaceId`: the conversation, `wsp_` and 24 hex digits. For a mention that crosses to a parent conversation or a sub-conversation, it is the conversation the turn goes to, where its delivered turn runs ([Lervo ADE rooms](../../../product-surfaces/ade-rooms.md), "Sub-conversations").
 - `mentionId`: the mention log entry, `mnt_` and 24 hex digits. [`room.mention.delivered`](room-mention-delivered.md) and [`room.mention.failed`](room-mention-failed.md) name it.
 - `fromAgentId`: the mentioning agent, `agt_` and 24 hex digits, or null when the owner mentioned.
 - `toAgentId`: the mentioned agent, `agt_` and 24 hex digits.
