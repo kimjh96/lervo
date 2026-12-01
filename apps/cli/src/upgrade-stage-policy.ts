@@ -12,6 +12,7 @@ export type UpgradeStageName =
   | "knowledge"
   | "node"
   | "event_writer"
+  | "knowledge_store"
   | "host_service"
   | "replica_service"
   | "event_writer_backup_retention"
@@ -70,6 +71,8 @@ export const upgradeStageDependencies: Readonly<
     { stage: "terminal_integration", requires: "applied_first" },
     { stage: "node", requires: "applied_first" },
   ],
+  // ADR-0687: the store writes event schema 20, so the step plans only on an activated writer.
+  knowledge_store: [{ stage: "event_writer", requires: "applied_first" }],
   host_service: [],
   // ADR-0483: an activated Node runtime moves `current` itself; this stage repairs the pointer
   // and refreshes the replica service after every other stage.
@@ -85,6 +88,7 @@ export const upgradeStageApplyOrder: readonly UpgradeStageName[] = [
   "knowledge",
   "node",
   "event_writer",
+  "knowledge_store",
   "host_service",
   "replica_service",
   "event_writer_backup_retention",
