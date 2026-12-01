@@ -11,7 +11,7 @@ import {
   readAgentMemory,
   readKnowledgeStore,
 } from "@lervo/repository-knowledge-runtime";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { runAgentCommand } from "../src/agent-command.js";
 import { runAgentMemoryCommand } from "../src/agent-memory-command.js";
@@ -34,8 +34,9 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
-const agentId = `agt_${"c".repeat(24)}`;
-const environment = { LERVO_AGENT_ID: agentId, LERVO_CONVERSATION_ID: `wsp_${"d".repeat(24)}` };
+/** The agent each repository hires; only a registered agent records its memory. */
+let agentId = "";
+let environment: Record<string, string> = {};
 
 function io(root: string, stdin = "") {
   const stdout: string[] = [];
@@ -68,6 +69,13 @@ async function repository(schema: 20 | 21 = 21) {
     return JSON.parse(step.stdout.join("")) as { planId: string };
   };
   await activate(["--apply", (await activate([])).planId]);
+  const hired = io(root);
+  expect(
+    await runAgentCommand(["hire", "--role", "developer", "--write", "--json"], hired.value),
+    hired.stderr.join(""),
+  ).toBe(0);
+  agentId = (JSON.parse(hired.stdout.join("")) as { agentId: string }).agentId;
+  environment = { LERVO_AGENT_ID: agentId, LERVO_CONVERSATION_ID: `wsp_${"d".repeat(24)}` };
   return { root, commit: (await git("rev-parse", "HEAD")).stdout.trim() };
 }
 
@@ -156,17 +164,26 @@ describe("lervo agent memory record (ADR-0693)", () => {
     expect((await stored(root)).version).toBe(0);
   });
 
-  it("is reached through lervo agent, and needs an agent identity", async () => {
+  it("records only as the calling agent, registered, and never from the owner's terminal", async () => {
     const { root } = await repository();
-    const owner = io(root);
-    expect(
-      await runAgentMemoryCommand(
-        ["record", "--kind", "decision", "--subject", "x", "--text", "y"],
-        owner.value,
-        {},
-      ),
-    ).toBe(1);
-    expect(owner.stderr.join("")).toContain("Only an agent records its memory");
+    const args = ["record", "--kind", "decision", "--subject", "x", "--text", "y"];
+    const refused = async (environment: Record<string, string>, extra: string[] = []) => {
+      const output = io(root);
+      expect(await runAgentMemoryCommand([...args, ...extra], output.value, environment)).toBe(1);
+      return output.stderr.join("");
+    };
+    // The owner's terminal names no agent, so it records none, even naming one.
+    expect(await refused({}, ["--agent", agentId])).toContain("agent_not_caller");
+    // An agent never writes another agent's memory.
+    expect(await refused(environment, ["--agent", `agt_${"e".repeat(24)}`])).toContain(
+      "agent_not_caller",
+    );
+    // An identity no agent of the project holds records nothing.
+    expect(await refused({ LERVO_AGENT_ID: `agt_${"e".repeat(24)}` })).toContain(
+      "agent_not_registered",
+    );
+    expect((await stored(root)).version).toBe(0);
+    vi.stubEnv("LERVO_AGENT_ID", agentId);
     const routed = io(root);
     expect(
       await runAgentCommand(
@@ -186,6 +203,7 @@ describe("lervo agent memory record (ADR-0693)", () => {
       ),
       routed.stderr.join(""),
     ).toBe(0);
+    vi.unstubAllEnvs();
   });
 
   it("records what a commitment waits on, and refuses a wait it cannot read", async () => {

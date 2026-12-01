@@ -17,7 +17,7 @@ export const AGENT_MEMORY_CROSS_CHECK_TASK = "agent_memory_cross_check";
 /** At most this many entries come from one turn. */
 export const AGENT_MEMORY_CAPTURE_LIMIT = 4;
 
-/** `<event>:<ref>` for a commitment's wait, or empty when it waits on nothing (ADR-0695). */
+/** `<event>:<ref>` for a commitment's wait, or empty when it waits on nothing (ADR-0696). */
 const WAIT_PATTERN =
   "^(?:|(?:ci_completed|review_commented|pr_merged|pr_closed):pr:\\S+|tag_published:tag:\\S+|room_answered:agt_[a-f0-9]{24})$";
 const REF = { type: "string", maxLength: 200, pattern: "^(?:commit|pr|plan|tag):\\S+$" } as const;

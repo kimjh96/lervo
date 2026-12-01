@@ -4,13 +4,15 @@ import { promisify } from "node:util";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { runAgentCommand } from "../src/agent-command.js";
 import { runAgentMemoryCommand } from "../src/agent-memory-command.js";
 import { runAgentMemoryReadCommand } from "../src/agent-memory-read-command.js";
 import { deliverPromptMemory } from "../src/terminal-memory-delivery.js";
 import { deliveries, io, repository, sessionStart, tool } from "./knowledge-delivery-fixture.js";
 
 // ADR-0693: an agent's own memory through the same hooks as owner rules.
-const agentId = `agt_${"c".repeat(24)}`;
+/** The agent each repository hires; only a registered agent records its memory. */
+let agentId = "";
 const here = `wsp_${"d".repeat(24)}`;
 afterEach(() => vi.unstubAllEnvs());
 
@@ -27,6 +29,12 @@ async function remember(root: string, args: string[]) {
 
 async function agentRepository() {
   const root = await repository(21);
+  const hired = io(root);
+  expect(
+    await runAgentCommand(["hire", "--role", "developer", "--write", "--json"], hired.value),
+    hired.stderr.join(""),
+  ).toBe(0);
+  agentId = (JSON.parse(hired.stdout.join("")) as { agentId: string }).agentId;
   await remember(root, [
     "--kind",
     "decision",

@@ -13,6 +13,7 @@ import {
   applyRoutingChange,
   type DeliveredTurn,
   EMPTY_ROUTING_STATE,
+  type HeldFor,
   type PendingDelivery,
   type RoutingChange,
   type RoutingState,
@@ -192,6 +193,26 @@ export class RoomRoutingStore {
 
   made(delivery: Omit<PendingDelivery, "atMs">): void {
     this.change({ kind: "made", delivery: { ...delivery, atMs: this.now() } });
+  }
+
+  /** Whether the resident process `holder` still runs: this one, or one the system reports. */
+  holderRuns(holder: string): boolean {
+    return holder === this.holder || this.alive(holder);
+  }
+
+  /** Marks a pending delivery as held for a busy session's next turn. */
+  held(deliveryId: string, heldFor: HeldFor): void {
+    this.change({ kind: "held", deliveryId, heldFor });
+  }
+
+  /** Every delivery still waiting to be sent. */
+  allPending(): readonly PendingDelivery[] {
+    return this.state.deliveries;
+  }
+
+  /** A delivery still waiting to be sent, which keeps waiting; undefined for one unknown. */
+  pending(deliveryId: string): PendingDelivery | undefined {
+    return this.state.deliveries.find((kept) => kept.deliveryId === deliveryId);
   }
 
   /** The delivery the session host now sends, which stops waiting; undefined for one unknown. */

@@ -18,12 +18,22 @@ export function olderVersion(version: string, than: string): boolean {
 }
 
 /**
- * Whether the reached session host knows every request this interface sends. It ships with the
- * application, so one at least as new does; an older one ends the connection on a request it
- * cannot validate, so a feature that needs a newer request, such as stopping a turn, waits.
+ * The first session host release that knows each request or field the interface sends only to a
+ * session host that knows it. The application restarts into a newer release on its own while the
+ * session host keeps its sessions running, so a feature asks for the release that brought its
+ * request, not for a session host as new as the application.
  */
-export function hostIsCurrent(identity: HostIdentity | null): boolean {
-  return identity !== null && !olderVersion(identity.hostVersion, identity.appVersion);
+const HOST_RELEASES = { interrupt: "0.5.0", images: "0.7.0", answers: "0.10.0" } as const;
+
+/** A request or field that only some session host releases know. */
+export type HostFeature = keyof typeof HOST_RELEASES;
+
+/**
+ * Whether the reached session host knows `feature`'s request. An older one ends the connection on
+ * a request it cannot validate, so the feature waits for a restart.
+ */
+export function hostKnows(identity: HostIdentity | null, feature: HostFeature): boolean {
+  return identity !== null && !olderVersion(identity.hostVersion, HOST_RELEASES[feature]);
 }
 
 /**

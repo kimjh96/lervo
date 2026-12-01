@@ -4,7 +4,6 @@ import type { HostMessage } from "@lervo/session-host-contract";
 
 import {
   bindHostUpdate,
-  hostIsCurrent,
   nextUpdate,
   olderVersion,
   restartHost,
@@ -12,6 +11,7 @@ import {
   updateFor,
   useConnectionStore,
 } from "../src/features/connection";
+import { hostKnows } from "../src/features/connection/model/update";
 import {
   type ConnectionState,
   type HostIdentity,
@@ -80,11 +80,16 @@ describe("the session host update", () => {
     expect(olderVersion("unknown", "0.3.1")).toBe(false);
   });
 
-  it("treats a session host at least as new as the application as knowing its requests", () => {
-    expect(hostIsCurrent(null)).toBe(false);
-    expect(hostIsCurrent(older)).toBe(false);
-    expect(hostIsCurrent({ ...older, hostVersion: "0.3.1" })).toBe(true);
-    expect(hostIsCurrent({ ...older, hostVersion: "0.4.0", replaceable: false })).toBe(true);
+  it("lets a feature through a session host that knows its request, even one older than the app", () => {
+    // The owner restarted into 0.17.4 while the 0.17.3 session host kept its sessions running.
+    const restartedApp = { hostVersion: "0.17.3", appVersion: "0.17.4", replaceable: true };
+    expect(hostKnows(restartedApp, "images")).toBe(true);
+    expect(hostKnows(restartedApp, "interrupt")).toBe(true);
+    expect(hostKnows(restartedApp, "answers")).toBe(true);
+    expect(hostKnows({ ...restartedApp, hostVersion: "0.6.9" }, "images")).toBe(false);
+    expect(hostKnows({ ...restartedApp, hostVersion: "0.9.0" }, "answers")).toBe(false);
+    expect(hostKnows({ ...restartedApp, hostVersion: "0.4.0" }, "interrupt")).toBe(false);
+    expect(hostKnows(null, "images")).toBe(false);
   });
 
   it("offers a restart only for an older session host the shell can end", () => {

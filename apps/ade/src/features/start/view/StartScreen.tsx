@@ -18,7 +18,7 @@ import {
   teamAgents,
   useAgentStore,
 } from "../../agents";
-import { useHostIsCurrent } from "../../connection";
+import { useHostKnows } from "../../connection";
 import {
   attachmentNoticeValues,
   ConversationImagesProvider,
@@ -117,16 +117,16 @@ function StartForm() {
   const provider = chooseProvider(registry, draft.provider);
   // The registry holds only providers with the native conversation; one needs no choice.
   const offered = registry.status === "loaded" ? registry.providers : [];
-  // Images go only through a session host as current as this interface, to a core that carries
-  // them (Lervo ADE sessions, "Images in a message").
-  const hostIsCurrent = useHostIsCurrent();
+  // Images go only through a session host that knows them, to a core that carries them (Lervo ADE
+  // sessions, "Images in a message").
+  const hostTakesImages = useHostKnows("images");
   const coreTakesImages = useWorkspaceStore(
     (store) => store.advertisedCommands?.includes("decoder.images") === true,
   );
   const returnedImages = useStartStore((store) => store.returnedImages);
   const returnedFiles = useStartStore((store) => store.returnedFiles);
   const attachments = useAttachments({
-    acceptsImages: hostIsCurrent && coreTakesImages,
+    acceptsImages: hostTakesImages && coreTakesImages,
     resetKey: "start",
     initialImages: returnedImages,
     initialFiles: returnedFiles,
