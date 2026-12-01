@@ -12,7 +12,7 @@ import { isCertainCiTestDigest, sameCiTestDigest } from "./ci-test-shadow-inputs
  *
  * 1. Every run of the history window was loaded. One that failed to load could hold a failure.
  * 2. Its run is trusted, finished before the current run started, and recorded the file at most
- *    `ttlMs` (24 hours) before that start, in a ledger of the current contract.
+ *    `ttlMs` (24 hours) before that start, in a full (not partial) ledger of the current contract.
  * 3. It recorded the same toolchain digest G as the file has at the head. G can differ between
  *    shards of one run, because hosted runners of one image release report different builds.
  * 4. The file passed, and its closure had no uncacheable reason.
@@ -155,8 +155,10 @@ export function predictCiTestReuse({
     const records = available.flatMap(({ run, files: recorded, index }) =>
       recorded.has(file) ? [{ run, record: recorded.get(file), index }] : [],
     );
+    // A partial ledger holds the files a cancelled shard finished, with closures it may not have
+    // finished recording; its failures still revoke reuse below, but nothing reuses its passes.
     const candidates = records
-      .filter(({ run }) => run.trusted)
+      .filter(({ run, record }) => run.trusted && record.partial !== true)
       .sort((left, right) => right.record.observedAt - left.record.observedAt);
     if (candidates.length === 0) {
       predictions.set(file, rerun(records.length > 0 ? "untrusted_history" : "no_history"));
