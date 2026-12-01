@@ -64,7 +64,7 @@ The owner asked that the core decide when a conversation is finished, without a 
   - Each host sweeps only its own worktrees.
   - One sweep removes at most 20 conversations and stops at a 5-minute deadline, so a backlog clears over several sweeps.
   - `lervo workspace sweep [--dry-run]` calls the same wrapper by hand. With `--dry-run` it lists what a sweep would remove and keep, changes nothing, and leaves `lastRunAt` as it was.
-  - **Stopping a resting session.** The session host keeps an idle provider running after its turn, and only it may stop one. A conversation that would be removed but for a running session is `stoppable` (finished, recoverable, and quiet). The resident core sends the list over the core link (`conversations.stoppable`) to the session host, which outlives the ADE. Right before stopping each session, the session host checks again that no viewer is attached and that it is not working, starting, or needs-user, and records `session.stopped_for_sweep` (session and workspace, no text) in its diagnostics. It only stops; the recorded end wakes the resident, and a later sweep removes the conversation. `finished.ts` goes.
+  - **Stopping a resting session.** The session host keeps an idle provider running after its turn, and only it may stop one. A conversation that would be removed but for a running session is `stoppable` (finished, recoverable, and quiet). The resident core sends the list to the session host, which outlives the ADE, as a `conversations.stoppable` message, as with `core.changed`. Before stopping each session, it checks again that no viewer is attached and that it is not working, starting, or needs-user, and records `session.stopped_for_sweep` (session and workspace IDs) in its diagnostics. It only stops; the recorded end wakes the resident, and a later sweep removes it. `finished.ts` goes.
 - **Notice after the fact.** No sweep waits for the owner.
   - Each removal is reported as it happens: the sweep hands it to the wrapper (`onRemoved`), which records it under the report's lock before the next removal starts. A sweep that dies after a removal but before that record is still reported, because the next sweep, settling the `retiring` mark it left, reports that conversation as removed.
   - The wrapper keeps a host-local report, `conversation-cleanup.json`, beside `hosted-launches.json`. It holds `lastRunAt`, the removals of the last 30 days with what undoes each, and the current keep list, bounded to 256 entries. The workstream copies live beside it, one file per removal, and leave with their entries. Space freed is the size of each worktree measured just before it was removed.
@@ -77,7 +77,7 @@ The owner asked that the core decide when a conversation is finished, without a 
 - The 68 worktrees whose `HEAD` is in `origin/main` (101.6 GB) go once their conversations are quiet, with no step from the owner.
 - The 24 worktrees that hold only local commits are kept and listed. Some may be squash-merged; the owner decides.
 - A removed conversation comes back from its cleanup record, not `lervo workspace restore`: a retire without `discardChanges` keeps no copy, and the sweep removes only worktrees with no changes.
-- `lervo workspace done` shortens the wait.
+- `lervo workspace done` cuts the wait.
 
 ## Verification
 
@@ -87,6 +87,6 @@ The owner asked that the core decide when a conversation is finished, without a 
 - A join that prepares a launch during a sweep's check keeps the conversation. A join that meets `retiring` waits; one that meets `retired` brings the worktree back, from `HEAD` when the branch is gone. A resident core sweeps nothing before the ADE's first report.
 - A join between the `retiring` mark and the wrapper's report restores from the mark alone. A join whose wait runs out fails with `workspace_retiring`. The next sweep settles a stale `retiring` mark: `retired`, and reported as removed, when the worktree is gone or half removed (it finishes the removal), and cleared when the worktree is whole. A sweep that dies after one removal still has that removal reported.
 - A wrapper whose `rulesVersion` is older than the report's skips the sweep. Without `gh` on the resident's path, the sweep records `judgedBy: main_only` and raises one notice.
-- A finished conversation whose session rests is listed `stoppable`, and goes once the session host stops it, never while a viewer is attached.
+- A finished conversation whose session rests is listed `stoppable`; the session host stops it, never while a viewer is attached, and records `session.stopped_for_sweep`.
 - Before the first real sweep, the keep list of `lervo workspace sweep --dry-run` on the owner's Mac is posted for review.
 - With the ADE closed, a sweep runs from the active host resident and shows in `lervo application attention`. With both residents running, one sweep runs in any 30 minutes, no resident wakes on a fixed period, and a conversation waiting on a pull request is judged again within 6 hours.
