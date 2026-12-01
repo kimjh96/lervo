@@ -1,6 +1,6 @@
 // The change a session has not acknowledged (ADR-0687, delivery, "Next tool call after a change"
-// and "Enforcement points"): the owner rules it received whose text changed or that no longer
-// apply, with their earlier text, and the paths already touched in their scope.
+// and "Enforcement points"): the owner rules it received whose text changed, that no longer apply,
+// or that can no longer be read, with their earlier text, and the paths already touched in scope.
 import { knowledgeGlobMatch } from "./knowledge-delivery-scope.js";
 import type { KnowledgeDeliverySessionState } from "./knowledge-delivery-selection.js";
 import { knowledgeRuleProfile, type KnowledgeRuleProfile } from "./knowledge-rule-profile.js";
@@ -8,21 +8,25 @@ import { knowledgeRuleProfile, type KnowledgeRuleProfile } from "./knowledge-rul
 const NAMED = "named:";
 const MAXIMUM_LISTED_PATHS = 20;
 
-/** One rule this session received that changed since. */
+/**
+ * One rule this session received that changed since: its text `changed`; it was `removed`,
+ * superseded, or retired; or it is `unreadable`, its file or profile unreadable now, so whether it
+ * changed is unknown and the text the session received still applies.
+ */
 export interface KnowledgeRuleChange {
   ruleId: string;
-  kind: "changed" | "removed";
+  kind: "changed" | "removed" | "unreadable";
   /** The content hash the session received. */
   earlierHash: string;
-  /** The rule now; null when it was removed. A superseded or retired rule counts as removed. */
+  /** The rule now; null when it was removed or cannot be read. */
   current: KnowledgeRuleProfile | null;
 }
 
 /**
  * The rules in `session` whose text changed, or that were removed, superseded, or retired since the
- * session received them. A rule the session has not received yet is not a change to it: delivery
- * brings it before the reads and actions its scope covers. A rule in `unreadable`, whose file or
- * profile could not be read, is no change either: whether it changed is unknown, never guessed.
+ * session received them, or that are in `unreadable` now. A rule the session has not received yet
+ * is not a change to it: delivery brings it before the reads and actions its scope covers. An
+ * unreadable rule is never reported as changed or removed, which would be a guess.
  */
 export function knowledgeRuleChanges(
   rules: readonly KnowledgeRuleProfile[],
@@ -32,10 +36,11 @@ export function knowledgeRuleChanges(
   const byId = new Map(rules.map((rule) => [rule.ruleId, rule]));
   const changes: KnowledgeRuleChange[] = [];
   for (const [ruleId, received] of Object.entries(session.delivered)) {
-    if (unreadable.includes(ruleId)) continue;
     const earlierHash = received.startsWith(NAMED) ? received.slice(NAMED.length) : received;
     const current = byId.get(ruleId);
-    if (current === undefined || current.state === "superseded" || current.state === "retired")
+    if (unreadable.includes(ruleId))
+      changes.push({ ruleId, kind: "unreadable", earlierHash, current: null });
+    else if (current === undefined || current.state === "superseded" || current.state === "retired")
       changes.push({ ruleId, kind: "removed", earlierHash, current: null });
     else if (current.contentHash !== earlierHash)
       changes.push({ ruleId, kind: "changed", earlierHash, current });
@@ -54,7 +59,7 @@ export type KnowledgeChangeOccasion =
 
 export interface KnowledgeChangeDelivery {
   text: string;
-  /** The changes whose earlier and current text are in `text`. */
+  /** The changed or removed rules whose text is in `text`; an unreadable rule's is not current. */
   shownRuleIds: string[];
   /** The changes named by ID only, for space; the next delivery brings them. */
   omittedRuleIds: string[];
@@ -75,6 +80,8 @@ function closing(occasion: KnowledgeChangeOccasion, version: number): string {
 
 function changeBlock(change: KnowledgeRuleChange, earlierText: string | null): string {
   const earlier = earlierText?.trim() ?? "(the earlier text is not available on this host)";
+  if (change.kind === "unreadable")
+    return `Owner rule ${change.ruleId} could not be read; its last received text still applies:\n${earlier}`;
   if (change.current === null)
     return `Owner rule ${change.ruleId} no longer applies. It said:\n${earlier}`;
   return `Owner rule ${change.ruleId} changed. Before:\n${earlier}\nNow:\n${change.current.text.trim()}`;
@@ -111,6 +118,12 @@ function touchedLine(paths: readonly string[]): string {
   return `Already written or staged in a changed rule's scope; candidates to check, not findings: ${listed}${rest > 0 ? `, +${rest} more` : ""}.`;
 }
 
+/** Unreadable rules this session never received: no text to show, and still named. */
+function unreadableLine(ruleIds: readonly string[]): string {
+  if (ruleIds.length === 0) return "";
+  return `Also could not be read, and not received in this session, so whether they changed is unknown: ${ruleIds.join(", ")}.`;
+}
+
 function omittedLine(ruleIds: readonly string[]): string {
   if (ruleIds.length === 0) return "";
   return `Also changed, not shown for space; read each with \`lervo knowledge rules show <rule-id>\`: ${ruleIds.join(", ")}.`;
@@ -134,12 +147,19 @@ export function composeKnowledgeChange(input: {
   touchedPaths: readonly string[];
   delivered: Readonly<Record<string, string>>;
   characterLimit: number;
+  /** Every rule whose file or profile could not be read; those not received are named by ID. */
+  unreadableRuleIds?: readonly string[];
 }): KnowledgeChangeDelivery {
   const touched = touchedLine(
     touchedInScope(input.changes, input.earlierTexts, input.touchedPaths),
   );
   const head = [input.header, opening(input.occasion, input.version)];
-  const tail = [touched, closing(input.occasion, input.version)];
+  const received = new Set(input.changes.map((change) => change.ruleId));
+  const tail = [
+    unreadableLine((input.unreadableRuleIds ?? []).filter((ruleId) => !received.has(ruleId))),
+    touched,
+    closing(input.occasion, input.version),
+  ];
   const shown: KnowledgeRuleChange[] = [];
   const blocks: string[] = [];
   const omitted: string[] = [];
@@ -160,12 +180,15 @@ export function composeKnowledgeChange(input: {
     } else omitted.push(change.ruleId);
   }
   const delivered = { ...input.delivered };
+  // An unreadable rule keeps what the session received: it still applies.
   for (const change of shown)
-    if (change.current === null) delete delivered[change.ruleId];
-    else delivered[change.ruleId] = change.current.contentHash;
+    if (change.kind === "removed") delete delivered[change.ruleId];
+    else if (change.current !== null) delivered[change.ruleId] = change.current.contentHash;
   return {
     text: join([...head, ...blocks, omittedLine(omitted), ...tail]),
-    shownRuleIds: shown.map((change) => change.ruleId),
+    shownRuleIds: shown
+      .filter((change) => change.kind !== "unreadable")
+      .map((change) => change.ruleId),
     omittedRuleIds: omitted,
     delivered,
   };

@@ -52,10 +52,38 @@ describe("the change a session has not acknowledged (delivery, Next tool call af
     ]);
   });
 
-  it("never reports a rule that could not be read as removed", () => {
-    expect(
-      knowledgeRuleChanges([kept], { delivered }, [pathRule, gone]).map((change) => change.ruleId),
-    ).toEqual([]);
+  it("names a rule that could not be read with the text it last received, never as removed", () => {
+    const changes = knowledgeRuleChanges([kept], { delivered }, [pathRule, unchanged, "rule_x"]);
+    expect(changes.map((change) => [change.ruleId, change.kind])).toEqual([
+      [pathRule, "unreadable"],
+      [gone, "removed"],
+      [unchanged, "unreadable"],
+    ]);
+    const told = composeKnowledgeChange({
+      header,
+      version: 4,
+      occasion: { kind: "held", action: "commit" },
+      changes,
+      earlierTexts,
+      touchedPaths: [],
+      delivered,
+      characterLimit: 2000,
+      unreadableRuleIds: [pathRule, unchanged, "rule_x"],
+    });
+    expect(told.text).toContain(
+      `Owner rule ${pathRule} could not be read; its last received text still applies:\n${earlierPath.text.trim()}`,
+    );
+    expect(told.text).toContain(`Owner rule ${unchanged} could not be read`);
+    expect(told.text).toContain("(the earlier text is not available on this host)");
+    expect(told.text).toContain(
+      "not received in this session, so whether they changed is unknown: rule_x.",
+    );
+    // What the session received still applies, so it stays received; only the removal is dropped.
+    expect(told.delivered).toEqual({
+      [pathRule]: earlierPath.contentHash,
+      [unchanged]: kept.contentHash,
+    });
+    expect(told.shownRuleIds).toEqual([gone]);
   });
 
   it("tells a tool call the earlier and current text, the touched paths, and that it already ran", () => {

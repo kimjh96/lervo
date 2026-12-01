@@ -115,6 +115,7 @@ export async function tellKnowledgeChange(input: {
     ],
     delivered: input.session.delivered,
     characterLimit: input.characterLimit,
+    unreadableRuleIds: input.rules.unreadable,
   });
   return {
     text: composed.text,

@@ -161,6 +161,26 @@ describe("the acknowledgement gate at the provider hook (delivery, Enforcement p
     expect(last.acknowledgedRuleSetDigest).toBe(last.currentRuleSetDigest);
   });
 
+  it("names a received rule that became unreadable in the reason, with the text it received", async () => {
+    // While the repository holds its rules, an unreadable file leaves the rule-set digest, so the
+    // digest changes and the next commit is held; the reason must say why.
+    const root = await repository();
+    await launched();
+    await sessionBeforeChange(root);
+    await writeFile(
+      resolve(root, `docs/instructions/generated/${pathRule}.md`),
+      "no title, so delivery cannot name this rule\n",
+    );
+    const held = (await tool(root, "Bash", { command: "git commit -m 'feat: x'" }))
+      .hookSpecificOutput!;
+    expect(held.permissionDecision).toBe("deny");
+    expect(held.permissionDecisionReason).toContain(
+      `Owner rule ${pathRule} could not be read; its last received text still applies:`,
+    );
+    expect(held.permissionDecisionReason).toContain("Split CLI modules by responsibility.");
+    expect(held.permissionDecisionReason).not.toContain("no longer applies");
+  });
+
   it("never holds a person's commit, and records it as unmanaged", async () => {
     // A hook the resident context server answers runs with the server's environment, which may
     // name whichever agent started it; only the session's launch record names its agent.
