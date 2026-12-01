@@ -44,3 +44,8 @@ export const knowledgeStoreWriteEventSchemaVersion = 20 as const;
  * on it, and nothing writes memory before a repository selects it.
  */
 export const agentMemoryEventSchemaVersion = 21 as const;
+/**
+ * ADR-0695: the `Stop` gate, event resume, and redirected mentions. Their five event types ride on
+ * 21 because they ship in the same release as its readers; below 21 the gate does not run.
+ */
+export const agentCommitmentEventSchemaVersion = 21 as const;
