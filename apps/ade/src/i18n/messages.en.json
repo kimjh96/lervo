@@ -2026,5 +2026,13 @@
   "room.closedConversation": {
     "defaultMessage": "a closed conversation",
     "description": "Stands in for the title of a conversation that is no longer listed, in a quiet line that names it."
+  },
+  "room.startFailed": {
+    "defaultMessage": "{agent} could not start ({code}).",
+    "description": "A room line: the mentioned agent's session ended its first turn as failed before any turn succeeded; {code} is the provider's reason, such as error_during_execution."
+  },
+  "room.startFailedAgain": {
+    "defaultMessage": "{agent} could not start again ({code}, {attempts} times in a row).",
+    "description": "A room line: the mentioned agent's session failed at start again; {attempts} counts its start failures in a row, at least 2."
   }
 }

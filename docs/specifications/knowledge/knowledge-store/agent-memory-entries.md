@@ -31,7 +31,7 @@ Each list holds at most 16 items.
 
 ## Commitments
 
-A commitment is the agent's open work. It names what closes it in `closesOn`, and what it waits on in `waitsOn`. The event names are those of [ADR-0695](https://github.com/kimjh96/lervo/pull/886), so its `Stop` gate and event resume read the same values:
+A commitment is the agent's open work. It names what closes it in `closesOn`, and what it waits on in `waitsOn`. The event names are those of [ADR-0696](https://github.com/kimjh96/lervo/pull/886), so its `Stop` gate and event resume read the same values:
 
 - `ci_completed`, `review_commented`, `pr_merged`, or `pr_closed`, on a pull request anchor;
 - `tag_published`, on a tag anchor;

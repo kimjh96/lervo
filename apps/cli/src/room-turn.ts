@@ -23,6 +23,10 @@ export interface SessionTurn {
   progress?: true;
   /** The delivery that started the turn, which tells an answer to a report from a new request. */
   delivery?: string;
+  /** For a waited batch, the deliveries it carries: the turn answers each of them. */
+  members?: readonly string[];
+  /** The agents whose message started the turn, one or a waited batch's senders. */
+  senders?: readonly string[];
 }
 
 /** A turn that ended with a message, which the router routes once. */
@@ -32,8 +36,15 @@ export interface EndedTurn {
   readonly text: string;
   /** Progress started the turn, so it answers only the agents it names. */
   readonly progress?: true;
-  /** The delivery that started the turn. */
-  readonly delivery?: string;
+  /** The deliveries that started the turn: one, or a waited batch's and each it carries. */
+  readonly started?: readonly string[];
+  /**
+   * Agents whose mention of this agent waits, held for its next turn: this turn never saw it,
+   * so it answers none of them.
+   */
+  readonly unseen?: ReadonlySet<string>;
+  /** Agents whose message this turn received: it answers them even when another of theirs waits. */
+  readonly seen?: ReadonlySet<string>;
 }
 
 export const receiptOf = (turn: DeliveredTurn): RoomReceipt => ({
@@ -83,7 +94,13 @@ export function endTurn(turn: SessionTurn): EndedTurn | null {
   delete turn.receipt;
   const progress = turn.progress === true ? { progress: true as const } : {};
   delete turn.progress;
-  const delivery = turn.delivery === undefined ? {} : { delivery: turn.delivery };
+  const started =
+    turn.delivery === undefined ? {} : { started: [turn.delivery, ...(turn.members ?? [])] };
+  const seen = turn.senders === undefined ? {} : { seen: new Set(turn.senders) };
   delete turn.delivery;
-  return text === null ? null : { depth: turn.depth, receipt, text, ...progress, ...delivery };
+  delete turn.members;
+  delete turn.senders;
+  return text === null
+    ? null
+    : { depth: turn.depth, receipt, text, ...progress, ...started, ...seen };
 }

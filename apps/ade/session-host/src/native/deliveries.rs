@@ -6,7 +6,7 @@
 use lervo_session_core::ports::{RoomDelivery, StreamDecoder};
 use lervo_session_stream::StreamProcess;
 
-use super::Native;
+use super::{Native, Outcome};
 use crate::rooms::RoomWork;
 
 impl<D: StreamDecoder> Native<D> {
@@ -33,6 +33,17 @@ impl<D: StreamDecoder> Native<D> {
         } else {
             self.unwritten(delivery_id);
         }
+    }
+
+    /// Tells the delivery worker how the run's first finished turn went, so that a session
+    /// failing at start shows in the conversation that mentioned it and its deliveries stop
+    /// being retried after repeated failures.
+    pub(super) fn first_turn_ended(&self, outcome: Outcome) {
+        let session = self.fanout.session().as_str().to_owned();
+        // The worker outlives every session; a host shutting down drops the report.
+        let _ = self
+            .deliveries
+            .send(RoomWork::FirstTurn { session, outcome });
     }
 
     /// Tells the delivery worker that this session took the delivery and did not write it, so

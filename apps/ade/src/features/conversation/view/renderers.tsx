@@ -7,6 +7,7 @@ import { useRoomStore } from "../model/room-store";
 import { useConversationStore } from "../model/store";
 import { QuestionChoices } from "./ChoiceCard";
 import { ClaimLine, isClaimLine } from "./ClaimLine";
+import { isStartFailedLine, StartFailedLine } from "./StartFailedLine";
 import { MessageFiles } from "./MessageFiles";
 import { MessageImages } from "./MessageImages";
 import type { InlineMark } from "./markdown";
@@ -273,6 +274,7 @@ function LervoNotice({ item }: { item: Extract<ConversationItem, { kind: "lervo_
   if (Object.hasOwn(startedMessages, item.code)) return <StartedLine item={item} />;
   if (item.code === "room_answered_elsewhere") return <AnsweredLine item={item} />;
   if (isClaimLine(item.code)) return <ClaimLine item={item} />;
+  if (isStartFailedLine(item)) return <StartFailedLine item={item} />;
   if (Object.hasOwn(roomMessages, item.code))
     return (
       <p className={styles.roomLine}>

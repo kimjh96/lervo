@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_ca4a93291b3635237709e9fa"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Knowledge: add an anchor check, not yet called, that tells whether a pull request head, plan item, tag, or file is current, moved, or closed."
