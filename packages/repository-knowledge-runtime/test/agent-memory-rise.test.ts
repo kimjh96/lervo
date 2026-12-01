@@ -310,8 +310,9 @@ describe("learning as a team (ADR-0693 decision 8)", () => {
     )!;
     const rules = await readDeliverableKnowledgeRules(storage, root);
     const state = await readAgentMemoryCanonState(root);
-    state.checked[agentMemoryCanonKey(stored, rules.ruleSetDigest)] = "consistent";
-    await writeAgentMemoryCanonState(root, state);
+    const key = agentMemoryCanonKey(stored, rules.ruleSetDigest);
+    state.checked[key] = "consistent";
+    await writeAgentMemoryCanonState(root, state, new Set([key]));
     const later = new Date(now.getTime() + 7 * 3_600_000);
     expect(await run(later)).toMatchObject({ offered: 1 });
     expect((await readEffectNotices(root)).at(-1)).toMatchObject({

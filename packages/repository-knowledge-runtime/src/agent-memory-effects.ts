@@ -1,14 +1,8 @@
-import { recordEffectNotice } from "@lervo/project";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
-import { sha256, type AgentMemoryEntry } from "@lervo/repository-knowledge";
+import { sha256 } from "@lervo/repository-knowledge";
 
 import type { QueuedAgentMemoryTurn } from "./agent-memory-queue.js";
-import {
-  AgentMemoryError,
-  readAgentMemory,
-  recordAgentMemory,
-  type StoredAgentMemory,
-} from "./agent-memory-store.js";
+import { readAgentMemory, type StoredAgentMemory } from "./agent-memory-store.js";
 import { sameCommit, type AgentMemoryTurnRead } from "./agent-memory-turn.js";
 import { appendKnowledgeStoreEvent } from "./knowledge-store.js";
 
@@ -16,9 +10,9 @@ import { appendKnowledgeStoreEvent } from "./knowledge-store.js";
  * ADR-0693 decisions 4 and 5 in the knowledge resident. Effect: each turn an entry's text reached
  * records what followed on its subject, as `knowledge.memory.effect_recorded`. Records start now,
  * and no state changes on them yet: an effect only ever makes a candidate for the independent
- * cross-check, and dormancy by effect waits for a like-for-like baseline. Revert: a result every
- * commit of which the turn's own reverts undid goes dormant, naming the revert; a later revert of
- * that revert wakes it.
+ * cross-check, and dormancy by effect waits for a like-for-like baseline. Whether the turn reverted
+ * a commit an entry rests on is recorded with it; dormancy itself is decided from the base branch
+ * (agent-memory-reverts.ts).
  */
 const PAGE = 500;
 
@@ -105,100 +99,9 @@ function restsOnReverted(stored: StoredAgentMemory, reverts: readonly RevertPair
 }
 
 /**
- * The revert that undid every commit `stored` rests on, with the commits it undid; null when any
- * of them still stands, so a partial revert leaves the result awake.
+ * For one settled turn: its effect records. Whether a revert put a result to rest is decided
+ * from the base branch's state, by `scanRevertedResults`, never from one turn's commits.
  */
-function revertOf(
-  stored: StoredAgentMemory,
-  reverts: readonly RevertPair[],
-): { revertCommit: string; revertedCommits: string[] } | null {
-  const commits = commitsOf(stored);
-  if (commits.length === 0) return null;
-  const pairs = commits.map((sha) => reverts.find((pair) => sameCommit(pair.reverted, sha)));
-  if (pairs.some((pair) => pair === undefined)) return null;
-  return { revertCommit: pairs[0]!.revert, revertedCommits: commits };
-}
-
-async function rewrite(
-  store: KnowledgeStoreStorage,
-  stored: StoredAgentMemory,
-  dormant: NonNullable<AgentMemoryEntry["dormant"]> | null,
-  now: Date,
-): Promise<boolean> {
-  try {
-    const recorded = await recordAgentMemory(store, {
-      entry: { ...stored.entry, dormant, recordedAt: now.toISOString() },
-      // The result's evidence was checked when it was written; the revert is the new evidence.
-      checkEvidence: async () => ({ verdict: "verified" }),
-      expectedContentHash: stored.contentHash,
-    });
-    return recorded.outcome === "recorded";
-  } catch (error) {
-    if (error instanceof AgentMemoryError) return false;
-    throw error;
-  }
-}
-
-/**
- * Puts to rest every awake result whose commits the turn's reverts all undid, and wakes every
- * result put to rest by a revert the turn reverted again. Each is named in the after-the-fact
- * notice, so a result never goes quiet unseen. Returns how many changed.
- */
-export async function retireRevertedResults(input: {
-  store: KnowledgeStoreStorage;
-  read: AgentMemoryTurnRead;
-  root: string;
-  now: Date;
-}): Promise<number> {
-  const reverts = input.read.reverts;
-  if (reverts.length === 0) return 0;
-  let changed = 0;
-  for (const stored of (await readAgentMemory(input.store, null)).entries) {
-    if (stored.entry.kind !== "result") continue;
-    const dormant = stored.entry.dormant ?? null;
-    if (dormant === null) {
-      const found = revertOf(stored, reverts);
-      if (found === null) continue;
-      if (
-        !(await rewrite(
-          input.store,
-          stored,
-          { reason: "reverted", ...found, at: input.now.toISOString() },
-          input.now,
-        ))
-      )
-        continue;
-      changed += 1;
-      await recordEffectNotice(input.root, {
-        noticeId: `agent_memory_dormant:${stored.itemId}:${found.revertCommit}`,
-        occurredAt: input.now.toISOString(),
-        effect: "agent_memory_dormant",
-        targets: [stored.itemId, found.revertCommit],
-        reason: `The result "${stored.entry.subject}" rests on commits ${found.revertCommit.slice(0, 12)} reverted, so it is no longer delivered`,
-        crossCheck: { reviewers: ["git ancestry"], verdict: "agreed" },
-        undo: `git revert ${found.revertCommit}`,
-      }).catch(() => undefined);
-    } else if (
-      dormant.reason === "reverted" &&
-      reverts.some((pair) => sameCommit(pair.reverted, dormant.revertCommit))
-    ) {
-      if (!(await rewrite(input.store, stored, null, input.now))) continue;
-      changed += 1;
-      await recordEffectNotice(input.root, {
-        noticeId: `agent_memory_awake:${stored.itemId}:${dormant.revertCommit}`,
-        occurredAt: input.now.toISOString(),
-        effect: "agent_memory_awake",
-        targets: [stored.itemId, dormant.revertCommit],
-        reason: `The revert ${dormant.revertCommit.slice(0, 12)} was reverted, so the result "${stored.entry.subject}" holds again`,
-        crossCheck: { reviewers: ["git ancestry"], verdict: "agreed" },
-        undo: `git revert ${dormant.revertCommit}`,
-      }).catch(() => undefined);
-    }
-  }
-  return changed;
-}
-
-/** Both, for one settled turn: its effect records, then the results its reverts undid. */
 export async function settleTurnEffects(input: {
   store: KnowledgeStoreStorage;
   turn: QueuedAgentMemoryTurn;
@@ -211,5 +114,4 @@ export async function settleTurnEffects(input: {
     input.agreed.filter((entry) => entry.kind === "feedback").map((entry) => entry.subject),
   );
   await recordTurnEffects({ ...input, correctedSubjects });
-  await retireRevertedResults(input);
 }
