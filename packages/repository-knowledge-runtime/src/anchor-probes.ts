@@ -35,12 +35,25 @@ export function createAnchorProbes(options: AnchorProbeOptions): AnchorProbes {
   const root = options.repositoryRoot;
   const gh = options.gh ?? ghRunner(root, "gh");
   const git = options.git ?? gitRunner(root);
+  // GitHub answers 404 for a repository the login cannot read, as for a pull request that does
+  // not exist. A repository that read once is not asked again in this process.
+  const readableRepositories = new Set<string>();
+  const readable = async (repository: string): Promise<void> => {
+    if (readableRepositories.has(repository)) return;
+    const answer = await forge(() => gh(["api", `repos/${repository}`, "--jq", ".full_name"]));
+    if (answer === null) throw new AnchorProbeError("forge_unavailable");
+    readableRepositories.add(repository);
+  };
   return {
     pullRequest: async (repository, number, commit) => {
       if (!REPOSITORY.test(repository) || !Number.isSafeInteger(number) || number < 1) return null;
-      // `pulls/N` answers 404 for an issue number, so one request tells both.
+      // `pulls/N` answers 404 for an issue number, so one request tells both. A 404 names nothing
+      // only once the repository itself reads.
       const pull = await forge(() => gh(["api", `repos/${repository}/pulls/${number}`]));
-      if (pull === null) return null;
+      if (pull === null) {
+        await readable(repository);
+        return null;
+      }
       const now = pullRequestOf(pull);
       if (commit === undefined || !COMMIT.test(commit) || now.head.startsWith(commit.toLowerCase()))
         return { ...now, commitOnBranch: commit === undefined ? null : true };
@@ -48,6 +61,8 @@ export function createAnchorProbes(options: AnchorProbeOptions): AnchorProbes {
       const compared = await forge(() =>
         gh(["api", `repos/${repository}/compare/${commit}...${now.head}`, "--jq", ".status"]),
       );
+      // A 404 means the commit is gone from the repository, as after a force-push and a cleanup:
+      // it is not on the branch.
       const status = compared?.trim();
       return { ...now, commitOnBranch: status === "ahead" || status === "identical" };
     },
@@ -56,7 +71,15 @@ export function createAnchorProbes(options: AnchorProbeOptions): AnchorProbes {
     tag: async (name) => {
       if (!TAG_NAME.test(name)) return null;
       // The remote's tags, not the checkout's, which may not have fetched a new one yet.
-      const listed = await git(["ls-remote", "--tags", "origin", `refs/tags/${name}`]);
+      // An exact pattern alone prints only the tag object; the `^{}` pattern adds the commit an
+      // annotated tag points at.
+      const listed = await git([
+        "ls-remote",
+        "--tags",
+        "origin",
+        `refs/tags/${name}`,
+        `refs/tags/${name}^{}`,
+      ]);
       return tagCommit(listed, name);
     },
     fileSha256: async (path) => {
@@ -138,7 +161,13 @@ function gitRunner(root: string): Runner {
       execFile(
         "git",
         args,
-        { cwd: root, timeout: 10_000, maxBuffer: 1024 * 1024 },
+        {
+          cwd: root,
+          timeout: 10_000,
+          maxBuffer: 1024 * 1024,
+          // A remote that asks for credentials fails at once instead of waiting on a prompt.
+          env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+        },
         (error, stdout, stderr) => {
           if (error !== null) reject(Object.assign(error, { stderr }));
           else resolveRun(stdout);

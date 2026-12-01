@@ -40,7 +40,8 @@ function gh(answers: Record<string, string | Error>) {
     run: async (args: string[]) => {
       const path = args[1] ?? "";
       asked.push(path);
-      const answer = answers[path] ?? failure("gh: Not Found (HTTP 404)");
+      const answer =
+        answers[path] ?? (path === `repos/${REPO}` ? REPO : failure("gh: Not Found (HTTP 404)"));
       if (answer instanceof Error) throw answer;
       return answer;
     },
@@ -108,17 +109,56 @@ describe("the probes the anchor check reads live state through", () => {
     ).rejects.toMatchObject({ reason: "forge_unreachable" });
   });
 
+  it("tells a repository the login cannot read from a pull request that does not exist", async () => {
+    // GitHub answers 404 for both; only a repository that reads makes a 404 mean "nothing".
+    const hidden = "someone/private";
+    const forge = gh({});
+    const probes = createAnchorProbes({
+      repositoryRoot: await repository(),
+      readPlanLedger: noPlan,
+      gh: forge.run,
+    });
+    await expect(probes.pullRequest(hidden, 3)).rejects.toMatchObject({
+      reason: "forge_unavailable",
+    });
+    expect(await probes.pullRequest(REPO, 734)).toBeNull();
+    expect(await probes.pullRequest(REPO, 735)).toBeNull();
+    // The readable repository was asked once.
+    expect(forge.asked.filter((path) => path === `repos/${REPO}`)).toHaveLength(1);
+  });
+
   it("reads a tag from the remote, peeling an annotated one", async () => {
-    const git = async (args: string[]) =>
-      args.at(-1) === "refs/tags/v0.75.2"
-        ? "1111111111111111111111111111111111111111\trefs/tags/v0.75.2\nABC1234000000000000000000000000000000000\trefs/tags/v0.75.2^{}\n"
-        : "";
+    const asked: string[][] = [];
+    // As `git ls-remote` answers: each pattern matches its own ref exactly, so the peeled commit
+    // of an annotated tag prints only when `^{}` is asked for.
+    const remote: Record<string, string> = {
+      "refs/tags/v0.75.2": "f9125879b86924b673be858d7635fa55f6377333",
+      "refs/tags/v0.75.2^{}": "CA705FF09AF8F1E528E7F15943BAC15E5EE10419",
+      "refs/tags/v0.74.0": "7777777000000000000000000000000000000000",
+    };
+    const git = async (args: string[]) => {
+      asked.push(args);
+      return args
+        .slice(3)
+        .filter((pattern) => remote[pattern] !== undefined)
+        .map((pattern) => `${remote[pattern] as string}\t${pattern}\n`)
+        .join("");
+    };
     const probes = createAnchorProbes({
       repositoryRoot: await repository(),
       readPlanLedger: noPlan,
       git,
     });
-    expect(await probes.tag("v0.75.2")).toBe("abc1234000000000000000000000000000000000");
+    expect(await probes.tag("v0.75.2")).toBe("ca705ff09af8f1e528e7f15943bac15e5ee10419");
+    expect(asked[0]).toEqual([
+      "ls-remote",
+      "--tags",
+      "origin",
+      "refs/tags/v0.75.2",
+      "refs/tags/v0.75.2^{}",
+    ]);
+    // A lightweight tag has no peeled line, and names its commit itself.
+    expect(await probes.tag("v0.74.0")).toBe("7777777000000000000000000000000000000000");
     expect(await probes.tag("v9.9.9")).toBeNull();
   });
 
