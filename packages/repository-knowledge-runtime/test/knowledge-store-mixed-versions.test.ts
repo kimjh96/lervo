@@ -21,11 +21,11 @@ import {
 import { afterEach, expect, it } from "vitest";
 
 import {
-  acknowledgeKnowledge,
   readKnowledgeStore,
   recordKnowledgeDelivery,
   writeKnowledge,
 } from "../src/knowledge-store.js";
+import { acknowledgeKnowledge } from "../src/knowledge-acknowledgement.js";
 import { readDeliverableKnowledgeRules } from "../src/knowledge-store-reads.js";
 import { measureKnowledgeStoreUse } from "../src/knowledge-use.js";
 

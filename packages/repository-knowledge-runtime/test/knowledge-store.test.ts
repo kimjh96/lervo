@@ -15,12 +15,12 @@ import { sha256, type KnowledgeWriteRequest } from "@lervo/repository-knowledge"
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
-  acknowledgeKnowledge,
   KnowledgeStoreError,
   readKnowledgeContent,
   readKnowledgeStore,
   writeKnowledge,
 } from "../src/knowledge-store.js";
+import { acknowledgeKnowledge } from "../src/knowledge-acknowledgement.js";
 import { knowledgeOwnerWriteRoute } from "../src/knowledge-write-route.js";
 
 const roots: string[] = [];

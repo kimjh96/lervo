@@ -3,8 +3,6 @@ import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   decideKnowledgeWrite,
   foldKnowledgeStore,
-  knowledgeAuthority,
-  knowledgeRuleSetDigest,
   KNOWLEDGE_STORE_LEDGER_EVENT_TYPES,
   sha256,
   type KnowledgeStoreEvent,
@@ -66,7 +64,8 @@ export function knowledgeStoreWritable(storage: KnowledgeStoreStorage): boolean 
   return (storage.writableEventSchemaVersion ?? 1) >= KNOWLEDGE_STORE_EVENT_SCHEMA_VERSION;
 }
 
-function requireWritable(storage: KnowledgeStoreStorage): void {
+/** Refuses a write before the repository activates the store's writer (`knowledge_store_inactive`). */
+export function requireWritable(storage: KnowledgeStoreStorage): void {
   if (!knowledgeStoreWritable(storage))
     throw new KnowledgeStoreError(
       "knowledge_store_inactive",
@@ -120,12 +119,16 @@ function append(
 }
 
 /**
- * Records one store event that names no version: an observed violation, or a checked action.
+ * Records one store event that names no version: an observed violation, a checked action, or an
+ * acknowledgement.
  * `identity` names the observation, so observing it again is the same event.
  */
 export function recordKnowledgeStoreEvent(
   storage: KnowledgeStoreStorage,
-  type: "knowledge.rule.violation_observed" | "knowledge.action.checked",
+  type:
+    | "knowledge.rule.violation_observed"
+    | "knowledge.action.checked"
+    | "knowledge.delivery.acknowledged",
   payload: Record<string, unknown>,
   identity: unknown,
 ): string {
@@ -289,47 +292,6 @@ export async function readKnowledgeContent(
       `The store has no content for ${contentHash}.`,
     );
   return storage.artifacts.get(uri);
-}
-
-/**
- * Records that a session saw a version. The acknowledgement keeps that version's rule-set digest;
- * the gate compares digests, so a later version with the same rule text holds nothing. While the
- * repository holds its rules, the store's versions carry none of them: the acknowledgement keeps
- * the digest of the checkout's rule files, which delivery named, as `checkoutRuleSetDigest`.
- */
-export function acknowledgeKnowledge(
-  storage: KnowledgeStoreStorage,
-  input: {
-    sessionDigest: string;
-    agentId: string;
-    version: number;
-    appliedRuleIds: readonly string[];
-    /** The digest of the rules the session's checkout delivers now. */
-    checkoutRuleSetDigest: string;
-    now?: Date;
-  },
-): { version: number; ruleSetDigest: string } {
-  requireWritable(storage);
-  const ledger = readKnowledgeStore(storage);
-  if (!Number.isInteger(input.version) || input.version < 0 || input.version > ledger.version)
-    throw new KnowledgeStoreError(
-      "knowledge_acknowledgement_invalid",
-      `Version ${input.version} does not exist; the store is at version ${ledger.version}.`,
-    );
-  // Version 0 is the empty store: no owner rules.
-  const ruleSetDigest =
-    knowledgeAuthority(ledger, storage.manifest.projectId) === "repository"
-      ? input.checkoutRuleSetDigest
-      : (ledger.versions[input.version - 1]?.ruleSetDigest ?? knowledgeRuleSetDigest([]));
-  append(storage, "knowledge.delivery.acknowledged", {
-    sessionDigest: input.sessionDigest,
-    agentId: input.agentId,
-    version: input.version,
-    ruleSetDigest,
-    appliedRuleIds: [...new Set(input.appliedRuleIds)].sort(),
-    occurredAt: (input.now ?? new Date()).toISOString(),
-  });
-  return { version: input.version, ruleSetDigest };
 }
 
 /** One delivery to an agent session, as `knowledge.delivery.recorded` keeps it (delivery). */

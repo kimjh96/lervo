@@ -11,7 +11,6 @@ export {
 } from "./plan-ledger-store.js";
 export { closePlanItemsFromAssessment } from "./plan-ledger-closure.js";
 export {
-  acknowledgeKnowledge,
   KNOWLEDGE_STORE_EVENT_SCHEMA_VERSION,
   knowledgeStoreWritable,
   KnowledgeStoreError,
@@ -48,6 +47,7 @@ export {
   withdrawInstructionCandidate,
 } from "./instruction-candidate-withdrawal.js";
 export { recordKnowledgeRuleViolation } from "./knowledge-rule-violations.js";
+export { acknowledgeKnowledge } from "./knowledge-acknowledgement.js";
 export { recordKnowledgeActionCheck, type KnowledgeActionCheck } from "./knowledge-action-check.js";
 export {
   KNOWLEDGE_WRITER_UPGRADE_PENDING,
