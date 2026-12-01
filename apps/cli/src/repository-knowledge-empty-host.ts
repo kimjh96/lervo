@@ -3,7 +3,7 @@
 import { access } from "node:fs/promises";
 import { join } from "node:path";
 
-import { knowledgeStoreDirectory, openKnowledgeStoreStorage } from "@lervo/project-storage";
+import { knowledgeStoreDirectory, openReadOnlyKnowledgeStoreStorage } from "@lervo/project-storage";
 import { loadRepositoryKnowledgeAuthority } from "@lervo/repository-knowledge";
 import { knowledgeStoreEmptyHost } from "@lervo/repository-knowledge-runtime";
 
@@ -33,7 +33,8 @@ export function knowledgeEmptyHostSources(
  * recorded a migration for it; null when that cannot be read, so the interface shows nothing
  * rather than a guess. Most repositories still keep their knowledge, so the policy is read first
  * and the store is opened only for one that moved. A host whose store was never created is empty
- * without opening it, so listing never creates a store.
+ * without opening it, so listing never creates a store, and a store that exists is opened read-only:
+ * reading takes no write lock and writes nothing a watch of the store follows.
  */
 export async function repositoryKnowledgeEmptyHost(
   projectId: string,
@@ -51,7 +52,10 @@ export async function repositoryKnowledgeEmptyHost(
   if (!created) return true;
   let storage;
   try {
-    storage = await openKnowledgeStoreStorage(repositoryRoot, home === undefined ? {} : { home });
+    storage = await openReadOnlyKnowledgeStoreStorage(
+      repositoryRoot,
+      home === undefined ? {} : { home },
+    );
   } catch {
     return null;
   }

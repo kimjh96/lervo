@@ -11,7 +11,10 @@ import type { WatchedListName } from "@lervo/session-host-contract";
 
 import { hostedConversationProfilesPath } from "./hosted-conversation-profiles.js";
 import { hostedLaunchRecordsPath } from "./hosted-launch-records.js";
-import { knowledgeEmptyHostSources } from "./repository-knowledge-empty-host.js";
+import {
+  knowledgeEmptyHostSources,
+  repositoryKnowledgeEmptyHost,
+} from "./repository-knowledge-empty-host.js";
 
 /** A list that may differ from the core's last answer; `projectId` names one project's agents. */
 export interface ListChange {
@@ -36,8 +39,15 @@ export interface ListChangeSources {
   projects(): Promise<readonly { projectId: string; repositoryRoot: string }[]>;
   /** The files and trees one project's `agents.list` reads. */
   agents(repositoryRoot: string): Promise<Sources>;
-  /** The files whose change can change one project's `knowledgeEmptyHost` in `repository.list`. */
-  knowledge(projectId: string, repositoryRoot: string): readonly string[];
+  /**
+   * One project's `knowledgeEmptyHost` in `repository.list`: the files whose change can change it,
+   * and how to read it again. Reading it may itself touch those files, so a change is reported
+   * only when the answer differs.
+   */
+  knowledge(
+    projectId: string,
+    repositoryRoot: string,
+  ): { files: readonly string[]; answer(): Promise<unknown> };
   watch(sources: Sources, notify: () => void): { stop(): void };
   /** How long a burst of writes is gathered into one report. */
   debounceMilliseconds: number;
@@ -50,7 +60,10 @@ function hostListChangeSources(): ListChangeSources {
     workspaces: [hostedLaunchRecordsPath(), hostedConversationProfilesPath()],
     projects: () => listRegisteredRepositories(registry),
     agents: agentListingSourcePaths,
-    knowledge: (projectId, repositoryRoot) => knowledgeEmptyHostSources(projectId, repositoryRoot),
+    knowledge: (projectId, repositoryRoot) => ({
+      files: knowledgeEmptyHostSources(projectId, repositoryRoot),
+      answer: () => repositoryKnowledgeEmptyHost(projectId, repositoryRoot),
+    }),
     watch: (sources, notify) => watchFiles(sources.files, notify, undefined, sources.trees),
     debounceMilliseconds: 100,
   };
@@ -58,12 +71,15 @@ function hostListChangeSources(): ListChangeSources {
 
 /**
  * Reports each list whose sources change, once per burst: a write lands as several file events,
- * and the first one starts a wait that the rest fall into. It reads nothing but the project
- * registry, and reports the list's name and the project's ID, never a path or what changed.
+ * and the first one starts a wait that the rest fall into. It reads the project registry and,
+ * per project, whether this host lacks its knowledge; it reports the list's name and the
+ * project's ID, never a path or what changed.
  *
- * A project that joins or leaves the registry gains or loses its agent watch. A project whose
- * sources cannot be found is left unwatched until the registry changes again; its list then shows
- * a change at the interface's next reload, as before this watch existed.
+ * A project that joins or leaves the registry gains or loses its agent and knowledge watches. A
+ * project whose agent sources cannot be found is left without an agent watch until the registry
+ * changes again; its agents then show a change at the interface's next reload, as before this
+ * watch existed. Its knowledge watch does not depend on them. Reading the knowledge answer may
+ * touch the store's files, so a knowledge change reports `workspaces` only when the answer differs.
  */
 export function watchListChanges(
   report: (change: ListChange) => void,
@@ -83,6 +99,26 @@ export function watchListChanges(
   };
 
   const projects = new Map<string, { repositoryRoot: string; stop(): void }>();
+  // Apart from the agent watches, so a project whose agents cannot be read still follows its
+  // knowledge: an import there clears the ADE's notice without a reload.
+  const knowledge = new Map<string, { repositoryRoot: string; stop(): void }>();
+  const followKnowledge = async (projectId: string, repositoryRoot: string) => {
+    const source = sources.knowledge(projectId, repositoryRoot);
+    const answer = followAnswer(
+      source.answer,
+      () => gather({ list: "workspaces" }),
+      sources.debounceMilliseconds,
+    );
+    const watch = sources.watch({ files: source.files, trees: [] }, answer.check);
+    knowledge.set(projectId, {
+      repositoryRoot,
+      stop: () => {
+        watch.stop();
+        answer.stop();
+      },
+    });
+    await answer.ready;
+  };
   /** Runs one registry read at a time; a change during a read is followed by one more. */
   let following: Promise<void> | null = null;
   let again = false;
@@ -91,30 +127,21 @@ export function watchListChanges(
     // An unreadable registry keeps the watches it had; its next change reads it again.
     if (registered === null || stopped) return;
     const roots = new Map(registered.map((entry) => [entry.projectId, entry.repositoryRoot]));
-    for (const [projectId, watched] of projects) {
-      if (roots.get(projectId) === watched.repositoryRoot) continue;
-      watched.stop();
-      projects.delete(projectId);
-    }
+    for (const watches of [projects, knowledge])
+      for (const [projectId, watched] of watches) {
+        if (roots.get(projectId) === watched.repositoryRoot) continue;
+        watched.stop();
+        watches.delete(projectId);
+      }
     for (const [projectId, repositoryRoot] of roots) {
+      if (!knowledge.has(projectId)) await followKnowledge(projectId, repositoryRoot);
+      if (stopped) return;
       if (projects.has(projectId)) continue;
       const read = await sources.agents(repositoryRoot).catch(() => null);
       if (stopped) return;
       if (read === null) continue;
       const watch = sources.watch(read, () => gather({ list: "agents", projectId }));
-      // Importing or migrating the store, or the policy moving the knowledge there, changes
-      // whether `repository.list` reports this host empty for the project.
-      const knowledge = sources.watch(
-        { files: sources.knowledge(projectId, repositoryRoot), trees: [] },
-        () => gather({ list: "workspaces" }),
-      );
-      projects.set(projectId, {
-        repositoryRoot,
-        stop: () => {
-          watch.stop();
-          knowledge.stop();
-        },
-      });
+      projects.set(projectId, { repositoryRoot, stop: () => watch.stop() });
     }
   };
   const follow = (): Promise<void> => {
@@ -145,10 +172,60 @@ export function watchListChanges(
       stopped = true;
       registry.stop();
       workspaces.stop();
-      for (const watched of projects.values()) watched.stop();
+      for (const watched of [...projects.values(), ...knowledge.values()]) watched.stop();
       projects.clear();
+      knowledge.clear();
       for (const wait of waits.values()) clearTimeout(wait);
       waits.clear();
+    },
+  };
+}
+
+const UNREAD = Symbol("unread");
+
+/**
+ * Follows an answer that a file watch can only hint at: after each burst of `check` calls it reads
+ * the answer again, one read at a time, and calls `changed` only when the answer differs from the
+ * last one read. `ready` settles once the first answer is read.
+ */
+function followAnswer(
+  read: () => Promise<unknown>,
+  changed: () => void,
+  debounceMilliseconds: number,
+): { ready: Promise<void>; check(): void; stop(): void } {
+  let last: unknown = UNREAD;
+  let stopped = false;
+  let running = false;
+  let again = false;
+  let wait: NodeJS.Timeout | null = null;
+  const run = async () => {
+    running = true;
+    try {
+      do {
+        again = false;
+        const next = await read().catch(() => null);
+        if (stopped) return;
+        if (last !== UNREAD && next !== last) changed();
+        last = next;
+      } while (again);
+    } finally {
+      running = false;
+    }
+  };
+  return {
+    ready: run(),
+    check: () => {
+      if (stopped || wait !== null) return;
+      wait = setTimeout(() => {
+        wait = null;
+        if (running) again = true;
+        else void run();
+      }, debounceMilliseconds);
+      wait.unref();
+    },
+    stop: () => {
+      stopped = true;
+      if (wait !== null) clearTimeout(wait);
     },
   };
 }

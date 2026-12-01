@@ -3,8 +3,16 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { knowledgeStoreDirectory } from "@lervo/project-storage";
+import { FileSystemCas } from "@lervo/cas";
+import { SQLiteEventStore } from "@lervo/event-store-sqlite";
+import { knowledgeStoreDirectory, openKnowledgeStoreStorage } from "@lervo/project-storage";
+import { watchFiles } from "@lervo/repository-knowledge-runtime";
 import { afterEach, describe, expect, it } from "vitest";
+
+// The store's own recorder, which the package does not export, writes the migration a host reads.
+import { recordKnowledgeStoreEvent } from "../../../packages/repository-knowledge-runtime/src/knowledge-store.js";
+
+import { runCoreLinkProjectCommand } from "../src/core-link-project-commands.js";
 
 import {
   knowledgeEmptyHostSources,
@@ -17,10 +25,33 @@ const repositoryPolicy = resolve(
 );
 const PROJECT = "prj_empty_host";
 
-const cleanups: (() => Promise<void>)[] = [];
+const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
-  for (const cleanup of cleanups.splice(0)) await cleanup();
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
+
+/** A real project whose policy moved its knowledge to the store, with a Lervo home of its own. */
+async function movedProject() {
+  const state = await mkdtemp(join(tmpdir(), "lervo-empty-host-state-"));
+  const previous = process.env.LERVO_USER_STATE_DIRECTORY;
+  process.env.LERVO_USER_STATE_DIRECTORY = state;
+  cleanups.push(() => rm(state, { recursive: true, force: true }));
+  cleanups.push(() => {
+    if (previous === undefined) delete process.env.LERVO_USER_STATE_DIRECTORY;
+    else process.env.LERVO_USER_STATE_DIRECTORY = previous;
+  });
+  await runCoreLinkProjectCommand("projects.location", { path: join(state, "projects") });
+  const added = (await runCoreLinkProjectCommand("project.add", {
+    source: "new",
+    name: "Moved",
+  })) as { projectId: string; root: string };
+  const policy = join(added.root, ".lervo/knowledge/policy.yaml");
+  await writeFile(policy, `${await readFile(policy, "utf8")}knowledge:\n  authority: store\n`);
+  return { ...added, home: state };
+}
+
+/** Lets a burst of file events arrive. */
+const settle = () => new Promise((done) => setTimeout(done, 400));
 
 /** A checkout whose policy names `authority`, or has none, and a Lervo home of its own. */
 async function host(authority?: "repository" | "store" | "unreadable") {
@@ -65,6 +96,70 @@ describe("whether a host has none of a repository's knowledge", () => {
     await writeFile(join(store, "events.sqlite"), "");
     expect(await repositoryKnowledgeEmptyHost(PROJECT, orphan.root, orphan.home)).toBeNull();
   });
+
+  it("reads a real store: empty until a migration for the project is recorded", async () => {
+    const { projectId, root, home } = await movedProject();
+    expect(await repositoryKnowledgeEmptyHost(projectId, root, home)).toBe(true);
+    // The store exists now, as after a knowledge resident opened it, but holds no migration.
+    const storage = await openKnowledgeStoreStorage(root, { home });
+    await storage.close();
+    expect(await repositoryKnowledgeEmptyHost(projectId, root, home)).toBe(true);
+
+    // A writer that activated the store's events (schema 20), as `lervo upgrade` does.
+    const opened = await openKnowledgeStoreStorage(root, {
+      home,
+      backends: {
+        openEventStore: (options) =>
+          SQLiteEventStore.open({ ...options, writableEventSchemaVersion: 20 }),
+        openArtifactStore: (directory) => FileSystemCas.open(directory),
+      },
+    });
+    const writer = { ...opened, writableEventSchemaVersion: 20 as const };
+    try {
+      recordKnowledgeStoreEvent(
+        writer,
+        "knowledge.migration.recorded",
+        {
+          projectId: writer.manifest.projectId,
+          repositoryId: writer.manifest.projectId,
+          planId: `kmp_${"0".repeat(24)}`,
+          phase: "planned",
+          itemCount: 0,
+          planDigest: `sha256:${"0".repeat(64)}`,
+          storeVersion: 0,
+          occurredAt: new Date(0).toISOString(),
+        },
+        "planned",
+      );
+    } finally {
+      await writer.close();
+    }
+    expect(await repositoryKnowledgeEmptyHost(projectId, root, home)).toBe(false);
+  });
+
+  it(
+    "touches none of the files it watches when it reads a store again",
+    { timeout: 30_000 },
+    async () => {
+      const { projectId, root, home } = await movedProject();
+      const storage = await openKnowledgeStoreStorage(root, { home });
+      await storage.close();
+      // The first read may create the reader's shared-memory file; the watch starts after it.
+      expect(await repositoryKnowledgeEmptyHost(projectId, root, home)).toBe(true);
+      await settle();
+      let events = 0;
+      const watch = watchFiles(knowledgeEmptyHostSources(projectId, root, home), () => {
+        events += 1;
+      });
+      cleanups.push(() => watch.stop());
+      await settle();
+      events = 0;
+      for (let read = 0; read < 3; read += 1)
+        expect(await repositoryKnowledgeEmptyHost(projectId, root, home)).toBe(true);
+      await settle();
+      expect(events).toBe(0);
+    },
+  );
 
   it("watches the policy and the store's event files", () => {
     expect(knowledgeEmptyHostSources(PROJECT, "/work/app", "/home")).toEqual([
