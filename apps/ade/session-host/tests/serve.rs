@@ -12,7 +12,7 @@ use lervo_session_core::ports::{
     ListChange, RoomDelivery, StreamDecoder, TranscriptPage,
 };
 use lervo_session_core::status::SessionEvent;
-use lervo_session_core::transcript::{Content, Input};
+use lervo_session_core::transcript::{Content, Input, NoticeValue};
 use lervo_session_host::paths::Layout;
 use lervo_session_host::serve::{ServeError, run};
 use lervo_session_protocol::codec::{MessageCodec, encode};
@@ -105,6 +105,24 @@ impl StreamDecoder for LineDecoder {
         while let Some(end) = self.partial.iter().position(|byte| *byte == b'\n') {
             let line: Vec<u8> = self.partial.drain(..=end).collect();
             let line = String::from_utf8_lossy(&line[..end]).into_owned();
+            // A provider that cannot start its session ends its first turn as failed, as Claude
+            // Code does for a session it cannot resume.
+            if let Some(subtype) = line.strip_prefix("fail:") {
+                decoded.extend([
+                    Decoded::Conversation(Input::Item {
+                        content: Content::LervoNotice {
+                            code: "provider_turn_failed".to_owned(),
+                            parameters: std::collections::BTreeMap::from([(
+                                "subtype".to_owned(),
+                                NoticeValue::Text(subtype.to_owned()),
+                            )]),
+                        },
+                        created_at_ms: 2,
+                    }),
+                    Decoded::Status(SessionEvent::TurnFinished),
+                ]);
+                continue;
+            }
             let Some(reply) = line.strip_prefix("reply:") else {
                 continue;
             };
@@ -193,6 +211,28 @@ impl StreamDecoder for LineDecoder {
                     session_id: again.then(|| "ses_twin_idle".to_owned()),
                     source_session_id: None,
                     text: if again { "two" } else { "one" }.to_owned(),
+                }));
+            }
+            // A mention of Haru whose session answers and only then fails a turn.
+            if reply == "late-haru" {
+                decoded.push(Decoded::Delivery(RoomDelivery {
+                    delivery_id: "dlv_late".to_owned(),
+                    workspace_id: "wks_late".to_owned(),
+                    agent_id: "agt_haru".to_owned(),
+                    session_id: None,
+                    source_session_id: None,
+                    text: "to-haru".to_owned(),
+                }));
+            }
+            // Each mention of Haru, whose session fails at start: `fail-<delivery>`.
+            if let Some(delivery) = reply.strip_prefix("fail-") {
+                decoded.push(Decoded::Delivery(RoomDelivery {
+                    delivery_id: format!("dlv_{delivery}"),
+                    workspace_id: "wks_fail".to_owned(),
+                    agent_id: "agt_haru".to_owned(),
+                    session_id: None,
+                    source_session_id: None,
+                    text: "to-haru".to_owned(),
                 }));
             }
             // The lead started a conversation of its own, which opens from its first turn.
@@ -365,6 +405,16 @@ impl Core for FakeCore {
                 ConversationMode::Native,
                 "while read line; do printf 'reply:%s\\n' \"$line\"; done",
             ),
+            "wks_late" => (
+                "ses_late_lead",
+                ConversationMode::Native,
+                "while read line; do printf 'reply:%s\\n' \"$line\"; done",
+            ),
+            "wks_fail" => (
+                "ses_fail_lead",
+                ConversationMode::Native,
+                "while read line; do printf 'reply:%s\\n' \"$line\"; done",
+            ),
             "wks_refused" => (
                 "ses_refused_lead",
                 ConversationMode::Native,
@@ -473,10 +523,19 @@ impl Core for FakeCore {
                 "ses_twin_working"
             }
             "wks_twin" => "ses_twin_idle",
+            "wks_fail" => "ses_fail_haru",
+            "wks_late" => "ses_late_haru",
             _ => "ses_room_arin",
         };
         let script = if session_id == "ses_lost_arin" {
             "cat > /dev/null"
+        } else if session_id == "ses_fail_haru" {
+            // It takes its turn, fails it, and exits, as Claude Code does for a session it
+            // cannot resume.
+            "read line; printf 'fail:error_during_execution\\n'; exit 1"
+        } else if session_id == "ses_late_haru" {
+            // It answers its turn, and only its next turn fails before it exits.
+            "read line; printf 'reply:%s\\n' \"$line\"; printf 'fail:error_during_execution\\n'; exit 1"
         } else {
             "while read line; do printf 'reply:%s\\n' \"$line\"; done"
         };
@@ -1780,6 +1839,172 @@ async fn gives_the_first_turn_to_a_conversation_the_owner_opened_while_it_joined
             .any(|id| id == "dlv_opened")
     );
 
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}
+
+/// The `room_delivery_failed` lines of a session's conversation.
+async fn delivery_failures(client: &mut Client, session: &str) -> Vec<Value> {
+    client
+        .send(json!({"kind": "conversation.range", "requestId": "req_failures", "sessionId": session, "direction": "before", "limit": 50}))
+        .await;
+    loop {
+        match client.next_message().await {
+            HostMessage::ConversationPageMessage(page) => {
+                let items = serde_json::to_value(&page.items).unwrap();
+                return items
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|item| item["code"] == "room_delivery_failed")
+                    .cloned()
+                    .collect();
+            }
+            HostMessage::RequestFailedMessage(_) => return Vec::new(),
+            _ => {}
+        }
+    }
+}
+
+/// Waits until the session's conversation shows `count` failed deliveries, and answers them.
+async fn delivery_failures_with(client: &mut Client, session: &str, count: usize) -> Vec<Value> {
+    let mut found = Vec::new();
+    for _ in 0..100 {
+        found = delivery_failures(client, session).await;
+        if found.len() >= count {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    found
+}
+
+fn joins_of(workspace: &str) -> usize {
+    JOINS
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|join| join.0 == workspace)
+        .count()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shows_an_agent_that_fails_at_start_with_its_failures_in_a_row() {
+    let directory = tempfile::tempdir().unwrap();
+    let (layout, stop, serving) = started(directory.path().join("host")).await;
+    let mut watcher = Client::connect(&layout).await;
+    watcher.send(json!({"kind": "sessions.watch"})).await;
+    let mut client = Client::connect(&layout).await;
+    client
+        .send(json!({"kind": "session.open", "requestId": "req_1", "workspaceId": "wks_fail"}))
+        .await;
+    let HostMessage::SessionOpenedMessage(_) = client.next_message().await else {
+        panic!("expected session.opened")
+    };
+    client
+        .send(json!({"kind": "session.send", "requestId": "req_2", "sessionId": "ses_fail_lead", "text": "fail-1"}))
+        .await;
+
+    // Haru's session took the turn, failed it, and ended as failed rather than as working.
+    let ended = loop {
+        if let HostMessage::SessionStatusMessage(status) = watcher.next_message().await
+            && status.session_id.as_str() == "ses_fail_haru"
+            && status.status == SessionStatusMessageStatus::Ended
+        {
+            break status;
+        }
+    };
+    assert_eq!(
+        serde_json::to_value(ended.end_reason).unwrap(),
+        json!("failed")
+    );
+
+    // The conversation that mentioned Haru shows one line for it, with the provider's reason.
+    let lines = delivery_failures_with(&mut client, "ses_fail_lead", 1).await;
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0]["kind"], "lervo_notice");
+    assert_eq!(
+        lines[0]["parameters"],
+        json!({
+            "code": "error_during_execution",
+            "stage": "start",
+            "agentId": "agt_haru",
+            "attempts": 1
+        })
+    );
+
+    // The core does not offer a taken delivery again; a repeat changes nothing.
+    client
+        .send(json!({"kind": "session.send", "requestId": "req_repeat", "sessionId": "ses_fail_lead", "text": "fail-1"}))
+        .await;
+    for _ in 0..100 {
+        let replies = conversation_of(&mut client, "ses_fail_lead").await;
+        if replies
+            .iter()
+            .filter(|text| *text == "agent:fail-1")
+            .count()
+            == 2
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(joins_of("wks_fail"), 1);
+    assert_eq!(
+        delivery_failures(&mut client, "ses_fail_lead").await.len(),
+        1
+    );
+
+    // A new mention starts Haru again, and its failure counts as the second in a row.
+    client
+        .send(json!({"kind": "session.send", "requestId": "req_new", "sessionId": "ses_fail_lead", "text": "fail-2"}))
+        .await;
+    let lines = delivery_failures_with(&mut client, "ses_fail_lead", 2).await;
+    assert_eq!(joins_of("wks_fail"), 2);
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[1]["parameters"]["attempts"], 2);
+    assert_eq!(lines[1]["parameters"].get("held"), None);
+
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn takes_a_session_that_worked_before_its_turn_failed_as_started() {
+    let directory = tempfile::tempdir().unwrap();
+    let (layout, stop, serving) = started(directory.path().join("host")).await;
+    let mut watcher = Client::connect(&layout).await;
+    watcher.send(json!({"kind": "sessions.watch"})).await;
+    let mut client = Client::connect(&layout).await;
+    client
+        .send(json!({"kind": "session.open", "requestId": "req_1", "workspaceId": "wks_late"}))
+        .await;
+    let HostMessage::SessionOpenedMessage(_) = client.next_message().await else {
+        panic!("expected session.opened")
+    };
+    client
+        .send(json!({"kind": "session.send", "requestId": "req_2", "sessionId": "ses_late_lead", "text": "late-haru"}))
+        .await;
+    let ended = loop {
+        if let HostMessage::SessionStatusMessage(status) = watcher.next_message().await
+            && status.session_id.as_str() == "ses_late_haru"
+            && status.status == SessionStatusMessageStatus::Ended
+        {
+            break status;
+        }
+    };
+    // The provider exited with a failure after it worked: no start failure, and no line.
+    assert_eq!(
+        serde_json::to_value(ended.end_reason).unwrap(),
+        json!("provider_exited")
+    );
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(
+        delivery_failures(&mut client, "ses_late_lead")
+            .await
+            .is_empty()
+    );
     stop.send(()).unwrap();
     serving.await.unwrap().unwrap();
 }

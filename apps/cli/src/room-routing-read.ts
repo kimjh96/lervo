@@ -82,6 +82,17 @@ function isWorked(value: unknown): value is WorkedSession {
   );
 }
 
+function isHeldFor(value: unknown): boolean {
+  const held = record(value);
+  return (
+    held !== null &&
+    text(held.sessionId) &&
+    text(held.workspaceId) &&
+    text(held.agentId) &&
+    text(held.holder)
+  );
+}
+
 function isDelivery(value: unknown): value is PendingDelivery {
   const delivery = record(value);
   return (
@@ -94,7 +105,10 @@ function isDelivery(value: unknown): value is PendingDelivery {
     (delivery.owner === undefined || delivery.owner === true) &&
     (delivery.progress === undefined || delivery.progress === true) &&
     (delivery.origin === undefined || isOrigin(delivery.origin)) &&
-    (delivery.mention === undefined || isMention(delivery.mention))
+    (delivery.mention === undefined || isMention(delivery.mention)) &&
+    (delivery.members === undefined ||
+      (Array.isArray(delivery.members) && delivery.members.every(text))) &&
+    (delivery.heldFor === undefined || isHeldFor(delivery.heldFor))
   );
 }
 

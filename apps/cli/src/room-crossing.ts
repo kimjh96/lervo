@@ -43,7 +43,7 @@ export class Crossings {
    * Whether a turn for `agentId` at the end of a turn in `context`, which `started` delivered,
    * would cross, changing nothing.
    */
-  crosses(context: RoomContext, agentId: string, started?: string): boolean {
+  crosses(context: RoomContext, agentId: string, started?: readonly string[]): boolean {
     return (
       context.parent?.startedBy === agentId ||
       this.answered(context, agentId, started) !== undefined
@@ -51,14 +51,14 @@ export class Crossings {
   }
 
   /**
-   * Where `agentId`, mentioned at the end of a turn in `context` that the delivery `started`
+   * Where `agentId`, mentioned at the end of a turn in `context` that the deliveries `started`
    * began, is reached across conversations, or null when the mention stays in the conversation.
    * - In a sub-conversation, the agent that started it is reached in the conversation it started
    *   it from: the turn is a report.
    * - In a conversation that took a report from `agentId`, the turn the report started answers it
    *   in the sub-conversation the report came from.
    */
-  crossing(context: RoomContext, agentId: string, started?: string): Crossing | null {
+  crossing(context: RoomContext, agentId: string, started?: readonly string[]): Crossing | null {
     const parent = context.parent;
     if (parent !== undefined && parent.startedBy === agentId)
       return {
@@ -109,12 +109,19 @@ export class Crossings {
    * reviewer's session in a sub-conversation as the answer to its report, and the work it set off
    * reached a second session of the agent that owned it.
    */
-  private answered(context: RoomContext, agentId: string, started?: string): Report | undefined {
+  private answered(
+    context: RoomContext,
+    agentId: string,
+    started?: readonly string[],
+  ): Report | undefined {
     if (started === undefined) return undefined;
+    // A waited batch's turn answers each report it carries (pli_5021e2e7).
     return this.reported
       .get(context.workspaceId)
       ?.get(agentId)
-      ?.find((report) => report.deliveryId === started && report.reportedTo === context.agentId);
+      ?.find(
+        (report) => started.includes(report.deliveryId) && report.reportedTo === context.agentId,
+      );
   }
 
   private forget(workspaceId: string, reporter: string, answered: Report): void {
