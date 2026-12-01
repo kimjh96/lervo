@@ -172,7 +172,24 @@ Nothing in Rust. The `waiting` queue, `room.delivered`, and `room.failed` stay a
 
 - **`pli_65d2e4dea` (answers lost on 2026-11-30).** PRs 797, 802, 805, 806, 809, 810, and 812 are merged. The implementation keeps their receipts and claims. The finding and its children are closed with those merge commits.
 - **`pli_15857f49` (an answer crosses down only from the agent the report went to).** PR 870, before the batch work, because both touch `room-exchange.ts`.
+- **`pli_ce613ec1` (a second session of one agent pushed to another session's branch).** See the next section. It is a finding, not part of this design.
 - **Out of scope:** showing a queued mention in the ADE room (`pli_9ad378f3`, issue 751) and read receipts for the lead. Both need the `held` state this memo adds, and they follow it.
+
+## Finding: a second session pushed to PR 865 (`pli_ce613ec1`)
+
+What happened on 2026-12-01, from the sessions' transcripts and reflogs:
+
+1. At 08:28:39Z, Yuna in the parent conversation `wsp_91cfa555` mentioned `@Orin` to review PR 865 at `d91cd4b92`. Orin had earlier reported up to Yuna from PR 867's sub-conversation. So the mention crossed down to Orin's session there as an answer, not as a new request.
+2. Orin reviewed and mentioned `@Noel` in PR 867's conversation. That reached Noel's member session there, in worktree `noel-sidebar-footer-notices-in-one-line-13b3ae`.
+3. At 08:29:42Z that session ran `git switch --detach origin/lervo/agent-memory-design`, committed `2b077161b` at 08:30:31Z, pushed it to PR 865's branch, and switched back.
+4. Noel's session that owned PR 865, in worktree `noel-lervo-ade-orca-claude-ade-e08da9` on `noel/agent-memory-design`, was still active and stayed at `d91cd4b92`. Its local branch is now behind the pull request. A force-push from it would drop `2b077161b`.
+
+Two causes, each enough to need its own fix:
+
+- **Why the request reached a second session.** A conversation gives each member its own session (ADR-0661), so one agent working in two conversations is by design. The request landed in the wrong one because of crossing: the next mention of a reporter by the agent it reported to crosses down as an answer, even when it is a new request about other work. PR 870 narrows crossing to the agent the report went to and to a reporter with no session in the parent. Orin's case still crosses under that rule. A direction to review: a mention crosses down only when it answers what the report asked, or else the reporter joins the parent conversation.
+- **Why no lease stopped the push.** Claims cover the paths a conversation changes in its own worktree, and a committed change holds nothing (ADR-0679). Nothing claims a branch or a pull request. The second session's path claim was granted, because the first session had nothing uncommitted. The push wrote a ref that another live conversation's worktree tracks, and no check ran. A direction to review: the claim hook, which already reads `git` operands, treats `git push` to a ref, and a detached switch to `origin/<branch>`, as a claim on that branch. It refuses them while another conversation's worktree has the branch checked out or tracks it, and names that conversation.
+
+Both directions need their own design and review. This memo only records them.
 
 ## Decisions from review
 
