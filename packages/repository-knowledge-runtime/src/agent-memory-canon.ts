@@ -1,12 +1,10 @@
-import { resolve } from "node:path";
-
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   agentMemoryCanonInstruction,
   agentMemoryCanonRequest,
   agentMemoryCanonRules,
   parseAgentMemoryCanonResponse,
-  sha256,
+  type AgentMemoryEntry,
 } from "@lervo/repository-knowledge";
 
 import {
@@ -15,7 +13,14 @@ import {
   recordAgentMemory,
   type StoredAgentMemory,
 } from "./agent-memory-store.js";
-import { readPrivate, writePrivate } from "./instruction-capture-private-file.js";
+import {
+  agentMemoryCanonCheckable,
+  agentMemoryCanonKey,
+  readAgentMemoryCanonState,
+  writeAgentMemoryCanonState,
+  type AgentMemoryCanonState,
+  type AgentMemoryCanonUnchecked,
+} from "./agent-memory-canon-state.js";
 import {
   runGovernedCaptureCall,
   type InstructionCaptureContext,
@@ -26,60 +31,87 @@ import { readDeliverableKnowledgeRules } from "./knowledge-store-reads.js";
  * ADR-0693 decision 3, "Against canon", in the knowledge resident. Each decision or feedback entry
  * is checked once against the owner rules in force; a rule change checks it again. A
  * contradicted entry gets a new version that holds it back from delivery, naming the rules; one a
- * rule change made consistent is released the same way. A check that could not finish changes
- * nothing and is tried again in a later cycle.
+ * rule change made consistent is released the same way. A check that could not finish is never
+ * passed: it is recorded with its reason, retried after a growing wait so it cannot starve the
+ * other entries, and the entry is delivered marked unchecked until a check settles it.
  */
 export const AGENT_MEMORY_CANON_STAGE = "agent_memory_canon_check";
 const CHECKS_PER_CYCLE = 2;
-const STATE_ROOT = ".lervo/state/knowledge/agent-memory";
-const STATE_FILE = "canon-checks.json";
-const STATE_ENTRIES = 512;
-
-type Checked = Record<string, "consistent" | "contradicts">;
-
-async function readChecked(root: string): Promise<Checked> {
-  const value = (await readPrivate(resolve(root, STATE_ROOT, STATE_FILE))) as {
-    schemaVersion?: unknown;
-    checked?: unknown;
-  } | null;
-  return value?.schemaVersion === 1 && value.checked !== null && typeof value.checked === "object"
-    ? (value.checked as Checked)
-    : {};
-}
-
-/** The entry's text and the rule set it was checked against; a change to either checks again. */
-function checkKey(stored: StoredAgentMemory, ruleSetDigest: string): string {
-  const { heldAgainstCanon: _held, recordedAt: _at, ...content } = stored.entry;
-  return sha256(`${JSON.stringify(content)}\0${ruleSetDigest}`);
-}
-
+const RETRY_FIRST_MS = 10 * 60_000;
+const RETRY_LONGEST_MS = 24 * 3_600_000;
 export interface AgentMemoryCanonResult {
   checked: number;
   held: number;
   released: number;
+  failed: number;
   deferred: boolean;
 }
 
-/** Checks up to two unchecked entries; stops at a deferral, which the next cycle retries. */
+function fail(
+  state: AgentMemoryCanonState,
+  key: string,
+  reason: Exclude<AgentMemoryCanonUnchecked, "not_checked_yet">,
+  now: Date,
+): void {
+  const attempts = (state.failed[key]?.attempts ?? 0) + 1;
+  const wait = Math.min(RETRY_FIRST_MS * 2 ** (attempts - 1), RETRY_LONGEST_MS);
+  state.failed[key] = { reason, attempts, retryAt: new Date(now.getTime() + wait).toISOString() };
+}
+
+/** Writes the hold or release a verdict asks for, onto the version that was checked only. */
+async function applyVerdict(
+  store: KnowledgeStoreStorage,
+  stored: StoredAgentMemory,
+  heldAgainstCanon: NonNullable<AgentMemoryEntry["heldAgainstCanon"]> | null,
+  now: Date,
+): Promise<boolean> {
+  try {
+    const recorded = await recordAgentMemory(store, {
+      entry: { ...stored.entry, heldAgainstCanon, recordedAt: now.toISOString() },
+      // The entry's evidence was checked when it was written; holding it changes no evidence.
+      checkEvidence: async () => ({ verdict: "verified" }),
+      // A newer version the agent wrote meanwhile is checked on its own, never overwritten.
+      expectedContentHash: stored.contentHash,
+    });
+    return recorded.outcome === "recorded";
+  } catch (error) {
+    if (error instanceof AgentMemoryError) return false;
+    throw error;
+  }
+}
+
+/** Checks up to two entries due a check; stops at a deferral, which the next cycle retries. */
 export async function checkAgentMemoryAgainstCanon(
   context: InstructionCaptureContext,
   store: KnowledgeStoreStorage,
 ): Promise<AgentMemoryCanonResult> {
   const root = context.storage.paths.repositoryRoot;
-  const result: AgentMemoryCanonResult = { checked: 0, held: 0, released: 0, deferred: false };
+  const now = context.now();
+  const result: AgentMemoryCanonResult = {
+    checked: 0,
+    held: 0,
+    released: 0,
+    failed: 0,
+    deferred: false,
+  };
   const rules = await readDeliverableKnowledgeRules(store, root);
   const active = rules.rules.filter((rule) => rule.state === "active");
   const carried = agentMemoryCanonRules(
     active.map((rule) => ({ ruleId: rule.ruleId, title: rule.title, text: rule.text })),
   );
-  const checked = await readChecked(root);
-  const candidates = (await readAgentMemory(store, null)).entries.filter(
-    (stored) =>
-      (stored.entry.kind === "decision" || stored.entry.kind === "feedback") &&
-      checked[checkKey(stored, rules.ruleSetDigest)] === undefined,
-  );
+  const partial = carried.length < active.length;
+  const state = await readAgentMemoryCanonState(root);
+  const candidates = (await readAgentMemory(store, null)).entries.filter((stored) => {
+    if (!agentMemoryCanonCheckable(stored)) return false;
+    const key = agentMemoryCanonKey(stored, rules.ruleSetDigest);
+    const failed = state.failed[key];
+    return (
+      state.checked[key] === undefined &&
+      (failed === undefined || Date.parse(failed.retryAt) <= now.getTime())
+    );
+  });
   for (const stored of candidates.slice(0, CHECKS_PER_CYCLE)) {
-    const key = checkKey(stored, rules.ruleSetDigest);
+    const key = agentMemoryCanonKey(stored, rules.ruleSetDigest);
     const call = await runGovernedCaptureCall({
       context,
       call: {
@@ -105,46 +137,40 @@ export async function checkAgentMemoryAgainstCanon(
       result.deferred = true;
       break;
     }
-    if (call.status !== "assessed") continue;
-    let verdict: ReturnType<typeof parseAgentMemoryCanonResponse>;
-    try {
-      verdict = parseAgentMemoryCanonResponse(
-        call.value,
-        new Set(carried.map((rule) => rule.ruleId)),
-      );
-    } catch {
+    let verdict: ReturnType<typeof parseAgentMemoryCanonResponse> | null = null;
+    if (call.status === "assessed")
+      try {
+        verdict = parseAgentMemoryCanonResponse(
+          call.value,
+          new Set(carried.map((rule) => rule.ruleId)),
+        );
+      } catch {
+        verdict = null;
+      }
+    // A consistent verdict over part of the rules settles nothing; a contradiction still holds.
+    if (verdict === null || (partial && verdict.verdict === "consistent")) {
+      fail(state, key, verdict === null ? "check_failed" : "rules_over_cap", now);
+      result.failed += 1;
       continue;
     }
     result.checked += 1;
-    checked[key] = verdict.verdict;
+    state.checked[key] = verdict.verdict;
+    delete state.failed[key];
     const wasHeld = (stored.entry.heldAgainstCanon ?? null) !== null;
     const heldAgainstCanon =
       verdict.verdict === "contradicts"
         ? {
             ruleIds: verdict.ruleIds,
             ruleSetDigest: rules.ruleSetDigest,
-            checkedAt: context.now().toISOString(),
+            checkedAt: now.toISOString(),
           }
         : null;
     if (heldAgainstCanon === null && !wasHeld) continue;
-    try {
-      const recorded = await recordAgentMemory(store, {
-        entry: { ...stored.entry, heldAgainstCanon, recordedAt: context.now().toISOString() },
-        // The entry's evidence was checked when it was written; holding it changes no evidence.
-        checkEvidence: async () => ({ verdict: "verified" }),
-      });
-      if (recorded.outcome === "recorded") {
-        if (heldAgainstCanon === null) result.released += 1;
-        else result.held += 1;
-      }
-    } catch (error) {
-      if (!(error instanceof AgentMemoryError)) throw error;
+    if (await applyVerdict(store, stored, heldAgainstCanon, now)) {
+      if (heldAgainstCanon === null) result.released += 1;
+      else result.held += 1;
     }
   }
-  const kept = Object.entries(checked).slice(-STATE_ENTRIES);
-  await writePrivate(root, STATE_ROOT, STATE_FILE, {
-    schemaVersion: 1,
-    checked: Object.fromEntries(kept),
-  });
+  await writeAgentMemoryCanonState(root, state);
   return result;
 }

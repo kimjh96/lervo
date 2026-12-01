@@ -65,6 +65,30 @@ describe("agent memory delivery (ADR-0693)", () => {
     expect(selection.loadedMemory.every((load) => load.form === "subject")).toBe(true);
   });
 
+  it("names an entry no check against canon settled, at start and with its text", () => {
+    const unsettled = {
+      ...stored(5, { scope: { paths: [], actions: ["merge"] } }),
+      canonUnchecked: "check_failed",
+    };
+    expect(
+      selectAgentMemoryAtStart({
+        entries: [unsettled],
+        states: none,
+        conversationId: null,
+        characterLimit: 2000,
+      }).text,
+    ).toContain("- decision area/topic-5 (unchecked against owner rules: check_failed)");
+    expect(
+      selectAgentMemoryForAction({
+        entries: [unsettled],
+        states: none,
+        trigger: { kind: "action", action: "merge" },
+        delivered: {},
+        characterLimit: 1500,
+      }).text,
+    ).toContain("(unchecked against owner rules: check_failed): Decision 5 for later work.");
+  });
+
   it("fills only its share of the start budget and names what it left out", () => {
     const entries = Array.from({ length: 30 }, (_, index) => stored(index + 1));
     const selection = selectAgentMemoryAtStart({
