@@ -12,7 +12,7 @@ export interface ScrollEdges {
 }
 
 /**
- * Which edges hide content. A pixel of slack absorbs the fractional offsets WebKit reports at
+ * Which edges hide content. A pixel of tolerance absorbs the fractional offsets WebKit reports at
  * either end of a scroll, so a list scrolled to its end shows no fade there.
  */
 export function scrollEdges(metrics: {
