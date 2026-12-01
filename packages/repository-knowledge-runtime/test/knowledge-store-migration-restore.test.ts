@@ -7,12 +7,14 @@ import {
   knowledgeSkillItemId,
   sha256,
   type KnowledgeItemKind,
+  type KnowledgeStoreMigrationPlan,
 } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { changeKnowledgeRule } from "../src/knowledge-rule-changes.js";
 import { readPracticeState, writePracticeState } from "../src/practice-store.js";
 import { knowledgeCleanupBranch } from "../src/knowledge-store-migration-cleanup-pull.js";
+import { knowledgeChangedSinceApply } from "../src/knowledge-store-migration-restore-carry.js";
 import { restoreKnowledgeStoreMigration } from "../src/knowledge-store-migration-restore.js";
 import { applyKnowledgeStoreMigration } from "../src/knowledge-store-migration.js";
 import { readKnowledgeStore, writeKnowledge } from "../src/knowledge-store.js";
@@ -401,6 +403,47 @@ describe("knowledge store restore", { timeout: 20_000 }, () => {
     });
     expect(forge.pulls).toHaveLength(pulls);
     expect(readKnowledgeStore(storage).authorities.get(storage.manifest.projectId)).toBe("store");
+  });
+
+  it("leaves a removed publication skill's base link to the pull request that brings it back", async () => {
+    const { storage } = await fixture();
+    const skillId = knowledgeSkillItemId("tidy-imports");
+    const skill = new TextEncoder().encode(
+      "---\nname: tidy-imports\ndescription: Sort imports.\n---\n\n# Tidy imports\n",
+    );
+    await storeWrite(storage, "lervo", [{ itemId: skillId, kind: "learned_skill", bytes: skill }]);
+    const appliedVersion = readKnowledgeStore(storage).version;
+    await storeWrite(storage, "lervo", [{ itemId: skillId, kind: "learned_skill", bytes: null }]);
+    const plan = {
+      planId: "kmp_test",
+      items: [
+        {
+          itemId: skillId,
+          kind: "learned_skill",
+          path: ".agents/skills/tidy-imports/SKILL.md",
+          contentHash: sha256(skill),
+          byteCount: skill.byteLength,
+          title: "tidy-imports",
+          from: {
+            source: "publication_pull_request",
+            pullRequest: 7,
+            headRevision: "a".repeat(40),
+          },
+          companions: [".claude/skills/tidy-imports"],
+        },
+      ],
+    } as unknown as KnowledgeStoreMigrationPlan;
+    const carry = await knowledgeChangedSinceApply(
+      storage,
+      readKnowledgeStore(storage),
+      plan,
+      appliedVersion,
+    );
+    expect([...carry.expected.keys()]).toEqual([]);
+    expect(carry.remove).toEqual([]);
+    expect(carry.notCarried).toEqual([
+      { itemId: skillId, kind: "learned_skill", reason: "in_publication_pull_request" },
+    ]);
   });
 
   it("restores from the store's own bytes on a host without the backup", async () => {

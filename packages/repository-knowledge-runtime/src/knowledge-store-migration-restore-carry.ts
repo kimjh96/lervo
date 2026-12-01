@@ -214,7 +214,9 @@ export async function knowledgeChangedSinceApply(
         expectAbsent(...skillPaths(name));
     if (now === undefined) {
       if (item !== undefined)
-        expectAbsent(...(item.from.source === "base_tree" ? [item.path] : []), ...item.companions);
+        // A publication pull request's skill keeps its base-branch link too: restore reopens that
+        // pull request, which brings the skill back, and a link alone would dangle until then.
+        expectAbsent(...(item.from.source === "base_tree" ? [item.path, ...item.companions] : []));
       if (atApply === null) continue;
       const path = removeItem(skillId, "learned_skill");
       if (path !== null) carry.skills.push(path.split("/")[2]!);

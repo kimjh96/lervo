@@ -93,12 +93,17 @@ function restorePullRequestBody(
               ]
             : []),
         ]),
+    "",
+    "The bytes come from the Lervo store, which holds this repository's knowledge until the restore is recorded. To change one, change it in the store, such as with `lervo knowledge rules`, rather than on this branch; the next restore run adds a commit with the store's state.",
     ...(kind === "follow_up"
       ? [
           "",
-          "The bytes come from the Lervo store, which holds this repository's knowledge until the restore is recorded. To change one, change it in the store, such as with `lervo knowledge rules`, rather than on this branch; the next restore run adds a commit with the store's state. Closing this pull request declines it: restore then stops and reports it until the pull request is reopened or the base branch matches the store.",
+          "Closing this pull request declines it: restore then stops and reports it until the pull request is reopened or the base branch matches the store.",
         ]
-      : []),
+      : [
+          "",
+          "Closing this pull request does not decline the restore: running restore again opens a new one from the base branch.",
+        ]),
     "",
     `The store authority stays \`store\` until this merges; then \`lervo knowledge store restore --plan ${planId}\` records the restore and returns the repository to \`repository\` authority.`,
   ].join("\n");
