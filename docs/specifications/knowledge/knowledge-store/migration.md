@@ -85,11 +85,12 @@ They disagree in two windows: after apply until the cleanup pull request merges,
 
 ## Prettier
 
-The cleanup pull request changes no document bytes, because invariant 5 and the owner's decision leave user-owned content untouched in every repository.
+The cleanup pull request reformats no document, because invariant 5 and the owner's decision leave user-owned content untouched in every repository. The only document bytes it changes are the inbound links it rewrites.
 
 - It writes a Lervo-managed block in `.prettierignore`, between `# lervo:begin knowledge-format-frozen schema=1` and `# lervo:end knowledge-format-frozen`, listing every path Prettier skips today. The list is what `lervoLifecycleOwnedFormatPaths` derives, less the moved files: every path the document ownership registry does not mark `user`, and every normalization record's output. A rough count in lervo is 1,610.
-- A pull request that changes a listed path must delete that path's entry in the same pull request. Prettier then formats the file like any other.
-- In store mode, `format-ownership.mjs` reads that block and `.lervo/documents/`. `format:check` fails when a changed path is still listed, or when a listed path no longer exists. "Changed" means changed since the merge base with `origin/main` when `CI` is set, and staged otherwise.
+- The cleanup pull request writes the list, so the list is a snapshot of what it leaves. A document whose inbound links it rewrote, or `AGENTS.md` once the rollout's changes are on its branch, stays listed as the cleanup leaves it.
+- After that, a pull request that changes a listed path must delete that path's entry in the same pull request. Prettier then formats the file like any other.
+- In store mode, `format-ownership.mjs` reads that block and `.lervo/documents/`. `format:check` fails when a changed path that the base already listed is still listed, when a path the base did not list is listed, or when a listed path no longer exists. The base is the merge base with `origin/main` when `CI` is set, and `HEAD` otherwise, where "changed" means staged. A base without the block lists nothing, so the change that writes the block passes the first two checks.
 
 The list only shrinks.
 

@@ -121,5 +121,25 @@ describe("formatter ownership", () => {
       "docs/kept.md changed but is still in the frozen list; delete its line.",
       "docs/gone.md is in the frozen list but no longer exists; delete its line.",
     ]);
+    // The cleanup pull request writes the list: a base without the block lists nothing yet, so
+    // the documents whose links it rewrote stay listed as it leaves them.
+    expect(
+      await frozenFormatListProblems(
+        root,
+        async () => ["docs/kept.md"],
+        async () => null,
+      ),
+    ).toEqual(["docs/gone.md is in the frozen list but no longer exists; delete its line."]);
+    // After that, the list only shrinks.
+    expect(
+      await frozenFormatListProblems(
+        root,
+        async () => [],
+        async () => ["docs/gone.md"],
+      ),
+    ).toEqual([
+      "docs/kept.md was added to the frozen list, which only shrinks; delete its line.",
+      "docs/gone.md is in the frozen list but no longer exists; delete its line.",
+    ]);
   });
 });
