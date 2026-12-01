@@ -125,7 +125,7 @@ export function selectAgentMemoryAtStart(input: {
   share?: number;
 }): AgentMemorySelection {
   if (input.entries.length === 0) return EMPTY;
-  // An actionable commitment first, a waiting one next (ADR-0695), then this conversation's.
+  // An actionable commitment first, a waiting one next (ADR-0696), then this conversation's.
   // An entry canon holds back comes first, so its agent supersedes it.
   const rank = (stored: DeliverableAgentMemory) =>
     held(stored.entry)

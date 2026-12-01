@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_d0a8e7c2b65e91b3f7307ecb"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Rooms: a report or answer that crosses between conversations is recorded as a mention of the conversation it goes to, with its receipt, claim, and note."

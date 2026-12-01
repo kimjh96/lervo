@@ -1,0 +1,44 @@
+/* Scroll edges (owner-chosen mockup B, 2026-12-01): a scrolling list fades its rows out over
+   24 px at an edge that hides rows, the top edge while rows are hidden above and the bottom edge
+   while more are below (`useScrollEdges`). A mask, not a painted gradient, so it needs no color on
+   glass in either theme. Each fade opens and closes over `change` (ADE motion, "Scroll edges"). */
+@property --scroll-edge-top {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --scroll-edge-bottom {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+.edges {
+  --scroll-edge: var(--space-24);
+
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 var(--scroll-edge-top),
+    #000 calc(100% - var(--scroll-edge-bottom)),
+    transparent 100%
+  );
+  transition:
+    --scroll-edge-top var(--motion-duration-change) var(--motion-easing-fade),
+    --scroll-edge-bottom var(--motion-duration-change) var(--motion-easing-fade);
+}
+
+.edges[data-hidden-above] {
+  --scroll-edge-top: var(--scroll-edge);
+}
+
+.edges[data-hidden-below] {
+  --scroll-edge-bottom: var(--scroll-edge);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .edges {
+    transition: none;
+  }
+}

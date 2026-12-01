@@ -89,6 +89,15 @@ export class TurnClosing {
   }
 
   /**
+   * Closes a mention whose delivered turn another mention's routing answers, as for the older
+   * messages of a waited batch: claimed like any turn, so it closes once between processes.
+   */
+  async closeQuietly(mentionId: string): Promise<void> {
+    const by = await Promise.resolve(this.routing.claim(mentionId));
+    await this.closing(mentionId, by, NOTHING);
+  }
+
+  /**
    * Claims a turn its transcript settles. The session's running turn here no longer routes it,
    * and a turn end that waited for the conversation is this same turn's: the transcript speaks
    * for it.

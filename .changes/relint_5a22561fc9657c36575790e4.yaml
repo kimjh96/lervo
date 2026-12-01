@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_5a22561fc9657c36575790e4"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A newly hired agent's first mention starts its session instead of resuming one Claude Code never had, which failed every turn while it showed as working; opening such a conversation waits for the first message"
