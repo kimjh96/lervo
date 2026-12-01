@@ -32,7 +32,7 @@ Each of these already has a defined no-Hub path. AGENTS.md invariant 1 requires 
 4. **Owner rules about a second host.** Four owner rules assume one.
    - `rule_48c0b1aa` (WSL first, Mac failover), `rule_f5f3724f` (resolve Mac and WSL conflicts by coordination, never by restricting to one host), and `rule_304aa249` (maintenance on Mac or WSL) are replaced by owner rule `rule_93b79e19`, captured from the owner's 2026-12-01 statement: until the Hub is rebuilt, Lervo runs on one Mac, the Hub, workers, and the WSL host are retired, and knowledge maintenance, new projects included, runs `standalone` on the Mac and still publishes pull requests. Its `replaces` names all three, and the replacement is undone like any other.
    - `rule_53ad90c7` (sidebar footer notices) stays active. Its "Hub disconnect" clause has nothing left to report, and the ADE removes that line in its cleanup pull request. Dropping the clause from the owner's wording is offered to the owner in the learned notice.
-   - The duplicate candidate `rule_910e4b50` replaces nothing. It is retired on the Mac after step 5.
+   - The duplicate candidate `rule_910e4b50` replaces nothing. It added one sentence the owner stated on 2026-12-01: new work is not designed around exchange between hosts until the Hub is rebuilt. On 2026-12-01, owner-rule intake stored `rule_b55c6d92` with the text of `rule_93b79e19` plus that sentence, and both earlier rules were retired, so one rule carries this decision.
 
 5. **Order, each step reversible:**
    1. Sena lists every Hub dependency. Each entry names its replacement and its undo, and Orin reviews the list. The list covers:
@@ -62,5 +62,5 @@ Each of these already has a defined no-Hub path. AGENTS.md invariant 1 requires 
 - The Mac's resident health shows `standalone` ownership and configured publication for every project, and convergence runs a cycle and opens its knowledge pull request without Hub access.
 - An owner rule stated on the Mac applies locally with no Hub request.
 - No released CLI, resident, or ADE path calls the Hub after step 7. CI fails on an import of a removed Hub package.
-- `rule_93b79e19` is delivered in place of `rule_48c0b1aa`, `rule_f5f3724f`, and `rule_304aa249`, and `rule_910e4b50` is retired.
+- `rule_b55c6d92` is delivered in place of `rule_48c0b1aa`, `rule_f5f3724f`, `rule_304aa249`, `rule_93b79e19`, and `rule_910e4b50`.
 - Between stopping WSL and switching the Mac, no project has knowledge commits from two hosts.

@@ -67,14 +67,49 @@ export async function lookUpSessionAgent(
   };
 }
 
-/** The provider session a command runs in, from the variable its provider sets, or null. */
-export function commandProviderSession(
-  environment: NodeJS.ProcessEnv,
-): { provider: TerminalIntegrationProvider; providerSessionId: string } | null {
-  for (const [provider, variable] of PROVIDER_SESSION_VARIABLES) {
-    const providerSessionId = environment[variable];
-    if (providerSessionId !== undefined && providerSessionId !== "")
-      return { provider, providerSessionId };
-  }
-  return null;
+/** A provider session a command runs in, named by the variable its provider sets. */
+export interface CommandProviderSession {
+  readonly provider: TerminalIntegrationProvider;
+  readonly providerSessionId: string;
+}
+
+/**
+ * The agent a command runs as, from the launch record of a provider session its environment names.
+ * A provider started inside another inherits the outer session's variable too (as
+ * `queryOpenTerminalTurn` notes), so every named session is looked up, not only the first. The one
+ * whose record names `LERVO_AGENT_ID` wins, then any that names an agent; with none, an unreadable
+ * lookup stays `unreadable` and never reads as `none`.
+ */
+export async function lookUpCommandSessionAgent(environment: NodeJS.ProcessEnv): Promise<
+  | {
+      readonly status: "agent";
+      readonly agent: SessionAgent;
+      readonly session: CommandProviderSession;
+    }
+  | { readonly status: "none" }
+  | { readonly status: "unreadable" }
+> {
+  const sessions: CommandProviderSession[] = PROVIDER_SESSION_VARIABLES.flatMap(
+    ([provider, variable]) => {
+      const providerSessionId = environment[variable];
+      return providerSessionId === undefined || providerSessionId === ""
+        ? []
+        : [{ provider, providerSessionId }];
+    },
+  );
+  const found = await Promise.all(
+    sessions.map(async (session) => ({
+      session,
+      lookup: await lookUpSessionAgent(session.provider, session.providerSessionId, environment),
+    })),
+  );
+  const agents = found.flatMap(({ session, lookup }) =>
+    lookup.status === "agent" ? [{ session, agent: lookup.agent }] : [],
+  );
+  const chosen =
+    agents.find(({ agent }) => agent.agentId === environment.LERVO_AGENT_ID) ?? agents[0];
+  if (chosen !== undefined) return { status: "agent", ...chosen };
+  return found.some(({ lookup }) => lookup.status === "unreadable")
+    ? { status: "unreadable" }
+    : { status: "none" };
 }

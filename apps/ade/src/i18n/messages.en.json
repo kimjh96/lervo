@@ -171,6 +171,14 @@
     "defaultMessage": "Last heard at {since}. Showing that state; new rules wait.",
     "description": "since is the time of the Hub's last answer"
   },
+  "connection.notice.knowledgeEmpty": {
+    "defaultMessage": "No Lervo knowledge yet",
+    "description": "Sidebar footer notice, with a caret: the current project keeps its Lervo knowledge (owner rules, skills) in the Lervo store, and this host's store has none of it yet, so agents here work without it. When it doesn't fit beside +N and the caret, it wraps onto a second line; never an ellipsis."
+  },
+  "connection.notice.knowledgeEmpty.detail": {
+    "defaultMessage": "Run <code>lervo knowledge store export</code> on a host that has it, then <code>lervo knowledge store import</code> here.",
+    "description": "The opened detail under \"No Lervo knowledge yet\": the two commands that copy the knowledge from a host that has it. <code> wraps each command, shown in the mono face and free to wrap inside the narrowest sidebar. A time-limited instruction until Lervo fills an empty host itself (pli_3bc10204)."
+  },
   "connection.notice.more": {
     "defaultMessage": "+{count}",
     "description": "How many other notices the footer line stands for; pressing the line shows them."
@@ -1330,6 +1338,10 @@
   "lervo.command.workspace.start": {
     "defaultMessage": "Started a workspace",
     "description": "What Lervo did when the agent ran `lervo workspace start`, as a quiet line in the conversation."
+  },
+  "lervo.command.workspace.sweep_acknowledge": {
+    "defaultMessage": "Marked removed conversations seen",
+    "description": "What Lervo did when the agent ran `lervo workspace sweep acknowledge`, which marks the conversations Lervo removed as seen, as a quiet line in the conversation."
   },
   "lervo.command.workstream.current": {
     "defaultMessage": "Read the workstream",

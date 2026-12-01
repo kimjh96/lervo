@@ -44,7 +44,7 @@ import type { CliIo, CliServices } from "./types.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import { answerClaimHook, unverifiedClaimAnswer } from "./write-claims.js";
 import { answerSessionStart } from "./terminal-session-start-hook.js";
-import { answerKnowledgeHook, knowledgeAgentId } from "./terminal-knowledge-hooks.js";
+import { answerKnowledgeHook } from "./terminal-knowledge-hooks.js";
 import { answerObservationHook } from "./forge-observation-hook.js";
 
 /**
@@ -269,7 +269,7 @@ async function executeTerminalHookCommand(
           contractId,
           occurredAt,
           deadlineMs: startedAt + TERMINAL_HOOK_BUDGET_MS,
-          agentId: knowledgeAgentId(process.env),
+          environment: process.env,
           ...(answer === undefined
             ? {}
             : {

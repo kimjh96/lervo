@@ -287,6 +287,7 @@ it("Stop observes returned paths, deduplicates selections and closes only its ow
     } as TerminalLifecycleInspection,
     workspaceCheckpointEventId: null,
     occurredAt: new Date().toISOString(),
+    environment: {},
   });
   expect(observation).toMatchObject({
     selectedCount: result.hits.length,
@@ -334,6 +335,7 @@ it("counts a quoted compact pointer with zero loaded documents and labels the re
     } as TerminalLifecycleInspection,
     workspaceCheckpointEventId: null,
     occurredAt: new Date().toISOString(),
+    environment: {},
   });
   expect(observation).toMatchObject({ selectedCount: 1, referenceCount: 1, pathMentionCount: 1 });
   expect(await readdir(resolve(root, ".lervo/state/terminal-integration/open-turns"))).toEqual([]);

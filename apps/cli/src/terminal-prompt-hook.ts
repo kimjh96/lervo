@@ -30,6 +30,7 @@ import { launchTerminalTurnSettlements } from "./terminal-turn-settlement-lease.
 import { promptKnowledge } from "./terminal-knowledge-hooks.js";
 import { deliverPromptMemory } from "./terminal-memory-delivery.js";
 import { beginCommitmentGateTurn } from "./commitment-gate-state.js";
+import { memorySessionAgent } from "./memory-session-agent.js";
 import type { UnmanagedTerminalCoordinates } from "./terminal-hook-contract.js";
 import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
 import type { TerminalWorkspaceBinding } from "./terminal-workspace-contract.js";
@@ -47,11 +48,26 @@ async function promptContextWithKnowledge(input: {
   workspaceBinding: TerminalWorkspaceBinding | null;
   timing: TerminalStageObservationPort;
   observationId: string;
-  agentId: string | null;
+  environment: NodeJS.ProcessEnv;
   transcriptPath: string | undefined;
   deadlineMs: number;
   occurredAt: string;
 }): Promise<PreparedTerminalPromptContext> {
+  // ADR-0693: the session's agent from its launch record; a served prompt's environment is the
+  // context server's. Records that do not read deliver no agent's rules or memory, and say so.
+  const agent = withinTerminalDeadline(input.deadlineMs, () =>
+    memorySessionAgent({
+      root: input.root,
+      provider: input.provider,
+      providerSessionId: input.providerSessionId,
+      occasion: "delivery",
+      occurredAt: input.occurredAt,
+      environment: input.environment,
+    }),
+  ).then(
+    (found) => found?.agentId ?? null,
+    () => null,
+  );
   const [assembled, knowledge, memory, waits] = await Promise.all([
     prepareTerminalPromptContext({
       root: input.root,
@@ -62,24 +78,26 @@ async function promptContextWithKnowledge(input: {
       timing: input.timing,
       observationId: input.observationId,
     }),
-    promptKnowledge({
-      evidenceRoot: input.root,
-      executionRoot: input.executionRoot,
-      provider: input.provider,
-      providerSessionId: input.providerSessionId,
-      agentId: input.agentId,
-      ...(input.transcriptPath === undefined ? {} : { transcriptPath: input.transcriptPath }),
-      deadline: input.deadlineMs,
-      now: new Date(input.occurredAt),
-    }),
+    agent.then((agentId) =>
+      promptKnowledge({
+        evidenceRoot: input.root,
+        executionRoot: input.executionRoot,
+        provider: input.provider,
+        providerSessionId: input.providerSessionId,
+        agentId,
+        ...(input.transcriptPath === undefined ? {} : { transcriptPath: input.transcriptPath }),
+        deadline: input.deadlineMs,
+        now: new Date(input.occurredAt),
+      }),
+    ),
     // ADR-0693: an agent's prompt recalls its own entries by the anchors and subjects it names.
-    withinTerminalDeadline(input.deadlineMs, () =>
+    withinTerminalDeadline(input.deadlineMs, async () =>
       deliverPromptMemory({
         evidenceRoot: input.root,
         executionRoot: input.executionRoot,
         provider: input.provider,
         providerSessionId: input.providerSessionId,
-        agentId: input.agentId,
+        agentId: await agent,
         prompt: input.prompt,
         characterLimit: KNOWLEDGE_ACTION_CHARACTERS,
         now: new Date(input.occurredAt),
@@ -121,7 +139,7 @@ export async function prepareAndRecordTerminalPrompt({
   contractId,
   occurredAt,
   deadlineMs,
-  agentId = null,
+  environment,
   deliver,
 }: {
   /** The repository the turn's evidence, queues, and shared state belong to. */
@@ -139,8 +157,8 @@ export async function prepareAndRecordTerminalPrompt({
   contractId: "lervo_terminal_hooks_v1" | "lervo_terminal_hooks_v2";
   occurredAt: string;
   deadlineMs: number;
-  /** The Lervo agent the session runs as, or null for the owner's own terminal. */
-  agentId?: string | null;
+  /** The hook process's: it locates the launch records, never names the agent (ADR-0693). */
+  environment: NodeJS.ProcessEnv;
   /** ADR-0636: receives the prepared context before it is recorded, when the caller can deliver it. */
   deliver?: (additionalContext: string) => void;
 }): Promise<string> {
@@ -158,7 +176,7 @@ export async function prepareAndRecordTerminalPrompt({
       workspaceBinding,
       timing,
       observationId,
-      agentId,
+      environment,
       transcriptPath,
       deadlineMs,
       occurredAt,

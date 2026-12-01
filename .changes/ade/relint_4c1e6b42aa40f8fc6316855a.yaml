@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_4c1e6b42aa40f8fc6316855a"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "The conversation says what Lervo did when an agent runs a lervo knowledge store command."

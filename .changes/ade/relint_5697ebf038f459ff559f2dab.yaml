@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_5697ebf038f459ff559f2dab"
-"package": "@lervo/ade"
-"impact": "minor"
-"summary": "The sidebar list fades its rows at an edge that hides more rows, so a cut-off row reads as more to scroll"

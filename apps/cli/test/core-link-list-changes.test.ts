@@ -24,6 +24,9 @@ afterEach(async () => {
 /** Sources whose watches the test fires by hand, by the first file or tree each one names. */
 function handSources(projects: { projectId: string; repositoryRoot: string }[]) {
   const armed = new Map<string, () => void>();
+  /** Each project's knowledge answer, which the test changes by hand; reads are counted. */
+  const answers = new Map<string, boolean | null>();
+  let reads = 0;
   const stopped: string[] = [];
   const sources: ListChangeSources = {
     registry: "/state/repositories.json",
@@ -33,6 +36,13 @@ function handSources(projects: { projectId: string; repositoryRoot: string }[]) 
       if (repositoryRoot.endsWith("/broken")) throw new Error("no manifest");
       return { files: [`${repositoryRoot}/agents.json`], trees: [`${repositoryRoot}/roles`] };
     },
+    knowledge: (projectId, repositoryRoot) => ({
+      files: [`${repositoryRoot}/policy.yaml`, `/state/knowledge/${projectId}/events.sqlite`],
+      answer: async () => {
+        reads += 1;
+        return answers.get(projectId) ?? false;
+      },
+    }),
     watch: (watched, notify) => {
       const name = watched.files[0] ?? watched.trees[0] ?? "";
       armed.set(name, notify);
@@ -45,7 +55,14 @@ function handSources(projects: { projectId: string; repositoryRoot: string }[]) 
     },
     debounceMilliseconds: 100,
   };
-  return { sources, armed, stopped, fire: (name: string) => armed.get(name)?.() };
+  return {
+    sources,
+    armed,
+    stopped,
+    answers,
+    reads: () => reads,
+    fire: (name: string) => armed.get(name)?.(),
+  };
 }
 
 describe("the watch of the interface's lists", () => {
@@ -81,6 +98,29 @@ describe("the watch of the interface's lists", () => {
     ]);
   });
 
+  it("reports the repository list only when a project's knowledge answer changes", async () => {
+    vi.useFakeTimers();
+    const hand = handSources([{ projectId: "prj_app", repositoryRoot: "/work/app" }]);
+    const reported: ListChange[] = [];
+    const watch = watchListChanges((change) => reported.push(change), hand.sources);
+    cleanups.push(() => watch.stop());
+    await watch.ready;
+    expect(hand.reads()).toBe(1);
+
+    // Reading the store, as listing does, touches its files without changing the answer.
+    for (let write = 0; write < 5; write += 1) hand.fire("/work/app/policy.yaml");
+    await vi.advanceTimersByTimeAsync(500);
+    expect(hand.reads()).toBe(2);
+    expect(reported).toEqual([]);
+
+    // A pulled policy moves the knowledge to the store: the burst is read once and reported once.
+    hand.answers.set("prj_app", true);
+    for (let write = 0; write < 5; write += 1) hand.fire("/work/app/policy.yaml");
+    await vi.advanceTimersByTimeAsync(500);
+    expect(hand.reads()).toBe(3);
+    expect(reported).toEqual([{ list: "workspaces" }]);
+  });
+
   it("follows the registry: a new project is watched, and a removed one no longer is", async () => {
     vi.useFakeTimers();
     const projects = [
@@ -92,18 +132,25 @@ describe("the watch of the interface's lists", () => {
     const watch = watchListChanges((change) => reported.push(change), hand.sources);
     cleanups.push(() => watch.stop());
     await watch.ready;
-    // A project whose sources cannot be found leaves the others watched.
+    // A project whose agent sources cannot be found leaves the others watched, and still
+    // follows its own knowledge.
     expect([...hand.armed.keys()]).toEqual([
       "/state/repositories.json",
       "/state/hosted-launches.json",
+      "/work/app/policy.yaml",
       "/work/app/agents.json",
+      "/work/broken/policy.yaml",
     ]);
 
     projects.splice(0, 2, { projectId: "prj_site", repositoryRoot: "/work/site" });
     hand.fire("/state/repositories.json");
     await vi.advanceTimersByTimeAsync(100);
     expect(reported).toEqual([{ list: "workspaces" }]);
-    expect(hand.stopped).toEqual(["/work/app/agents.json"]);
+    expect(hand.stopped).toEqual([
+      "/work/app/agents.json",
+      "/work/app/policy.yaml",
+      "/work/broken/policy.yaml",
+    ]);
     hand.fire("/work/site/agents.json");
     await vi.advanceTimersByTimeAsync(100);
     expect(reported[1]).toEqual({ list: "agents", projectId: "prj_site" });
@@ -135,6 +182,7 @@ describe("the watch of the interface's lists", () => {
           files: [join(root, "workforce", "agents.json")],
           trees: [join(root, ".lervo", "roles")],
         }),
+        knowledge: () => ({ files: [], answer: async () => null }),
         watch: (sources, notify) => watchFiles(sources.files, notify, undefined, sources.trees),
         debounceMilliseconds: 20,
       });
