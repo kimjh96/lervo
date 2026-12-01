@@ -4,6 +4,7 @@ import {
   knowledgeManifestDigest,
   knowledgeRuleSetDigest,
   ownerKnowledgeKind,
+  writableKnowledgeItemKind,
   type KnowledgeItemChange,
   type KnowledgeItemKind,
   type KnowledgeStoreLedger,
@@ -83,6 +84,9 @@ function invalid(request: KnowledgeWriteRequest, ledger: KnowledgeStoreLedger): 
   const ids = new Set(request.changes.map((change) => change.itemId));
   if (ids.size !== request.changes.length) return "A write names each item once.";
   for (const change of request.changes) {
+    // A reader admits a later release's kinds; a writer publishes only the kinds it knows.
+    if (!writableKnowledgeItemKind(change.kind))
+      return `Item ${change.itemId} has kind ${String(change.kind)}, which this release does not write.`;
     const existing = ledger.items.get(change.itemId);
     if (existing !== undefined && existing.kind !== change.kind)
       return `Item ${change.itemId} is a ${existing.kind}, not a ${change.kind}.`;

@@ -1,4 +1,5 @@
 import { workforceAgentIdSchema } from "./common.js";
+import { knowledgeStoreItemKindsV20 } from "./knowledge-store-event.js";
 
 /**
  * Schema 19 stays exactly as 0.76.0 shipped it, and what the knowledge records added since starts
@@ -66,5 +67,51 @@ export const knowledgeStoreFromV20 = {
         required: ["adapter", "decision"],
       },
     },
+  },
+} as const;
+
+/** A payload condition: `type` is one of the knowledge store's event types. */
+function whenType(type: string, payload: Record<string, unknown>) {
+  return {
+    if: { properties: { type: { const: type } }, required: ["type"] },
+    then: { properties: { payload: { type: "object", ...payload } } },
+  } as const;
+}
+
+/**
+ * Schema 20 stays as 0.77.0 shipped it, and what agent memory adds starts at schema 21 (ADR-0693):
+ * the memory fields of a delivery, an observation, and an acknowledgement, the `recall` trigger,
+ * and item kinds beyond schema 20's closed set. From 21 a reader admits any kind of the pattern,
+ * so a later kind folds as an opaque item; up to 20 the set stays closed.
+ */
+export const knowledgeStoreBeforeV21 = {
+  if: {
+    properties: { schemaVersion: { type: "integer", maximum: 20 } },
+    required: ["schemaVersion"],
+  },
+  then: {
+    allOf: [
+      whenType("knowledge.delivery.recorded", {
+        properties: { trigger: { not: { const: "recall" } } },
+        propertyNames: { not: { enum: ["selectedMemoryIds", "loadedMemory", "omittedMemory"] } },
+      }),
+      whenType("knowledge.delivery.observed", {
+        propertyNames: { not: { enum: ["observedMemoryIds", "unknownMemoryIds"] } },
+      }),
+      whenType("knowledge.delivery.acknowledged", {
+        propertyNames: { not: { const: "appliedMemoryIds" } },
+      }),
+      whenType("knowledge.version.published", {
+        properties: {
+          itemChanges: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: { kind: { enum: knowledgeStoreItemKindsV20 } },
+            },
+          },
+        },
+      }),
+    ],
   },
 } as const;
