@@ -459,7 +459,7 @@ describe("the rule lifecycle in the store (ADR-0687, rule lifecycle)", () => {
     ]);
   });
 
-  it("follows the owner's rewrite of a rule's scope and weight after a Lervo change", async () => {
+  it("delivers a rule the owner rewrote after Lervo made it dormant, with its new scope and weight", async () => {
     const root = await repository();
     await migrate(root, new Map([[ruleId, scoped]]));
     await withStore(root, async (storage) => {
@@ -483,12 +483,14 @@ describe("the rule lifecycle in the store (ADR-0687, rule lifecycle)", () => {
       const delivered = (await readDeliverableKnowledgeRules(storage, root)).rules.find(
         (rule) => rule.ruleId === ruleId,
       );
-      // The owner's text decides scope and weight; Lervo's dormancy stays until restored.
+      // The rewrite is the owner stating the rule again: Lervo's dormancy ends, and the text
+      // decides scope and weight, so the rule is delivered again.
       expect(delivered).toMatchObject({
         contentHash,
         weight: "required",
         scope: { paths: ["packages/**"] },
-        state: "dormant",
+        state: "active",
+        dormantBecause: null,
       });
     });
   });
