@@ -49,6 +49,7 @@ export {
   InstructionWithdrawalRefusedError,
   withdrawInstructionCandidate,
 } from "./instruction-candidate-withdrawal.js";
+export { recordKnowledgeRuleViolation } from "./knowledge-rule-violations.js";
 export { measureKnowledgeStoreUse } from "./knowledge-use.js";
 export {
   changeKnowledgeRule,

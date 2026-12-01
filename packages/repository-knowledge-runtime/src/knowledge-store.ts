@@ -140,6 +140,16 @@ function append(
   return event.eventId;
 }
 
+/** Records one store event that names no version, such as an observed violation. */
+export function recordKnowledgeStoreEvent(
+  storage: KnowledgeStoreStorage,
+  type: KnowledgeStoreEventType,
+  payload: Record<string, unknown>,
+): string {
+  requireWritable(storage);
+  return append(storage, type, payload);
+}
+
 /**
  * Records an event a published version should have carried and does not, such as one a write
  * before versions carried their events left out. A version publishes its events with it now.

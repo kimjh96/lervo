@@ -26,6 +26,7 @@ import {
   readKnowledgeRuleProfile,
   readKnowledgeStore,
   writeKnowledge,
+  recordKnowledgeRuleViolation,
 } from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -497,36 +498,31 @@ describe("the rule lifecycle in the store (ADR-0687, rule lifecycle)", () => {
 
   it("raises a weight to required only on three distinct recent violations of that rule", async () => {
     const root = await repository();
-    await migrate(root, new Map([[ruleId, scoped]]));
+    await migrate(
+      root,
+      new Map([
+        [ruleId, scoped],
+        [`rule_${"b".repeat(24)}`, "# Other rule\n\nText.\n"],
+      ]),
+    );
     const now = new Date("2026-12-01T10:00:00.000Z");
     await withStore(root, async (storage) => {
-      const violation = (name: string, of: string, occurredAt: string) => {
-        const eventId = `evt_violation${name}`;
-        storage.events.append({
-          eventId,
-          projectId: storage.manifest.projectId,
-          runId: `run_violation${name}`,
-          sessionId: `ses_violation${name}`,
-          type: "knowledge.rule.violation_observed",
-          schemaVersion: 20,
-          occurredAt,
-          actor: { kind: "system" },
-          policyVersion: sha256("lervo.knowledge-store.v1"),
-          payload: {
-            projectId: storage.manifest.projectId,
-            ruleId: of,
-            source: "check_failed",
-            evidenceRef: `chk_${name}`,
-            occurredAt,
-          },
-        });
-        return eventId;
-      };
+      // Recorded the way Lervo records them: in this knowledge store, where a raise looks.
+      const violation = (name: string, of: string, occurredAt: string) =>
+        recordKnowledgeRuleViolation(
+          storage,
+          { ruleId: of, source: "check_failed", evidenceRef: `chk_${name}` },
+          new Date(occurredAt),
+        );
       const recent = ["1", "2", "3"].map((name) =>
         violation(name, ruleId, "2026-11-30T10:00:00.000Z"),
       );
       const other = violation("other", `rule_${"b".repeat(24)}`, "2026-11-30T10:00:00.000Z");
       const old = violation("old", ruleId, "2026-10-01T10:00:00.000Z");
+      // A rule the store does not hold has no violations to record.
+      expect(() =>
+        violation("ghost", `rule_${"c".repeat(24)}`, "2026-11-30T10:00:00.000Z"),
+      ).toThrow(expect.objectContaining({ code: "knowledge_rule_missing" }));
       const raise = (evidenceRefs: string[]) =>
         changeKnowledgeRule(storage, {
           ruleId,

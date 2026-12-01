@@ -65,6 +65,7 @@ These events implement the rule lifecycle in [the rule lifecycle contract](rule-
 ### `knowledge.rule.violation_observed`
 
 - **Required fields:** `projectId`, `ruleId`, `source` (`check_failed`, `review_finding`, or `owner_restated`), and `evidenceRef` (the check result ID, the review finding ID, or the owner turn's `turnDigest`).
+- **Where:** the host knowledge store, through `recordKnowledgeRuleViolation`, which refuses a rule the store does not hold. A `required` raise checks its evidence only there, so a violation written to a repository's event store never counts.
 - **Failure meaning:** absence is no evidence that the rule was kept. Lervo counts only violations that it observed.
 
 ## Delivery
