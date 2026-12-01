@@ -121,9 +121,11 @@ Only a session with an agent identity (`LERVO_AGENT_ID`) receives memory, and on
 - **Against canon.** Canon wins over memory. The knowledge resident checks each `decision` and `feedback` entry against the active owner rules in force, two per cycle, through a governed no-capability call (`agent_memory_canon_check`). The call sees the entry and the rules, at most 24,000 characters of whole rules. An entry a rule decides differently gets a new version with `heldAgainstCanon` (the rule IDs, the rule-set digest, and the time):
   - Its text reaches no one; a read, action, or prompt it matches records it as omitted with `against_canon`.
   - Its own agent sees it first at session start, marked `(held: owner rule … decides differently; supersede it)`.
-  - Recording the subject again replaces it, and a rule change checks it again, which can release it.
+  - Recording the subject again with new text replaces it, and that version is checked on its own; a rule change checks it again, which can release it.
 
-  A check that could not finish changes nothing and runs again in a later cycle. Each entry is checked once per rule set.
+  - `show <subject>` prints it under `Held`, naming the rules, so its agent can supersede it; `show` lists it with `(held)`; `recall` names it without its text and records it as omitted with `against_canon`.
+
+  A check that could not finish is never passed. The call failing or its response not reading records `check_failed`; rules in force past the 24,000-character cap make a `consistent` verdict settle nothing and record `rules_over_cap`, while a contradiction still holds. A recorded failure is retried after 10 minutes, doubling up to a day, so it never takes the checks of other entries. Until a check settles it, the entry is delivered marked `(unchecked against owner rules: <reason>)`, with `not_checked_yet` before its first check and `rules_unreadable` when delivery could not read the rules. A hold is written only onto the version that was checked: an agent's newer version is checked on its own and never overwritten. Recording the same text again keeps a hold; only a check sets or releases it. Each entry is checked once per rule set.
 
 - **Stale marks.** Before delivery, each anchor's state is read:
   - A file's content hash and a plan item's state are read fresh, because both are local.
