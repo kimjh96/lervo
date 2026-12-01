@@ -24,6 +24,8 @@ function ports(overrides: Partial<ForgeObservationHookPorts> = {}) {
   const recorded: ForgeObservation[] = [];
   const closed: { toolUseId: string; endedAt: string }[] = [];
   const asked: string[] = [];
+  /** Markers left and not cleared, as `phase@occurredAt`. */
+  const markers = new Set<string>();
   const value: ForgeObservationHookPorts = {
     sessionAgent: async (_provider, sessionId) => {
       asked.push(`agent:${sessionId}`);
@@ -43,10 +45,17 @@ function ports(overrides: Partial<ForgeObservationHookPorts> = {}) {
       closed.push(...open.map(() => ({ toolUseId, endedAt })));
       return open.length > 0;
     },
+    mark: async (occurredAt, phase) => {
+      const marker = `${phase}@${occurredAt}`;
+      markers.add(marker);
+      return async () => {
+        markers.delete(marker);
+      };
+    },
     now: () => new Date(at),
     ...overrides,
   };
-  return { value, recorded, closed, asked };
+  return { value, recorded, closed, asked, markers };
 }
 
 const call = (
@@ -135,6 +144,40 @@ describe("the PostToolUse observation hook", () => {
     const unknown = { ...call(command, "orin-session", "toolu_3"), failed: true };
     expect(await observeForgeCommand(unknown, "claude", "/w", fake.value)).toEqual([]);
     expect(fake.recorded).toHaveLength(1);
+  });
+
+  it("clears its marker once the call is recorded, and leaves it when recording fails", async () => {
+    const command = "gh pr comment 908 -b done";
+    const recorded = ports();
+    await observeForgeCommand(start(command, "toolu_m1"), "claude", "/w", recorded.value);
+    expect(recorded.recorded).toHaveLength(1);
+    expect([...recorded.markers]).toEqual([]);
+    // The log's lock or write failed: the record is lost, the marker stays.
+    const failing = ports({
+      record: async () => {
+        throw new Error("lock not taken");
+      },
+    });
+    await expect(
+      observeForgeCommand(start(command, "toolu_m2"), "claude", "/w", failing.value),
+    ).rejects.toThrow("lock not taken");
+    expect([...failing.markers]).toEqual([`start@${at}`]);
+    // A lookup that fails at the call's end leaves an end marker.
+    const lost = ports({
+      sessionAgent: async () => {
+        throw new Error("timed out");
+      },
+    });
+    await expect(
+      observeForgeCommand(call(command, "orin-session"), "claude", "/w", lost.value),
+    ).rejects.toThrow("timed out");
+    expect([...lost.markers]).toEqual([`end@${at}`]);
+  });
+
+  it("leaves no marker for a call that cannot act on the forge", async () => {
+    const fake = ports();
+    await observeForgeCommand(start("ls -la", "toolu_m3"), "claude", "/w", fake.value);
+    expect([...fake.markers]).toEqual([]);
   });
 
   it("parses a PostToolUseFailure as a failed end", () => {
