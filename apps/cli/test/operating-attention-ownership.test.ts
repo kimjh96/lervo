@@ -183,6 +183,17 @@ describe("attention authority at consequential effects", () => {
       ageSeconds: 600,
       count: 2,
     },
+    agent_memory_unattributed: {
+      ...base,
+      kind: "agent_memory_unattributed",
+      state: "action_required",
+      itemId: "agent_memory_unattributed",
+      reason: "launch_records_unreadable",
+      since: healthNow.toISOString(),
+      ageSeconds: 60,
+      captures: 2,
+      deliveries: 5,
+    },
     workspace_worktree_foreign: {
       ...base,
       kind: "workspace_worktree_foreign",
@@ -236,6 +247,39 @@ describe("attention authority at consequential effects", () => {
       detail: null,
       observedAt: healthNow.toISOString(),
     },
+    conversations_cleaned: {
+      ...base,
+      kind: "conversations_cleaned",
+      state: "informational",
+      itemId: "cleaned",
+      count: 2,
+      bytesFreed: 2048,
+      titles: ["Fix the footer", "Rename the role"],
+      since: healthNow.toISOString(),
+      lastRemovedAt: healthNow.toISOString(),
+    },
+    conversations_unrecoverable: {
+      ...base,
+      kind: "conversations_unrecoverable",
+      state: "informational",
+      itemId: "unrecoverable",
+      workspaceId: "wsp_kept",
+      path: "/work/kept",
+      title: "Keep the env",
+      reason: "ignored_files",
+      bytes: 1024,
+      since: healthNow.toISOString(),
+    },
+    conversation_cleanup_degraded: {
+      ...base,
+      kind: "conversation_cleanup_degraded",
+      state: "lervo_debt",
+      itemId: "degraded",
+      cause: "sweep_failed",
+      detail: null,
+      since: healthNow.toISOString(),
+      lastSeenAt: healthNow.toISOString(),
+    },
   } satisfies Record<OperatingAttentionItemV1["kind"], OperatingAttentionItemV1>;
 
   it.each([
@@ -258,6 +302,8 @@ describe("attention authority at consequential effects", () => {
     ["room_routing_unreadable", "owner", true],
     // The hosted launch records are the owner's host file; Lervo never rewrites them.
     ["commitment_gate_unchecked", "owner", true],
+    // No agent is known, so only the owner can look at the launch records.
+    ["agent_memory_unattributed", "owner", true],
     // The directory may hold an agent's work, so only the owner restores or moves it.
     ["workspace_worktree_foreign", "owner", true],
     // The resident hosts the owner's work, so only the owner chooses when it restarts.
@@ -265,6 +311,10 @@ describe("attention authority at consequential effects", () => {
     ["knowledge_convergence_owner", "knowledge resident", false],
     ["knowledge_publication", "knowledge publisher", false],
     ["knowledge_convergence_continuity", "knowledge resident", false],
+    // ADR-0695: the sweep reports after the fact; a kept conversation is a notice, not a request.
+    ["conversations_cleaned", "conversation sweep", false],
+    ["conversations_unrecoverable", "conversation sweep", false],
+    ["conversation_cleanup_degraded", "conversation sweep", false],
   ] as const)("classifies %s through structured effects", (kind, actor, requiresUserAction) => {
     expect(attributeOperatingAttention(items[kind], healthNow)).toMatchObject({
       requiresUserAction,

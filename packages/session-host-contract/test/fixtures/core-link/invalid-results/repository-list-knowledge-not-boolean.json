@@ -1,0 +1,8 @@
+{
+  "command": "repository.list",
+  "result": {
+    "repositories": [
+      { "projectId": "prj_0123456789abcdef", "name": "argo", "knowledgeEmptyHost": "yes" }
+    ]
+  }
+}

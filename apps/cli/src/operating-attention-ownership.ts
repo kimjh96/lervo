@@ -94,6 +94,7 @@ export function attributeOperatingAttention(
     case "git_index_lock_stale":
     case "room_routing_unreadable":
     case "commitment_gate_unchecked":
+    case "agent_memory_unattributed":
     case "workspace_worktree_foreign":
     case "cli_resident_stale":
       ({ actor, consequence, waitingSince, recommendation, inspectCommand } = ownerStep(item));
@@ -134,6 +135,12 @@ export function attributeOperatingAttention(
     // The resident retries a knowledge lifecycle issue within its delegation: the defaults hold.
     case "knowledge_lifecycle":
       break;
+    // ADR-0695: the sweep reports after the fact; nothing waits for the owner but its own file.
+    case "conversations_cleaned":
+    case "conversations_unrecoverable":
+    case "conversation_cleanup_degraded":
+      ({ actor, consequence, waitingSince, recommendation } = conversationCleanupStep(item));
+      break;
     default: {
       // Every kind is handled above; a new kind fails to compile here until it names its owner.
       const unhandled: never = item;
@@ -141,6 +148,26 @@ export function attributeOperatingAttention(
     }
   }
   if (prior?.waitingSince) waitingSince = prior.waitingSince;
+  return attributed(
+    item,
+    { actor, consequence, recommendation, inspectCommand, waitingSince },
+    now,
+  );
+}
+
+/** The item with its attribution: the owner acts only when a consequence is the owner's. */
+function attributed(
+  item: OperatingAttentionItemV1,
+  step: {
+    actor: string;
+    consequence: string | null;
+    recommendation: string;
+    inspectCommand: string;
+    waitingSince: string | null;
+  },
+  now: Date,
+): OperatingAttentionItemV1 {
+  const { actor, consequence, recommendation, inspectCommand, waitingSince } = step;
   const requiresUserAction = consequence !== null && item.state !== "stale";
   const attribution: RepositoryHealthAttentionV1 = {
     itemId: item.itemId,
@@ -170,12 +197,73 @@ export function attributeOperatingAttention(
   };
 }
 
+const CLEANUP_RECOVERY: Readonly<Record<string, string>> = {
+  gh_missing: "Install gh and sign in with gh auth login to judge conversations by pull requests",
+  gh_failed: "Judge by the default branch alone and retry gh on the next sweep",
+  sweep_failed: "Retry the conversation sweep on the next sweep",
+  sweep_interrupted: "Continue on the next sweep; lervo workspace sweep acknowledge clears this",
+  older_rules: "Skip sweeps until the older resident restarts on the installed version",
+  report_unreadable: "Move conversation-cleanup.json aside, keeping its restore commands",
+};
+
+/** ADR-0695: who acts on the conversation sweep's items, and what they do. */
+function conversationCleanupStep(
+  item: Extract<
+    OperatingAttentionItemV1,
+    {
+      kind:
+        "conversations_cleaned" | "conversations_unrecoverable" | "conversation_cleanup_degraded";
+    }
+  >,
+) {
+  const actor = "conversation sweep";
+  if (item.kind === "conversations_cleaned")
+    return {
+      actor,
+      consequence: null,
+      waitingSince: item.since,
+      recommendation: `Mention the ${item.count} removed conversations in the turn report; lervo workspace sweep acknowledge marks them seen`,
+    };
+  if (item.kind === "conversations_unrecoverable")
+    return {
+      actor,
+      consequence: null,
+      waitingSince: item.since,
+      recommendation: `Keep ${item.path} (${item.reason}); Lervo never removes it`,
+    };
+  return {
+    actor,
+    consequence:
+      item.cause === "gh_missing"
+        ? "credentials"
+        : item.cause === "report_unreadable"
+          ? "owner_host_file"
+          : null,
+    waitingSince: item.since,
+    recommendation: CLEANUP_RECOVERY[item.cause] ?? "Retry on the next sweep",
+  };
+}
+
 /** How long an item has waited, or null when its start is unknown, unreadable, or in the future. */
 function waitedMilliseconds(waitingSince: string | null, now: Date): number | null {
   if (waitingSince === null) return null;
   const since = Date.parse(waitingSince);
   if (!Number.isFinite(since) || since > now.getTime()) return null;
   return Math.max(0, now.getTime() - since);
+}
+
+/** ADR-0561: a held foreground effect is Lervo debt retried by the next run, never owner work. */
+function heldEffectStep(item: Extract<OperatingAttentionItemV1, { kind: "held_effect" }>) {
+  return {
+    actor: item.effect === "capability_install" ? "capability installer" : "repository upgrade",
+    waitingSince: item.since,
+    recommendation:
+      item.reasonCode === "owner_hold" || item.reasonCode === "owner_restored"
+        ? "Held by the owner; lervo repository release --root <repository> releases it"
+        : `Retry ${item.subject} once its plan or provider changes`,
+    inspectCommand:
+      item.effect === "capability_install" ? "lervo capability list" : "lervo upgrade",
+  };
 }
 
 /**
@@ -190,6 +278,7 @@ function ownerStep(
         | "git_index_lock_stale"
         | "room_routing_unreadable"
         | "commitment_gate_unchecked"
+        | "agent_memory_unattributed"
         | "workspace_worktree_foreign"
         | "cli_resident_stale";
     }
@@ -204,8 +293,9 @@ function ownerStep(
       recommendation: `Restore ${item.path} as a worktree of the repository, or move it away`,
       inspectCommand: ATTENTION,
     };
-  // ADR-0696: the hosted launch records are the owner's host file; Lervo never rewrites them.
-  if (item.kind === "commitment_gate_unchecked")
+  // ADR-0696 and ADR-0693: the hosted launch records are the owner's host file; Lervo never
+  // rewrites them, and a hook cannot repair them, so only the owner can look at them.
+  if (item.kind === "commitment_gate_unchecked" || item.kind === "agent_memory_unattributed")
     return {
       actor: "owner",
       consequence: "owner_host_file",
@@ -238,20 +328,6 @@ function ownerStep(
         recommendation: `Restart ${CLI_RESIDENT_LABEL[item.resident]} (pid ${item.processId}) when you choose`,
         inspectCommand: ATTENTION,
       };
-}
-
-/** ADR-0561: a held foreground effect is Lervo debt retried by the next run, never owner work. */
-function heldEffectStep(item: Extract<OperatingAttentionItemV1, { kind: "held_effect" }>) {
-  return {
-    actor: item.effect === "capability_install" ? "capability installer" : "repository upgrade",
-    waitingSince: item.since,
-    recommendation:
-      item.reasonCode === "owner_hold" || item.reasonCode === "owner_restored"
-        ? "Held by the owner; lervo repository release --root <repository> releases it"
-        : `Retry ${item.subject} once its plan or provider changes`,
-    inspectCommand:
-      item.effect === "capability_install" ? "lervo capability list" : "lervo upgrade",
-  };
 }
 
 /** ADR-0656: Hub coordinates this host cannot use without a credential are a credential notice. */

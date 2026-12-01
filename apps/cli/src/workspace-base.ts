@@ -30,6 +30,25 @@ export const WORKSPACE_BASE_NOTICES = [
 ] as const;
 export type WorkspaceBaseNotice = (typeof WORKSPACE_BASE_NOTICES)[number];
 
+/**
+ * The commit a workspace branched from and why (Lervo ADE sessions, "The workspace's base"):
+ * identifiers and ref names only.
+ */
+export interface HostedWorkspaceBase {
+  commit: string;
+  source: "upstream" | "local";
+  upstream: string | null;
+  /**
+   * Unpublished knowledge commits replayed on the branch, those whose change the branch already
+   * held, and, when the replay was dropped, all of them as skipped.
+   */
+  replayed: string[];
+  skipped: string[];
+  carried: string[];
+  /** Why the workspace started without something; `replay_incomplete` dropped the replay. */
+  notice: WorkspaceBaseNotice | "replay_incomplete" | null;
+}
+
 /** The repository's default branch, and where its local tip and upstream are. */
 export interface DefaultBranch {
   readonly branch: string;

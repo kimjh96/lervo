@@ -9,7 +9,7 @@ import { inspectEventWriterCoordinate } from "@lervo/project";
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
 import { roomBlock } from "./room-context.js";
-import { knowledgeAgentId, knowledgeConversationId } from "./terminal-knowledge-hooks.js";
+import { memorySessionAgent } from "./memory-session-agent.js";
 import { terminalProviderSessionDigest } from "./terminal-event-coordinates.js";
 import { TERMINAL_HOOK_BUDGET_MS, withinTerminalDeadline } from "./terminal-hook-budget.js";
 import type { ParsedSessionStartInput } from "./terminal-hook-contract.js";
@@ -90,27 +90,39 @@ export async function answerSessionStart(
   provider: TerminalIntegrationProvider,
   input: ParsedSessionStartInput,
   startedAt: number,
+  environment: NodeJS.ProcessEnv = process.env,
 ): Promise<void> {
   const additionalContext = await withinTerminalDeadline(
     startedAt + TERMINAL_HOOK_BUDGET_MS,
-    async () =>
-      prepareTerminalSessionStart({
-        // The base block, its rules, and the session's epoch belong to the repository.
-        ...(await resolveTerminalRoots(io.cwd).then(({ evidenceRoot, executionRoot }) => ({
-          root: evidenceRoot,
-          executionRoot,
-        }))),
+    async () => {
+      // The base block, its rules, and the session's epoch belong to the repository.
+      const { evidenceRoot, executionRoot } = await resolveTerminalRoots(io.cwd);
+      const now = new Date();
+      // ADR-0693: the session's agent and conversation from its launch record, never the hook
+      // process's environment; records that do not read deliver no agent's memory, and say so.
+      const agent = await memorySessionAgent({
+        root: evidenceRoot,
+        provider,
+        providerSessionId: input.providerSessionId,
+        occasion: "delivery",
+        occurredAt: now.toISOString(),
+        environment,
+      });
+      return prepareTerminalSessionStart({
+        root: evidenceRoot,
+        executionRoot,
         provider,
         session: input,
-        agentId: knowledgeAgentId(process.env),
-        conversationId: knowledgeConversationId(process.env),
+        agentId: agent?.agentId ?? null,
+        conversationId: agent?.conversationId ?? null,
         deadline: startedAt + TERMINAL_HOOK_BUDGET_MS,
-        now: new Date(),
-      }),
+        now,
+      });
+    },
   ).catch(() => null);
   // A hosted session with an agent also learns its conversation (Lervo ADE rooms).
   const room =
-    process.env.LERVO_AGENT_ID === undefined
+    environment.LERVO_AGENT_ID === undefined
       ? null
       : await withinTerminalDeadline(startedAt + TERMINAL_HOOK_BUDGET_MS, () =>
           roomBlock(input.providerSessionId),
