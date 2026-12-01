@@ -29,6 +29,7 @@ Lervo's agents work as a team on one repository, under an owner who decides and 
    - a rule offer, when it is a standing instruction, named in the owner's learned notice.
 
    Nothing waits for the owner: the entry already reaches the whole team. It becomes an owner rule only when the owner states it, because an owner rule is what the owner said. An entry that stops holding goes dormant with its evidence. Hermes refines the skills one agent wrote; in Lervo, memory is also the path by which agents' lessons become the team's canon.
+
 3. **Deliver at the right moment, unasked.** Entries arrive before the read or action their scope or anchors match, as owner rules already do ([delivery](delivery.md)). Within one budget and once per session, the agent gets them before it thinks to search. Search-on-demand recall, as in Hermes and Letta, is the fallback, not the main path.
 4. **Judge by effect.**
    - Every entry's delivery, reach, and use are recorded.
