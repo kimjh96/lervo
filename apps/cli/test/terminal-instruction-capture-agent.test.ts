@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { requireOwnerTerminal } from "../src/agent-memory-caller.js";
 import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
+import { PAUSED_SUMMARY } from "../src/room-envelope.js";
 import { queueTerminalOwnerTurn } from "../src/terminal-instruction-capture.js";
 
 // ADR-0693 decision 2: which owner turns are addressed to an agent, from its launch record.
@@ -75,6 +76,14 @@ describe("owner turns addressed to an agent (ADR-0693 decision 2)", () => {
     const envelope =
       "[Lervo room] From Orin (Adversarial Reviewer):\nYou pushed without running tests; don't.";
     expect(await queue(root, envelope)).toBe(true);
+    const [queued] = await listQueuedInstructionCaptures(root);
+    expect(queued?.addressedAgentId).toBeUndefined();
+  });
+
+  it("never addresses Lervo's paused-exchange summary", async () => {
+    const root = await repository();
+    await launch();
+    expect(await queue(root, PAUSED_SUMMARY)).toBe(true);
     const [queued] = await listQueuedInstructionCaptures(root);
     expect(queued?.addressedAgentId).toBeUndefined();
   });

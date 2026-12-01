@@ -98,7 +98,8 @@ export async function noticeOwnerAct(
     effect: act.kind === "promote" ? "agent_memory_promoted" : "agent_memory_retired",
     targets: digest === null ? [act.itemId] : [act.itemId, digest],
     reason: `lervo agent memory ${act.kind} ${act.itemId} ran from ${digest === null ? "a terminal with no provider session" : `provider session ${digest.slice(0, 19)}`}; the owner-terminal check refuses only sessions it recognises as an agent's`,
-    crossCheck: { reviewers: ["owner terminal check, best effort"], verdict: "passed" },
+    // An owner act is not cross-checked; the notice says so rather than naming a check.
+    crossCheck: { reviewers: [], verdict: "not_cross_checked_owner_act" },
     undo: act.undo,
   });
 }
