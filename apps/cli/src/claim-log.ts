@@ -10,6 +10,8 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { openSqliteDatabase } from "@lervo/sqlite-connection";
 
+import type { ClaimBranch } from "./claim-contract.js";
+
 import { hostedLaunchRecordsPath } from "./hosted-launch-records.js";
 
 /** The most entries one conversation keeps; the oldest go first. */
@@ -38,6 +40,11 @@ export interface ClaimLogEntry {
    */
   readonly heldPaths?: readonly string[];
   readonly holder: { readonly agentId: string; readonly workspaceId: string | null } | null;
+  /**
+   * The branch a branch claim refused or deferred: the command's target as the adapter read it,
+   * and the remote and branch Lervo resolved it to. Its `paths` are then empty.
+   */
+  readonly branch?: ClaimBranch;
   readonly state: ClaimLogState;
   readonly createdAt: string;
   readonly updatedAt: string;
@@ -60,6 +67,8 @@ interface Row {
   paths: string;
   /** Absent in a log created before held paths, until a writer adds the column. */
   held_paths?: string | null;
+  /** Absent in a log created before branch claims, until a writer adds the column. */
+  branch?: string | null;
   holder_agent_id: string | null;
   holder_workspace_id: string | null;
   state: string;
@@ -82,27 +91,30 @@ const entryOf = (row: Row): ClaimLogEntry => ({
     row.holder_agent_id === null
       ? null
       : { agentId: row.holder_agent_id, workspaceId: row.holder_workspace_id },
+  ...(row.branch === undefined || row.branch === null
+    ? {}
+    : { branch: JSON.parse(row.branch) as ClaimBranch }),
   state: row.state as ClaimLogState,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
 });
 
-function hasHeldPathsColumn(database: DatabaseSync): boolean {
+function hasColumn(database: DatabaseSync, name: string): boolean {
   const columns = database.prepare("PRAGMA table_info(claims)").all() as { name: string }[];
-  return columns.some((column) => column.name === "held_paths");
+  return columns.some((column) => column.name === name);
 }
 
 /**
- * Adds `held_paths` to a log created before it; a reader of such a log sees no held paths. Two
+ * Adds `held_paths` or `branch` to a log created before it; a reader of such a log sees none. Two
  * hooks may open such a log at once and both try the addition: the one that loses finds the column
  * the other added and goes on, since a failed open would let a refused write go ahead as deferred.
  */
-function addHeldPathsColumn(database: DatabaseSync): void {
-  if (hasHeldPathsColumn(database)) return;
+function addColumn(database: DatabaseSync, name: "held_paths" | "branch"): void {
+  if (hasColumn(database, name)) return;
   try {
-    database.exec("ALTER TABLE claims ADD COLUMN held_paths TEXT");
+    database.exec(`ALTER TABLE claims ADD COLUMN ${name} TEXT`);
   } catch (error) {
-    if (!hasHeldPathsColumn(database)) throw error;
+    if (!hasColumn(database, name)) throw error;
   }
 }
 
@@ -144,7 +156,8 @@ export class ClaimLog {
         CREATE INDEX IF NOT EXISTS claims_tool_use ON claims (session_id, tool_use_id);
         CREATE INDEX IF NOT EXISTS claims_conversation ON claims (workspace_id, created_at);
       `);
-      addHeldPathsColumn(database);
+      addColumn(database, "held_paths");
+      addColumn(database, "branch");
     } catch (error) {
       database.close();
       throw error;
@@ -184,9 +197,9 @@ export class ClaimLog {
       this.database
         .prepare(
           `INSERT INTO claims (claim_id, workspace_id, session_id, tool_use_id, decision, code,
-             paths, held_paths, holder_agent_id, holder_workspace_id, state, created_at,
+             paths, held_paths, branch, holder_agent_id, holder_workspace_id, state, created_at,
              updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           recorded.claimId,
@@ -197,6 +210,7 @@ export class ClaimLog {
           recorded.code,
           JSON.stringify(recorded.paths),
           recorded.heldPaths === undefined ? null : JSON.stringify(recorded.heldPaths),
+          recorded.branch === undefined ? null : JSON.stringify(recorded.branch),
           recorded.holder?.agentId ?? null,
           recorded.holder?.workspaceId ?? null,
           recorded.state,
@@ -232,6 +246,22 @@ export class ClaimLog {
   /** A session's deferrals since `since`, oldest first. */
   deferredSince(sessionId: string, since: string): ClaimLogEntry[] {
     return this.since(sessionId, "deferred", since);
+  }
+
+  /**
+   * A session's branch claims that went ahead unchecked and that Lervo has not checked since,
+   * oldest first. None in a log from before branch claims.
+   */
+  uncheckedBranchesOf(sessionId: string): ClaimLogEntry[] {
+    if (!hasColumn(this.database, "branch")) return [];
+    return (
+      this.database
+        .prepare(
+          `SELECT * FROM claims WHERE session_id = ? AND state = 'deferred' AND branch IS NOT NULL
+           ORDER BY created_at, rowid`,
+        )
+        .all(sessionId) as unknown as Row[]
+    ).map(entryOf);
   }
 
   /**
@@ -298,6 +328,17 @@ export class ClaimLog {
       .prepare("UPDATE claims SET state = ?, updated_at = ? WHERE claim_id = ?")
       .run(state, at.toISOString(), claimId);
     return true;
+  }
+
+  /**
+   * Marks that Lervo tried a claim again without changing its state, so a later reader can tell a
+   * first try from a repeated one. False when no such claim is kept.
+   */
+  touch(claimId: string, at = new Date()): boolean {
+    const result = this.database
+      .prepare("UPDATE claims SET updated_at = ? WHERE claim_id = ?")
+      .run(at.toISOString(), claimId);
+    return result.changes > 0;
   }
 
   close(): void {
