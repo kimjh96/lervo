@@ -379,6 +379,7 @@ describe("who acts, as only the launch records say (ADR-0696 part 1)", () => {
       });
       expect(check.sessionDigest).toBeUndefined();
     }
+    expect((await checks(root)).some((check) => check.outcome === "allowed")).toBe(false);
   });
 
   it("lets the Git hook and the claim check run unchecked, and records them so", async () => {
@@ -413,6 +414,30 @@ describe("who acts, as only the launch records say (ADR-0696 part 1)", () => {
       ["claim", "lervo_cli", "failed_open"],
       ["claim", "lervo_cli", "failed_open"],
     ]);
+    // Nothing the unknown session did passed as a person's allowed action.
+    expect((await checks(root)).some((check) => check.outcome === "allowed")).toBe(false);
+  });
+
+  it("refuses an acknowledgement whose session's launch records do not read", async () => {
+    // `ack` would otherwise record an acknowledgement for an agent no record names.
+    const root = await repository();
+    await corruptLaunchRecords();
+    const refused = io(root);
+    expect(await runKnowledgeAck(["--version", "0"], refused.value, agentEnvironment())).toBe(1);
+    expect(refused.stderr.join("")).toContain(
+      "could not read the launch records that name this session's agent",
+    );
+    expect(await storeEvents(root, "knowledge.delivery.acknowledged")).toEqual([]);
+    // With `LERVO_AGENT_ID` set as well, it still names no one.
+    const withVariable = io(root);
+    expect(
+      await runKnowledgeAck(
+        ["--version", "0"],
+        withVariable.value,
+        agentEnvironment({ CLAUDE_CODE_SESSION_ID: session, LERVO_AGENT_ID: agentId }),
+      ),
+    ).toBe(1);
+    expect(await storeEvents(root, "knowledge.delivery.acknowledged")).toEqual([]);
   });
 
   it("finds the agent of a session nested in another, which names both provider variables", async () => {
