@@ -12,20 +12,17 @@ export type TerminalEpochCause = ParsedSessionStartInput["source"];
 
 /**
  * One provider session's context epoch (ADR-0562 section 4), host-private and replaced by the next
- * session start. It records what the session start's base block delivered: the base precedes every
- * prompt of the epoch, so a rewind or a blocked prompt cannot take it from the model. Prompts do not
- * read it yet; leaving out what the base delivered waits for the resident to prove from the
- * transcript that the base is still in the model's context.
+ * session start. The base block names its id, so its transcript record can be found later. What
+ * the session received of the owner rules is the knowledge delivery state's (ADR-0687), not the
+ * epoch's: the base carries only the rules every action needs.
  */
 export interface TerminalContextEpoch {
-  schemaVersion: 2;
+  schemaVersion: 3;
   /** Named in the base block, so the transcript record of that block can be found. */
   epochId: string;
   provider: TerminalIntegrationProvider;
   cause: TerminalEpochCause;
   startedAt: string;
-  /** Owner rules the base delivered whole: repository path to the hash of the exact section. */
-  baseRules: Record<string, string>;
   /** The transcript size when the session start ran; its base block appears after this offset. */
   transcriptOffset: number;
 }
@@ -33,11 +30,8 @@ export interface TerminalContextEpoch {
 const EPOCH_SEGMENTS = [".lervo", "state", "terminal-integration", "epochs"] as const;
 /** Epoch files kept per checkout; the oldest go first, so a long-lived host never grows them. */
 const MAXIMUM_EPOCHS = 256;
-/** Matches the instruction packing bound. */
-const MAXIMUM_RULES = 64;
 /** A temporary file this old belongs to a writer that did not finish. */
 const ABANDONED_TEMPORARY_MS = 60_000;
-const RULE_PATH = /^docs\/instructions\/generated\/[A-Za-z0-9_.-]+\.md$/u;
 
 export function terminalEpochPath(
   root: string,
@@ -133,21 +127,4 @@ export async function removeTerminalContextEpoch(
 ): Promise<void> {
   if ((await epochDirectory(root, false)) === null) return;
   await rm(terminalEpochPath(root, provider, providerSessionId), { force: true });
-}
-
-/** The exact-section hash `baseRules` keys on, so a changed applicability header also counts. */
-export function terminalSectionHash(text: string): string {
-  return sha256(text);
-}
-
-/** The base rules to record: only whole sections that reached the delivered base. */
-export function baseRulesDelivered(
-  sections: readonly { path: string; text: string }[],
-  base: string,
-): Record<string, string> {
-  const rules: Record<string, string> = {};
-  for (const section of sections.slice(0, MAXIMUM_RULES))
-    if (RULE_PATH.test(section.path) && base.includes(section.text))
-      rules[section.path] = terminalSectionHash(section.text);
-  return rules;
 }

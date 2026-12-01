@@ -1,7 +1,7 @@
 # Knowledge store rollout
 
 Status: `active`
-As of: 2026-11-30
+As of: 2026-12-01
 
 This page lists the implementation pull requests for [ADR-0687](../../../decisions/knowledge/store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md) and the documents each one updates. [Migration](migration.md) defines what the last steps do.
 
@@ -10,7 +10,9 @@ This page lists the implementation pull requests for [ADR-0687](../../../decisio
 Each step is its own pull request, reviewed by Orin, with CLI release intent.
 
 1. The store, versions, single writer, conflict rule, events, `lervo knowledge rules`, `skills`, and `ack`, the authority flag, and the B1, B2, and B5 find fixes.
-2. Delivery and enforcement (with Juno): adapter capabilities, the session-start set, change delivery at the next tool call with its latency measurement, the Git hooks, `PreToolUse` deny, and the B3 and B5 omission tests.
+2. Delivery and enforcement (with Juno), in two pull requests:
+   - 2a, delivery: adapter capabilities, the session-start set, the per-session delivered set and its reset on compaction, selection by scope, weight, and relevance within the budgets, `omittedRules`, the pre-tool hook on the first read and before a commit, push, merge, or claim, the once-per-scope deny, the same selection over a repository's rule files while its authority is `repository`, the used share per rule, repository, and adapter, and the B3 and B5 omission tests.
+   - 2b, enforcement: change delivery at the next tool call with its latency measurement, the acknowledgement gate, the Git hooks, and the Codex `.codex/hooks.json` entry.
 3. The Hub writer, read-only replicas, the 15-second heartbeat and reachability, the write outbox for held rules and messages, causal request chains, and history merging.
 4. Writers made authority-aware: intake, canonicalization, normalization, freshness proposals, and practice, each routed by `knowledgeOwnerWriteRoute`, which PR 1 adds; a held route queues the rule with `knowledge_writer_upgrade_pending` attention. Capacity parking removed.
 5. The `lervo upgrade` knowledge-store step: plan, apply, verify, restore, history import, the alias table, store export and import, the empty-store notice in the CLI and the ADE, store-mode CI lint, the frozen list, and B4.

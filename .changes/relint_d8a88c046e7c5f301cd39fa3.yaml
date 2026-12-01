@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_d8a88c046e7c5f301cd39fa3"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Deliver owner rules where needed (ADR-0687): session start brings only required unscoped rules; a Claude pre-tool hook brings path rules on first read and action rules before commit, push, merge, or claim, once per session; `knowledge rules usage` shows used share."

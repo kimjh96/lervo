@@ -6,10 +6,13 @@ import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   GENERATED_DURABLE_INSTRUCTION_DIRECTORY,
   knowledgeAuthority,
+  knowledgeRuleProfile,
+  knowledgeRuleSetDigest,
   knowledgeRuleTitle,
   knowledgeSkillSummary,
   sha256,
   type KnowledgeAuthority,
+  type KnowledgeRuleProfile,
 } from "@lervo/repository-knowledge";
 
 import { readKnowledgeContent, readKnowledgeStore } from "./knowledge-store.js";
@@ -154,6 +157,73 @@ export async function readKnowledgeRule(
         : await decode(conflict.proposedContentHash),
     );
   return { text: await decode(item.contentHash), pending };
+}
+
+/** The owner rules delivery chooses from, with the version and rule set every delivery names. */
+export interface DeliverableKnowledgeRules {
+  authority: KnowledgeAuthority;
+  /** The store version; while the repository holds the rules it names the store all the same. */
+  version: number;
+  /** The digest of the rules' text, which acknowledgements compare. */
+  ruleSetDigest: string;
+  rules: KnowledgeRuleProfile[];
+  /** Rule files or items that could not be read, by id; never guessed at. */
+  unreadable: string[];
+}
+
+/**
+ * Every owner rule of the current authority with its full text, for delivery (ADR-0687, delivery).
+ * While the repository holds its rules, delivery reads its rule files through the same selection.
+ */
+export async function readDeliverableKnowledgeRules(
+  storage: KnowledgeStoreStorage,
+  executionRoot: string,
+): Promise<DeliverableKnowledgeRules> {
+  const ledger = readKnowledgeStore(storage);
+  const authority = knowledgeAuthority(ledger, storage.manifest.projectId);
+  const sources: { ruleId: string; read: () => Promise<Uint8Array | null> }[] =
+    authority === "repository"
+      ? (await repositoryRuleNames(executionRoot)).map((name) => ({
+          ruleId: name.slice(0, -".md".length),
+          read: () =>
+            boundedRead(resolve(executionRoot, GENERATED_DURABLE_INSTRUCTION_DIRECTORY, name)),
+        }))
+      : [...ledger.items.values()]
+          .filter((item) => item.kind === "owner_rule")
+          .sort((left, right) => (left.itemId < right.itemId ? -1 : 1))
+          .map((item) => ({
+            ruleId: item.itemId,
+            read: () => readKnowledgeContent(storage, item.contentHash).catch(() => null),
+          }));
+  const rules: KnowledgeRuleProfile[] = [];
+  const unreadable: string[] = [];
+  for (const [index, bytes] of (
+    await Promise.all(sources.map((source) => source.read()))
+  ).entries()) {
+    const { ruleId } = sources[index]!;
+    const profile =
+      bytes === null
+        ? null
+        : knowledgeRuleProfile(ruleId, new TextDecoder().decode(bytes), sha256(bytes));
+    if (profile === null) unreadable.push(ruleId);
+    else rules.push(profile);
+  }
+  return {
+    authority,
+    version: ledger.version,
+    ruleSetDigest:
+      authority === "store"
+        ? ledger.ruleSetDigest
+        : knowledgeRuleSetDigest(
+            rules.map((rule) => ({
+              itemId: rule.ruleId,
+              kind: "owner_rule" as const,
+              contentHash: rule.contentHash,
+            })),
+          ),
+    rules,
+    unreadable,
+  };
 }
 
 /** Learned skills in the store; before migration they are still the repository's own files. */

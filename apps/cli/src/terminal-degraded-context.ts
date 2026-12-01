@@ -26,7 +26,8 @@ export async function prepareTerminalBaseContext(
  * The base lines and the owner-rule sections packed into them, within `ruleBytes`. `abandoned`
  * says a read reached the deadline: its work may still be running. Owner rules and
  * the store come from the repository at `root`; the workstream is the one `checkoutRoot`'s branch
- * continues, which a linked worktree passes.
+ * continues, which a linked worktree passes. With `ruleBytes` 0 no rule is read: knowledge
+ * delivery brings the rules (ADR-0687), and only a failed hook's fallback packs them here.
  */
 export async function prepareTerminalBaseParts(
   root: string,
@@ -44,13 +45,15 @@ export async function prepareTerminalBaseParts(
         (await loadRepositoryKnowledgePolicy(root)).publication.language,
       ),
     ),
-    withinTerminalDeadline(deadline, () =>
-      prepareAppliedInstructionContext({
-        repositoryRoot: root,
-        expectedPaths: null,
-        maximumBytes: ruleBytes,
-      }),
-    ),
+    ruleBytes === 0
+      ? Promise.resolve(null)
+      : withinTerminalDeadline(deadline, () =>
+          prepareAppliedInstructionContext({
+            repositoryRoot: root,
+            expectedPaths: null,
+            maximumBytes: ruleBytes,
+          }),
+        ),
     withinTerminalDeadline(deadline, async () => {
       const storage = await openProjectStorage(root);
       try {
@@ -69,7 +72,7 @@ export async function prepareTerminalBaseParts(
   const lines = [TERMINAL_AGENTS_POINTER];
   let rules: PackedInstructionSection[] = [];
   if (publication.status === "fulfilled") lines.push(publication.value);
-  if (instructions.status === "fulfilled") {
+  if (instructions.status === "fulfilled" && instructions.value !== null) {
     const { report, context, sections } = instructions.value;
     rules = sections;
     lines.push(

@@ -19,14 +19,18 @@ export {
   KnowledgeStoreError,
   readKnowledgeContent,
   readKnowledgeStore,
+  recordKnowledgeDelivery,
+  type KnowledgeDeliveryRecord,
   writeKnowledge,
   type KnowledgeStoreErrorCode,
 } from "./knowledge-store.js";
 export {
   listKnowledgeRules,
   listKnowledgeSkills,
+  readDeliverableKnowledgeRules,
   readKnowledgeRule,
   readKnowledgeSkill,
+  type DeliverableKnowledgeRules,
   type KnowledgeRuleEntry,
   type KnowledgeRuleListing,
   type KnowledgeSkillEntry,
@@ -42,6 +46,7 @@ export {
   InstructionWithdrawalRefusedError,
   withdrawInstructionCandidate,
 } from "./instruction-candidate-withdrawal.js";
+export { measureKnowledgeStoreUse } from "./knowledge-use.js";
 export { hostModelSelectionDirectory, readHostModelSelection } from "./model-selection-host.js";
 export { TERMINAL_SKILL_EVENT_SCHEMA_VERSION } from "./terminal-skill-events.js";
 export { runAutonomousKnowledgeWorker } from "./worker.js";

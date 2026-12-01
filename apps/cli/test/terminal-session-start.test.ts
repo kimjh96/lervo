@@ -68,10 +68,10 @@ it("answers a compaction with the base block and starts a new epoch (ADR-0562)",
   const [file] = await readdir(directory);
   expect((await stat(join(directory, file!))).mode & 0o777).toBe(0o600);
   expect(JSON.parse(await readFile(join(directory, file!), "utf8"))).toMatchObject({
-    schemaVersion: 2,
+    // ADR-0687: what a session received is the knowledge delivery state's, not the epoch's.
+    schemaVersion: 3,
     provider: "claude",
     cause: "compact",
-    baseRules: {},
     transcriptOffset: 0,
   });
   // A later start of the same session replaces its epoch rather than adding one.

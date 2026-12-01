@@ -1,5 +1,5 @@
 /**
- * ADR-0687 (schema 19): every knowledge store payload field. Identifiers, digests, counts, and
+ * ADR-0687 (schema 19, written at 20): every knowledge store payload field. Identifiers, digests, counts, and
  * enumerated reasons only; no rule text, path, command text, or provider session id.
  */
 export const knowledgeStorePayloadAllowlists = {
@@ -51,9 +51,11 @@ export const knowledgeStorePayloadAllowlists = {
   "knowledge.delivery.recorded": [
     "sessionDigest",
     "agentId",
+    "adapter",
     "turnDigest",
     "version",
     "trigger",
+    "decision",
     "selectedRuleIds",
     "loadedRuleIds",
     "omittedRules",

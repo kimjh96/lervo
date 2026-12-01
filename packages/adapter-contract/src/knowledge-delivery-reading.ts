@@ -1,0 +1,37 @@
+// Knowledge delivery (ADR-0687, delivery): what a provider's pre-tool hook tells Lervo about a tool
+// call, and how the provider takes Lervo's answer. Core chooses what to deliver; an adapter only
+// classifies its provider's tool calls and declares the limits its provider has.
+
+/** What a tool call is about to do, as knowledge delivery selects rules for it. */
+export type KnowledgeToolCall =
+  /** Reads or searches these absolute paths, each a file or a directory. */
+  | { readonly kind: "read"; readonly paths: readonly string[] }
+  /** Writes these absolute paths. */
+  | { readonly kind: "write"; readonly paths: readonly string[] }
+  /** Runs a consequential action: `git commit`, `git push`, `gh pr merge`, or a Lervo claim. */
+  | { readonly kind: "action"; readonly action: "commit" | "push" | "merge" | "claim" };
+
+/** How a provider session can lose what it was told earlier. */
+export type KnowledgeSessionStartSource = "startup" | "resume" | "clear" | "compact";
+
+/** A provider's reading of its tool calls for knowledge delivery. */
+export interface KnowledgeDeliveryReading {
+  /**
+   * The largest hook output the provider takes into the model's context whole; longer output is
+   * cut or moved to a file.
+   */
+  readonly contextCharacterLimit: number;
+  /** The tools the pre-tool hook sends, as the hook's matcher takes them, such as `Read|Bash`. */
+  readonly knowledgeTools: string;
+  /**
+   * The session-start sources after which the model no longer holds what earlier hooks gave it,
+   * so the session's delivered set empties (delivery, "Once per session").
+   */
+  readonly contextResetSources: readonly KnowledgeSessionStartSource[];
+  /** What one tool call does, in order; empty for a call delivery has nothing to say about. */
+  toolCalls(toolName: string, input: unknown, workingDirectory: string): KnowledgeToolCall[];
+  /** The hook output that adds `context` to the model's context with the tool's result. */
+  contextAnswer(context: string): string;
+  /** The hook output that refuses the call with `reason`, which the model reads. */
+  denyAnswer(reason: string): string;
+}

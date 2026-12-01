@@ -64,7 +64,7 @@ describe("a turn that ended without a Stop hook (schema 12)", () => {
     const settled = { ...observed, completionResult: "not_checked", ending: "next_prompt" };
     const explicit = { ...observed, ending: "stop_hook" };
     for (const schemaVersion of [
-      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
     ]) {
       expect(validateSchema("event", envelope(schemaVersion, settled)).valid).toBe(
         schemaVersion >= 12,

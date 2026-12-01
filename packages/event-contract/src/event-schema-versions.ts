@@ -1,5 +1,5 @@
 export const readableEventSchemaVersions = [
-  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
+  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
 ] as const;
 /** An event schema version that every reader of this release accepts. */
 export type EventSchemaVersion = (typeof readableEventSchemaVersions)[number];
@@ -31,3 +31,9 @@ export const unobservedTurnEventSchemaVersion = 17 as const;
 export const leaseNarrowingEventSchemaVersion = 18 as const;
 /** The writer version that records the Lervo knowledge store and its delivery (ADR-0687). */
 export const knowledgeStoreEventSchemaVersion = 19 as const;
+/**
+ * The writer version the knowledge store writes. Schema 19 stays frozen as shipped in 0.76.0;
+ * knowledge store changes after it, such as the delivery's adapter and decision, are schema 20, so
+ * no 0.76.0 reader is ever asked to admit them (ADR-0687).
+ */
+export const knowledgeStoreWriteEventSchemaVersion = 20 as const;
