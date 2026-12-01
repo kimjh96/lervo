@@ -112,6 +112,10 @@ The sidebar footer holds the notices about Lervo itself: the session host, the H
 - **The Hub line waits for a Hub state.** "Hub unreachable", with "Last heard at {since}. Showing that state; new rules wait." as its detail, has its place and copy, but the ADE has no Hub connection state yet, so nothing shows it.
 - **Place.** The footer is the list's sibling under it, on the sidebar's own surface, with a `color.border.subtle` top border. The list scrolls above the border and never behind the footer. With no notice there is no footer and no border.
 
+#### Sidebar scroll edges
+
+The sidebar's list fades its rows over 24 px at an edge that hides rows: the top edge only while rows are hidden above, and the bottom edge, at the footer's border, only while more are below. A list that fits shows no fade. The fade is a mask, so it is the same on the sidebar's glass in both themes and adds no surface (owner-chosen mockup B, 2026-12-01). It comes and goes over `change` ([ADE motion](ade-motion.md), "Scroll edges").
+
 ### An agent's Markdown
 
 - **One line shows less.** An agent's message and a question's text render Markdown, and emphasis beside Korean, Japanese, or Chinese text follows the CommonMark CJK-friendly amendment, so `**"quoted"**를` is bold. A place that holds one line reads only inline Markdown. A question's header shows plain text. An option's label shows plain text with inline code in the mono face, so bold never competes with the selected state. An option's description shows bold, italic, strikethrough, and inline code. None of them shows a link as more than its text, and a mark a place leaves out shows as its text without the symbols ([Lervo ADE sessions](ade-sessions.md), "Questions").

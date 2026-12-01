@@ -9,6 +9,7 @@ import { Kbd } from "../../../ui/Kbd";
 import { ListRow } from "../../../ui/ListRow";
 import { type ShownItem, useDepartingInPlace } from "../../../ui/departing";
 import { useMoved, usePlaceKeys } from "../../../ui/moving";
+import { scrollEdgesClass, useScrollEdges } from "../../../ui/scroll-edges";
 import { useItemSpace } from "../../../ui/space";
 import { StatusDot } from "../../../ui/StatusDot";
 import { WorkingLabel } from "../../../ui/WorkingLabel";
@@ -336,9 +337,14 @@ export function WorkspaceList(props: {
   const moved = useMoved(ordered, placeKey, workspaceKey);
   const { projectId } = props;
   const shown = all.filter(({ item }) => projectId === null || item.projectId === projectId);
+  const scroller = useScrollEdges<HTMLElement>();
 
   return (
-    <section className={styles.list} aria-label={intl.formatMessage({ id: "workspaces.label" })}>
+    <section
+      ref={scroller}
+      className={`${styles.list} ${scrollEdgesClass}`}
+      aria-label={intl.formatMessage({ id: "workspaces.label" })}
+    >
       <NewWork />
       <Failures />
       {props.beforeRows}
