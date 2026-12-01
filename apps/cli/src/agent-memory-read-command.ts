@@ -1,0 +1,150 @@
+import { resolve } from "node:path";
+import { parseArgs } from "node:util";
+
+import { openKnowledgeStoreStorage } from "@lervo/project-storage";
+import { sha256, type AgentMemoryEntry } from "@lervo/repository-knowledge";
+import {
+  agentMemoryWritable,
+  readAgentMemory,
+  readKnowledgeStore,
+  recallAgentMemory,
+  recordKnowledgeDelivery,
+} from "@lervo/repository-knowledge-runtime";
+
+import { callerAgent } from "./agent-memory-caller.js";
+import { CommandFailure, writeCommandError } from "./command-error-output.js";
+import { resolveCommandRoots } from "./terminal-roots.js";
+import type { CliIo } from "./types.js";
+
+export const agentMemoryReadUsage = [
+  "  lervo agent memory show [<subject>] [--agent <agent-id>] [--root <path>] [--json]",
+  "  lervo agent memory recall <query> [--conversation <wsp-id>] [--agent <agent-id>] [--session <provider-session-id>] [--root <path>] [--json]",
+].join("\n");
+
+const WORKSPACE_ID = /^wsp_[a-f0-9]{24}$/u;
+const RECALL_LIMIT = 5;
+const NON_CANONICAL = "Non-canonical: your own earlier memory, not a rule or a decision record.";
+
+class AgentMemoryReadUsageError extends Error {}
+
+function source(entry: AgentMemoryEntry): string {
+  const conversation = entry.workspaceId ?? "no conversation";
+  const turn =
+    entry.source.workDigest === null ? "" : `, turn ${entry.source.workDigest.slice(7, 19)}`;
+  return `${entry.source.origin} in ${conversation}${turn}, ${entry.recordedAt}`;
+}
+
+function detail(entry: AgentMemoryEntry, label: string): string {
+  return [`${label} ${entry.kind} ${entry.subject}`, entry.text, `Source: ${source(entry)}.`].join(
+    "\n",
+  );
+}
+
+/**
+ * `lervo agent memory show` and `recall`: the asking agent's own entries, from its own session,
+ * refused like `record` for anyone else. `show` lists subject lines, or one subject's text;
+ * `recall` searches every version the agent wrote, replaced ones included, and records what it
+ * returned as a `recall` delivery.
+ */
+export async function runAgentMemoryReadCommand(
+  args: string[],
+  io: CliIo,
+  environment: NodeJS.ProcessEnv = process.env,
+): Promise<number> {
+  const json = args.includes("--json");
+  try {
+    const { values, positionals } = parseArgs({
+      args,
+      strict: true,
+      allowPositionals: true,
+      options: {
+        agent: { type: "string" },
+        conversation: { type: "string" },
+        session: { type: "string" },
+        root: { type: "string" },
+        json: { type: "boolean" },
+      },
+    });
+    const [action, ...rest] = positionals;
+    if (values.conversation !== undefined && !WORKSPACE_ID.test(values.conversation))
+      throw new AgentMemoryReadUsageError("--conversation is a Lervo conversation ID.");
+    const roots = await resolveCommandRoots(resolve(io.cwd, values.root ?? "."));
+    // Only the asking agent reads its memory (ADR-0693); `--agent` may only repeat it.
+    const caller = await callerAgent(values.agent, roots.evidenceRoot, environment);
+    const agentId = caller.agent.agentId;
+    const storage = await openKnowledgeStoreStorage(roots.evidenceRoot);
+    try {
+      if (action === "show" && rest.length <= 1) {
+        const entries = (await readAgentMemory(storage, agentId)).entries;
+        const chosen =
+          rest[0] === undefined ? entries : entries.filter((s) => s.entry.subject === rest[0]);
+        if (json)
+          io.stdout(
+            `${JSON.stringify({ schemaVersion: 1, nonCanonical: true, entries: chosen }, null, 2)}\n`,
+          );
+        else if (chosen.length === 0) io.stdout("No memory entries.\n");
+        else if (rest[0] === undefined)
+          io.stdout(
+            `${NON_CANONICAL}\n${chosen.map((s) => `- ${s.entry.kind} ${s.entry.subject}`).join("\n")}\n`,
+          );
+        else io.stdout(`${NON_CANONICAL}\n${detail(chosen[0]!.entry, "Current")}\n`);
+        return 0;
+      }
+      if (action === "recall" && rest.length > 0) {
+        const found = await recallAgentMemory(storage, {
+          agentId,
+          query: rest.join(" "),
+          conversationId: values.conversation ?? null,
+          limit: RECALL_LIMIT,
+        });
+        // The session the caller's launch record names, unless the agent names another.
+        const sessionId = values.session ?? caller.session.providerSessionId;
+        if (found.length > 0 && agentMemoryWritable(storage))
+          recordKnowledgeDelivery(storage, {
+            sessionDigest: sha256(sessionId),
+            agentId,
+            adapter: "cli",
+            turnDigest: sha256(`${sessionId}\0recall:${rest.join(" ")}`),
+            version: readKnowledgeStore(storage).version,
+            trigger: "recall",
+            decision: "context",
+            selectedRuleIds: [],
+            loadedRuleIds: [],
+            omittedRules: [],
+            outputCharacters: found.reduce((sum, item) => sum + item.entry.text.length, 0),
+            memory: {
+              selectedMemoryIds: found.map((item) => item.itemId),
+              loadedMemory: found.map((item) => ({
+                itemId: item.itemId,
+                form: "text",
+                anchors: "unknown",
+              })),
+              omittedMemory: [],
+            },
+          });
+        io.stdout(
+          json
+            ? `${JSON.stringify({ schemaVersion: 1, nonCanonical: true, results: found }, null, 2)}\n`
+            : found.length === 0
+              ? "No memory matches.\n"
+              : `${NON_CANONICAL}\n\n${found.map((item) => detail(item.entry, item.current ? "Current" : "Replaced")).join("\n\n")}\n`,
+        );
+        return 0;
+      }
+      throw new AgentMemoryReadUsageError("Specify show [<subject>] or recall <query>.");
+    } finally {
+      await storage.close();
+    }
+  } catch (error) {
+    if (error instanceof AgentMemoryReadUsageError || error instanceof TypeError) {
+      io.stderr(`${error.message}\n${agentMemoryReadUsage}\n`);
+      return 1;
+    }
+    if (error instanceof CommandFailure && !json) {
+      io.stderr(`${error.code}: ${error.message}\n`);
+      return 1;
+    }
+    writeCommandError(io, error, { json });
+    return 1;
+  }
+}

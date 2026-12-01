@@ -1,24 +1,25 @@
-import { createHash } from "node:crypto";
-import { execFile } from "node:child_process";
-import { readFile } from "node:fs/promises";
-import { isAbsolute, relative, resolve } from "node:path";
+import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import { openKnowledgeStoreStorage, openProjectStorage } from "@lervo/project-storage";
 import {
   AGENT_MEMORY_KINDS,
+  parseAgentMemoryRef,
   sha256,
   type AgentMemoryEntry,
-  type AgentMemoryEvidence,
   type AgentMemoryKind,
-  type Anchor,
+  type AgentMemoryRef,
   type KnowledgeRuleAction,
 } from "@lervo/repository-knowledge";
 import {
   AgentMemoryError,
+  agentMemoryAnchorOf,
+  agentMemoryEvidenceOf,
   createAgentMemoryEvidenceCheck,
   readPlanLedger,
   recordAgentMemory,
+  resolveAgentMemoryRefs,
+  resolveAgentMemoryWait,
   type AgentMemoryEvidenceCheck,
 } from "@lervo/repository-knowledge-runtime";
 
@@ -28,126 +29,21 @@ import { resolveCommandRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
 
 export const agentMemoryUsage = [
-  "  lervo agent memory record --kind <result|decision|feedback|commitment> --subject <subject> (--text <text> | --stdin) [--evidence <ref>...] [--anchor <ref>...] [--closes-on <ref>...] [--path <glob>...] [--action <edit|commit|push|merge|claim>...] [--agent <agent-id>] [--conversation <wsp-id>] [--session <provider-session-id>] [--root <path>] [--json]",
+  "  lervo agent memory record --kind <result|decision|feedback|commitment> --subject <subject> (--text <text> | --stdin) [--evidence <ref>...] [--anchor <ref>...] [--closes-on <ref>...] [--waits-on <event>:<ref|agent-id>] [--path <glob>...] [--action <edit|commit|push|merge|claim>...] [--agent <agent-id>] [--conversation <wsp-id>] [--session <provider-session-id>] [--root <path>] [--json]",
   "    <ref>: commit:<sha> | pr:[<owner>/<repo>#]<n>[@<sha>] | plan:<pli_…> | tag:<name> | file:<path>",
+  "    --waits-on: ci_completed, review_commented, pr_merged, or pr_closed with pr:<ref>; tag_published with tag:<name>; room_answered with an agent ID",
 ].join("\n");
 
 const ACTIONS: readonly KnowledgeRuleAction[] = ["edit", "commit", "push", "merge", "claim"];
-const PULL_REQUEST = /^(?:([\w.-]+\/[\w.-]+)#)?(\d{1,7})(?:@([0-9a-f]{7,40}))?$/iu;
 
 class AgentMemoryUsageError extends Error {}
 
-/** What a ref names, before a file's content hash or a pull request's repository is known. */
-type Ref =
-  | { kind: "commit"; sha: string }
-  | { kind: "pull_request"; repository: string | null; number: number; commit?: string }
-  | { kind: "plan_item"; itemId: string }
-  | { kind: "tag"; name: string }
-  | { kind: "file"; path: string };
-
-function parseRef(value: string): Ref {
-  const colon = value.indexOf(":");
-  const [prefix, rest] = colon < 0 ? ["", ""] : [value.slice(0, colon), value.slice(colon + 1)];
-  switch (prefix) {
-    case "commit":
-      if (/^[0-9a-f]{7,40}$/iu.test(rest)) return { kind: "commit", sha: rest.toLowerCase() };
-      break;
-    case "pr": {
-      const match = PULL_REQUEST.exec(rest);
-      if (match !== null)
-        return {
-          kind: "pull_request",
-          repository: match[1] ?? null,
-          number: Number(match[2]),
-          ...(match[3] === undefined ? {} : { commit: match[3].toLowerCase() }),
-        };
-      break;
-    }
-    case "plan":
-      if (/^pli_[0-9a-f]{24}$/u.test(rest)) return { kind: "plan_item", itemId: rest };
-      break;
-    case "tag":
-      if (/^[\w.-]{1,128}$/u.test(rest)) return { kind: "tag", name: rest };
-      break;
-    case "file":
-      if (rest !== "") return { kind: "file", path: rest };
-      break;
-  }
-  throw new AgentMemoryUsageError(`"${value}" is not a reference Lervo reads.`);
-}
-
-/** The GitHub repository of the `origin` remote, such as `owner/name`, or null. */
-function originRepository(root: string): Promise<string | null> {
-  return new Promise((resolveRun) => {
-    execFile(
-      "git",
-      ["remote", "get-url", "origin"],
-      { cwd: root, timeout: 10_000 },
-      (error, out) => {
-        const match =
-          error === null
-            ? /github\.com[:/]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/u.exec(out.trim())
-            : null;
-        resolveRun(match?.[1] ?? null);
-      },
-    );
+function parseRefs(values: readonly string[] | undefined): AgentMemoryRef[] {
+  return (values ?? []).map((value) => {
+    const ref = parseAgentMemoryRef(value);
+    if (ref === null) throw new AgentMemoryUsageError(`"${value}" is not a reference Lervo reads.`);
+    return ref;
   });
-}
-
-/** Turns refs into evidence and anchors: a file's current content hash, a pull request's repository. */
-async function resolveRefs(root: string, refs: readonly Ref[]) {
-  let origin: string | null | undefined;
-  const repository = async () =>
-    origin === undefined ? (origin = await originRepository(root)) : origin;
-  const resolved: (AgentMemoryEvidence & { commit?: string })[] = [];
-  for (const ref of refs) {
-    if (ref.kind === "pull_request") {
-      const named = ref.repository ?? (await repository());
-      if (named === null)
-        throw new AgentMemoryUsageError(
-          `The origin remote names no GitHub repository; name pr:<owner>/<repo>#${ref.number}.`,
-        );
-      resolved.push({ ...ref, repository: named });
-    } else if (ref.kind === "file") {
-      const absolute = resolve(root, ref.path);
-      const inside = relative(root, absolute);
-      if (isAbsolute(ref.path) || inside.startsWith("..") || isAbsolute(inside))
-        throw new AgentMemoryUsageError(`file:${ref.path} is not inside the checkout.`);
-      const bytes = await readFile(absolute).catch(() => {
-        throw new AgentMemoryUsageError(`file:${ref.path} cannot be read.`);
-      });
-      const digest = `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
-      resolved.push({ kind: "file", path: inside.split("\\").join("/"), sha256: digest });
-    } else resolved.push(ref);
-  }
-  return resolved;
-}
-
-function evidenceOf(item: AgentMemoryEvidence & { commit?: string }): AgentMemoryEvidence {
-  if (item.kind !== "pull_request") return item;
-  return { kind: "pull_request", repository: item.repository, number: item.number };
-}
-
-function anchorOf(item: AgentMemoryEvidence & { commit?: string }): Anchor {
-  switch (item.kind) {
-    case "commit":
-      throw new AgentMemoryUsageError(
-        "A commit is evidence, not an anchor; anchor its pull request or tag.",
-      );
-    case "pull_request":
-      return {
-        kind: "pull_request",
-        repository: item.repository,
-        number: item.number,
-        ...(item.commit === undefined ? {} : { commit: item.commit }),
-      };
-    case "plan_item":
-      return item;
-    case "tag":
-      return { kind: "tag", name: item.name };
-    case "file":
-      return item;
-  }
 }
 
 function parseRecordArguments(args: string[]) {
@@ -163,6 +59,7 @@ function parseRecordArguments(args: string[]) {
       evidence: { type: "string", multiple: true },
       anchor: { type: "string", multiple: true },
       "closes-on": { type: "string", multiple: true },
+      "waits-on": { type: "string" },
       path: { type: "string", multiple: true },
       action: { type: "string", multiple: true },
       agent: { type: "string" },
@@ -198,7 +95,7 @@ async function entryOf(
     throw new AgentMemoryUsageError(`--action is one of ${ACTIONS.join(", ")}.`);
   // The session and conversation the caller's launch record names, unless the agent names others.
   const sessionId = values.session ?? caller.session.providerSessionId;
-  const resolveAll = (list: string[] | undefined) => resolveRefs(root, (list ?? []).map(parseRef));
+  const resolveAll = (list: string[] | undefined) => resolveAgentMemoryRefs(root, parseRefs(list));
   return {
     schemaVersion: 1,
     agentId: caller.agent.agentId,
@@ -211,10 +108,17 @@ async function entryOf(
       origin: "agent_record",
       sessionDigest: sessionId === undefined || sessionId === "" ? null : sha256(sessionId),
       workDigest: null,
-      evidence: (await resolveAll(values.evidence)).map(evidenceOf),
+      evidence: (await resolveAll(values.evidence)).map(agentMemoryEvidenceOf),
     },
-    anchors: (await resolveAll(values.anchor)).map(anchorOf),
-    closesOn: (await resolveAll(values["closes-on"])).map(anchorOf),
+    anchors: (await resolveAll(values.anchor)).map(agentMemoryAnchorOf),
+    closesOn: (await resolveAll(values["closes-on"])).map(agentMemoryAnchorOf),
+    waitsOn:
+      values["waits-on"] === undefined
+        ? null
+        : await resolveAgentMemoryWait(root, values["waits-on"], {
+            since: new Date().toISOString(),
+            conversationId: values.conversation ?? caller.agent.conversationId,
+          }),
     level: "agent",
     recordedAt: new Date().toISOString(),
   };
