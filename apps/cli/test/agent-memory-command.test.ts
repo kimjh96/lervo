@@ -257,6 +257,46 @@ describe("lervo agent memory record (ADR-0693)", () => {
     vi.unstubAllEnvs();
   });
 
+  it("records what a commitment waits on, and refuses a wait it cannot read", async () => {
+    const { root } = await repository();
+    const orin = `agt_${"e".repeat(24)}`;
+    const recorded = io(root);
+    expect(
+      await runAgentMemoryCommand(
+        [
+          "record",
+          "--kind",
+          "commitment",
+          "--subject",
+          "review/888",
+          "--text",
+          "Merge after Orin approves.",
+          "--closes-on",
+          "pr:o/r#888",
+          "--waits-on",
+          `room_answered:${orin}`,
+        ],
+        recorded.value,
+        environment,
+      ),
+      recorded.stderr.join(""),
+    ).toBe(0);
+    expect((await stored(root)).memory[0]?.entry.waitsOn).toMatchObject({
+      event: "room_answered",
+      fromAgentId: orin,
+      conversationId: environment.LERVO_CONVERSATION_ID,
+    });
+    const refused = io(root);
+    expect(
+      await runAgentMemoryCommand(
+        ["record", "--kind", "commitment", "--subject", "x", "--text", "y", "--waits-on", "lunch"],
+        refused.value,
+        environment,
+      ),
+    ).toBe(1);
+    expect(refused.stderr.join("")).toContain("agent_memory_invalid");
+  });
+
   it("records from a Codex session started inside a Claude session, as its launch record says", async () => {
     const { root } = await repository();
     // A session host restarted inside a Claude session passes that session's variable on.

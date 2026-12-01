@@ -34,6 +34,29 @@ describe("branch refusal messages", () => {
     );
   });
 
+  it("names the holder's session by its Lervo session label when Lervo knows it", () => {
+    const message = branchHeldMessage({
+      operation: "push",
+      remote: "origin",
+      branch: "lervo/agent-memory-design",
+      holder: { ...noel, session: "0a1b2c3d4e5f60718293a4b5" },
+      localBranch: "noel/agent-memory-design",
+      claimantAgentId: "agt_noel",
+    });
+    expect(message).toContain(
+      "where Noel (Core Engineer) in session `0a1b2c3d4e5f60718293a4b5` has " +
+        "`noel/agent-memory-design` checked out",
+    );
+    const dropped = droppedCommitsMessage({
+      remote: "origin",
+      branch: "lervo/agent-memory-design",
+      commits: ["2b077161b0000000000000000000000000000000"],
+      madeBy: { ...noel, session: "0a1b2c3d4e5f60718293a4b5" },
+      claimantAgentId: "agt_noel",
+    });
+    expect(dropped).toContain("by Noel (Core Engineer) in session `0a1b2c3d4e5f60718293a4b5`.");
+  });
+
   it("counts the same agent in another conversation as a holder it cannot mention", () => {
     // As on 2026-12-01: Noel's session in another conversation detached onto Noel's own branch.
     const message = branchHeldMessage({

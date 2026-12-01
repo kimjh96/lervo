@@ -158,6 +158,7 @@ describe("agent memory capture in the resident (ADR-0693)", () => {
             evidence: [`commit:${after}`],
             anchors: [],
             closesOn: [],
+            waitsOn: "",
           },
           {
             kind: "decision",
@@ -166,6 +167,7 @@ describe("agent memory capture in the resident (ADR-0693)", () => {
             evidence: [],
             anchors: [],
             closesOn: [],
+            waitsOn: "",
           },
         ],
       },
@@ -210,6 +212,42 @@ describe("agent memory capture in the resident (ADR-0693)", () => {
     expect((await readAgentMemory(storage, null)).entries).toEqual([]);
   });
 
+  it("starts a captured wait when its turn started, so an answer during the turn ends it", async () => {
+    const { root, storage, before, after } = await project();
+    await queueTurn(root, before, after, "I'll merge once Orin answers.");
+    const orin = `agt_${"e".repeat(24)}`;
+    answer({
+      agent_memory_capture: {
+        schemaVersion: 1,
+        entries: [
+          {
+            kind: "commitment",
+            subject: "parser/merge",
+            text: "Merge the parser once Orin answers.",
+            evidence: [],
+            anchors: [],
+            closesOn: [],
+            waitsOn: `room_answered:${orin}`,
+          },
+        ],
+      },
+      agent_memory_cross_check: {
+        schemaVersion: 1,
+        verdicts: [{ index: 0, verdict: "agree", reasonIds: [] }],
+      },
+    });
+    expect(
+      await runAgentMemoryCycle(context(storage), { openStore: openStore(storage) }),
+    ).toMatchObject({ status: "completed", captured: 1 });
+    expect((await readAgentMemory(storage, agentId)).entries[0]?.entry.waitsOn).toEqual({
+      event: "room_answered",
+      anchor: null,
+      fromAgentId: orin,
+      conversationId: `wsp_${"b".repeat(24)}`,
+      since: new Date(now.getTime() - 120_000).toISOString(),
+    });
+  });
+
   it("holds a turn the provider deferred, and abandons one the check cannot settle", async () => {
     const { root, storage, before, after } = await project();
     await queueTurn(root, before, after, "Committed the parser.");
@@ -231,6 +269,7 @@ describe("agent memory capture in the resident (ADR-0693)", () => {
             evidence: [],
             anchors: [],
             closesOn: [],
+            waitsOn: "",
           },
         ],
       },

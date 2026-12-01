@@ -81,6 +81,10 @@ export {
   restoreKnowledgeStoreMigration,
   type KnowledgeStoreMigrationRestoreResult,
 } from "./knowledge-store-migration-restore.js";
+export type {
+  KnowledgeRestoreNotCarried,
+  KnowledgeRestoreNotCarriedReason,
+} from "./knowledge-store-migration-restore-carry.js";
 export { readKnowledgeAliases } from "./knowledge-store-migration-aliases.js";
 export { ghKnowledgeStoreMigrationForge } from "./knowledge-store-migration-forge.js";
 export { lintKnowledgeAuthorityAgreement } from "./knowledge-authority-agreement.js";

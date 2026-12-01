@@ -3,7 +3,15 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { isAbsolute, relative, resolve } from "node:path";
 
-import type { AgentMemoryEvidence, AgentMemoryRef, Anchor } from "@lervo/repository-knowledge";
+import {
+  AGENT_MEMORY_WAIT_EVENTS,
+  parseAgentMemoryRef,
+  type AgentMemoryEvidence,
+  type AgentMemoryRef,
+  type AgentMemoryWait,
+  type AgentMemoryWaitEvent,
+  type Anchor,
+} from "@lervo/repository-knowledge";
 
 import { AgentMemoryError } from "./agent-memory-store.js";
 
@@ -95,4 +103,50 @@ export function agentMemoryAnchorOf(ref: ResolvedAgentMemoryRef): Anchor {
     case "file":
       return ref;
   }
+}
+
+/**
+ * `<event>:<ref>` as a commitment's wait that begins at `since` (ADR-0696): `room_answered` takes
+ * the awaited agent's ID, every other event the reference it happens on. Refuses what it cannot
+ * read (`agent_memory_invalid`); the entry's own check then refuses a wrong anchor kind.
+ */
+export async function resolveAgentMemoryWait(
+  root: string,
+  text: string,
+  options: {
+    since: string;
+    conversationId: string | null;
+    repository?: () => Promise<string | null>;
+  },
+): Promise<AgentMemoryWait> {
+  const colon = text.indexOf(":");
+  const event = text.slice(0, colon) as AgentMemoryWaitEvent;
+  const target = text.slice(colon + 1);
+  if (colon < 0 || !AGENT_MEMORY_WAIT_EVENTS.includes(event))
+    throw new AgentMemoryError(
+      "agent_memory_invalid",
+      `A wait is <event>:<ref>, the event one of ${AGENT_MEMORY_WAIT_EVENTS.join(", ")}.`,
+    );
+  if (event === "room_answered")
+    return {
+      event,
+      anchor: null,
+      fromAgentId: target,
+      conversationId: options.conversationId,
+      since: options.since,
+    };
+  const ref = parseAgentMemoryRef(target);
+  if (ref === null)
+    throw new AgentMemoryError(
+      "agent_memory_invalid",
+      `"${target}" is not a reference Lervo reads.`,
+    );
+  const [resolved] = await resolveAgentMemoryRefs(root, [ref], options.repository);
+  return {
+    event,
+    anchor: agentMemoryAnchorOf(resolved!),
+    fromAgentId: null,
+    conversationId: null,
+    since: options.since,
+  };
 }

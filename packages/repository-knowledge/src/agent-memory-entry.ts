@@ -30,6 +30,44 @@ export type AgentMemoryEvidence =
   | { kind: "tag"; name: string }
   | { kind: "file"; path: string; sha256: string };
 
+/**
+ * The events a commitment can wait on (ADR-0696, "The event a commitment waits on is the agent's
+ * next turn"). The names are ADR-0696's, so the gate and event resume read the same values.
+ */
+export const AGENT_MEMORY_WAIT_EVENTS = [
+  "ci_completed",
+  "review_commented",
+  "pr_merged",
+  "pr_closed",
+  "tag_published",
+  "room_answered",
+] as const;
+export type AgentMemoryWaitEvent = (typeof AGENT_MEMORY_WAIT_EVENTS)[number];
+
+/**
+ * What an open commitment waits on: an event and the anchor it happens on, such as `ci_completed`
+ * on a pull request and its head. `room_answered` names the agent whose answer is awaited, and the
+ * conversation, instead of an anchor. `since` is when the wait began: when the agent recorded it,
+ * or when the turn it was captured from started. Only `review_commented` and `room_answered` are
+ * events, so only one strictly after `since` ends the wait, never a holder's own comment while it
+ * held the commitment. The rest are states and end it once they hold, whenever
+ * that happened (ADR-0696): `ci_completed` once the pull request's current head, or the anchor's
+ * `commit` when it names one, has at least one check and every check finished, so neither a run
+ * on an older head nor a head with no checks yet ends it; `pr_merged`, `pr_closed` (closed
+ * without merging), and `tag_published` once the pull request or tag is so.
+ * A hand-off not finished leaves the wait unchecked as `handoff_incomplete`; the full rules are in
+ * the commitment-waits specification.
+ */
+export interface AgentMemoryWait {
+  event: AgentMemoryWaitEvent;
+  anchor: Anchor | null;
+  /** For `room_answered`: the agent whose answer is awaited. */
+  fromAgentId: string | null;
+  /** For `room_answered`: the conversation the answer comes in, when known. */
+  conversationId: string | null;
+  since: string;
+}
+
 export interface AgentMemoryEntry {
   schemaVersion: 1;
   agentId: string;
@@ -52,6 +90,11 @@ export interface AgentMemoryEntry {
   anchors: Anchor[];
   /** For a commitment: what closes it, such as a merge or a plan item. */
   closesOn: Anchor[];
+  /**
+   * For a commitment: what it waits on, or absent when it waits on nothing. A commitment without
+   * a wait, or whose awaited event already happened, is actionable (ADR-0696).
+   */
+  waitsOn?: AgentMemoryWait | null;
   /** `agent` when written; `role` and `repository` only after it rises (ADR-0693 decision 8). */
   level: "agent";
   recordedAt: string;
@@ -108,9 +151,55 @@ export function agentMemoryEntryProblem(entry: AgentMemoryEntry): string | null 
     if (digest !== null && !DIGEST.test(digest)) return "A source digest is a sha256 digest.";
   if (entry.closesOn.length > 0 && entry.kind !== "commitment")
     return "Only a commitment names what closes it.";
+  const waitProblem = agentMemoryWaitProblem(entry);
+  if (waitProblem !== null) return waitProblem;
   if (entry.kind === "result" && !entry.source.evidence.some(provesResult))
     return "A result names a commit, a pull request, a tag, or a done plan item as evidence.";
   return null;
+}
+
+function agentMemoryWaitProblem(entry: AgentMemoryEntry): string | null {
+  const wait = entry.waitsOn ?? null;
+  if (wait === null) return null;
+  if (entry.kind !== "commitment") return "Only a commitment waits on an event.";
+  if (!AGENT_MEMORY_WAIT_EVENTS.includes(wait.event))
+    return `A wait is on one of ${AGENT_MEMORY_WAIT_EVENTS.join(", ")}.`;
+  if (!Number.isFinite(Date.parse(wait.since))) return "A wait names when it began.";
+  if (wait.event === "room_answered")
+    return wait.fromAgentId !== null && AGENT_ID.test(wait.fromAgentId) && wait.anchor === null
+      ? wait.conversationId === null || WORKSPACE_ID.test(wait.conversationId)
+        ? null
+        : "A wait's conversation is a Lervo conversation ID."
+      : "A wait for an answer names the agent it waits on, and no anchor.";
+  const anchored =
+    wait.event === "tag_published"
+      ? wait.anchor?.kind === "tag"
+      : wait.anchor?.kind === "pull_request";
+  return anchored && wait.fromAgentId === null
+    ? null
+    : `A wait on ${wait.event} names its ${wait.event === "tag_published" ? "tag" : "pull request"}.`;
+}
+
+/**
+ * What one check of a wait found: whether the awaited event happened, or why the check could not
+ * finish. A check that could not finish is never read as either answer.
+ */
+export type AgentMemoryWaitCheck = { happened: boolean } | { unchecked: string };
+
+/**
+ * Whether an open commitment can be acted on now (ADR-0696): it waits on nothing, or the event it
+ * waits on already happened. An unchecked wait keeps it waiting, so the gate never refuses a turn
+ * on a wait it could not check; the caller keeps the check to name the wait as unchecked.
+ */
+export function agentMemoryCommitmentState(
+  entry: AgentMemoryEntry,
+  check: (wait: AgentMemoryWait) => AgentMemoryWaitCheck,
+): "actionable" | "waiting" | "not_commitment" {
+  if (entry.kind !== "commitment") return "not_commitment";
+  const wait = entry.waitsOn ?? null;
+  if (wait === null) return "actionable";
+  const found = check(wait);
+  return "happened" in found && found.happened ? "actionable" : "waiting";
 }
 
 /** Whether `evidence` is of a kind that can prove a result once verified. */
@@ -148,4 +237,20 @@ export function parseAgentMemoryEntry(bytes: Uint8Array): AgentMemoryEntry | nul
   )
     return null;
   return agentMemoryEntryProblem(value) === null ? value : null;
+}
+
+const HANDED_TO = /^Handed to (agt_[a-f0-9]{24})\.$/u;
+
+/**
+ * The text of a giver's `decision` after `lervo agent commitment hand` (ADR-0696): it names the
+ * receiver, and the version's `recordedAt` is the hand-off time, so event resume follows the
+ * chain of holders back without a new field.
+ */
+export function agentMemoryHandOffText(receiverId: string): string {
+  return `Handed to ${receiverId}.`;
+}
+
+/** The agent a `decision` handed its commitment to, or null when it is no hand-off. */
+export function agentMemoryHandedTo(entry: AgentMemoryEntry): string | null {
+  return entry.kind === "decision" ? (HANDED_TO.exec(entry.text)?.[1] ?? null) : null;
 }

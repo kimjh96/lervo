@@ -55,21 +55,24 @@ function closedResult(
       evidence: [evidence],
     },
     closesOn: [],
+    waitsOn: null,
     recordedAt: now.toISOString(),
   };
 }
 
 /**
- * Closes the open commitments whose `closesOn` fired, at most `ANCHOR_LIMIT` anchors per call.
- * Returns how many closed; one whose result the evidence check refuses stays open.
+ * Closes the open commitments whose `closesOn` fired, at most `ANCHOR_LIMIT` anchors per call,
+ * of one agent when `agentId` names it (the `Stop` gate, ADR-0696) or of every agent. Returns how
+ * many closed; one whose result the evidence check refuses stays open.
  */
 export async function closeFulfilledCommitments(input: {
   storage: KnowledgeStoreStorage;
   checkAnchors: AnchorCheck;
   checkEvidence: AgentMemoryEvidenceCheck;
   now: Date;
+  agentId?: string;
 }): Promise<number> {
-  const open = (await readAgentMemory(input.storage, null)).entries.filter(
+  const open = (await readAgentMemory(input.storage, input.agentId ?? null)).entries.filter(
     (stored) => stored.entry.kind === "commitment" && stored.entry.closesOn.length > 0,
   );
   const anchors = new Map<string, Anchor>();

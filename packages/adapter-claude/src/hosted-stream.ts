@@ -1,4 +1,6 @@
 import {
+  type HostedBackgroundReporting,
+  type HostedBackgroundTask,
   type HostedDecodedContent,
   type HostedDecodedEvent,
   type HostedImageSending,
@@ -19,8 +21,10 @@ import {
   claudeToolDetail,
   type ClaudeToolCall,
 } from "./hosted-tool-detail.js";
+import { ClaudeBackgroundTasks } from "./hosted-background.js";
 import { ClaudeQuestions } from "./hosted-questions.js";
 import { compacted, peerMessage } from "./hosted-stream-items.js";
+import { blocks, text, type Line } from "./hosted-stream-lines.js";
 import { CLAUDE_HOSTED_USAGE_ACCOUNTING, turnUsage } from "./hosted-usage.js";
 import { asRecord } from "./normalization-utils.js";
 
@@ -30,19 +34,6 @@ const MAX_TOOL_NAME_CHARACTERS = 64;
 const MAX_PARAMETER_CHARACTERS = 256;
 /** The status that returns a turn to work after the person answered its question. */
 const RESUMED: HostedDecodedEvent = { kind: "status", event: "turn_started" };
-
-type Line = Record<string, unknown>;
-
-function text(value: unknown): string | undefined {
-  return typeof value === "string" ? value : undefined;
-}
-
-function blocks(line: Line): Line[] {
-  const content = asRecord(line.message)?.content;
-  return Array.isArray(content)
-    ? content.map(asRecord).filter((block): block is Line => block !== undefined)
-    : [];
-}
 
 /**
  * Decodes Claude Code's `stream-json` output with partial messages into conversation events.
@@ -58,8 +49,9 @@ function blocks(line: Line): Line[] {
  * - Replayed user messages (`--replay-user-messages`) repeat the person's own, which `send`
  *   already showed; one another session sent becomes that session's message.
  * - A `compact_boundary` line, where Claude Code compacted the conversation, adds the
- *   `context_compacted` notice. Subagent messages, thinking, hooks, and other system lines are not
- *   part of the conversation.
+ *   `context_compacted` notice. A `background_tasks_changed` line updates the background work
+ *   `takeBackground` reports, outside the conversation. Subagent messages, thinking, hooks, and
+ *   other system lines are not part of the conversation.
  */
 /** Claude Code's placeholders for `count` images, as its terminal writes them into a prompt. */
 export function imagePlaceholders(count: number): string {
@@ -72,7 +64,8 @@ export class ClaudeHostedStreamDecoder
     HostedUsageReporting,
     HostedTurnInterrupting,
     HostedImageSending,
-    HostedQuestionAnswering
+    HostedQuestionAnswering,
+    HostedBackgroundReporting
 {
   private readonly decoder = new TextDecoder();
   private partial = "";
@@ -95,11 +88,14 @@ export class ClaudeHostedStreamDecoder
   private lastModel: string | undefined;
   /** The questions Claude Code asks with choices, and its other control requests. */
   private readonly questions = new ClaudeQuestions();
+  private readonly background: ClaudeBackgroundTasks;
 
   constructor(
     private readonly now: () => number = Date.now,
     private readonly home: string | undefined = homedir(),
-  ) {}
+  ) {
+    this.background = new ClaudeBackgroundTasks(now);
+  }
 
   send(value: string): { input: Uint8Array; events: HostedDecodedEvent[] } {
     return this.sendWithImages(value, []);
@@ -202,6 +198,7 @@ export class ClaudeHostedStreamDecoder
       case "system":
         if (line.subtype === "init")
           this.workingDirectory = text(line.cwd) ?? this.workingDirectory;
+        if (line.subtype === "background_tasks_changed") this.background.report(line.tasks);
         if (line.subtype === "compact_boundary")
           return [this.item(compacted(asRecord(line.compact_metadata)?.trigger))];
         return [];
@@ -377,6 +374,10 @@ export class ClaudeHostedStreamDecoder
 
   usageAccounting(): ResourceAccountingDescriptor {
     return CLAUDE_HOSTED_USAGE_ACCOUNTING;
+  }
+
+  takeBackground(): readonly HostedBackgroundTask[] | null {
+    return this.background.take();
   }
 
   takeUsage(): HostedTurnUsage[] {

@@ -1,12 +1,7 @@
-import { execFileSync } from "node:child_process";
-import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { lstat, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 
-import { FileSystemCas } from "@lervo/cas";
-import { SQLiteEventStore } from "@lervo/event-store-sqlite";
-import { applyInitPlan, createInitPlan, loadProjectManifest } from "@lervo/project";
-import { knowledgeStoreDirectory, type KnowledgeStoreStorage } from "@lervo/project-storage";
+import { knowledgeStoreDirectory } from "@lervo/project-storage";
 import {
   KNOWLEDGE_LIFECYCLE_BASELINE_ITEM_ID,
   knowledgeFrozenListPaths,
@@ -14,14 +9,12 @@ import {
 } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it } from "vitest";
 
+// @ts-expect-error The repository format-ownership check is plain ESM.
+import * as formatOwnership from "../../../scripts/quality/lib/format-ownership.mjs";
+
 import { lintKnowledgeAuthorityAgreement } from "../src/knowledge-authority-agreement.js";
 import { readKnowledgeAliases } from "../src/knowledge-store-migration-aliases.js";
 import { knowledgeCleanupBranch } from "../src/knowledge-store-migration-cleanup-pull.js";
-import type { KnowledgeStoreMigrationContext } from "../src/knowledge-store-migration-context.js";
-import type {
-  KnowledgeStoreMigrationForge,
-  KnowledgeStoreMigrationPullRequest,
-} from "../src/knowledge-store-migration-forge.js";
 import { restoreKnowledgeStoreMigration } from "../src/knowledge-store-migration-restore.js";
 import {
   applyKnowledgeStoreMigration,
@@ -33,157 +26,18 @@ import {
   knowledgeStoreEmptyHost,
   readDeliverableKnowledgeRules,
 } from "../src/knowledge-store-reads.js";
+import {
+  fixture,
+  git,
+  remoteFile,
+  removeKnowledgeStoreMigrationFixtures,
+  ruleId,
+  rulePath,
+  ruleText,
+  write,
+} from "./knowledge-store-migration-fixture.js";
 
-const roots: string[] = [];
-const closers: (() => Promise<void>)[] = [];
-afterEach(async () => {
-  await Promise.all(closers.splice(0).map((close) => close()));
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
-});
-
-const ruleId = `rule_${"a".repeat(24)}`;
-const rulePath = `docs/instructions/generated/${ruleId}.md`;
-const ruleText = [
-  "---",
-  "lervo:",
-  "  durableInstruction:",
-  "    schemaVersion: 1",
-  `    ruleId: ${ruleId}`,
-  "    authority: explicit_user",
-  "---",
-  "",
-  "# Keep replies short",
-  "",
-  "Reply in two sentences.",
-  "",
-].join("\n");
-
-function git(cwd: string, ...args: string[]): string {
-  return execFileSync(
-    "git",
-    ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args],
-    { cwd, encoding: "utf8" },
-  );
-}
-
-async function write(root: string, path: string, content: string): Promise<void> {
-  await mkdir(dirname(join(root, path)), { recursive: true });
-  await writeFile(join(root, path), content);
-}
-
-interface Fixture {
-  checkout: string;
-  remote: string;
-  storage: KnowledgeStoreStorage;
-  forge: FakeForge;
-  context: KnowledgeStoreMigrationContext;
-}
-
-class FakeForge implements KnowledgeStoreMigrationForge {
-  pulls: (KnowledgeStoreMigrationPullRequest & { head: string; base: string })[] = [];
-  closed: { number: number; comment: string }[] = [];
-  async openPullRequests(head: string) {
-    return this.pulls.filter((pull) => pull.head === head && pull.state === "open");
-  }
-  async pullRequest(head: string) {
-    return this.pulls.filter((pull) => pull.head === head).at(-1) ?? null;
-  }
-  async createPullRequest(input: { headBranch: string; baseBranch: string }) {
-    const pull = {
-      number: 100 + this.pulls.length,
-      state: "open" as const,
-      headRevision: "",
-      mergeCommit: null,
-      url: `https://example.test/pull/${100 + this.pulls.length}`,
-      head: input.headBranch,
-      base: input.baseBranch,
-    };
-    this.pulls.push(pull);
-    return pull;
-  }
-  async closePullRequest(number: number, comment: string) {
-    this.closed.push({ number, comment });
-    const pull = this.pulls.find((item) => item.number === number);
-    if (pull !== undefined) pull.state = "closed";
-  }
-  async pullRequestByNumber(number: number) {
-    return this.pulls.find((pull) => pull.number === number) ?? null;
-  }
-  async reopenPullRequest(number: number) {
-    this.pulls.find((pull) => pull.number === number)!.state = "open";
-  }
-}
-
-async function fixture(projectId = "prj_store_migration"): Promise<Fixture> {
-  const root = await mkdtemp(resolve(tmpdir(), "lervo-store-migration-"));
-  roots.push(root);
-  const remote = join(root, "remote.git");
-  const checkout = join(root, "checkout");
-  git(root, "init", "--quiet", "--bare", "--initial-branch=main", remote);
-  await mkdir(checkout);
-  git(checkout, "init", "--quiet", "--initial-branch=main");
-  await applyInitPlan(await createInitPlan({ root: checkout, projectId }));
-  await write(checkout, rulePath, ruleText);
-  await write(
-    checkout,
-    ".lervo/knowledge/document-normalizations/ab/record.yaml",
-    "schemaVersion: 1\noutputs:\n  - path: docs/reviewed.md\n",
-  );
-  await write(checkout, ".lervo/knowledge/source-lineage/ab/lineage.json", '{"lineage":1}\n');
-  await write(checkout, ".lervo/knowledge/history-acceptance.json", '{"schemaVersion":1}\n');
-  await write(checkout, "docs/reviewed.md", "# Reviewed\n");
-  await write(checkout, "docs/guide.md", `See [the rule](instructions/generated/${ruleId}.md).\n`);
-  await write(checkout, ".prettierignore", "node_modules/\n");
-  git(checkout, "add", "-A");
-  git(checkout, "commit", "--quiet", "-m", "chore: seed");
-  git(checkout, "remote", "add", "origin", remote);
-  git(checkout, "push", "--quiet", "origin", "main");
-  git(checkout, "remote", "set-head", "origin", "main");
-  const manifest = await loadProjectManifest(checkout);
-  const directory = join(root, "store");
-  await mkdir(directory);
-  const events = await SQLiteEventStore.open({
-    path: join(directory, "events.sqlite"),
-    projectId: manifest.projectId,
-    writableEventSchemaVersion: 21,
-  });
-  const artifacts = await FileSystemCas.open(join(directory, "cas"));
-  const storage: KnowledgeStoreStorage = {
-    manifest,
-    events,
-    artifacts,
-    writableEventSchemaVersion: 21,
-    close: async () => events.close(),
-  };
-  closers.push(storage.close);
-  const forge = new FakeForge();
-  return {
-    checkout,
-    remote,
-    storage,
-    forge,
-    context: {
-      repositoryRoot: checkout,
-      evidenceRoot: checkout,
-      storage,
-      forge,
-      restoreReady: true,
-      proposalOfferingReady: true,
-      now: () => new Date("2026-12-01T00:00:00.000Z"),
-    },
-  };
-}
-
-function remoteFile(remote: string, revision: string, path: string): string | null {
-  try {
-    return execFileSync("git", ["--git-dir", remote, "show", `${revision}:${path}`], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    });
-  } catch {
-    return null;
-  }
-}
+afterEach(removeKnowledgeStoreMigrationFixtures);
 
 describe("knowledge store migration", () => {
   it("plans every moved root, keeps what stays, and records only a plan without blockers", async () => {
@@ -389,67 +243,6 @@ describe("knowledge store migration", () => {
     expect(verified.pendingChecks).toContain("regression_list");
   });
 
-  it("restores before the cleanup merges: closes it and keeps a checkout file it would overwrite", async () => {
-    const { context, storage, forge, checkout } = await fixture();
-    const { planId } = await applyKnowledgeStoreMigration(context);
-    const lineage = ".lervo/knowledge/source-lineage/ab/lineage.json";
-    await rm(join(checkout, rulePath));
-    await writeFile(join(checkout, lineage), '{"lineage":"work in progress"}\n');
-    const restored = await restoreKnowledgeStoreMigration(context, { planId });
-    expect(restored).toMatchObject({
-      state: "restored",
-      restoredFiles: [rulePath],
-      keptFiles: [lineage],
-    });
-    expect(await readFile(join(checkout, rulePath), "utf8")).toBe(ruleText);
-    expect(await readFile(join(checkout, lineage), "utf8")).toBe(
-      '{"lineage":"work in progress"}\n',
-    );
-    expect(forge.pulls.find((pull) => pull.head === knowledgeCleanupBranch(planId, 0))?.state).toBe(
-      "closed",
-    );
-    const ledger = readKnowledgeStore(storage);
-    expect(ledger.authorities.get(storage.manifest.projectId)).toBe("repository");
-    // History is kept: the imported versions are still there.
-    expect(ledger.version).toBeGreaterThan(0);
-    expect(await restoreKnowledgeStoreMigration(context, { planId })).toMatchObject({
-      state: "restored",
-    });
-  });
-
-  it("restores after the cleanup merged only once the revert reaches the base", async () => {
-    const { context, storage, forge, checkout, remote } = await fixture();
-    const { planId } = await applyKnowledgeStoreMigration(context);
-    const branch = knowledgeCleanupBranch(planId, 0);
-    git(checkout, "fetch", "--quiet", "origin", branch);
-    git(checkout, "merge", "--quiet", "--no-ff", "-m", "Merge cleanup", `origin/${branch}`);
-    const merge = git(checkout, "rev-parse", "HEAD").trim();
-    git(checkout, "push", "--quiet", "origin", "main");
-    Object.assign(
-      forge.pulls.find((pull) => pull.head === branch)!,
-      {
-        state: "merged",
-        mergeCommit: merge,
-      },
-    );
-    const opened = await restoreKnowledgeStoreMigration(context, { planId });
-    expect(opened.state).toBe("restore_opened");
-    const revertBranch = `lervo/knowledge-store-restore-${planId}`;
-    expect(remoteFile(remote, revertBranch, rulePath)).toBe(ruleText);
-    expect(remoteFile(remote, revertBranch, ".lervo/knowledge/policy.yaml")).not.toContain(
-      "authority: store",
-    );
-    expect(readKnowledgeStore(storage).authorities.get(storage.manifest.projectId)).toBe("store");
-    expect((await restoreKnowledgeStoreMigration(context, { planId })).state).toBe(
-      "restore_pending",
-    );
-    forge.pulls.find((pull) => pull.head === revertBranch)!.state = "merged";
-    expect((await restoreKnowledgeStoreMigration(context, { planId })).state).toBe("restored");
-    expect(readKnowledgeStore(storage).authorities.get(storage.manifest.projectId)).toBe(
-      "repository",
-    );
-  });
-
   it("sets store authority on every reapply after a restore, each cycle with its own cleanup", async () => {
     const { context, storage, forge } = await fixture();
     const projectId = storage.manifest.projectId;
@@ -501,51 +294,6 @@ describe("knowledge store migration", () => {
     ]);
   });
 
-  it("writes back a rule stated in the store since apply through the restore pull request", async () => {
-    const { context, storage, forge, remote } = await fixture();
-    const { planId } = await applyKnowledgeStoreMigration(context);
-    const stated = `rule_${"c".repeat(24)}`;
-    const text = new TextEncoder().encode(
-      ruleText.replaceAll(ruleId, stated).replace("Keep replies short", "Stated later"),
-    );
-    await writeKnowledge(storage, {
-      request: {
-        requestId: `kwr_${"d".repeat(24)}`,
-        origin: "owner",
-        baseVersion: readKnowledgeStore(storage).version,
-        afterRequestIds: [],
-        changes: [{ itemId: stated, kind: "owner_rule", contentHash: sha256(text) }],
-      },
-      contents: new Map([[sha256(text), text]]),
-      writer: "local",
-    });
-    const opened = await restoreKnowledgeStoreMigration(context, { planId });
-    expect(opened).toMatchObject({ state: "restore_opened", carriedRuleIds: [stated] });
-    const branch = `lervo/knowledge-store-restore-${planId}`;
-    expect(remoteFile(remote, branch, `docs/instructions/generated/${stated}.md`)).toBe(
-      new TextDecoder().decode(text),
-    );
-    expect(forge.pulls.find((pull) => pull.head === knowledgeCleanupBranch(planId, 0))?.state).toBe(
-      "closed",
-    );
-    // Readers keep the store, which holds the rule, until the pull request merges.
-    expect(readKnowledgeStore(storage).authorities.get(storage.manifest.projectId)).toBe("store");
-    forge.pulls.find((pull) => pull.head === branch)!.state = "merged";
-    expect((await restoreKnowledgeStoreMigration(context, { planId })).state).toBe("restored");
-  });
-
-  it("restores from the store's own bytes on a host without the backup", async () => {
-    const { context, storage, checkout } = await fixture();
-    const { planId } = await applyKnowledgeStoreMigration(context);
-    await rm(join(knowledgeStoreDirectory(storage.manifest.projectId), "backups", planId), {
-      recursive: true,
-    });
-    await rm(join(checkout, rulePath));
-    const restored = await restoreKnowledgeStoreMigration(context, { planId });
-    expect(restored).toMatchObject({ state: "restored", restoredFiles: [rulePath] });
-    expect(await readFile(join(checkout, rulePath), "utf8")).toBe(ruleText);
-  });
-
   it("resumes an apply under the same plan after the store moved on", async () => {
     const { context, storage } = await fixture();
     const planned = await planKnowledgeStoreMigration(context, { record: true });
@@ -588,5 +336,37 @@ describe("knowledge store migration", () => {
     expect((await readDeliverableKnowledgeRules(storage, checkout)).emptyHost).toBe(true);
     await applyKnowledgeStoreMigration(context);
     expect(await knowledgeStoreEmptyHost(storage, checkout)).toBe(false);
+  });
+  it("opens a cleanup pull request whose own frozen-list check passes", async () => {
+    const { context, checkout } = await fixture();
+    // A listed document, a normalization output, that links to a moved rule.
+    await write(
+      checkout,
+      "docs/reviewed.md",
+      `# Reviewed\n\nSee [the rule](instructions/generated/${ruleId}.md).\n`,
+    );
+    git(checkout, "add", "-A");
+    git(checkout, "commit", "--quiet", "-m", "docs: link the rule");
+    git(checkout, "push", "--quiet", "origin", "main");
+    const { planId } = await applyKnowledgeStoreMigration(context);
+    const branch = knowledgeCleanupBranch(planId, 0);
+    git(checkout, "fetch", "--quiet", "origin", branch);
+    const changed = git(checkout, "diff", "--name-only", "main", `origin/${branch}`)
+      .split("\n")
+      .filter(Boolean);
+    const base = git(checkout, "show", "main:.prettierignore");
+    git(checkout, "checkout", "--quiet", `origin/${branch}`);
+    // The cleanup rewrote the document's link and keeps it listed.
+    expect(changed).toContain("docs/reviewed.md");
+    expect(
+      knowledgeFrozenListPaths(await readFile(join(checkout, ".prettierignore"), "utf8")),
+    ).toContain("docs/reviewed.md");
+    expect(
+      await formatOwnership.frozenFormatListProblems(
+        checkout,
+        async () => changed,
+        async () => formatOwnership.frozenFormatPathsIn(base),
+      ),
+    ).toEqual([]);
   });
 });
