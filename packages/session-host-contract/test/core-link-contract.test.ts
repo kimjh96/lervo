@@ -130,6 +130,7 @@ describe("core-link protocol contract", () => {
       ["provider-list", "provider.list"],
       ["repository-list", "repository.list"],
       ["repository-list-profiles", "repository.list"],
+      ["repository-list-knowledge", "repository.list"],
       ["project-add", "project.add"],
       ["agents-list", "agents.list"],
       ["agent-hire", "agent.hire"],
