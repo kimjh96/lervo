@@ -106,9 +106,9 @@ export interface AgentMemoryHandoff {
 }
 
 /**
- * Whether the receiver holds `given` as its own commitment: same subject, text, `closesOn`, and
- * `waitsOn` (`since` included), recorded at the hand-off's own `recordedAt`. The receiver's write
- * goes first, so a giver's commitment never ends with no one holding it.
+ * Whether the receiver holds `given` as its own commitment: same subject, text, and `closesOn`,
+ * recorded at the hand-off's own `recordedAt`. The receiver's write goes first, so a giver's
+ * commitment never ends with no one holding it.
  */
 async function receiverHolds(
   storage: KnowledgeStoreStorage,
@@ -125,7 +125,6 @@ async function receiverHolds(
     received.kind === "commitment" &&
     received.text === given.text &&
     canonicalJson(received.closesOn) === canonicalJson(given.closesOn) &&
-    canonicalJson(received.waitsOn ?? null) === canonicalJson(given.waitsOn ?? null) &&
     received.recordedAt === decision.recordedAt
   );
 }
