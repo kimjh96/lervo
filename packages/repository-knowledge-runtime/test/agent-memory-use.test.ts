@@ -105,6 +105,14 @@ describe("measuring agent memory (ADR-0693)", () => {
     deliver(storage, session("1"), itemId, "subject");
     deliver(storage, session("1"), itemId, "text");
     deliver(storage, session("2"), itemId, "text");
+    deliver(storage, session("3"), itemId, "text");
+    // Session 3 acknowledged rules alone: its memory stays unacknowledged, never "used none".
+    acknowledgeKnowledge(storage, {
+      sessionDigest: session("3"),
+      agentId,
+      version: 1,
+      appliedRuleIds: [],
+    });
     acknowledgeKnowledge(storage, {
       sessionDigest: session("1"),
       agentId,
@@ -126,7 +134,7 @@ describe("measuring agent memory (ADR-0693)", () => {
       loaded: 1,
       used: 1,
       usedShare: 1,
-      loadedUnacknowledged: 1,
+      loadedUnacknowledged: 2,
       shown: 1,
     });
     expect(use.bySubject[`${agentId}/apps/layout`]).toMatchObject({ used: 1, shown: 1 });

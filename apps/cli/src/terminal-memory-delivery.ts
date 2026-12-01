@@ -39,20 +39,33 @@ import {
 } from "./terminal-knowledge-session.js";
 
 export interface SessionMemory {
+  /** The agent's own entries, then those a handoff gave this session. */
   entries: DeliverableAgentMemory[];
   states: Map<string, AgentMemoryAnchorView>;
+  agentId: string;
 }
 
-/** The agent's current entries and their anchors' states, or null when none can be delivered. */
+/**
+ * The agent's current entries, with every other agent's entry a handoff gave this session (its
+ * `subject:` mark in `delivered`), and their anchors' states; null when none can be delivered.
+ */
 export async function readSessionMemory(input: {
   storage: KnowledgeStoreStorage;
   evidenceRoot: string;
   executionRoot: string;
   agentId: string | null;
+  delivered?: Readonly<Record<string, string>>;
   now: Date;
 }): Promise<SessionMemory | null> {
   if (input.agentId === null || !agentMemoryWritable(input.storage)) return null;
-  const entries = (await readAgentMemory(input.storage, input.agentId)).entries;
+  const handed = new Set(
+    Object.entries(input.delivered ?? {})
+      .filter(([, hash]) => hash.startsWith("subject:"))
+      .map(([itemId]) => itemId),
+  );
+  const entries = (
+    await readAgentMemory(input.storage, handed.size === 0 ? input.agentId : null)
+  ).entries.filter((stored) => stored.entry.agentId === input.agentId || handed.has(stored.itemId));
   if (entries.length === 0) return null;
   const hasPlanAnchor = entries.some((stored) =>
     stored.entry.anchors.some((anchor) => anchor.kind === "plan_item"),
@@ -72,7 +85,7 @@ export async function readSessionMemory(input: {
     readPlanLedger: () => ledger,
     now: input.now,
   });
-  return { entries, states };
+  return { entries, states, agentId: input.agentId };
 }
 
 /** What memory one call carries: subject lines at session start, text on a matching action. */
@@ -88,7 +101,8 @@ export function memoryForTrigger(
   if (input.characterLimit <= 0) return null;
   if (trigger.kind === "session_start")
     return selectAgentMemoryAtStart({
-      entries: memory.entries,
+      // Session start lists the agent's own; a handed-over entry came with its own line.
+      entries: memory.entries.filter((stored) => stored.entry.agentId === memory.agentId),
       states: memory.states,
       conversationId: input.conversationId,
       characterLimit: input.characterLimit,
@@ -169,14 +183,14 @@ export async function deliverPromptMemory(input: {
   const storage = await openKnowledgeStoreStorage(input.evidenceRoot);
   try {
     if (!agentMemoryWritable(storage)) return null;
-    const memory = await readSessionMemory({ ...input, storage });
-    const others = (await readAgentMemory(storage, null)).entries.filter(
-      (stored) => stored.entry.agentId !== input.agentId,
-    );
     const session = await readTerminalKnowledgeSession(
       input.evidenceRoot,
       input.provider,
       input.providerSessionId,
+    );
+    const memory = await readSessionMemory({ ...input, storage, delivered: session.delivered });
+    const others = (await readAgentMemory(storage, null)).entries.filter(
+      (stored) => stored.entry.agentId !== input.agentId,
     );
     const recalled = await memoryForPrompt(memory, others, {
       prompt: input.prompt,

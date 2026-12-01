@@ -182,10 +182,16 @@ function scopeMatches(entry: AgentMemoryEntry, trigger: KnowledgeDeliveryTrigger
   );
 }
 
+/** Whether a handoff gave the session this entry's subject line, so it is another agent's. */
+function handedOver(stored: DeliverableAgentMemory, delivered: Readonly<Record<string, string>>) {
+  return delivered[stored.itemId]?.startsWith("subject:") === true;
+}
+
 function textSelection(
   chosen: readonly DeliverableAgentMemory[],
   states: ReadonlyMap<string, AgentMemoryAnchorView>,
   characterLimit: number,
+  delivered: Readonly<Record<string, string>>,
 ): AgentMemorySelection {
   if (chosen.length === 0) return EMPTY;
   const blocks: string[] = [];
@@ -194,7 +200,9 @@ function textSelection(
   const deliveredText: Record<string, string> = {};
   let used = TEXT_HEADER.length;
   for (const stored of chosen) {
-    const block = `- ${stored.entry.kind} ${stored.entry.subject}${mark(stored.entry, states, (stored.entry.waitsOn ?? null) === null ? null : NO_WAIT_CHECK())}: ${stored.entry.text}`;
+    // A handed-over entry's text arrives as for the agent's own (ADR-0693), saying whose it is.
+    const whose = handedOver(stored, delivered) ? ` (handed over: ${stored.entry.agentId}'s)` : "";
+    const block = `- ${stored.entry.kind} ${stored.entry.subject}${whose}${mark(stored.entry, states, (stored.entry.waitsOn ?? null) === null ? null : NO_WAIT_CHECK())}: ${stored.entry.text}`;
     if (used + 1 + block.length > characterLimit) {
       omitted.push({ itemId: stored.itemId, reason: "character_limit" });
       continue;
@@ -230,7 +238,7 @@ export function selectAgentMemoryForAction(input: {
       input.delivered[stored.itemId] !== stored.contentHash &&
       scopeMatches(stored.entry, input.trigger),
   );
-  return textSelection(chosen, input.states, input.characterLimit);
+  return textSelection(chosen, input.states, input.characterLimit, input.delivered);
 }
 
 /** Whether the prompt names `anchor`: the same pull request, a prefix of its plan item, its tag. */
@@ -293,7 +301,7 @@ export function selectAgentMemoryRecall(input: {
     )
     .sort((left, right) => right.version - left.version)
     .slice(0, AGENT_MEMORY_RECALL_LIMIT);
-  return textSelection(chosen, input.states, input.characterLimit);
+  return textSelection(chosen, input.states, input.characterLimit, input.delivered);
 }
 
 const HANDOFF_HEADER =
@@ -343,7 +351,8 @@ export function selectAgentMemoryHandoff(input: {
     used += 1 + line.length;
     lines.push(line);
     loaded.push({ itemId: stored.itemId, form: "subject", anchors: "unknown" });
-    // Marked as a subject line given, so the other agent's text can still come by recall later.
+    // Marked as a subject line given: from now on the session reads the entry as handed over, and
+    // its text arrives by scope or recall as for the agent's own.
     deliveredText[stored.itemId] = `subject:${stored.contentHash}`;
   }
   return {
