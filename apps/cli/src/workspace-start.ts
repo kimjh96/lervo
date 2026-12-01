@@ -5,6 +5,7 @@ import {
   HostedLaunchError,
   type HostedConversationMode,
   type HostedLaunch,
+  type HostedLaunchIntent,
   type HostedSessionAdapter,
   type HostedSessionHooks,
 } from "@lervo/adapter-contract";
@@ -31,7 +32,8 @@ import type {
 } from "./workspace-coordination.js";
 import { workspacesHome } from "./workspaces-home.js";
 import { type WorkspaceParticipants } from "./workspace-participants.js";
-import { withSessionEnvironment } from "./hosted-session-environment.js";
+import { prepareHookedLaunch } from "./hosted-launch-preparation.js";
+import { sessionNames } from "./hosted-session-environment.js";
 import { stageFailure, undo } from "./workspace-start-rollback.js";
 
 const OBJECTIVE_CHARACTERS = 8192;
@@ -230,7 +232,7 @@ export async function startWorkspace(
   const title = titleFor(request.title ?? request.instruction);
   const branch = branchFor(title, request.suffix);
   const workspacePath = workspacePathFor(request.repositoryRoot, branch);
-  const intent = {
+  const intent: HostedLaunchIntent = {
     sessionId: request.sessionId,
     mode: request.mode,
     workingDirectory: workspacePath,
@@ -285,23 +287,14 @@ export async function startWorkspace(
     });
     await warming;
     stage = "launch";
-    const terminal =
-      intent.hooks === undefined || ports.terminalHooks === undefined
-        ? undefined
-        : await ports.terminalHooks(placement.workspacePath);
-    const launch = withSessionEnvironment(
-      ports.adapter.prepareLaunch(
-        terminal === undefined || intent.hooks === undefined
-          ? intent
-          : { ...intent, hooks: { ...intent.hooks, terminal } },
-      ),
-      {
-        ...(request.participants?.agentId === undefined
-          ? {}
-          : { agentId: request.participants.agentId }),
-        conversationId: request.room ?? placement.workspaceId,
-        session: { provider: ports.adapter.provider, sessionId: request.sessionId },
-      },
+    const { terminal, launch } = await prepareHookedLaunch(
+      intent,
+      ports,
+      placement.workspacePath,
+      sessionNames(request.participants?.agentId, request.room ?? placement.workspaceId, {
+        provider: ports.adapter.provider,
+        sessionId: request.sessionId,
+      }),
     );
     if (launch.settingsFile !== null) await ports.writeSettings(launch.settingsFile);
     const written =

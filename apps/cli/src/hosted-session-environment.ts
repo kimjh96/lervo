@@ -31,6 +31,15 @@ export interface SessionNames {
   readonly session?: { readonly provider: string; readonly sessionId: string };
 }
 
+/** The names of a session that writes for `agentId`, when it has one, in `conversationId`. */
+export function sessionNames(
+  agentId: string | undefined,
+  conversationId: string,
+  session: { readonly provider: string; readonly sessionId: string },
+): SessionNames {
+  return { ...(agentId === undefined ? {} : { agentId }), conversationId, session };
+}
+
 /**
  * The launch with the session named (Lervo ADE agents, "Participants and sessions"), and with the
  * core's Lervo state locations that are set.

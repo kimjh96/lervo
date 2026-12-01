@@ -58,7 +58,7 @@ import { bindConversationWorkstream } from "./workstream-conversation-scope.js";
 import { conversationCoordinationPorts } from "./workspace-coordination-effects.js";
 import { agentLaunchModel } from "./agent-launch-model.js";
 import { resolveParticipants } from "./workspace-participants.js";
-import { withSessionEnvironment } from "./hosted-session-environment.js";
+import { sessionNames, withSessionEnvironment } from "./hosted-session-environment.js";
 import {
   defaultBranchCommit,
   gitWorkspaceEffects,
@@ -351,11 +351,7 @@ export async function openWorkspace(
       // The conversation keeps answering questions with choices while it runs natively.
       ...(previous.questions === true && mode === "native" ? { questions: true } : {}),
     }),
-    {
-      ...(previous.agentId === undefined ? {} : { agentId: previous.agentId }),
-      conversationId: workspaceId,
-      session: { provider: adapter.provider, sessionId },
-    },
+    sessionNames(previous.agentId, workspaceId, { provider: adapter.provider, sessionId }),
   );
   if (launch.settingsFile !== null) await writeHostedSessionSettings(launch.settingsFile);
   const written =
