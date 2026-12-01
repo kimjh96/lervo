@@ -15,7 +15,7 @@ import type { WorkspaceBaseNotice } from "./workspace-base.js";
  * this many by appending, so the bound stays the same for a host that rolls back.
  */
 export const HOSTED_LAUNCH_RECORD_LIMIT = 256;
-const MAX_FILE_BYTES = 1024 * 1024;
+export const HOSTED_LAUNCH_FILE_BYTES = 1024 * 1024;
 
 /**
  * What Lervo prepared for one hosted launch (Lervo ADE sessions, "Launch descriptor record").
@@ -118,7 +118,7 @@ export function launchArgumentDigest(launch: HostedLaunch): string {
   return `sha256:${hash.digest("hex")}`;
 }
 
-function isRecord(value: unknown): value is HostedLaunchRecord {
+export function isHostedLaunchRecord(value: unknown): value is HostedLaunchRecord {
   if (value === null || typeof value !== "object") return false;
   const record = value as Record<string, unknown>;
   return (
@@ -137,10 +137,10 @@ function isRecord(value: unknown): value is HostedLaunchRecord {
 }
 
 async function readRecords(path: string): Promise<HostedLaunchRecord[]> {
-  const file = await readPrivateJsonFile(path, MAX_FILE_BYTES);
+  const file = await readPrivateJsonFile(path, HOSTED_LAUNCH_FILE_BYTES);
   if (file.status !== "read") return [];
   const records = (file.value as { records?: unknown }).records;
-  return Array.isArray(records) ? records.filter(isRecord) : [];
+  return Array.isArray(records) ? records.filter(isHostedLaunchRecord) : [];
 }
 
 /** The newest record of any session of `agentId`, or null when it has none. */
