@@ -9,6 +9,9 @@ import {
 } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it } from "vitest";
 
+// @ts-expect-error The repository format-ownership check is plain ESM.
+import * as formatOwnership from "../../../scripts/quality/lib/format-ownership.mjs";
+
 import { lintKnowledgeAuthorityAgreement } from "../src/knowledge-authority-agreement.js";
 import { readKnowledgeAliases } from "../src/knowledge-store-migration-aliases.js";
 import { knowledgeCleanupBranch } from "../src/knowledge-store-migration-cleanup-pull.js";
@@ -320,5 +323,37 @@ describe("knowledge store migration", () => {
     expect((await readDeliverableKnowledgeRules(storage, checkout)).emptyHost).toBe(true);
     await applyKnowledgeStoreMigration(context);
     expect(await knowledgeStoreEmptyHost(storage, checkout)).toBe(false);
+  });
+  it("opens a cleanup pull request whose own frozen-list check passes", async () => {
+    const { context, checkout } = await fixture();
+    // A listed document, a normalization output, that links to a moved rule.
+    await write(
+      checkout,
+      "docs/reviewed.md",
+      `# Reviewed\n\nSee [the rule](instructions/generated/${ruleId}.md).\n`,
+    );
+    git(checkout, "add", "-A");
+    git(checkout, "commit", "--quiet", "-m", "docs: link the rule");
+    git(checkout, "push", "--quiet", "origin", "main");
+    const { planId } = await applyKnowledgeStoreMigration(context);
+    const branch = knowledgeCleanupBranch(planId, 0);
+    git(checkout, "fetch", "--quiet", "origin", branch);
+    const changed = git(checkout, "diff", "--name-only", "main", `origin/${branch}`)
+      .split("\n")
+      .filter(Boolean);
+    const base = git(checkout, "show", "main:.prettierignore");
+    git(checkout, "checkout", "--quiet", `origin/${branch}`);
+    // The cleanup rewrote the document's link and keeps it listed.
+    expect(changed).toContain("docs/reviewed.md");
+    expect(
+      knowledgeFrozenListPaths(await readFile(join(checkout, ".prettierignore"), "utf8")),
+    ).toContain("docs/reviewed.md");
+    expect(
+      await formatOwnership.frozenFormatListProblems(
+        checkout,
+        async () => changed,
+        async () => formatOwnership.frozenFormatPathsIn(base),
+      ),
+    ).toEqual([]);
   });
 });
