@@ -9,7 +9,6 @@ import { promisify } from "node:util";
 import { advertisedCoreRequestNames } from "@lervo/session-host-contract";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { claudeTranscriptPath } from "@lervo/adapter-claude";
 import { registerAgent } from "@lervo/agent-workforce";
 
 import { commandAnswer } from "../src/core-link-commands.js";
@@ -29,6 +28,7 @@ import { listWorkspaces } from "../src/workspace-list-service.js";
 import { runCli } from "../src/main.js";
 import { startWorkspaceFromInstruction as startWorkspace } from "../src/workspace-launch-service.js";
 import { joinWorkspaceRoom as joinRoom, MAXIMUM_RUNNING_SESSIONS } from "../src/workspace-room.js";
+import { providerRan } from "./provider-ran-fixture.js";
 import {
   foreignWorktreeAttentionItems,
   readForeignWorktrees,
@@ -87,19 +87,12 @@ async function repository(): Promise<{ root: string; projectId: string }> {
   return { root: app, projectId: registration.projectId };
 }
 
-/** Leaves the transcript Claude Code writes once a session's first message arrives. */
-async function ran(sessionId: string, workingDirectory: string): Promise<void> {
-  const transcript = claudeTranscriptPath({ sessionId, workingDirectory });
-  await mkdir(resolve(transcript, ".."), { recursive: true });
-  await writeFile(transcript, "");
-}
-
 /** Joins as the session host does, and lets the provider run the session the join launched. */
 async function joinWorkspaceRoom(
   ...arguments_: Parameters<typeof joinRoom>
 ): ReturnType<typeof joinRoom> {
   const joined = await joinRoom(...arguments_);
-  await ran(joined.sessionId, joined.launch.workingDirectory);
+  await providerRan(joined.sessionId, joined.launch.workingDirectory);
   return joined;
 }
 
@@ -108,7 +101,7 @@ async function startWorkspaceFromInstruction(
   ...arguments_: Parameters<typeof startWorkspace>
 ): ReturnType<typeof startWorkspace> {
   const started = await startWorkspace(...arguments_);
-  await ran(started.sessionId, started.launch.workingDirectory);
+  await providerRan(started.sessionId, started.launch.workingDirectory);
   return started;
 }
 
@@ -148,7 +141,7 @@ async function twoSessions() {
     sessionId: IDLE,
     preparedAt: new Date(Date.parse(member!.preparedAt) + 60_000).toISOString(),
   });
-  await ran(IDLE, working.launch.workingDirectory);
+  await providerRan(IDLE, working.launch.workingDirectory);
   const newest = async () =>
     (await roomSessionRecords(path, workspaceId)).find(
       (record) => record.agentId === researcher.agentId,
@@ -580,7 +573,7 @@ describe("a room.join the session host sends twice", () => {
     expect(second.launch.initialInput).toBe(request.instruction);
 
     // Once the provider ran it, the next join resumes it.
-    await ran(first.sessionId, first.launch.workingDirectory);
+    await providerRan(first.sessionId, first.launch.workingDirectory);
     const third = await joinRoom(request);
     expect(third).toMatchObject({ sessionId: first.sessionId, resumed: true });
     expect(third.launch.arguments).toEqual(expect.arrayContaining(["--resume", first.sessionId]));

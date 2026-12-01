@@ -299,9 +299,15 @@ export async function openWorkspace(
     await locateWorkspaceSession(workspaceId);
   const mode = requestedMode ?? previous.conversationMode;
   // The session keeps its ID wherever the provider resumes, and resumes only when the provider
-  // holds a record of it; one that never ran starts new under that ID.
+  // holds a record of it. One that never ran has no context to continue, and may still wait for
+  // the first turn its lead starts from, so opening it starts nothing: that turn starts it.
   const keeps = adapter.capabilities.resume;
   const resume = await resumesSession(adapter, { sessionId: previous.sessionId, workingDirectory });
+  if (keeps && !resume)
+    throw new CommandFailure(
+      "workspace_not_started",
+      "The workspace's session has not run yet; its first turn starts it.",
+    );
   const sessionId = keeps ? previous.sessionId : randomUUID();
   const sessionHooks = hostedSessionHooks(adapter, sessionId);
   // A conversation that claims keeps claiming when it reopens, even if its worktree lost the

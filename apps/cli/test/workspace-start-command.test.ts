@@ -13,6 +13,7 @@ import { runCli } from "../src/main.js";
 import { runCoreLinkWorkspaceCommand } from "../src/core-link-workspace-commands.js";
 import { listRepositories, listWorkspaces } from "../src/workspace-list-service.js";
 import { openWorkspace, startWorkspaceFromInstruction } from "../src/workspace-launch-service.js";
+import { openRanWorkspace, providerRan, providerRanWorkspace } from "./provider-ran-fixture.js";
 import { joinWorkspaceRoom, routeRoomTurn } from "../src/workspace-room.js";
 import { pendingSendsOf, pendingSendsPath, SELF_SEND_CHAIN_LIMIT } from "../src/room-sends.js";
 import { pendingStartsOf, pendingStartsPath } from "../src/room-starts.js";
@@ -205,6 +206,7 @@ describe("lervo workspace start and open", () => {
     ]);
 
     const opened = io(app.root);
+    await providerRanWorkspace(result.workspaceId);
     expect(
       await runCli(
         ["workspace", "open", "--workspace", result.workspaceId, "--mode", "cli", "--json"],
@@ -230,6 +232,25 @@ describe("lervo workspace start and open", () => {
     });
   });
 
+  it("starts nothing when a conversation whose session never ran opens", async () => {
+    const app = await fixture();
+    const started = await startWorkspaceFromInstruction({
+      instruction: "Fix the login form",
+      repository: app.projectId,
+    });
+    const records = () => readFile(resolve(app.state, "hosted-launches.json"), "utf8");
+    const before = await records();
+    // No provider ran the prepared session, so it has nothing to continue; its first turn starts it.
+    await expect(openWorkspace(started.workspaceId)).rejects.toMatchObject({
+      code: "workspace_not_started",
+    });
+    expect(await records()).toBe(before);
+    // Once the provider ran it, opening resumes the same session.
+    const opened = await openRanWorkspace(started.workspaceId);
+    expect(opened).toMatchObject({ resumed: true, sessionId: started.sessionId });
+    expect(opened.launch.arguments).toEqual(expect.arrayContaining(["--resume"]));
+  });
+
   it("keeps a reopened conversation's place in the list", async () => {
     const app = await fixture();
     const start = async (text: string) => {
@@ -252,7 +273,7 @@ describe("lervo workspace start and open", () => {
       ).records.filter((record) => record.workspaceId === first);
     const [started] = await firstRecords();
     // Opening the older conversation resumes its session, which is no activity.
-    await openWorkspace(first);
+    await openRanWorkspace(first);
     expect(await order()).toEqual([second, first]);
     // One record per session (ADR-0678): the resumed launch replaces the first one and keeps
     // its place in the list.
@@ -276,7 +297,7 @@ describe("lervo workspace start and open", () => {
     await runCoreLinkWorkspaceCommand("workspace.rename", first, { title: "Login release" });
     await runCoreLinkWorkspaceCommand("workspace.pin", first, { pinned: true });
     // The agent updates its workstream title; the owner's title stays.
-    const { launch } = await openWorkspace(first);
+    const { launch } = await openRanWorkspace(first);
     const current = resolve(launch.workingDirectory, ".lervo/state/workstreams/current.json");
     const workstream = JSON.parse(await readFile(current, "utf8")) as Record<string, unknown>;
     await writeFile(current, JSON.stringify({ ...workstream, title: "Agent's own title" }));
@@ -531,13 +552,14 @@ describe("agents joining a conversation", () => {
     expect(await roomBlock("00000000-0000-4000-8000-000000000000")).toBeNull();
 
     // Joining again continues the member's session in its own worktree, and reopening still
-    // opens the lead's.
+    // opens the lead's, once the provider ran the member's session.
+    await providerRan(joined.sessionId, joined.launch.workingDirectory);
     const again = await joinWorkspaceRoom({ workspaceId, agentId: researcher.agentId });
     expect(again).toMatchObject({ resumed: true, sessionId: joined.sessionId });
     expect(again.lead).toBeUndefined();
     expect(again.launch.workingDirectory).toBe(joined.launch.workingDirectory);
     expect(again.launch.arguments).toEqual(expect.arrayContaining(["--resume"]));
-    expect((await openWorkspace(workspaceId)).sessionId).toBe(started.sessionId);
+    expect((await openRanWorkspace(workspaceId)).sessionId).toBe(started.sessionId);
     expect((await listWorkspaces()).workspaces).toHaveLength(1);
 
     await expect(
@@ -575,7 +597,8 @@ describe("members who joined before ADR-0661", () => {
       agentId: reader.agentId,
       access: "read",
     });
-    // A turn without one, such as reopening, continues the reader's own session.
+    // A turn without one, such as reopening, continues the reader's own session once it ran.
+    await providerRan("00000000-0000-4000-8000-00000000aaaa", started.launch.workingDirectory);
     const resumed = await joinWorkspaceRoom({ workspaceId, agentId: reader.agentId });
     expect(resumed.sessionId).toBe("00000000-0000-4000-8000-00000000aaaa");
     // A delivered turn joins it again as a member, in a worktree of its own.
@@ -693,7 +716,7 @@ describe("conversations an agent starts", () => {
       "[Lervo room] From Ciel (Developer):\nFix the retry budget.",
     );
     expect(await pendingStartsOf(pendingStartsPath(), ciel.agentId)).toEqual([]);
-    expect((await openWorkspace(started.workspaceId)).sessionId).toBe(started.sessionId);
+    expect((await openRanWorkspace(started.workspaceId)).sessionId).toBe(started.sessionId);
   });
 
   it("hands a conversation to a teammate, who leads it and writes", async () => {
@@ -797,7 +820,8 @@ describe("conversations an agent starts", () => {
         { ...process.env, LERVO_AGENT_ID: machining.agentId },
       ),
     ).rejects.toMatchObject({ code: "agent_not_caller" });
-    // A lead whose session stopped resumes as the conversation's own session to receive it.
+    // A lead whose session ran and stopped resumes as the conversation's own session to receive it.
+    await providerRanWorkspace(started.workspaceId);
     const resumed = await joinWorkspaceRoom({
       workspaceId: started.workspaceId,
       agentId: machining.agentId,

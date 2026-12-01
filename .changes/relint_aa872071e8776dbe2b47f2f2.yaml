@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_aa872071e8776dbe2b47f2f2"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A newly hired agent's first mention starts its session instead of resuming a session Claude Code never had, which failed every turn while the agent showed as working; opening a conversation whose session never ran now starts nothing and says workspace_not_started"
