@@ -104,6 +104,14 @@ export interface ConversationSweepResult {
    * nothing local, so while any waits, the runner looks again within `PULL_REQUEST_RECHECK_MS`.
    */
   waitingOnPullRequests: number;
+  /**
+   * Finished, recoverable conversations whose only hold is a live session process, by workspace
+   * ID, at most `limit`. The resident core passes them to the session host over the core link;
+   * the session host stops each session that is not working, starting, or waiting on the owner
+   * and has no viewer attached, and retires nothing. The session's recorded end then wakes the
+   * next sweep, which removes the conversation. Empty on a dry run.
+   */
+  stoppable: string[];
 }
 
 export interface ConversationSweep {

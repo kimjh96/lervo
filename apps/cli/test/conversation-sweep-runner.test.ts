@@ -58,6 +58,7 @@ function result(overrides: Partial<ConversationSweepResult> = {}): ConversationS
     stoppedBy: null,
     nextCheckAt: null,
     waitingOnPullRequests: 0,
+    stoppable: [],
     ...overrides,
   };
 }
@@ -495,5 +496,36 @@ describe("runConversationSweep", () => {
       locateGh: withGh,
     });
     expect((await report()).nextCheckAt).toBe("2026-12-01T18:00:00.000Z");
+  });
+
+  it("reports a removal once when the next sweep reports it again while settling its mark", async () => {
+    const again: ConversationSweep = {
+      rulesVersion: 1,
+      sweep: async (input) => {
+        await input.onRemoved(removedFix);
+        return result({ removed: [removedFix] });
+      },
+    };
+    for (const now of ["2026-12-01T12:00:00Z", "2026-12-01T13:00:00Z"])
+      await runConversationSweep(again, {
+        caller: "application_serve",
+        isShown: noConversationShown,
+        reportPath,
+        now: at(now),
+        locateGh: withGh,
+      });
+    expect((await report()).removed.map((entry) => entry.removedAt)).toEqual([
+      "2026-12-01T12:00:00.000Z",
+    ]);
+    // The same workspace removed again at another commit, after a restore, is a new removal.
+    const later = { ...removedFix, head: "fedcba9876543210fedcba9876543210fedcba98" };
+    await runConversationSweep(fakeSweep(result({ removed: [later] })), {
+      caller: "application_serve",
+      isShown: noConversationShown,
+      reportPath,
+      now: at("2026-12-01T14:00:00Z"),
+      locateGh: withGh,
+    });
+    expect((await report()).removed).toHaveLength(2);
   });
 });

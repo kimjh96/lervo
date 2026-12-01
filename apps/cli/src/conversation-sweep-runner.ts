@@ -119,6 +119,17 @@ function pullRequestNotices(
   return rest;
 }
 
+/**
+ * Whether the report already holds this removal: the same workspace at the same commit. A sweep
+ * that died between reporting a removal and marking it `retired` leaves a `retiring` mark, and the
+ * next sweep reports that conversation again while it settles the mark.
+ */
+function alreadyReported(removed: readonly RemovedEntry[], entry: RemovedConversation): boolean {
+  return removed.some(
+    (known) => known.workspaceId === entry.workspaceId && known.head === entry.head,
+  );
+}
+
 function removalEntry(entry: RemovedConversation, at: Date): RemovedEntry {
   return { ...entry, removedAt: at.toISOString(), restore: restoreCommand(entry) };
 }
@@ -142,7 +153,9 @@ function recordSweep(
   const { result, finishedAt } = input;
   const at = finishedAt.toISOString();
   const removed = result.removed
-    .filter((entry) => !input.recorded.has(entry.workspaceId))
+    .filter(
+      (entry) => !input.recorded.has(entry.workspaceId) && !alreadyReported(report.removed, entry),
+    )
     .map((entry) => removalEntry(entry, finishedAt));
   return {
     ...report,
@@ -239,10 +252,11 @@ async function sweepHeld(
   const recorded = new Set<string>();
   const onRemoved = async (entry: RemovedConversation) => {
     if (dryRun) return;
-    const written = await update((current) => ({
-      ...current,
-      removed: [...current.removed, removalEntry(entry, now())],
-    }));
+    const written = await update((current) =>
+      alreadyReported(current.removed, entry)
+        ? current
+        : { ...current, removed: [...current.removed, removalEntry(entry, now())] },
+    );
     if (written !== "written")
       throw Object.assign(new Error("The cleanup report could not record a removal."), {
         code: "cleanup_report_unwritable",
