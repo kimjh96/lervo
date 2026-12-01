@@ -28,7 +28,7 @@ import type { CliIo } from "./types.js";
 export const knowledgeStoreUsage = [
   "  lervo knowledge rules [show <rule-id> | usage | restore <rule-id> [--evidence <evt_…|sha256:…>...]] [--root <path>] [--json]",
   "  lervo knowledge skills [show <name>] [--root <path>] [--json]",
-  "  lervo knowledge ack --version <n> [--applied <rule-id>...] [--session <provider-session-id>] [--agent <agent-id>] [--root <path>] [--json]",
+  "  lervo knowledge ack --version <n> [--applied <rule-id>...] [--applied-memory <memory-id>...] [--session <provider-session-id>] [--agent <agent-id>] [--root <path>] [--json]",
 ].join("\n");
 
 const AGENT_ID = /^agt_[a-f0-9]{24}$/u;
@@ -223,6 +223,7 @@ export async function runKnowledgeAck(
         json: { type: "boolean" },
         version: { type: "string" },
         applied: { type: "string", multiple: true },
+        "applied-memory": { type: "string", multiple: true },
         session: { type: "string" },
         agent: { type: "string" },
       },
@@ -248,6 +249,7 @@ export async function runKnowledgeAck(
         agentId,
         version,
         appliedRuleIds: values.applied ?? [],
+        appliedMemoryIds: values["applied-memory"] ?? [],
       }),
     );
     io.stdout(

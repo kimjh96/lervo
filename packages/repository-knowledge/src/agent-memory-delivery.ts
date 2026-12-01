@@ -273,3 +273,62 @@ export function selectAgentMemoryRecall(input: {
     .slice(0, AGENT_MEMORY_RECALL_LIMIT);
   return textSelection(chosen, input.states, input.characterLimit);
 }
+
+const HANDOFF_HEADER =
+  "Other agents' memory on what this names (non-canonical, theirs; read one with `lervo agent memory show --agent <agent> <subject>`):";
+
+/**
+ * Handoff (ADR-0693 decision 3): when a prompt hands this agent work that other agents hold
+ * entries for, by an anchor or a subject it names, the session gets those entries' subject lines
+ * with their agent and source, never their text. Once per session, at most
+ * `AGENT_MEMORY_RECALL_LIMIT`.
+ */
+export function selectAgentMemoryHandoff(input: {
+  entries: readonly DeliverableAgentMemory[];
+  prompt: string;
+  promptAnchors: readonly Anchor[];
+  delivered: Readonly<Record<string, string>>;
+  characterLimit: number;
+}): AgentMemorySelection {
+  const tokens = new Set(
+    input.prompt
+      .split(/[\s`'"(),;!?]+/u)
+      .map((token) => token.replace(/[.:]+$/u, ""))
+      .filter((token) => token !== ""),
+  );
+  const chosen = input.entries
+    .filter((stored) => input.delivered[stored.itemId] === undefined)
+    .filter(
+      (stored) =>
+        tokens.has(stored.entry.subject) ||
+        stored.entry.anchors.some((anchor) => anchorNamed(anchor, input.promptAnchors, tokens)),
+    )
+    .sort((left, right) => right.version - left.version)
+    .slice(0, AGENT_MEMORY_RECALL_LIMIT);
+  if (chosen.length === 0) return EMPTY;
+  const lines: string[] = [];
+  const loaded: AgentMemoryLoad[] = [];
+  const omitted: AgentMemorySelection["omittedMemory"] = [];
+  const deliveredText: Record<string, string> = {};
+  let used = HANDOFF_HEADER.length;
+  for (const stored of chosen) {
+    const { entry } = stored;
+    const line = `- ${entry.kind} ${entry.subject} (agent ${entry.agentId}, ${entry.source.origin} in ${entry.workspaceId ?? "no conversation"})`;
+    if (used + 1 + line.length > input.characterLimit) {
+      omitted.push({ itemId: stored.itemId, reason: "character_limit" });
+      continue;
+    }
+    used += 1 + line.length;
+    lines.push(line);
+    loaded.push({ itemId: stored.itemId, form: "subject", anchors: "unknown" });
+    // Marked as a subject line given, so the other agent's text can still come by recall later.
+    deliveredText[stored.itemId] = `subject:${stored.contentHash}`;
+  }
+  return {
+    text: lines.length === 0 ? "" : [HANDOFF_HEADER, ...lines].join("\n"),
+    selectedMemoryIds: chosen.map((stored) => stored.itemId),
+    loadedMemory: loaded,
+    omittedMemory: omitted,
+    deliveredText,
+  };
+}

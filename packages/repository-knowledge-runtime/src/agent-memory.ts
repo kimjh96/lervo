@@ -36,3 +36,4 @@ export {
   cacheAgentMemoryAnchorStates,
 } from "./agent-memory-anchors.js";
 export { recallAgentMemory, type RecalledAgentMemory } from "./agent-memory-recall.js";
+export { measureAgentMemoryUse, type AgentMemoryUse } from "./agent-memory-use.js";

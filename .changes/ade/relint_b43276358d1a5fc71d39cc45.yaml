@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_b43276358d1a5fc71d39cc45"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Name `lervo agent memory usage` in the conversation's quiet lines."

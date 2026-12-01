@@ -8,6 +8,7 @@ import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   selectKnowledgeDelivery,
   sha256,
+  type AgentMemorySelection,
   type KnowledgeDeliveryTrigger,
   type TerminalIntegrationProvider,
 } from "@lervo/repository-knowledge";
@@ -20,44 +21,11 @@ import {
 
 import { memoryForTrigger, readSessionMemory } from "./terminal-memory-delivery.js";
 import {
-  MAXIMUM_PENDING_OBSERVATIONS,
   readTerminalKnowledgeSession,
+  withPendingObservation,
   writeTerminalKnowledgeSession,
-  type PendingKnowledgeObservation,
   type TerminalKnowledgeSession,
 } from "./terminal-knowledge-session.js";
-
-/** Adds a delivery to observe; one that loaded no rule has nothing to observe. */
-function withPendingObservation(
-  session: TerminalKnowledgeSession,
-  input: {
-    provider: TerminalIntegrationProvider;
-    providerSessionId: string;
-    transcriptPath: string;
-    pending: PendingKnowledgeObservation;
-  },
-): TerminalKnowledgeSession {
-  if (input.pending.rules.length === 0) return session;
-  const earlier =
-    session.observation?.transcriptPath === input.transcriptPath ? session.observation.pending : [];
-  // The calls of one tool call share its turn digest and transcript position: one delivery.
-  const last = earlier.at(-1);
-  const merged =
-    last !== undefined &&
-    last.turnDigest === input.pending.turnDigest &&
-    last.transcriptOffset === input.pending.transcriptOffset
-      ? [...earlier.slice(0, -1), { ...last, rules: [...last.rules, ...input.pending.rules] }]
-      : [...earlier, input.pending];
-  return {
-    ...session,
-    observation: {
-      provider: input.provider,
-      providerSessionId: input.providerSessionId,
-      transcriptPath: input.transcriptPath,
-      pending: merged.slice(-MAXIMUM_PENDING_OBSERVATIONS),
-    },
-  };
-}
 
 /** A tool call's effect before its paths are made repository-relative. */
 export type TerminalKnowledgeCall =
@@ -121,6 +89,55 @@ function header(rules: DeliverableKnowledgeRules): string {
   return rules.authority === "store"
     ? `${line}.`
     : `${line}; owner rules come from this repository's rule files until it moves to the store.`;
+}
+
+/**
+ * Records one call's delivery: the rules it selected, loaded, and omitted, and its memory. A call
+ * that chose neither is not recorded.
+ */
+function recordCallDelivery(
+  storage: Parameters<typeof recordKnowledgeDelivery>[0],
+  input: {
+    sessionDigest: string;
+    agentId: string | null;
+    adapter: TerminalIntegrationProvider;
+    turnDigest: string;
+    version: number;
+    trigger: "session_start" | "prompt" | "tool_call";
+    selection: ReturnType<typeof selectKnowledgeDelivery>;
+    remembered: AgentMemorySelection | null;
+    now: Date;
+  },
+): void {
+  const { selection, remembered } = input;
+  const memoryChosen = (remembered?.selectedMemoryIds.length ?? 0) > 0;
+  if (selection.selectedRuleIds.length === 0 && !memoryChosen) return;
+  recordKnowledgeDelivery(
+    storage,
+    {
+      sessionDigest: input.sessionDigest,
+      agentId: input.agentId,
+      adapter: input.adapter,
+      turnDigest: input.turnDigest,
+      version: input.version,
+      trigger: input.trigger,
+      decision: selection.decision === "deny" ? "deny" : "context",
+      selectedRuleIds: selection.selectedRuleIds,
+      loadedRuleIds: selection.loadedRuleIds,
+      omittedRules: selection.omittedRules,
+      outputCharacters: selection.text.length + (remembered?.text.length ?? 0),
+      ...(remembered === null || !memoryChosen
+        ? {}
+        : {
+            memory: {
+              selectedMemoryIds: remembered.selectedMemoryIds,
+              loadedMemory: remembered.loadedMemory,
+              omittedMemory: remembered.omittedMemory,
+            },
+          }),
+    },
+    input.now,
+  );
 }
 
 /**
@@ -210,7 +227,16 @@ export async function deliverTerminalKnowledge(input: {
       texts.push([ruleText, memoryText].filter((text) => text !== "").join("\n\n"));
       const turnDigest = sha256(`${input.providerSessionId}\0${input.occasion}`);
       // A deny reason is not context the hook adds, so only context deliveries wait to be observed.
-      if (transcriptOffset !== null && selection.decision === "context")
+      const loadedMemory = (remembered?.loadedMemory ?? []).flatMap((load) => {
+        const stored = memory?.entries.find((entry) => entry.itemId === load.itemId);
+        return stored === undefined
+          ? []
+          : [{ itemId: load.itemId, contentHash: stored.contentHash, form: load.form }];
+      });
+      if (
+        transcriptOffset !== null &&
+        (selection.decision === "context" || (selection.decision === "none" && memoryText !== ""))
+      )
         session = withPendingObservation(session, {
           provider: input.provider,
           providerSessionId: input.providerSessionId,
@@ -222,37 +248,22 @@ export async function deliverTerminalKnowledge(input: {
             rules: rules.rules
               .filter((rule) => selection.loadedRuleIds.includes(rule.ruleId))
               .map((rule) => ({ ruleId: rule.ruleId, contentHash: rule.contentHash })),
+            ...(loadedMemory.length === 0 ? {} : { memory: loadedMemory }),
           },
         });
-      const memoryChosen = (remembered?.selectedMemoryIds.length ?? 0) > 0;
-      if ((selection.selectedRuleIds.length > 0 || memoryChosen) && knowledgeStoreWritable(storage))
-        recordKnowledgeDelivery(
-          storage,
-          {
-            sessionDigest: sha256(input.providerSessionId),
-            agentId: input.agentId,
-            adapter: input.provider,
-            turnDigest,
-            version: rules.version,
-            trigger:
-              call.kind === "session_start" || call.kind === "prompt" ? call.kind : "tool_call",
-            decision: selection.decision === "deny" ? "deny" : "context",
-            selectedRuleIds: selection.selectedRuleIds,
-            loadedRuleIds: selection.loadedRuleIds,
-            omittedRules: selection.omittedRules,
-            outputCharacters: selection.text.length + memoryText.length,
-            ...(remembered === null || !memoryChosen
-              ? {}
-              : {
-                  memory: {
-                    selectedMemoryIds: remembered.selectedMemoryIds,
-                    loadedMemory: remembered.loadedMemory,
-                    omittedMemory: remembered.omittedMemory,
-                  },
-                }),
-          },
-          input.now,
-        );
+      if (knowledgeStoreWritable(storage))
+        recordCallDelivery(storage, {
+          sessionDigest: sha256(input.providerSessionId),
+          agentId: input.agentId,
+          adapter: input.provider,
+          turnDigest,
+          version: rules.version,
+          trigger:
+            call.kind === "session_start" || call.kind === "prompt" ? call.kind : "tool_call",
+          selection,
+          remembered,
+          now: input.now,
+        });
     }
     if (session !== stored)
       await writeTerminalKnowledgeSession(

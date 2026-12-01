@@ -1,6 +1,8 @@
 // Agent memory through terminal hooks (ADR-0693 decision 3): reads the session agent's entries
 // and their anchors' states, and lets core choose what a session start, an action, or a prompt
 // carries. Only a session with an agent identity receives memory; the owner's terminal none.
+import { lstat } from "node:fs/promises";
+
 import {
   openKnowledgeStoreStorage,
   openProjectStorage,
@@ -10,6 +12,7 @@ import {
   findAnchors,
   selectAgentMemoryAtStart,
   selectAgentMemoryForAction,
+  selectAgentMemoryHandoff,
   selectAgentMemoryRecall,
   sha256,
   type AgentMemoryAnchorView,
@@ -31,6 +34,7 @@ import {
 
 import {
   readTerminalKnowledgeSession,
+  withPendingObservation,
   writeTerminalKnowledgeSession,
 } from "./terminal-knowledge-session.js";
 
@@ -101,7 +105,8 @@ export function memoryForTrigger(
 
 /** What a prompt recalls by structure: an anchor, a commit, a path, or a subject it names. */
 export async function memoryForPrompt(
-  memory: SessionMemory,
+  memory: SessionMemory | null,
+  others: readonly DeliverableAgentMemory[],
   input: {
     prompt: string;
     executionRoot: string;
@@ -110,14 +115,37 @@ export async function memoryForPrompt(
   },
 ): Promise<AgentMemorySelection> {
   const repository = (await originGitHubRepository(input.executionRoot)) ?? "";
-  return selectAgentMemoryRecall({
-    entries: memory.entries,
-    states: memory.states,
+  const promptAnchors = findAnchors(input.prompt, repository);
+  const recalled =
+    memory === null
+      ? null
+      : selectAgentMemoryRecall({
+          entries: memory.entries,
+          states: memory.states,
+          prompt: input.prompt,
+          promptAnchors,
+          delivered: input.delivered,
+          characterLimit: input.characterLimit,
+        });
+  // ADR-0693 handoff: other agents' entries on what the prompt names, as subject lines.
+  const handoff = selectAgentMemoryHandoff({
+    entries: others,
     prompt: input.prompt,
-    promptAnchors: findAnchors(input.prompt, repository),
+    promptAnchors,
     delivered: input.delivered,
-    characterLimit: input.characterLimit,
+    characterLimit: input.characterLimit - (recalled?.text.length ?? 0) - 2,
   });
+  const parts = [recalled, handoff].filter((part): part is AgentMemorySelection => part !== null);
+  return {
+    text: parts
+      .map((part) => part.text)
+      .filter((text) => text !== "")
+      .join("\n\n"),
+    selectedMemoryIds: parts.flatMap((part) => part.selectedMemoryIds),
+    loadedMemory: parts.flatMap((part) => part.loadedMemory),
+    omittedMemory: parts.flatMap((part) => part.omittedMemory),
+    deliveredText: Object.assign({}, ...parts.map((part) => part.deliveredText)),
+  };
 }
 
 /**
@@ -133,33 +161,58 @@ export async function deliverPromptMemory(input: {
   agentId: string | null;
   prompt: string;
   characterLimit: number;
+  /** The provider transcript, where the observer later checks what reached the model. */
+  transcriptPath?: string;
   now: Date;
 }): Promise<string | null> {
   if (input.agentId === null) return null;
   const storage = await openKnowledgeStoreStorage(input.evidenceRoot);
   try {
+    if (!agentMemoryWritable(storage)) return null;
     const memory = await readSessionMemory({ ...input, storage });
-    if (memory === null) return null;
+    const others = (await readAgentMemory(storage, null)).entries.filter(
+      (stored) => stored.entry.agentId !== input.agentId,
+    );
     const session = await readTerminalKnowledgeSession(
       input.evidenceRoot,
       input.provider,
       input.providerSessionId,
     );
-    const recalled = await memoryForPrompt(memory, {
+    const recalled = await memoryForPrompt(memory, others, {
       prompt: input.prompt,
       executionRoot: input.executionRoot,
       delivered: session.delivered,
       characterLimit: input.characterLimit,
     });
     if (recalled.selectedMemoryIds.length === 0) return null;
+    const turnDigest = sha256(
+      `${input.providerSessionId}\0prompt-memory:${input.now.toISOString()}`,
+    );
+    const version = readKnowledgeStore(storage).version;
+    let next = { ...session, delivered: { ...session.delivered, ...recalled.deliveredText } };
+    if (input.transcriptPath !== undefined)
+      next = withPendingObservation(next, {
+        provider: input.provider,
+        providerSessionId: input.providerSessionId,
+        transcriptPath: input.transcriptPath,
+        pending: {
+          turnDigest,
+          version,
+          transcriptOffset: (await lstat(input.transcriptPath).catch(() => null))?.size ?? 0,
+          rules: [],
+          memory: recalled.loadedMemory.map((load) => ({
+            itemId: load.itemId,
+            // A handoff line is marked `subject:<hash>` in the session; the entry's hash is the rest.
+            contentHash: (recalled.deliveredText[load.itemId] ?? "").replace(/^subject:/u, ""),
+            form: load.form,
+          })),
+        },
+      });
     await writeTerminalKnowledgeSession(
       input.evidenceRoot,
       input.provider,
       input.providerSessionId,
-      {
-        ...session,
-        delivered: { ...session.delivered, ...recalled.deliveredText },
-      },
+      next,
     );
     recordKnowledgeDelivery(
       storage,
@@ -167,8 +220,8 @@ export async function deliverPromptMemory(input: {
         sessionDigest: sha256(input.providerSessionId),
         agentId: input.agentId,
         adapter: input.provider,
-        turnDigest: sha256(`${input.providerSessionId}\0prompt-memory:${input.now.toISOString()}`),
-        version: readKnowledgeStore(storage).version,
+        turnDigest,
+        version,
         trigger: "prompt",
         decision: "context",
         selectedRuleIds: [],
