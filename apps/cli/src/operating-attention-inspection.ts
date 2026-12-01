@@ -10,6 +10,7 @@ import {
 import { readDocumentFreshnessAttention } from "./document-freshness-attention.js";
 import { readHeldEffectsWithRepositoryHold } from "./held-effect-debt.js";
 import { readStaleGitIndexLock } from "./git-index-lock-attention.js";
+import { readAgentMemoryUnattributed } from "./memory-session-agent.js";
 import { readInstructionCaptureAttention } from "./instruction-capture-attention.js";
 import { readKnowledgeConvergenceAttention } from "./knowledge-convergence-attention.js";
 import { createOperatingAttentionReport } from "./operating-attention-projection.js";
@@ -71,6 +72,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       cliResidents,
       unreadableRoomRouting,
       foreignWorktrees,
+      agentMemoryUnattributed,
       conversationCleanup,
     ] = await Promise.all([
       input.cachedSourcesOnly
@@ -117,6 +119,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       observeCliResidents(),
       readUnreadableRouting(roomRoutingPath(), observedAt),
       readForeignWorktrees(input.repositoryRoot, storage.manifest.projectId),
+      readAgentMemoryUnattributed(input.repositoryRoot).catch(() => null),
       readConversationCleanupReport(conversationCleanupReportPath()).catch(() => null),
     ]);
     const workstream = workstreamObservation.snapshot;
@@ -167,6 +170,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       staleGitIndexLock: gitIndexLock,
       unreadableRoomRouting,
       foreignWorktrees,
+      agentMemoryUnattributed,
       conversationCleanup,
       cliResidents,
       observedAt,

@@ -1,3 +1,6 @@
+import { readdir } from "node:fs/promises";
+import { resolve } from "node:path";
+
 import {
   MAXIMUM_REPOSITORY_KNOWLEDGE_OUTSTANDING,
   REPOSITORY_KNOWLEDGE_OUTBOX_DESTINATION,
@@ -9,6 +12,7 @@ import { withRepositoryKnowledgeWorkerLock } from "@lervo/repository-knowledge-c
 import type { ProjectStorage } from "@lervo/project-storage";
 
 import { repositoryKnowledgeJobAdmission } from "./convergence-owner-fence.js";
+import { AGENT_MEMORY_QUEUE } from "./agent-memory-queue.js";
 import type { ConvergenceOwnerVerdict } from "./convergence-owner-verdict.js";
 import type { InstructionCandidateExchangeResult } from "./instruction-candidate-exchange.js";
 import { listQueuedInstructionCaptures } from "./instruction-capture-queue.js";
@@ -55,6 +59,8 @@ const ACTIVE_PRACTICE_CANDIDATE_STATES = new Set([
  */
 export async function nonOwnerCapturePending(root: string): Promise<boolean> {
   if ((await listQueuedInstructionCaptures(root).catch(() => [])).length > 0) return true;
+  // ADR-0693: an agent's settled turn waits for its memory capture.
+  if ((await readdir(resolve(root, AGENT_MEMORY_QUEUE)).catch(() => [])).length > 0) return true;
   const practice = await readPracticeState(root);
   return (
     practice.works.length > 0 ||
@@ -103,6 +109,7 @@ export async function runNonOwnerCycle(input: {
       ? null
       : async (): Promise<OwnerTurnCaptureWorkResult> => ({
           instructionCapture: { status: "idle" },
+          agentMemory: { status: "idle" },
           candidateExchange: await exchange().catch((): InstructionCandidateExchangeResult => ({
             status: "unavailable",
           })),

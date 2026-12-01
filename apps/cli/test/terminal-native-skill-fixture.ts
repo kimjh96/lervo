@@ -77,6 +77,7 @@ export async function fixture(
   provider: "claude" | "codex" = "claude",
   activated = true,
   transcriptAtPrompt = true,
+  writerVersion: 7 | 21 = 7,
 ) {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-native-skill-"));
   roots.push(root);
@@ -106,7 +107,7 @@ export async function fixture(
     };
     const plan = await planEventWriterActivation({
       repositoryRoot: root,
-      targetEventSchemaVersion: 7,
+      targetEventSchemaVersion: writerVersion,
       evidence,
     });
     await applyEventWriterActivationPlan({
@@ -170,7 +171,17 @@ export async function fixture(
     transcript: start,
     ...(transcriptAbsent === null ? {} : { transcriptAbsent }),
   });
-  async function stop(stopTranscriptPath = transcriptPath) {
+  // The host's launch records of this fixture, apart from the real host's.
+  const userState = await mkdtemp(resolve(tmpdir(), "lervo-native-skill-state-"));
+  roots.push(userState);
+  /**
+   * The `Stop` of the session `session_id: "session"`, answered by a hook process whose
+   * environment is `environment`: for a served `Stop`, the context server's own.
+   */
+  async function stop(
+    stopTranscriptPath = transcriptPath,
+    environment: NodeJS.ProcessEnv = { LERVO_USER_STATE_DIRECTORY: userState },
+  ) {
     return recordObservedTerminalTurn({
       root,
       provider,
@@ -189,6 +200,7 @@ export async function fixture(
       } as TerminalLifecycleInspection,
       workspaceCheckpointEventId: null,
       occurredAt: now.toISOString(),
+      environment,
     });
   }
   async function resident() {
@@ -200,5 +212,5 @@ export async function fixture(
       await storage.close();
     }
   }
-  return { root, transcriptPath, start, contextEventId, stop, resident };
+  return { root, userState, transcriptPath, start, contextEventId, stop, resident };
 }

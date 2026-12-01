@@ -1,0 +1,83 @@
+# Agent memory entries
+
+Status: `active`
+As of: 2026-12-01
+
+This page holds the stored form of an agent's memory for [ADR-0693](../../../decisions/knowledge/store/0693-keep-agent-memory-as-merged-entries-in-the-knowledge-store.md) and the command an agent records one with. [Agent memory](agent-memory.md) sets the directions; capture, delivery, and recall build on what this page defines.
+
+## The item
+
+An entry is the content of an `agent_memory` item in the project's knowledge store. Its item ID is `memory_` and the first 24 hex digits of the sha256 of the agent ID and the subject. One agent's entries on one subject are therefore one item: a later entry is a new version of it. It merges, never adds, and the earlier version stays in history. Recording the same entry again, apart from its record time, changes nothing.
+
+The content is canonical JSON in CAS. Events carry only the item ID and its content hash, never the text ([events](events.md)).
+
+| Field           | Meaning                                                                                                                                                                                                           |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `schemaVersion` | `1`.                                                                                                                                                                                                              |
+| `agentId`       | The agent whose memory it is.                                                                                                                                                                                     |
+| `workspaceId`   | The conversation it came from, or `null`.                                                                                                                                                                         |
+| `subject`       | A short lowercase key, such as `knowledge-store/schema-21`: 1 to 80 characters of `a-z`, `0-9`, `.`, `_`, `/`, and `-`.                                                                                           |
+| `kind`          | `result`, `decision`, `feedback` (a correction the agent received), or `commitment`.                                                                                                                              |
+| `text`          | Trimmed, 1 to 600 characters.                                                                                                                                                                                     |
+| `scope`         | `paths` (repository-relative globs, as rules use) and `actions` (`edit`, `commit`, `push`, `merge`, `claim`); empty is unscoped.                                                                                  |
+| `source`        | `origin` (`agent_record`, `turn_capture`, or `observed`), the sha256 `sessionDigest` and the turn's `workDigest` when known, and `evidence`.                                                                      |
+| `anchors`       | The live state the entry is about, in the anchor shape of [Lervo ADE rooms](../../execution/product-surfaces/ade-rooms.md): a pull request with an optional commit, a plan item, a tag, or a file and its sha256. |
+| `closesOn`      | For a commitment only: the anchors whose change closes it, such as a merge.                                                                                                                                       |
+| `level`         | `agent`. `role` and `repository` arrive with ADR-0693 decision 8.                                                                                                                                                 |
+| `recordedAt`    | When it was recorded.                                                                                                                                                                                             |
+
+Each list holds at most 16 items.
+
+## Evidence
+
+Evidence is a commit, a pull request, a plan item, a tag, or a file and its sha256. Lervo checks every piece before it writes, and never takes an agent's word for a result:
+
+- A **commit** must exist in the checkout, and a **tag** must point at a commit.
+- A **plan item** must exist in the plan ledger. For a result it must be `done`.
+- A **pull request** must exist on the forge. For a result it must be open or merged; one closed unmerged shows none.
+- A **file** must have the named content hash. A file supports a decision or feedback but never proves a result.
+
+A result must name at least one commit, pull request, tag, or plan item. Named evidence that does not exist refuses the entry with `agent_memory_evidence_missing`. A check that could not finish, such as an unreachable forge, refuses it with `agent_memory_evidence_unverified` and its reason. Nothing is written in either case, and nothing is passed unchecked.
+
+## Open commitments
+
+A commitment ends only by its result on the same subject, a newer commitment, or its own `closesOn`. A `decision` or `feedback` entry on the subject of an open commitment is refused with `agent_memory_commitment_open`, so it never ends the commitment with nothing fulfilled. It goes on another subject. One exception is a hand-off (ADR-0696): `recordAgentMemory` with `handoff: { receiverId }` accepts a `decision` over the giver's open commitment only when the receiver already holds the same commitment on the subject, with equal text, `closesOn`, and `waitsOn` (`since` included), recorded at the decision's own `recordedAt`, the hand-off time. The receiver's commitment is written first, so the commitment is never held by no one, and a retried hand-off reuses that time. Anything else with the option, including a hand-off to oneself and a `feedback` entry, is refused with `agent_memory_handoff_unmatched`; without it, with `agent_memory_commitment_open`. The receiver's item is read at its current version, by its ID from the receiver and the subject; an item that does not parse holds nothing, and a read that fails fails the write. A hand-off to oneself is refused because it would name the giver's own item. A retry can stay refused for good: once the receiver changes or closes its commitment before the giver's `decision` is written, nothing matches any more and the giver keeps an open commitment. The Stop gate names that as `handoff_incomplete`, so it never passes silently, and the giver ends it by recording its `result` or a new commitment on the subject.
+
+## Writing
+
+Memory is written only once the repository's event writer selects schema 21. Below it, recording fails with `knowledge_store_inactive`, and nothing is written. From 21, every store event is written at 21. Each entry is a store version of its own: a Lervo-derived write (`origin: lervo`) on the local writer, so it never conflicts with an owner statement.
+
+## Recording an entry
+
+An agent records an entry itself, as bookkeeping it never asks the owner to do:
+
+```text
+lervo agent memory record --kind <result|decision|feedback|commitment> --subject <subject> (--text <text> | --stdin) [--evidence <ref>...] [--anchor <ref>...] [--closes-on <ref>...] [--path <glob>...] [--action <action>...] [--agent <agent-id>] [--conversation <wsp-id>] [--session <provider-session-id>] [--root <path>] [--json]
+```
+
+A reference is `commit:<sha>`, `pr:<n>` or `pr:<owner>/<repo>#<n>` with an optional `@<sha>`, `plan:<pli_…>`, `tag:<name>`, or `file:<path>`. A bare `pr:<n>` names the `origin` remote's GitHub repository. A `file:` reference takes the file's current content hash. Only an agent records its memory, as itself, from its own session. The agent is the one the hosted launch record of the command's provider session names, and `LERVO_AGENT_ID` must name the same agent. Every provider session variable the command's environment sets is looked up, because a provider started inside another inherits the outer session's variable; the session whose record names `LERVO_AGENT_ID` wins, then any whose record names an agent; a session without such a record, or whose `LERVO_AGENT_ID` names another agent, is refused with `agent_not_caller`. When the launch records are corrupt, oversized, or cannot be read, the command is refused with `launch_records_unreadable` rather than treated as a session without a record. `--agent` may only repeat the session's own agent, and a different one is refused with `agent_not_caller`. The owner's terminal has no launch record naming an agent and records none; owner feedback reaches an agent through intake (ADR-0693 decision 2). An agent the project has not registered is refused with `agent_not_registered`.
+
+An entry the agent records itself rests on its own words and its checked evidence, and is written at once. The independent cross-check of ADR-0693 decision 2 applies to entries Lervo captures from a turn. A captured entry is written only after the check agrees; one the check cannot settle stays queued with its reason and is never written. So an entry stores no acceptance state. A commit is evidence only, never an anchor. The agent, the conversation, and the session digest come from that launch record and its session unless `--conversation` or `--session` names others; a session whose launch record names no agent, such as the owner's terminal, records nothing.
+
+## Capture from a turn
+
+Lervo also captures an agent's memory from its own turns, so the agent spends no effort on it.
+
+- **Queue.** When an agent session's `Stop` settles a turn and the writer selects schema 21, the hook queues that turn under `.lervo/state/knowledge/agent-memory/queue/` as one private record. The record holds the agent, its conversation, the turn's transcript range, and the commits before and after the turn. The agent and its conversation come from the hosted launch record of the `Stop`'s provider session, never from the hook process's environment: the resident context server answers a `Stop` with its own environment, which may name whichever agent started it, or none. A session whose launch record names no agent, such as the owner's own terminal, queues nothing. When the launch records are corrupt, oversized, or cannot be read, the `Stop` queues nothing and counts the turn in a private record next to the queue (`unattributed.json`); while the records still do not read, `lervo application attention` shows one `agent_memory_unattributed` item with reason `launch_records_unreadable` that asks the owner to make them readable. The next hook that reads the records marks the record `recoveredAt` and keeps it, because the missed turns' memory is not recovered: the item turns informational, naming how many turns were not captured and how many hook answers carried no memory between `firstAt` and `recoveredAt`. The record is dropped 24 hours after the last hook that could not read the records, recovered or not, the same window as the commitment gate's `commitment_gate_unchecked` item (ADR-0696), so the two items, which stay separate, appear and clear together. A miss within those 24 hours adds to the same record. The queue holds at most 64 turns for a day.
+- **Reading the turn.** The knowledge resident reads each queued turn from its verified transcript range, two turns per cycle. A range that no longer verifies is removed and counted as `unreadable`; nothing is guessed from it. The prompt and the reply are sanitized and bounded before any provider sees them. Lervo also collects the turn's evidence: the commits in its range, and the pull requests, plan items, and tags it names.
+- **Plan items.** A plan item the turn names that closed `done` during the turn becomes the agent's result on `plan/<id>`, without a provider call.
+- **Proposals.** One governed no-capability call (`agent_memory_capture`) proposes at most four entries from the turn. It reuses the agent's existing subjects, so a repeat merges. Most turns propose none, and then nothing is written.
+- **Cross-check.** A second, independent call (`agent_memory_cross_check`) gives one verdict per proposal. Only a proposal it agrees with is written, as `origin: turn_capture` with the turn's work digest. Its evidence is then checked as above.
+- **Holding a turn.** A turn waits with its reason in its queue record:
+  - `provider_deferred` when the provider or capacity defers it. A deferral is not the turn's failure and never counts as an attempt.
+  - `capture_failed`, `cross_check_failed`, `cross_check_unsettled`, or `evidence_unverified` when a step could not finish.
+
+  After three attempts for its own failure, the turn is removed and counted as `abandoned` in the cycle's result. It is never dropped silently.
+
+- **Budget.** Both calls run under the same delegation, admission, provider pause, and per-cycle quantum as owner-turn capture, and their usage is measured under the `knowledge_worker` channel.
+
+## Results Lervo observes
+
+A commitment's `closesOn` anchors are checked at most every 10 minutes through the shared anchor check (Lervo ADE rooms, "Turns that waited, and anchors that moved"). A merged pull request, a `done` plan item, or a tag that exists closes it. The commitment then becomes a `result` on the same subject, with that anchor as its evidence and `origin: observed`. An anchor the check could not finish closes nothing. A result whose evidence check fails leaves the commitment open.
+
+Until delivery and recall ship (ADR-0693 rollout step 5), recorded entries are stored and reach no session.

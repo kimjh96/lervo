@@ -13,6 +13,8 @@ export { closePlanItemsFromAssessment } from "./plan-ledger-closure.js";
 export { createAnchorProbes, type AnchorProbeOptions } from "./anchor-probes.js";
 export {
   acknowledgeKnowledge,
+  AGENT_MEMORY_EVENT_SCHEMA_VERSION,
+  agentMemoryWritable,
   KNOWLEDGE_STORE_EVENT_SCHEMA_VERSION,
   knowledgeStoreWritable,
   KnowledgeStoreError,
@@ -401,3 +403,4 @@ export {
   writePrivateJsonFile,
   writePrivateTextFile,
 } from "./private-state-file.js";
+export * from "./agent-memory.js";

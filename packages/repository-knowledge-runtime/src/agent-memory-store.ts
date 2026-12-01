@@ -1,0 +1,245 @@
+import type { KnowledgeStoreStorage } from "@lervo/project-storage";
+import {
+  agentMemoryEntryProblem,
+  agentMemoryItemId,
+  canonicalJson,
+  parseAgentMemoryEntry,
+  serializeAgentMemoryEntry,
+  sha256,
+  type AgentMemoryEntry,
+  type AgentMemoryEvidence,
+  type AgentMemoryKind,
+} from "@lervo/repository-knowledge";
+
+import { readKnowledgeContent, readKnowledgeStore, writeKnowledge } from "./knowledge-store.js";
+
+/**
+ * An agent's memory in the knowledge store (ADR-0693): one `agent_memory` item per agent and
+ * subject, written as a store version at schema 21. Lervo never takes an agent's word for a
+ * result: each piece of evidence is checked first, and an entry whose check could not finish is
+ * refused with its reason, never written unchecked.
+ */
+export type AgentMemoryEvidenceVerdict =
+  { verdict: "verified" } | { verdict: "missing" } | { verdict: "unverified"; reason: string };
+
+/** Checks one piece of evidence against live state, for an entry of `kind`. */
+export type AgentMemoryEvidenceCheck = (
+  evidence: AgentMemoryEvidence,
+  kind: AgentMemoryKind,
+) => Promise<AgentMemoryEvidenceVerdict>;
+
+export type AgentMemoryErrorCode =
+  | "agent_memory_invalid"
+  /** Named evidence that does not exist. */
+  | "agent_memory_evidence_missing"
+  /** Evidence a check could not finish; the entry waits for a check that can. */
+  | "agent_memory_evidence_unverified"
+  /** A decision or feedback would silently replace an open commitment on the same subject. */
+  | "agent_memory_commitment_open"
+  /** A hand-off whose receiver does not hold the same commitment, recorded at the hand-off. */
+  | "agent_memory_handoff_unmatched";
+
+export class AgentMemoryError extends Error {
+  constructor(
+    readonly code: AgentMemoryErrorCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = "AgentMemoryError";
+  }
+}
+
+export interface AgentMemoryRecordResult {
+  outcome: "recorded" | "unchanged";
+  itemId: string;
+  /** The store version that holds the entry. */
+  version: number;
+}
+
+function describe(evidence: AgentMemoryEvidence): string {
+  switch (evidence.kind) {
+    case "commit":
+      return `commit ${evidence.sha}`;
+    case "pull_request":
+      return `pull request ${evidence.repository}#${evidence.number}`;
+    case "plan_item":
+      return `plan item ${evidence.itemId}`;
+    case "tag":
+      return `tag ${evidence.name}`;
+    case "file":
+      return `file ${evidence.path}`;
+  }
+}
+
+async function checkEvidence(entry: AgentMemoryEntry, check: AgentMemoryEvidenceCheck) {
+  const verdicts = await Promise.all(
+    entry.source.evidence.map(async (evidence) => ({
+      evidence,
+      ...(await check(evidence, entry.kind)),
+    })),
+  );
+  const missing = verdicts.find((verdict) => verdict.verdict === "missing");
+  if (missing !== undefined)
+    throw new AgentMemoryError(
+      "agent_memory_evidence_missing",
+      `The ${describe(missing.evidence)} does not exist, or does not show this ${entry.kind}.`,
+    );
+  const unverified = verdicts.find((verdict) => verdict.verdict === "unverified");
+  if (unverified !== undefined && unverified.verdict === "unverified")
+    throw new AgentMemoryError(
+      "agent_memory_evidence_unverified",
+      `The ${describe(unverified.evidence)} could not be checked (${unverified.reason}); nothing was recorded.`,
+    );
+}
+
+/** The entry without its record time, which a repeat of the same entry does not change. */
+function sameEntry(left: AgentMemoryEntry, right: AgentMemoryEntry): boolean {
+  const { recordedAt: _left, ...leftRest } = left;
+  const { recordedAt: _right, ...rightRest } = right;
+  return canonicalJson(leftRest) === canonicalJson(rightRest);
+}
+
+/** A `decision` that ends the giver's open commitment by handing it to another agent (ADR-0696). */
+export interface AgentMemoryHandoff {
+  /** The receiving agent, which must already hold the same commitment on the subject. */
+  receiverId: string;
+}
+
+/**
+ * Whether the receiver holds `given` as its own commitment: same subject, text, and `closesOn`,
+ * recorded at the hand-off's own `recordedAt`. The receiver's write goes first, so a giver's
+ * commitment never ends with no one holding it.
+ */
+async function receiverHolds(
+  storage: KnowledgeStoreStorage,
+  given: AgentMemoryEntry,
+  decision: AgentMemoryEntry,
+  receiverId: string,
+): Promise<boolean> {
+  if (receiverId === decision.agentId) return false;
+  const held = readKnowledgeStore(storage).items.get(agentMemoryItemId(receiverId, given.subject));
+  if (held === undefined) return false;
+  const received = parseAgentMemoryEntry(await readKnowledgeContent(storage, held.contentHash));
+  return (
+    received !== null &&
+    received.kind === "commitment" &&
+    received.text === given.text &&
+    canonicalJson(received.closesOn) === canonicalJson(given.closesOn) &&
+    received.recordedAt === decision.recordedAt
+  );
+}
+
+/**
+ * Records `entry` as the current version of its agent's item on its subject. The same agent and
+ * subject is one item, so a later entry merges into it, and the earlier one stays in history. A
+ * repeat of the current entry changes nothing. `handoff` lets a `decision` end the agent's open
+ * commitment only once the receiver holds that same commitment.
+ */
+export async function recordAgentMemory(
+  storage: KnowledgeStoreStorage,
+  input: {
+    entry: AgentMemoryEntry;
+    checkEvidence: AgentMemoryEvidenceCheck;
+    handoff?: AgentMemoryHandoff;
+  },
+): Promise<AgentMemoryRecordResult> {
+  const { entry } = input;
+  const problem = agentMemoryEntryProblem(entry);
+  if (problem !== null) throw new AgentMemoryError("agent_memory_invalid", problem);
+  await checkEvidence(entry, input.checkEvidence);
+  const itemId = agentMemoryItemId(entry.agentId, entry.subject);
+  const ledger = readKnowledgeStore(storage);
+  const current = ledger.items.get(itemId);
+  if (current !== undefined) {
+    const stored = parseAgentMemoryEntry(await readKnowledgeContent(storage, current.contentHash));
+    if (stored !== null && sameEntry(stored, entry))
+      return { outcome: "unchanged", itemId, version: ledger.version };
+    // An open commitment ends only by its result, a newer commitment, its own close, or a hand-off
+    // the receiver already holds; a decision or a correction on its subject would otherwise end it
+    // with nothing fulfilled.
+    if (
+      stored !== null &&
+      stored.kind === "commitment" &&
+      (entry.kind === "decision" || entry.kind === "feedback")
+    ) {
+      if (input.handoff === undefined)
+        throw new AgentMemoryError(
+          "agent_memory_commitment_open",
+          `"${entry.subject}" holds an open commitment; record its result or a new commitment, or use another subject.`,
+        );
+      if (
+        entry.kind !== "decision" ||
+        !(await receiverHolds(storage, stored, entry, input.handoff.receiverId))
+      )
+        throw new AgentMemoryError(
+          "agent_memory_handoff_unmatched",
+          `${input.handoff.receiverId} does not hold "${entry.subject}" as the same commitment, recorded at this hand-off; record the receiver's commitment first.`,
+        );
+    }
+  }
+  const bytes = serializeAgentMemoryEntry(entry);
+  const contentHash = sha256(bytes);
+  const requestId = `kwr_${sha256(canonicalJson([itemId, contentHash, ledger.version])).slice(7, 31)}`;
+  const decision = await writeKnowledge(storage, {
+    request: {
+      requestId,
+      origin: "lervo",
+      baseVersion: ledger.version,
+      afterRequestIds: [],
+      changes: [{ itemId, kind: "agent_memory", contentHash }],
+    },
+    contents: new Map([[contentHash, bytes]]),
+    writer: "local",
+    now: new Date(entry.recordedAt),
+  });
+  switch (decision.outcome) {
+    case "publish":
+    case "already_applied":
+      return { outcome: "recorded", itemId, version: decision.version };
+    case "unchanged":
+      return { outcome: "unchanged", itemId, version: decision.version };
+    case "rejected":
+      throw new AgentMemoryError(
+        "agent_memory_invalid",
+        decision.failureCode === "request_invalid"
+          ? decision.detail
+          : "The store changed while recording; record the entry again.",
+      );
+  }
+}
+
+export interface StoredAgentMemory {
+  itemId: string;
+  entry: AgentMemoryEntry;
+  /** The store version in which this entry became current. */
+  version: number;
+}
+
+/**
+ * An agent's current entries, or every agent's for `null`, newest first. An entry whose content
+ * cannot be read or parsed is named in `unreadable`, never guessed at.
+ */
+export async function readAgentMemory(
+  storage: KnowledgeStoreStorage,
+  agentId: string | null,
+): Promise<{ entries: StoredAgentMemory[]; unreadable: string[] }> {
+  const ledger = readKnowledgeStore(storage);
+  const entries: StoredAgentMemory[] = [];
+  const unreadable: string[] = [];
+  for (const item of ledger.items.values()) {
+    if (item.kind !== "agent_memory") continue;
+    const entry = await readKnowledgeContent(storage, item.contentHash).then(
+      parseAgentMemoryEntry,
+      () => null,
+    );
+    if (entry === null) {
+      unreadable.push(item.itemId);
+      continue;
+    }
+    if (agentId !== null && entry.agentId !== agentId) continue;
+    const version = ledger.history.get(item.itemId)?.at(-1)?.version ?? ledger.version;
+    entries.push({ itemId: item.itemId, entry, version });
+  }
+  entries.sort((left, right) => right.version - left.version);
+  return { entries, unreadable };
+}
