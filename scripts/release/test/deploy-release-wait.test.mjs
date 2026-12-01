@@ -159,13 +159,13 @@ describe("deploy-lervo-release pull-request wait", () => {
     assert.equal((await wait({ ...author, FAKE_CHECKS: "2 1 0 Tests=pending" }, "0")).status, 2);
   });
 
-  it("never admits an unprepared head that still carries release intent (ADR-0592)", async () => {
+  // ADR-0690: pull request checks run the tests even when the head adds release intent, so the
+  // intent alone no longer holds an unprepared head back.
+  it("judges an unprepared head that carries release intent by its full checks", async () => {
     const author = { FAKE_AUTHOR: "Owner|feat: add capability" };
-    const pending = await wait({ ...author, FAKE_INTENTS: "1" }, "0");
-    assert.equal(pending.status, 2, pending.stdout);
-    assert.match(pending.stdout, /carries release intent, so its checks skipped the tests/u);
-    assert.match(pending.stdout, /gh pr edit 7 --add-label release/u);
-    assert.match(pending.trace, /contents\/\.changes\?ref=b{40}/u);
+    const passed = await wait({ ...author, FAKE_INTENTS: "1" });
+    assert.equal(passed.status, 0, passed.stdout);
+    assert.doesNotMatch(passed.trace, /contents\/\.changes/u);
   });
 
   it("judges the head again when it moves during the checks and binds the merge to it", async () => {
