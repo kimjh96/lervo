@@ -18,8 +18,12 @@ import {
   terminalEventDraft,
 } from "./terminal-event-coordinates.js";
 import { inspectTerminalRepositoryKnowledgeLifecycle } from "./terminal-knowledge-lifecycle-inspection.js";
-import { readPreparedRepositorySnapshot } from "./terminal-prepared-snapshot.js";
+import {
+  readPreparedRepositorySnapshot,
+  type PreparedRepositorySnapshot,
+} from "./terminal-prepared-snapshot.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
+import { turnAuthoredFiles } from "./terminal-turn-authored-files.js";
 import { terminalDeliberationDeclarationMatches } from "./terminal-turn-observation.js";
 import { collectLocalKnowledgeSources } from "./knowledge-sources.js";
 import { foregroundKnowledgeMaterializationSettlement } from "./knowledge-materialization-wait.js";
@@ -103,6 +107,25 @@ function parseTurnDeclarationDraft(value: string): TerminalTurnDeclarationDraft 
   };
 }
 
+/**
+ * The checkout's files as this turn wrote them (pli_9a96e2a5): bytes a branch switch or a merge
+ * of older work brought in keep their prepared hashes, so a declaration binds only the turn's own.
+ */
+function declaredFiles(
+  root: string,
+  prepared: PreparedRepositorySnapshot,
+  files: Readonly<Record<string, string>>,
+  context: { occurredAt: string },
+) {
+  return turnAuthoredFiles({
+    root,
+    preparedHead: Object.values(prepared.commits ?? {})[0] ?? null,
+    turnStartedAt: new Date(context.occurredAt),
+    beforeFiles: prepared.files,
+    afterFiles: files,
+  });
+}
+
 export async function runTerminalDeclareCommand(args: string[], io: CliIo): Promise<number> {
   let storage: ProjectStorage | undefined;
   try {
@@ -179,7 +202,7 @@ export async function runTerminalDeclareCommand(args: string[], io: CliIo): Prom
             beforeRevision: preparedSnapshot.revision,
             afterRevision: repository.revision,
             beforeFiles: preparedSnapshot.files,
-            afterFiles: repository.files,
+            afterFiles: await declaredFiles(root, preparedSnapshot, repository.files, context),
             disposition:
               draft.canonicalizationDisposition === "not_applicable_read_only"
                 ? "canonical_sources_current"
