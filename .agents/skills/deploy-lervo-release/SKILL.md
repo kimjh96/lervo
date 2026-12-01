@@ -121,10 +121,10 @@ To go below 0.77.0 from a repository that had writer 16 or later:
 
 A writer-1 repository has no saved coordinate. It cannot stay on 0.77.x with writing stopped, and restarting its resident before it goes down activates 20 again. Its only path:
 
-1. Run `lervo host upgrade --follow --pause`, and stop the host resident service before anything else: `launchctl bootout gui/$(id -u)/com.lervo.knowledge.host` on macOS, or `systemctl --user stop lervo-knowledge-host.service` on WSL.
+1. Run `lervo host upgrade --follow --pause`, and stop the knowledge resident that serves the repository before anything else. A checkout without a Node is served by the host resident: `launchctl bootout gui/$(id -u)/com.lervo.knowledge.host` on macOS, or `systemctl --user stop lervo-knowledge-host.service` where that unit exists. A checkout with a Node runs its knowledge worker inside the Node's unit: `launchctl bootout gui/$(id -u)/com.lervo.node.<id>`, or `systemctl --user stop lervo-node-<id>.service` (on WSL every followed repository is served this way). Find the unit with `launchctl list | grep lervo` or `systemctl --user list-units 'lervo-*'`, and match it to the repository by the worker process's cgroup or launchd label before stopping it.
 2. Replace `events.sqlite` from the `schema-20/` copy, and remove `.lervo/data/event-contract.json`.
 3. Move the host's knowledge store directory aside, and restore the Hub from its pre-0.77 backup.
-4. Lower the CLI and the Hub last, as above. Then start the resident again; 0.76.0 activates its own target, 16.
+4. Lower the CLI and the Hub last, as above. Then start the same unit again: `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/<label>.plist` on macOS, because `bootout` removed its registration, or `systemctl --user start <unit>` on WSL. 0.76.0 then activates its own target, 16.
 
 ## Order across hosts
 
