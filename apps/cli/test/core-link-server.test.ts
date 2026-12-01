@@ -390,6 +390,60 @@ describe("the core-link server", () => {
     expect(written[4]).toEqual({ kind: "core.failed", id: 5, code: "decoder_not_found" });
   });
 
+  it("carries the provider's background work only to a session host that asked, apart from events", async () => {
+    const report = (tasks: readonly Record<string, unknown>[]) =>
+      Buffer.from(
+        `${JSON.stringify({ type: "system", subtype: "background_tasks_changed", tasks })}\n`,
+      ).toString("base64");
+    const sleeping = { task_id: "bulq0wkjq", task_type: "local_bash", description: "Sleep 6" };
+    const { written } = await serve([
+      { kind: "core.command", id: 1, command: "workspace.list", arguments: {} },
+      { kind: "decoder.open", id: 2, decoderId: "dec_1", provider: "claude", background: true },
+      { kind: "decoder.output", id: 3, decoderId: "dec_1", data: report([sleeping]) },
+      // Nothing changed, so the answer carries no snapshot.
+      { kind: "decoder.output", id: 4, decoderId: "dec_1", data: report([sleeping]) },
+      { kind: "decoder.output", id: 5, decoderId: "dec_1", data: report([]) },
+      // A session host that did not ask gets none.
+      { kind: "decoder.open", id: 6, decoderId: "dec_2", provider: "claude" },
+      { kind: "decoder.output", id: 7, decoderId: "dec_2", data: report([sleeping]) },
+      // The exit report's counts pass the validator.
+      {
+        kind: "session.exited",
+        id: 8,
+        sessionId: started.sessionId,
+        exitCode: 0,
+        backgroundTasks: { command: 1, subagent: 0, monitor: 0, other: 0 },
+      },
+    ]);
+    const listed = written[0] as { result: { commands: string[] } };
+    expect(listed.result.commands).toContain("session.background");
+    // Background work is no decoded output, so it never makes the session's turn look busy.
+    expect(written[2]).toEqual({
+      kind: "decoder.decoded",
+      id: 3,
+      events: [],
+      background: {
+        tasks: [
+          {
+            id: "bulq0wkjq",
+            kind: "command",
+            description: "Sleep 6",
+            startedAtMs: expect.any(Number),
+          },
+        ],
+      },
+    });
+    expect(written[3]).toEqual({ kind: "decoder.decoded", id: 4, events: [] });
+    expect(written[4]).toEqual({
+      kind: "decoder.decoded",
+      id: 5,
+      events: [],
+      background: { tasks: [] },
+    });
+    expect(written[6]).toEqual({ kind: "decoder.decoded", id: 7, events: [] });
+    expect(written[7]).toMatchObject({ kind: "core.result", id: 8 });
+  });
+
   it("answers decoder requests while a command still runs", async () => {
     let release = () => {};
     const gate = new Promise<void>((resolve) => (release = resolve));

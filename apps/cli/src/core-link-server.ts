@@ -3,7 +3,6 @@ import {
   interruptsTurns,
   reportsUsage,
   sendsImages,
-  type HostedDecodedContent,
   type HostedDecodedEvent,
   type HostedSentImage,
   type HostedStreamDecoder,
@@ -11,6 +10,7 @@ import {
 import { validateCoreLinkRequest } from "@lervo/session-host-contract";
 
 import { commandAnswer, type Started } from "./core-link-commands.js";
+import { decodedAnswer, shownContent, type DecodedExtras } from "./core-link-decoded-answer.js";
 import { DecoderTable } from "./core-link-decoder-table.js";
 import type { CoreLinkHandlers } from "./core-link-handlers.js";
 import { lines } from "./core-link-lines.js";
@@ -19,9 +19,7 @@ import { DECODER_ROOM_WAIT_MS, ROOM_RESTORE_WAIT_MS, within } from "./core-link-
 import { failedResponse, startedResponse } from "./core-link-responses.js";
 import { RoomLink, type RoomOutput, roomReads } from "./room-link.js";
 import { roomTranscriptContent } from "./room-transcript-content.js";
-import type { RoomDelivery } from "./room-router.js";
 import { TurnUsageQueue } from "./core-link-usage-queue.js";
-import { withoutShellOutput } from "./lervo-command-detail.js";
 
 /** Decoders open at once. Each belongs to one native session of the session host. */
 export const MAX_OPEN_DECODERS = 256;
@@ -184,8 +182,9 @@ export class CoreLinkServer {
               items: page.items.map((item) => ({
                 // Only what the contract names: an item's turn-end mark stays in the core.
                 createdAtMs: item.createdAtMs,
-                content: this.annotated(
+                content: shownContent(
                   roomTranscriptContent(item.content, request.peerOrigin === true),
+                  this.handlers.annotate,
                 ),
               })),
             }),
@@ -254,6 +253,7 @@ export class CoreLinkServer {
       this.release(spare);
     }
     try {
+      this.decoders.showBackground(decoderId, request.background === true);
       const existing = this.decoders.get(decoderId);
       if (
         existing !== undefined &&
@@ -317,7 +317,7 @@ export class CoreLinkServer {
         request.deliveryId as string | undefined,
         sent.events,
       );
-      this.decoded(request.id, shown, Buffer.from(sent.input).toString("base64"));
+      this.decoded(request.id, shown, { input: Buffer.from(sent.input).toString("base64") });
       return;
     }
     if (request.kind === "decoder.answer") {
@@ -333,7 +333,9 @@ export class CoreLinkServer {
         this.fail(request.id, { code: "question_not_open" });
         return;
       }
-      this.decoded(request.id, answered.events, Buffer.from(answered.input).toString("base64"));
+      this.decoded(request.id, answered.events, {
+        input: Buffer.from(answered.input).toString("base64"),
+      });
       return;
     }
     if (request.kind === "decoder.interrupt") {
@@ -342,15 +344,18 @@ export class CoreLinkServer {
         return;
       }
       const stopping = decoder.interrupt();
-      this.decoded(request.id, stopping.events, Buffer.from(stopping.input).toString("base64"));
+      this.decoded(request.id, stopping.events, {
+        input: Buffer.from(stopping.input).toString("base64"),
+      });
       return;
     }
     const output = decoder.output(Buffer.from(request.data as string, "base64"));
+    const background = this.decoders.takeBackground(decoderId);
     const routed = this.rooms.output(decoderId, this.decoders.sessionOf(decoderId), output);
     const replies = answersQuestions(decoder) ? decoder.takeReplies() : new Uint8Array();
     const input = replies.length === 0 ? undefined : Buffer.from(replies).toString("base64");
     const answer = (room: RoomOutput) =>
-      this.decoded(request.id, room.events, input, room.deliveries);
+      this.decoded(request.id, room.events, { input, deliveries: room.deliveries, background });
     // The end of a delivered turn is answered once its claim is written. The session host
     // sends a decoder's next request only after this answer, so the decoder's order holds.
     if (routed.settled === undefined) answer(routed);
@@ -368,29 +373,7 @@ export class CoreLinkServer {
     this.usage.dropped += this.decoders.holdUsage(decoderId, usage, MAX_PENDING_TURN_USAGE);
   }
 
-  private decoded(
-    id: number,
-    events: readonly HostedDecodedEvent[],
-    input?: string,
-    deliveries?: readonly RoomDelivery[],
-  ): void {
-    this.write(
-      JSON.stringify({
-        kind: "decoder.decoded",
-        id,
-        events: events.map((event) =>
-          event.kind === "item" || event.kind === "start"
-            ? { ...event, content: this.annotated(event.content) }
-            : event,
-        ),
-        ...(input === undefined ? {} : { input }),
-        ...(deliveries === undefined || deliveries.length === 0 ? {} : { deliveries }),
-      }),
-    );
-  }
-
-  /** The item as the session host receives it: annotated, and never with a shell output. */
-  private annotated(content: HostedDecodedContent): HostedDecodedContent {
-    return withoutShellOutput(this.handlers.annotate?.(content) ?? content);
+  private decoded(id: number, events: readonly HostedDecodedEvent[], extras?: DecodedExtras): void {
+    this.write(decodedAnswer(id, events, this.handlers.annotate, extras));
   }
 }
