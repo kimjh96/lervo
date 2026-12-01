@@ -3,12 +3,7 @@
 // same inputs the `Stop` gate passes it. A poll that fails answers `failed` with the anchor
 // check's reason, and the same waits are not polled again until they change.
 import { openKnowledgeStoreStorage, openProjectStorage } from "@lervo/project-storage";
-import {
-  AnchorProbeError,
-  anchorKey,
-  createAnchorChecker,
-  reviewCommentsOn,
-} from "@lervo/repository-knowledge";
+import { AnchorProbeError, anchorKey, createAnchorChecker } from "@lervo/repository-knowledge";
 import {
   createAnchorProbes,
   decideCommitmentResumes,
@@ -23,18 +18,13 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import type { ResumeCheck } from "./event-resume.js";
-import {
-  agentsRecordingNoCalls,
-  defaultForgeObservationHookPorts,
-} from "./forge-observation-hook.js";
+import { defaultForgeObservationHookPorts } from "./forge-observation-hook.js";
 import {
   forgeObservationsPath,
   keepForgeHookRecordsAfter,
-  readForgeObservations,
   recordForgeObservations,
 } from "./forge-observations-file.js";
-import { hostedLaunchRecordsPath } from "./hosted-launch-records.js";
-import { resumedIn } from "./terminal-commitment-gate.js";
+import { commitmentWaitInputs } from "./commitment-wait-inputs.js";
 
 export function defaultResumeCheck(environment: NodeJS.ProcessEnv = process.env) {
   const observations = forgeObservationsPath(environment);
@@ -54,8 +44,13 @@ export function defaultResumeCheck(environment: NodeJS.ProcessEnv = process.env)
       if (waits.status !== "read") return { status: "idle" };
       const now = new Date();
       await keepForgeHookRecordsAfter(observations, oldestReviewSince(waits.waiting), now);
-      const resumed = resumedIn(project);
-      const pollable = pollableWaits(waits.waiting, resumed, settled);
+      const inputs = await commitmentWaitInputs({
+        project,
+        agents: waits.all.map(({ entry }) => entry.agentId),
+        now,
+        environment,
+      });
+      const pollable = pollableWaits(waits.waiting, inputs.resumed, settled);
       if (waits.waiting.length === 0) return { status: "idle" };
       if (pollable.length === 0) return { status: "checked", ended: [], settled, polling: false };
       const polled = polledAnchors(pollable);
@@ -79,22 +74,11 @@ export function defaultResumeCheck(environment: NodeJS.ProcessEnv = process.env)
       const states = await createAnchorChecker({ probes: poll.probes })(
         polled.map(({ anchor }) => anchor),
       );
-      const log = await readForgeObservations(observations);
       const decision = await decideCommitmentResumes({
         storage,
         waits: { ...waits, waiting: pollable },
         anchorStates: new Map(states.map((state) => [anchorKey(state.anchor), state])),
-        resumed,
-        comments: (wait) =>
-          log === null
-            ? null
-            : wait.anchor?.kind === "pull_request"
-              ? reviewCommentsOn(log, wait.anchor, now)
-              : [],
-        unrecordedAgents: await agentsRecordingNoCalls(
-          waits.all.map(({ entry }) => entry.agentId),
-          hostedLaunchRecordsPath(environment),
-        ),
+        ...inputs,
         now,
       });
       const nextSettled = new Set([...settled, ...settledCiWaits(decision)]);

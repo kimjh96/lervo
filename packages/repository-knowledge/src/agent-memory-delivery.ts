@@ -9,6 +9,7 @@
 import {
   agentMemoryCommitmentState,
   type AgentMemoryEntry,
+  type AgentMemoryWait,
   type AgentMemoryWaitCheck,
 } from "./agent-memory-entry.js";
 import { anchorKey, type Anchor } from "./anchor-check.js";

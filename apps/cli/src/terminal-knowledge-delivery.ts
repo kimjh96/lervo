@@ -170,6 +170,8 @@ export async function deliverTerminalKnowledge(input: {
       executionRoot: input.executionRoot,
       agentId: input.agentId,
       now: input.now,
+      // Only session start names each wait's state (ADR-0696); a tool call reads no forge.
+      checkWaits: input.calls.some((call) => call.kind === "session_start"),
     }).catch(() => null);
     const transcriptOffset =
       input.transcriptPath === undefined
