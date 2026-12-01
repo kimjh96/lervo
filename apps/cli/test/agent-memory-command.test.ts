@@ -17,13 +17,24 @@ import type { CliIo } from "../src/types.js";
 const execute = promisify(execFile);
 const roots: string[] = [];
 const configured = process.env.LERVO_USER_STATE_DIRECTORY;
+/**
+ * A test run inside an agent's session inherits its identity, and the fixture's `hire` would run
+ * as that agent instead of as the owner; each test starts with no ambient agent or conversation.
+ */
+const ambient = ["LERVO_AGENT_ID", "LERVO_CONVERSATION_ID"].map(
+  (name) => [name, process.env[name]] as const,
+);
 let stateDirectory = "";
 beforeEach(async () => {
+  for (const [name] of ambient) delete process.env[name];
   stateDirectory = await mkdtemp(resolve(tmpdir(), "lervo-agent-memory-state-"));
   roots.push(stateDirectory);
   process.env.LERVO_USER_STATE_DIRECTORY = stateDirectory;
 });
 afterEach(async () => {
+  for (const [name, value] of ambient)
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
   if (configured === undefined) delete process.env.LERVO_USER_STATE_DIRECTORY;
   else process.env.LERVO_USER_STATE_DIRECTORY = configured;
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
