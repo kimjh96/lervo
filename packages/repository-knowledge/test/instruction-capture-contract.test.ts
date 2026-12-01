@@ -57,6 +57,43 @@ afterEach(async () => {
 });
 
 describe("instruction capture assessment contract (ADR-0467)", () => {
+  it("reads a correction about the addressed agent alone, and keeps anything unsure a rule", () => {
+    const base = {
+      schemaVersion: 1,
+      captureClass: "correction_of_agent_behavior",
+      durableInstruction: rule,
+      decision: null,
+      reasonIds: [],
+      practice: null,
+      planItems: [],
+      closedPlanItems: [],
+    };
+    const feedback = {
+      applies: "this_agent",
+      subject: "review/style",
+      text: "Ask before merging.",
+    };
+    expect(
+      parseInstructionCaptureAssessment({ ...base, agentFeedback: feedback }).agentFeedback,
+    ).toEqual(feedback);
+    // A malformed or missing field never fails rule capture; it only keeps the rule.
+    for (const agentFeedback of [
+      { ...feedback, applies: "maybe" },
+      { ...feedback, text: "" },
+      undefined,
+    ])
+      expect(
+        parseInstructionCaptureAssessment({ ...base, agentFeedback }).agentFeedback,
+      ).toBeNull();
+    expect(
+      parseInstructionCaptureAssessment({
+        ...base,
+        captureClass: "durable_instruction",
+        agentFeedback: feedback,
+      }).agentFeedback,
+    ).toBeNull();
+  });
+
   it("routes each semantic class from the typed provider result alone", () => {
     const cases = [
       [{ captureClass: "none", durableInstruction: none, decision: null }, "ignored"],

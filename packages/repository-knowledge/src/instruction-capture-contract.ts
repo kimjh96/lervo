@@ -8,6 +8,12 @@ import {
 import { providerOutputSchema } from "@lervo/schemas";
 
 import {
+  agentFeedbackSchema,
+  parseAgentFeedback,
+  type CapturedAgentFeedback,
+} from "./instruction-capture-agent-feedback.js";
+
+import {
   parseCapturedPlanItems,
   planItemCaptureContext,
   planItemsResponseSchema,
@@ -60,6 +66,8 @@ export interface InstructionCaptureAssessment {
   /** ADR-0563: shown open items the exchange finished or replaced, for the runtime to verify. */
   closedPlanItems?: ClosedPlanItem[];
   closedPlanItemsFailure?: "invalid";
+  /** ADR-0693 decision 2: whether a correction is about the addressed agent alone. */
+  agentFeedback?: CapturedAgentFeedback | null;
 }
 
 const identifierPattern = "^[a-z][a-z0-9]*(?:[._/-][a-z0-9]+)*$";
@@ -137,6 +145,7 @@ export const instructionCaptureResponseSchema = providerOutputSchema({
   additionalProperties: false,
   properties: {
     practice: { anyOf: [{ type: "null" }, reusablePracticeSchema] },
+    agentFeedback: { anyOf: [{ type: "null" }, agentFeedbackSchema] },
     planItems: planItemsResponseSchema,
     closedPlanItems: closedPlanItemsResponseSchema,
     schemaVersion: { const: 1 },
@@ -176,6 +185,7 @@ export const instructionCaptureResponseSchema = providerOutputSchema({
     "decision",
     "reasonIds",
     "practice",
+    "agentFeedback",
     "planItems",
     "closedPlanItems",
   ],
@@ -325,6 +335,7 @@ export function parseInstructionCaptureAssessment(value: unknown): InstructionCa
   const body = record(value, "response");
   const {
     practice: _practice,
+    agentFeedback: _agentFeedback,
     planItems: _planItems,
     closedPlanItems: _closedPlanItems,
     ...rule
@@ -334,7 +345,11 @@ export function parseInstructionCaptureAssessment(value: unknown): InstructionCa
   exactKeys(
     rule,
     instructionCaptureResponseSchema.required.filter(
-      (key) => key !== "practice" && key !== "planItems" && key !== "closedPlanItems",
+      (key) =>
+        key !== "practice" &&
+        key !== "agentFeedback" &&
+        key !== "planItems" &&
+        key !== "closedPlanItems",
     ),
     "response",
   );
@@ -354,6 +369,15 @@ export function parseInstructionCaptureAssessment(value: unknown): InstructionCa
     assessment.practice = null;
     assessment.practiceFailure = "source_incomplete";
   }
+  // Unsure or malformed feedback stays a rule, as ADR-0693 decision 2 requires.
+  try {
+    assessment.agentFeedback =
+      captureClass === "correction_of_agent_behavior"
+        ? parseAgentFeedback(body.agentFeedback)
+        : null;
+  } catch {
+    assessment.agentFeedback = null;
+  }
   try {
     assessment.planItems = parseCapturedPlanItems(body.planItems);
   } catch {
@@ -369,27 +393,4 @@ export function parseInstructionCaptureAssessment(value: unknown): InstructionCa
   if ((captureClass === "decision") !== (assessment.decision !== null))
     throw new TypeError("The capture assessment decision must be present exactly for decisions.");
   return assessment;
-}
-
-/**
- * What the resident does with one assessment: plan a durable-instruction candidate, keep a
- * captured decision for the owner, or record that nothing durable was said.
- */
-export type InstructionCaptureRoute =
-  "instruction" | "decision" | "ignored" | "personal_preference";
-
-export function instructionCaptureRoute(
-  assessment: InstructionCaptureAssessment,
-): InstructionCaptureRoute {
-  switch (assessment.captureClass) {
-    case "none":
-      return "ignored";
-    case "preference_personal":
-      return "personal_preference";
-    case "durable_instruction":
-    case "correction_of_agent_behavior":
-      return "instruction";
-    case "decision":
-      return assessment.durableInstruction.disposition === "canonical" ? "instruction" : "decision";
-  }
 }

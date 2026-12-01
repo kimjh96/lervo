@@ -81,6 +81,18 @@ Lervo also captures an agent's memory from its own turns, so the agent spends no
 
 - **Budget.** Both calls run under the same delegation, admission, provider pause, and per-cycle quantum as owner-turn capture, and their usage is measured under the `knowledge_worker` channel.
 
+## Owner feedback to one agent
+
+Owner-turn capture (ADR-0467) assesses the owner's messages in a conversation with the agent they address. When it classifies a turn as `correction_of_agent_behavior`, it also says in `agentFeedback` whether the correction is about that agent's own work (`this_agent`), every agent's (`all_agents`), or `unsure`. A `this_agent` correction becomes that agent's `feedback` entry, with `origin: owner_feedback` and the turn's prompt digest, instead of a repository rule, when all of these hold:
+
+- the turn names the addressed agent;
+- the writer selects schema 21;
+- the same independent cross-check a captured rule passes agrees with it, or the text is the owner's own wording.
+
+Anything else stays a rule. That covers `all_agents`, `unsure`, a malformed field, a disagreeing or failed check, and a store that cannot be written. A deferred check waits for a later cycle.
+
+Each correction that becomes memory is named in the after-the-fact notice as `owner_feedback_to_agent_memory`, so a rule never disappears silently. The notice's undo is `lervo agent memory promote <memory-id>`. That command queues the entry's text for owner-rule capture as the owner's own turn with no agent, so it is assessed as a rule for every agent and cross-checked like any other. The cycle's capture counts, which a closed event schema carries, count such a turn as assessed and in no other category.
+
 ## Results Lervo observes
 
 A commitment's `closesOn` anchors are checked at most every 10 minutes through the shared anchor check (Lervo ADE rooms, "Turns that waited, and anchors that moved"). A merged pull request, a `done` plan item, or a tag that exists closes it. The commitment then becomes a `result` on the same subject, with that anchor as its evidence and `origin: observed`. An anchor the check could not finish closes nothing. A result whose evidence check fails leaves the commitment open.
@@ -130,6 +142,7 @@ All three need writer 21; memory IDs and states only, never text, enter an event
 ```text
 lervo agent memory show [<subject>] [--agent <agent-id>] [--root <path>] [--json]
 lervo agent memory usage [--root <path>] [--json]
+lervo agent memory promote <memory-id> [--root <path>] [--json]
 lervo agent memory recall <query> [--conversation <wsp-id>] [--agent <agent-id>] [--session <provider-session-id>] [--root <path>] [--json]
 ```
 
@@ -141,4 +154,3 @@ These parts of ADR-0693 decision 3 and 4 are not implemented yet:
 
 - checking entries against accepted decision records as well as owner rules;
 - recall when semantic grounding classifies a prompt as asking about earlier work, because the terminal prompt hook runs no grounding stage;
-- routing owner feedback about one agent's work into that agent's `feedback` entry.

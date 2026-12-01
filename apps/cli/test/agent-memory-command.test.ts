@@ -6,11 +6,16 @@ import { promisify } from "node:util";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
-import { readAgentMemory, readKnowledgeStore } from "@lervo/repository-knowledge-runtime";
+import {
+  listQueuedInstructionCaptures,
+  readAgentMemory,
+  readKnowledgeStore,
+} from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { runAgentCommand } from "../src/agent-command.js";
 import { runAgentMemoryCommand } from "../src/agent-memory-command.js";
+import { runAgentMemoryPromoteCommand } from "../src/agent-memory-promote-command.js";
 import { runEventContractCommand } from "../src/event-contract-command.js";
 import type { CliIo } from "../src/types.js";
 
@@ -221,6 +226,42 @@ describe("lervo agent memory record (ADR-0693)", () => {
       ),
     ).toBe(1);
     expect(refused.stderr.join("")).toContain("agent_memory_invalid");
+  });
+
+  it("promotes a memory entry to owner-rule capture, its text as the owner's turn", async () => {
+    const { root } = await repository();
+    const recorded = io(root);
+    expect(
+      await runAgentMemoryCommand(
+        [
+          "record",
+          "--kind",
+          "feedback",
+          "--subject",
+          "merge/ask-first",
+          "--text",
+          "Ask before merging.",
+          "--json",
+        ],
+        recorded.value,
+        environment,
+      ),
+    ).toBe(0);
+    const { itemId } = JSON.parse(recorded.stdout.join("")) as { itemId: string };
+    const promoted = io(root);
+    expect(await runAgentMemoryPromoteCommand(["promote", itemId], promoted.value)).toBe(0);
+    expect(promoted.stdout.join("")).toContain("as a rule for every agent");
+    expect(await listQueuedInstructionCaptures(root)).toEqual([
+      expect.objectContaining({
+        ownerTurn: "Ask before merging.",
+        conversation: null,
+        retained: true,
+      }),
+    ]);
+    const missing = io(root);
+    expect(
+      await runAgentMemoryPromoteCommand(["promote", `memory_${"0".repeat(24)}`], missing.value),
+    ).toBe(1);
   });
 
   it("writes no memory while the repository's writer is at 20", async () => {
