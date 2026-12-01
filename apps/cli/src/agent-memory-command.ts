@@ -81,8 +81,7 @@ async function entryOf(
   values: ReturnType<typeof parseRecordArguments>["values"],
   io: CliIo,
   root: string,
-  environment: NodeJS.ProcessEnv,
-  agentId: string,
+  caller: Awaited<ReturnType<typeof callerAgent>>,
 ): Promise<AgentMemoryEntry> {
   const kind = values.kind as AgentMemoryKind | undefined;
   if (kind === undefined || !AGENT_MEMORY_KINDS.includes(kind))
@@ -91,12 +90,13 @@ async function entryOf(
   const actions = (values.action ?? []) as KnowledgeRuleAction[];
   if (actions.some((action) => !ACTIONS.includes(action)))
     throw new AgentMemoryUsageError(`--action is one of ${ACTIONS.join(", ")}.`);
-  const sessionId = values.session ?? environment.CLAUDE_CODE_SESSION_ID;
+  // The session and conversation the caller's launch record names, unless the agent names others.
+  const sessionId = values.session ?? caller.session.providerSessionId;
   const resolveAll = (list: string[] | undefined) => resolveAgentMemoryRefs(root, parseRefs(list));
   return {
     schemaVersion: 1,
-    agentId,
-    workspaceId: values.conversation ?? environment.LERVO_CONVERSATION_ID ?? null,
+    agentId: caller.agent.agentId,
+    workspaceId: values.conversation ?? caller.agent.conversationId,
     subject: values.subject,
     kind,
     text: await readText(values, io),
@@ -136,7 +136,7 @@ export async function runAgentMemoryCommand(
       throw new AgentMemoryUsageError("Specify a memory action: record.");
     const roots = await resolveCommandRoots(resolve(io.cwd, values.root ?? "."));
     const caller = await callerAgent(values.agent, roots.evidenceRoot, environment);
-    const entry = await entryOf(values, io, roots.executionRoot, environment, caller.agentId);
+    const entry = await entryOf(values, io, roots.executionRoot, caller);
     const project = await openProjectStorage(roots.evidenceRoot);
     try {
       const storage = await openKnowledgeStoreStorage(roots.evidenceRoot);
