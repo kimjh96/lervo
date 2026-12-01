@@ -40,16 +40,21 @@ async function changedPaths(repositoryRoot) {
   return (await runGit(repositoryRoot, args)).split("\n").filter(Boolean);
 }
 
-/** The frozen list at that base, or null when the base has no block or no `.prettierignore`. */
+/**
+ * The frozen list at that base, or null when the base has no block or no `.prettierignore`. A
+ * base that cannot be read fails the check instead of reading as an empty list.
+ */
 async function baseFrozenPaths(repositoryRoot) {
   const revision = await baseRevision(repositoryRoot);
-  let text;
-  try {
-    text = await runGit(repositoryRoot, ["show", `${revision}:.prettierignore`]);
-  } catch {
-    return null;
-  }
-  return frozenFormatPathsIn(text);
+  const listed = await runGit(repositoryRoot, [
+    "ls-tree",
+    "--name-only",
+    revision,
+    "--",
+    ".prettierignore",
+  ]);
+  if (listed.trim() === "") return null;
+  return frozenFormatPathsIn(await runGit(repositoryRoot, ["show", `${revision}:.prettierignore`]));
 }
 
 async function formatTargets(repositoryRoot) {
