@@ -17,7 +17,7 @@ import {
 
 import { forgeObservationsPath, recordForgeObservations } from "./forge-observations-file.js";
 import { hostedLaunchRecordsPath, latestHostedLaunchOfAgent } from "./hosted-launch-records.js";
-import { sessionAgentOf, type SessionAgent } from "./session-agent.js";
+import { lookUpSessionAgent, type SessionAgentLookup } from "./session-agent.js";
 import type { ParsedPostToolUseInput } from "./terminal-hook-contract.js";
 import type { CliIo } from "./types.js";
 
@@ -52,7 +52,7 @@ export interface ForgeObservationHookPorts {
   sessionAgent(
     provider: TerminalIntegrationProvider,
     providerSessionId: string,
-  ): Promise<SessionAgent | null>;
+  ): Promise<SessionAgentLookup>;
   /** The checkout's forge repository as `owner/name`, or null when it has none. */
   repositoryOf(directory: string): Promise<string | null>;
   /** The number of the pull request of `branch`, or of the checkout's branch when null. */
@@ -83,9 +83,12 @@ export async function observeForgeCommand(
     ports.repositoryOf(directory),
     ports.sessionAgent(provider, input.providerSessionId),
   ]);
+  // A session whose launch record does not read may be an agent's: a record naming no agent
+  // would count its comment as anyone's, so nothing is recorded.
+  if (agent.status === "unreadable") return [];
   const events = observedForgeEvents(command, {
     repository,
-    agentId: agent?.agentId ?? null,
+    agentId: agent.status === "agent" ? agent.agent.agentId : null,
     occurredAt,
   });
   if (events.length === 0) return [];
@@ -136,7 +139,7 @@ export function defaultForgeObservationHookPorts(
 ): ForgeObservationHookPorts {
   return {
     sessionAgent: (provider, providerSessionId) =>
-      sessionAgentOf(provider, providerSessionId, environment),
+      lookUpSessionAgent(provider, providerSessionId, environment),
     repositoryOf: async (directory) =>
       githubRepositoryOf(
         await run("git", ["remote", "get-url", "origin"], directory).catch(() => ""),

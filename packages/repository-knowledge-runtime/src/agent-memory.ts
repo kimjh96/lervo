@@ -67,6 +67,8 @@ export {
   type ForgeWaits,
 } from "./commitment-resume.js";
 export { pollForge, type ForgePoll, type PolledAnchor } from "./forge-poll.js";
+// The `gh` the forge poll runs, with the owner's login-shell PATH, as publication runs it.
+export { ghRunner } from "./knowledge-publication-github-cli.js";
 // Session start's wait labels, from the same wait function.
 export {
   commitmentWaitCheck,

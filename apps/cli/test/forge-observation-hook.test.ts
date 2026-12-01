@@ -28,7 +28,11 @@ function ports(overrides: Partial<ForgeObservationHookPorts> = {}) {
   const value: ForgeObservationHookPorts = {
     sessionAgent: async (_provider, sessionId) => {
       asked.push(`agent:${sessionId}`);
-      return sessionId === "orin-session" ? { agentId: orin, conversationId: null } : null;
+      return sessionId === "orin-session"
+        ? { status: "agent", agent: { agentId: orin, conversationId: null } }
+        : sessionId === "broken"
+          ? { status: "unreadable" }
+          : { status: "none" };
     },
     repositoryOf: async () => "kimjh96/lervo",
     pullRequestOfBranch: async (_repository, branch) => (branch === null ? 885 : 908),
@@ -90,6 +94,14 @@ describe("the PostToolUse observation hook", () => {
     const fake = ports();
     await observeForgeCommand(call("gh pr comment 908 -b x", "owner"), "claude", "/w", fake.value);
     expect(fake.recorded[0]?.agentId).toBeNull();
+  });
+
+  it("records nothing for a session whose launch record does not read", async () => {
+    const fake = ports();
+    expect(
+      await observeForgeCommand(call("gh pr review 908 -a", "broken"), "claude", "/w", fake.value),
+    ).toEqual([]);
+    expect(fake.recorded).toEqual([]);
   });
 
   it("resolves a pull request named by branch, or by the checkout's branch", async () => {
