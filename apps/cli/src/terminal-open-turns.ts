@@ -193,7 +193,8 @@ export async function openTerminalTurn(root: string, marker: OpenTerminalTurn): 
   }
 }
 
-const PROVIDER_SESSION_VARIABLES = [
+/** The variable each provider sets in the commands its sessions run. */
+export const PROVIDER_SESSION_VARIABLES = [
   ["claude", "CLAUDE_CODE_SESSION_ID"],
   ["codex", "CODEX_THREAD_ID"],
 ] as const;

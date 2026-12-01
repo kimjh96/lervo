@@ -27,7 +27,9 @@ export type KnowledgeStoreErrorCode =
   | "knowledge_store_inactive"
   | "knowledge_content_invalid"
   | "knowledge_content_missing"
-  | "knowledge_acknowledgement_invalid";
+  | "knowledge_acknowledgement_invalid"
+  | "knowledge_rule_missing"
+  | "knowledge_rule_change_refused";
 
 export class KnowledgeStoreError extends Error {
   constructor(
@@ -98,16 +100,24 @@ function requireWritable(storage: KnowledgeStoreStorage): void {
     );
 }
 
-function append(
+export type KnowledgeStoreEventType = Extract<EventDraftV20["type"], `knowledge.${string}`>;
+
+/** An event a write records in the same transaction as the version it publishes. */
+export interface KnowledgeVersionEvent {
+  type: KnowledgeStoreEventType;
+  /** The payload without `occurredAt`, which the write sets. */
+  payload: Record<string, unknown>;
+}
+
+/** A store event draft, its ID derived from its type and payload so a repeat is the same event. */
+function draft(
   storage: KnowledgeStoreStorage,
-  type: Extract<EventDraftV20["type"], `knowledge.${string}`>,
+  type: KnowledgeStoreEventType,
   payload: Record<string, unknown>,
-): string {
+): EventDraftV20 {
   const id = sha256(JSON.stringify([type, payload])).slice(7, 39);
-  const eventId = `evt_${id}`;
-  if (storage.events.get(eventId)) return eventId;
-  storage.events.append({
-    eventId,
+  return {
+    eventId: `evt_${id}`,
     projectId: storage.manifest.projectId,
     runId: `run_${id}`,
     sessionId: `ses_${id}`,
@@ -117,8 +127,30 @@ function append(
     actor: { kind: "system" },
     policyVersion: sha256("lervo.knowledge-store.v1"),
     payload,
-  });
-  return eventId;
+  } as EventDraftV20;
+}
+
+function append(
+  storage: KnowledgeStoreStorage,
+  type: KnowledgeStoreEventType,
+  payload: Record<string, unknown>,
+): string {
+  const event = draft(storage, type, payload);
+  if (!storage.events.get(event.eventId)) storage.events.append(event);
+  return event.eventId;
+}
+
+/**
+ * Records an event a published version should have carried and does not, such as one a write
+ * before versions carried their events left out. A version publishes its events with it now.
+ */
+export function recordMissingKnowledgeVersionEvent(
+  storage: KnowledgeStoreStorage,
+  event: KnowledgeVersionEvent,
+  now: Date,
+): string {
+  requireWritable(storage);
+  return append(storage, event.type, { ...event.payload, occurredAt: now.toISOString() });
 }
 
 /**
@@ -133,6 +165,8 @@ export async function writeKnowledge(
     contents: ReadonlyMap<string, Uint8Array>;
     writer: KnowledgeWriter;
     now?: Date;
+    /** Events the published version carries, recorded in one transaction with it. */
+    withVersion?: (version: number) => readonly KnowledgeVersionEvent[];
   },
 ): Promise<KnowledgeWriteDecision> {
   requireWritable(storage);
@@ -181,17 +215,29 @@ export async function writeKnowledge(
           occurredAt,
         });
       }
-      append(storage, "knowledge.version.published", {
-        projectId: storage.manifest.projectId,
-        version: decision.version,
-        manifestDigest: decision.manifestDigest,
-        baseVersion: decision.baseVersion,
-        requestId: input.request.requestId,
-        writer: decision.writer,
-        ruleSetDigest: decision.ruleSetDigest,
-        itemChanges: decision.itemChanges,
-        occurredAt,
-      });
+      {
+        const events = [
+          draft(storage, "knowledge.version.published", {
+            projectId: storage.manifest.projectId,
+            version: decision.version,
+            manifestDigest: decision.manifestDigest,
+            baseVersion: decision.baseVersion,
+            requestId: input.request.requestId,
+            writer: decision.writer,
+            ruleSetDigest: decision.ruleSetDigest,
+            itemChanges: decision.itemChanges,
+            occurredAt,
+          }),
+          ...(input.withVersion?.(decision.version) ?? []).map((event) =>
+            draft(storage, event.type, { ...event.payload, occurredAt }),
+          ),
+        ];
+        // A version and the events it carries are one write: neither is recorded without the other.
+        storage.events.transact((transaction) => {
+          for (const event of events)
+            if (!storage.events.get(event.eventId)) transaction.append(event);
+        });
+      }
       break;
     case "rejected":
       append(storage, "knowledge.write.failed", {

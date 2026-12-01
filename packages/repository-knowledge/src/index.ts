@@ -287,7 +287,11 @@ export {
 export * from "./practice-contract.js";
 export * from "./knowledge-delivery-scope.js";
 export * from "./knowledge-delivery-selection.js";
+export * from "./knowledge-rule-conflict.js";
+export * from "./knowledge-rule-lifecycle.js";
 export * from "./knowledge-rule-profile.js";
+export * from "./knowledge-rule-profile-item.js";
+export * from "./knowledge-rule-scope-lifecycle.js";
 export * from "./knowledge-store-items.js";
 export * from "./knowledge-use-measurement.js";
 export * from "./knowledge-store-ledger.js";

@@ -8,7 +8,9 @@ import {
   listKnowledgeRules,
   listKnowledgeSkills,
   measureKnowledgeStoreUse,
+  restoreKnowledgeRule,
   readKnowledgeRule,
+  type KnowledgeRuleRestorer,
   readKnowledgeSkill,
 } from "@lervo/repository-knowledge-runtime";
 
@@ -19,11 +21,12 @@ import {
   formatKnowledgeSkills,
   formatKnowledgeUse,
 } from "./knowledge-store-format.js";
+import { terminalConfirmation, type TerminalConfirmation } from "./terminal-confirmation.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
 
 export const knowledgeStoreUsage = [
-  "  lervo knowledge rules [show <rule-id> | usage] [--root <path>] [--json]",
+  "  lervo knowledge rules [show <rule-id> | usage | restore <rule-id> [--evidence <evt_…|sha256:…>...]] [--root <path>] [--json]",
   "  lervo knowledge skills [show <name>] [--root <path>] [--json]",
   "  lervo knowledge ack --version <n> [--applied <rule-id>...] [--session <provider-session-id>] [--agent <agent-id>] [--root <path>] [--json]",
 ].join("\n");
@@ -31,6 +34,30 @@ export const knowledgeStoreUsage = [
 const AGENT_ID = /^agt_[a-f0-9]{24}$/u;
 
 class KnowledgeStoreUsageError extends Error {}
+
+/**
+ * Who `rules restore` is recorded as (rule lifecycle, "Restore"). By default the restore is Lervo's
+ * and must name its evidence. It is the owner's only when a person at an interactive terminal
+ * answers `yes` to the confirmation; no environment variable decides it, because an agent can run
+ * in a session without the variables Lervo knows, and no flag skips the question.
+ */
+async function knowledgeRuleRestorer(
+  ruleId: string,
+  evidence: readonly string[],
+  confirm: TerminalConfirmation,
+): Promise<KnowledgeRuleRestorer> {
+  if (evidence.length > 0) return { by: "lervo", evidenceRefs: evidence };
+  const answer = await confirm(
+    `Restore owner rule ${ruleId} to active, recorded as your own decision? Type yes to confirm: `,
+  );
+  if (answer === null)
+    throw new KnowledgeStoreUsageError(
+      "Without an interactive terminal, a restore is recorded as Lervo and needs its evidence: name it with --evidence <evt_…|sha256:…>, such as the digest of the owner turn that asked for it. Nothing was changed.",
+    );
+  if (!answer)
+    throw new KnowledgeStoreUsageError("The restore was not confirmed. Nothing was changed.");
+  return { by: "owner" };
+}
 
 /**
  * The provider session this command runs in. Claude Code names it in its environment; a provider
@@ -59,7 +86,11 @@ async function withStorage<T>(
 }
 
 /** `lervo knowledge rules [show <rule-id>]`: the owner rules readers use now, with the version. */
-export async function runKnowledgeRules(args: string[], io: CliIo): Promise<number> {
+export async function runKnowledgeRules(
+  args: string[],
+  io: CliIo,
+  confirm: TerminalConfirmation = terminalConfirmation,
+): Promise<number> {
   const json = args.includes("--json");
   try {
     const { values, positionals } = parseArgs({
@@ -69,6 +100,7 @@ export async function runKnowledgeRules(args: string[], io: CliIo): Promise<numb
       options: {
         root: { type: "string" },
         json: { type: "boolean" },
+        evidence: { type: "string", multiple: true },
       },
     });
     const [action, ruleId] = positionals;
@@ -94,9 +126,22 @@ export async function runKnowledgeRules(args: string[], io: CliIo): Promise<numb
       );
       return 0;
     }
+    if (action === "restore" && ruleId !== undefined && positionals.length === 2) {
+      // Undoes a lifecycle change: the rule is active again, its text unchanged.
+      const restorer = await knowledgeRuleRestorer(ruleId, values.evidence ?? [], confirm);
+      const restored = await withStorage(io, values.root, (input) =>
+        restoreKnowledgeRule(input.storage, { ruleId, restorer }),
+      );
+      io.stdout(
+        json
+          ? `${JSON.stringify({ schemaVersion: 1, ruleId, version: restored.version, state: restored.profile.state }, null, 2)}\n`
+          : `Restored owner rule ${ruleId}; it is active again (Lervo knowledge v${restored.version}).\n`,
+      );
+      return 0;
+    }
     if (action !== "show" || ruleId === undefined || positionals.length !== 2)
       throw new KnowledgeStoreUsageError(
-        `Specify \`rules\`, \`rules show <rule-id>\`, or \`rules usage\`.`,
+        `Specify \`rules\`, \`rules show <rule-id>\`, \`rules usage\`, or \`rules restore <rule-id>\`.`,
       );
     const rule = await withStorage(io, values.root, (input) =>
       readKnowledgeRule(input.storage, input.executionRoot, ruleId),

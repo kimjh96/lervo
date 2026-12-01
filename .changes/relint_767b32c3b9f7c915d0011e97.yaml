@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_767b32c3b9f7c915d0011e97"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Store each owner rule's lifecycle (ADR-0687): state, weight, and scope live in a rule_profile item, changed only on evidence as a new version with its event; add lervo knowledge rules restore <rule-id>."

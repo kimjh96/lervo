@@ -20,7 +20,7 @@ Nothing waits for the owner. The owner changes any decision by saying so; that s
 - **No list alone.** A classifier's list of rules a statement replaces never decides anything; issue #830 deleted three unrelated rules that way. Superseding, merging, and retiring for a reason other than a missing scope each need the conflict check.
 - **The conflict check.** It runs independently for each pair of rules, with the two rules' full text, and returns whether they share a scope and whether they contradict, repeat, or are unrelated, with the sentences that show it. Its verdict and the digests of those sentences are the transition's evidence. It runs for every pair a decision would change, a rule kept in the owner's own words included.
 - **The later statement.** A newer owner statement supersedes an older rule only when capture sorted it as a standing rule and the conflict check found the two share a scope and contradict. A passing remark, a task instruction, or a decision never supersedes a rule. Two owner writes to the same rule item are a store conflict instead, and the later one in the writer's receipt order is in effect ([writes and conflicts](../knowledge-store.md#writes-and-conflicts)).
-- **Undo.** Every transition is a version. `lervo knowledge rules restore <rule-id>` returns a rule to its state and text before the transition, without retyping it.
+- **Undo.** Every transition is a version. `lervo knowledge rules restore <rule-id>` returns a rule to its state and text before the transition, without retyping it. A restore is recorded as Lervo's (`by: lervo`) and needs `--evidence`, such as the digest of the owner turn that asked for it. It is recorded as the owner's only when a person at an interactive terminal, with both stdin and stdout attached, answers `yes` to its confirmation. No environment variable decides this, and no flag skips the question. Without a terminal and without evidence, it is refused and nothing changes. A terminal is not proof of a person: an agent can open a pseudo-terminal, for example with `script` or `expect`, and type `yes`. The confirmation stops a restore by mistake or by script, not a deliberate one.
 
 ### How the owner is told
 
@@ -67,6 +67,22 @@ Each state is a field of the rule item in the store. A state change is a store w
 - **`retired`.** Required fields: `ruleId`, `retiredBecause` (`owner_said` or `scope_gone`), and `evidenceRefs`. It enters when the owner says to drop it, or when every path its scope names is gone from the repository. It returns, with its text unchanged, when restored. The after-the-fact notice names it with its undo, and `--retired` lists it.
 
 A `required` rule never goes dormant by itself. No transition deletes a rule's text: a dormant, superseded, or retired rule stays in store history and comes back with `lervo knowledge rules restore <rule-id>`. A Lervo-derived write never changes an owner rule's text; it changes only state, weight, and scope.
+
+### Where the lifecycle is stored
+
+Each owner rule has one `rule_profile` item in the store, `profile_<the rule's digest>`, holding its state, weight, scope, and why it last changed, with the content hash of the rule text it was decided on. A change is a new version of that item, so it never touches the rule's text. `knowledge.rule.state_changed` or `knowledge.rule.weight_changed` names that version and the change's evidence and is recorded in the same transaction as the version, so neither exists without the other. Retrying a change that is complete writes nothing and returns its event. A profile version left without its event, by a write that stopped in between, gets that event exactly once when the same change is retried.
+
+Until a rule has a profile, its state, weight, and scope are what its frontmatter says. Delivery reads the profile over the frontmatter while the rule's text is the one the profile was decided on. Once the owner rewrites the rule, the new text's scope and weight apply, except a weight Lervo raised on violations; the state Lervo decided and why stay.
+
+Each evidence reference counts once. A raise to `required` names three distinct `knowledge.rule.violation_observed` events of that rule from the last 30 days, and the store checks each before the change.
+
+`lervo knowledge rules restore <rule-id>` returns a rule to `active`, with its text unchanged. From the owner's own terminal it is recorded as `by: owner`. From an agent session (a Lervo agent or conversation, or a provider session), it is recorded as `by: lervo` and needs `--evidence <evt_…|sha256:…>`, such as the digest of the owner turn that asked for it, so an agent's action is never recorded as the owner's.
+
+While a repository holds its own rules, their lifecycle is not stored, and a change is refused with that reason.
+
+The `rule_profile` item kind is part of event schema 20 ([events](events.md)), the only schema the store writes at. Schema 19, as 0.76.0 shipped it, refuses it, and a 0.76.0 reader blocks the writer from activating 20. A profile version leaves the rule-set digest, the hash of the owner rules' text, unchanged.
+
+The acknowledgement gate compares a delivery-set digest instead: the digest of the owner rules and their profiles. A rule going dormant, being retired, or changing weight then asks a session to acknowledge again. The rule-set digest keeps its meaning, the hash of the owner rules' text, because released readers read it. Product owner decision, 2026-12-01, on Orin's review.
 
 ## Measurement
 
