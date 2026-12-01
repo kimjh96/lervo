@@ -7,6 +7,7 @@ import {
   selectAgentMemoryAtStart,
   type AgentMemoryEntry,
   type AgentMemoryWait,
+  type AgentMemoryWaitCheck,
 } from "../src/index.js";
 
 const agentId = `agt_${"a".repeat(24)}`;
@@ -68,36 +69,63 @@ describe("what a commitment waits on (ADR-0693, ADR-0696)", () => {
     ).not.toBeNull();
   });
 
-  it("is actionable when it waits on nothing or its event happened, and waits on unknown", () => {
-    expect(agentMemoryCommitmentState(commitment(null), () => false)).toBe("actionable");
-    expect(agentMemoryCommitmentState(commitment(ci), () => true)).toBe("actionable");
-    expect(agentMemoryCommitmentState(commitment(ci), () => false)).toBe("waiting");
-    expect(agentMemoryCommitmentState(commitment(ci), () => "unknown")).toBe("waiting");
+  it("is actionable when it waits on nothing or its event happened, and waits when unchecked", () => {
+    const happened = { happened: true };
+    expect(agentMemoryCommitmentState(commitment(null), () => ({ happened: false }))).toBe(
+      "actionable",
+    );
+    expect(agentMemoryCommitmentState(commitment(ci), () => happened)).toBe("actionable");
+    expect(agentMemoryCommitmentState(commitment(ci), () => ({ happened: false }))).toBe("waiting");
+    expect(agentMemoryCommitmentState(commitment(ci), () => ({ unchecked: "gh failed" }))).toBe(
+      "waiting",
+    );
     expect(
-      agentMemoryCommitmentState({ ...commitment(null), kind: "result", closesOn: [] }, () => true),
+      agentMemoryCommitmentState(
+        { ...commitment(null), kind: "result", closesOn: [] },
+        () => happened,
+      ),
     ).toBe("not_commitment");
   });
 
   it("starts a session with actionable commitments before waiting ones, naming the wait", () => {
     const entries = [
-      { entry: commitment(ci, "a/waiting"), version: 2 },
+      { entry: commitment(ci, "a/waiting"), version: 3 },
       { entry: commitment(null, "a/actionable"), version: 1 },
+      { entry: commitment(answer, "a/answered"), version: 2 },
     ].map(({ entry, version }) => ({
       itemId: `memory_${version.toString().padStart(24, "0")}`,
       contentHash: `sha256:${version.toString().padStart(64, "0")}`,
       version,
       entry,
     }));
-    const lines = selectAgentMemoryAtStart({
-      entries,
-      states: new Map(),
-      conversationId: null,
-      characterLimit: 2000,
-    }).text.split("\n");
-    expect(lines.slice(1)).toEqual([
+    const start = (checkWait?: (wait: AgentMemoryWait) => AgentMemoryWaitCheck) =>
+      selectAgentMemoryAtStart({
+        entries,
+        states: new Map(),
+        conversationId: null,
+        characterLimit: 2000,
+        ...(checkWait === undefined ? {} : { checkWait }),
+      })
+        .text.split("\n")
+        .slice(1);
+    expect(start((wait) => ({ happened: wait.event === "room_answered" }))).toEqual([
+      `- commitment a/answered (room_answered ${orin} happened)`,
       "- commitment a/actionable",
       "- commitment a/waiting (waiting on ci_completed PR #888)",
     ]);
+    // A wait no check could settle is named unchecked, with why, never as a plain wait.
+    expect(
+      start((wait) =>
+        wait.event === "ci_completed" ? { unchecked: "gh timed out" } : { happened: false },
+      ),
+    ).toEqual([
+      "- commitment a/actionable",
+      "- commitment a/waiting (waiting on ci_completed PR #888, unchecked: gh timed out)",
+      `- commitment a/answered (waiting on room_answered ${orin})`,
+    ]);
+    expect(start()[1]).toBe(
+      "- commitment a/waiting (waiting on ci_completed PR #888, unchecked: no event check yet)",
+    );
   });
 
   it("captures a commitment's wait, and refuses a wait on anything else", () => {
