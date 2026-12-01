@@ -17,11 +17,12 @@ import {
   knowledgeCheckoutDigest,
   LOCAL_KNOWLEDGE_VERSION_VERIFICATION,
   recordKnowledgeGateCheck,
+  recordUnidentifiedCheck,
   type KnowledgeGateAction,
   type KnowledgeVersionVerification,
 } from "./knowledge-action-gate.js";
 import { leaveFailedOpenMarker, replayFailedOpenMarker } from "./knowledge-failed-open-marker.js";
-import { knowledgeSessionIdentity } from "./knowledge-session-identity.js";
+import { knowledgeCommandIdentity } from "./knowledge-session-identity.js";
 import {
   EMPTY_TERMINAL_KNOWLEDGE_SESSION,
   readTerminalKnowledgeSession,
@@ -34,10 +35,11 @@ const REASON_CHARACTERS = 9000;
 
 export interface KnowledgeGateCheck {
   /**
-   * `allowed` or `held`; `inactive` when the store does not take schema 20 events yet, so no
-   * session could acknowledge and nothing is held or recorded.
+   * `allowed` or `held`; `failed_open` when the launch records that name the session's agent did
+   * not read, so the action runs unchecked; `inactive` when the store does not take schema 20
+   * events yet, so no session could acknowledge and nothing is held or recorded.
    */
-  outcome: "allowed" | "held" | "inactive";
+  outcome: "allowed" | "held" | "failed_open" | "inactive";
   reason: string | null;
   /** Whether `knowledge.action.checked` was written. */
   recorded: boolean;
@@ -57,7 +59,16 @@ export async function checkKnowledgeAction(input: {
     await replayFailedOpenMarker(storage, executionRoot, knowledgeCheckoutDigest(executionRoot));
     if (!knowledgeStoreWritable(storage))
       return { outcome: "inactive", reason: null, recorded: false };
-    const identity = await knowledgeSessionIdentity(input.environment);
+    const found = await knowledgeCommandIdentity(input.environment);
+    if (found.status === "unreadable") {
+      const recorded = recordUnidentifiedCheck(
+        storage,
+        { executionRoot, action: input.action, enforcementPoint: input.enforcementPoint },
+        input.now,
+      );
+      return { outcome: "failed_open", reason: null, recorded };
+    }
+    const identity = found.status === "agent" ? found : null;
     const rules = await readDeliverableKnowledgeRules(
       storage,
       executionRoot,

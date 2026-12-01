@@ -109,7 +109,7 @@ The hook's fast path compares the current digest with the session's in memory, a
 `lervo knowledge ack --version <n> [--applied <rule-id>...]` records that the session saw version `n` and its rule-set digest: the hash of the applicable owner rules' text.
 
 - While the repository holds its rules, the store's versions carry none of them. The acknowledgement records the digest of the rules the session's checkout delivers, which is the digest its version line names.
-- The command finds the session from the provider's session variable (`CLAUDE_CODE_SESSION_ID` or `CODEX_THREAD_ID`) or `--session`. It finds the agent from `--agent`, else the session's hosted launch record, else `LERVO_AGENT_ID`.
+- The command finds the session from `--session`, or the provider session variables (`CLAUDE_CODE_SESSION_ID` or `CODEX_THREAD_ID`) through the same resolver as the gate. It finds the agent from `--agent`, else the session's hosted launch record. `LERVO_AGENT_ID` alone names no agent.
 
 The gate compares delivery-set digests, which also cover each rule's state and weight ([rule lifecycle](rule-lifecycle.md#where-the-lifecycle-is-stored)). It never compares version numbers. A version that changes only rebuildable items, or a reconnect that republishes the same rule text under a new number, holds nothing. A session is compared from the first of these that it has:
 
@@ -126,10 +126,10 @@ The gate compares the session's digest ([Acknowledgement](#acknowledgement)) wit
 Who acts:
 
 - The provider names its session in the hook input and in every command the session runs.
-- The session's agent is the one its hosted launch record names. A pre-tool hook reads only that record, because a hook the resident context server answers runs with the server's environment, not the session's.
-- A Git hook and the claim command run in the session's own process, so they also accept `LERVO_AGENT_ID`.
-- A session with no agent, including the owner's own terminal, is `unmanaged`. Its action is recorded and never held.
-- A command whose environment names two provider sessions, as when one provider runs inside another, names none.
+- The session's agent is the one its hosted launch record names, read through the same resolver memory and the commitment gate use (ADR-0696 part 1). `LERVO_AGENT_ID` alone names no agent: a hook the resident context server answers runs with the server's environment, and a command's environment is its caller's.
+- A command whose environment names two provider sessions, as when one provider runs inside another, is the session whose record names an agent.
+- A session no record names, including the owner's own terminal, is `unmanaged`. Its action is recorded as `allowed` and never held.
+- When the launch records do not read, whose session it is stays unknown. Each commit, push, merge, or claim then runs unchecked and is recorded as `failed_open` and `unverified`, with null digests, as for a check that missed its deadline. It is never recorded as a person's allowed action (owner rule `rule_71ba2fb394f82b0827829cd2`).
 
 Each enforcement point records `knowledge.action.checked` for each action it checks, once the store takes schema 20 events. Before that, no session can acknowledge, so the gate holds and records nothing.
 
