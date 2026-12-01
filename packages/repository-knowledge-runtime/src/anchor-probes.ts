@@ -41,7 +41,9 @@ export function createAnchorProbes(options: AnchorProbeOptions): AnchorProbes {
   const readableRepositories = new Set<string>();
   const readable = async (repository: string): Promise<void> => {
     if (readableRepositories.has(repository)) return;
-    const answer = await forge(() => gh(["api", `repos/${repository}`, "--jq", ".full_name"]));
+    const answer = await forgeRequest(() =>
+      gh(["api", `repos/${repository}`, "--jq", ".full_name"]),
+    );
     if (answer === null) throw new AnchorProbeError("forge_unavailable");
     readableRepositories.add(repository);
   };
@@ -50,7 +52,7 @@ export function createAnchorProbes(options: AnchorProbeOptions): AnchorProbes {
       if (!REPOSITORY.test(repository) || !Number.isSafeInteger(number) || number < 1) return null;
       // `pulls/N` answers 404 for an issue number, so one request tells both. A 404 names nothing
       // only once the repository itself reads.
-      const pull = await forge(() => gh(["api", `repos/${repository}/pulls/${number}`]));
+      const pull = await forgeRequest(() => gh(["api", `repos/${repository}/pulls/${number}`]));
       if (pull === null) {
         await readable(repository);
         return null;
@@ -62,7 +64,7 @@ export function createAnchorProbes(options: AnchorProbeOptions): AnchorProbes {
       if (commit === undefined || named === undefined || now.head.startsWith(named))
         return { ...now, commitOnBranch: commit === undefined ? null : true };
       // The named commit is on the branch when the head is ahead of it or the same.
-      const compared = await forge(() =>
+      const compared = await forgeRequest(() =>
         gh(["api", `repos/${repository}/compare/${commit}...${now.head}`, "--jq", ".status"]),
       );
       // A 404 means the commit is gone from the repository, as after a force-push and a cleanup:
@@ -142,7 +144,7 @@ async function checksOf(
   commit: string,
 ): Promise<PullRequestCi | null> {
   const [owner, name] = repository.split("/") as [string, string];
-  const answer = await forge(() =>
+  const answer = await forgeRequest(() =>
     gh([
       "api",
       "graphql",
@@ -159,20 +161,24 @@ async function checksOf(
   return answer === null ? null : ciOf(answer);
 }
 
-/** The summary from the rollup answer; a commit with no rollup has no checks yet. */
+/** The summary from the rollup answer; a commit the forge does not know has none. */
 function ciOf(text: string): PullRequestCi | null {
   const answer = JSON.parse(text) as {
-    data?: {
-      repository?: {
-        object?: {
-          oid?: string;
-          statusCheckRollup?: { state?: string; contexts?: { totalCount?: number } } | null;
-        } | null;
-      } | null;
-    };
+    data?: { repository?: { object?: RollupCommit | null } | null };
   };
   const commit = answer.data?.repository?.object;
-  if (typeof commit?.oid !== "string") return null;
+  return commit == null ? null : ciOfCommit(commit);
+}
+
+/** A commit as GitHub's GraphQL answers it with its status-check rollup. */
+export interface RollupCommit {
+  oid?: string;
+  statusCheckRollup?: { state?: string; contexts?: { totalCount?: number } } | null;
+}
+
+/** One commit's check summary; a commit with no rollup has no checks yet. */
+export function ciOfCommit(commit: RollupCommit): PullRequestCi | null {
+  if (typeof commit.oid !== "string") return null;
   const rollup = commit.statusCheckRollup ?? null;
   const checkCount = rollup?.contexts?.totalCount ?? 0;
   // `EXPECTED` is a required status nothing has reported yet; it has not finished either.
@@ -203,7 +209,7 @@ export function tagCommit(listed: string, name: string): string | null {
  * reason it could not answer. A missing `gh` or a missing login is `forge_unavailable`, which
  * the caller reports once; anything else that failed is `forge_unreachable`.
  */
-async function forge(request: () => Promise<string>): Promise<string | null> {
+export async function forgeRequest(request: () => Promise<string>): Promise<string | null> {
   try {
     return await request();
   } catch (error) {
