@@ -16,7 +16,9 @@ export type KnowledgeItemKind =
   | "relation"
   | "citation"
   | "document_proposal"
-  | "lifecycle_baseline";
+  | "lifecycle_baseline"
+  /** A rule's lifecycle state and weight (rule lifecycle); schema 20 only, never an owner rule. */
+  | "rule_profile";
 
 export const KNOWLEDGE_ITEM_KINDS: readonly KnowledgeItemKind[] = [
   "owner_rule",
@@ -29,6 +31,7 @@ export const KNOWLEDGE_ITEM_KINDS: readonly KnowledgeItemKind[] = [
   "citation",
   "document_proposal",
   "lifecycle_baseline",
+  "rule_profile",
 ];
 
 /** Only an owner statement changes these without conflict review; see the conflict rule. */

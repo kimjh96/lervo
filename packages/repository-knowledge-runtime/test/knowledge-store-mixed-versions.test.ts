@@ -20,6 +20,7 @@ import {
   recordKnowledgeDelivery,
   writeKnowledge,
 } from "../src/knowledge-store.js";
+import { readDeliverableKnowledgeRules } from "../src/knowledge-store-reads.js";
 import { measureKnowledgeStoreUse } from "../src/knowledge-use.js";
 
 // ADR-0692: a repository that activated writer 19 by hand under 0.76.0 already holds schema 19
@@ -65,7 +66,12 @@ async function project(): Promise<ProjectStorage> {
 }
 
 /** An event exactly as 0.76.0 wrote it: schema 19, and a delivery without adapter or decision. */
-function shipped(storage: ProjectStorage, type: string, payload: Record<string, unknown>) {
+function shipped(
+  storage: ProjectStorage,
+  type: string,
+  payload: Record<string, unknown>,
+  schemaVersion: 19 | 20 = 19,
+) {
   const id = sha256(JSON.stringify([type, payload])).slice(7, 39);
   storage.events.append({
     eventId: `evt_${id}`,
@@ -73,7 +79,7 @@ function shipped(storage: ProjectStorage, type: string, payload: Record<string, 
     runId: `run_${id}`,
     sessionId: `ses_${id}`,
     type: type as never,
-    schemaVersion: 19,
+    schemaVersion,
     occurredAt: String(payload.occurredAt),
     actor: { kind: "system" },
     policyVersion: sha256("lervo.knowledge-store.v1"),
@@ -175,4 +181,72 @@ it("folds schema 19 history and schema 20 writes in one store, in order, after a
 
   const reopened = { ...storage, events: await events(resolve(storage.paths.repositoryRoot)) };
   expect(fold(reopened)).toEqual(live);
+});
+
+it("folds a rule_profile version without changing the rules, their digest, or delivery", async () => {
+  // The lifecycle that writes profiles ships later; 0.77 is the release that must read them.
+  const storage = await project();
+  const root = storage.paths.repositoryRoot;
+  shipped(
+    storage,
+    "knowledge.migration.recorded",
+    {
+      projectId: storage.manifest.projectId,
+      repositoryId: storage.manifest.projectId,
+      planId: `kmp_${"2".repeat(24)}`,
+      phase: "applied",
+      itemCount: 0,
+      planDigest: sha256("plan"),
+      storeVersion: 0,
+      occurredAt: "2026-12-01T01:00:00.000Z",
+    },
+    20,
+  );
+  const write = async (
+    letter: string,
+    baseVersion: number,
+    kind: "owner_rule" | "rule_profile",
+    itemId: string,
+    text: string,
+  ) => {
+    const bytes = new TextEncoder().encode(text);
+    const contentHash = sha256(bytes);
+    await writeKnowledge(storage, {
+      request: {
+        requestId: `kwr_${letter.repeat(24)}`,
+        origin: "owner",
+        baseVersion,
+        afterRequestIds: [],
+        changes: [{ itemId, kind, contentHash }],
+      },
+      contents: new Map([[contentHash, bytes]]),
+      writer: "local",
+    });
+  };
+  await write("a", 0, "owner_rule", ruleId, "# Rule\n\nRespond to the owner in Korean.\n");
+  const view = async () => {
+    const ledger = readKnowledgeStore(storage);
+    const deliverable = await readDeliverableKnowledgeRules(storage, root);
+    return {
+      ruleSetDigest: ledger.ruleSetDigest,
+      authority: deliverable.authority,
+      rules: deliverable.rules.map((rule) => [rule.ruleId, rule.contentHash]),
+      deliverableDigest: deliverable.ruleSetDigest,
+    };
+  };
+  const before = await view();
+  expect(before.authority).toBe("store");
+  expect(before.rules).toHaveLength(1);
+
+  await write("b", 1, "rule_profile", `profile_${"a".repeat(24)}`, '{"state":"dormant"}\n');
+  const ledger = readKnowledgeStore(storage);
+  expect(ledger.version).toBe(2);
+  expect(ledger.items.get(`profile_${"a".repeat(24)}`)?.kind).toBe("rule_profile");
+  expect(
+    storage.events
+      .list({ afterSeq: 0, limit: 50 })
+      .filter((event) => event.type === "knowledge.version.published")
+      .map((event) => event.schemaVersion),
+  ).toEqual([20, 20]);
+  expect(await view()).toEqual(before);
 });
