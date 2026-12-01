@@ -49,7 +49,6 @@ function effects(
     activity: async () => ({
       lastTurnEndedAt: longAgo,
       sessionRunning: false,
-      shown: false,
       routed: false,
       answerOwedSince: null,
     }),
@@ -82,6 +81,7 @@ const options = (changes: Partial<Parameters<typeof sweepFinishedConversations>[
   limit: 20,
   deadline: new Date(Date.now() + 60_000),
   now,
+  shown: new Set<string>(),
   ...changes,
 });
 
@@ -170,6 +170,19 @@ describe("the conversation sweep", () => {
     expect(outcome.judgedBy).toBe("main_only");
     expect(outcome.removed).toEqual([]);
     expect(outcome.nextCheckAt).toBeNull();
+  });
+});
+
+describe("a conversation the owner reads", () => {
+  it("is never removed while the ADE shows it", async () => {
+    const done = candidate("done");
+    const { fake, log } = effects([done], { pullRequests: { [done.branch]: ["MERGED"] } });
+    const outcome = await sweepFinishedConversations(
+      fake,
+      options({ shown: new Set(["wsp_done"]) }),
+    );
+    expect(log).toEqual([]);
+    expect(outcome.removed).toEqual([]);
   });
 });
 

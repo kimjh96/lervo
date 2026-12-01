@@ -29,7 +29,6 @@ export interface SweepCandidate {
 export interface SweepActivity {
   lastTurnEndedAt: string | null;
   sessionRunning: boolean;
-  shown: boolean;
   routed: boolean;
   answerOwedSince: string | null;
 }
@@ -93,6 +92,8 @@ export interface SweepOptions {
   limit: number;
   deadline: Date;
   now: Date;
+  /** The conversations the ADE shows, by workspace ID; empty when no ADE runs. */
+  shown: ReadonlySet<string>;
   /** Called after each removal, before the next starts, so a sweep that dies still reports it. */
   onRemoved?: (removed: SweptConversation) => Promise<void>;
 }
@@ -122,6 +123,7 @@ async function judge(
   candidate: SweepCandidate,
   states: ReadonlyMap<string, readonly string[]> | null,
   now: number,
+  shown: ReadonlySet<string>,
 ): Promise<{ judgment: Judgment; worktree?: WorktreeFacts } | null> {
   const path = candidate.worktree;
   if (path === null) return null;
@@ -135,6 +137,7 @@ async function judge(
     allInDefaultBranch: worktree.allInDefaultBranch,
     locked: false,
     worktree: worktree.worktree,
+    shown: shown.has(candidate.workspaceId),
     ...activity,
   };
   return { judgment: judgeConversation(facts, now), worktree };
@@ -163,6 +166,7 @@ export async function sweepFinishedConversations(
       candidate,
       statesByRoot.get(candidate.repositoryRoot) ?? null,
       startedAt,
+      options.shown,
     );
     if (judged === null || candidate.worktree === null) continue;
     const { judgment, worktree } = judged;
