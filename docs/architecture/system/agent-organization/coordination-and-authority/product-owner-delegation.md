@@ -8,8 +8,6 @@ A hire creates a child workforce identity with no external speaker deployment. O
 
 ## Managed hiring effect
 
-[ADR-0673](../../../../decisions/execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md) removed the Node-hosted Discord conversation that offered this effect. The managed-conversation effect `workforce_agent_hire` accepted only an exact `name`, installed `roleId`, and provider choice of `codex`, `claude`, or `any`. Runtime configuration required the responding product owner's hired-agent and organization binding. Execution fixed the parent to that product owner and responsibility to the current repository.
+[ADR-0673](../../../../decisions/execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md) removed the Node-hosted Discord conversation that offered this effect. The managed-conversation effect `workforce_agent_hire` accepted exactly the explicit display name, installed role ID, and provider policy. Runtime configuration required the responding product owner's hired-agent and organization binding. Execution fixed the parent to that product owner and responsibility to the current repository.
 
 The workforce store enforces role resolution, unique explicit naming, maximum delegation depth, repository capacity, and capability-package ancestry.
-
-Human owners and separately admitted agent effect requesters could trigger the effect; ordinary conversation and shared-channel membership could not.
