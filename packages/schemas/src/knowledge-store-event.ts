@@ -54,6 +54,9 @@ const itemKind = {
     "citation",
     "document_proposal",
     "lifecycle_baseline",
+    // A rule's lifecycle profile (ADR-0687 rule lifecycle), from schema 20 only
+    // (`knowledgeStoreBeforeV20`).
+    "rule_profile",
   ],
 } as const;
 const occurredAt = timestampSchema;

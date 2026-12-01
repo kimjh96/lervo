@@ -2,26 +2,51 @@ import { workforceAgentIdSchema } from "./common.js";
 
 /**
  * Schema 19 stays exactly as 0.76.0 shipped it, and what the knowledge records added since starts
- * at schema 20 (ADR-0687, ADR-0692): a delivery's `adapter` and `decision`, and a delivery with no
- * agent. The payload schema ignores the envelope version, so these envelope conditions keep 20's
- * fields out of 19 and require them from 20, as `terminalTurnObservedBeforeV17` does for 17.
+ * at schema 20 (ADR-0687, ADR-0692): a delivery's `adapter` and `decision`, a delivery with no
+ * agent, and the `rule_profile` item kind. The payload schema ignores the envelope version, so
+ * these envelope conditions keep 20's additions out of 19 and require the delivery's fields from
+ * 20, as `terminalTurnObservedBeforeV17` does for 17.
  */
 export const knowledgeStoreBeforeV20 = {
   if: {
-    properties: {
-      type: { const: "knowledge.delivery.recorded" },
-      schemaVersion: { type: "integer", maximum: 19 },
-    },
-    required: ["type", "schemaVersion"],
+    properties: { schemaVersion: { type: "integer", maximum: 19 } },
+    required: ["schemaVersion"],
   },
   then: {
-    properties: {
-      payload: {
-        type: "object",
-        properties: { agentId: workforceAgentIdSchema },
-        propertyNames: { not: { enum: ["adapter", "decision"] } },
+    allOf: [
+      {
+        if: { properties: { type: { const: "knowledge.delivery.recorded" } }, required: ["type"] },
+        then: {
+          properties: {
+            payload: {
+              type: "object",
+              properties: { agentId: workforceAgentIdSchema },
+              propertyNames: { not: { enum: ["adapter", "decision"] } },
+            },
+          },
+        },
       },
-    },
+      {
+        // An item kind appears only in a version's `itemChanges`.
+        if: { properties: { type: { const: "knowledge.version.published" } }, required: ["type"] },
+        then: {
+          properties: {
+            payload: {
+              type: "object",
+              properties: {
+                itemChanges: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    properties: { kind: { not: { const: "rule_profile" } } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    ],
   },
 } as const;
 

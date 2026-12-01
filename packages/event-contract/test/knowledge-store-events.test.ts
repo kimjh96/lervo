@@ -245,6 +245,26 @@ describe("the knowledge store (schemas 19 and 20, ADR-0687)", () => {
     ).toBe(false);
   });
 
+  it("publishes a rule_profile item only from schema 20", () => {
+    const profile = {
+      ...payloads["knowledge.version.published"],
+      itemChanges: [
+        {
+          itemId: `profile_${"a".repeat(24)}`,
+          kind: "rule_profile",
+          change: "added",
+          contentHash: digest("9"),
+        },
+      ],
+    };
+    expect(
+      validateSchema("event", envelope("knowledge.version.published", 19, profile)).valid,
+    ).toBe(false);
+    expect(
+      validateSchema("event", envelope("knowledge.version.published", 20, profile)).valid,
+    ).toBe(true);
+  });
+
   it("keeps identifiers, digests, and counts, and drops text, paths, and raw session ids", () => {
     for (const type of types) {
       expect(sanitizeEventPayload(type, payloads[type]).payload, type).toEqual(payloads[type]);

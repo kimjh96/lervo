@@ -5,7 +5,7 @@ As of: 2026-11-30
 
 These are the events of [the knowledge store](../knowledge-store.md) for [ADR-0687](../../../decisions/knowledge/store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md).
 
-Schema 19 is frozen as shipped in 0.76.0; knowledge store changes after it are schema 20. The store writes only at schema 20, which adds no event type, so a reader that announces 20 admits every field below and a 0.76.0 reader blocks activating that writer. A 0.76.0 record of schema 19 still reads: it lacks the fields marked "from schema 20". Envelope conditions keep those fields out of 19 and require `adapter` and `decision` from 20, so 19 accepts exactly what 0.76.0 writes.
+Schema 19 is frozen as shipped in 0.76.0; knowledge store changes after it are schema 20. The store writes only at schema 20, which adds no event type, so a reader that announces 20 admits every field below and a 0.76.0 reader blocks activating that writer. A 0.76.0 record of schema 19 still reads: it lacks the fields marked "from schema 20". Envelope conditions keep those fields and the `rule_profile` item kind out of 19 and require `adapter` and `decision` from 20, so 19 accepts exactly what 0.76.0 writes.
 
 Privacy for every event: events carry IDs, hashes, counts, and enumerated reasons only. A provider session, a turn, a checkout, and a document path appear only as their sha256 (`sessionDigest`, `turnDigest`, `checkoutDigest`, `documentPathDigest`). Rule text, skill text, prompt text, command text, and author names or emails never enter an event. Content stays in CAS.
 
@@ -13,7 +13,7 @@ Privacy for every event: events carry IDs, hashes, counts, and enumerated reason
 
 ### `knowledge.version.published`
 
-- **Required fields:** `projectId`, `version`, `manifestDigest`, `baseVersion`, `requestId`, `writer` (`local` or `hub`), `ruleSetDigest`, and `itemChanges`, each with item ID, kind, `added`, `changed`, or `removed`, and the new `contentHash` (`null` for a removal).
+- **Required fields:** `projectId`, `version`, `manifestDigest`, `baseVersion`, `requestId`, `writer` (`local` or `hub`), `ruleSetDigest`, and `itemChanges`, each with item ID, kind (`rule_profile`, a rule's lifecycle profile, from schema 20 only), `added`, `changed`, or `removed`, and the new `contentHash` (`null` for a removal).
 - **Failure meaning:** none. A write request without a matching version did not happen.
 
 ### `knowledge.write.held`
