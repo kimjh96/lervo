@@ -1,4 +1,4 @@
-import { parse } from "yaml";
+import { Document, isMap, parse, parseDocument } from "yaml";
 
 import { knowledgeRuleTitle } from "./knowledge-store-items.js";
 
@@ -134,4 +134,55 @@ export function knowledgeRuleUnscoped(scope: KnowledgeRuleScope): boolean {
     scope.phases.length === 0 &&
     scope.actions.length === 0
   );
+}
+
+/** The lifecycle fields delivery reads from a rule's frontmatter. */
+export type KnowledgeRuleFrontmatterLifecycle = Pick<
+  KnowledgeRuleProfile,
+  "state" | "weight" | "dormantBecause"
+>;
+
+/**
+ * The rule's text with `lifecycle` written into its `lervo.durableInstruction` frontmatter, so a
+ * repository that holds its rules again delivers the rule as the store did (migration.md
+ * "Rollback"). The text is returned unchanged when it already reads that way, and only the fields
+ * that differ are set. Null when the frontmatter cannot be read or would not read back as
+ * `lifecycle`, since writing it then would guess.
+ */
+export function knowledgeRuleTextWithLifecycle(
+  ruleId: string,
+  text: string,
+  lifecycle: KnowledgeRuleFrontmatterLifecycle,
+): string | null {
+  const reads = (candidate: string) => {
+    const profile = knowledgeRuleProfile(ruleId, candidate, "");
+    return profile === null
+      ? null
+      : profile.state === lifecycle.state &&
+          profile.weight === lifecycle.weight &&
+          profile.dormantBecause === lifecycle.dormantBecause;
+  };
+  const current = reads(text);
+  if (current !== false) return current === true ? text : null;
+  const lines = text.split("\n");
+  const end = lines[0] === "---" ? lines.indexOf("---", 1) : 0;
+  if (end < 0) return null;
+  const parsed = parseDocument(end === 0 ? "" : lines.slice(1, end).join("\n"));
+  if (parsed.errors.length > 0) return null;
+  const head = parsed.contents === null ? new Document({}) : parsed;
+  if (!isMap(head.contents)) return null;
+  const path = ["lervo", "durableInstruction"];
+  const before = knowledgeRuleProfile(ruleId, text, "")!;
+  try {
+    if (before.state !== lifecycle.state) head.setIn([...path, "state"], lifecycle.state);
+    if (before.weight !== lifecycle.weight) head.setIn([...path, "weight"], lifecycle.weight);
+    if (lifecycle.dormantBecause !== null && before.dormantBecause !== lifecycle.dormantBecause)
+      head.setIn([...path, "dormantBecause"], lifecycle.dormantBecause);
+  } catch {
+    // A scalar where the path needs a map, such as `lervo: true`.
+    return null;
+  }
+  const body = end === 0 ? lines : lines.slice(end + 1);
+  const written = ["---", head.toString().trimEnd(), "---", ...body].join("\n");
+  return reads(written) === true ? written : null;
 }
