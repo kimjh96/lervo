@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_d04916d2b7c45a196065e87f"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Record which delivered owner rules reached the model (ADR-0687): after a turn, a detached step matches each loaded rule against the hook context the provider transcript recorded and writes knowledge.delivery.observed."
