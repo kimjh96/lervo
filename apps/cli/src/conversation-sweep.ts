@@ -56,10 +56,16 @@ export interface SweepEffects {
   /** Finds the worktree's workstream in the store, or copies it; null when it has none. */
   keepWorkstream(candidate: SweepCandidate, worktree: string): Promise<WorkstreamKept | null>;
   /**
-   * Under the launch records lock: checks again that the conversation is idle and no launch was
-   * prepared since `since`, and marks it `retiring` with `mark`. False when a check fails.
+   * Under the launch records lock: checks again that the conversation is idle, that no launch
+   * was prepared since `since`, and that `free` still holds, and marks it `retiring` with `mark`.
+   * False when a check fails.
    */
-  markRetiring(candidate: SweepCandidate, mark: RetiringMark, since: Date): Promise<boolean>;
+  markRetiring(
+    candidate: SweepCandidate,
+    mark: RetiringMark,
+    since: Date,
+    free: () => Promise<boolean>,
+  ): Promise<boolean>;
   /** Retires the conversation as `lervo workspace retire` would; answers whether its branch went. */
   remove(candidate: SweepCandidate): Promise<{ branchDeleted: boolean }>;
   markRetired(candidate: SweepCandidate): Promise<void>;
@@ -92,8 +98,12 @@ export interface SweepOptions {
   limit: number;
   deadline: Date;
   now: Date;
-  /** The conversations the ADE shows, by workspace ID; empty when no ADE runs. */
-  shown: ReadonlySet<string>;
+  /**
+   * Whether the ADE shows the conversation now. It is asked when the conversation is judged and
+   * again under the lock right before it is marked `retiring`, since the owner may open it while
+   * the sweep runs. A caller that cannot know answers true, so nothing is removed.
+   */
+  isShown: (workspaceId: string) => Promise<boolean>;
   /** Called after each removal, before the next starts, so a sweep that dies still reports it. */
   onRemoved?: (removed: SweptConversation) => Promise<void>;
 }
@@ -123,7 +133,7 @@ async function judge(
   candidate: SweepCandidate,
   states: ReadonlyMap<string, readonly string[]> | null,
   now: number,
-  shown: ReadonlySet<string>,
+  isShown: (workspaceId: string) => Promise<boolean>,
 ): Promise<{ judgment: Judgment; worktree?: WorktreeFacts } | null> {
   const path = candidate.worktree;
   if (path === null) return null;
@@ -137,7 +147,7 @@ async function judge(
     allInDefaultBranch: worktree.allInDefaultBranch,
     locked: false,
     worktree: worktree.worktree,
-    shown: shown.has(candidate.workspaceId),
+    shown: await isShown(candidate.workspaceId),
     ...activity,
   };
   return { judgment: judgeConversation(facts, now), worktree };
@@ -166,7 +176,7 @@ export async function sweepFinishedConversations(
       candidate,
       statesByRoot.get(candidate.repositoryRoot) ?? null,
       startedAt,
-      options.shown,
+      options.isShown,
     );
     if (judged === null || candidate.worktree === null) continue;
     const { judgment, worktree } = judged;
@@ -213,12 +223,15 @@ export async function sweepFinishedConversations(
       head: swept.head,
       workstream: swept.workstream,
     };
-    // Someone joined or opened it since it was judged: it waits for the next sweep.
-    if (!(await effects.markRetiring(candidate, mark, options.now))) continue;
+    // Someone joined, opened, or looked at it since it was judged: it waits for the next sweep.
+    const free = async () => !(await options.isShown(candidate.workspaceId));
+    if (!(await effects.markRetiring(candidate, mark, options.now, free))) continue;
     swept.branchDeleted = (await effects.remove(candidate)).branchDeleted;
-    await effects.markRetired(candidate);
+    // Reported before it is marked `retired`: a sweep that dies in between leaves a `retiring`
+    // mark, and the next sweep reports the removal again, which the report keeps once.
     removed.push(swept);
     await options.onRemoved?.(swept);
+    await effects.markRetired(candidate);
   }
   const next = nextCheckAt(judgments, startedAt);
   return {

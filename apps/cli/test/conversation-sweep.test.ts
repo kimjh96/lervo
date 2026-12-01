@@ -61,9 +61,9 @@ function effects(
     locked: async () => false,
     bytes: async () => 1000,
     keepWorkstream: async () => ({ artifactId: "art_1", contentHash: "sha256:1" }),
-    markRetiring: async (conversation) => {
+    markRetiring: async (conversation, _mark, _since, free) => {
       log.push(`retiring:${conversation.workspaceId}`);
-      return !(options.refuse ?? []).includes(conversation.workspaceId);
+      return !(options.refuse ?? []).includes(conversation.workspaceId) && (await free());
     },
     remove: async (conversation) => {
       log.push(`remove:${conversation.workspaceId}`);
@@ -81,7 +81,7 @@ const options = (changes: Partial<Parameters<typeof sweepFinishedConversations>[
   limit: 20,
   deadline: new Date(Date.now() + 60_000),
   now,
-  shown: new Set<string>(),
+  isShown: async () => false,
   ...changes,
 });
 
@@ -92,9 +92,19 @@ describe("the conversation sweep", () => {
     const reported: string[] = [];
     const outcome = await sweepFinishedConversations(
       fake,
-      options({ onRemoved: async (removed) => void reported.push(removed.workspaceId) }),
+      options({
+        onRemoved: async (removed) => {
+          log.push(`reported:${removed.workspaceId}`);
+          reported.push(removed.workspaceId);
+        },
+      }),
     );
-    expect(log).toEqual(["retiring:wsp_done", "remove:wsp_done", "retired:wsp_done"]);
+    expect(log).toEqual([
+      "retiring:wsp_done",
+      "remove:wsp_done",
+      "reported:wsp_done",
+      "retired:wsp_done",
+    ]);
     expect(reported).toEqual(["wsp_done"]);
     expect(outcome.removed).toEqual([
       {
@@ -177,13 +187,58 @@ describe("a conversation the owner reads", () => {
   it("is never removed while the ADE shows it", async () => {
     const done = candidate("done");
     const { fake, log } = effects([done], { pullRequests: { [done.branch]: ["MERGED"] } });
-    const outcome = await sweepFinishedConversations(
-      fake,
-      options({ shown: new Set(["wsp_done"]) }),
-    );
+    const outcome = await sweepFinishedConversations(fake, options({ isShown: async () => true }));
     expect(log).toEqual([]);
     expect(outcome.removed).toEqual([]);
   });
+
+  it("is left when the owner opens it between its judgment and its removal", async () => {
+    const done = candidate("done");
+    const { fake, log } = effects([done], { pullRequests: { [done.branch]: ["MERGED"] } });
+    let asked = 0;
+    // Not shown when judged; shown when asked again under the lock.
+    const isShown = async () => ++asked > 1;
+    const outcome = await sweepFinishedConversations(fake, options({ isShown }));
+    expect(log).toEqual(["retiring:wsp_done"]);
+    expect(outcome.removed).toEqual([]);
+  });
+});
+
+describe("a sweep that dies", () => {
+  const steps = ["remove", "reported", "retired"] as const;
+  for (const step of steps)
+    it(`leaves a removal that is reported or left retiring when it dies at ${step}`, async () => {
+      const done = candidate("done");
+      const { fake, log } = effects([done], { pullRequests: { [done.branch]: ["MERGED"] } });
+      const die = (at: string) => {
+        if (at === step) throw new Error(`died at ${at}`);
+      };
+      const remove = fake.remove;
+      const markRetired = fake.markRetired;
+      fake.remove = async (conversation) => {
+        die("remove");
+        return remove(conversation);
+      };
+      fake.markRetired = async (conversation) => {
+        die("retired");
+        return markRetired(conversation);
+      };
+      const run = sweepFinishedConversations(
+        fake,
+        options({
+          onRemoved: async (removed) => {
+            die("reported");
+            log.push(`reported:${removed.workspaceId}`);
+          },
+        }),
+      );
+      await expect(run).rejects.toThrow(`died at ${step}`);
+      // Never `retired` without a report: what dies before the report stays `retiring`, which
+      // the next sweep settles and reports.
+      const retired = log.includes("retired:wsp_done");
+      expect(retired && !log.includes("reported:wsp_done")).toBe(false);
+      expect(log[0]).toBe("retiring:wsp_done");
+    });
 });
 
 describe("a conversation's pull requests", () => {
