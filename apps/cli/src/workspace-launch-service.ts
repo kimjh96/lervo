@@ -17,6 +17,7 @@ import {
 
 import { CommandFailure } from "./command-error-output.js";
 import { resumesSession } from "./hosted-resume.js";
+import { pendingStart, pendingStartsPath } from "./room-starts.js";
 import {
   hostedLaunchRecordsPath,
   hostedLaunchSessions,
@@ -288,6 +289,15 @@ export async function locateWorkspaceSession(workspaceId: string) {
 }
 
 /**
+ * Whether the first turn `agentId` starts the workspace's session from still waits (Lervo ADE
+ * rooms, "How an agent starts a conversation").
+ */
+async function startWaits(workspaceId: string, agentId: string | undefined): Promise<boolean> {
+  if (agentId === undefined) return false;
+  return (await pendingStart(pendingStartsPath(), workspaceId, agentId)) !== null;
+}
+
+/**
  * Prepares the launch that continues a workspace's hosted session: a resume where the provider
  * supports one, otherwise a new session in the same worktree.
  */
@@ -299,14 +309,15 @@ export async function openWorkspace(
     await locateWorkspaceSession(workspaceId);
   const mode = requestedMode ?? previous.conversationMode;
   // The session keeps its ID wherever the provider resumes, and resumes only when the provider
-  // holds a record of it. One that never ran has no context to continue, and may still wait for
-  // the first turn its lead starts from, so opening it starts nothing: that turn starts it.
+  // holds a record of it. One that never ran has no context to continue: while the first turn its
+  // lead starts from still waits, opening starts nothing, since that turn starts it; otherwise it
+  // starts under its ID and waits for the owner's first message.
   const keeps = adapter.capabilities.resume;
   const resume = await resumesSession(adapter, { sessionId: previous.sessionId, workingDirectory });
-  if (keeps && !resume)
+  if (keeps && !resume && (await startWaits(workspaceId, previous.agentId)))
     throw new CommandFailure(
       "workspace_not_started",
-      "The workspace's session has not run yet; its first turn starts it.",
+      "The workspace's session has not run yet; the first turn its lead starts from starts it.",
     );
   const sessionId = keeps ? previous.sessionId : randomUUID();
   const sessionHooks = hostedSessionHooks(adapter, sessionId);
@@ -331,7 +342,11 @@ export async function openWorkspace(
       mode,
       workingDirectory,
       ...chosen,
-      start: resume ? { kind: "resume" } : { kind: "new", instruction: "Continue." },
+      start: resume
+        ? { kind: "resume" }
+        : keeps
+          ? { kind: "new" }
+          : { kind: "new", instruction: "Continue." },
       ...(hooks === undefined ? {} : { hooks }),
       // The conversation keeps answering questions with choices while it runs natively.
       ...(previous.questions === true && mode === "native" ? { questions: true } : {}),

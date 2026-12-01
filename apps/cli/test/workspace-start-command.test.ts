@@ -232,23 +232,26 @@ describe("lervo workspace start and open", () => {
     });
   });
 
-  it("starts nothing when a conversation whose session never ran opens", async () => {
+  it("opens a conversation whose session never ran under its ID, waiting for the first message", async () => {
     const app = await fixture();
     const started = await startWorkspaceFromInstruction({
       instruction: "Fix the login form",
       repository: app.projectId,
     });
-    const records = () => readFile(resolve(app.state, "hosted-launches.json"), "utf8");
-    const before = await records();
-    // No provider ran the prepared session, so it has nothing to continue; its first turn starts it.
-    await expect(openWorkspace(started.workspaceId)).rejects.toMatchObject({
-      code: "workspace_not_started",
-    });
-    expect(await records()).toBe(before);
+    // No provider ran the prepared session, as when the session host failed before it started:
+    // there is nothing to resume, and no first turn waits to start it, so opening starts it under
+    // its ID with no input, and the owner's next message is its first.
+    const opened = await openWorkspace(started.workspaceId);
+    expect(opened).toMatchObject({ resumed: false, sessionId: started.sessionId });
+    expect(opened.launch.arguments).toEqual(
+      expect.arrayContaining(["--session-id", started.sessionId]),
+    );
+    expect(opened.launch.arguments).not.toContain("--resume");
+    expect(opened.launch.initialInput).toBeNull();
     // Once the provider ran it, opening resumes the same session.
-    const opened = await openRanWorkspace(started.workspaceId);
-    expect(opened).toMatchObject({ resumed: true, sessionId: started.sessionId });
-    expect(opened.launch.arguments).toEqual(expect.arrayContaining(["--resume"]));
+    const reopened = await openRanWorkspace(started.workspaceId);
+    expect(reopened).toMatchObject({ resumed: true, sessionId: started.sessionId });
+    expect(reopened.launch.arguments).toEqual(expect.arrayContaining(["--resume"]));
   });
 
   it("keeps a reopened conversation's place in the list", async () => {
@@ -701,6 +704,14 @@ describe("conversations an agent starts", () => {
       (workspace) => workspace.workspaceId === started.workspaceId,
     );
     expect(listed).toMatchObject({ title: "Fix retry budget", agentId: ciel.agentId });
+    // Opening it while its first turn waits starts nothing and records nothing: that turn starts
+    // the session, under the ID the conversation was prepared with.
+    const records = () => readFile(resolve(app.state, "hosted-launches.json"), "utf8");
+    const before = await records();
+    await expect(openWorkspace(started.workspaceId)).rejects.toMatchObject({
+      code: "workspace_not_started",
+    });
+    expect(await records()).toBe(before);
 
     // The delivery that opens it gives the lead its own prepared session, with write access.
     const opened = await joinWorkspaceRoom({

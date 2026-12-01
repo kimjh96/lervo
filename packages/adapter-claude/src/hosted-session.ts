@@ -187,7 +187,7 @@ export function createClaudeHostedSessionAdapter(
         ...(intent.model === undefined ? [] : ["--model", intent.model]),
         ...(intent.effort === undefined ? [] : ["--effort", intent.effort]),
       ];
-      const instruction = intent.start.kind === "new" ? intent.start.instruction : null;
+      const instruction = intent.start.kind === "new" ? (intent.start.instruction ?? null) : null;
       const native = intent.mode === "native";
       const settings = intent.hooks === undefined ? [] : ["--settings", intent.hooks.settingsPath];
       // A read-access session refuses changes in either mode; a native writing session runs
