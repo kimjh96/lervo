@@ -13,7 +13,12 @@ import {
 } from "@lervo/project";
 
 import { validateRepositoryRoot } from "./layout.js";
-import { type ProjectStorage, type ProjectStorageBackends, ProjectStorageError } from "./types.js";
+import {
+  type CloseableArtifactStore,
+  type ProjectStorage,
+  type ProjectStorageBackends,
+  ProjectStorageError,
+} from "./types.js";
 
 /** What the knowledge store reads and writes: a project's events and content, not its checkout. */
 export type KnowledgeStoreStorage = Pick<
@@ -77,6 +82,53 @@ export async function openKnowledgeStoreStorage(
   return {
     manifest,
     writableEventSchemaVersion,
+    events,
+    artifacts: opened,
+    async close() {
+      try {
+        await opened.close?.();
+      } finally {
+        events.close();
+      }
+    },
+  };
+}
+
+/**
+ * Opens a project's existing knowledge store to read it, and never writes: no directory is made,
+ * no write lock is taken, and the event database is not put in WAL mode. A reader that only
+ * looks, such as `repository.list` asking whether this host is empty, uses it, so reading does
+ * not touch the files a watch of the store follows. A store that was never created fails to open.
+ */
+export async function openReadOnlyKnowledgeStoreStorage(
+  repositoryRoot: string,
+  options: { home?: string } = {},
+): Promise<KnowledgeStoreStorage> {
+  const paths = resolveProjectPaths(repositoryRoot);
+  await validateRepositoryRoot(paths);
+  const manifest = await loadProjectManifest(paths.repositoryRoot);
+  const { writer } = await inspectProjectStorageCoordinates(paths.repositoryRoot);
+  if (writer.projectId !== manifest.projectId)
+    throw new ProjectStorageError(
+      "storage_binding_changed",
+      "The project changed during storage opening.",
+    );
+  const directory = knowledgeStoreDirectory(manifest.projectId, options.home);
+  const events = await SQLiteEventStore.openReadOnly({
+    path: join(directory, "events.sqlite"),
+    projectId: manifest.projectId,
+  });
+  let artifacts: CloseableArtifactStore;
+  try {
+    artifacts = await FileSystemCas.openReadOnly(join(directory, "cas"));
+  } catch (error) {
+    events.close();
+    throw error;
+  }
+  const opened = artifacts;
+  return {
+    manifest,
+    writableEventSchemaVersion: writer.coordinate.selectedEventSchemaVersion,
     events,
     artifacts: opened,
     async close() {
