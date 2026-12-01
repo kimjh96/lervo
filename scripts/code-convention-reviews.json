@@ -67,7 +67,7 @@
     },
     {
       "path": "packages/application-contract/src/operating-attention.ts",
-      "contentHash": "sha256:5764bf4f7e27bd6aabc1fab325e95b55fd27154e0985d80bbf2e9d7fb2175d37",
+      "contentHash": "sha256:f8232c3316871f3854c6ad276960947f4a50e08713dbfeffc6acdd27b9486fe5",
       "responsibility": "Operating attention report V1 contract",
       "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle and documentation, such as the conversation sweep's items, live in their own contract modules and join the union by import.",
       "disposition": "cohesive"
@@ -81,9 +81,9 @@
     },
     {
       "path": "packages/event-contract/src/redaction.ts",
-      "contentHash": "sha256:fa53280962ed9cb2e44be109db12559c58e95af1279beff5e19ff4b593911713",
+      "contentHash": "sha256:7a17040b67578e5cf288d47537ef8338c61e28041124fa59d1286b855e0957ee",
       "responsibility": "Canonical event payload privacy enforcement",
-      "rationale": "The module owns the common event privacy boundary and its declarative allowlist and payload-schema registries. Feature payloads, such as native-skill, practice, plan-ledger, hosted-session, base-delivery, room, and coordination ones, add only declarative entries from their own modules, and coordinate checks a schema cannot state live in payload-coordinates.ts, keyed by event type. Provider output interpretation, persistence, and scheduling stay elsewhere.",
+      "rationale": "The module owns the common event privacy boundary and its declarative allowlist and payload-schema registries. Feature payloads, such as native-skill, practice, plan-ledger, hosted-session, base-delivery, room, coordination, and agent commitment ones, add only declarative entries from their own modules, and coordinate checks a schema cannot state live in payload-coordinates.ts, keyed by event type. Provider output interpretation, persistence, and scheduling stay elsewhere.",
       "disposition": "cohesive"
     },
     {
@@ -235,7 +235,7 @@
     },
     {
       "path": "packages/schemas/src/event.ts",
-      "contentHash": "sha256:c3e9436c5e566793458121ff8fd4726f86d342e302ee4342b3e81d4c29ebabe2",
+      "contentHash": "sha256:58e97777e8c26dfd20c473f792f1242c88ea34e2d1ae3825123c9e98bc083f75",
       "responsibility": "Versioned event envelope schema and types",
       "rationale": "The module defines the event envelope schema once and the cumulative event type list of every schema version, with one discriminated branch and one envelope type per version. Each new version adds one list, one branch, and one type. Cross-version invariants, such as the schema-11 resource usage boundary, are defined in their payload modules and only listed here. Validation, redaction, persistence, and reader capabilities stay outside it.",
       "disposition": "cohesive"
@@ -256,9 +256,9 @@
     },
     {
       "path": "packages/schemas/src/schema-catalog.ts",
-      "contentHash": "sha256:a59527fd4933b63b5b3212934b4a83831d9d47a996b7643bf8c72b29ca29384c",
+      "contentHash": "sha256:bd43cc762387eba74e108ecdf11a374f1af095fb2d7e38e34ec07682cbe5156e",
       "responsibility": "Declarative schema registration catalog",
-      "rationale": "The module is the declarative schema-name catalog used by validation and generation. Feature payloads, such as provider admission, context-selected, native-skill, practice, plan-ledger, hosted-session, terminal base-delivery, room, coordination, and knowledge store payloads, are catalog entries with the same mapping lifecycle; feature schemas are defined in their own contract modules. Parsing, redaction, provider behavior, query recording, and persistence remain outside the catalog.",
+      "rationale": "The module is the declarative schema-name catalog used by validation and generation. Feature payloads, such as provider admission, native-skill, practice, plan-ledger, hosted-session, base-delivery, room, coordination, knowledge store, and agent commitment ones, are catalog entries with the same mapping lifecycle; feature schemas are defined in their own contract modules. Parsing, redaction, provider behavior, query recording, and persistence remain outside the catalog.",
       "disposition": "cohesive"
     },
     {
