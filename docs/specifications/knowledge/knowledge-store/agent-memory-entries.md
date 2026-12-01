@@ -39,6 +39,8 @@ A commitment is the agent's open work. It names what closes it in `closesOn`, an
 
 `since` is when the wait was recorded; an event after it ends the wait. A commitment is **actionable** when it waits on nothing, or when the event it waits on has happened since `since`, and **waiting** otherwise. A wait that could not be checked counts as waiting, so a gate never refuses a turn on a wait it could not check. `agentMemoryCommitmentState` derives the state; nothing stores it. Recording the subject again replaces the wait, and a closed commitment's result carries none.
 
+An agent records, finishes, waits on, and hands over its commitments during a turn with `lervo agent commitment`, and its `Stop` gate reads them at once ([agent commitments and the Stop gate](agent-commitments.md)).
+
 ## Evidence
 
 Evidence is a commit, a pull request, a plan item, a tag, or a file and its sha256. Lervo checks every piece before it writes, and never takes an agent's word for a result:

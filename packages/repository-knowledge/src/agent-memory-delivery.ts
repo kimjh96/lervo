@@ -6,7 +6,7 @@
  * arrives marked stale with the current state beside it. Pure: callers read the store and the
  * anchors' states.
  */
-import type { AgentMemoryEntry } from "./agent-memory-entry.js";
+import type { AgentMemoryEntry, AgentMemoryWait } from "./agent-memory-entry.js";
 import { anchorKey, type Anchor } from "./anchor-check.js";
 import { knowledgeGlobMatch, type KnowledgeDeliveryTrigger } from "./knowledge-delivery-scope.js";
 
@@ -86,11 +86,18 @@ export function anchorLabel(anchor: Anchor): string {
   }
 }
 
+/**
+ * What a wait is on, as session start and the `Stop` gate name it (ADR-0695): `waiting on
+ * ci_completed PR #886`, or the awaited agent for `room_answered`.
+ */
+export function agentMemoryWaitLabel(wait: AgentMemoryWait): string {
+  const on = wait.anchor !== null ? anchorLabel(wait.anchor) : (wait.fromAgentId ?? "");
+  return `waiting on ${wait.event} ${on}`;
+}
+
 function waitNote(entry: AgentMemoryEntry): string {
   const wait = entry.waitsOn ?? null;
-  if (wait === null) return "";
-  const on = wait.anchor !== null ? anchorLabel(wait.anchor) : (wait.fromAgentId ?? "");
-  return ` (waiting on ${wait.event} ${on})`;
+  return wait === null ? "" : ` (${agentMemoryWaitLabel(wait)})`;
 }
 
 function mark(entry: AgentMemoryEntry, states: ReadonlyMap<string, AgentMemoryAnchorView>) {

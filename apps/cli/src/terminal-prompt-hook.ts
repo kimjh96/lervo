@@ -29,6 +29,7 @@ import { recordPreparedTerminalContext } from "./terminal-turn-observation.js";
 import { launchTerminalTurnSettlements } from "./terminal-turn-settlement-lease.js";
 import { promptKnowledge } from "./terminal-knowledge-hooks.js";
 import { deliverPromptMemory } from "./terminal-memory-delivery.js";
+import { takeCommitmentGateCarry } from "./commitment-gate-state.js";
 import type { UnmanagedTerminalCoordinates } from "./terminal-hook-contract.js";
 import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
 import type { TerminalWorkspaceBinding } from "./terminal-workspace-contract.js";
@@ -51,7 +52,7 @@ async function promptContextWithKnowledge(input: {
   deadlineMs: number;
   occurredAt: string;
 }): Promise<PreparedTerminalPromptContext> {
-  const [assembled, knowledge, memory] = await Promise.all([
+  const [assembled, knowledge, memory, waits] = await Promise.all([
     prepareTerminalPromptContext({
       root: input.root,
       executionRoot: input.executionRoot,
@@ -84,8 +85,20 @@ async function promptContextWithKnowledge(input: {
         now: new Date(input.occurredAt),
       }),
     ).catch(() => null),
+    // ADR-0695: the waits the session's last `Stop` could not check, named again once.
+    input.agentId === null
+      ? null
+      : withinTerminalDeadline(input.deadlineMs, () =>
+          takeCommitmentGateCarry(input.root, input.providerSessionId),
+        )
+          .then((carry) =>
+            carry === null
+              ? null
+              : `Lervo could not check what these commitments wait on at your last turn's end:\n${carry}`,
+          )
+          .catch(() => null),
   ]);
-  const extra = [knowledge, memory].filter((part): part is string => part !== null);
+  const extra = [knowledge, memory, waits].filter((part): part is string => part !== null);
   return extra.length === 0
     ? assembled
     : {

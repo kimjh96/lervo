@@ -36,3 +36,10 @@ export {
   cacheAgentMemoryAnchorStates,
 } from "./agent-memory-anchors.js";
 export { recallAgentMemory, type RecalledAgentMemory } from "./agent-memory-recall.js";
+export {
+  checkCommitmentGate,
+  type CommitmentGateCheck,
+  type CommitmentGateInput,
+  type GateCommitment,
+  type UncheckedWait,
+} from "./agent-commitment-gate.js";

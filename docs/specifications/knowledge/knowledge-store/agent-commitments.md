@@ -1,0 +1,66 @@
+# Agent commitments and the Stop gate
+
+Status: `active`
+As of: 2026-12-01
+
+This page holds part 1 of [ADR-0695](https://github.com/kimjh96/lervo/pull/886): the commands an agent records its commitments with during a turn, and the `Stop` gate that keeps a turn from ending while the agent holds work it can do now. A commitment is an ADR-0693 entry of kind `commitment` ([agent memory entries](agent-memory-entries.md#commitments)); this page adds no storage of its own.
+
+## Commands
+
+```text
+lervo agent commitment add --subject <subject> --closes-on <ref>... [--text <text>] [--anchor <ref>...] [--root <path>] [--json]
+lervo agent commitment done <item> --evidence <ref>... [--root <path>] [--json]
+lervo agent commitment wait <item> --on <event> --anchor <ref|agent-id> [--root <path>] [--json]
+lervo agent commitment hand <item> --to <agent-id> [--root <path>] [--json]
+```
+
+- **Who records.** The caller is the session's own agent, `LERVO_AGENT_ID`. A command that passes `--agent`, with any value, is refused with `agent_not_caller`, and so is a session with no agent identity, such as the owner's terminal. An agent changes only its own commitments; `<item>` that is not the caller's open commitment is refused with `commitment_not_held`.
+- **The item.** `<item>` is the commitment's ADR-0693 item ID (`memory_…`) or its subject.
+- **At once.** Each command writes a store version through the same write and evidence check as `lervo agent memory record`, so the `Stop` gate reads it in the same turn. Below schema 21 the store holds no memory, and each command is refused with `agent_memory_unavailable`.
+- **`add`** records a commitment on a new or existing subject, with what closes it and no wait. Its text is `--text`, or the subject.
+- **`done`** records the commitment as a `result` on the same subject, with its evidence. The evidence is checked as a result's is: a commit, a pull request, a tag, or a done plan item.
+- **`wait`** records what the commitment waits on, `waitsOn`, beginning when the command runs: `ci_completed`, `review_commented`, `pr_merged`, or `pr_closed` on `pr:<ref>`; `tag_published` on `tag:<name>`; or `room_answered` on the awaited agent's ID, in the session's conversation.
+- **`hand`** gives the commitment to an active teammate, which holds it from then on. It writes two versions with one hand-off time, the receiver's first:
+  - the receiver's commitment on the same subject, keeping the giver's text, `closesOn`, and `waitsOn`, `since` included, so the wait neither restarts nor drops;
+  - the giver's `decision`, whose text is exactly `Handed to <agent-id>.` (`agentMemoryHandedTo` reads it back) and whose anchors keep the commitment's anchors and `closesOn`.
+  - A receiver that already holds a different commitment on the subject is refused with `commitment_subject_taken`, and an agent outside the active team with `commitment_receiver_invalid`.
+  - If the giver's write fails, both agents hold the commitment, and running `hand` again finishes it. Until then a wait they share is unchecked with `handoff_incomplete`.
+
+## The Stop gate
+
+The `Stop` hook of an agent session (`LERVO_AGENT_ID`) checks the agent's commitments after the conversation's reconciliation. The owner's own terminal is never gated.
+
+1. **Read.** The gate reads the agent's open commitments from the store. Below schema 21 the gate is off: it reads nothing, records nothing, and lets the turn end. A store, or a memory item in it, that cannot be read is not a pass (below).
+2. **Check.** One anchor check covers what closes each commitment and the anchor each waits on, at most 16 anchors, within 4 seconds of the hook's 15-second budget. A commitment whose condition already holds, such as a merged pull request, closes as a `result`, as the resident closes it ([results Lervo observes](agent-memory-entries.md#results-lervo-observes)), and does not block.
+3. **Sort.** Each remaining commitment is actionable or waiting:
+   - it is actionable when it waits on nothing, or when its awaited event already happened;
+   - `pr_merged`, `pr_closed`, and `tag_published` happened when the anchor check finds the merged pull request, the pull request closed without merging, or the tag;
+   - `ci_completed`, `review_commented`, and `room_answered` happened when an `agent.commitment.resumed` record for the item is newer than the wait's `since`. Event resume, ADR-0695 part 2, records them; until it does, the commitment waits;
+   - a wait whose anchor the check could not verify is unchecked, with the check's reason. So is a wait two agents share after an unfinished hand-off (`handoff_incomplete`). An unchecked wait keeps its commitment waiting.
+4. **Refuse.** While the agent holds an actionable commitment, the `Stop` is refused. The reason names each actionable commitment by subject and item ID, and the only ways to end the turn: `done`, `wait`, or `hand`. Acknowledging a commitment, restating it, or saying it will be done later does not end the turn.
+5. **Bound.** The gate refuses at most 3 times in one turn. It counts refusals per session in `.lervo/state/knowledge/agent-memory/gate/`, keyed by the session's sha256, and the turn's first `Stop`, the one without `stop_hook_active`, counts from zero. The fourth `Stop` ends the turn and records `agent.commitment.unfinished`.
+6. **Unchecked waits.** A `Stop` the gate allows names every unchecked wait and its reason in the answer's `systemMessage`, at every such `Stop`. The session's next prompt carries the same lines once, since a long session may see no session start.
+
+Events are recorded only after the anchor check, from what it confirmed ([commitment events](commitment-events.md)). Each refusal records `agent.commitment.gated`.
+
+### When the gate cannot check
+
+The gate never lets a turn end as if it had been checked:
+
+- A store that cannot be opened or read, or a memory item that does not parse, ends the turn with `agent.commitment.gate_unchecked` and `reason: store_unreadable`.
+- A refusal count that cannot be read or written ends the turn with `reason: gate_state_unavailable`: without its count the gate could refuse without end.
+
+The turn's `systemMessage` says that the commitments were not checked.
+
+### What the lead sees
+
+A turn that ended as `unfinished` or `gate_unchecked` leaves a notice in `commitment-notices.json` beside the hosted launch records. When that session's turn finishes, the core shows it once as a room line in the agent's conversation:
+
+- `commitment_unfinished`: "Juno ended a turn after 3 refusals with 2 commitments it could still do: memory_…, memory_…";
+- `commitment_gate_unchecked`: "Juno's turn ended without Lervo checking its commitments (store_unreadable)".
+
+The notice holds the agent, the conversation, the item IDs, and the reason, never commitment text. It is dropped after an hour if no turn end shows it. This pull request shows the line to the conversation's lead only; delivering `unfinished` to the product owner is plan item `pli_ef9715d9fec1de535c9ea55b`.
+
+### Providers
+
+The gate's answer uses the `Stop` hook's `decision: block` with its `reason`, which both providers give the model, and `systemMessage`, which they show. Its check reads the store, the plan ledger, and the forge through the anchor check, and nothing from a provider, so it is the same for Claude Code and Codex.

@@ -4,6 +4,6 @@ Preparation commits before context. Declaration commits after repository work. R
 
 Missing context during mid-turn hook activation emits no event or receipt and requests one bounded continuation.
 
-Any valid re-entered Stop marked `stop_hook_active` returns empty success before repository or persistence work and creates no observation or receipt, even when preparation exists.
+Any valid re-entered Stop marked `stop_hook_active` creates no observation or receipt, even when preparation exists. It returns empty success unless the session runs as an agent and the commitment gate refuses it again, at most three refusals in one turn, or names unchecked waits ([agent commitments and the Stop gate](../../../knowledge/knowledge-store/agent-commitments.md#the-stop-gate)). The gate reads the agent's commitments and records only its own events.
 
 Malformed input, stale declaration, and persistence failure fail closed.

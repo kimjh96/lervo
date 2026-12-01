@@ -1,0 +1,127 @@
+import { agentMemoryHandedTo, agentMemoryItemId } from "@lervo/repository-knowledge";
+import { describe, expect, it } from "vitest";
+
+import {
+  caller,
+  memory,
+  repository,
+  run,
+  useCommitmentFixture,
+} from "./agent-commitment-fixture.js";
+
+useCommitmentFixture();
+
+describe("lervo agent commitment (ADR-0695 part 1)", () => {
+  it("takes the caller from the session's agent, refusing --agent and an unidentified session", async () => {
+    const { root, juno, orin } = await repository();
+    const add = ["add", "--subject", "release/0.78", "--closes-on", "pr:o/r#5"];
+    const flagged = await run(root, [...add, "--agent", orin], caller(juno));
+    expect(flagged).toMatchObject({ code: 1, output: { error: { code: "agent_not_caller" } } });
+    const same = await run(root, [...add, "--agent", juno], caller(juno));
+    expect(same).toMatchObject({ code: 1, output: { error: { code: "agent_not_caller" } } });
+    const owner = await run(root, add, {
+      LERVO_CONVERSATION_ID: caller(juno).LERVO_CONVERSATION_ID,
+    });
+    expect(owner).toMatchObject({ code: 1, output: { error: { code: "agent_not_caller" } } });
+    expect(await memory(root, orin)).toEqual([]);
+    expect(await memory(root, juno)).toEqual([]);
+  });
+
+  it("adds, waits, and finishes a commitment, each written at once", async () => {
+    const { root, commit, juno } = await repository();
+    const added = await run(
+      root,
+      ["add", "--subject", "release/0.78", "--closes-on", "pr:o/r#5"],
+      caller(juno),
+    );
+    expect(added.code).toBe(0);
+    const itemId = agentMemoryItemId(juno, "release/0.78");
+    expect(added.output).toMatchObject({ entries: [{ itemId, kind: "commitment" }] });
+    expect(await memory(root, juno)).toMatchObject([
+      {
+        kind: "commitment",
+        text: "release/0.78",
+        closesOn: [{ kind: "pull_request", repository: "o/r", number: 5 }],
+        waitsOn: null,
+        workspaceId: `wsp_${"d".repeat(24)}`,
+      },
+    ]);
+    const waited = await run(
+      root,
+      ["wait", itemId, "--on", "ci_completed", "--anchor", "pr:o/r#5"],
+      caller(juno),
+    );
+    expect(waited.code).toBe(0);
+    const [waiting] = await memory(root, juno);
+    expect(waiting).toMatchObject({
+      kind: "commitment",
+      waitsOn: { event: "ci_completed", anchor: { kind: "pull_request", number: 5 } },
+    });
+    // The subject names the item as well as its ID.
+    const done = await run(
+      root,
+      ["done", "release/0.78", "--evidence", `commit:${commit}`],
+      caller(juno),
+    );
+    expect(done).toMatchObject({ code: 0, output: { entries: [{ itemId, kind: "result" }] } });
+    expect(await memory(root, juno)).toMatchObject([
+      { kind: "result", closesOn: [], waitsOn: null, source: { evidence: [{ kind: "commit" }] } },
+    ]);
+  });
+
+  it("hands a commitment over with its wait, since included, and ends the giver's", async () => {
+    const { root, juno, orin } = await repository();
+    await run(root, ["add", "--subject", "review/886", "--closes-on", "pr:o/r#886"], caller(juno));
+    await run(
+      root,
+      ["wait", "review/886", "--on", "room_answered", "--anchor", orin],
+      caller(juno),
+    );
+    const [held] = await memory(root, juno);
+    const handed = await run(root, ["hand", "review/886", "--to", orin], caller(juno));
+    expect(handed.code).toBe(0);
+    const [receiver] = await memory(root, orin);
+    const [giver] = await memory(root, juno);
+    expect(receiver).toMatchObject({
+      agentId: orin,
+      kind: "commitment",
+      closesOn: held!.closesOn,
+      waitsOn: held!.waitsOn,
+    });
+    expect(giver).toMatchObject({ kind: "decision", closesOn: [], waitsOn: null });
+    expect(giver!.anchors).toEqual(held!.closesOn);
+    expect(agentMemoryHandedTo(giver!)).toBe(orin);
+    // Both versions carry one hand-off time, so the holders' periods meet exactly.
+    expect(receiver!.recordedAt).toBe(giver!.recordedAt);
+  });
+
+  it("refuses an item the caller does not hold, a receiver outside the team, and a store below 21", async () => {
+    const { root, juno } = await repository();
+    const missing = await run(
+      root,
+      ["done", "nothing/here", "--evidence", "pr:o/r#1"],
+      caller(juno),
+    );
+    expect(missing).toMatchObject({ code: 1, output: { error: { code: "commitment_not_held" } } });
+    await run(root, ["add", "--subject", "work/a", "--closes-on", "pr:o/r#1"], caller(juno));
+    const stranger = await run(
+      root,
+      ["hand", "work/a", "--to", `agt_${"f".repeat(24)}`],
+      caller(juno),
+    );
+    expect(stranger).toMatchObject({
+      code: 1,
+      output: { error: { code: "commitment_receiver_invalid" } },
+    });
+    const below = await repository(20);
+    const unavailable = await run(
+      below.root,
+      ["add", "--subject", "work/a", "--closes-on", "pr:o/r#1"],
+      caller(below.juno),
+    );
+    expect(unavailable).toMatchObject({
+      code: 1,
+      output: { error: { code: "agent_memory_unavailable" } },
+    });
+  });
+});

@@ -77,6 +77,9 @@ export class CoreLinkServer {
         ? undefined
         : { file: handlers.roomRouting, readTurn: handlers.readDeliveredTurn },
       handlers.turnChecks,
+      handlers.takeCommitmentNotices === undefined
+        ? undefined
+        : (agentId, workspaceId) => handlers.takeCommitmentNotices!(agentId, workspaceId),
     );
   }
 
