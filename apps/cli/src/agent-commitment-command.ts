@@ -7,6 +7,7 @@ import {
   agentMemoryItemId,
   canonicalJson,
   parseAgentMemoryRef,
+  sha256,
   type AgentMemoryEntry,
   type AgentMemoryRef,
   type AgentMemoryWaitEvent,
@@ -25,13 +26,13 @@ import {
 
 import {
   addedCommitment,
-  commitmentCallerOf,
   doneCommitment,
   handedCommitment,
   waitingCommitment,
   type CommitmentCaller,
 } from "./agent-commitment-entries.js";
 import { CommandFailure, writeCommandError } from "./command-error-output.js";
+import { commandProviderSession, sessionAgentOf } from "./session-agent.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
 import { teamAgents } from "./workspace-participants.js";
@@ -71,20 +72,36 @@ function parseCommitmentArguments(args: string[]) {
 }
 type CommitmentValues = ReturnType<typeof parseCommitmentArguments>["values"];
 
-/** The caller is the hosted session's agent; `--agent` never overrides it (`agent_not_caller`). */
-function callerOf(values: CommitmentValues, environment: NodeJS.ProcessEnv): CommitmentCaller {
+/**
+ * The caller is the agent the command's provider session runs as, from that session's launch
+ * record, and `LERVO_AGENT_ID` must name the same agent (`agent_not_caller`). `--agent` never
+ * overrides it, and a session Lervo did not launch for an agent holds no commitments.
+ */
+async function callerOf(
+  values: CommitmentValues,
+  environment: NodeJS.ProcessEnv,
+): Promise<CommitmentCaller> {
+  const refuse = (message: string): never => {
+    throw new CommandFailure("agent_not_caller", message);
+  };
   if (values.agent !== undefined)
-    throw new CommandFailure(
-      "agent_not_caller",
-      "A commitment belongs to the session's own agent; --agent is not accepted.",
+    refuse("A commitment belongs to the session's own agent; --agent is not accepted.");
+  const session = commandProviderSession(environment);
+  const agent =
+    session === null
+      ? null
+      : await sessionAgentOf(session.provider, session.providerSessionId, environment);
+  if (session === null || agent === null)
+    return refuse(
+      "Only an agent's own session holds commitments; this session has no launch record naming an agent.",
     );
-  const agentId = environment.LERVO_AGENT_ID;
-  if (agentId === undefined || !AGENT_ID.test(agentId))
-    throw new CommandFailure(
-      "agent_not_caller",
-      "Only an agent's own session holds commitments; this session has no agent identity.",
-    );
-  return commitmentCallerOf(environment, agentId);
+  if (environment.LERVO_AGENT_ID !== agent.agentId)
+    refuse(`This session runs as ${agent.agentId}; LERVO_AGENT_ID names another agent.`);
+  return {
+    agentId: agent.agentId,
+    workspaceId: agent.conversationId,
+    sessionDigest: sha256(session.providerSessionId),
+  };
 }
 
 function parseRefs(values: readonly string[] | undefined): AgentMemoryRef[] {
@@ -233,7 +250,7 @@ export async function runAgentCommitmentCommand(
       throw new CommitmentUsageError(
         action === "add" ? "add takes no <item>." : `${action} takes one <item>.`,
       );
-    const caller = callerOf(values, environment);
+    const caller = await callerOf(values, environment);
     const roots = await resolveCommandRoots(resolve(io.cwd, values.root ?? "."));
     const project = await openProjectStorage(roots.evidenceRoot);
     const storage = await openKnowledgeStoreStorage(roots.evidenceRoot).catch(async (error) => {

@@ -3,9 +3,15 @@ import { agentMemoryItemId, type Anchor, type AnchorState } from "@lervo/reposit
 import { checkCommitmentGate } from "@lervo/repository-knowledge-runtime";
 import { describe, expect, it } from "vitest";
 
-import { takeCommitmentGateCarry } from "../src/commitment-gate-state.js";
+import {
+  recordCommitmentGateEvent,
+  recordPendingCommitmentGateEvents,
+} from "../src/agent-commitment-events.js";
+import { beginCommitmentGateTurn } from "../src/commitment-gate-state.js";
 import { commitmentNoticesPath, takeCommitmentNotices } from "../src/commitment-notices.js";
 import { providerSessionDigest } from "../src/hosted-session-events.js";
+import type { ParsedTerminalHookInput } from "../src/terminal-hook-contract.js";
+import { parseTerminalHookIngress } from "../src/terminal-hook-input.js";
 import {
   defaultCommitmentGatePorts,
   gateCommitmentsAtStop,
@@ -14,6 +20,8 @@ import {
 import {
   CONVERSATION,
   caller,
+  launchSession,
+  sessionOf,
   memory,
   repository,
   run,
@@ -22,7 +30,6 @@ import {
 
 useCommitmentFixture();
 
-const SESSION = "0f8a2c1e-9b7d-4e3f-8a6b-5c4d3e2f1a0b";
 type PullRequestState = "open" | "merged" | "closed" | "unverified";
 
 /** The gate's ports with the forge stood in for: each pull request in the state `forge` names. */
@@ -62,19 +69,25 @@ function ports(
   };
 }
 
+/**
+ * A `Stop` of the session `environment` names. Its agent comes from that session's launch record;
+ * the environment is otherwise the hook process's, which for a served `Stop` is the server's.
+ */
 function stop(
   root: string,
   environment: NodeJS.ProcessEnv,
-  stopHookActive: boolean,
+  turnId: string | null = null,
   gatePorts: CommitmentGatePorts = ports(environment),
+  provider: "claude" | "codex" = "claude",
 ) {
   return gateCommitmentsAtStop(
     {
       root,
       executionRoot: root,
-      provider: "claude",
-      providerSessionId: SESSION,
-      stopHookActive,
+      provider,
+      providerSessionId:
+        environment.CLAUDE_CODE_SESSION_ID ?? environment.CODEX_THREAD_ID ?? "no-session",
+      providerTurnId: turnId,
       environment,
       now: new Date(),
     },
@@ -97,7 +110,7 @@ async function add(root: string, environment: NodeJS.ProcessEnv, subject: string
     ["add", "--subject", subject, "--closes-on", `pr:o/r#${pr}`],
     environment,
   );
-  expect(added.code).toBe(0);
+  expect(added.code, JSON.stringify(added.output)).toBe(0);
 }
 
 describe("the Stop gate on an agent's commitments (ADR-0695 part 1)", () => {
@@ -107,35 +120,33 @@ describe("the Stop gate on an agent's commitments (ADR-0695 part 1)", () => {
     await add(root, session, "release/0.78");
     await add(root, session, "review/886");
     const items = [agentMemoryItemId(juno, "release/0.78"), agentMemoryItemId(juno, "review/886")];
-    for (const [refusal, active] of [
-      [1, false],
-      [2, true],
-      [3, true],
-    ] as const) {
-      const answer = await stop(root, session, active);
+    // No `stop_hook_active` is read: the count is the gate's own, per session and turn.
+    for (const refusal of [1, 2, 3]) {
+      const answer = await stop(root, session);
       expect(answer.blockReason).toContain(`(${refusal} of 3)`);
       for (const item of items) expect(answer.blockReason).toContain(item);
       expect(answer.blockReason).toContain("release/0.78");
       expect(answer.blockReason).toContain("lervo agent commitment wait <item>");
     }
-    const fourth = await stop(root, session, true);
+    const fourth = await stop(root, session);
     expect(fourth.blockReason).toBeNull();
     expect(fourth.systemMessage).toContain("after 3 refusals");
-    const digest = providerSessionDigest("claude", SESSION);
+    const digest = providerSessionDigest("claude", sessionOf(juno));
     const gated = await recorded(root, "agent.commitment.gated");
     expect(gated.map((payload) => payload.refusal)).toEqual([1, 2, 3]);
     expect(gated[0]).toMatchObject({ agentId: juno, providerSessionDigest: digest });
     expect([...(gated[0]!.itemIds as string[])].sort()).toEqual([...items].sort());
     // Identifiers and times only: never the commitment's text or the session's UUID.
-    expect(JSON.stringify(gated)).not.toContain(SESSION);
+    expect(JSON.stringify(gated)).not.toContain(sessionOf(juno));
     expect(JSON.stringify(gated)).not.toContain("release/0.78");
     const unfinished = await recorded(root, "agent.commitment.unfinished");
     expect(unfinished).toHaveLength(1);
     expect(unfinished[0]).toMatchObject({ agentId: juno, providerSessionDigest: digest });
     const notices = await takeCommitmentNotices(commitmentNoticesPath(session), juno, CONVERSATION);
     expect(notices).toMatchObject([{ code: "commitment_unfinished", agentId: juno }]);
-    // A new turn's first Stop counts from zero again.
-    expect((await stop(root, session, false)).blockReason).toContain("(1 of 3)");
+    // The next prompt begins a new turn, whose first Stop counts from one again.
+    await beginCommitmentGateTurn(root, sessionOf(juno));
+    expect((await stop(root, session)).blockReason).toContain("(1 of 3)");
   });
 
   it("lets a turn end while its commitment waits on an event that has not happened", async () => {
@@ -151,7 +162,7 @@ describe("the Stop gate on an agent's commitments (ADR-0695 part 1)", () => {
         )
       ).code,
     ).toBe(0);
-    expect(await stop(root, session, false, ports(session, { 886: "open" }))).toEqual({
+    expect(await stop(root, session, null, ports(session, { 886: "open" }))).toEqual({
       blockReason: null,
       systemMessage: null,
     });
@@ -168,10 +179,10 @@ describe("the Stop gate on an agent's commitments (ADR-0695 part 1)", () => {
     ];
     for (const [subject, command] of steps) {
       await add(root, session, subject);
-      const refused = await stop(root, session, false);
+      const refused = await stop(root, session);
       expect(refused.blockReason, subject).toContain(agentMemoryItemId(juno, subject));
       expect((await run(root, command, session)).code, subject).toBe(0);
-      expect((await stop(root, session, true)).blockReason, subject).toBeNull();
+      expect((await stop(root, session)).blockReason, subject).toBeNull();
     }
     expect(await memory(root, orin)).toMatchObject([{ subject: "work/hand", kind: "commitment" }]);
   });
@@ -180,7 +191,7 @@ describe("the Stop gate on an agent's commitments (ADR-0695 part 1)", () => {
     const { root, juno } = await repository();
     const session = caller(juno);
     await add(root, session, "merge/901", 901);
-    const answer = await stop(root, session, false, ports(session, { 901: "merged" }));
+    const answer = await stop(root, session, null, ports(session, { 901: "merged" }));
     expect(answer.blockReason).toBeNull();
     expect(await memory(root, juno)).toMatchObject([{ subject: "merge/901", kind: "result" }]);
     expect(await recorded(root, "agent.commitment.gated")).toEqual([]);
@@ -198,16 +209,16 @@ describe("the Stop gate on an agent's commitments (ADR-0695 part 1)", () => {
     }
     const forge = ports(session, { 11: "unverified", 12: "unverified" });
     for (let turn = 0; turn < 2; turn++) {
-      const answer = await stop(root, session, false, forge);
+      const answer = await stop(root, session, null, forge);
       expect(answer.blockReason).toBeNull();
       expect(answer.systemMessage).toContain("merge/1");
       expect(answer.systemMessage).toContain("merge/2");
       expect(answer.systemMessage).toContain("forge_unreachable");
     }
-    const carried = await takeCommitmentGateCarry(root, SESSION);
+    const carried = await beginCommitmentGateTurn(root, sessionOf(juno));
     expect(carried).toContain("merge/1");
     expect(carried).toContain("merge/2");
-    expect(await takeCommitmentGateCarry(root, SESSION)).toBeNull();
+    expect(await beginCommitmentGateTurn(root, sessionOf(juno))).toBeNull();
   });
 
   it("ends the turn unchecked and visible when the store or its own count cannot be read", async () => {
@@ -222,7 +233,7 @@ describe("the Stop gate on an agent's commitments (ADR-0695 part 1)", () => {
         },
       },
     );
-    const answer = await stop(root, session, false, unreadable);
+    const answer = await stop(root, session, null, unreadable);
     expect(answer.blockReason).toBeNull();
     expect(answer.systemMessage).toContain("store_unreadable");
     await add(root, session, "work/a");
@@ -235,7 +246,7 @@ describe("the Stop gate on an agent's commitments (ADR-0695 part 1)", () => {
         },
       },
     );
-    expect((await stop(root, session, false, countless)).blockReason).toBeNull();
+    expect((await stop(root, session, null, countless)).blockReason).toBeNull();
     expect(await recorded(root, "agent.commitment.gate_unchecked")).toMatchObject([
       { agentId: juno, reason: "store_unreadable" },
       { agentId: juno, reason: "gate_state_unwritable" },
@@ -250,15 +261,101 @@ describe("the Stop gate on an agent's commitments (ADR-0695 part 1)", () => {
   it("is off below schema 21 and for the owner's own terminal, recording nothing", async () => {
     const below = await repository(20);
     const session = caller(below.juno);
-    expect(await stop(below.root, session, false)).toEqual({
+    expect(await stop(below.root, session)).toEqual({
       blockReason: null,
       systemMessage: null,
     });
     expect(await recorded(below.root, "agent.commitment.gate_unchecked")).toEqual([]);
     const { root, juno } = await repository();
     await add(root, caller(juno), "work/a");
-    const owner = { ...caller(juno), LERVO_AGENT_ID: undefined };
-    expect(await stop(root, owner, false)).toEqual({ blockReason: null, systemMessage: null });
+    // A session Lervo did not launch for an agent, even in a process that names one.
+    const owner = { ...caller(juno), CLAUDE_CODE_SESSION_ID: "owner-terminal-session" };
+    expect(await stop(root, owner)).toEqual({ blockReason: null, systemMessage: null });
     expect(await recorded(root, "agent.commitment.gated")).toEqual([]);
+  });
+
+  it("gates a served Stop on the session's own agent, never the server's", async () => {
+    const { root, juno, orin } = await repository();
+    await add(root, caller(orin), "review/908");
+    // The context server's process was started from Juno's session and forwards no agent.
+    const server = { ...caller(juno), CLAUDE_CODE_SESSION_ID: sessionOf(orin) };
+    const answer = await stop(root, server);
+    expect(answer.blockReason).toContain(agentMemoryItemId(orin, "review/908"));
+    expect(await recorded(root, "agent.commitment.gated")).toMatchObject([
+      { agentId: orin, providerSessionDigest: providerSessionDigest("claude", sessionOf(orin)) },
+    ]);
+    // Juno holds nothing, so Juno's own session ends its turn.
+    expect((await stop(root, caller(juno))).blockReason).toBeNull();
+    // A server whose process names no agent still gates Orin's session.
+    const bare = {
+      LERVO_USER_STATE_DIRECTORY: server.LERVO_USER_STATE_DIRECTORY,
+      CLAUDE_CODE_SESSION_ID: sessionOf(orin),
+    };
+    expect((await stop(root, bare)).blockReason).toContain("(2 of 3)");
+  });
+
+  it("bounds the refusals of each provider's Stop input, which may carry no stop_hook_active", async () => {
+    for (const provider of ["claude", "codex"] as const) {
+      const { root, juno } = await repository();
+      await launchSession(juno, provider);
+      // Each provider names its session in the commands it runs with its own variable.
+      const session =
+        provider === "codex"
+          ? { ...caller(juno), CLAUDE_CODE_SESSION_ID: undefined, CODEX_THREAD_ID: sessionOf(juno) }
+          : caller(juno);
+      await add(root, session, "work/a");
+      const turn = provider === "codex" ? "turn-1" : undefined;
+      const input = parseTerminalHookIngress(
+        JSON.stringify({
+          hook_event_name: "Stop",
+          session_id: sessionOf(juno),
+          ...(turn === undefined ? {} : { turn_id: turn }),
+          last_assistant_message: "Done.",
+        }),
+      ) as ParsedTerminalHookInput;
+      expect(input.stopHookActive, provider).toBe(false);
+      const answers = [];
+      for (let attempt = 0; attempt < 4; attempt++)
+        answers.push(await stop(root, session, input.providerTurnId, ports(session), provider));
+      expect(
+        answers.map((answer) => answer.blockReason !== null),
+        provider,
+      ).toEqual([true, true, true, false]);
+      expect(await recorded(root, "agent.commitment.unfinished"), provider).toHaveLength(1);
+      // Codex names its turns: a Stop of the next turn counts from one even before its prompt.
+      if (provider === "codex")
+        expect(
+          (await stop(root, session, "turn-2", ports(session), provider)).blockReason,
+        ).toContain("(1 of 3)");
+    }
+  });
+
+  it("keeps an event the store could not take and records it at the next gate", async () => {
+    const { root, juno } = await repository();
+    const session = caller(juno);
+    const event = {
+      type: "agent.commitment.gated" as const,
+      payload: {
+        agentId: juno,
+        providerSessionDigest: providerSessionDigest("claude", sessionOf(juno)),
+        itemIds: [agentMemoryItemId(juno, "work/a")],
+        refusal: 1,
+        occurredAt: new Date().toISOString(),
+      },
+    };
+    const failed = await recordCommitmentGateEvent(root, event, async () => "unavailable");
+    expect(failed).toBe("pending");
+    expect(await recorded(root, "agent.commitment.gated")).toEqual([]);
+    await recordPendingCommitmentGateEvents(root);
+    expect(await recorded(root, "agent.commitment.gated")).toEqual([event.payload]);
+    // The marker is empty once recorded, and a repeat records nothing twice.
+    await recordPendingCommitmentGateEvents(root);
+    expect(await recorded(root, "agent.commitment.gated")).toHaveLength(1);
+    // The refusal says the event waits, so a lost record is never silent.
+    await add(root, session, "work/a");
+    const pending = ports(session, {}, { recordEvent: async () => "pending" });
+    expect((await stop(root, session, null, pending)).blockReason).toContain(
+      "the next gate records it",
+    );
   });
 });

@@ -1,8 +1,11 @@
 // The `Stop` gate's records (ADR-0695, "Events"): each refusal, a turn that ended after three, and
 // a gate that could not check, by identifiers and times only, never commitment text or a session's
 // UUID. They need event schema 21; below it the gate is off and records nothing.
+import { resolve } from "node:path";
+
 import { agentCommitmentEventSchemaVersion } from "@lervo/event-contract";
 import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
+import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-knowledge-runtime";
 import type {
   AgentCommitmentGatedEventPayload,
   AgentCommitmentGateUncheckedEventPayload,
@@ -10,6 +13,7 @@ import type {
 } from "@lervo/schemas";
 
 import { sha256 } from "./hosted-session-events.js";
+import { withPrivateFileLock } from "./private-file-lock.js";
 
 export type CommitmentGateEvent =
   | { readonly type: "agent.commitment.gated"; readonly payload: AgentCommitmentGatedEventPayload }
@@ -50,19 +54,74 @@ export function appendCommitmentGateEvent(
   return "recorded";
 }
 
-/** Records `event` in the repository at `root`; a store that cannot take it answers `unavailable`. */
-export async function recordCommitmentGateEvent(
+/** Appends `events` in one store session; a store that cannot take them answers `unavailable`. */
+async function appendAll(
   root: string,
-  event: CommitmentGateEvent,
+  events: readonly CommitmentGateEvent[],
 ): Promise<"recorded" | "inactive" | "unavailable"> {
   try {
     const storage = await openProjectStorage(root);
     try {
-      return appendCommitmentGateEvent(storage, event);
+      let outcome: "recorded" | "inactive" = "recorded";
+      for (const event of events) outcome = appendCommitmentGateEvent(storage, event);
+      return outcome;
     } finally {
       await storage.close();
     }
   } catch {
     return "unavailable";
   }
+}
+
+/**
+ * Records `event` in the repository at `root`. An event the store could not take waits in a
+ * private marker, `pending-events.json`, and the next gate in the repository records it first:
+ * each event's ID derives from its type and payload, so recording it again changes nothing.
+ * Answers `pending` when it waits there, and `unavailable` when even the marker failed.
+ */
+export async function recordCommitmentGateEvent(
+  root: string,
+  event: CommitmentGateEvent,
+  append: typeof appendAll = appendAll,
+): Promise<"recorded" | "inactive" | "pending" | "unavailable"> {
+  const outcome = await append(root, [event]);
+  if (outcome !== "unavailable") return outcome;
+  return withPrivateFileLock(pendingPath(root), async () => {
+    const pending = [...(await readPending(root)), event].slice(-PENDING_LIMIT);
+    await writePrivateJsonFile(pendingPath(root), { schemaVersion: 1, events: pending });
+    return "pending" as const;
+  }).catch(() => "unavailable" as const);
+}
+
+/** Records the events earlier gates could not, and drops them from the marker once recorded. */
+export async function recordPendingCommitmentGateEvents(root: string): Promise<void> {
+  const path = pendingPath(root);
+  await withPrivateFileLock(path, async () => {
+    const pending = await readPending(root);
+    if (pending.length === 0 || (await appendAll(root, pending)) === "unavailable") return;
+    await writePrivateJsonFile(path, { schemaVersion: 1, events: [] });
+  });
+}
+
+const PENDING_ROOT = ".lervo/state/knowledge/agent-memory/gate";
+/** The events the marker keeps; far more than store failures between two gates. */
+const PENDING_LIMIT = 64;
+const TYPES: readonly string[] = [
+  "agent.commitment.gated",
+  "agent.commitment.unfinished",
+  "agent.commitment.gate_unchecked",
+];
+
+const pendingPath = (root: string) => resolve(root, PENDING_ROOT, "pending-events.json");
+
+async function readPending(root: string): Promise<CommitmentGateEvent[]> {
+  const file = await readPrivateJsonFile(pendingPath(root), 256 * 1024);
+  if (file.status !== "read") return [];
+  const events = (file.value as { events?: unknown }).events;
+  return (Array.isArray(events) ? events : []).filter(
+    (event): event is CommitmentGateEvent =>
+      typeof (event as { type?: unknown } | null)?.type === "string" &&
+      TYPES.includes((event as { type: string }).type) &&
+      typeof (event as { payload?: unknown }).payload === "object",
+  );
 }

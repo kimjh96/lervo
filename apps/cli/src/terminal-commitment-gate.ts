@@ -25,9 +25,14 @@ import {
   type UncheckedWait,
 } from "@lervo/repository-knowledge-runtime";
 
-import { recordCommitmentGateEvent, type CommitmentGateEvent } from "./agent-commitment-events.js";
+import {
+  recordCommitmentGateEvent,
+  recordPendingCommitmentGateEvents,
+  type CommitmentGateEvent,
+} from "./agent-commitment-events.js";
 import {
   readCommitmentGateState,
+  refusalsInTurn,
   writeCommitmentGateState,
   type CommitmentGateState,
 } from "./commitment-gate-state.js";
@@ -37,7 +42,7 @@ import {
   type CommitmentNotice,
 } from "./commitment-notices.js";
 import { providerSessionDigest } from "./hosted-session-events.js";
-import { knowledgeAgentId, knowledgeConversationId } from "./terminal-knowledge-hooks.js";
+import { sessionAgentOf, type SessionAgent } from "./session-agent.js";
 
 /** Refusals in one turn; the next `Stop` ends it (ADR-0695, "Bound"). */
 export const COMMITMENT_REFUSAL_LIMIT = 3;
@@ -58,6 +63,11 @@ const PASS: CommitmentGateAnswer = { blockReason: null, systemMessage: null };
 
 /** What the gate reads and writes, so a test can stand in for the store, forge, and files. */
 export interface CommitmentGatePorts {
+  /** The agent the session runs as, from its launch record; null for a session without one. */
+  sessionAgent(
+    provider: TerminalIntegrationProvider,
+    providerSessionId: string,
+  ): Promise<SessionAgent | null>;
   openStore(root: string): Promise<KnowledgeStoreStorage>;
   /** Checks the gate against the store, given the project's events and plan ledger. */
   check(
@@ -68,7 +78,12 @@ export interface CommitmentGatePorts {
   openProject(root: string): Promise<ProjectStorage>;
   readState(root: string, providerSessionId: string): Promise<CommitmentGateState>;
   writeState(root: string, providerSessionId: string, state: CommitmentGateState): Promise<void>;
-  recordEvent(root: string, event: CommitmentGateEvent): Promise<unknown>;
+  recordEvent(
+    root: string,
+    event: CommitmentGateEvent,
+  ): Promise<"recorded" | "inactive" | "pending" | "unavailable">;
+  /** Records the events an earlier gate kept in its marker. */
+  recordPending(root: string): Promise<void>;
   recordNotice(notice: Omit<CommitmentNotice, "noticeId" | "at">): Promise<void>;
 }
 
@@ -119,9 +134,12 @@ export function defaultCommitmentGatePorts(
         now: input.now,
       });
     },
+    sessionAgent: (provider, providerSessionId) =>
+      sessionAgentOf(provider, providerSessionId, environment),
     readState: readCommitmentGateState,
     writeState: writeCommitmentGateState,
     recordEvent: recordCommitmentGateEvent,
+    recordPending: recordPendingCommitmentGateEvents,
     recordNotice: (notice) => recordCommitmentNotice(commitmentNoticesPath(environment), notice),
   };
 }
@@ -163,10 +181,20 @@ const uncheckedMessage = (lines: readonly string[]) =>
     ? null
     : ["Lervo could not check what these commitments wait on:", ...lines].join("\n");
 
+/** What the answer adds when a gate event waits in the marker instead of the store. */
+function recordNote(outcome: Awaited<ReturnType<CommitmentGatePorts["recordEvent"]>>): string[] {
+  return outcome === "pending"
+    ? ["Lervo could not record this in the event store yet; the next gate records it."]
+    : outcome === "unavailable"
+      ? ["Lervo could not record this in the event store or keep it to record later."]
+      : [];
+}
+
 /**
- * The gate at an agent session's `Stop`. `stopHookActive` is the provider's sign that this `Stop`
- * follows one that blocked in the same turn; the turn's first `Stop` counts refusals from zero.
- * The owner's own terminal, with no agent identity, is never gated.
+ * The gate at an agent session's `Stop`. The agent comes from the session's launch record, never
+ * from the environment: a served `Stop` runs with the context server's. A session without one,
+ * such as the owner's own terminal, is never gated. Refusals count per session and provider turn,
+ * never from `stop_hook_active`, which not every provider sends; the next prompt resets them.
  */
 export async function gateCommitmentsAtStop(
   input: {
@@ -174,22 +202,33 @@ export async function gateCommitmentsAtStop(
     executionRoot: string;
     provider: TerminalIntegrationProvider;
     providerSessionId: string;
-    stopHookActive: boolean;
+    /** The provider's turn ID, when its `Stop` names one. */
+    providerTurnId: string | null;
     environment: NodeJS.ProcessEnv;
     now: Date;
   },
   ports: CommitmentGatePorts = defaultCommitmentGatePorts(input.environment),
 ): Promise<CommitmentGateAnswer> {
-  const agentId = knowledgeAgentId(input.environment);
-  if (agentId === null) return PASS;
+  let agent: SessionAgent | null;
+  try {
+    agent = await ports.sessionAgent(input.provider, input.providerSessionId);
+  } catch {
+    return {
+      blockReason: null,
+      systemMessage:
+        "Lervo could not read the hosted launch records, so it could not tell which agent's commitments to check; this turn ends unchecked.",
+    };
+  }
+  if (agent === null) return PASS;
+  const { agentId, conversationId: workspaceId } = agent;
+  await ports.recordPending(input.root).catch(() => undefined);
   const base = {
     agentId,
     providerSessionDigest: providerSessionDigest(input.provider, input.providerSessionId),
     occurredAt: input.now.toISOString(),
   };
-  const workspaceId = knowledgeConversationId(input.environment);
   const unchecked = async (reason: "store_unreadable" | "gate_state_unwritable") => {
-    await ports.recordEvent(input.root, {
+    const recorded = await ports.recordEvent(input.root, {
       type: "agent.commitment.gate_unchecked",
       payload: { ...base, reason },
     });
@@ -204,7 +243,10 @@ export async function gateCommitmentsAtStop(
       .catch(() => undefined);
     return {
       blockReason: null,
-      systemMessage: `Lervo could not check your commitments (${reason}), so this turn ends unchecked; your conversation's lead sees it.`,
+      systemMessage: [
+        `Lervo could not check your commitments (${reason}), so this turn ends unchecked; your conversation's lead sees it.`,
+        ...recordNote(recorded),
+      ].join("\n"),
     };
   };
   const check = await runCheck(input, agentId, ports);
@@ -215,7 +257,11 @@ export async function gateCommitmentsAtStop(
     // The next prompt carries the unchecked waits too: a long session may see no session start.
     if (carry.length > 0)
       await ports
-        .writeState(input.root, input.providerSessionId, { refusals: 0, carry })
+        .writeState(input.root, input.providerSessionId, {
+          refusals: 0,
+          turnId: input.providerTurnId,
+          carry,
+        })
         .catch(() => undefined);
     const parts = [message, uncheckedMessage(carry)].filter((part) => part !== null);
     return { blockReason: null, systemMessage: parts.length === 0 ? null : parts.join("\n") };
@@ -224,14 +270,15 @@ export async function gateCommitmentsAtStop(
   const itemIds = check.actionable.map((commitment) => commitment.itemId);
   let refusals: number;
   try {
-    refusals = input.stopHookActive
-      ? (await ports.readState(input.root, input.providerSessionId)).refusals
-      : 0;
+    refusals = refusalsInTurn(
+      await ports.readState(input.root, input.providerSessionId),
+      input.providerTurnId,
+    );
   } catch {
     return unchecked("gate_state_unwritable");
   }
   if (refusals >= COMMITMENT_REFUSAL_LIMIT) {
-    await ports.recordEvent(input.root, {
+    const recorded = await ports.recordEvent(input.root, {
       type: "agent.commitment.unfinished",
       payload: { ...base, itemIds },
     });
@@ -242,22 +289,30 @@ export async function gateCommitmentsAtStop(
       [
         `Lervo let this turn end after ${COMMITMENT_REFUSAL_LIMIT} refusals; you still hold commitments you can act on now, and your conversation's lead sees it:`,
         ...check.actionable.map(named),
+        ...recordNote(recorded),
       ].join("\n"),
     );
   }
   const refusal = refusals + 1;
   try {
-    await ports.writeState(input.root, input.providerSessionId, { refusals: refusal, carry: [] });
+    await ports.writeState(input.root, input.providerSessionId, {
+      refusals: refusal,
+      turnId: input.providerTurnId,
+      carry: [],
+    });
   } catch {
     // Without its count the gate could refuse forever: the turn ends, unchecked and visible.
     return unchecked("gate_state_unwritable");
   }
-  await ports.recordEvent(input.root, {
+  const recorded = await ports.recordEvent(input.root, {
     type: "agent.commitment.gated",
     payload: { ...base, itemIds, refusal },
   });
   return {
-    blockReason: refusalReason(refusal, check.actionable, check.closed),
+    blockReason: [
+      refusalReason(refusal, check.actionable, check.closed),
+      ...recordNote(recorded),
+    ].join("\n"),
     systemMessage: null,
   };
 }

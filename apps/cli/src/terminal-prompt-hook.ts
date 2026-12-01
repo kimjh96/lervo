@@ -29,7 +29,7 @@ import { recordPreparedTerminalContext } from "./terminal-turn-observation.js";
 import { launchTerminalTurnSettlements } from "./terminal-turn-settlement-lease.js";
 import { promptKnowledge } from "./terminal-knowledge-hooks.js";
 import { deliverPromptMemory } from "./terminal-memory-delivery.js";
-import { takeCommitmentGateCarry } from "./commitment-gate-state.js";
+import { beginCommitmentGateTurn } from "./commitment-gate-state.js";
 import type { UnmanagedTerminalCoordinates } from "./terminal-hook-contract.js";
 import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
 import type { TerminalWorkspaceBinding } from "./terminal-workspace-contract.js";
@@ -85,18 +85,18 @@ async function promptContextWithKnowledge(input: {
         now: new Date(input.occurredAt),
       }),
     ).catch(() => null),
-    // ADR-0695: the waits the session's last `Stop` could not check, named again once.
-    input.agentId === null
-      ? null
-      : withinTerminalDeadline(input.deadlineMs, () =>
-          takeCommitmentGateCarry(input.root, input.providerSessionId),
-        )
-          .then((carry) =>
-            carry === null
-              ? null
-              : `Lervo could not check what these commitments wait on at your last turn's end:\n${carry}`,
-          )
-          .catch(() => null),
+    // ADR-0695: a prompt begins the turn the commitment gate counts refusals in, and carries the
+    // waits the session's last `Stop` could not check, once. Keyed by the provider session, never
+    // by an agent identity a served hook would take from the server's environment.
+    withinTerminalDeadline(input.deadlineMs, () =>
+      beginCommitmentGateTurn(input.root, input.providerSessionId),
+    )
+      .then((carry) =>
+        carry === null
+          ? null
+          : `Lervo could not check what these commitments wait on at your last turn's end:\n${carry}`,
+      )
+      .catch(() => null),
   ]);
   const extra = [knowledge, memory, waits].filter((part): part is string => part !== null);
   return extra.length === 0

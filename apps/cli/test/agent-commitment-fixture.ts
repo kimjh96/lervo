@@ -16,6 +16,7 @@ import { afterEach, beforeEach, expect } from "vitest";
 import { runAgentCommand } from "../src/agent-command.js";
 import { runAgentCommitmentCommand } from "../src/agent-commitment-command.js";
 import { runEventContractCommand } from "../src/event-contract-command.js";
+import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
 import { runCli } from "../src/main.js";
 import type { CliIo } from "../src/types.js";
 
@@ -88,12 +89,11 @@ export async function repository(schema: 20 | 21 = 21) {
     ).toBe(0);
     return (JSON.parse(hired.stdout.join("")) as { agentId: string }).agentId;
   };
-  return {
-    root,
-    commit: (await git("rev-parse", "HEAD")).stdout.trim(),
-    juno: await hire(),
-    orin: await hire(),
-  };
+  const juno = await hire();
+  const orin = await hire();
+  await launchSession(juno);
+  await launchSession(orin);
+  return { root, commit: (await git("rev-parse", "HEAD")).stdout.trim(), juno, orin };
 }
 
 /** An agent's current memory entries. */
@@ -108,12 +108,39 @@ export async function memory(root: string, agentId: string) {
 
 export const CONVERSATION = `wsp_${"d".repeat(24)}`;
 
-/** The environment of `agentId`'s hosted session. */
+/** A provider session ID for `agentId`, the same each time it is asked. */
+export const sessionOf = (agentId: string) => `0f8a2c1e-9b7d-4e3f-8a6b-${agentId.slice(-12)}`;
+
+/** Records the hosted launch of `agentId`'s Claude session, which names the agent it runs as. */
+export async function launchSession(agentId: string, provider = "claude"): Promise<string> {
+  const sessionId = sessionOf(agentId);
+  await recordHostedLaunch(
+    hostedLaunchRecordsPath({ LERVO_USER_STATE_DIRECTORY: stateDirectory }),
+    {
+      schemaVersion: 1,
+      workspaceId: CONVERSATION,
+      sessionId,
+      provider,
+      projectId: "prj_commitmentcmd1",
+      branch: "lervo/commitments",
+      conversationMode: "native",
+      argumentDigest: `sha256:${"0".repeat(64)}`,
+      settingsDigest: null,
+      mcpConfigDigest: null,
+      preparedAt: new Date().toISOString(),
+      agentId,
+    },
+  );
+  return sessionId;
+}
+
+/** The environment of `agentId`'s hosted Claude session; `launchSession` records its launch. */
 export function caller(agentId: string): NodeJS.ProcessEnv {
   return {
     LERVO_AGENT_ID: agentId,
     LERVO_CONVERSATION_ID: CONVERSATION,
     LERVO_USER_STATE_DIRECTORY: stateDirectory,
+    CLAUDE_CODE_SESSION_ID: sessionOf(agentId),
   };
 }
 

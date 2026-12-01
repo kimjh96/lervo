@@ -34,7 +34,7 @@ export async function answerStopWithoutContext(
  * reconciliation: either one's block refuses the turn, and both reasons are given.
  */
 export async function gateStop(
-  input: { readonly providerSessionId: string; readonly stopHookActive: boolean },
+  input: { readonly providerSessionId: string; readonly providerTurnId: string | null },
   provider: TerminalIntegrationProvider,
   roots: { evidenceRoot: string; executionRoot: string },
   conversationBlockReason: string | null,
@@ -44,7 +44,7 @@ export async function gateStop(
     executionRoot: roots.executionRoot,
     provider,
     providerSessionId: input.providerSessionId,
-    stopHookActive: input.stopHookActive,
+    providerTurnId: input.providerTurnId,
     environment: process.env,
     now: new Date(),
   });
@@ -78,7 +78,7 @@ export function reconcileStop(
  * commitment gate may still refuse, up to its bound.
  */
 export async function answerReenteredStop(
-  input: { readonly providerSessionId: string; readonly stopHookActive: boolean },
+  input: { readonly providerSessionId: string; readonly providerTurnId: string | null },
   provider: TerminalIntegrationProvider,
   io: CliIo,
   timing: TerminalStageObservationPort,

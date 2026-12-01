@@ -27,8 +27,26 @@ describe("lervo agent commitment (ADR-0695 part 1)", () => {
       LERVO_CONVERSATION_ID: caller(juno).LERVO_CONVERSATION_ID,
     });
     expect(owner).toMatchObject({ code: 1, output: { error: { code: "agent_not_caller" } } });
+    // The environment cannot claim another agent: the session's launch record names Juno.
+    const claimed = await run(root, add, { ...caller(juno), LERVO_AGENT_ID: orin });
+    expect(claimed).toMatchObject({ code: 1, output: { error: { code: "agent_not_caller" } } });
+    // A session Lervo did not launch for an agent holds nothing, whatever its environment says.
+    const unlaunched = await run(root, add, {
+      ...caller(juno),
+      CLAUDE_CODE_SESSION_ID: "owner-terminal-session",
+    });
+    expect(unlaunched).toMatchObject({ code: 1, output: { error: { code: "agent_not_caller" } } });
     expect(await memory(root, orin)).toEqual([]);
     expect(await memory(root, juno)).toEqual([]);
+    // With Orin's commitment recorded, Juno's session cannot close it by naming Orin.
+    await run(root, add, caller(orin));
+    const closing = await run(
+      root,
+      ["done", agentMemoryItemId(orin, "release/0.78"), "--evidence", "pr:o/r#5"],
+      { ...caller(juno), LERVO_AGENT_ID: orin },
+    );
+    expect(closing).toMatchObject({ code: 1, output: { error: { code: "agent_not_caller" } } });
+    expect(await memory(root, orin)).toMatchObject([{ kind: "commitment" }]);
   });
 
   it("adds, waits, and finishes a commitment, each written at once", async () => {

@@ -5,7 +5,6 @@ import {
   agentMemoryHandOffText,
   anchorKey,
   ANCHOR_LIMIT,
-  sha256,
   type AgentMemoryEntry,
   type AgentMemoryEvidence,
   type AgentMemoryWait,
@@ -17,23 +16,6 @@ export interface CommitmentCaller {
   readonly agentId: string;
   readonly workspaceId: string | null;
   readonly sessionDigest: string | null;
-}
-
-const WORKSPACE_ID = /^wsp_[a-f0-9]{24}$/u;
-
-/** The caller from the hosted session's environment, or null outside an agent's session. */
-export function commitmentCallerOf(
-  environment: NodeJS.ProcessEnv,
-  agentId: string,
-): CommitmentCaller {
-  const conversation = environment.LERVO_CONVERSATION_ID;
-  const session = environment.CLAUDE_CODE_SESSION_ID ?? environment.CODEX_THREAD_ID;
-  return {
-    agentId,
-    workspaceId:
-      conversation !== undefined && WORKSPACE_ID.test(conversation) ? conversation : null,
-    sessionDigest: session === undefined || session === "" ? null : sha256(session),
-  };
 }
 
 function recorded(caller: CommitmentCaller, evidence: AgentMemoryEvidence[]) {
