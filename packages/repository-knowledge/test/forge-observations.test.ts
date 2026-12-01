@@ -229,6 +229,27 @@ describe("review comment attribution", () => {
     ]);
   });
 
+  it("gives every comment of one command to its agent, however many the command made", () => {
+    // Juno's case: A's open command makes two comments; B's command ends 4 s after the first one.
+    const a = started(juno, at(0));
+    const b = started(orin, at(11), at(14));
+    expect(on([poll(at(10)), poll(at(20)), a, b])).toEqual([
+      { at: at(10), authorAgentId: juno },
+      { at: at(20), authorAgentId: juno },
+    ]);
+  });
+
+  it("names no author from an agent's execution window alone", () => {
+    const curl = { ...forgeCallWindow(juno, at(5), "toolu_curl"), endedAt: at(30) };
+    expect(on([poll(at(10)), curl])).toEqual([
+      { at: at(10), authorAgentId: null, unattributed: true },
+    ]);
+    // The agent's own record beside its own window still names it.
+    expect(on([poll(at(10)), curl, started(juno, at(8), at(12))])).toEqual([
+      { at: at(10), authorAgentId: juno },
+    ]);
+  });
+
   it("gives each comment its own author when the commands do not overlap", () => {
     const b = started(orin, at(0), at(5));
     const a = started(juno, at(30));

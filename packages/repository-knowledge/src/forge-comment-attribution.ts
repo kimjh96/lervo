@@ -4,10 +4,9 @@
  * forge poll read is a comment; a hook record never is one, because a command that exits 0 may
  * have posted nothing. A hook record only names the author of a polled comment the shared account
  * wrote while that record's command ran, from its start (`PreToolUse`) to its end (`PostToolUse`).
- * A comment of the shared account that several agents' records name, or a session without an
- * agent's, or that came while an agent's execution window was open, may be a holder's own, so it
- * is unattributed: it never ends a wait. One no agent could have made is someone else's. A comment
- * of another account is anyone's.
+ * A comment of the shared account that several agents' records name, or that came while an
+ * agent's execution window was open, may be a holder's own, so it is unattributed: it never ends a
+ * wait. One no agent could have made is someone else's. A comment of another account is anyone's.
  */
 import {
   FORGE_CALL_WINDOW,
@@ -65,39 +64,39 @@ function distance(record: ForgeObservation, atMs: number): number {
 }
 
 /**
- * The one author a comment made at `atMs` can be from: the unused hook records whose command was
- * running then, or else those nearest within the clock skew, must all name the same agent, or all
- * a session with no agent, such as the owner's own terminal; the latest started of them is used.
- * Null when there is none. `ambiguous` when they name different authors: two commands that
- * overlap on one pull request cannot tell whose comment is whose, so none of their records is used.
+ * Who could have made a comment at `atMs`: the hook records on its pull request and the agents'
+ * execution windows whose command was running then, or else those nearest within the clock skew.
+ * Records stay candidates after naming another comment, since one command can post several.
  */
-function soleAuthor(
-  hooks: readonly ForgeObservation[],
-  unused: ReadonlySet<number>,
-  atMs: number,
-): { agentId: string | null; record: number } | "ambiguous" | null {
+function candidatesAt(records: readonly ForgeObservation[], atMs: number): ForgeObservation[] {
   let best = Infinity;
-  for (const index of unused) best = Math.min(best, distance(hooks[index]!, atMs));
-  if (best > CLOCK_SKEW_MS) return null;
-  const candidates = [...unused].filter((index) => distance(hooks[index]!, atMs) === best);
-  const agents = new Set(candidates.map((index) => hooks[index]!.agentId));
+  for (const record of records) best = Math.min(best, distance(record, atMs));
+  if (best > CLOCK_SKEW_MS) return [];
+  return records.filter((record) => distance(record, atMs) === best);
+}
+
+/**
+ * The author a comment's candidates name. An agent, when they all name it and one of them is a
+ * record on the pull request; a window alone names no author. `owner` when they are all records of
+ * a session with no agent, such as the owner's own terminal. `ambiguous` when they name different
+ * authors, as when two agents' commands overlap, or only windows. Null when there are none.
+ */
+function authorOf(candidates: readonly ForgeObservation[]): string | "owner" | "ambiguous" | null {
+  if (candidates.length === 0) return null;
+  const agents = new Set(candidates.map((record) => record.agentId));
   const [agentId] = agents;
-  // Several agents, or an agent beside a session with none, cannot tell whose comment it is.
   if (agents.size !== 1 || agentId === undefined) return "ambiguous";
-  const record = candidates.reduce((latest, index) =>
-    Date.parse(hooks[index]!.occurredAt) > Date.parse(hooks[latest]!.occurredAt) ? index : latest,
-  );
-  return { agentId, record };
+  if (agentId === null) return "owner";
+  return candidates.some((record) => record.event !== FORGE_CALL_WINDOW) ? agentId : "ambiguous";
 }
 
 /**
  * The reviews and comments on `pullRequest` the poll read, each attributed. A comment of the
- * shared account takes the one agent whose hook records on the pull request were running when the
- * forge made it, or were nearest within the clock skew, each record used once. When those records
- * name several agents, or a session with none, it is unattributed. When there are none, it is
- * unattributed while any agent's execution window was open then, since one of that agent's calls
- * Lervo could not read may have made it; otherwise it is `sharedAccount`, someone else's, such as
- * the owner's own review on the web. A comment of another account is anyone's.
+ * shared account takes the one agent its candidates name. Several agents, or an agent beside the
+ * owner's terminal, or only an agent's execution window, leave it unattributed. Records of the
+ * owner's terminal alone, or no candidate at all, make it someone else's, such as the owner's own
+ * review, unless an agent's window was open then or a dropped record could have named it: then it
+ * is unattributed. A comment of another account is anyone's.
  */
 export function reviewCommentsOn(
   log: ForgeObservationLog,
@@ -115,8 +114,7 @@ export function reviewCommentsOn(
     (record) => record.event === FORGE_CALL_WINDOW && record.agentId !== null,
   );
   const evictedMs = log.hookEvictedThrough === null ? null : Date.parse(log.hookEvictedThrough);
-  const hooks = on.filter((record) => record.source === "hook");
-  const unused = new Set(hooks.keys());
+  const records = [...on.filter((record) => record.source === "hook"), ...windows];
   const comments: AttributedReviewComment[] = [];
   const polled = on
     .filter((record) => record.source === "poll")
@@ -128,20 +126,10 @@ export function reviewCommentsOn(
       continue;
     }
     const atMs = Date.parse(at);
-    const author = soleAuthor(hooks, unused, atMs);
-    if (author === "ambiguous") {
-      comments.push({ at, authorAgentId: null, unattributed: true });
-      continue;
-    }
-    if (author !== null && author.agentId !== null) {
-      unused.delete(author.record);
-      comments.push({ at, authorAgentId: author.agentId });
-      continue;
-    }
-    // Only a session with no agent posted then, such as the owner's own terminal: its comment is
-    // someone else's, as one no record names, unless an agent's unread call was running too.
-    if (author !== null) unused.delete(author.record);
-    if (
+    const author = authorOf(candidatesAt(records, atMs));
+    if (author === "ambiguous") comments.push({ at, authorAgentId: null, unattributed: true });
+    else if (author !== null && author !== "owner") comments.push({ at, authorAgentId: author });
+    else if (
       windows.some((window) => distance(window, atMs) <= CLOCK_SKEW_MS) ||
       // A record the bound dropped, or a replaced file lost, may have named it.
       (evictedMs !== null && atMs <= evictedMs + CLOCK_SKEW_MS)

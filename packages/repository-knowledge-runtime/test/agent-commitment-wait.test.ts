@@ -417,6 +417,40 @@ describe("whether a commitment's wait ended (ADR-0696)", () => {
     });
   });
 
+  it("keeps the holder's wait when its one command made two comments beside another agent's", () => {
+    const wait = waitOn("review_commented");
+    const pull = { kind: "pull_request" as const, repository: "o/r", number: 908 };
+    const second = (value: number) => new Date(Date.parse(at(1)) + value * 1000).toISOString();
+    const record = (agentId: string, start: number, end?: number): ForgeObservation => ({
+      anchor: pull,
+      event: "review_commented",
+      agentId,
+      source: "hook",
+      occurredAt: second(start),
+      toolUseId: `toolu_${agentId}_${start}`,
+      ...(end === undefined ? {} : { endedAt: second(end) }),
+    });
+    const poll = (value: number): ForgeObservation => ({
+      anchor: pull,
+      event: "review_commented",
+      agentId: null,
+      source: "poll",
+      occurredAt: second(value),
+      forgeId: `PRR_${value}`,
+      ownAccount: true,
+    });
+    // Juno, the holder, posts a review and its comment in one call; Orin's call ends in between.
+    const comments = reviewCommentsOn(
+      {
+        ...EMPTY_FORGE_OBSERVATION_LOG,
+        observations: [record(juno, 0), record(orin, 11, 14), poll(10), poll(20)],
+      },
+      { repository: "o/r", number: 908 },
+    );
+    expect(comments.map((comment) => comment.authorAgentId)).toEqual([juno, juno]);
+    expect(commitmentWaitOutcome(input(wait, { comments }))).toEqual({ outcome: "waiting" });
+  });
+
   it("keeps a review wait event resume ended, after the log dropped its comment", () => {
     const wait = waitOn("review_commented");
     const resumed = (occurredAt: string) => [
