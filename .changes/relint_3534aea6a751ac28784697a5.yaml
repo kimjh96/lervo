@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_3534aea6a751ac28784697a5"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Add the Lervo knowledge store (ADR-0687), one per project in the user-state directory: read event schema 19 for its seventeen events, including the owner rule lifecycle, and add `lervo knowledge rules`, `skills`, and `ack`, which read a repository's rule files until it migrates."
