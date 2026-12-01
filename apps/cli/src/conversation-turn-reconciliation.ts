@@ -3,6 +3,7 @@
 // resident observes the lead session's exit, which no `Stop` may have followed.
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
+import { branchFindingsAtStop } from "./branch-claim-recheck.js";
 import {
   defaultClaimingConversationPorts,
   findClaimingConversation,
@@ -187,15 +188,29 @@ export async function reconcileAtStop(input: {
   /** When the `Stop` hook started, on the `performance.now()` clock. */
   readonly startedAt: number;
 }): Promise<string | null> {
-  const { blockReason } = await reconcileConversationTurn({
-    provider: input.provider,
-    providerSessionId: input.providerSessionId,
-    workingDirectory: input.workingDirectory,
-    final: input.stopHookActive,
-    deadline: input.startedAt + STOP_RECONCILIATION_MS,
-    waitsPath: turnCheckWaitsPath(),
-  });
-  return blockReason;
+  const deadline = input.startedAt + STOP_RECONCILIATION_MS;
+  // The first run also checks the branch commands that went ahead unchecked, and blocks once on
+  // what it finds; the second run lets the turn end.
+  const [{ blockReason }, branchFindings] = await Promise.all([
+    reconcileConversationTurn({
+      provider: input.provider,
+      providerSessionId: input.providerSessionId,
+      workingDirectory: input.workingDirectory,
+      final: input.stopHookActive,
+      deadline,
+      waitsPath: turnCheckWaitsPath(),
+    }),
+    input.stopHookActive
+      ? Promise.resolve(null)
+      : branchFindingsAtStop({
+          provider: input.provider,
+          providerSessionId: input.providerSessionId,
+          workingDirectory: input.workingDirectory,
+          deadline,
+        }),
+  ]);
+  const reasons = [blockReason, branchFindings].filter((reason) => reason !== null);
+  return reasons.length === 0 ? null : reasons.join("\n\n");
 }
 
 /** How long the resident's check of a turn that ended unchecked may spend. */
