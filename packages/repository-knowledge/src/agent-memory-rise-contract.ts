@@ -12,6 +12,8 @@ export const AGENT_MEMORY_RISE_TASK = "agent_memory_rise";
 export const AGENT_MEMORY_RISE_CHECK_TASK = "agent_memory_rise_check";
 /** The most lessons one call reads. */
 export const AGENT_MEMORY_RISE_LESSONS = 16;
+/** The most lessons the level already holds that the check sees: every retired one first. */
+export const AGENT_MEMORY_RISE_EXISTING = 64;
 const MAXIMUM_GROUPS = 4;
 
 const INDEXES = {
@@ -64,7 +66,7 @@ export const agentMemoryRiseCheckResponseSchema = providerOutputSchema({
           existing: {
             type: "array",
             maxItems: 1,
-            items: { type: "integer", minimum: 0, maximum: AGENT_MEMORY_RISE_LESSONS - 1 },
+            items: { type: "integer", minimum: 0, maximum: AGENT_MEMORY_RISE_EXISTING - 1 },
           },
         },
         required: ["index", "verdict", "existing"],
@@ -132,7 +134,7 @@ export function agentMemoryRiseCheckRequest(
     lessons: lessons.map((lesson, index) => ({ index, ...lesson })),
     groups: groups.map((group, index) => ({ index, ...group })),
     existing: existing
-      .slice(0, AGENT_MEMORY_RISE_LESSONS)
+      .slice(0, AGENT_MEMORY_RISE_EXISTING)
       .map((lesson, index) => ({ index, ...lesson })),
   };
 }
