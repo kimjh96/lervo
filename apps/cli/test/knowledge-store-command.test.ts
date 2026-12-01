@@ -519,6 +519,8 @@ describe("the rule lifecycle in the store (ADR-0687, rule lifecycle)", () => {
       );
       const other = violation("other", `rule_${"b".repeat(24)}`, "2026-11-30T10:00:00.000Z");
       const old = violation("old", ruleId, "2026-10-01T10:00:00.000Z");
+      // The same check result seen again later is the same violation event.
+      expect(violation("1", ruleId, "2026-11-30T12:00:00.000Z")).toBe(recent[0]);
       // A rule the store does not hold has no violations to record.
       expect(() =>
         violation("ghost", `rule_${"c".repeat(24)}`, "2026-11-30T10:00:00.000Z"),

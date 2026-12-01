@@ -22,11 +22,17 @@ export function recordKnowledgeRuleViolation(
 ): string {
   if (readKnowledgeStore(storage).items.get(violation.ruleId)?.kind !== "owner_rule")
     throw new KnowledgeStoreError("knowledge_rule_missing", `No owner rule ${violation.ruleId}.`);
-  return recordKnowledgeStoreEvent(storage, "knowledge.rule.violation_observed", {
+  const observation = {
     projectId: storage.manifest.projectId,
     ruleId: violation.ruleId,
     source: violation.source,
     evidenceRef: violation.evidenceRef,
-    occurredAt: now.toISOString(),
-  });
+  };
+  // The same check result or finding seen again is the same violation, not another one.
+  return recordKnowledgeStoreEvent(
+    storage,
+    "knowledge.rule.violation_observed",
+    { ...observation, occurredAt: now.toISOString() },
+    observation,
+  );
 }

@@ -220,6 +220,29 @@ describe("evidence and the rule text a profile was decided on (ADR-0687, rule li
         now,
       ),
     ).toEqual(["evt_other", "evt_old", "evt_ack", "evt_missing"]);
+    // The same check result recorded again, at another time, is one violation, not two.
+    const seen = (eventId: string, occurredAt: string, evidenceRef = "chk_1") =>
+      [
+        eventId,
+        {
+          type: "knowledge.rule.violation_observed",
+          payload: { ruleId: "rule_a", source: "check_failed", evidenceRef, occurredAt },
+        },
+      ] as const;
+    const repeated = new Map([
+      seen("evt_first", "2026-11-30T09:00:00.000Z"),
+      seen("evt_again", "2026-11-30T10:00:00.000Z"),
+      seen("evt_third", "2026-11-30T11:00:00.000Z"),
+      seen("evt_distinct", "2026-11-30T11:00:00.000Z", "chk_2"),
+    ]);
+    expect(
+      unverifiedKnowledgeRuleViolations(
+        "rule_a",
+        ["evt_first", "evt_again", "evt_third", "evt_distinct"],
+        (eventId) => repeated.get(eventId) ?? null,
+        now,
+      ),
+    ).toEqual(["evt_again", "evt_third"]);
   });
 
   it("lets the owner's rewrite of a rule decide its state, scope, and stated weight again", () => {
