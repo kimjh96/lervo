@@ -130,10 +130,10 @@ describe("review comment attribution", () => {
 
   it("names the agent whose command was running when the forge made the comment", () => {
     expect(
-      on([poll(at(10)), poll(at(20)), started(juno, at(8), at(12)), started(orin, at(18), at(21))]),
+      on([poll(at(10)), poll(at(30)), started(juno, at(8), at(12)), started(orin, at(28), at(31))]),
     ).toEqual([
       { at: at(10), authorAgentId: juno },
-      { at: at(20), authorAgentId: orin },
+      { at: at(30), authorAgentId: orin },
     ]);
   });
 
@@ -231,12 +231,27 @@ describe("review comment attribution", () => {
   });
 
   it("gives every comment of one command to its agent, however many the command made", () => {
-    // Juno's case: A's open command makes two comments; B's command ends 4 s after the first one.
+    // Juno's case: A's open command makes two comments; B's command runs more than 10 s from both.
     const a = started(juno, at(0));
-    const b = started(orin, at(11), at(14));
-    expect(on([poll(at(10)), poll(at(20)), a, b])).toEqual([
+    expect(on([poll(at(10)), poll(at(20)), a, started(orin, at(31), at(34))])).toEqual([
       { at: at(10), authorAgentId: juno },
       { at: at(20), authorAgentId: juno },
+    ]);
+    // B's command ending 4 s after the first comment is within the clock skew of both: neither.
+    expect(on([poll(at(10)), poll(at(20)), a, started(orin, at(11), at(14))])).toEqual([
+      { at: at(10), authorAgentId: null, unattributed: true },
+      { at: at(20), authorAgentId: null, unattributed: true },
+    ]);
+  });
+
+  it("weighs every record within the clock skew, not only the nearest", () => {
+    // Juno's examples. A ran 0-5 s and the forge stamped A's comment at 8 s; Orin ran 7-12 s.
+    expect(on([poll(at(8)), started(juno, at(0), at(5)), started(orin, at(7), at(12))])).toEqual([
+      { at: at(8), authorAgentId: null, unattributed: true },
+    ]);
+    // The owner's terminal ran across the comment; A's record ended 4 s before it.
+    expect(on([poll(at(10)), started(null, at(8), at(12)), started(juno, at(0), at(6))])).toEqual([
+      { at: at(10), authorAgentId: null, unattributed: true },
     ]);
   });
 

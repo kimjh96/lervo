@@ -470,16 +470,23 @@ describe("whether a commitment's wait ended (ADR-0696)", () => {
       forgeId: `PRR_${value}`,
       ownAccount: true,
     });
-    // Juno, the holder, posts a review and its comment in one call; Orin's call ends in between.
-    const comments = reviewCommentsOn(
-      {
-        ...EMPTY_FORGE_OBSERVATION_LOG,
-        observations: [record(juno, 0), record(orin, 11, 14), poll(10), poll(20)],
-      },
-      { repository: "o/r", number: 908 },
-    );
+    const commentsBeside = (orinStart: number, orinEnd: number) =>
+      reviewCommentsOn(
+        {
+          ...EMPTY_FORGE_OBSERVATION_LOG,
+          observations: [record(juno, 0), record(orin, orinStart, orinEnd), poll(10), poll(20)],
+        },
+        { repository: "o/r", number: 908 },
+      );
+    // Juno, the holder, posts a review and its comment in one call; Orin's call is 10 s+ away.
+    const comments = commentsBeside(31, 34);
     expect(comments.map((comment) => comment.authorAgentId)).toEqual([juno, juno]);
     expect(commitmentWaitOutcome(input(wait, { comments }))).toEqual({ outcome: "waiting" });
+    // Orin's call ending within the clock skew of the comments makes them nobody's: never ended.
+    expect(commitmentWaitOutcome(input(wait, { comments: commentsBeside(11, 14) }))).toEqual({
+      outcome: "unchecked",
+      reason: "observation_unattributed",
+    });
   });
 
   it("keeps a review wait event resume ended, after the log dropped its comment", () => {

@@ -6,7 +6,8 @@
  * wrote while that record's command ran, from its start (`PreToolUse`) to its end (`PostToolUse`).
  * A comment of the shared account that several agents' records name, or that came while an
  * agent's execution window was open, or a window of a session whose agent is unknown, may be a
- * holder's own, so it is unattributed: it never ends a wait. One no agent could have made is someone else's. A comment of another account is anyone's.
+ * holder's own, so it is unattributed: it never ends a wait. One no agent could have made is
+ * someone else's. A comment of another account is anyone's.
  */
 import {
   FORGE_CALL_WINDOW,
@@ -64,15 +65,13 @@ function distance(record: ForgeObservation, atMs: number): number {
 }
 
 /**
- * Who could have made a comment at `atMs`: the hook records on its pull request and the agents'
- * execution windows whose command was running then, or else those nearest within the clock skew.
- * Records stay candidates after naming another comment, since one command can post several.
+ * Who could have made a comment at `atMs`: every hook record on its pull request and every
+ * agent's execution window within the clock skew of it, running then or not. The forge's clock
+ * may be that far off, so the nearest is not enough: any of them may have posted it. Records stay
+ * candidates after naming another comment, since one command can post several.
  */
 function candidatesAt(records: readonly ForgeObservation[], atMs: number): ForgeObservation[] {
-  let best = Infinity;
-  for (const record of records) best = Math.min(best, distance(record, atMs));
-  if (best > CLOCK_SKEW_MS) return [];
-  return records.filter((record) => distance(record, atMs) === best);
+  return records.filter((record) => distance(record, atMs) <= CLOCK_SKEW_MS);
 }
 
 /**
