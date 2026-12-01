@@ -18,7 +18,9 @@ const quiet: NoticeSources = {
   state: "connected",
   update: { kind: "none" },
   appUpdate: { kind: "none" },
+  knowledgeEmpty: false,
 };
+const { knowledgeEmpty: _, ...connected } = quiet;
 
 const kinds = (sources: Partial<NoticeSources>) =>
   footerNotices({ ...quiet, ...sources }).map((notice) => notice.kind);
@@ -53,7 +55,7 @@ function fakes(options: { planned?: boolean; restart?: () => Promise<unknown> } 
 const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe("the sidebar footer's notices", () => {
-  beforeEach(() => useConnectionStore.setState({ ...quiet }));
+  beforeEach(() => useConnectionStore.setState({ ...connected }));
 
   it("shows nothing while connected with nothing pending", () => {
     expect(footerLine(footerNotices(quiet))).toBeNull();
@@ -82,9 +84,9 @@ describe("the sidebar footer's notices", () => {
   it("shows the most urgent notice with +N for the others that count, never for waits", () => {
     const line = footerLine(
       footerNotices({
+        ...quiet,
         state: "unavailable",
         update: { kind: "available", reason: "host" },
-        appUpdate: { kind: "none" },
       }),
     );
     expect(line?.top.kind).toBe("startFailed");
@@ -108,6 +110,29 @@ describe("the sidebar footer's notices", () => {
     const update: Notice = { kind: "updated", stopsTurns: false };
     expect(footerLine([start, hub, update])).toMatchObject({ top: start, more: 2 });
     expect(footerLine([hub, update])).toMatchObject({ top: hub, more: 1 });
+  });
+
+  it("says a host has no Lervo knowledge under a restart offer, and above every wait", () => {
+    expect(kinds({ knowledgeEmpty: true })).toEqual(["knowledgeEmpty"]);
+    expect(
+      kinds({
+        state: "reconnecting",
+        appUpdate: { kind: "available", version: "0.18.0" },
+        knowledgeEmpty: true,
+      }),
+    ).toEqual(["updated", "knowledgeEmpty", "reconnecting"]);
+    // It counts, so it opens with a detail and stands behind "+N" under a more urgent line.
+    const line = footerLine(
+      footerNotices({ ...quiet, state: "unavailable", knowledgeEmpty: true }),
+    );
+    expect(line).toMatchObject({ top: { kind: "startFailed" }, more: 1 });
+    expect(
+      footerLine(footerNotices({ ...quiet, state: "connecting", knowledgeEmpty: true })),
+    ).toMatchObject({ top: { kind: "knowledgeEmpty" }, more: 0 });
+    // "Restarted" waits for it to leave, as for any other notice.
+    expect(
+      footerLine(footerNotices({ ...quiet, update: { kind: "restarted" }, knowledgeEmpty: true })),
+    ).toMatchObject({ top: { kind: "knowledgeEmpty" } });
   });
 
   it("shows Restarted only when nothing else is listed", () => {
@@ -140,7 +165,7 @@ describe("the sidebar footer's notices", () => {
 });
 
 describe("one restart for every pending update", () => {
-  beforeEach(() => useConnectionStore.setState({ ...quiet }));
+  beforeEach(() => useConnectionStore.setState({ ...connected }));
 
   it("restarts the session host alone when only it is pending", async () => {
     const fake = fakes();
