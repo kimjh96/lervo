@@ -116,8 +116,10 @@ export interface KeptConversation {
 }
 
 /**
- * A removal that failed, such as `workspace_in_use`. The conversation keeps its worktree, or its
- * `retiring` mark when the worktree is half gone, and the next sweep handles it again.
+ * A conversation the sweep could not judge or remove: a worktree Git could not read
+ * (`worktree_unreadable`), or a removal that failed, such as `workspace_in_use`. The conversation
+ * keeps its worktree, or its `retiring` mark when the worktree is half gone, and the next sweep
+ * handles it again.
  */
 export interface FailedRemoval {
   workspaceId: string;

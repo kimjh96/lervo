@@ -65,12 +65,16 @@ const refExists = (root: string, ref: string) =>
   );
 
 /**
- * The worktree's `HEAD` reflog: the branches it checked out, and the commits `HEAD` left that only
- * this reflog may reach, by leaving a detached `HEAD` or by a reset.
+ * The worktree's `HEAD` reflog: the branches it checked out, and every commit `HEAD` was on before
+ * it moved by a checkout or a reset. A commit left that way, from a detached `HEAD`, a reset, or a
+ * branch deleted since, may be one only this reflog reaches. Null when the reflog cannot be read.
  */
-async function checkouts(worktree: string): Promise<{ branches: string[]; left: string[] }> {
-  const log = await runGit(worktree, ["reflog", "show", "--format=%H %gs", "HEAD"]).catch(() => "");
-  // Newest first: the entry after a reset names the commit `HEAD` was on before it.
+async function checkouts(worktree: string): Promise<{ branches: string[]; left: string[] } | null> {
+  const log = await runGit(worktree, ["reflog", "show", "--format=%H %gs", "HEAD"]).catch(
+    () => null,
+  );
+  if (log === null) return null;
+  // Newest first: the entry after a move names the commit `HEAD` was on before it.
   const entries = lines(log).map((line) => {
     const space = line.indexOf(" ");
     return { commit: line.slice(0, space), subject: line.slice(space + 1) };
@@ -78,18 +82,29 @@ async function checkouts(worktree: string): Promise<{ branches: string[]; left: 
   const branches = new Set<string>();
   const left = new Set<string>();
   for (const [index, { subject }] of entries.entries()) {
-    if (subject.startsWith(RESET)) {
-      const before = entries[index + 1]?.commit;
-      if (before !== undefined && COMMIT.test(before)) left.add(before);
-      continue;
-    }
     const match = CHECKOUT.exec(subject);
-    if (match === null) continue;
-    const [, from = "", to = ""] = match;
-    for (const name of [from, to]) if (!COMMIT.test(name)) branches.add(name);
-    if (COMMIT.test(from)) left.add(from);
+    if (match === null && !subject.startsWith(RESET)) continue;
+    const before = entries[index + 1]?.commit;
+    if (before !== undefined && COMMIT.test(before)) left.add(before);
+    const [, from = "", to = ""] = match ?? [];
+    for (const name of [from, to]) if (name !== "" && !COMMIT.test(name)) branches.add(name);
   }
   return { branches: [...branches], left: [...left] };
+}
+
+/** Whether any of `commits` is reachable from no branch and no remote; true when Git cannot say. */
+async function onlyInReflog(root: string, commits: readonly string[]): Promise<boolean> {
+  if (commits.length === 0) return false;
+  const found = await runGit(root, [
+    "rev-list",
+    "--max-count=1",
+    "--ignore-missing",
+    ...commits,
+    "--not",
+    "--branches",
+    "--remotes",
+  ]).catch(() => null);
+  return found !== "";
 }
 
 /** How many ignored files under the worktree cannot be rebuilt. */
@@ -138,9 +153,9 @@ export async function worktreeFacts(
   branch: string,
 ): Promise<WorktreeFacts> {
   const head = await runGit(worktree, ["rev-parse", "HEAD"]);
-  const { branches: checkedOut, left } = await checkouts(worktree);
+  const reflog = await checkouts(worktree);
   const branches: string[] = [];
-  for (const name of new Set([branch, ...checkedOut]))
+  for (const name of new Set([branch, ...(reflog?.branches ?? [])]))
     if (await refExists(root, `refs/heads/${name}`)) branches.push(name);
   const tips = [head, ...branches.map((name) => `refs/heads/${name}`)];
   let allInDefaultBranch = true;
@@ -150,9 +165,8 @@ export async function worktreeFacts(
     allInDefaultBranch &&= merged;
     if (!merged && !(await contained(root, tip, ["refs/remotes"]))) unpushed = true;
   }
-  let reflogOnly = false;
-  for (const commit of left)
-    if (!(await contained(root, commit, ["refs/heads", "refs/remotes"]))) reflogOnly = true;
+  // A reflog the sweep cannot read may hold the only reference to a commit: it keeps.
+  const reflogOnly = reflog === null || (await onlyInReflog(root, reflog.left));
   const gitDirectory = await runGit(worktree, ["rev-parse", "--absolute-git-dir"]);
   const operations = await Promise.all(
     OPERATIONS.map((name) => exists(resolve(gitDirectory, name))),

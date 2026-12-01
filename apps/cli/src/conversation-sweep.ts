@@ -96,14 +96,21 @@ export async function sweepFinishedConversations(
   for (const candidate of candidates) {
     const path = candidate.worktree;
     if (path === null) continue;
-    const { judgment, worktree } = await judge(
+    const judged = await judge(
       effects,
       candidate,
       path,
       pullRequests.states(candidate.repositoryRoot),
       startedAt,
       options.isShown,
-    );
+    ).catch(() => {
+      // A worktree Git cannot read, such as one with a broken `.git` file, is listed and left;
+      // it never stops the sweep of the others.
+      failed.push({ workspaceId: candidate.workspaceId, path, code: "worktree_unreadable" });
+      return null;
+    });
+    if (judged === null) continue;
+    const { judgment, worktree } = judged;
     judgments.push(judgment);
     if (judgment.kind === "wait" && judgment.stoppable === true && !options.dryRun)
       if (stoppable.length < options.limit) stoppable.push(candidate.workspaceId);
@@ -117,12 +124,10 @@ export async function sweepFinishedConversations(
         bytes: await effects.keptBytes(candidate, worktree.head),
       });
     if (judgment.kind !== "remove" || worktree === undefined) continue;
-    if (removed.length >= options.limit) {
-      stoppedBy = "limit";
-      continue;
-    }
-    if (clock() >= options.deadline.getTime()) {
-      stoppedBy = "deadline";
+    if (removed.length >= options.limit || clock() >= options.deadline.getTime()) {
+      stoppedBy ??= removed.length >= options.limit ? "limit" : "deadline";
+      // Put off, not judged otherwise: the next sweep may take it as soon as it may run.
+      judgments.push({ kind: "wait", until: startedAt });
       continue;
     }
     const swept: RemovedConversation = {

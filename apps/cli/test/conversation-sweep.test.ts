@@ -188,6 +188,8 @@ describe("the conversation sweep", () => {
     ]);
     expect(outcome.removed.map((removed) => removed.workspaceId)).toEqual(["wsp_two"]);
     expect(outcome.stoppedBy).toBe("limit");
+    // What the limit put off is looked at again as soon as the next sweep may run.
+    expect(outcome.nextCheckAt).toBe(now.toISOString());
   });
 
   it("changes nothing in a dry run, and looks again within 6 hours while a pull request is open", async () => {
@@ -279,6 +281,25 @@ describe("a conversation a resting session holds", () => {
     expect((await sweepFinishedConversations(fake, options({ dryRun: true }))).stoppable).toEqual(
       [],
     );
+  });
+});
+
+describe("a worktree Git cannot read", () => {
+  it("is listed and left, and the sweep goes on with the next conversation", async () => {
+    const [broken, done] = [candidate("broken"), candidate("done")];
+    const { fake } = effects([broken, done], {
+      pullRequests: { [broken.branch]: ["MERGED"], [done.branch]: ["MERGED"] },
+    });
+    const facts = fake.worktreeFacts;
+    fake.worktreeFacts = async (conversation, path) => {
+      if (conversation.workspaceId === "wsp_broken") throw new Error("not a git repository");
+      return facts(conversation, path);
+    };
+    const outcome = await sweepFinishedConversations(fake, options());
+    expect(outcome.failed).toEqual([
+      { workspaceId: "wsp_broken", path: "/wt/broken", code: "worktree_unreadable" },
+    ]);
+    expect(outcome.removed.map((removed) => removed.workspaceId)).toEqual(["wsp_done"]);
   });
 });
 

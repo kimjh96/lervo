@@ -151,4 +151,15 @@ describe("what a conversation's worktree holds", () => {
     expect(facts.worktree.unpushed).toBe(false);
     expect(facts.worktree.reflogOnly).toBe(true);
   });
+
+  it("finds the tip of a branch the worktree had checked out and that was deleted since", async () => {
+    const worktree = await conversation("deleted");
+    git(worktree, "switch", "-q", "-c", "eren/scratch");
+    commit(worktree, "scratch");
+    git(worktree, "switch", "-q", "lervo/deleted-abcdef");
+    git(worktree, "branch", "-q", "-D", "eren/scratch");
+    const facts = await worktreeFacts(root, worktree, "lervo/deleted-abcdef");
+    expect(facts.branches).toEqual(["lervo/deleted-abcdef"]);
+    expect(facts.worktree.reflogOnly).toBe(true);
+  });
 });
