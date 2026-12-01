@@ -186,6 +186,7 @@ export async function deliverTerminalKnowledge(input: {
       evidenceRoot: input.evidenceRoot,
       executionRoot: input.executionRoot,
       agentId: input.agentId,
+      delivered: session.delivered,
       now: input.now,
     }).catch(() => null);
     const transcriptOffset =

@@ -196,5 +196,18 @@ describe("agent memory delivery (ADR-0693)", () => {
         characterLimit: 1500,
       }).selectedMemoryIds,
     ).toEqual([]);
+    // From then on its text arrives as for the agent's own, saying whose it is.
+    const recalled = selectAgentMemoryRecall({
+      entries: [theirs],
+      states: none,
+      prompt: "Merge PR #888 now",
+      promptAnchors: [pr(888)],
+      delivered: handoff.deliveredText,
+      characterLimit: 1500,
+    });
+    expect(recalled.text).toContain(
+      `- decision area/topic-7 (handed over: agt_${"f".repeat(24)}'s): Decision 7 for later work.`,
+    );
+    expect(recalled.deliveredText).toEqual({ [theirs.itemId]: theirs.contentHash });
   });
 });
