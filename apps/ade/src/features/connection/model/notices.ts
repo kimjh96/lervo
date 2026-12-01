@@ -6,8 +6,9 @@ export const START_FAILED_CODE = "session_host_unavailable";
 
 /**
  * One notice the sidebar footer can show, most urgent kind first (owner-confirmed mockup,
- * 2026-11-30). The first five block or offer something, so each has a detail and counts in "+N";
- * the waits and `restarted` pass by themselves and count in nothing.
+ * 2026-11-30). The first five stay until something is done about them: a failure, an offer, or
+ * missing knowledge the owner has to bring here. Each has a detail and counts in "+N". The waits
+ * and `restarted` pass by themselves and count in nothing.
  */
 export type Notice =
   | { readonly kind: "startFailed"; readonly code: string }
@@ -28,7 +29,7 @@ export type NoticeKind = Notice["kind"];
 /** The kinds that wait for something to finish; they show only after the wait's delay. */
 const WAITS: ReadonlySet<NoticeKind> = new Set(["restarting", "reconnecting", "connecting"]);
 
-/** Whether `notice` blocks or offers something, so it has a detail and counts in "+N". */
+/** Whether `notice` stays until something is done about it, so it has a detail and counts in "+N". */
 export function counts(notice: Notice): boolean {
   return !WAITS.has(notice.kind) && notice.kind !== "restarted";
 }
