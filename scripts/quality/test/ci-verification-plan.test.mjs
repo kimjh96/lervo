@@ -89,7 +89,7 @@ describe("CI admission", () => {
     ).toThrow("ci_base_revision_invalid");
   });
 
-  it("leaves a pull request that adds release intent to the preparation's full run", async () => {
+  it("runs full tests for a pull request that adds release intent", async () => {
     const root = await mkdtemp(resolve(tmpdir(), "lervo-ci-pending-"));
     roots.push(root);
     const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
@@ -124,12 +124,19 @@ describe("CI admission", () => {
     expect(await pullRequest("code", { "main.ts": "export const value = 2;\n" })).toMatchObject({
       coverage: "full",
     });
+    // ADR-0690: adding release intent no longer defers tests. #812 and #822 both broke main after
+    // their pull request runs skipped the shards this way.
     expect(
       await pullRequest("intent", {
         "main.ts": "export const value = 3;\n",
         [intent]: '"schemaVersion": 1\n',
       }),
-    ).toMatchObject({ coverage: "release_pending", reason: "release_preparation_verifies" });
+    ).toMatchObject({ coverage: "full", reason: "code_or_unknown_path" });
+    expect(
+      await pullRequest("intent-only", {
+        ".changes/relint_76543210fedcba9876543210.yaml": '"schemaVersion": 1\n',
+      }),
+    ).toMatchObject({ coverage: "full" });
     // An intent already waiting on the base belongs to the base, not to a later pull request.
     git("checkout", "--quiet", "main");
     await writeFile(resolve(root, intent), '"schemaVersion": 1\n');
@@ -305,6 +312,7 @@ describe("aggregate verification", () => {
       }),
     ).toBe("passed");
     expect(aggregateCiVerification({ ...complete, coverage: "documentation_only" })).toBe("failed");
+    // ADR-0690: no coverage lets release intent skip tests.
     expect(
       aggregateCiVerification({
         ...complete,
@@ -314,7 +322,6 @@ describe("aggregate verification", () => {
         distribution: "skipped",
         distributionRequired: false,
       }),
-    ).toBe("passed");
-    expect(aggregateCiVerification({ ...complete, coverage: "release_pending" })).toBe("failed");
+    ).toBe("failed");
   });
 });

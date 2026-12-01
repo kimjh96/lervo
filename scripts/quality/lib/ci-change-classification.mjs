@@ -1,14 +1,11 @@
 const maximumChangedPaths = 20_000;
 
 /**
- * ADR-0592: a pull request whose head carries pending release intent is verified in full by the
- * release preparation's dispatch for the exact prepared commit, so its own pull_request run keeps
- * only the quality checks.
+ * Selects full coverage unless every changed path is documentation. Release intent never defers
+ * tests (ADR-0690): batched releases merge a pull request that adds intent without preparing it.
  */
-export function classifyCiChanges(paths, forceFull = false, releasePending = false) {
+export function classifyCiChanges(paths, forceFull = false) {
   if (forceFull) return { coverage: "full", reason: "explicit_full_verification" };
-  if (releasePending)
-    return { coverage: "release_pending", reason: "release_preparation_verifies" };
   if (!Array.isArray(paths) || paths.length === 0 || paths.length > maximumChangedPaths)
     return { coverage: "full", reason: "changed_paths_unknown" };
   const documentationOnly = paths.every(

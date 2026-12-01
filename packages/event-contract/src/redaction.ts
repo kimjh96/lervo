@@ -16,6 +16,10 @@ import {
   coordinationPayloadSchemas,
 } from "./coordination-payload.js";
 import { planLedgerPayloadAllowlists, planLedgerPayloadSchemas } from "./plan-ledger-payload.js";
+import {
+  knowledgeStorePayloadAllowlists,
+  knowledgeStorePayloadSchemas,
+} from "./knowledge-store-payload.js";
 import { practicePayloadAllowlists, practicePayloadSchemas } from "./practice-payload.js";
 import {
   contextQualityPayloadAllowlists,
@@ -63,6 +67,7 @@ export const eventPayloadAllowlists = {
   ...terminalUnobservedTurnPayloadAllowlists,
   ...roomPayloadAllowlists,
   ...coordinationPayloadAllowlists,
+  ...knowledgeStorePayloadAllowlists,
   "managed.execution.reserved": ["executionKey", "requestHash"],
   "role.input.bound": roleInputPayloadFields,
   ...supervisionPayloadAllowlists,
@@ -1492,6 +1497,7 @@ const eventPayloadSchemas: Partial<Record<EventType, SchemaName>> = {
   ...terminalUnobservedTurnPayloadSchemas,
   ...roomPayloadSchemas,
   ...coordinationPayloadSchemas,
+  ...knowledgeStorePayloadSchemas,
   "workstream.snapshot.recorded": "workstreamSnapshotRecordedEventPayload",
   "work.causality.recorded": "workCausalityRecordedEventPayload",
   "resource.usage.recorded": "resourceUsageRecordedEventPayload",

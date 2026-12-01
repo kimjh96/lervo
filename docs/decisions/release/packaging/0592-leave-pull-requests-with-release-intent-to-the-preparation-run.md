@@ -1,6 +1,6 @@
 # ADR-0592: Leave pull requests with release intent to the preparation run
 
-Status: `accepted`
+Status: `superseded` by [ADR-0690](0690-run-full-tests-on-pull-requests-that-carry-release-intent.md) (batched releases merge pull requests with intent unprepared, so their own runs test them again)
 Decision date: 2026-11-19
 Amends: [ADR-0564](../../operations/services/0564-prepare-the-release-inside-the-feature-pull-request.md) (a pull request with pending release intent no longer runs full tests on its own `pull_request` events)
 

@@ -25,6 +25,7 @@ export {
   localProcessAlive,
   localProcessIdentity,
   type LocalProcessIdentity,
+  userStateDirectory,
 } from "./process-identity.js";
 export * from "./inspection.js";
 export {

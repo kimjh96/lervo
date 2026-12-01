@@ -1,5 +1,5 @@
 export const readableEventSchemaVersions = [
-  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18,
+  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
 ] as const;
 /** An event schema version that every reader of this release accepts. */
 export type EventSchemaVersion = (typeof readableEventSchemaVersions)[number];
@@ -29,3 +29,5 @@ export const coordinationEventSchemaVersion = 16 as const;
 export const unobservedTurnEventSchemaVersion = 17 as const;
 /** The writer version that records a conversation's lease narrowing at its turn's end. */
 export const leaseNarrowingEventSchemaVersion = 18 as const;
+/** The writer version that records the Lervo knowledge store and its delivery (ADR-0687). */
+export const knowledgeStoreEventSchemaVersion = 19 as const;

@@ -1,4 +1,8 @@
-import { computeEventHash, type EventHashInput } from "@lervo/event-contract";
+import {
+  computeEventHash,
+  readableEventSchemaVersions,
+  type EventHashInput,
+} from "@lervo/event-contract";
 import { describe, expect, it } from "vitest";
 
 import { rowToEvent } from "../src/row-codec.js";
@@ -71,7 +75,8 @@ describe("SQLite event row compatibility", () => {
   });
 
   it("reports an unsupported stored version distinctly", () => {
-    expect(() => rowToEvent(row(19))).toThrowError(
+    // One past the newest version this release reads, so a new schema never makes it supported.
+    expect(() => rowToEvent(row(Math.max(...readableEventSchemaVersions) + 1))).toThrowError(
       expect.objectContaining({ code: "event_schema_unsupported" }),
     );
   });

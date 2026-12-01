@@ -29,6 +29,10 @@ routes:
     path: search
     priority: 100
     description: "Scope carried from the legacy title terms: search; bm25; lexical."
+  - id: knowledge.store
+    path: knowledge/store
+    priority: 98
+    description: "Where Lervo knowledge lives outside the repository: the Lervo store, its single writer and versions, delivery of changes to working agents, and migration out of repositories."
   - id: knowledge.maintenance.publication
     path: knowledge/maintenance/publication
     priority: 98

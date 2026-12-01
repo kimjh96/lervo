@@ -67,7 +67,7 @@ const valid = (type: string, schemaVersion: number, payload: Record<string, unkn
 describe("a turn answered from the cached base (schema 17, ADR-0669)", () => {
   it("is an event type only from schema 17", () => {
     expect(unobservedTurnEventSchemaVersion).toBe(17);
-    for (let schemaVersion = 1; schemaVersion <= 18; schemaVersion++)
+    for (let schemaVersion = 1; schemaVersion <= 19; schemaVersion++)
       expect(
         valid("terminal.turn.cached_base_observed", schemaVersion, cachedTurn),
         String(schemaVersion),
@@ -147,7 +147,7 @@ describe("a settled turn whose change was not observed (schema 17, ADR-0669)", (
       repositoryUnobservedReason: undefined,
       ...observedGroup,
     };
-    for (let schemaVersion = 1; schemaVersion <= 18; schemaVersion++) {
+    for (let schemaVersion = 1; schemaVersion <= 19; schemaVersion++) {
       for (const payload of [unobservedEnd, expired, JSON.parse(JSON.stringify(expiredObserved))])
         expect(
           valid("terminal.turn.observed", schemaVersion, payload),
