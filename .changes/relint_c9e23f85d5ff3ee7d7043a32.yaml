@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c9e23f85d5ff3ee7d7043a32"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Rule lifecycle: observed rule violations are recorded in the host knowledge store, where a required-weight raise checks its evidence."
