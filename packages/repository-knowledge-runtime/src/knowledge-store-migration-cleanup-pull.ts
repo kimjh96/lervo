@@ -112,7 +112,7 @@ function cleanupBody(plan: KnowledgeStoreMigrationPlan, frozenPathCount: number)
     "",
     "## Merging",
     "",
-    "Merge this pull request with a merge commit, not a squash. The frozen-list check reads this pull request as the change that writes the list, and a branch stacked on it keeps that reading only while its history holds this commit. Restore reverts the merge commit.",
+    "Merge this pull request with a merge commit, not a squash. The frozen-list check skips its changed-path rule only for the change that writes the list. A merge commit puts this pull request into the merge base of any branch stacked on it, so that branch is checked normally; after a squash, the branch would still read as writing the list and skip the rule. Restore also reverts the merge commit.",
     "",
     "## Undo",
     "",
