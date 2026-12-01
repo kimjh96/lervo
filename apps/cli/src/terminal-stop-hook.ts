@@ -162,14 +162,11 @@ export async function completeTerminalHookTurn({
         args: ["knowledge", "worker", "--once", "--provider", provider],
       }),
     ).catch(() => false);
-  // Prepare the next compact prompt's knowledge snapshot after this turn's final bytes.
-  if (hookRuntime !== undefined)
+  // Prepare the next compact prompt's knowledge snapshot after this turn's final bytes, and
+  // (ADR-0687) observe which delivered rules this turn's transcript shows the model received.
+  for (const args of hookRuntime === undefined ? [] : [["prefetch-context"], ["observe-knowledge"]])
     await withinTerminalDeadline(timing.observationDeadlineMs ?? performance.now() + 1000, () =>
-      launchDetachedKnowledgeWorker({
-        root: executionRoot,
-        entry: hookRuntime,
-        args: ["prefetch-context"],
-      }),
+      launchDetachedKnowledgeWorker({ root: executionRoot, entry: hookRuntime!, args }),
     ).catch(() => false);
   // A turn an earlier worker never settled: the session's next hook picks it up.
   await withinTerminalDeadline(timing.observationDeadlineMs ?? performance.now() + 1000, () =>

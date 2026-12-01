@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { claudeKnowledge, claudeKnowledgeToolCalls } from "../src/knowledge-reading.js";
+import {
+  claudeKnowledge,
+  claudeKnowledgeToolCalls,
+  claudeModelContexts,
+} from "../src/knowledge-reading.js";
 
 const cwd = "/repo";
 
@@ -64,5 +68,26 @@ describe("Claude Code knowledge reading (ADR-0687)", () => {
     });
     expect(claudeKnowledge.contextResetSources).not.toContain("resume");
     expect(claudeKnowledge.contextResetSources).toContain("compact");
+  });
+});
+
+describe("Claude Code model contexts (ADR-0687)", () => {
+  it("returns hook context the transcript records as given to the model, and nothing else", () => {
+    const lines = [
+      JSON.stringify({
+        type: "attachment",
+        attachment: { type: "hook_additional_context", hookEvent: "PreToolUse", content: ["A"] },
+      }),
+      JSON.stringify({
+        type: "attachment",
+        attachment: { type: "hook_additional_context", content: "B" },
+      }),
+      // A hook's raw stdout is not what the model received.
+      JSON.stringify({ type: "attachment", attachment: { type: "hook_success", stdout: "C" } }),
+      JSON.stringify({ type: "user", message: '"hook_additional_context" D' }),
+      "not json, but mentions hook_additional_context",
+      "",
+    ];
+    expect(claudeModelContexts(lines)).toEqual(["A", "B"]);
   });
 });

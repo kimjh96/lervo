@@ -19,10 +19,36 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import {
+  MAXIMUM_PENDING_OBSERVATIONS,
   readTerminalKnowledgeSession,
   writeTerminalKnowledgeSession,
+  type PendingKnowledgeObservation,
   type TerminalKnowledgeSession,
 } from "./terminal-knowledge-session.js";
+
+/** Adds a delivery to observe; one that loaded no rule has nothing to observe. */
+function withPendingObservation(
+  session: TerminalKnowledgeSession,
+  input: {
+    provider: TerminalIntegrationProvider;
+    providerSessionId: string;
+    transcriptPath: string;
+    pending: PendingKnowledgeObservation;
+  },
+): TerminalKnowledgeSession {
+  if (input.pending.rules.length === 0) return session;
+  const earlier =
+    session.observation?.transcriptPath === input.transcriptPath ? session.observation.pending : [];
+  return {
+    ...session,
+    observation: {
+      provider: input.provider,
+      providerSessionId: input.providerSessionId,
+      transcriptPath: input.transcriptPath,
+      pending: [...earlier, input.pending].slice(-MAXIMUM_PENDING_OBSERVATIONS),
+    },
+  };
+}
 
 /** A tool call's effect before its paths are made repository-relative. */
 export type TerminalKnowledgeCall =
@@ -102,6 +128,8 @@ export async function deliverTerminalKnowledge(input: {
   agentId: string | null;
   now: Date;
   session?: (current: TerminalKnowledgeSession) => TerminalKnowledgeSession;
+  /** The provider transcript, where the observer later checks what reached the model. */
+  transcriptPath?: string;
 }): Promise<TerminalKnowledgeAnswer> {
   let storage;
   try {
@@ -118,6 +146,10 @@ export async function deliverTerminalKnowledge(input: {
     );
     let session = input.session?.(stored) ?? stored;
     const versionLine = header(rules);
+    const transcriptOffset =
+      input.transcriptPath === undefined
+        ? null
+        : ((await lstat(input.transcriptPath).catch(() => null))?.size ?? 0);
     const texts: string[] = [];
     let denied = false;
     for (const call of input.calls) {
@@ -136,6 +168,22 @@ export async function deliverTerminalKnowledge(input: {
       texts.push(
         texts.length === 0 ? selection.text : selection.text.slice(versionLine.length).trim(),
       );
+      const turnDigest = sha256(`${input.providerSessionId}\0${input.occasion}`);
+      // A deny reason is not context the hook adds, so only context deliveries wait to be observed.
+      if (transcriptOffset !== null && selection.decision === "context")
+        session = withPendingObservation(session, {
+          provider: input.provider,
+          providerSessionId: input.providerSessionId,
+          transcriptPath: input.transcriptPath!,
+          pending: {
+            turnDigest,
+            version: rules.version,
+            transcriptOffset,
+            rules: rules.rules
+              .filter((rule) => selection.loadedRuleIds.includes(rule.ruleId))
+              .map((rule) => ({ ruleId: rule.ruleId, contentHash: rule.contentHash })),
+          },
+        });
       if (selection.selectedRuleIds.length > 0 && knowledgeStoreWritable(storage))
         recordKnowledgeDelivery(
           storage,
@@ -143,7 +191,7 @@ export async function deliverTerminalKnowledge(input: {
             sessionDigest: sha256(input.providerSessionId),
             agentId: input.agentId,
             adapter: input.provider,
-            turnDigest: sha256(`${input.providerSessionId}\0${input.occasion}`),
+            turnDigest,
             version: rules.version,
             trigger:
               call.kind === "session_start" || call.kind === "prompt" ? call.kind : "tool_call",

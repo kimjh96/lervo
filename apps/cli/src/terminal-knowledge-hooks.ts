@@ -94,6 +94,7 @@ async function knowledgeHookAnswer(
         occasion: input.toolUseId ?? now.toISOString(),
         agentId,
         now,
+        ...(input.transcriptPath === undefined ? {} : { transcriptPath: input.transcriptPath }),
         session: (current) =>
           current.preToolHookObservedAt === null
             ? { ...current, preToolHookObservedAt: now.toISOString() }
@@ -133,6 +134,9 @@ export async function sessionStartKnowledge(input: {
       occasion: `session_start:${input.now.toISOString()}`,
       agentId: input.agentId,
       now: input.now,
+      ...(input.session.transcriptPath === undefined
+        ? {}
+        : { transcriptPath: input.session.transcriptPath }),
       session: (current) =>
         resets.includes(input.session.source)
           ? { ...current, ...EMPTY_KNOWLEDGE_DELIVERY_SESSION }
@@ -153,6 +157,7 @@ export async function promptKnowledge(input: {
   provider: TerminalIntegrationProvider;
   providerSessionId: string;
   agentId: string | null;
+  transcriptPath?: string;
   deadline: number;
   now: Date;
 }): Promise<string | null> {
@@ -174,6 +179,7 @@ export async function promptKnowledge(input: {
       occasion: `prompt:${input.now.toISOString()}`,
       agentId: input.agentId,
       now: input.now,
+      ...(input.transcriptPath === undefined ? {} : { transcriptPath: input.transcriptPath }),
       session: (stored) =>
         reading === null ? { ...stored, ...EMPTY_KNOWLEDGE_DELIVERY_SESSION } : stored,
     });

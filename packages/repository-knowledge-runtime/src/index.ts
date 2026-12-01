@@ -20,6 +20,8 @@ export {
   readKnowledgeContent,
   readKnowledgeStore,
   recordKnowledgeDelivery,
+  recordKnowledgeDeliveryObservation,
+  type KnowledgeDeliveryObservation,
   type KnowledgeDeliveryRecord,
   writeKnowledge,
   type KnowledgeStoreErrorCode,
