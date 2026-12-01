@@ -7,7 +7,9 @@ import { execFile } from "node:child_process";
 
 import { claudeShellCommands } from "@lervo/adapter-claude/shell-commands";
 import type { ShellCommandReading } from "@lervo/adapter-contract";
+import { readPrivateJsonFile } from "@lervo/repository-knowledge-runtime";
 import {
+  FORGE_OBSERVATION_AGE_MS,
   hookObservations,
   observedForgeEvents,
   type ForgeObservation,
@@ -16,7 +18,11 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { forgeObservationsPath, recordForgeObservations } from "./forge-observations-file.js";
-import { hostedLaunchRecordsPath, latestHostedLaunchOfAgent } from "./hosted-launch-records.js";
+import {
+  HOSTED_LAUNCH_FILE_BYTES,
+  hostedLaunchRecordsPath,
+  isHostedLaunchRecord,
+} from "./hosted-launch-records.js";
 import { lookUpSessionAgent, type SessionAgentLookup } from "./session-agent.js";
 import type { ParsedPostToolUseInput } from "./terminal-hook-contract.js";
 import type { CliIo } from "./types.js";
@@ -27,18 +33,27 @@ const readers: ReadonlyMap<string, ShellCommandReading> = new Map([
 ]);
 
 /**
- * Of `agentIds`, those whose newest session runs through a provider whose shell commands Lervo
- * cannot read, so their own forge calls leave no hook record (Codex today). A comment of the
- * shared account on their commitments is never taken as anyone's (ADR-0696, commitment waits).
+ * Of `agentIds`, those with a session that runs through a provider whose shell commands Lervo
+ * cannot read, so their own forge calls leave no hook record (Codex today): any launch within the
+ * observation file's 7 days, and the agent's newest launch. A comment of the shared account on
+ * their commitments is never taken as anyone's (ADR-0696, commitment waits).
  */
 export async function agentsRecordingNoCalls(
   agentIds: Iterable<string>,
   path = hostedLaunchRecordsPath(),
+  now = new Date(),
 ): Promise<Set<string>> {
+  const file = await readPrivateJsonFile(path, HOSTED_LAUNCH_FILE_BYTES);
+  const records = file.status === "read" ? (file.value as { records?: unknown }).records : [];
+  const launches = (Array.isArray(records) ? records : []).filter(isHostedLaunchRecord);
+  const since = now.getTime() - FORGE_OBSERVATION_AGE_MS;
   const unrecorded = new Set<string>();
   for (const agentId of new Set(agentIds)) {
-    const launch = await latestHostedLaunchOfAgent(path, agentId);
-    if (launch !== null && !readers.has(launch.provider)) unrecorded.add(agentId);
+    const own = launches.filter((launch) => launch.agentId === agentId);
+    const counted = own.filter(
+      (launch) => Date.parse(launch.preparedAt) >= since || launch === own.at(-1),
+    );
+    if (counted.some((launch) => !readers.has(launch.provider))) unrecorded.add(agentId);
   }
   return unrecorded;
 }

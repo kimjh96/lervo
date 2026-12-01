@@ -3,7 +3,7 @@
 // once a minute at most, only while a forge wait can still change, and stops when none can. Each
 // wait that ended is delivered to the holding session as Lervo's line and recorded as
 // `agent.commitment.resumed`; the check itself, one forge poll per repository, is a port.
-import type { ForgeWaitingCommitment } from "@lervo/repository-knowledge-runtime";
+import { waitKey, type ForgeWaitingCommitment } from "@lervo/repository-knowledge-runtime";
 import type { AgentCommitmentResumedEventPayload } from "@lervo/schemas";
 
 import {
@@ -42,7 +42,18 @@ export interface EventResumePorts {
     message: string,
     deliveryId: string,
   ): Promise<boolean>;
-  record(root: string, payload: AgentCommitmentResumedEventPayload): Promise<unknown>;
+  /**
+   * Records the resumed event; one the store cannot take waits in the gate's pending marker
+   * (`pending`), and `unavailable` when even that failed.
+   */
+  record(
+    root: string,
+    payload: AgentCommitmentResumedEventPayload,
+  ): Promise<"recorded" | "inactive" | "pending" | "unavailable">;
+  /** Records the events an earlier round could not, before this round decides anything. */
+  recordPending(root: string): Promise<unknown>;
+  /** Tells the resident's log what event resume could not do; it never throws. */
+  report(root: string, message: string): void;
   /** Records the anchor check's `anchor_forge_unavailable` attention item, once per failure. */
   forgeUnavailable(root: string, reason: string): Promise<unknown>;
   schedule(run: () => void, delayMs: number): () => void;
@@ -102,6 +113,10 @@ export class EventResume {
   private readonly roots = new Set<string>();
   private readonly settled = new Map<string, ReadonlySet<string>>();
   private readonly failed = new Map<string, string>();
+  /** Waits delivered in this process, by item and `since`: never polled or delivered again. */
+  private readonly delivered = new Map<string, Set<string>>();
+  /** Repositories whose check failed and was reported, so it is reported once. */
+  private readonly broken = new Set<string>();
   private cancel: (() => void) | null = null;
   private running: Promise<void> | null = null;
   private woken = false;
@@ -143,9 +158,17 @@ export class EventResume {
   async check(): Promise<boolean> {
     let again = false;
     for (const root of this.roots) {
+      await this.ports.recordPending(root).catch(() => undefined);
+      const delivered = this.delivered.get(root) ?? new Set<string>();
+      const settled = new Set([...(this.settled.get(root) ?? []), ...delivered]);
       const checked = await this.ports
-        .check(root, this.settled.get(root) ?? new Set(), this.failed.get(root) ?? null)
-        .catch(() => ({ status: "idle" }) as const);
+        .check(root, settled, this.failed.get(root) ?? null)
+        .catch((error: unknown) => {
+          if (!this.broken.has(root))
+            this.ports.report(root, `could not check the commitment waits: ${String(error)}`);
+          this.broken.add(root);
+          return { status: "idle" } as const;
+        });
       if (checked.status === "failed") {
         if (this.failed.get(root) !== checked.pollKey)
           await this.ports.forgeUnavailable(root, checked.reason).catch(() => undefined);
@@ -157,6 +180,7 @@ export class EventResume {
         continue;
       }
       this.failed.delete(root);
+      this.broken.delete(root);
       this.settled.set(root, checked.settled);
       const undelivered = await this.resume(root, checked.ended);
       if (checked.polling || undelivered) again = true;
@@ -168,7 +192,11 @@ export class EventResume {
   /** Delivers each ended wait, then records it; answers whether one could not be delivered. */
   private async resume(root: string, ended: readonly ForgeWaitingCommitment[]): Promise<boolean> {
     let undelivered = false;
+    const given = this.delivered.get(root) ?? new Set<string>();
+    this.delivered.set(root, given);
     for (const commitment of ended) {
+      // A wait delivered once is never delivered again, even when its record did not land.
+      if (given.has(waitKey(commitment))) continue;
       const deliveryId = this.ports.newId();
       const delivered = await this.ports
         .deliver(commitment, resumeMessage(commitment), deliveryId)
@@ -177,8 +205,14 @@ export class EventResume {
         undelivered = true;
         continue;
       }
+      given.add(waitKey(commitment));
       const payload = resumedPayload(commitment, deliveryId, this.ports.now().toISOString());
-      await this.ports.record(root, payload).catch(() => undefined);
+      const recorded = await this.ports.record(root, payload).catch(() => "unavailable" as const);
+      if (recorded === "pending" || recorded === "unavailable")
+        this.ports.report(
+          root,
+          `agent.commitment.resumed for ${commitment.itemId} was not recorded (${recorded})`,
+        );
     }
     return undelivered;
   }

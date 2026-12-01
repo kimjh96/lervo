@@ -36,21 +36,40 @@ const merge: ForgeWaitingCommitment = {
   },
 };
 
-function harness(checks: ResumeCheck[], delivered = true) {
+function harness(
+  checks: (ResumeCheck | Error)[],
+  delivered = true,
+  recorded: "recorded" | "pending" | "unavailable" = "recorded",
+) {
   const timers: { run: () => void; delayMs: number }[] = [];
   const records: AgentCommitmentResumedEventPayload[] = [];
   const deliveries: { message: string; deliveryId: string }[] = [];
   const unavailable: string[] = [];
+  const reports: string[] = [];
+  const settledSeen: ReadonlySet<string>[] = [];
+  let pendingRuns = 0;
   let ids = 0;
   const ports: EventResumePorts = {
     repositoryOf: async (sessionId) => (sessionId === "s1" ? "/repo" : null),
-    check: async () => checks.shift() ?? { status: "idle" },
+    check: async (_root, settled) => {
+      settledSeen.push(settled);
+      const next = checks.shift() ?? { status: "idle" };
+      if (next instanceof Error) throw next;
+      return next;
+    },
     deliver: async (_commitment, message, deliveryId) => {
       deliveries.push({ message, deliveryId });
       return delivered;
     },
     record: async (_root, payload) => {
       records.push(payload);
+      return recorded;
+    },
+    recordPending: async () => {
+      pendingRuns += 1;
+    },
+    report: (_root, message) => {
+      reports.push(message);
     },
     forgeUnavailable: async (_root, reason) => {
       unavailable.push(reason);
@@ -71,7 +90,17 @@ function harness(checks: ResumeCheck[], delivered = true) {
     await new Promise((settle) => setTimeout(settle, 0));
     return timer.delayMs;
   };
-  return { resume, timers, records, deliveries, unavailable, fire };
+  return {
+    resume,
+    timers,
+    records,
+    deliveries,
+    unavailable,
+    reports,
+    settledSeen,
+    pendingRuns: () => pendingRuns,
+    fire,
+  };
 }
 
 const checked = (ended: ForgeWaitingCommitment[], polling: boolean): ResumeCheck => ({
@@ -105,6 +134,33 @@ describe("event resume (ADR-0696 part 2)", () => {
       },
     ]);
     // Nothing left that a poll can change: no next check is armed.
+    expect(run.timers).toEqual([]);
+  });
+
+  it("never delivers a wait again after its record failed, and reports the failure", async () => {
+    // The first round ends the wait; its record waits in the pending marker. The next round's
+    // check is still told the wait was delivered, and the same ended wait is not delivered again.
+    const run = harness([checked([merge], true), checked([merge], false)], true, "pending");
+    await run.resume.wake("s1");
+    await run.fire();
+    expect(run.deliveries).toHaveLength(1);
+    expect(run.reports).toEqual([
+      `agent.commitment.resumed for ${merge.itemId} was not recorded (pending)`,
+    ]);
+    await run.fire();
+    expect(run.deliveries).toHaveLength(1);
+    expect(run.settledSeen.at(-1)).toEqual(new Set([`${merge.itemId}@${merge.wait.since}`]));
+    // Each round records what an earlier one could not before it decides anything.
+    expect(run.pendingRuns()).toBe(2);
+  });
+
+  it("reports a repository whose check failed once, and drops it", async () => {
+    const run = harness([new Error("store cannot open"), new Error("store cannot open")]);
+    await run.resume.wake("s1");
+    await run.fire();
+    await run.resume.wake("s1");
+    await run.fire();
+    expect(run.reports).toEqual(["could not check the commitment waits: Error: store cannot open"]);
     expect(run.timers).toEqual([]);
   });
 

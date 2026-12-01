@@ -3,7 +3,10 @@
 // process. A failed poll stops; the `Stop` gate names each wait it left unchecked at turn end.
 import { randomUUID } from "node:crypto";
 
-import { recordCommitmentGateEvent } from "./agent-commitment-events.js";
+import {
+  recordCommitmentGateEvent,
+  recordPendingCommitmentGateEvents,
+} from "./agent-commitment-events.js";
 import type { EventResumePorts } from "./event-resume.js";
 import { defaultResumeCheck } from "./event-resume-check.js";
 import { hostedLaunchRecordsPath } from "./hosted-launch-records.js";
@@ -18,6 +21,11 @@ export function residentEventResume(
     check: defaultResumeCheck(environment),
     record: (root, payload) =>
       recordCommitmentGateEvent(root, { type: "agent.commitment.resumed", payload }),
+    recordPending: (root) => recordPendingCommitmentGateEvents(root),
+    // The resident's standard error is its log; its standard output carries the core link.
+    report: (root, message) => {
+      process.stderr.write(`lervo event resume (${root}): ${message}\n`);
+    },
     // The anchor check's attention item is not recorded yet; the gate names the unchecked waits.
     forgeUnavailable: async () => undefined,
     schedule: (run, delayMs) => {

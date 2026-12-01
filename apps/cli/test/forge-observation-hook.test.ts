@@ -147,7 +147,7 @@ describe("the PostToolUse observation hook", () => {
     expect(githubRepositoryOf("https://gitlab.com/a/b")).toBeNull();
   });
 
-  it("names the agents whose newest session records none of its own forge calls", async () => {
+  it("names the agents with a session that records none of its own forge calls", async () => {
     const root = await mkdtemp(join(tmpdir(), "lervo-unrecorded-"));
     roots.push(root);
     const path = join(root, "hosted-launches.json");
@@ -171,6 +171,13 @@ describe("the PostToolUse observation hook", () => {
     // Juno's newest session runs Claude Code, whose Bash calls the hook reads.
     await recordHostedLaunch(path, launch(juno, "claude", 3));
     const nobody = `agt_${"d".repeat(24)}`;
-    expect(await agentsRecordingNoCalls([orin, juno, nobody, orin], path)).toEqual(new Set([orin]));
+    const recent = new Date(3_000 + 86_400_000);
+    // Juno's newest session runs Claude Code, but a Codex session of the last 7 days counts too.
+    expect(await agentsRecordingNoCalls([orin, juno, nobody, orin], path, recent)).toEqual(
+      new Set([orin, juno]),
+    );
+    // Past the window only the newest launch counts: Juno's records its calls, Orin's does not.
+    const later = new Date(3_000 + 8 * 86_400_000);
+    expect(await agentsRecordingNoCalls([orin, juno], path, later)).toEqual(new Set([orin]));
   });
 });

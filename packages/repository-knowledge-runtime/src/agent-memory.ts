@@ -61,6 +61,7 @@ export {
   pollableWaits,
   polledAnchors,
   settledCiWaits,
+  waitKey,
   type CommitmentResumeDecision,
   type CommitmentResumeInput,
   type ForgeWaitingCommitment,

@@ -83,22 +83,36 @@ export function polledAnchors(waiting: readonly ForgeWaitingCommitment[]): Polle
 }
 
 /** A wait's identity across decisions: its item and when it began. */
-const waitKey = (commitment: ForgeWaitingCommitment) =>
+export const waitKey = (commitment: ForgeWaitingCommitment) =>
   `${commitment.itemId}@${commitment.wait.since}`;
 
-/** The `ci_completed` waits a decision left unchecked, which a later poll does not change. */
+/**
+ * Why a `ci_completed` wait stays unchecked whatever a later poll reads: its pull request ended,
+ * its commit is gone, or no checks came within 10 minutes. Another commit's checks and a check
+ * that did not finish can change on the next read, so those waits are polled again.
+ */
+const SETTLED_CI_REASONS: ReadonlySet<string> = new Set([
+  "pull_request_ended",
+  "commit_unknown",
+  "no_checks",
+]);
+
+/** The `ci_completed` waits a decision left unchecked for a reason no later poll changes. */
 export function settledCiWaits(decision: CommitmentResumeDecision): Set<string> {
   return new Set(
     decision.unchecked
-      .filter(({ commitment }) => commitment.wait.event === "ci_completed")
+      .filter(
+        ({ commitment, reason }) =>
+          commitment.wait.event === "ci_completed" && SETTLED_CI_REASONS.has(reason),
+      )
       .map(({ commitment }) => waitKey(commitment)),
   );
 }
 
 /**
- * The waits the next poll still reads: none already resumed after it began, and no `ci_completed`
- * wait the last decision left unchecked, such as one on a merged pull request. With none left,
- * polling stops.
+ * The waits the next poll still reads: none already resumed after it began, and none among
+ * `settled`: `ci_completed` waits left unchecked for good, such as one on a merged pull request,
+ * and waits event resume already delivered. With none left, polling stops.
  */
 export function pollableWaits(
   waiting: readonly ForgeWaitingCommitment[],

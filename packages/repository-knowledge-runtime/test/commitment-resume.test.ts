@@ -207,4 +207,56 @@ describe("event resume's decision (ADR-0696 part 2)", () => {
         .sort(),
     ).toEqual(["ci/4", "merge/9"]);
   });
+
+  it("keeps polling a CI wait whose checks a later read can change, and ends it then", async () => {
+    const storage = await project();
+    await recordAgentMemory(storage, {
+      entry: commitment("ci/4", waitOn("ci_completed", pr(4))),
+      checkEvidence: verified,
+    });
+    const waits = await forgeWaits(storage);
+    if (waits.status !== "read") throw new Error(waits.status);
+    const head = "a".repeat(40);
+    const withChecks = (headSha: string): [string, AnchorState] => [
+      anchorKey(pr(4)),
+      {
+        verdict: "current",
+        anchor: pr(4),
+        now: {
+          kind: "pull_request",
+          pullRequest: {
+            state: "open",
+            head,
+            commitOnBranch: null,
+            ci: { headSha, checkCount: 2, allCompleted: true, conclusion: "success" },
+          },
+        },
+        checkedAtMs: now.getTime(),
+      },
+    ];
+    const unreachable: [string, AnchorState] = [
+      anchorKey(pr(4)),
+      { verdict: "unverified", anchor: pr(4), reason: "forge_unreachable", checkedAtMs: 0 },
+    ];
+    const decide = (state: [string, AnchorState]) =>
+      decideCommitmentResumes({
+        storage,
+        waits,
+        anchorStates: new Map([state]),
+        resumed: [],
+        comments: () => [],
+        unrecordedAgents: new Set(),
+        now,
+      });
+    // Right after a push the summary can name the commit before; a later read names the head.
+    for (const first of [withChecks("b".repeat(40)), unreachable]) {
+      const round = await decide(first);
+      expect(round.unchecked.map(({ reason }) => reason)).toHaveLength(1);
+      const settled = settledCiWaits(round);
+      expect(pollableWaits(waits.waiting, [], settled).map((wait) => wait.subject)).toEqual([
+        "ci/4",
+      ]);
+      expect((await decide(withChecks(head))).ended.map((wait) => wait.subject)).toEqual(["ci/4"]);
+    }
+  });
 });

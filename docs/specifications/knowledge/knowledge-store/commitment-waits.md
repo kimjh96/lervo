@@ -47,7 +47,7 @@ Event resume keeps what it saw happen on the forge in `forge-observations.json`,
   - still inside the 2 minutes, waits for the next evaluation;
   - otherwise, no session recorded it, and it counts as anyone's.
 
-  A comment of the shared account past the 2 minutes with no `hook` record counts as anyone's only while every holder in the commitment's chain records its own calls. A holder whose newest session runs through a provider whose shell commands Lervo cannot read, Codex today, leaves no `hook` record, so such a comment may be that holder's own: the wait is unchecked with `observation_unattributed`, never ended. This covers providers without a `PostToolUse` source until each has one (`pli_61f3cd72`).
+  A comment of the shared account past the 2 minutes with no `hook` record counts as anyone's only while every holder in the commitment's chain records its own calls. A holder with a session through a provider whose shell commands Lervo cannot read, Codex today, leaves no `hook` record; any of its launches within the 7 days the file keeps counts, and its newest launch always does. With such a holder in the chain, the comment may be that holder's own, so the wait is unchecked with `observation_unattributed`, never ended. This covers providers without a `PostToolUse` source until each has one (`pli_61f3cd72`).
 
   A `poll` record of another account, such as the owner's own, counts as anyone's. A `hook` record no poll record matched counts as its session's agent's, or as anyone's for a session without a launch record, such as the owner's own terminal.
 
@@ -62,7 +62,9 @@ The product owner decided this bounded poll on 2026-12-01 ([ADR-0696](../../../d
 
 - GitHub tells a client that CI finished only by webhook, which a local core cannot receive, or by being asked.
 - The bound: the core asks only while at least one open commitment waits on a forge event. It uses one request per interval for all waited anchors, every 60 seconds, so at most 60 requests an hour, about 1% of the 5,000-an-hour limit the anchor check shares.
-- The poll stops when no commitment waits. A wait event resume already resumed is not polled again, and neither is a `ci_completed` wait its last decision left unchecked, such as one on a merged pull request (`pull_request_ended`), so a wait no poll can change never keeps the poll running. `gh run watch` is not used, because it asks every 3 seconds per run.
+- The poll stops when no commitment waits. A wait event resume already resumed is not polled again, and neither is a `ci_completed` wait its last decision left unchecked for a reason no later read changes: `pull_request_ended`, `commit_unknown`, or `no_checks`. So a wait no poll can change never keeps the poll running. One unchecked with `checks_other_commit`, or with a reason the anchor check gave such as `forge_unreachable`, is polled again: right after a push, the head and the commit whose checks the forge reports can differ for a moment.
+
+Event resume delivers a wait that ended once. It records `agent.commitment.resumed` after the delivery; a record the store cannot take waits in the gate's pending marker and is recorded first in the next round, and the failure is written to the resident's log. Until the record lands, the resident remembers the delivered wait by its item and `since`, so the same line is not sent again. `gh run watch` is not used, because it asks every 3 seconds per run.
 
 A forge poll that fails, such as when `gh` is missing or the forge is unreachable, records the anchor check's `anchor_forge_unavailable` attention item once and stops until the next waited commitment. The commitment stays waiting, and its next anchor check finds the run's outcome.
 
