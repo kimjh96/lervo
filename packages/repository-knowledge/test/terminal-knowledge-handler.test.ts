@@ -51,7 +51,13 @@ describe("the knowledge handler in provider settings (ADR-0687)", () => {
     ).toEqual({ blocker: "conflicting_lervo_hook" });
   });
 
-  it("writes nothing for a provider without a knowledge hook", () => {
-    expect(mergeKnowledgeHandler("{}\n", "codex", command)).toEqual({ content: "{}\n" });
+  it("adds Codex's group for the shell and patch tools its pre-tool hook sends", () => {
+    // Since rollout 2b Codex has a knowledge hook; it runs only in a path its owner trusted.
+    const codex = "lervo terminal hook --provider codex --contract 2 --knowledge";
+    const merged = mergeKnowledgeHandler("{}\n", "codex", codex);
+    if (!("content" in merged)) throw new Error("blocked");
+    expect(preToolUse(merged.content)).toEqual([
+      { matcher: "Bash|apply_patch", hooks: [{ type: "command", command: codex, timeout: 10 }] },
+    ]);
   });
 });
