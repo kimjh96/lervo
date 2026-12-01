@@ -12,8 +12,18 @@ export interface SweptMark {
   path: string;
   branch: string;
   head: string;
-  /** The copy of the worktree's workstream file the sweep made, or null. */
-  workstreamCopy: string | null;
+  /** The copy of the worktree's workstream file the sweep made, with its bytes' hash, or null. */
+  workstreamCopy: { path: string; contentHash: string } | null;
+}
+
+function isCopy(value: unknown): boolean {
+  const copy = value as Record<string, unknown> | null;
+  return (
+    copy !== null &&
+    typeof copy === "object" &&
+    typeof copy.path === "string" &&
+    typeof copy.contentHash === "string"
+  );
 }
 
 export function isSweptMark(value: unknown): value is SweptMark {
@@ -23,6 +33,6 @@ export function isSweptMark(value: unknown): value is SweptMark {
     typeof mark === "object" &&
     (mark.state === "retiring" || mark.state === "retired") &&
     ["at", "path", "branch", "head"].every((key) => typeof mark[key] === "string") &&
-    (mark.workstreamCopy === null || typeof mark.workstreamCopy === "string")
+    (mark.workstreamCopy === null || isCopy(mark.workstreamCopy))
   );
 }

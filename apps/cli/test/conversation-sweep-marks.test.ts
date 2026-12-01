@@ -51,7 +51,7 @@ const restore: RestoreData = {
   path: "/work/lervo-fix",
   branch: "lervo/fix-the-footer-1a2b3c",
   head: "0123456789abcdef0123456789abcdef01234567",
-  workstreamCopy: null,
+  workstreamCopy: { path: "/state/copies/wsp_a.json", contentHash: `sha256:${"0".repeat(64)}` },
 };
 
 async function records(path: string): Promise<HostedLaunchRecord[]> {
@@ -123,6 +123,16 @@ describe("the sweep's marks on launch records", () => {
       reason: "already_marked",
     });
     expect((await records(path)).filter((record) => record.swept !== undefined)).toHaveLength(1);
+  });
+
+  it("finds the mark from the workspace ID alone, on a reader's record with no lead record", async () => {
+    const path = await recordsPath();
+    await recordHostedLaunch(path, {
+      ...launch("wsp_a", "reader", "2026-12-01T09:00:00.000Z"),
+      access: "read",
+      swept: { state: "retired", at: "2026-12-01T10:02:00.000Z", ...restore },
+    });
+    await expect(sweptMarkOf(path, "wsp_a")).resolves.toMatchObject({ state: "retired" });
   });
 
   it("clears a retiring mark so the conversation is judged again", async () => {

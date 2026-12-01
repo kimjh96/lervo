@@ -5,7 +5,7 @@
 // `retiredAt`, and go on every record of the workspace, so a join finds them from its ID alone.
 import {
   type HostedLaunchRecord,
-  latestHostedLaunch,
+  hostedLaunchRecordsOf,
   rewriteHostedLaunchRecords,
 } from "./hosted-launch-records.js";
 import type { SweptMark } from "./swept-mark.js";
@@ -90,7 +90,11 @@ export async function clearSweptMark(path: string, workspaceId: string): Promise
   );
 }
 
-/** The sweep's mark on a workspace, or null when it has none. */
+/**
+ * The sweep's mark on a workspace, or null when it has none. Any kept record of the workspace
+ * carries it, so a join finds it from the workspace ID alone, even with no lead record left.
+ */
 export async function sweptMarkOf(path: string, workspaceId: string): Promise<SweptMark | null> {
-  return (await latestHostedLaunch(path, workspaceId))?.swept ?? null;
+  const records = await hostedLaunchRecordsOf(path, workspaceId);
+  return records.findLast((record) => record.swept !== undefined)?.swept ?? null;
 }

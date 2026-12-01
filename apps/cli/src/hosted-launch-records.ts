@@ -214,6 +214,14 @@ export async function markHostedWorkspaceRetired(
   );
 }
 
+/** Every kept record of a workspace, in record order: its lead's, its readers', and its members'. */
+export async function hostedLaunchRecordsOf(
+  path: string,
+  workspaceId: string,
+): Promise<HostedLaunchRecord[]> {
+  return (await readRecords(path)).filter((record) => record.workspaceId === workspaceId);
+}
+
 /** The newest record of a provider's session, or null when Lervo did not prepare it. */
 export async function hostedLaunchOfSession(
   path: string,
