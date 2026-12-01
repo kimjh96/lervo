@@ -197,6 +197,16 @@ export async function recordAgentMemory(
         );
     }
   }
+  // Read again after the awaits above: a writer that read an earlier version never overwrites a
+  // newer one written meanwhile.
+  if (
+    input.expectedContentHash !== undefined &&
+    readKnowledgeStore(storage).items.get(itemId)?.contentHash !== input.expectedContentHash
+  )
+    throw new AgentMemoryError(
+      "agent_memory_superseded",
+      `"${entry.subject}" changed after it was read; read it again.`,
+    );
   const bytes = serializeAgentMemoryEntry(entry);
   const contentHash = sha256(bytes);
   const requestId = `kwr_${sha256(canonicalJson([itemId, contentHash, ledger.version])).slice(7, 31)}`;
