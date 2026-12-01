@@ -11,8 +11,12 @@ import { lookUpSessionAgent, type SessionAgent } from "./session-agent.js";
 
 /** One private record per checkout, next to the capture queue. */
 export const AGENT_MEMORY_UNATTRIBUTED = ".lervo/state/knowledge/agent-memory/unattributed.json";
-/** How long the record of a miss stays after the records read again; the memory is not recovered. */
-export const AGENT_MEMORY_UNATTRIBUTED_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+/**
+ * How long the record of a miss stays after its last failing hook, read again or not: a day, the
+ * window of the commitment gate's `commitment_gate_unchecked` item, so both appear and clear
+ * together. The missed memory itself is never recovered.
+ */
+export const AGENT_MEMORY_UNATTRIBUTED_RETENTION_MS = 24 * 60 * 60 * 1000;
 const MAXIMUM_BYTES = 4096;
 
 /** What a hook that could not tell the agent left undone: a turn's capture, or a delivery. */
@@ -33,15 +37,12 @@ export interface AgentMemoryUnattributed {
 const count = (value: unknown) =>
   typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : null;
 
-/** Whether a recovered record has outlived its retention at `now`, so nothing shows it. */
+/** Whether a record's last failing hook is over a day old at `now`, so nothing shows it. */
 export function agentMemoryUnattributedExpired(
   record: AgentMemoryUnattributed,
   now: Date,
 ): boolean {
-  return (
-    record.recoveredAt !== null &&
-    now.getTime() - new Date(record.recoveredAt).getTime() > AGENT_MEMORY_UNATTRIBUTED_RETENTION_MS
-  );
+  return now.getTime() - new Date(record.lastAt).getTime() > AGENT_MEMORY_UNATTRIBUTED_RETENTION_MS;
 }
 
 /** What this checkout records of hooks that could not tell the agent, or null for none. */
@@ -81,8 +82,8 @@ function writeUnattributed(root: string, record: AgentMemoryUnattributed): Promi
 }
 
 /**
- * Counts one hook that could not tell the agent. A miss after an earlier recovery adds to the
- * same record, so the owner still sees the earlier loss; one past its retention starts anew.
+ * Counts one hook that could not tell the agent. A miss within a day of the last one adds to the
+ * same record, recovered or not, so the owner still sees the earlier loss; a later one starts anew.
  */
 async function noteUnattributed(
   root: string,
