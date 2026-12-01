@@ -36,6 +36,10 @@ Every writer of Lervo knowledge asks `knowledgeOwnerWriteRoute` where to write b
 | Freshness                          | The document edit, committed as before | A `document_proposal` item and `knowledge.proposal.recorded` (`stored`); the document is not written | The candidate stays verified                                                        |
 | Canonicalization and normalization | As before                              | Wait as `knowledge_store_convergence_pending`                                                        | Wait as `knowledge_writer_upgrade_pending`                                          |
 
+Intake plans an owner statement against the store's rules, not the files left in the checkout until its cleanup pull request merges. A rule that is not active reads as absent there, so restating it, or returning to its earlier wording, reactivates it with its event instead of reading as already covered.
+
+A write that changes a rule's profile is decided on the profile its author read. If another write changed that profile since, the request fails as `base_superseded`, whatever its origin, and its writer decides it again on the new profile. A state change therefore never lands without its event, and no write replaces a change it never saw.
+
 Nothing parks a writer: the folder-capacity parking of owner rules is removed. A store that cannot be read leaves the route unknown, so a writer neither guesses `repository` nor writes; convergence reports `knowledge_store_unreadable`.
 
 "One writer" means one writer per store history. Two standalone hosts for one project hold two histories until they merge (see [Merging histories](#merging-histories)).

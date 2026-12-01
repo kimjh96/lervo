@@ -21,6 +21,8 @@ Each step is its own pull request, reviewed by Orin, with CLI release intent.
 
 They ship in the CLI release after 0.75.3, not in 0.75.2. Then Sena runs the migration and one cleanup pull request per repository, lervo first.
 
+Before Sena migrates the first repository, the follow-up to step 4 (plan item `pli_cd614736`) must be merged. That follow-up stores canonicalization and normalization results as proposals and reads their pending documents from the store. Until then, a repository at `store` authority stops all convergence, from assessment through lifecycle verification. A stop of unknown length would leave that repository's documents unassessed and stale with no end date, so it is not accepted even as a temporary state.
+
 ## Documents to update
 
 Each pull request updates what it makes true:
