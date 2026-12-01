@@ -159,7 +159,7 @@ The handler reads only those fields, never `content`, `old_string`, `new_string`
 | `sed -i`, `perl -i`                                                                                                             | Each file operand                                                     |
 | `git mv`, `git rm`                                                                                                              | Each operand                                                          |
 
-An operand that contains `$`, a backquote, or a leading `~` is undetected. `git checkout ... -- <paths>` and `git restore` claim nothing: they return paths toward committed bytes, and reconciliation judges the result. Every other write, such as a formatter, a generator, a package manager, `git apply`, a branch switch, or an MCP tool that writes files, is undetected, and the turn's end claims what it changed.
+An operand that contains `$`, a backquote, or a leading `~` is undetected. `git checkout ... -- <paths>` and `git restore` claim nothing: they return paths toward committed bytes, and reconciliation judges the result. Every other write, such as a formatter, a generator, a package manager, `git apply`, a branch switch, or an MCP tool that writes files, is undetected, and the turn's end claims what it changed. A `git push` and a detached switch or checkout of a remote-tracking branch claim the branch they write or move to instead (under "Branch claims").
 
 A request whose paths all sit inside a lease that expires more than 30 seconds from now answers `allow` after reading the conversation's own assignment, without the scheduler lock. A request that detects no target and nothing undetected answers `allow` without reading state.
 
@@ -241,8 +241,8 @@ Knowledge convergence held a stage refused with `assignment_path_conflict` while
 The hook and the core meet at two levels. The adapter level ships first ([#555](https://github.com/kimjh96/lervo/pull/555)).
 
 - **Adapter level**, in `@lervo/adapter-contract`:
-  - `HostedWriteIntent`: `toolClass` (`file`, `notebook`, or `shell`), `targets` (absolute paths, each a `file` or a `directory`), and `detection` (`exact`, `parsed`, or `undetected`).
-  - `HostedClaimDecision`: `allow`; `deny` with `reason`, the message, at most 2,048 characters; or `defer`.
+  - `HostedWriteIntent`: `toolClass` (`file`, `notebook`, or `shell`), `targets` (absolute paths, each a `file` or a `directory`), `detection` (`exact`, `parsed`, or `undetected`), and `branches`, the branch targets a shell command names, when it names any (under "Branch claims").
+  - `HostedClaimDecision`: `allow` or `defer`, each with an optional `notice` the agent reads as context; or `deny` with `reason`, the message, at most 2,048 characters. The Claude Code adapter prints a notice as the `PreToolUse` answer's `additionalContext` and never as a permission decision.
   - `HostedClaimAnswering`: `writeIntent(toolName, input, workingDirectory)` and `claimAnswer(decision)`, the text the provider's hook prints. An adapter that answers claims also exports them as a light entry, such as `@lervo/adapter-claude/claims`, so the terminal hook runtime loads no adapter runtime.
 - **Core level**: `decideClaim(request)`, where the request is the conversation's `workspaceId`, the `agentId`, `providerSessionId`, `toolUseId` or null, and the intent. It answers `allow`; `deny` with `code`, `paths` (repository-relative), `heldPaths` when the holder's overlapping paths differ from `paths`, `holder`, and `message`; or `defer` with `code`. `holder` is `{agentId, displayName, roleName, origin, workspaceId, conversationTitle, kind}` or null, where `kind` is `lease`, `changed`, or `sealed_change`. It names no expiry: a live lease renews while its holder works, so its expiry is not when the path frees. The hook writes the claim log entry and passes `message` to the adapter as the denial's reason.
 - **The deadline**: finding the conversation and deciding share 12 seconds, and end at most 45 seconds after the hook started: in process, the hook starts with its process, so a launcher's wait for a server counts. Past that, or on any failure other than a refusal, the hook refuses the write as `claim_unverified` with the decision's code as its cause. The answer, its record, and a widening's settle fit below the context server's 20-second run limit and the provider's 60-second claim hook timeout, so neither lets a write go ahead. A claim hook that cannot read its input refuses the write too.
@@ -289,6 +289,66 @@ After the stopped tool's line, the conversation shows a quiet room line without 
 ### When Lervo cannot decide
 
 A decision that takes longer than 12 seconds, or than 45 seconds after the hook started, or a claim that fails for any reason other than a refusal, such as `workforce_busy` after the workforce's retries, is refused as unverified ([ADR-0652](../../../decisions/execution/providers/hooks/0652-refuse-a-write-lervo-could-not-check.md)). The hook denies the write with the code `claim_unverified` and a message that names the paths and the cause, such as `workforce_busy` or `claim_deferred` for the deadline, says nothing was written, and asks the agent to retry. The claim log records a refusal with no holder, and the conversation shows "Arin was stopped at `src/retry.ts` · Lervo could not check it in time". Lervo never lets a write it could not check pass as checked; its slowness costs time, not correctness. A launcher that no context server takes, or whose server lost a claim it committed to, decides the claim in process (launcher version 8); a missing runtime or a failed hook process exits 2, which Claude Code takes as a refusal.
+
+## Branch claims
+
+Path claims cover only uncommitted paths ([ADR-0679](../../../decisions/execution/orchestration/0679-hold-only-uncommitted-changes-and-narrow-the-lease-at-a-turns-end.md)), so nothing claimed a branch. On 2026-12-01 Noel's session in one conversation ran `git switch --detach origin/lervo/agent-memory-design`, committed, and pushed `2b077161b` to pull request 865's branch, while Noel's session in the conversation that owned the pull request still had that branch checked out ([turns that waited](ade-rooms/turns-that-waited.md), "Finding: a second session pushed to PR 865"). A force push from the owning conversation would then have dropped the commit. The claim hook therefore claims a branch, too.
+
+### What claims a branch
+
+The adapter reads a `Bash` statement whose command is `git`, after Git's global options, `-C <dir>` included:
+
+| Form                                                                                      | Branch claimed                                                                                         |
+| ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `git push`, `git push <remote>`                                                           | Where `git push` sends the current branch: `%(push)` of the branch, or the same name on another remote |
+| `git push <remote> <src>`, `HEAD`                                                         | `<src>`'s own branch name; `HEAD` is the current branch                                                |
+| `git push <remote> <src>:<dst>`, `HEAD:<dst>`, `+<src>:<dst>`, `:<dst>`, `--delete <dst>` | `<dst>`, with or without `refs/heads/`                                                                 |
+| `--force`, `-f`, `--force-with-lease[=…]`, `--force-if-includes`                          | As without them                                                                                        |
+| `git switch --detach <start>`, `git switch -d <start>`, `git checkout [--detach] <start>` | `<start>` when Git resolves it to `refs/remotes/<remote>/<branch>`                                     |
+
+The adapter keeps Git's words as written in `HostedBranchTarget`: `operation` (`push` or `detach`), `directory`, `remote`, `source`, `destination`, `resolvable`, and `operand`. The CLI resolves them with Git plumbing in that directory and never contacts a remote. Nothing is claimed for a tag, a source Git cannot find, a push with no refspec from a detached head or a branch with no push destination, a checkout with `--` or several operands, or one that creates a branch (`-b`, `-B`, `-c`, `-C`, `--track`, `--orphan`). Git refuses or ignores each of these, or they write no branch. A target with `resolvable: false` is a shell expansion, a backquote, a pattern refspec, a bare `:`, `--all`, `--branches`, `--mirror`, or `--git-dir`, `--work-tree`, or `--namespace`. Lervo refuses it with `branch_unresolved`, because nothing could check it afterwards, and the message asks the agent to write each branch out.
+
+### Who holds a branch
+
+`findBranchHolders` in `apps/cli/src/branch-holders.ts` is the one holder check. One `git for-each-ref` over `refs/heads` reads each local branch, its upstream, and the worktree that has it checked out. Then:
+
+- **Holders.** A conversation holds branch `<b>` on remote `<r>` when the worktree of its newest generation has `<b>` checked out, or has checked out a branch whose upstream is `<b>` on `<r>`. A push to a URL that no configured remote has matches an upstream on any remote.
+- **Not holders.** A conversation whose newest generation is `removed`, `removing`, `recovery_required`, or `cleanup_eligible` holds nothing, and so does a worktree no conversation owns, such as the owner's main checkout.
+- **The claimant's own conversation.** It never holds against itself, in any of its generations. The same agent leading another conversation does hold: that is the incident.
+
+The base branch, the repository's default branch or `main` and `master` when it names none, is never a branch claim; other rules cover it. A Git `pre-push` hook can call `findBranchHolders` and `droppedByPush` with the refs Git hands it, as a backstop for writers without a provider hook.
+
+### Commits a push would drop
+
+For a push, Lervo also lists the commits on `refs/remotes/<r>/<b>` that the pushed commit lacks, at most 200, and removes every commit reachable from a commit that the worktree's `HEAD` reflog holds, at most 2,000 entries. What remains came from elsewhere, so the push is refused with `branch_commits_dropped`. A rebase or an amend of the worktree's own commits drops nothing, because its reflog held them. The refusal names the conversation whose worktree's `HEAD` reflog holds a dropped commit, when Lervo finds one. This judges the remote-tracking branch as this host last fetched it: a commit nobody fetched is not seen, and `--force-with-lease` without a value protects against the same snapshot.
+
+### Order and the message
+
+The branch check runs first in `decideClaim`, before the call's paths, and the first refusal stops the whole call. The message names the branch and the conversation that holds it, with its title and workspace ID, its agent, and that agent's worktree. It then says what to do next: mention the agent in the room with the needed change, or wait until that conversation is retired.
+
+> Lervo stopped this push. Branch `lervo/log-format` on `origin` belongs to the conversation "Log format" (`wsp_c87e…`), where Arin (Developer) has it checked out in `/…/log-format`. Two conversations writing one branch overwrite each other's commits. Do not push to it another way. Mention @Arin in the room with the change you need, or wait until that conversation is retired.
+
+A detach reads "Lervo stopped this switch" and "Do not start work on it another way". When the holder is the claimant's own agent in another session, a mention would not reach it. The message then says that the change belongs in that conversation, and the agent says so in its answer, or waits until that conversation is retired.
+
+### When a branch claim cannot decide
+
+A call that writes a branch and no path, of a session whose conversation Lervo found, goes ahead when the claim does not decide in time or fails. This applies, for example, to `workforce_busy` or the 12-second deadline. Lervo does not let it pass as checked:
+
+1. The answer carries a notice that the branch was not checked, with the cause, and that Lervo checks it at the next tool call or when the turn ends.
+2. The claim log records a deferral with the branch target, which shows as the conversation's `claim_deferred` room line.
+3. At the session's next claim hook, whatever its tool, Lervo judges each such deferral as it stands now:
+   - It checks the holders, then what a push replaced. That comes from the newest `update by push` entry in the remote-tracking branch's reflog since the deferral, and from the entry before it.
+   - The answer carries an after-the-fact notice of what it found, or that it found nothing, and the entries move to `resolved`.
+   - A check that does not finish at least 1 second before the claim's deadline marks nothing and runs again at the next call.
+4. The `Stop`'s first run does the same and blocks once on a finding. A clean check resolves without blocking.
+
+A call that also writes a path is refused as `claim_unverified`, as before, and so is a branch call whose conversation Lervo did not find in time, since nothing could record what went ahead. A session that writes for no conversation, such as the owner's terminal in a main checkout, claims no branch.
+
+### State and failure meaning
+
+- **No new event.** `assignment.claim.refused`'s `code` is an enum that released readers validate, so a branch code needs an event schema version of its own. Until then, a branch refusal records no event and holds no lease.
+- **The claim log.** Its entries gain `branch`: the `HostedBranchTarget` as read, plus the resolved `remote` and branch `name`, or null where Lervo had not resolved them. A branch entry's `paths` are empty, and its room line names the branch where a path's line names the path. Reconciliation leaves branch entries alone. The log stays host-local and owner-only, and branch names and command words never reach an event or the Hub.
+- **A missing entry.** Recording is bounded at 500 ms, so a missing entry does not mean nothing was refused or deferred. A refusal still stopped its call, and a deferral without its entry is not checked afterwards.
 
 ## Reconciliation
 
@@ -433,6 +493,9 @@ The [craft rules](ade-craft.md) apply: finished work shows nothing, and only wha
 | `outside_responsibility`          | The path is outside the lead's responsibility paths. The write stopped.                                                |
 | `path_outside_workspace`          | The path is inside another checkout of the repository. The write stopped.                                              |
 | `lease_path_limit`                | The lease holds 10,000 entries and cannot coalesce without overlapping another holder. The write stopped.              |
+| `branch_held`                     | Another live conversation's worktree has the branch checked out or tracks it. The push or switch stopped.              |
+| `branch_commits_dropped`          | The push would drop commits its worktree never had. Nothing was pushed.                                                |
+| `branch_unresolved`               | Lervo cannot read which branch the command writes without running it. Nothing ran.                                     |
 | `claim_deferred`                  | The cause an unverified refusal names when Lervo could not decide in time. Earlier cores let the write go ahead.       |
 | `claim_unverified`                | Lervo could not decide a claim in time or failed. The write was refused, nothing was written, and the agent may retry. |
 | `claim_unresolved`                | A changed path still conflicted after `Stop`'s second run. Sealing refuses until it resolves.                          |
@@ -469,9 +532,14 @@ Each check reads the core's records, not only what the conversation shows.
   - A knowledge convergence stage held by an overlapping conversation resumes when the conversation seals and integrates, and one that overlaps nothing never waits.
 - **Slice 2.** Seal refuses a dirty or unresolved worktree. A passed seal records `agent.workspace.sealed` and `assignment.completed`, and generation 1 stays `integration_pending` while generation 2 is `active`. B's claim of a path that A's sealed change touched is refused with `path_awaiting_integration` until that change integrates, and so is a convergence claim. A turn that writes after the seal request does not change what is sealed. The next generation starts with no paths. Retire refuses while the seal waits and otherwise records `assignment.cancelled`. With the gate closed, retiring a conversation that recorded a change still cancels its lease, moves its records to `removed`, and deletes its changes file, and so does a retire after the worktree was removed by force. The upgrade's sweep retires a conversation whose worktree directory is gone and unregistered with `conversation_worktree_gone`, keeps one whose directory exists or that Git still registers, and changes nothing in a repository where no conversation coordinated.
 - **Slice 3.** Two sealed conversations integrate into one batch with one `assignment.integration.recorded` and one compare-and-swap advance. A fake forge sees one pull request updated, never two. A text conflict records `integration_conflict`, and the source stays sealed; a later generation that contains it supersedes it, and the batch receives both changes. The integrator's lease does not block the sealed conversation's next generation. A new conversation started while the batch is open has the batch's tip as its base. No push forces.
+- **Branch claims.** Each push form (no refspec, explicit refspec, `HEAD:<dst>`, force, deletion), a detached switch and a checkout of a remote-tracking branch, another conversation that has the branch checked out, and one that tracks it are each refused with the holder named. The same conversation, a retired conversation, and the base branch claim nothing, and neither does an unrelated `git` command. An unresolvable push is refused with `branch_unresolved`. A force push that would drop another conversation's commit is refused, naming that conversation, until the worktree brings the commit in. A branch claim that cannot decide goes ahead with a notice and a `deferred` entry, and the next claim hook and the `Stop`'s first run report what it found and resolve the entry.
 - **Slice 4.** Each line, the amber sign, and the sidebar row are checked in the real app, in light and dark ([craft rules](ade-craft.md), rule 17).
 
 ## Open items
+
+- A branch refusal's event: `assignment.claim.refused` with a branch code and a keyed branch digest, which takes an event schema version.
+- `gh pr checkout`, `git checkout -b <new> <remote>/<b>`, and `git switch -c <new> <remote>/<b>` start a branch that tracks another conversation's branch without claiming it; the push claim refuses their first push.
+- The Codex adapter reads no claims yet, so a Codex session claims no branch.
 
 - Hub-coordinated growing leases: widening a Hub reservation as the local lease grows, so clones on two hosts coordinate through the Hub, and two hosts pushing one batch branch.
 - A claim on a path that an integrated change touched after the workspace's base is allowed. Whether a claim should first require the branch to include the batch is open.
