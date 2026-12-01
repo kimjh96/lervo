@@ -47,10 +47,13 @@ export type AgentMemoryWaitEvent = (typeof AGENT_MEMORY_WAIT_EVENTS)[number];
 /**
  * What an open commitment waits on: an event and the anchor it happens on, such as `ci_completed`
  * on a pull request and its head. `room_answered` names the agent whose answer is awaited, and the
- * conversation, instead of an anchor. `since` is when the wait was recorded. `ci_completed`,
- * `review_commented`, and `room_answered` are events: only one after `since` ends the wait.
- * `pr_merged`, `pr_closed`, and `tag_published` are states: the wait ends once the state holds,
- * even when it held before `since` (ADR-0696).
+ * conversation, instead of an anchor. `since` is when the wait began: when the agent recorded it,
+ * or when the turn it was captured from started. Only `review_commented` and `room_answered` are
+ * events, so only one after `since` ends the wait. The rest are states and end it once they hold,
+ * whenever that happened (ADR-0696): `ci_completed` once every check on the pull request's current
+ * head, or on the anchor's `commit` when it names one, has finished, so a run that finishes on an
+ * older head never ends it; `pr_merged`, `pr_closed` (closed without merging), and
+ * `tag_published` once the pull request or tag is so.
  */
 export interface AgentMemoryWait {
   event: AgentMemoryWaitEvent;

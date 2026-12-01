@@ -1,6 +1,6 @@
 // The claim contract between the pre-tool hook and the core's decision (Lervo ADE coordination,
 // "The claim contract"): the request a write makes, and the decision with its holder.
-import type { HostedClaimAnswering } from "@lervo/adapter-contract";
+import type { HostedBranchTarget, HostedClaimAnswering } from "@lervo/adapter-contract";
 
 /** The conversation a session writes for, and the agent whose lease its claims widen. */
 export interface WritingSession {
@@ -37,7 +37,10 @@ export interface ClaimRefusalGroup {
   readonly holder: { readonly agentId: string; readonly workspaceId: string | null } | null;
 }
 
-/** Who holds a refused path: a live lease, another conversation's changed bytes, or a sealed change. */
+/**
+ * Who holds a refused path or branch: a live lease, another conversation's changed bytes, a sealed
+ * change, or another conversation's worktree that has the branch checked out or tracks it.
+ */
 export interface ClaimHolder {
   readonly agentId: string;
   readonly displayName: string;
@@ -46,21 +49,44 @@ export interface ClaimHolder {
   readonly origin: "team" | "lervo" | "unknown";
   readonly workspaceId: string | null;
   readonly conversationTitle: string | null;
-  readonly kind: "lease" | "changed" | "sealed_change";
+  readonly kind: "lease" | "changed" | "sealed_change" | "branch";
   /**
    * For `changed`: the holder's worktree, and the uncommitted change Lervo saw there just before
-   * judging, or null when it could not look in time. Absent for other kinds.
+   * judging, or null when it could not look in time. For `branch`: the worktree that has the
+   * branch checked out or tracks it. Absent for other kinds.
    */
   readonly worktree?: string | null;
   readonly seen?: { readonly file: string; readonly change: string } | null;
 }
 
 /**
+ * A branch a refusal or a deferral names (Lervo ADE coordination, "Branch claims"): the target as
+ * the command named it, and the branch Lervo resolved it to, when it did.
+ */
+export interface ClaimBranch {
+  readonly target: HostedBranchTarget;
+  readonly remote: string | null;
+  /** Null when Lervo could not resolve the target, as for an unresolvable push. */
+  readonly name: string | null;
+  /**
+   * For a deferral, the remote-tracking branch's tip before the call ran, or null when it did not
+   * exist; the check afterwards finds the push that replaced exactly this tip.
+   */
+  readonly trackingBefore?: string | null;
+  /** For a deferral, the commit a push sends, or null for a deletion or a detach. */
+  readonly sourceCommit?: string | null;
+  /** For a deferral, the branch checked out where the command ran, or null on a detached head. */
+  readonly currentBranch?: string | null;
+}
+
+/**
  * The core's answer to a claim (Lervo ADE coordination, "The claim contract"). A refusal names
- * its code, the repository-relative paths, the holder, and the message the agent receives.
+ * its code, the repository-relative paths, the holder, and the message the agent receives; a
+ * branch's refusal names the branch and no path. An allowed or deferred call may carry a notice
+ * for the agent, and a deferred branch claim names the branches Lervo checks afterwards.
  */
 export type ClaimDecision =
-  | { readonly decision: "allow" }
+  | { readonly decision: "allow"; readonly notice?: string }
   | {
       readonly decision: "deny";
       readonly code: string;
@@ -71,8 +97,14 @@ export type ClaimDecision =
       readonly message: string;
       /** The other holders' refusals of the same request, which the message does not name. */
       readonly otherRefusals?: readonly ClaimRefusalGroup[];
+      readonly branch?: ClaimBranch;
     }
-  | { readonly decision: "defer"; readonly code: string };
+  | {
+      readonly decision: "defer";
+      readonly code: string;
+      readonly notice?: string;
+      readonly branches?: readonly ClaimBranch[];
+    };
 
 /** Claims a write for the session's conversation: the core's claim decision. */
 export type WriteClaimer<Session extends WritingSession = WritingSession> = (

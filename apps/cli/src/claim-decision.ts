@@ -1,6 +1,7 @@
-// The core's claim decision (Lervo ADE coordination, "The claim contract"): a write inside the
-// conversation's own lease answers at once; a new path widens the lease under the scheduler lock;
-// a conflict denies with the holder and the message; any failure defers to the turn's end.
+// The core's claim decision (Lervo ADE coordination, "The claim contract"): a branch another
+// conversation holds refuses first; a write inside the conversation's own lease answers at once;
+// a new path widens the lease under the scheduler lock; a conflict denies with the holder and the
+// message; any failure defers to the turn's end.
 import {
   conversationLeaseCovers,
   conversationLeaseHolderWorkspaceIds,
@@ -14,6 +15,7 @@ import {
 } from "@lervo/agent-workforce";
 import { openProjectStorage } from "@lervo/project-storage";
 
+import { decideBranchClaim } from "./branch-claim.js";
 import { CLAIM_DEFERRED, type ClaimDecision, type WriteClaimRequest } from "./claim-contract.js";
 import { claimWriterSessionId, type ClaimingConversation } from "./claim-conversation.js";
 import { CLAIM_STORE_BUSY_MS, deferralCode, guardBeforeLock } from "./claim-deferral.js";
@@ -216,6 +218,17 @@ async function widen(
 
 async function decide(request: ConversationClaimRequest, now: Date): Promise<ClaimDecision> {
   const { session } = request;
+  // A branch another conversation holds refuses the whole call before its paths are judged.
+  const branches = request.intent.branches ?? [];
+  if (branches.length !== 0) {
+    const claimant = {
+      repositoryRoot: session.repositoryRoot,
+      conversationId: session.workspaceId,
+      agentId: session.agentId,
+    };
+    const refused = await decideBranchClaim(claimant, branches, request.signal);
+    if (refused !== null) return refused;
+  }
   const located = await locateClaimTargets(request.intent.targets, session.worktree);
   if (located.otherCheckout.length !== 0) return refuseOtherCheckout(request, located, now);
   if (located.inside.length === 0) return ALLOW;

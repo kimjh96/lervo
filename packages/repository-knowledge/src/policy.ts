@@ -103,6 +103,20 @@ export function workstreamFreshnessPolicy(
     : { ...policy.workstream };
 }
 
+/**
+ * ADR-0687 authority precedence: `knowledge.authority` tells readers without a store, CI and a
+ * fresh clone, where the repository's Lervo knowledge is. Only the cleanup pull request sets it.
+ */
+function knowledgeSectionValid(value: unknown): boolean {
+  if (value === undefined) return true;
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  const section = value as Record<string, unknown>;
+  return (
+    Object.keys(section).every((key) => key === "authority") &&
+    (section.authority === "repository" || section.authority === "store")
+  );
+}
+
 export function validateRepositoryKnowledgePolicy(value: unknown): RepositoryKnowledgePolicy {
   const item = value as Partial<RepositoryKnowledgePolicy> | null;
   const publication = item?.publication ?? defaultRepositoryKnowledgePolicy.publication;
@@ -139,7 +153,8 @@ export function validateRepositoryKnowledgePolicy(value: unknown): RepositoryKno
     !Number.isSafeInteger(item.limits.maxTotalBytes) ||
     item.limits.maxTotalBytes < 1 ||
     !workstreamPolicyValid(item.workstream) ||
-    !documentFreshnessPolicySectionValid(item.documentFreshness)
+    !documentFreshnessPolicySectionValid(item.documentFreshness) ||
+    !knowledgeSectionValid(item.knowledge)
   ) {
     throw new RepositoryKnowledgeError(
       "knowledge_source_unsafe",
@@ -183,4 +198,19 @@ export async function loadRepositoryKnowledgePolicy(
       { cause: error },
     );
   }
+}
+
+/**
+ * The `knowledge.authority` this checkout's policy names (ADR-0687 authority precedence): what CI
+ * and a host without the project's store read. A repository without a policy holds its knowledge.
+ */
+export async function loadRepositoryKnowledgeAuthority(
+  root: string,
+): Promise<"repository" | "store"> {
+  try {
+    await readFile(resolve(root, ".lervo/knowledge/policy.yaml"));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return "repository";
+  }
+  return (await loadRepositoryKnowledgePolicy(root)).knowledge?.authority ?? "repository";
 }

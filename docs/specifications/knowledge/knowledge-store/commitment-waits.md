@@ -1,0 +1,38 @@
+# Commitment waits
+
+Status: `proposed`
+As of: 2026-12-01
+
+This page holds the detailed rules of [ADR-0696](../../../decisions/coordination/conversations/agent-organization/0696-let-agents-finish-what-they-take-without-being-woken.md) part 2 for when a commitment's wait ends, how a hand-off bounds each holder's comments, and how the forge is polled. The ADR states the decision; this page states the rules the gate and event resume apply.
+
+## When a wait ends
+
+A wait records when it began (`since`).
+
+- `review_commented` and `room_answered` are events, so they end it only when they happen strictly after that time. A wait captured from a turn begins when that turn started, so a review or an answer that arrived during the turn ends it rather than being missed, while the answer that started the turn does not.
+- A review or comment ends a `review_commented` wait unless a session of the agent holding the commitment at that moment made it. An earlier holder's comment from while it held the commitment is excluded, such as its request for re-review, but its review after the hand-off counts like anyone's. Each giver's `decision` version names its receiver on the same subject and records when it passed the commitment on, so the check follows that chain back from the current holder to each holder's period, with no new field. A period begins when the commitment was handed to that holder and ends when that holder handed it on; the first holder's period has no start, because `since` already bounds it, and the current holder's has no end. So the current holder's review from before it received the commitment counts too. `hand` writes the receiver's commitment and the giver's `decision` with one hand-off time, so the periods meet exactly. The walk visits each hand-off version once, so a commitment that returns to an earlier holder (A to B to A) ends the walk, and both of A's periods are excluded. Every agent posts through the same forge account, so the author on the forge cannot tell them apart; the `PostToolUse` hook that sees the agent's own `gh` call records it as that agent's. A review or comment found only by polling, with no session it is attributed to, ends the wait.
+- `ci_completed`, `pr_merged`, `pr_closed`, and `tag_published` are states, so a wait on them ends as soon as the state holds, even when it held before the wait was recorded. `ci_completed` is the state of one head: a run that finishes on an older head after a push does not end it, and checks that finished on the current head before `since` do. A head with no checks yet does not end it, because the forge creates checks a few seconds after a push. A head that still has none 10 minutes after the wait began, such as when path filters skipped every workflow, makes the wait unchecked with the reason `no_checks`, never ended.
+
+## A hand-off that was not finished
+
+When one commitment is held by two agents with no giver's `decision` linking them, because `hand`'s second write failed, the receiver's wait is unchecked with the reason `handoff_incomplete`, never ended by the giver's comments. Two agents hold one commitment when their commitments share the subject and an identical `waitsOn`, `since` included, which `hand` copies; the same subject alone can be two agents' separate work.
+
+## A wait that could not be checked
+
+A wait that could not be checked keeps the commitment waiting, so the gate does not refuse a turn on it. It is not a silent pass: the anchor check records why it could not check, and session start names the wait as unchecked until a later check finds its outcome.
+
+## Forge polling
+
+The product owner decided this bounded poll on 2026-12-01 ([ADR-0696](../../../decisions/coordination/conversations/agent-organization/0696-let-agents-finish-what-they-take-without-being-woken.md) part 2).
+
+- GitHub tells a client that CI finished only by webhook, which a local core cannot receive, or by being asked.
+- The bound: the core asks only while at least one open commitment waits on a forge event. It uses one request per interval for all waited anchors, every 60 seconds, so at most 60 requests an hour, about 1% of the 5,000-an-hour limit the anchor check shares.
+- The poll stops when no commitment waits. `gh run watch` is not used, because it asks every 3 seconds per run.
+
+A forge poll that fails, such as when `gh` is missing or the forge is unreachable, records the anchor check's `anchor_forge_unavailable` attention item once and stops until the next waited commitment. The commitment stays waiting, and its next anchor check finds the run's outcome.
+
+## Verification
+
+A `ci_completed` wait recorded after the current head's checks finished is actionable at once; a run finishing on an older head after a push leaves it waiting. A merged pull request ends a `pr_merged` wait and never a `pr_closed` one. A review posted during the turn that captured the wait ends it; the first holder's own comment in the turn that captured its commitment, such as a request for re-review, and the answer that started the turn do not. After a hand-off, the giver's "please re-review" comment from before the hand-off does not end the receiver's wait, and a review the giver posts after the hand-off does. A commitment handed from A to B and back to A excludes A's comments from both of A's periods. A review the receiver posted before it received the commitment ends its wait. In A to B to A, A's second period starts at the hand-off from B. Two agents with commitments on the same subject but different waits are not reported as `handoff_incomplete`. A hand-off whose giver's `decision` was not written leaves the receiver's wait unchecked with `handoff_incomplete`. A `ci_completed` wait recorded right after a push, before any check exists, stays waiting, and becomes unchecked with `no_checks` if none appears within 10 minutes.
+
+With the forge unreachable, every turn end the gate allows names each unchecked wait and its reason, not only the first.
