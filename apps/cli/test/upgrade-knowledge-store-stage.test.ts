@@ -45,13 +45,12 @@ describe("the lervo upgrade knowledge-store stage", () => {
       reason: "knowledge_store_convergence_pending",
       requested: true,
     });
-    // Restore is not ready yet in this release, so the move waits for it next.
-    expect(await inspectKnowledgeStoreStage(root, true)).toMatchObject({
+    expect(await inspectKnowledgeStoreStage(root, true, { restoreReady: false })).toMatchObject({
       disposition: "lervo_debt",
       reason: "knowledge_store_restore_pending",
     });
-    // Proposals wait for the commit gate that offers them.
-    expect(await inspectKnowledgeStoreStage(root, true, { restoreReady: true })).toMatchObject({
+    // Proposals wait for the commit gate that offers them, which this release does not have yet.
+    expect(await inspectKnowledgeStoreStage(root, true)).toMatchObject({
       disposition: "lervo_debt",
       reason: "knowledge_store_proposal_offering_pending",
     });

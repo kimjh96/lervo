@@ -23,6 +23,7 @@ import { readTerminalKnowledgeLifecycleCacheEntry } from "./terminal-knowledge-l
 import { readRepositoryHealth } from "./repository-health-reader.js";
 import { readCasRetentionAttention } from "./cas-retention-attention.js";
 import { readKnowledgeStoreViewAttention } from "./knowledge-store-view-attention.js";
+import { pendingKnowledgeProposalsAt } from "@lervo/repository-knowledge-runtime";
 import { readWakeChannelAttention } from "./wake-channel-attention.js";
 import { observeCliResidents } from "./cli-resident-inspection.js";
 import { roomRoutingPath } from "./room-routing-store.js";
@@ -73,6 +74,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       unreadableRoomRouting,
       foreignWorktrees,
       conversationCleanup,
+      pendingKnowledgeProposals,
     ] = await Promise.all([
       input.cachedSourcesOnly
         ? readHealthWorkstream(storage)
@@ -122,6 +124,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       readUnreadableRouting(roomRoutingPath(), observedAt),
       readForeignWorktrees(input.repositoryRoot, storage.manifest.projectId),
       readConversationCleanupReport(conversationCleanupReportPath()).catch(() => null),
+      pendingKnowledgeProposalsAt(input.repositoryRoot),
     ]);
     const workstream = workstreamObservation.snapshot;
     const workstreamFreshness =
@@ -169,6 +172,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       instructionCapture,
       knowledgeConvergence: convergence,
       heldEffects,
+      pendingKnowledgeProposals,
       staleGitIndexLock: gitIndexLock,
       unreadableRoomRouting,
       foreignWorktrees,

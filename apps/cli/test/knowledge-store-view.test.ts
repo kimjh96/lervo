@@ -9,6 +9,7 @@ import {
 } from "@lervo/project-storage";
 import {
   canonicalJson,
+  KNOWLEDGE_FROZEN_LIST_END,
   sha256,
   type DocumentFreshnessCandidateV1,
 } from "@lervo/repository-knowledge";
@@ -18,6 +19,7 @@ import {
   readKnowledgeContent,
   readKnowledgeOwnerWriteRoute,
   readKnowledgeStore,
+  pendingKnowledgeProposalsAt,
   readKnowledgeStoreViewSkips,
   writeKnowledge,
 } from "@lervo/repository-knowledge-runtime";
@@ -533,6 +535,36 @@ describe("convergence under store authority", () => {
     location = await sync(root);
     expect(await exists(join(location.viewRoot, RECORD))).toBe(false);
     expect(git(location.viewRoot, "ls-files", "-s", "tool.sh")).toMatch(/^100755 /u);
+  });
+
+  it("names the frozen-list line a proposal must delete, and shows a pending proposal as debt", async () => {
+    const root = await moved();
+    // The cleanup wrote the frozen list; add the guide to it, as one Prettier skipped before.
+    const ignore = await readFile(join(root, ".prettierignore"), "utf8");
+    await writeFile(
+      join(root, ".prettierignore"),
+      ignore.replace(KNOWLEDGE_FROZEN_LIST_END, `/docs/guide.md\n${KNOWLEDGE_FROZEN_LIST_END}`),
+    );
+    git(root, "commit", "--quiet", "-am", "chore: freeze the guide");
+    const location = await sync(root);
+    await writeFile(join(location.viewRoot, "docs/guide.md"), "# Guide\n\nProposed.\n");
+    await write(location.viewRoot, "docs/new.md", "# New\n");
+    await harvestOnly(root, location);
+    const stored = await proposals(root);
+    expect(stored.find((proposal) => proposal.path === "docs/guide.md")).toMatchObject({
+      frozenListRemovals: ["docs/guide.md"],
+    });
+    expect(stored.find((proposal) => proposal.path === "docs/new.md")).toMatchObject({
+      frozenListRemovals: [],
+    });
+    expect(await pendingKnowledgeProposalsAt(root)).toMatchObject({
+      count: 2,
+      byKind: { freshness: 0, normalization: 0, canonicalization: 2 },
+    });
+    // A commit that applies the guide's proposal leaves only the other one pending here.
+    await writeFile(join(root, "docs/guide.md"), "# Guide\n\nProposed.\n");
+    git(root, "commit", "--quiet", "-am", "docs: apply the proposal");
+    expect(await pendingKnowledgeProposalsAt(root)).toMatchObject({ count: 1 });
   });
 
   it("runs convergence in the view under store authority and retires the view after a restore", async () => {
