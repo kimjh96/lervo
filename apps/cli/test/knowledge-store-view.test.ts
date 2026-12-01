@@ -482,6 +482,27 @@ describe("convergence under store authority", () => {
     ]);
   });
 
+  it("reads the base's proposal hashes again when another writer rewrites one with the same content", async () => {
+    const root = await moved();
+    let location = await sync(root);
+    const text = "# Guide\n\nShared.\n";
+    await writeFile(join(location.viewRoot, "docs/guide.md"), text);
+    await harvest(root);
+    // Another checkout stores the same bytes under its own digest: the item hash changes, the
+    // document does not, and the view must still harvest its next change instead of racing.
+    await storeProposal(root, text);
+    location = await sync(root);
+    await writeFile(join(location.viewRoot, "docs/guide.md"), "# Guide\n\nShared, then mine.\n");
+    expect(await harvestOnly(root, location)).toMatchObject({
+      status: "stored",
+      raced: 0,
+      proposals: 1,
+    });
+    expect(await proposals(root)).toEqual([
+      expect.objectContaining({ text: "# Guide\n\nShared, then mine.\n" }),
+    ]);
+  });
+
   it("drops moved files the store does not hold from the base and keeps a file's mode", async () => {
     const root = await moved({ cleanup: false });
     await writeFile(join(root, "tool.sh"), "#!/bin/sh\necho old\n", { mode: 0o755 });
