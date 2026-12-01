@@ -30,6 +30,7 @@ import {
   readInstructionApplyFailures,
   readKnowledgeContent,
   readKnowledgeStore,
+  readStoreInstructionPlanning,
   writeKnowledge,
 } from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -285,6 +286,85 @@ describe("intake routed by knowledgeOwnerWriteRoute (ADR-0687, rollout step 4)",
       // The replaced rule's text stays in the store for a restore.
       expect(ledger.items.get(oldRuleId)).toMatchObject({ kind: "owner_rule" });
     });
+  });
+
+  it("supersedes a dormant rule the statement names, in the version that publishes it", async () => {
+    const root = await clone();
+    await migrate(root);
+    await withStore(root, (storage) =>
+      changeKnowledgeRule(storage, {
+        ruleId: oldRuleId,
+        request: {
+          kind: "state",
+          toState: "dormant",
+          reason: "scope_unmatched",
+          by: "lervo",
+          evidenceRefs: ["evt_lastmatch01"],
+        },
+      }),
+    );
+    const candidate = await storeCandidate(root, {
+      ...statement,
+      operation: "replace",
+      statement: `Resolve Mac and WSL conflicts without restricting work to one host; this replaces ${oldRuleId}.`,
+      replaces: [`docs/instructions/generated/${oldRuleId}.md`],
+    });
+    expect(
+      await applyStoredInstructionCandidates({ repositoryRoot: root, now: () => new Date() }),
+    ).toEqual({ applied: 1, deferred: 0 });
+    await withStore(root, async (storage) => {
+      // A dormant rule could come back when its scope matches, next to the rule that replaced it,
+      // so the owner's naming it supersedes it like an active one.
+      expect(
+        storage.events
+          .list({ afterSeq: 0, limit: 500, types: ["knowledge.rule.state_changed"] })
+          .map((event) => event.payload)
+          .slice(1),
+      ).toEqual([
+        expect.objectContaining({ ruleId: candidate.ruleId, version: 3, toState: "active" }),
+        expect.objectContaining({
+          ruleId: oldRuleId,
+          version: 3,
+          fromState: "dormant",
+          toState: "superseded",
+          by: "owner",
+          reason: "newer_statement",
+          supersededBy: candidate.ruleId,
+        }),
+      ]);
+    });
+  });
+
+  it("plans a rule whose stored profile cannot be read as not in force", async () => {
+    const root = await clone();
+    await migrate(root);
+    await withStore(root, async (storage) => {
+      const bytes = new TextEncoder().encode('{"state":"dormant"}\n');
+      await writeKnowledge(storage, {
+        request: {
+          requestId: `kwr_${"5".repeat(24)}`,
+          origin: "lervo",
+          baseVersion: readKnowledgeStore(storage).version,
+          afterRequestIds: [],
+          changes: [
+            {
+              itemId: knowledgeRuleProfileItemId(oldRuleId),
+              kind: "rule_profile",
+              contentHash: sha256(bytes),
+            },
+          ],
+        },
+        contents: new Map([[sha256(bytes), bytes]]),
+        writer: "local",
+      });
+    });
+    const planning = (await readStoreInstructionPlanning(root))!;
+    const path = `docs/instructions/generated/${oldRuleId}.md`;
+    // Delivery does not deliver it, so restating it is a new statement, never already covered;
+    // a statement can still name it as replaced.
+    expect(planning.inactiveRuleIds.has(oldRuleId)).toBe(true);
+    expect(await planning.readTarget(path)).toBeNull();
+    expect(await planning.readRule(path)).toBe(oldRule);
   });
 
   it("holds a rule in a clone whose writer is older, says so, and applies it after the upgrade", async () => {

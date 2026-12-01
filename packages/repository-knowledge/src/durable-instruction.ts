@@ -200,6 +200,11 @@ export async function createDurableInstructionPlan(input: {
    * The repository's file by default; the knowledge store once it holds the owner rules.
    */
   readRule?: (path: string) => Promise<string | null>;
+  /**
+   * Reads the planned rule's own current text, when that differs from `readRule`: in the store, a
+   * dormant rule can still be replaced, but restating it is a new statement that reactivates it.
+   */
+  readTarget?: (path: string) => Promise<string | null>;
 }): Promise<DurableInstructionPlan> {
   const readRule =
     input.readRule ?? ((path: string) => existingContent(input.repositoryRoot, path));
@@ -264,7 +269,7 @@ export async function createDurableInstructionPlan(input: {
   const rule = ruleOperation({
     targetPath,
     content,
-    current: await readRule(targetPath),
+    current: await (input.readTarget ?? readRule)(targetPath),
   });
   const status = rule.action === "unchanged" && replacedPaths.length === 0 ? "current" : "ready";
   const operations = [rule, ...replacements.operations];

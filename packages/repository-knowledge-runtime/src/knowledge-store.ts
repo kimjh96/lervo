@@ -28,7 +28,9 @@ export type KnowledgeStoreErrorCode =
   | "knowledge_content_missing"
   | "knowledge_acknowledgement_invalid"
   | "knowledge_rule_missing"
-  | "knowledge_rule_change_refused";
+  | "knowledge_rule_change_refused"
+  /** Another write changed the rule's profile on every attempt; nothing was stored. */
+  | "knowledge_write_raced";
 
 export class KnowledgeStoreError extends Error {
   constructor(

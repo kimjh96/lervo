@@ -165,7 +165,8 @@ export async function intakeDurableInstruction(input: {
         requestDigest: sha256(input.request),
         resolverResultDigest: grounding.resolverResultDigest,
         instruction: grounding.durableInstruction,
-        ...(store === null ? {} : { readRule: store.readRule }),
+        // A restated inactive rule plans as ready, so it is stored and reactivated, not current.
+        ...(store === null ? {} : { readRule: store.readRule, readTarget: store.readTarget }),
       });
     } catch (error) {
       // Unusable rule text is retried in the background instead of dropping the owner's rule.

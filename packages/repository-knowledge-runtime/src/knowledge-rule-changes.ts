@@ -211,8 +211,8 @@ export async function changeKnowledgeRule(
     if (changed !== "base_superseded") return changed;
     if (attempt >= PROFILE_ATTEMPTS)
       throw new KnowledgeStoreError(
-        "knowledge_rule_change_refused",
-        `Rule ${input.ruleId}'s profile kept changing under the change; it was not stored.`,
+        "knowledge_write_raced",
+        `Rule ${input.ruleId}'s profile changed under each of ${PROFILE_ATTEMPTS} attempts; the change was not stored.`,
       );
   }
 }

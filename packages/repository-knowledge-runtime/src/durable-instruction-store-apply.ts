@@ -46,14 +46,17 @@ export async function applyDurableInstructionByRoute(input: {
   const { candidate } = input;
   if (input.storage.manifest.projectId !== candidate.projectId)
     throw new Error("The durable-instruction candidate belongs to another project.");
+  // Planned against the store's rules: a restated inactive rule plans as ready, and a dormant
+  // rule the statement names is superseded.
+  const store = (await storeInstructionPlanning(input.storage))!;
   const plan = await createDurableInstructionPlan({
     repositoryRoot: input.repositoryRoot,
     projectId: candidate.projectId,
     requestDigest: candidate.requestDigest,
     resolverResultDigest: candidate.resolverResultDigest,
     instruction: candidate.instruction,
-    // Planned against the store's rules; a rule that is not active reads as absent.
-    readRule: (await storeInstructionPlanning(input.storage))!.readRule,
+    readRule: store.readRule,
+    readTarget: store.readTarget,
   });
   const rule = plan.operations[0];
   if (

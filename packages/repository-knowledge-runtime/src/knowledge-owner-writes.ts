@@ -151,10 +151,15 @@ export async function writeOwnerKnowledgeRule(
   for (let attempt = 1; ; attempt += 1) {
     const decision = await attemptOwnerKnowledgeRule(storage, input);
     if (decision.outcome !== "rejected") return decision;
-    if (decision.failureCode !== "base_superseded" || attempt >= OWNER_WRITE_ATTEMPTS)
+    if (decision.failureCode !== "base_superseded")
       throw new KnowledgeStoreError(
         "knowledge_content_invalid",
         `Owner rule ${input.ruleId} was not stored (${decision.failureCode}).`,
+      );
+    if (attempt >= OWNER_WRITE_ATTEMPTS)
+      throw new KnowledgeStoreError(
+        "knowledge_write_raced",
+        `Owner rule ${input.ruleId}'s profile changed under each of ${OWNER_WRITE_ATTEMPTS} attempts; it was not stored, and the statement is tried again.`,
       );
   }
 }

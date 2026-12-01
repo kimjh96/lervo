@@ -109,7 +109,7 @@ async function materializeInstruction(input: {
     requestDigest: capture.promptDigest,
     resolverResultDigest: sha256(canonicalJson(assessment)),
     instruction: assessment.durableInstruction,
-    ...(store === null ? {} : { readRule: store.readRule }),
+    ...(store === null ? {} : { readRule: store.readRule, readTarget: store.readTarget }),
   });
   // Restating a dormant, superseded, or retired rule reactivates it, so it is never covered.
   const restated = plan.ruleId !== null && store?.inactiveRuleIds.has(plan.ruleId) === true;
