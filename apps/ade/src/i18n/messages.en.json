@@ -939,6 +939,10 @@
     "defaultMessage": "Normalized the documents",
     "description": "What Lervo did when the agent ran `lervo knowledge normalize`, as a quiet line in the conversation."
   },
+  "lervo.command.knowledge.ack": {
+    "defaultMessage": "Acknowledged the owner's rules",
+    "description": "What Lervo did when the agent ran `lervo knowledge ack`, as a quiet line in the conversation."
+  },
   "lervo.command.knowledge.query": {
     "defaultMessage": "{hasSubject, select, yes {Searched for “{subject}”} other {Searched the repository's knowledge}}",
     "description": "What Lervo did when the agent ran `lervo knowledge query`, as a quiet line in the conversation. {subject} is the call's first quoted argument; {hasSubject} is yes when it has one."
@@ -950,6 +954,14 @@
   "lervo.command.knowledge.revert": {
     "defaultMessage": "Reverted a knowledge change",
     "description": "What Lervo did when the agent ran `lervo knowledge revert`, as a quiet line in the conversation."
+  },
+  "lervo.command.knowledge.rules": {
+    "defaultMessage": "Read the owner's rules",
+    "description": "What Lervo did when the agent ran `lervo knowledge rules`, as a quiet line in the conversation."
+  },
+  "lervo.command.knowledge.skills": {
+    "defaultMessage": "Read the learned skills",
+    "description": "What Lervo did when the agent ran `lervo knowledge skills`, as a quiet line in the conversation."
   },
   "lervo.command.knowledge.structure.delete": {
     "defaultMessage": "Deleted a document",
