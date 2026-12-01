@@ -169,11 +169,11 @@ export function listedTime(record: HostedLaunchRecord): string {
  */
 async function rewriteRecords(
   path: string,
-  change: (records: HostedLaunchRecord[]) => HostedLaunchRecord[],
+  change: (records: HostedLaunchRecord[]) => HostedLaunchRecord[] | Promise<HostedLaunchRecord[]>,
 ): Promise<void> {
   await withPrivateFileLock(path, async () => {
     const { kept, evicted } = retainRecords(
-      change(await readRecords(path)),
+      await change(await readRecords(path)),
       HOSTED_LAUNCH_RECORD_LIMIT,
     );
     await writePrivateJsonFile(path, { schemaVersion: 1, records: kept });

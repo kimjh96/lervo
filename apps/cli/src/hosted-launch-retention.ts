@@ -11,8 +11,14 @@ export interface RetainedRecord {
   readonly access?: "read";
   readonly room?: string;
   readonly retiredAt?: string;
-  readonly swept?: { readonly state: "retiring" | "retired" };
+  readonly swept?: { readonly state: "retiring" | "retired"; readonly at: string };
 }
+
+/**
+ * How long a workspace the sweep removed keeps its place past the bound: as long as the cleanup
+ * record, so a join finds its restore data on the record itself for those 30 days (ADR-0695).
+ */
+export const SWEPT_RETIRED_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** One session's records: each launch of the same session in the same place. */
 function sessionKey(record: RetainedRecord): string {
@@ -52,9 +58,16 @@ function dropOldest<T>(records: readonly T[], limit: number, keep: (index: numbe
   });
 }
 
-/** Whether the owner retired the record's workspace, or the sweep finished removing it. */
-function retired(record: RetainedRecord | undefined): boolean {
-  return record?.retiredAt !== undefined || record?.swept?.state === "retired";
+/**
+ * Whether the record may leave first: the owner retired its workspace, or the sweep removed it
+ * more than 30 days ago. A sweep removal within 30 days keeps its place like an open one.
+ */
+function retired(record: RetainedRecord | undefined, now: number): boolean {
+  const swept = record?.swept;
+  return (
+    record?.retiredAt !== undefined ||
+    (swept?.state === "retired" && now - Date.parse(swept.at) >= SWEPT_RETIRED_KEEP_MS)
+  );
 }
 
 /** Whether a record is its conversation's lead: its own workspace's writer, neither member nor reader. */
@@ -108,11 +121,16 @@ export interface Retention<T> {
 export function retainRecords<T extends RetainedRecord>(
   records: readonly T[],
   limit: number,
+  now: number = Date.now(),
 ): Retention<T> {
   const sessions = lastOf(records, sessionKey);
   const latest = records.filter((_record, index) => sessions.has(index));
   if (latest.length <= limit) return { kept: latest, evicted: [] };
   const places = lastOf(latest, placeKey);
-  const open = dropOldest(latest, limit, (index) => places.has(index) && !retired(latest[index]));
+  const open = dropOldest(
+    latest,
+    limit,
+    (index) => places.has(index) && !retired(latest[index], now),
+  );
   return dropIdlestConversations(open, limit);
 }

@@ -5,7 +5,8 @@ import { resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
-  clearSweptMark,
+  clearRetiringMark,
+  forgetSweptMark,
   markConversationRetired,
   markConversationRetiring,
   type RestoreData,
@@ -18,6 +19,7 @@ import {
   recordHostedLaunch,
 } from "../src/hosted-launch-records.js";
 import { retainRecords } from "../src/hosted-launch-retention.js";
+import type { SweptMark } from "../src/swept-mark.js";
 
 const roots: string[] = [];
 
@@ -47,11 +49,20 @@ function launch(workspaceId: string, sessionId: string, preparedAt: string): Hos
   };
 }
 
+const free = async () => true;
+
 const restore: RestoreData = {
   path: "/work/lervo-fix",
   branch: "lervo/fix-the-footer-1a2b3c",
   head: "0123456789abcdef0123456789abcdef01234567",
   workstreamCopy: { path: "/state/copies/wsp_a.json", contentHash: `sha256:${"0".repeat(64)}` },
+};
+
+const input = {
+  since: "2026-12-01T10:00:00.000Z",
+  at: "2026-12-01T10:01:00.000Z",
+  restore,
+  stillFree: free,
 };
 
 async function records(path: string): Promise<HostedLaunchRecord[]> {
@@ -69,6 +80,7 @@ describe("the sweep's marks on launch records", () => {
         since: "2026-12-01T10:00:00.000Z",
         at: "2026-12-01T10:01:00.000Z",
         restore,
+        stillFree: free,
       }),
     ).resolves.toEqual({ marked: true });
     const swept = (await records(path)).map((record) => [record.sessionId, record.swept?.state]);
@@ -103,7 +115,7 @@ describe("the sweep's marks on launch records", () => {
     await recordHostedLaunch(path, launch("wsp_new", "lead", "2026-12-01T10:00:30.000Z"));
     await recordHostedLaunch(path, launch("wsp_owner", "lead2", "2026-12-01T09:00:00.000Z"));
     await markHostedWorkspaceRetired(path, "wsp_owner", "2026-12-01T09:30:00.000Z");
-    const input = { since: "2026-12-01T10:00:00.000Z", at: "2026-12-01T10:01:00.000Z", restore };
+
     await expect(markConversationRetiring(path, "wsp_new", input)).resolves.toEqual({
       marked: false,
       reason: "launched_since",
@@ -135,31 +147,59 @@ describe("the sweep's marks on launch records", () => {
     await expect(sweptMarkOf(path, "wsp_a")).resolves.toMatchObject({ state: "retired" });
   });
 
-  it("clears a retiring mark so the conversation is judged again", async () => {
+  it("clears only a retiring mark, and forgets a retired one only after a restore", async () => {
     const path = await recordsPath();
     await recordHostedLaunch(path, launch("wsp_a", "lead", "2026-12-01T09:00:00.000Z"));
-    await markConversationRetiring(path, "wsp_a", {
-      since: "2026-12-01T10:00:00.000Z",
-      at: "2026-12-01T10:01:00.000Z",
-      restore,
-    });
-    await clearSweptMark(path, "wsp_a");
+    await markConversationRetiring(path, "wsp_a", input);
+    await clearRetiringMark(path, "wsp_a");
     await expect(sweptMarkOf(path, "wsp_a")).resolves.toBeNull();
     expect((await records(path))[0]).not.toHaveProperty("swept");
+
+    // A retired mark holds what brings the worktree back, so the next sweep never clears it.
+    await markConversationRetiring(path, "wsp_a", input);
+    await markConversationRetired(path, "wsp_a", "2026-12-01T10:02:00.000Z");
+    await clearRetiringMark(path, "wsp_a");
+    await expect(sweptMarkOf(path, "wsp_a")).resolves.toMatchObject({ state: "retired" });
+    await forgetSweptMark(path, "wsp_a");
+    await expect(sweptMarkOf(path, "wsp_a")).resolves.toBeNull();
   });
 
-  it("lets a swept-retired workspace leave first past the bound, but never a retiring one", () => {
-    const at = "2026-12-01T10:00:00.000Z";
-    const retiring = {
-      ...launch("wsp_retiring", "retiring", "2026-12-01T01:00:00.000Z"),
-      swept: { state: "retiring" as const, at, ...restore },
+  it("refuses under the lock when the sweep's last check says the conversation is not free", async () => {
+    const path = await recordsPath();
+    await recordHostedLaunch(path, launch("wsp_a", "lead", "2026-12-01T09:00:00.000Z"));
+    let asked = 0;
+    await expect(
+      markConversationRetiring(path, "wsp_a", {
+        ...input,
+        stillFree: async () => {
+          asked += 1;
+          return false;
+        },
+      }),
+    ).resolves.toEqual({ marked: false, reason: "not_free" });
+    expect(asked).toBe(1);
+    await expect(sweptMarkOf(path, "wsp_a")).resolves.toBeNull();
+  });
+
+  it("keeps a sweep removal's record past the bound for 30 days, then lets it leave first", () => {
+    const now = Date.parse("2026-12-31T00:00:00.000Z");
+    const swept = (workspaceId: string, state: SweptMark["state"], at: string) => ({
+      ...launch(workspaceId, workspaceId, "2026-11-01T00:00:00.000Z"),
+      swept: { state, at, ...restore },
+    });
+    const old = swept("wsp_old", "retired", "2026-11-30T00:00:00.000Z");
+    const recent = swept("wsp_recent", "retired", "2026-12-20T00:00:00.000Z");
+    const retiring = swept("wsp_retiring", "retiring", "2026-11-01T00:00:00.000Z");
+    const owner = {
+      ...launch("wsp_owner", "wsp_owner", "2026-11-01T00:00:00.000Z"),
+      retiredAt: "2026-12-30T00:00:00.000Z",
     };
-    const retired = {
-      ...launch("wsp_retired", "retired", "2026-12-01T02:00:00.000Z"),
-      swept: { state: "retired" as const, at, ...restore },
-    };
-    const open = launch("wsp_open", "open", "2026-12-01T03:00:00.000Z");
-    const kept = retainRecords([retiring, retired, open], 2).kept;
-    expect(kept.map((record) => record.sessionId)).toEqual(["retiring", "open"]);
+    const open = launch("wsp_open", "wsp_open", "2026-12-30T00:00:00.000Z");
+    const kept = retainRecords([old, owner, recent, retiring, open], 3, now).kept;
+    expect(kept.map((record) => record.workspaceId)).toEqual([
+      "wsp_recent",
+      "wsp_retiring",
+      "wsp_open",
+    ]);
   });
 });
