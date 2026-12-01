@@ -74,6 +74,8 @@ The tag effect also requires full successful Code quality evidence for the exact
 
 If tag creation or matrix dispatch has an uncertain result, rerun the workflow. An exact annotated tag at the planned revision and an existing matrix run for that revision are recoverable replays. A lightweight tag or a tag at another revision is a conflict. Do not move or delete it automatically; resolve Git authority separately, then rerun the exact plan.
 
+A pull request that merges after a release merge and before its tag supersedes the prepared revision. If it changes bundled code, `main` also fails its `exact` metadata check. Neither a revert nor the fallback path recovers from this: a revert of released code fails release completion because it carries no intent, and the fallback path waits for a successful `main`. Recover with a prepared feature pull request over current `main` instead. Its preparation consumes the new intent and advances past the untagged version, so that version is never tagged or published. Copy its release notes into the next GitHub Release, because `.changes/current-release.md` then lists only the new intent.
+
 Emergency corrections require new `patch` or reviewed higher-impact intent and the ordinary preparation path. V1 has no prerelease channel. Version preparation and tag creation prove only those Git operations; npm stage approval, Trusted Publisher configuration, and publication retain independent authorization.
 
 See [ADR-0223](../decisions/release/packaging/0223-base-bound-cli-release-completion.md) for the base-selection, privacy, failure, and direct-main enforcement contract.
