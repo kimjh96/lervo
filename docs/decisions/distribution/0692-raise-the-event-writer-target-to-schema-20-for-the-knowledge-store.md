@@ -33,6 +33,11 @@ The rollback floor is now 0.77.0. Once anything writes 20, a 0.76.0 reader refus
   5. Check that `lervo event-contract status --json` selects 16.
      History written at 17 through 20 stays, and every 0.77.0 reader reads it.
 - **Go below 0.77.0.** First stop writing as above. Then replace each repository's `events.sqlite` from its `schema-20/` copy, which drops every event recorded after activation. Move the host's knowledge store directory aside. The Hub keeps the schema-20 events it received, so lowering it means restoring its database from the backup taken before its 0.77 switch. Lower the CLI and the Hub last. Use this only when 0.77.0 itself cannot run.
+- **A repository that 0.77 activated from writer 1** has `coordinate: absent` in its `schema-20/backup.json`, so no saved coordinate selects 16. It cannot stay on 0.77.x with writing stopped. Removing the coordinate returns it to writer 1, and on a local-only checkout the host resident's next scan activates 20 again. Its only rollback goes below 0.77.0:
+  1. Pause the follower and stop the host resident service before anything else.
+  2. Replace `events.sqlite` from the `schema-20/` copy and remove `.lervo/data/event-contract.json`.
+  3. Lower the CLI.
+     0.76.0's resident then activates its own target, 16.
 - **Never use `lervo event-contract rollback` for this.** It returns the writer to version 1. On a local-only checkout, the knowledge resident's next scan then activates 20 again and takes a fresh backup, which replaces the copy that selects 16. With a Node and the Hub, the resident holds, and background knowledge stops.
 
 ## Consequences
