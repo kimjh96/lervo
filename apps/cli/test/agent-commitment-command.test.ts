@@ -225,4 +225,26 @@ describe("lervo agent commitment (ADR-0696 part 1)", () => {
     });
     expect(await memory(root, juno)).toEqual([]);
   });
+
+  it("refuses a retry once the receiver changed its commitment, writing nothing", async () => {
+    const { root, juno, orin } = await repository();
+    await run(root, ["add", "--subject", "work/a", "--closes-on", "pr:o/r#1"], caller(juno));
+    const [held] = await memory(root, juno);
+    // The giver's decision failed after the receiver's write; then the receiver changed it.
+    const storage = await openKnowledgeStoreStorage(root, { home: commitmentStateDirectory() });
+    try {
+      await recordAgentMemory(storage, {
+        entry: { ...held!, agentId: orin, text: "Orin's own plan for work/a." },
+        checkEvidence: async () => ({ verdict: "verified" }),
+      });
+    } finally {
+      await storage.close();
+    }
+    expect(await run(root, ["hand", "work/a", "--to", orin], caller(juno))).toMatchObject({
+      code: 1,
+      output: { error: { code: "commitment_subject_taken" } },
+    });
+    expect(await memory(root, juno)).toMatchObject([{ kind: "commitment" }]);
+    expect(await memory(root, orin)).toMatchObject([{ text: "Orin's own plan for work/a." }]);
+  });
 });

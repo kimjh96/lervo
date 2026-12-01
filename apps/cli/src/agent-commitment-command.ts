@@ -13,6 +13,7 @@ import {
   type AgentMemoryWaitEvent,
 } from "@lervo/repository-knowledge";
 import {
+  AgentMemoryError,
   agentMemoryAnchorOf,
   agentMemoryEvidenceOf,
   agentMemoryWritable,
@@ -125,7 +126,11 @@ interface CommitmentContext {
   readonly executionRoot: string;
   readonly evidenceRoot: string;
   readonly storage: Awaited<ReturnType<typeof openKnowledgeStoreStorage>>;
-  readonly record: (entry: AgentMemoryEntry) => ReturnType<typeof recordAgentMemory>;
+  /** `handoff` lets the giver's `decision` end its open commitment once the receiver holds it. */
+  readonly record: (
+    entry: AgentMemoryEntry,
+    handoff?: { receiverId: string },
+  ) => ReturnType<typeof recordAgentMemory>;
   readonly now: Date;
 }
 
@@ -231,7 +236,19 @@ async function hand(context: CommitmentContext) {
       : fresh;
   // The receiver first: if the giver's write fails, both hold it, and running hand again ends it.
   const first = { entry: receiver, recorded: await context.record(receiver) };
-  return [first, { entry: giver, recorded: await context.record(giver) }];
+  try {
+    return [first, { entry: giver, recorded: await context.record(giver, { receiverId: to }) }];
+  } catch (error) {
+    if (!(error instanceof AgentMemoryError) || error.code !== "agent_memory_handoff_unmatched")
+      throw error;
+    // The receiver changed its commitment between the two writes: the giver's stays open.
+    const itemId = agentMemoryItemId(context.caller.agentId, held.subject);
+    throw new CommandFailure(
+      "agent_memory_handoff_unmatched",
+      `${itemId} was not handed to ${to}: ${to} no longer holds it as the same commitment recorded at this hand-off. It stays your open commitment, and your Stop gate checks it as yours.`,
+      { itemId },
+    );
+  }
 }
 
 const actions = { add, done, wait, hand } as const;
@@ -280,7 +297,12 @@ export async function runAgentCommitmentCommand(
         executionRoot: roots.executionRoot,
         evidenceRoot: roots.evidenceRoot,
         storage,
-        record: (entry) => recordAgentMemory(storage, { entry, checkEvidence }),
+        record: (entry, handoff) =>
+          recordAgentMemory(storage, {
+            entry,
+            checkEvidence,
+            ...(handoff === undefined ? {} : { handoff }),
+          }),
         now: new Date(),
       });
       io.stdout(
