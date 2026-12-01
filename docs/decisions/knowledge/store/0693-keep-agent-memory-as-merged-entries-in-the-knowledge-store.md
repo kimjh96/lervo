@@ -17,7 +17,12 @@ On 2026-12-01 the owner asked where agents' own context and knowledge stood. The
 
 The knowledge store already has what memory needs: versioned items, delivery where needed and once per session within a budget, recorded and observed deliveries, and a lifecycle that decides state on evidence. Agent memory should use these, not a second path.
 
-This is also where Lervo takes in Hermes's memory strengths, in Lervo's form ([core outcomes](../../../product/vision/core-outcomes.md)). An agent's own decisions, corrections, and verified outcomes are captured in the turn that produced them. Earlier promises and judgments can be found again, scoped to the agent or conversation and marked non-canonical. Unlike hidden private memory, every entry has its source and scope, changes only on evidence, can be undone, and is measured for use.
+The owner listed Hermes's memory strengths as a reference in [core outcomes](../../../product/vision/core-outcomes.md): capture in the turn, and recall of earlier promises. On 2026-12-01 the owner added that Lervo must not copy Hermes, which may already be dated, but go further in its own way. A single assistant keeps private memory written from its own account. Lervo's agents work as a team on one repository, under an owner who decides and corrects. So Lervo's memory is built for that setting:
+
+- **Bound to evidence, not self-report.** A result is what Lervo observed: a passing check, a merge, a commit. A decision or correction is tied to the turn and evidence it came from. Nothing enters because an agent said it.
+- **Earned, not kept by default.** An entry is accepted only after later work used it. An entry that goes unused, is contradicted, or is undone leaves delivery with its evidence. Memory gets smaller as well as larger.
+- **Team-aware.** Each agent keeps its own memory. When work moves to another agent by mention or assignment, the commitments and results on that subject travel with it as non-canonical context with their source. The next agent does not start blind, and nothing is shared in bulk.
+- **Owned by the owner.** The owner can correct, restore, or retire any entry by saying so, and an entry that contradicts the repository's canon is flagged rather than delivered.
 
 ## Decision
 
@@ -31,7 +36,7 @@ This is also where Lervo takes in Hermes's memory strengths, in Lervo's form ([c
 
    Its item ID derives from the agent and the subject, so a later entry on the same subject is a new version of that item: it merges, never adds. A `result` on a subject closes the `commitment` it fulfils.
 
-2. **Captured in its turn, from one observation.** Capture follows ADR-0458 and Hermes immediate memory. Nothing waits to be batched, and nothing waits for a second observation.
+2. **Captured in its turn, from one observation.** Capture follows ADR-0458: the turn is the unit. Nothing waits to be batched, and nothing waits for a second observation.
    - When an agent's turn ends, the `Stop` hook's bounded work record (ADR-0543) is queued with the agent's identity. The knowledge resident reads that one turn and writes its results, decisions, corrections, and commitments as entries within 10 minutes, in the next resident cycle. Owner-turn capture (ADR-0467) skips sessions bound to an assignment workspace, because their prompts come from Lervo or another agent; this capture reads exactly those sessions, for the agent's own work. A turn that produced none writes nothing. A result needs verified evidence from the turn, such as a passing check, a merge, or a commit; Lervo never takes the agent's word for it.
    - Results that Lervo observes directly, such as a merged pull request, a release, or a closed plan item, are written without reading the turn.
    - An agent may record one itself with `lervo agent memory record --kind <kind> --subject <subject> --evidence <ref>`, as bookkeeping it never asks the owner to do.
@@ -41,6 +46,8 @@ This is also where Lervo takes in Hermes's memory strengths, in Lervo's form ([c
    - Session start carries no memory text, only one line per subject, at most five, newest first, within the existing 2,000-character start budget.
    - An entry's text arrives with the read or action its scope matches, or when the prompt names its subject, within the same per-action budget as rules and once per session.
    - The room block's "Your own notes" section is removed.
+   - **Handoff.** When a mention or an assignment hands an agent work on a subject another agent holds entries for, the receiving session gets those entries' subject lines, with their agent and source, marked non-canonical. Their text arrives as for its own entries.
+   - **Against canon.** Before delivery, an entry whose subject a current owner rule or accepted ADR decides differently is held back and flagged for its owner agent to supersede. Canon wins over memory.
    - **Recall.** `lervo agent memory recall <query> [--conversation <id>]` finds earlier entries, including dormant and superseded ones, by lexical search over subject and text. It is scoped to the asking agent, and to one conversation when named. When a prompt asks about an earlier promise or judgment, the prompt hook runs the same search and delivers at most three matches within the budget. Every recalled entry says it is non-canonical and names its source turn and conversation, and its delivery is recorded like any other.
 4. **Measured like rules.** Deliveries and observed reach record memory entries next to rules. Acknowledgements name the entries an agent applied, as they name rules. Usage reports memory per agent and per subject.
 5. **Kept current by the rule lifecycle.**
@@ -50,12 +57,13 @@ This is also where Lervo takes in Hermes's memory strengths, in Lervo's form ([c
 6. **Schema 21, readers first.** Schema 20 is frozen as shipped in 0.77.0, so the `agent_memory` item kind and the memory fields of delivery, observation, and acknowledgement are schema 21. As with ADR-0692, the release that adds the readers also raises the writer target to 21. Activation still waits for every reader, the Hub included, so the Hub moves first. No memory is written until then.
 7. **The conversation note is removed.** The room stops writing `conversation_note` and stops recalling notes at session start. `agent.context` keeps reading notes already written until they expire, and none is migrated, because fragments are what this decision removes.
 
-## What this closes, and what it does not
+## What this closes, against core outcomes, and what it does not
 
 - **Closes:**
   - Hermes immediate memory, for an agent's own decisions, corrections, commitments, and verified outcomes, captured in their turn. It extends ADR-0467's owner-turn capture to agents.
   - Hermes conversation recall, scoped to the agent or the conversation and marked non-canonical, over memory entries.
   - ADR-0458's single-observation candidate and used-in-practice promotion, for agent memory.
+- **Goes beyond the Hermes reference:** evidence-bound results, acceptance by use, handoff between agents, and the check against canon above.
 - **Does not close:**
   - Recall over the raw messages of a conversation. ADR-0458's message corpus stays open: message text stays in the providers' transcripts, and entries carry what later work needs.
   - Portable skill learning (ADR-0543), which this reuses the `Stop` work record from but does not change.
@@ -87,6 +95,6 @@ This is also where Lervo takes in Hermes's memory strengths, in Lervo's form ([c
 2. Schema 21 with the readers, and the writer target.
 3. The store items, and `lervo agent memory record`, `show`, and `recall`.
 4. Capture in the turn from the `Stop` work record, and results from merges, releases, and plan items.
-5. Delivery and measurement.
+5. Delivery and measurement, with the handoff and the check against canon.
 6. Removal of the conversation note and of the room block's notes.
 7. Verification in a real session, before the agent's notes stop.
