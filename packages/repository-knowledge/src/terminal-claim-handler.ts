@@ -122,3 +122,32 @@ export function claimHandlerCovered(settings: readonly string[], matcher: string
     );
   });
 }
+
+/**
+ * Whether a local settings file holds nothing but Lervo's claim handler, so removing it loses
+ * nothing of the user's (ADR-0695, "Its work is recoverable"). Any other key, hook event, group,
+ * or handler, or a file that does not parse, is the user's.
+ */
+export function holdsOnlyClaimHandler(text: string): boolean {
+  const errors: ParseError[] = [];
+  const root: unknown = parse(text, errors, { allowTrailingComma: true });
+  if (errors.length > 0 || !isObject(root) || !isObject(root.hooks)) return false;
+  if (Object.keys(root).length !== 1 || Object.keys(root.hooks).length !== 1) return false;
+  const groups = root.hooks.PreToolUse;
+  return (
+    Array.isArray(groups) &&
+    groups.every(
+      (group) =>
+        isObject(group) &&
+        Object.keys(group).every((key) => key === "matcher" || key === "hooks") &&
+        Array.isArray(group.hooks) &&
+        group.hooks.every(
+          (entry) =>
+            isObject(entry) &&
+            Object.keys(entry).every((key) => ["type", "command", "timeout"].includes(key)) &&
+            entry.type === "command" &&
+            isClaimCommand(entry.command),
+        ),
+    )
+  );
+}
