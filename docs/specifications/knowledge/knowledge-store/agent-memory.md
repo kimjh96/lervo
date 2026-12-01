@@ -38,13 +38,22 @@ Lervo's agents work as a team on one repository, under an owner who decides and 
    - Memory is kept for changing outcomes, not for being large. This goes past validity windows: a fact can be valid and still useless.
 5. **The same memory on every provider and host.**
    - Memory lives in the project's knowledge store, not in a provider's private memory. Claude and Codex sessions of the same agent read the same entries.
-   - Delivery starts after the Hub writer ([ADR-0687](../../../decisions/knowledge/store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md)), so an agent on the Mac and on WSL reads the same memory. Hosts are coordinated, never restricted to one.
+   - Entries cross hosts through the candidate exchange that owner rules already use, so an agent on the Mac and on WSL reads the same memory without waiting for the Hub writer of [ADR-0687](../../../decisions/knowledge/store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md). Hosts are coordinated, never restricted to one ([across hosts](#across-hosts)).
    - Lervo never writes into provider memory.
 
 Two further choices follow from Lervo's invariants rather than from the references:
 
 - **Bound to live state.** An entry can anchor to a pull request head, a plan item, a tag, or a file hash. Delivery checks the anchor and marks a moved one stale. A validity window only says when a fact stopped holding; an anchor checks it against the repository now.
 - **Outside the turn.** Capture, cross-check, and curation run in the knowledge resident after the turn. They never spend the working agent's context or time. In Letta, by contrast, the agent spends its own context managing its memory.
+
+## Across hosts
+
+The product owner chose on 2026-12-01 to carry memory over the exchange that already exists, because the Hub writer (ADR-0687 rollout step 3) is paused by the owner, and waiting for it would pause memory with it.
+
+- **Path.** After each capture stage, a Hub-coordinated host publishes its new and changed `agent_memory` versions to the Hub's typed-candidate exchange ([ADR-0467](../../../decisions/knowledge/documents/0467-capture-owner-turns-semantically-in-the-knowledge-resident.md)) and imports every other host's. A record holds the entry, its version, its source turn digest and evidence references, and the publishing host's hash; never turn text. The Hub's record validator gains this one kind, with its own record bound; that is the only Hub change, and it ships Hub-first with schema 21. Every coordinated host has imported a record once it has gone through each host's exchange, and the Hub then drops it.
+- **A late or unreachable exchange.** Hub outages only delay the exchange, as for rule candidates. Meanwhile an agent on the other host receives the entries its host already holds, never a guessed copy. Its deliveries carry the store's existing line that the Hub is unreachable and the host may be behind, so a missing entry is a known gap, not a silent one. Anchors are still checked against the repository at delivery, so an imported entry about a head that has since moved arrives marked stale.
+- **How late entries merge.** An imported version is written in the receiving host's receipt order, as [writes and conflicts](../knowledge-store.md#writes-and-conflicts) requires; capture time never orders it, because host clocks differ. When it and a local version of the same item both changed since their common version, both stay, the later in receipt order is in effect, and if they contradict, the independent cross-check decides which supersedes, with both source turns as evidence. A closing record wins over an open one, so a commitment closed on one host stays closed on the other.
+- **Without a Hub.** A single host needs no exchange. Several hosts without a Hub keep separate histories, and `lervo knowledge store export` and `import` merge them item by item, as for rules.
 
 ## Against core outcomes
 

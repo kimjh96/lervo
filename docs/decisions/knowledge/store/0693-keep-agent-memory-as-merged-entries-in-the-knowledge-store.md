@@ -39,7 +39,7 @@ The owner listed Hermes's memory strengths as a reference in [core outcomes](../
    - An agent may record one itself with `lervo agent memory record --kind <kind> --subject <subject> --evidence <ref>`, as bookkeeping it never asks the owner to do.
    - Owner feedback that intake classifies as about one agent's work becomes that agent's `feedback` entry instead of a repository rule. When the classification is unsure, it stays a rule. Every feedback that becomes memory instead is named in the after-the-fact notice, so a rule never disappears silently.
    - Acceptance runs through the independent cross-check that owner-rule capture already uses. A second reader checks the captured entry against the turn and its evidence before the entry is written. An entry that passes is `accepted`; one the cross-check cannot settle is held with its reason, never written unchecked. Used-in-practice evidence (ADR-0458) is a second path, but agents rarely name memory in acknowledgements, so until citation is measurable it accepts almost nothing, and nothing waits on it. Every entry, accepted or not, is delivered as non-canonical memory with its source. An entry the agent or the owner contradicts is superseded by the contradicting entry, with that turn as evidence.
-3. **Delivered where needed, to the agents its level covers.** Delivery follows ADR-0687's delivery rules. An `agent` entry reaches only that agent's sessions, which Lervo knows by the session's agent identity, on any provider: a Claude session and a Codex session of one agent read the same entries, and Lervo never writes into provider memory. A session with no agent identity, such as the owner's terminal, receives no agent memory. Delivery before the matching read or action is the main path; recall is the fallback. Delivery starts only after the Hub writer (ADR-0687 rollout step 3), so an agent reads the same memory on every host (owner rule `rule_f5f3724f`).
+3. **Delivered where needed, to the agents its level covers.** Delivery follows ADR-0687's delivery rules. An `agent` entry reaches only that agent's sessions, which Lervo knows by the session's agent identity, on any provider: a Claude session and a Codex session of one agent read the same entries, and Lervo never writes into provider memory. A session with no agent identity, such as the owner's terminal, receives no agent memory. Delivery before the matching read or action is the main path; recall is the fallback. Entries cross hosts through ADR-0467's typed-candidate exchange, not the Hub writer, so an agent reads the same memory on every host (owner rule `rule_f5f3724f`). [Across hosts](../../../specifications/knowledge/knowledge-store/agent-memory.md#across-hosts) covers late exchanges and merges.
    - Session start carries no memory text, only subject lines, ordered by relevance to the session's current work: open commitments first, then entries whose anchors or scope match its assignment, its plan item, the room's open pull requests, or its first prompt. The lines fill a share of the 2,000-character start budget by characters, starting at five lines' worth. Which lines the session went on to read is recorded, so that share is tuned on data.
    - An entry's text arrives with the read or action its scope matches, or when the prompt names its subject, within the same per-action budget as rules and once per session.
    - The room block's "Your own notes" section is removed.
@@ -71,8 +71,8 @@ The owner listed Hermes's memory strengths as a reference in [core outcomes](../
 
 - An agent starts with subject lines of its own memory within a share of the start budget, not its last three replies. Text arrives when its work reaches the subject.
 - Capture needs no agent effort: the resident reads the turn. Its cost is one bounded provider read per agent turn, within the knowledge resident's existing budget, and a turn that is over budget is held with a reason, never dropped.
-- Memory is in the store, so it waits for the same migration as rules. Until a repository's authority is `store`, entries are written, but only the agent's own sessions on hosts with the store read them. Hosts are coordinated, not restricted: delivery waits for the Hub writer, so no host reads memory another host cannot. Until then, every host keeps today's conversation notes, and entries captured on separate hosts merge item by item when they join the Hub, as rules do.
-- One more schema version and writer activation, with the Hub-first deploy order of ADR-0692.
+- Memory waits for the same migration as rules. Until a repository's authority is `store`, entries are written, but only the agent's own sessions on hosts with the store read them. Hosts are coordinated, not restricted, through the candidate exchange.
+- One more schema version and writer activation, and one more record kind on the Hub's candidate exchange, both with the Hub-first deploy order of ADR-0692.
 
 ## Verification
 
@@ -90,7 +90,7 @@ The owner listed Hermes's memory strengths as a reference in [core outcomes](../
 - A Codex session and a Claude session of one agent receive the same entry.
 - Two agents of one role with repeating `decision` entries from different turns produce one `role` entry after the cross-check, named in the notice, and undo returns both. Two `result` entries on one merge produce none.
 - A turn an entry reached records its checks and any correction on the subject, and no entry goes dormant by effect without a like-for-like baseline.
-- Memory written on the Mac reaches the same agent on WSL through the Hub before any delivery starts.
+- A Mac entry reaches the same agent on WSL at the next exchange; a late one that contradicts a newer one goes to the cross-check.
 - A delivered entry appears in the delivery and observed records.
 - A real session of one agent in the product team's room starts with merged subject lines instead of truncated replies, and receives an entry's text only when its work reaches the subject.
 
@@ -99,8 +99,8 @@ The owner listed Hermes's memory strengths as a reference in [core outcomes](../
 1. This ADR and the spec, reviewed by Orin.
 2. Schema 21 with the readers, and the writer target.
 3. The store items, and `lervo agent memory record`, `show`, and `recall`.
-4. Capture in the turn from the `Stop` work record, and results from merges, releases, and plan items.
-5. Delivery and measurement, with the handoff and the check against canon, after ADR-0687's Hub writer.
+4. Capture in the turn from the `Stop` work record, results from merges, releases, and plan items, and the exchange between hosts.
+5. Delivery and measurement, with the handoff and the check against canon.
 6. Removal of the conversation note and of the room block's notes.
 7. Verification in a real session, before the agent's notes stop.
 8. Effect records, team levels, and growth into skills and rule offers.
