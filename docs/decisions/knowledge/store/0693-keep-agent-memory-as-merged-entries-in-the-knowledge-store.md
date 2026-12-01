@@ -49,7 +49,7 @@ The owner listed Hermes's memory strengths as a reference in [core outcomes](../
    - **Recall.** `lervo agent memory recall <query> [--conversation <id>]` finds earlier entries, including dormant and superseded ones, by lexical search over subject and text. It is scoped to the asking agent, and to one conversation when named. The prompt hook recalls only on structure, never on keywords or substrings, as the grounding contract requires. It recalls when the prompt names an anchor an entry holds: a pull request or plan item ID, a commit, or a path. It also recalls when the existing semantic grounding stage classifies the prompt as asking about earlier work. It then delivers at most three matches within the budget. Every recalled entry says it is non-canonical and names its source turn and conversation, and its delivery is recorded like any other.
 4. **Measured like rules, and judged by effect.** Deliveries and observed reach record memory entries next to rules. Acknowledgements name the entries an agent applied, as they name rules. Usage reports memory per agent and per subject. Each turn an entry reached also records what followed on its subject: whether the turn's checks passed, and whether the work was corrected, reverted, or redone. These records start now; judgment waits:
    - An effect signal only makes a candidate for the independent cross-check, never a state change by itself. A check another change broke or a flaky test is noise the cross-check weighs.
-   - Dormancy by effect stays off until a like-for-like baseline exists: turns whose scope matched the entry but that did not receive it, because it was already delivered in the session or the budget cut it. Turns on other subjects are no baseline.
+   - Dormancy by effect stays off until a like-for-like baseline exists: turns whose scope matched the entry but the budget cut it, and the same agent's turns on that scope before the entry existed. A turn that already holds the entry in context, or one on another subject, is no baseline.
 5. **Kept current by the rule lifecycle.**
    - An entry goes `dormant` or `superseded` on evidence, the same way and through the same decisions as a rule. A later decision on the same subject supersedes by merging. A result a revert undid goes dormant, with the revert as evidence.
    - Dormancy for an entry that goes unused stays off until citation can be measured.
@@ -71,7 +71,7 @@ The owner listed Hermes's memory strengths as a reference in [core outcomes](../
 
 - An agent starts with subject lines of its own memory within a share of the start budget, not its last three replies. Text arrives when its work reaches the subject.
 - Capture needs no agent effort: the resident reads the turn. Its cost is one bounded provider read per agent turn, within the knowledge resident's existing budget, and a turn that is over budget is held with a reason, never dropped.
-- Memory waits for the same migration as rules. Until a repository's authority is `store`, entries are written, but only the agent's own sessions on hosts with the store read them. Hosts are coordinated, not restricted, through the candidate exchange.
+- Memory waits for the same migration as rules. Until the exchange between hosts runs (rollout step 4), entries are written but neither delivered nor recalled, so no host reads memory another cannot.
 - One more schema version and writer activation, and one more record kind on the Hub's candidate exchange, both with the Hub-first deploy order of ADR-0692.
 
 ## Verification
@@ -98,9 +98,9 @@ The owner listed Hermes's memory strengths as a reference in [core outcomes](../
 
 1. This ADR and the spec, reviewed by Orin.
 2. Schema 21 with the readers, and the writer target.
-3. The store items, and `lervo agent memory record`, `show`, and `recall`.
+3. The store items and `lervo agent memory record`.
 4. Capture in the turn from the `Stop` work record, results from merges, releases, and plan items, and the exchange between hosts.
-5. Delivery and measurement, with the handoff and the check against canon.
+5. Delivery, `show`, `recall`, and measurement, with the handoff and the check against canon.
 6. Removal of the conversation note and of the room block's notes.
 7. Verification in a real session, before the agent's notes stop.
 8. Effect records, team levels, and growth into skills and rule offers.
