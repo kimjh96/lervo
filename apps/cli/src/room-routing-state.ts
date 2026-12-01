@@ -44,7 +44,24 @@ export interface PendingDelivery {
   readonly owner?: true;
   /** Progress: the turn of an agent that owes the receiver an answer and asked another first. */
   readonly progress?: true;
+  /**
+   * A waited batch: the deliveries it carries, newest first, each still pending under its own
+   * ID with its own mention (Lervo ADE rooms, "Turns that waited, and anchors that moved").
+   */
+  readonly members?: readonly string[];
+  /**
+   * The busy session that holds this delivery for its next turn. Its text is in the holding
+   * process's memory alone, so a process that starts and finds it says the message was lost.
+   */
+  readonly heldFor?: HeldFor;
   readonly atMs: number;
+}
+
+/** Where a held delivery waits: the session, and its conversation and agent. */
+export interface HeldFor {
+  readonly sessionId: string;
+  readonly workspaceId: string;
+  readonly agentId: string;
 }
 
 /** A delivered turn whose end the router has not routed: its receipt, and where it runs. */
@@ -133,6 +150,7 @@ export type RoutingChange =
   | { readonly kind: "worked"; readonly worked: WorkedSession }
   | { readonly kind: "made"; readonly delivery: PendingDelivery }
   | { readonly kind: "taken"; readonly deliveryId: string }
+  | { readonly kind: "held"; readonly deliveryId: string; readonly heldFor: HeldFor }
   | { readonly kind: "delivered"; readonly turn: DeliveredTurn }
   /**
    * Closes a mention: by the claim `by` that routed its turn, or one no claim holds. `changes`
@@ -209,6 +227,15 @@ export function applyRoutingChange(state: RoutingState, change: RoutingChange): 
         deliveries: newest([...others, change.delivery], ROUTING_DELIVERY_LIMIT),
       };
     }
+    case "held":
+      return {
+        ...state,
+        deliveries: state.deliveries.map((delivery) =>
+          delivery.deliveryId === change.deliveryId
+            ? { ...delivery, heldFor: change.heldFor }
+            : delivery,
+        ),
+      };
     case "taken":
       return {
         ...state,
