@@ -172,6 +172,7 @@ describe("attention authority at consequential effects", () => {
       reasonCode: "knowledge_proposal_offer_pending",
       count: 2,
       byKind: { freshness: 0, normalization: 1, canonicalization: 1 },
+      aged: 0,
       since: healthNow.toISOString(),
     },
     room_routing_unreadable: {

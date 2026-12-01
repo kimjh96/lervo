@@ -565,6 +565,19 @@ describe("convergence under store authority", () => {
     await writeFile(join(root, "docs/guide.md"), "# Guide\n\nProposed.\n");
     git(root, "commit", "--quiet", "-am", "docs: apply the proposal");
     expect(await pendingKnowledgeProposalsAt(root)).toMatchObject({ count: 1 });
+    // The next convergence turn settles it: the store drops it, and the view's base with it.
+    const storage = await openProjectStorage(root);
+    try {
+      const turn = await runConvergenceInKnowledgeStoreView(
+        storage,
+        async () => ({ state: "idle" }) as never,
+        now,
+      );
+      expect(turn?.proposals).toEqual({ applied: 1, aged: 0, pruned: 0 });
+    } finally {
+      await storage.close();
+    }
+    expect((await proposals(root)).map((proposal) => proposal.path)).toEqual(["docs/new.md"]);
   });
 
   it("runs convergence in the view under store authority and retires the view after a restore", async () => {

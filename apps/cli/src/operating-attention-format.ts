@@ -38,7 +38,7 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
   held_effect: (item) =>
     `${item.effect} · ${item.subject} · ${item.reasonCode} · attempts ${item.attempts} · since ${item.since}`,
   knowledge_proposal_pending: (item) =>
-    `${item.reasonCode} · ${item.count} pending (freshness ${item.byKind.freshness}, normalization ${item.byKind.normalization}, canonicalization ${item.byKind.canonicalization}) · since ${item.since}`,
+    `${item.reasonCode} · ${item.count} pending (freshness ${item.byKind.freshness}, normalization ${item.byKind.normalization}, canonicalization ${item.byKind.canonicalization})${item.aged > 0 ? ` · ${item.aged} aged` : ""} · since ${item.since}`,
   git_index_lock_stale: (item) =>
     `${item.path} · empty · ${Math.floor(item.ageSeconds / 60)} minutes old · since ${item.since}`,
   room_routing_unreadable: (item) =>

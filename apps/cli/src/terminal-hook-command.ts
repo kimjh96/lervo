@@ -18,7 +18,7 @@ import { parseTerminalHookIngress } from "./terminal-hook-input.js";
 import { prepareAndRecordTerminalPrompt } from "./terminal-prompt-hook.js";
 import { completeTerminalHookTurn } from "./terminal-stop-hook.js";
 import { stopAnswer } from "./terminal-stop-answer.js";
-import { reconcileAtStop } from "./conversation-turn-reconciliation.js";
+import { reconcileStop } from "./terminal-stop-reason.js";
 import {
   budgetTerminalStages,
   terminalHookFailureReason,
@@ -151,23 +151,6 @@ async function answerStopWithoutContext(
     .catch(() => undefined);
   io.stdout(stopAnswer(conversationBlockReason));
   return 0;
-}
-
-/** A conversation's reconciliation at `Stop`: the block reason, or null to let the turn end. */
-function reconcileStop(
-  input: { readonly providerSessionId: string },
-  provider: TerminalIntegrationProvider,
-  workingDirectory: string,
-  startedAt: number,
-  stopHookActive: boolean,
-): Promise<string | null> {
-  return reconcileAtStop({
-    providerSessionId: input.providerSessionId,
-    provider,
-    workingDirectory,
-    stopHookActive,
-    startedAt,
-  });
 }
 
 export function runTerminalHookCommand(

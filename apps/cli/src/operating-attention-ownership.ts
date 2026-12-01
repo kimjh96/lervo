@@ -16,13 +16,14 @@ const HUB_CREDENTIAL_RECOVERY: Readonly<Record<string, string>> = {
 };
 
 /** Authority comes from structured state, never from words such as 'review' in an instruction. */
-/** ADR-0687: stored proposals wait for the commit-gate offer, which is Lervo's own work. */
+/** ADR-0687: stored proposals wait for the commit-gate or Stop offer, which is Lervo's own work. */
 function proposalStep(item: { since: string }) {
   return {
     actor: "knowledge store",
     waitingSince: item.since,
-    recommendation: "Apply each stored proposal when a pull request next touches its document",
-    inspectCommand: "lervo knowledge convergence inspect --json",
+    recommendation:
+      "Apply or decline each stored proposal when the commit gate or Stop offers it to a pull request that touches its document",
+    inspectCommand: "lervo knowledge proposals --json",
   };
 }
 

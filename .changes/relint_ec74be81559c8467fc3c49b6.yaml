@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_ec74be81559c8467fc3c49b6"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Knowledge store: the commit gate and Stop offer stored document proposals, lervo knowledge proposals applies or declines them, the worker records applied, aged, and capped proposals, and store migration no longer waits for the offer."

@@ -26,6 +26,7 @@ import {
   runKnowledgeSkills,
 } from "./knowledge-store-command.js";
 import { runKnowledgeStoreMigration } from "./knowledge-store-migration-command.js";
+import { runKnowledgeProposals } from "./knowledge-proposal-command.js";
 import { lintKnowledgeAuthorityAgreement } from "@lervo/repository-knowledge-runtime";
 export { runKnowledgeMigration } from "./knowledge-migration-command.js";
 export { formatKnowledgeMigrationPlan } from "./knowledge-migration-format.js";
@@ -43,6 +44,7 @@ const SELF_SETTLING_SUBCOMMANDS = new Set([
   "rules",
   "skills",
   "ack",
+  "proposals",
   // ADR-0687 migration and exchange read the base branch and the store, not materialization.
   "store",
 ]);
@@ -139,6 +141,7 @@ export async function runKnowledgeCommand(
   if (subcommand === "rules") return runKnowledgeRules(args.slice(1), io);
   if (subcommand === "skills") return runKnowledgeSkills(args.slice(1), io);
   if (subcommand === "ack") return runKnowledgeAck(args.slice(1), io);
+  if (subcommand === "proposals") return runKnowledgeProposals(args.slice(1), io);
   if (subcommand === "store") return runKnowledgeStoreMigration(args.slice(1), io);
   io.stderr(`Specify a supported knowledge subcommand.\n${knowledgeUsage}\n`);
   return 1;
