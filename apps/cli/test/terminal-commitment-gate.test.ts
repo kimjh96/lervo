@@ -7,7 +7,7 @@ import {
   recordCommitmentGateEvent,
   recordPendingCommitmentGateEvents,
 } from "../src/agent-commitment-events.js";
-import { beginCommitmentGateTurn } from "../src/commitment-gate-state.js";
+import { beginCommitmentGateTurn, readCommitmentGateState } from "../src/commitment-gate-state.js";
 import { commitmentNoticesPath, takeCommitmentNotices } from "../src/commitment-notices.js";
 import { providerSessionDigest } from "../src/hosted-session-events.js";
 import type { ParsedTerminalHookInput } from "../src/terminal-hook-contract.js";
@@ -270,8 +270,23 @@ describe("the Stop gate on an agent's commitments (ADR-0695 part 1)", () => {
     await add(root, caller(juno), "work/a");
     // A session Lervo did not launch for an agent, even in a process that names one.
     const owner = { ...caller(juno), CLAUDE_CODE_SESSION_ID: "owner-terminal-session" };
-    expect(await stop(root, owner)).toEqual({ blockReason: null, systemMessage: null });
-    expect(await recorded(root, "agent.commitment.gated")).toEqual([]);
+    for (let attempt = 0; attempt < 4; attempt++)
+      expect(await stop(root, owner)).toEqual({ blockReason: null, systemMessage: null });
+    // Not an agent session: no event of any kind, no notice for a lead, and no count kept.
+    for (const type of [
+      "agent.commitment.gated",
+      "agent.commitment.unfinished",
+      "agent.commitment.gate_unchecked",
+    ])
+      expect(await recorded(root, type), type).toEqual([]);
+    expect(await takeCommitmentNotices(commitmentNoticesPath(owner), juno, CONVERSATION)).toEqual(
+      [],
+    );
+    expect(await readCommitmentGateState(root, "owner-terminal-session")).toEqual({
+      refusals: 0,
+      turnId: null,
+      carry: [],
+    });
   });
 
   it("gates a served Stop on the session's own agent, never the server's", async () => {
@@ -294,7 +309,7 @@ describe("the Stop gate on an agent's commitments (ADR-0695 part 1)", () => {
     expect((await stop(root, bare)).blockReason).toContain("(2 of 3)");
   });
 
-  it("bounds the refusals of each provider's Stop input, which may carry no stop_hook_active", async () => {
+  it("ends each provider's turn on the fourth Stop after Stop continued it, with no prompt between", async () => {
     for (const provider of ["claude", "codex"] as const) {
       const { root, juno } = await repository();
       await launchSession(juno, provider);
@@ -304,29 +319,49 @@ describe("the Stop gate on an agent's commitments (ADR-0695 part 1)", () => {
           ? { ...caller(juno), CLAUDE_CODE_SESSION_ID: undefined, CODEX_THREAD_ID: sessionOf(juno) }
           : caller(juno);
       await add(root, session, "work/a");
-      const turn = provider === "codex" ? "turn-1" : undefined;
-      const input = parseTerminalHookIngress(
-        JSON.stringify({
-          hook_event_name: "Stop",
-          session_id: sessionOf(juno),
-          ...(turn === undefined ? {} : { turn_id: turn }),
-          last_assistant_message: "Done.",
-        }),
-      ) as ParsedTerminalHookInput;
-      expect(input.stopHookActive, provider).toBe(false);
+      // The inputs each adapter's provider sends: the turn's first Stop, then the Stops of the turn
+      // a refusal continued. Claude marks those with stop_hook_active; Codex sends its turn_id and
+      // no such field. No UserPromptSubmit arrives between them, so nothing resets the count.
+      const stopInput = (continued: boolean) =>
+        parseTerminalHookIngress(
+          JSON.stringify({
+            hook_event_name: "Stop",
+            session_id: sessionOf(juno),
+            ...(provider === "codex"
+              ? { turn_id: "turn-1" }
+              : continued
+                ? { stop_hook_active: true }
+                : {}),
+            last_assistant_message: "Done.",
+          }),
+        ) as ParsedTerminalHookInput;
       const answers = [];
-      for (let attempt = 0; attempt < 4; attempt++)
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const input = stopInput(attempt > 0);
+        expect(input.providerSessionId, provider).toBe(sessionOf(juno));
+        if (provider === "codex") expect(input.stopHookActive, provider).toBe(false);
         answers.push(await stop(root, session, input.providerTurnId, ports(session), provider));
+      }
       expect(
-        answers.map((answer) => answer.blockReason !== null),
+        answers.map((answer) => answer.blockReason?.match(/\((\d) of 3\)/u)?.[1] ?? "ended"),
         provider,
-      ).toEqual([true, true, true, false]);
-      expect(await recorded(root, "agent.commitment.unfinished"), provider).toHaveLength(1);
-      // Codex names its turns: a Stop of the next turn counts from one even before its prompt.
+      ).toEqual(["1", "2", "3", "ended"]);
+      expect(answers[3]!.systemMessage, provider).toContain("after 3 refusals");
+      expect(await recorded(root, "agent.commitment.gated"), provider).toHaveLength(3);
+      expect(await recorded(root, "agent.commitment.unfinished"), provider).toMatchObject([
+        { agentId: juno, itemIds: [agentMemoryItemId(juno, "work/a")] },
+      ]);
+      // A prompt begins the next turn; a Codex Stop naming another turn counts from one as well.
       if (provider === "codex")
         expect(
           (await stop(root, session, "turn-2", ports(session), provider)).blockReason,
         ).toContain("(1 of 3)");
+      else {
+        await beginCommitmentGateTurn(root, sessionOf(juno));
+        expect((await stop(root, session, null, ports(session), provider)).blockReason).toContain(
+          "(1 of 3)",
+        );
+      }
     }
   });
 
