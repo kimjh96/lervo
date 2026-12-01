@@ -69,6 +69,18 @@ export async function createReleaseTagPlan(input) {
   let tagDisposition = "create";
   if (existing.state === "present") {
     if (existing.kind === "tag" && existing.commit === head.stdout) tagDisposition = "current";
+    // Main moved past an exact release tag: this version already shipped, so nothing is tagged.
+    else if (
+      existing.kind === "tag" &&
+      (
+        await git(
+          repositoryRoot,
+          ["merge-base", "--is-ancestor", existing.commit, head.stdout],
+          true,
+        )
+      ).ok
+    )
+      tagDisposition = "released";
     else blockers.push("release_tag_conflict");
   }
   const bindings = {
@@ -87,7 +99,8 @@ export async function createReleaseTagPlan(input) {
     planKind: "cli_release_tag",
     planId: `reltag_${releaseDigest(bindings).slice("sha256:".length, "sha256:".length + 24)}`,
     repositoryRoot,
-    status: blockers.length > 0 ? "blocked" : tagDisposition === "current" ? "current" : "ready",
+    status:
+      blockers.length > 0 ? "blocked" : tagDisposition === "create" ? "ready" : tagDisposition,
     ...bindings,
     authority: {
       repositoryWrite: false,
@@ -114,6 +127,11 @@ export async function applyReleaseTag(input) {
     throw new ReleaseTagError(
       "release_tag_blocked",
       `Release tag is blocked: ${current.blockers.join(", ")}.`,
+    );
+  if (current.status === "released")
+    throw new ReleaseTagError(
+      "release_tag_already_released",
+      `${current.tag} already names an earlier main revision; nothing is tagged.`,
     );
   if (current.status === "ready") {
     const message = `Release @lervo/cli ${current.tag}`;

@@ -135,8 +135,9 @@ describe("CLI release preparation workflow", () => {
     );
     assert.match(
       tag.run,
-      /plan="\$\(node scripts\/release\/commands\/tag-cli-release\.mjs --json \|\| true\)"/u,
+      /plan="\$\(node scripts\/release\/commands\/tag-cli-release\.mjs --json\)" \|\| true/u,
     );
+    assert.match(tag.run, /exit 1/u);
     assert.doesNotMatch(tag.run, /plan="\$\(pnpm release:tag --json/u);
     assert.match(tag.run, /pnpm release:tag --apply --approval "\$\{plan_id\}" --json/u);
     assert.match(tag.run, /git push origin "\$\{tag\}"/u);

@@ -32,6 +32,8 @@ import {
   type ForeignWorktree,
 } from "./workspace-worktree-attention.js";
 import { cliResidentAttentionItems } from "./cli-resident-attention.js";
+import { conversationCleanupAttentionItems } from "./conversation-cleanup-attention.js";
+import type { ReportReading } from "./conversation-cleanup-report.js";
 import type { CliResidentObservation } from "./cli-resident-inspection.js";
 import {
   instructionCaptureAttentionItems,
@@ -209,7 +211,8 @@ function lifecycleAttentionItems(lifecycle: {
   }));
 }
 
-export function createOperatingAttentionReport(input: {
+/** The sources one operating attention report projects; each optional source adds its items. */
+export interface OperatingAttentionReportInput {
   projectId: string;
   workstream: WorkstreamSnapshot | null;
   /** Freshness of the current workstream; null only when no workstream exists. */
@@ -240,12 +243,18 @@ export function createOperatingAttentionReport(input: {
   foreignWorktrees?: readonly ForeignWorktree[] | null;
   /** ADR-0693: turns whose memory capture a `Stop` skipped because the launch records did not read. */
   agentMemoryCaptureSkips?: AgentMemoryCaptureSkips | null;
+  /** ADR-0695: the host's conversation sweep report; null when it could not be inspected. */
+  conversationCleanup?: ReportReading | null;
   /** ADR-0685: live residents that run another CLI version than the installed one. */
   cliResidents?: CliResidentObservation | null;
   workstreamCoverage?: OperatingAttentionReportV1["coverage"]["workstream"];
   health?: OperatingAttentionReportV1["health"];
   observedAt: Date;
-}): OperatingAttentionReportV1 {
+}
+
+export function createOperatingAttentionReport(
+  input: OperatingAttentionReportInput,
+): OperatingAttentionReportV1 {
   const workstreamItems =
     input.workstream === null
       ? []
@@ -280,6 +289,11 @@ export function createOperatingAttentionReport(input: {
         ...roomRoutingAttentionItems(input.unreadableRoomRouting),
         ...foreignWorktreeAttentionItems(input.foreignWorktrees),
         ...agentMemoryCaptureAttentionItems(input.agentMemoryCaptureSkips, input.observedAt),
+        ...conversationCleanupAttentionItems(
+          input.conversationCleanup,
+          input.projectId,
+          input.observedAt,
+        ),
         ...cliResidentAttentionItems(input.cliResidents),
       ].map((item) => [item.itemId, attributeOperatingAttention(item, input.observedAt)]),
     ).values(),

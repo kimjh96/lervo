@@ -77,6 +77,7 @@
     "release:intent:create": "node scripts/release/commands/create-release-intent.mjs",
     "release:intent:check": "node scripts/release/commands/check-release-intent.mjs",
     "release:completion:check": "node scripts/release/commands/check-release-completion.mjs",
+    "release:gap:check": "node scripts/release/commands/check-release-gap.mjs",
     "release:prepare": "node scripts/release/commands/prepare-cli-release.mjs",
     "release:notes:check": "node scripts/release/commands/check-cli-release-notes.mjs",
     "release:tag": "node scripts/release/commands/tag-cli-release.mjs",
