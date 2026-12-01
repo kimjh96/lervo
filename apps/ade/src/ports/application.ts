@@ -16,4 +16,12 @@ export interface Application {
    * only when the window kept running.
    */
   restart(): Promise<unknown>;
+  /**
+   * When an earlier window recorded that the window after it restarts the session host, as a
+   * restart for both an application and a session host update does, or null. It survives the
+   * relaunch.
+   */
+  plannedHostRestart(): number | null;
+  /** Records the time of a planned session host restart, or clears the record with null. */
+  planHostRestart(at: number | null): void;
 }

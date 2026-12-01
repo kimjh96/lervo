@@ -349,68 +349,104 @@
       "pluralType": "cardinal"
     }
   ],
-  "connection.app.available": [
+  "connection.notice.connecting": [
     {
       "type": 0,
-      "value": "Lervo "
+      "value": "Connecting to Lervo"
+    }
+  ],
+  "connection.notice.hubUnreachable": [
+    {
+      "type": 0,
+      "value": "Hub unreachable"
+    }
+  ],
+  "connection.notice.hubUnreachable.detail": [
+    {
+      "type": 0,
+      "value": "No answer from "
     },
     {
       "type": 1,
-      "value": "version"
+      "value": "hub"
     },
     {
       "type": 0,
-      "value": " is installed. Restart to use it; working agents keep working."
-    }
-  ],
-  "connection.app.failed": [
-    {
-      "type": 0,
-      "value": "Lervo could not restart ("
+      "value": " since "
     },
     {
       "type": 1,
-      "value": "code"
+      "value": "since"
     },
     {
       "type": 0,
-      "value": ")."
+      "value": ". Showing the last state; new rules wait."
     }
   ],
-  "connection.connecting": [
+  "connection.notice.more": [
     {
       "type": 0,
-      "value": "Connecting to this computer"
+      "value": "+"
+    },
+    {
+      "type": 1,
+      "value": "count"
     }
   ],
-  "connection.reconnecting": [
+  "connection.notice.moreLabel": [
+    {
+      "type": 6,
+      "value": "count",
+      "options": {
+        "one": {
+          "value": [
+            {
+              "type": 7
+            },
+            {
+              "type": 0,
+              "value": " more notice"
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 7
+            },
+            {
+              "type": 0,
+              "value": " more notices"
+            }
+          ]
+        }
+      },
+      "offset": 0,
+      "pluralType": "cardinal"
+    }
+  ],
+  "connection.notice.reconnecting": [
     {
       "type": 0,
       "value": "Reconnecting"
     }
   ],
-  "connection.unavailable": [
+  "connection.notice.restart": [
     {
       "type": 0,
-      "value": "Lervo could not start its session host"
+      "value": "Restart"
     }
   ],
-  "connection.update.available": [
+  "connection.notice.restartFailed": [
     {
       "type": 0,
-      "value": "Lervo was updated. Restart its session host to finish: working agents stop, and each conversation continues when you open it."
+      "value": "Restart failed"
     }
   ],
-  "connection.update.coreOutdated": [
+  "connection.notice.restartFailed.detail": [
     {
       "type": 0,
-      "value": "The Lervo CLI was updated. Restart the session host to use it: working agents' turns stop, and each conversation continues when you open it."
-    }
-  ],
-  "connection.update.failed": [
-    {
-      "type": 0,
-      "value": "Lervo could not restart its session host ("
+      "value": "Nothing stopped ("
     },
     {
       "type": 1,
@@ -421,22 +457,60 @@
       "value": ")."
     }
   ],
-  "connection.update.restart": [
+  "connection.notice.restarted": [
     {
       "type": 0,
-      "value": "Restart"
+      "value": "Restarted"
     }
   ],
-  "connection.update.restarted": [
+  "connection.notice.restarting": [
     {
       "type": 0,
-      "value": "Restarted the session host"
+      "value": "Restarting"
     }
   ],
-  "connection.update.restarting": [
+  "connection.notice.retry": [
     {
       "type": 0,
-      "value": "Restarting the session host"
+      "value": "Retry"
+    }
+  ],
+  "connection.notice.startFailed": [
+    {
+      "type": 0,
+      "value": "Can't start Lervo"
+    }
+  ],
+  "connection.notice.startFailed.detail": [
+    {
+      "type": 0,
+      "value": "The session host did not start ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "connection.notice.updated": [
+    {
+      "type": 0,
+      "value": "Lervo updated"
+    }
+  ],
+  "connection.notice.updated.keepsWorking": [
+    {
+      "type": 0,
+      "value": "Working agents keep working."
+    }
+  ],
+  "connection.notice.updated.stopsTurns": [
+    {
+      "type": 0,
+      "value": "Working agents' turns stop; conversations continue."
     }
   ],
   "conversation.files.detail": [

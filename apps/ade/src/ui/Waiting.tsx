@@ -7,16 +7,14 @@ import styles from "./Waiting.module.css";
 /**
  * A wait Lervo names, where it happens (ADE design patterns, "Waiting"): in place of the control
  * an action came from, such as "Stopping the session", where a view's content will appear, such
- * as "Opening the conversation", or in the connection status. It names the activity without an
- * ellipsis and carries the working line's highlight, so every wait looks alike. It shows nothing
- * until `motion.duration.wait` passes, because most waits end sooner and a line that flashes for
- * a few frames reads as a fault; the first connection waits `motion.duration.waitLaunch`. A new
- * label crossfades with the old one in place, so the steps of one action read as one line.
+ * as "Opening the conversation". It names the activity without an ellipsis and carries the working
+ * line's highlight, so every wait looks alike. It shows nothing until `motion.duration.wait`
+ * passes, because most waits end sooner and a line that flashes for a few frames reads as a fault.
+ * A new label crossfades with the old one in place, so the steps of one action read as one line.
+ * The sidebar footer's waits are footer notices instead.
  */
 export function Waiting(props: {
   label: string;
-  /** Only the first connection's status waits longer, while the kept lists show. */
-  launch?: boolean;
   /**
    * Where the words stay while their space opens: `end` suits a header's controls, whose place
    * keeps its right edge, and `center` a wait in the middle of a view, so the words stand still
@@ -26,11 +24,10 @@ export function Waiting(props: {
   className?: string | undefined;
 }) {
   const [shown, setShown] = useState(false);
-  const delay = props.launch === true ? motion.waitLaunchMs : motion.waitMs;
   useEffect(() => {
-    const timer = setTimeout(() => setShown(true), delay);
+    const timer = setTimeout(() => setShown(true), motion.waitMs);
     return () => clearTimeout(timer);
-  }, [delay]);
+  }, []);
   return (
     <span className={[styles.waiting, props.className].filter(Boolean).join(" ")} role="status">
       <Presence as="span" contentKey={props.label} justify={props.justify}>
