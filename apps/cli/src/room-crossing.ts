@@ -20,10 +20,14 @@ export interface Crossing {
   readonly line: { readonly code: string; readonly workspace: string };
 }
 
-/** A report a conversation took: the sub-conversation it came from, and the agent it went to. */
+/**
+ * A report a conversation took: the sub-conversation it came from, the agent it went to, and the
+ * delivery that carried it, once it was made.
+ */
 interface Report {
   readonly workspaceId: string;
   readonly reportedTo: string;
+  deliveryId?: string;
 }
 
 /**
@@ -33,20 +37,26 @@ interface Report {
 export class Crossings {
   private readonly reported = new Map<string, Map<string, Report>>();
 
-  /** Whether a turn for `agentId` at the end of a turn in `context` would cross, changing nothing. */
-  crosses(context: RoomContext, agentId: string): boolean {
-    return context.parent?.startedBy === agentId || this.answered(context, agentId) !== undefined;
+  /**
+   * Whether a turn for `agentId` at the end of a turn in `context`, which `started` delivered,
+   * would cross, changing nothing.
+   */
+  crosses(context: RoomContext, agentId: string, started?: string): boolean {
+    return (
+      context.parent?.startedBy === agentId ||
+      this.answered(context, agentId, started) !== undefined
+    );
   }
 
   /**
-   * Where `agentId`, mentioned at the end of a turn in `context`, is reached across conversations,
-   * or null when the mention stays in the conversation.
+   * Where `agentId`, mentioned at the end of a turn in `context` that the delivery `started`
+   * began, is reached across conversations, or null when the mention stays in the conversation.
    * - In a sub-conversation, the agent that started it is reached in the conversation it started
    *   it from: the turn is a report.
-   * - In a conversation that took a report from `agentId`, the agent the report went to reaches it
-   *   in the sub-conversation the report came from: the turn is an answer.
+   * - In a conversation that took a report from `agentId`, the turn the report started answers it
+   *   in the sub-conversation the report came from.
    */
-  crossing(context: RoomContext, agentId: string): Crossing | null {
+  crossing(context: RoomContext, agentId: string, started?: string): Crossing | null {
     const parent = context.parent;
     if (parent !== undefined && parent.startedBy === agentId) {
       const reporters = this.reported.get(parent.workspaceId) ?? new Map<string, Report>();
@@ -62,7 +72,7 @@ export class Crossings {
         line: { code: "reported_to", workspace: parent.workspaceId },
       };
     }
-    const report = this.answered(context, agentId);
+    const report = this.answered(context, agentId, started);
     if (report === undefined) return null;
     this.reported.get(context.workspaceId)?.delete(agentId);
     return {
@@ -73,16 +83,24 @@ export class Crossings {
     };
   }
 
+  /** Names the delivery that carries `reporter`'s report up, so the turn it starts is known. */
+  reportDelivered(crossing: Crossing, reporter: string, deliveryId: string): void {
+    const report = this.reported.get(crossing.workspaceId)?.get(reporter);
+    if (report !== undefined) report.deliveryId = deliveryId;
+  }
+
   /**
    * The report from `agentId` that a mention of it in `context` answers, or undefined when the
-   * mention stays in the conversation. Only the agent the report went to answers it below. Another
-   * agent's mention, or one for a reporter that has a session here, reaches the reporter here: on
-   * 2026-11-29 a third agent's answer to the product owner went to the owner's session in a
-   * sub-conversation, not the one that asked.
+   * mention stays in the conversation, where the reporter joins when it has no session. Only the
+   * turn the report's own delivery started answers it below. On 2026-12-01 the product owner's
+   * new request to a reviewer, in a turn another agent's message started, crossed down to the
+   * reviewer's session in a sub-conversation as the answer to its report, and the work it set off
+   * reached a second session of the agent that owned it.
    */
-  private answered(context: RoomContext, agentId: string): Report | undefined {
+  private answered(context: RoomContext, agentId: string, started?: string): Report | undefined {
     const report = this.reported.get(context.workspaceId)?.get(agentId);
-    if (report?.reportedTo !== context.agentId || context.sessions.has(agentId)) return undefined;
+    if (report === undefined || started === undefined) return undefined;
+    if (report.reportedTo !== context.agentId || report.deliveryId !== started) return undefined;
     return report;
   }
 }
