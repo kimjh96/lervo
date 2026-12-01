@@ -19,6 +19,13 @@ Releases are batched (owner rule: batch releases, never one per change). A train
 6. **Install** on every host with `lervo host upgrade --from-release v<version> --repository kimjh96/lervo --apply`, and keep the printed activation id for a rollback.
 7. **Upgrade repositories** from each host's registry with `scripts/upgrade-all.sh` (under "Order across hosts").
 8. **Verify.** Hub health on the always-on host (`curl http://127.0.0.1:8787/v1/health/live` and `/ready`), `systemctl --user --failed` empty there, and each `lervo_debt` reason read. On every host, first read `cliResidents` in one receipt that step 7's `scripts/upgrade-all.sh` wrote, and the `cli_resident_stale` items in `lervo application attention` ([ADR-0685](../../../docs/decisions/distribution/0685-name-residents-that-run-an-older-cli.md)). The observation covers the whole host, so every repository's receipt repeats it: report it once per host. Report each entry in `cliResidents.stale` with its running and installed versions. When `cliResidents.status` is `"unavailable"` or `unknownCount` is above 0, report those residents as unknown, not current. Then, on every host with the ADE, check which install the resident `lervo application serve` and `lervo-session-host serve` loaded (`lsof -p <pid> | grep runtimes/cli/installs/`). This covers residents started by a CLI before ADR-0685, which have no record, and `lervo-session-host`, which never writes one. A new CLI and a restarted Lervo window leave them on the old build, which then records no owner turns (2026-11-29: v0.72.0 serve under a v0.73.0 CLI). Report an old one and ask the owner when to restart it; never stop it yourself.
+   - When the release adds or changes a terminal hook, check every registered repository. From the release that carries #844 ([ADR-0687 delivery](../../../docs/specifications/knowledge/knowledge-store/delivery.md)), that hook is the knowledge pre-tool hook. It turns on per repository only when `lervo upgrade` applies the `terminal_integration` stage and commits it; there is no other switch. For each repository:
+     - its receipt lists `terminal_integration` as applied with a commit;
+     - `git log -1 --format='%h %s' -- .claude/settings.json` shows that commit;
+     - `.claude/settings.json` holds a `PreToolUse` group whose command ends in `--knowledge`, for example `jq '.hooks.PreToolUse[]?.hooks[]?.command | select(endswith("--knowledge"))' .claude/settings.json`;
+     - `lervo event-contract status --json` shows `selectedEventSchemaVersion` 20, which records deliveries, their use, and what reached the model. Below 20, the receipt's `event_writer` stage reports `event_writer_activation_blocked`, and its blockers name the reader that held it, such as a Hub or follower on an earlier release. Report that repository as delivering without records, with the reader that held it, never as recording.
+
+     A repository where the stage was held, such as `not_on_base` or `paths_uncommitted`, still delivers owner rules with its prompts only. Report it as a hook that is not on yet, with its reason, never as on. Claude Code reads hooks when a session starts, so the hook reaches new sessions only. A session that was open before `.claude/settings.json` changed keeps its earlier hooks until it restarts.
 9. **Resume.** `lervo host upgrade --follow --resume` on every host, then send teammates the tag line ("v<version> is tagged and installed; merges are open").
 
 Report to the owner in short status lines: what runs now and when it should finish. A check that could not finish, such as a timeout or an unreadable state, is reported as a failure, never as a pass.
@@ -93,6 +100,31 @@ After publication, check `--follow --status` on every host and report it like a 
 ## Readers before writers
 
 When a release starts writing a field that older readers reject, such as the model selection in Hub host records (ADR-0612 M3), ship the reader release first. Deploy the writer only after the Hub and every host run the reader release, and never roll the Hub back below it afterwards.
+
+A release that raises the event writer target, such as 0.77.0 to schema 20 (ADR-0692), is its own writer. Followers install a public release and run `lervo upgrade` at once, so switch the Hub before the Release is public. Build it from the tagged commit and back up its database first. A repository upgraded before the Hub moves holds with `event_writer_activation_blocked`. That is expected; run `lervo upgrade` there again after the Hub moves. Before deploying, record each repository's `selectedEventSchemaVersion`. A repository at 1 has no saved coordinate to roll back to.
+
+Rollback after a raised target: once any repository writes 20, the rollback floor is 0.77.0, because a 0.76.0 reader refuses that history. Never run `lervo event-contract rollback`: it drops the writer to 1, and the host resident activates 20 again over the backup. Follow ADR-0692's "Rollback". Each repository takes one of three paths. A writer-1 repository is one whose `schema-20/backup.json` shows `coordinate: absent`.
+
+To stop writing 17 through 20 and stay on 0.77.x (writer 16 or later before the deployment only):
+
+1. Copy `schema-20/` out of `.lervo/data`.
+2. Run `lervo host upgrade --follow --pause`.
+3. Restore the backup's `event-contract.json`, which selects 16.
+4. Restart the host resident and every long-running Lervo process, then check that `lervo event-contract status --json` selects 16.
+
+To go below 0.77.0 from a repository that had writer 16 or later:
+
+1. Take the four steps above.
+2. Replace `events.sqlite` from the `schema-20/` copy.
+3. Move the host's knowledge store directory aside, and restore the Hub from the database backup taken before its 0.77 switch.
+4. Lower the CLI and the Hub last: the CLI with `lervo host upgrade --rollback <activation-id> --apply`, the Hub by switching back to its previous unit.
+
+A writer-1 repository has no saved coordinate, so it cannot stay on 0.77.x with writing stopped. Only on a local-only checkout does a resident restarted before the CLI goes down activate 20 again. A Node-served checkout's resident holds instead with `event_writer_distributed_activation_required`, but its Node keeps writing at the version it opened, so stop it as well. Its only path:
+
+1. Run `lervo host upgrade --follow --pause`, and stop the knowledge resident that serves the repository before anything else. A checkout without a Node is served by the host resident: `launchctl bootout gui/$(id -u)/com.lervo.knowledge.host` on macOS, or `systemctl --user stop lervo-knowledge-host.service` where that unit exists. A checkout with a Node runs its knowledge worker inside the Node's unit: `launchctl bootout gui/$(id -u)/com.lervo.node.<id>`, or `systemctl --user stop lervo-node-<id>.service` (on WSL every followed repository is served this way). Find the unit with `launchctl list | grep lervo` or `systemctl --user list-units 'lervo-node-*'`, and match it to the repository by the worker process's cgroup or launchd label before stopping it. Stopping a Node unit stops that whole Node, Hub sync included, until step 4.
+2. Replace `events.sqlite` from the `schema-20/` copy, and remove `.lervo/data/event-contract.json`.
+3. Move the host's knowledge store directory aside, and restore the Hub from its pre-0.77 backup.
+4. Lower the CLI and the Hub last, as above. Then start the same unit again: `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/<label>.plist` on macOS, because `bootout` removed its registration, or `systemctl --user start <unit>` on WSL. 0.76.0 then activates its own target, 16.
 
 ## Order across hosts
 

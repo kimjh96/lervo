@@ -4,6 +4,7 @@ import { checkoutOnBaseBranch } from "./checkout-base-branch.js";
 import { applyDurableInstructionCandidate } from "./durable-instruction-apply.js";
 import { instructionCapacityParking, layoutCapacityFailure } from "./instruction-apply-capacity.js";
 import { instructionCandidateApplyAuthority } from "./instruction-candidate-apply-authority.js";
+import { noticeInstructionCapacityHold, withCapacityHold } from "./instruction-capacity-hold.js";
 import {
   instructionApplyFailureCode,
   nextInstructionApplyFailure,
@@ -24,7 +25,8 @@ export interface InstructionCandidateApplyResult {
  * whatever the rule's risk or authority, so nothing here waits for the owner. Both the CLI host and
  * the node-runtime worker call this, so every host behaves the same (ADR-0594). A candidate that
  * fails stays for the next cycle, and its failure code is recorded for attention. A candidate the
- * layout refused waits until the layout's capacity hash changes, or for an hour (#762).
+ * layout refused waits until the layout's capacity hash changes, or for an hour (#762). A candidate
+ * the full rule folder refuses is reported in the learned notice when its hold begins (#834).
  */
 export async function applyStoredInstructionCandidates(input: {
   repositoryRoot: string;
@@ -60,8 +62,8 @@ export async function applyStoredInstructionCandidates(input: {
       capacity.attempted();
       result.deferred += 1;
       const code = instructionApplyFailureCode(error);
-      failures.set(
-        candidate.candidateId,
+      const failure = withCapacityHold(
+        prior,
         nextInstructionApplyFailure(
           prior,
           code,
@@ -69,6 +71,13 @@ export async function applyStoredInstructionCandidates(input: {
           layoutCapacityFailure(code) ? await capacity.current().catch(() => undefined) : undefined,
         ),
       );
+      failures.set(candidate.candidateId, failure);
+      // #834: a rule the full folder refuses is reported per hold; a lost notice blocks nothing.
+      await noticeInstructionCapacityHold({
+        repositoryRoot: input.repositoryRoot,
+        candidate,
+        failure,
+      }).catch(() => undefined);
     }
   }
   // Recording is diagnostic only; failing to write it never blocks the next cycle.

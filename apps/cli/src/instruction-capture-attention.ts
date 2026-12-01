@@ -11,9 +11,13 @@ import {
   type GeneratedDurableInstruction,
 } from "@lervo/repository-knowledge";
 import {
+  generatedInstructionCapacity,
+  INSTRUCTION_FOLDER_FULL_CODE,
   instructionCandidateApplyAuthority,
+  instructionHeldSentence,
   readInstructionApplyFailures,
   readInstructionCaptureState,
+  type GeneratedInstructionCapacity,
   type HeldCapture,
   type InstructionApplyFailure,
 } from "@lervo/repository-knowledge-runtime";
@@ -32,6 +36,16 @@ export interface InstructionCaptureAttentionInput {
   authorityBlocked?: { since: string; queuedCount: number } | null;
   /** This host's last apply failure per candidate; recorded only where candidates are applied. */
   applyFailures?: ReadonlyMap<string, InstructionApplyFailure>;
+  /** The owner-rule folder's limit and count, read only when a candidate was refused as full. */
+  capacity?: GeneratedInstructionCapacity;
+}
+
+/** #834: a candidate the full rule folder refused is held, not merely waiting. */
+function heldAtLimit(candidateId: string, input: InstructionCaptureAttentionInput): boolean {
+  return (
+    input.capacity !== undefined &&
+    input.applyFailures?.get(candidateId)?.code === INSTRUCTION_FOLDER_FULL_CODE
+  );
 }
 
 const MAXIMUM_LINE_BYTES = 600;
@@ -60,6 +74,9 @@ function candidateItem(
   input: InstructionCaptureAttentionInput,
 ): DurableInstructionCandidateAttentionItemV1 {
   const failure = applyFailureNote(input.applyFailures?.get(candidate.candidateId));
+  const held = heldAtLimit(candidate.candidateId, input)
+    ? `${instructionHeldSentence(input.capacity!, candidate.candidateId)} `
+    : "";
   return {
     schemaVersion: 1,
     kind: "durable_instruction_candidate",
@@ -75,9 +92,11 @@ function candidateItem(
     requiresUserAction: false,
     blocking: false,
     instruction: boundedLine(
-      input.applyElsewhere === undefined
-        ? `The knowledge resident applies this stored owner rule in its next cycle; inspect it with lervo knowledge instruction status ${candidate.candidateId}.${failure}`
-        : `${ownerHost(input)} applies this stored owner rule after its next Hub exchange; inspect it with lervo knowledge instruction status ${candidate.candidateId}.${failure}`,
+      held !== ""
+        ? `${held}Inspect it with lervo knowledge instruction status ${candidate.candidateId}.`
+        : input.applyElsewhere === undefined
+          ? `The knowledge resident applies this stored owner rule in its next cycle; inspect it with lervo knowledge instruction status ${candidate.candidateId}.${failure}`
+          : `${ownerHost(input)} applies this stored owner rule after its next Hub exchange; inspect it with lervo knowledge instruction status ${candidate.candidateId}.${failure}`,
     ),
   };
 }
@@ -151,6 +170,9 @@ export function instructionCaptureCompactLines(
       `Instruction capture (Lervo debt, no owner action): ${input.authorityBlocked.queuedCount} owner turn${input.authorityBlocked.queuedCount === 1 ? "" : "s"} wait for assessment on this host because it has no knowledge convergence delegation.`,
     );
   const captured = input.candidates.filter((candidate) => candidate.captureSource !== undefined);
+  const held = input.candidates.filter((candidate) =>
+    heldAtLimit(candidate.candidateId, input),
+  ).length;
   if (input.candidates.length > 0 || input.held.length > 0) {
     const where =
       input.applyElsewhere === undefined
@@ -160,7 +182,7 @@ export function instructionCaptureCompactLines(
       ...(input.candidates.length === 0
         ? []
         : [
-            `${input.candidates.length === 1 ? "1 instruction candidate awaits" : `${input.candidates.length} instruction candidates await`} ${where} (${captured.length} captured from owner turns): ${input.candidates
+            `${input.candidates.length === 1 ? "1 instruction candidate awaits" : `${input.candidates.length} instruction candidates await`} ${where} (${captured.length} captured from owner turns${held === 0 ? "" : `; ${held} held, not in force, because the owner-rule folder is at its limit of ${input.capacity!.limit}`}): ${input.candidates
               .slice(0, 3)
               .map((candidate) => candidate.instruction.title ?? candidate.ruleId)
               .join("; ")}`,
@@ -201,6 +223,12 @@ export async function readInstructionCaptureAttention(
     instructionCandidateApplyAuthority(root).catch(() => ({ status: "single_host" as const })),
     readInstructionApplyFailures(root),
   ]);
+  const full = [...applyFailures.values()].some(
+    (failure) => failure.code === INSTRUCTION_FOLDER_FULL_CODE,
+  );
+  const capacity = full
+    ? await generatedInstructionCapacity(root).catch(() => undefined)
+    : undefined;
   return {
     candidates,
     held: state?.held ?? [],
@@ -210,5 +238,6 @@ export async function readInstructionCaptureAttention(
       : {}),
     authorityBlocked: state?.authorityBlocked ?? null,
     ...(applyFailures.size === 0 ? {} : { applyFailures }),
+    ...(capacity === undefined ? {} : { capacity }),
   };
 }

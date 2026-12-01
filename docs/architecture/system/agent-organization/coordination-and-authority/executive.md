@@ -2,7 +2,7 @@
 
 ## Decisions and effects
 
-[ADR-0560](../../../../decisions/foundation/0560-remove-unused-subsystems-to-harden-the-core.md) removed the multi-team operating report, the executive policy evaluator, and the organization-executive coordinator with its Discord and repository effect adapters. Executive effects now use the same authority paths as every other agent: assignments, workstreams, approvals, and the Discord runtime's own administration actions.
+[ADR-0560](../../../../decisions/foundation/0560-remove-unused-subsystems-to-harden-the-core.md) removed the multi-team operating report, the executive policy evaluator, and the organization-executive coordinator with its Discord and repository effect adapters. Executive effects now use the same authority paths as every other agent: assignments, workstreams, and approvals. [ADR-0673](../../../../decisions/execution/applications/0673-make-the-ade-the-reference-surface-and-remove-discord.md) removed the Node-hosted Discord conversation and its administration actions, and made the Lervo ADE the reference surface.
 
 ## CEO authority and evidence
 

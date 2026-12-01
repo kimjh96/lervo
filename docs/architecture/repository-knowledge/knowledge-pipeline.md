@@ -19,3 +19,7 @@ Lifecycle sidecars bind output hashes, format and language versions, compiler bu
 Markdown and repository state are canonical; graphs, lexical indexes, and embeddings are rebuildable. Generated indexes use a reduced structural snapshot excluding runtime evidence, revision metadata, verification results, and local-only agent surfaces. Full query snapshots may differ without implying staleness; the current migration plan and manifest determine currency.
 
 Tracked policy selects language (`en` in v1), entry bounds, and byte bounds. Large categories become short page trees; obsolete recorded pages are safely deleted.
+
+## Store transition
+
+[ADR-0687](../../decisions/knowledge/store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md) (accepted) moves Lervo knowledge out of the repository and into the Lervo store, where one writer versions it. Lervo knowledge covers owner rules, learned skills, the knowledge catalog, normalization and canonicalization results, claims, relations, and citations. Reviewed repository documents, skills people wrote, and repository policy stay in the repository. ADR-0687's migration contract decides what happens to `docs/knowledge/`. Each repository moves when its migration sets `store` authority. Until then, the repository locations above stay authoritative.

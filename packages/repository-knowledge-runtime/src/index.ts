@@ -39,6 +39,17 @@ export {
   type KnowledgeRuleListing,
   type KnowledgeSkillEntry,
 } from "./knowledge-store-reads.js";
+export {
+  generatedInstructionCapacity,
+  INSTRUCTION_FOLDER_FULL_CODE,
+  instructionHeldAtIntake,
+  instructionHeldSentence,
+  type GeneratedInstructionCapacity,
+} from "./instruction-capacity-hold.js";
+export {
+  InstructionWithdrawalRefusedError,
+  withdrawInstructionCandidate,
+} from "./instruction-candidate-withdrawal.js";
 export { measureKnowledgeStoreUse } from "./knowledge-use.js";
 export {
   changeKnowledgeRule,

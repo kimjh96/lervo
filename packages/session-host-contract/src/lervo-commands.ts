@@ -68,6 +68,7 @@ export const lervoCommandIds = [
   "knowledge instruction intake",
   "knowledge instruction retire",
   "knowledge instruction status",
+  "knowledge instruction withdraw",
   "knowledge lint",
   "knowledge materialize",
   "knowledge normalize",

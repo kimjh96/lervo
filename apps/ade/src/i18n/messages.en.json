@@ -927,6 +927,10 @@
     "defaultMessage": "Checked the rules",
     "description": "What Lervo did when the agent ran `lervo knowledge instruction status`, as a quiet line in the conversation."
   },
+  "lervo.command.knowledge.instruction.withdraw": {
+    "defaultMessage": "Withdrew an owner rule candidate",
+    "description": "What Lervo did when the agent ran `lervo knowledge instruction withdraw`, as a quiet line in the conversation."
+  },
   "lervo.command.knowledge.lint": {
     "defaultMessage": "Checked the repository's knowledge",
     "description": "What Lervo did when the agent ran `lervo knowledge lint`, as a quiet line in the conversation."

@@ -17,7 +17,7 @@ export async function runKnowledgeInstruction(
   >,
 ): Promise<number> {
   try {
-    if (["intake", "status", "retire"].includes(args[0] ?? ""))
+    if (["intake", "status", "retire", "withdraw"].includes(args[0] ?? ""))
       return await runKnowledgeDurableInstruction(
         args,
         io,
@@ -32,7 +32,7 @@ export async function runKnowledgeInstruction(
     if (args[0] === "capture") return await runKnowledgeInstructionCapture(args.slice(1), io);
     if (args[0] !== "bridge")
       throw new Error(
-        "The instruction command supports intake, status, retire, capture, and bridge.",
+        "The instruction command supports intake, status, retire, withdraw, capture, and bridge.",
       );
     if (args.includes("--approve-item")) throw new Error(REMOVED_APPROVE_ITEM);
     const parsed = parseArgs({
