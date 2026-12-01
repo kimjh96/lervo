@@ -59,18 +59,17 @@ export function createAnchorProbes(options: AnchorProbeOptions): AnchorProbes {
       }
       const read = pullRequestOf(pull);
       const named = commit !== undefined && COMMIT.test(commit) ? commit.toLowerCase() : undefined;
-      const ci = read.state === "open" ? await checksOf(gh, repository, named ?? read.head) : null;
-      const now = ci === null ? read : { ...read, ci };
-      if (commit === undefined || named === undefined || now.head.startsWith(named))
-        return { ...now, commitOnBranch: commit === undefined ? null : true };
-      // The named commit is on the branch when the head is ahead of it or the same.
-      const compared = await forgeRequest(() =>
-        gh(["api", `repos/${repository}/compare/${commit}...${now.head}`, "--jq", ".status"]),
-      );
-      // A 404 means the commit is gone from the repository, as after a force-push and a cleanup:
-      // it is not on the branch.
-      const status = compared?.trim();
-      return { ...now, commitOnBranch: status === "ahead" || status === "identical" };
+      // The checks and the branch comparison are independent, so they run at once, within the
+      // probe's limit.
+      const [ci, commitOnBranch] = await Promise.all([
+        read.state === "open" ? checksOf(gh, repository, named ?? read.head) : undefined,
+        commit === undefined
+          ? null
+          : named === undefined || read.head.startsWith(named)
+            ? true
+            : onBranch(gh, repository, commit, read.head),
+      ]);
+      return { ...read, commitOnBranch, ...(ci === undefined ? {} : { ci }) };
     },
     planItems: async (prefix) =>
       [...options.readPlanLedger().items.values()].filter((item) => item.itemId.startsWith(prefix)),
@@ -135,8 +134,9 @@ const CHECKS_QUERY = `query($owner: String!, $name: String!, $commit: String!) {
 
 /**
  * One commit's checks in one request: GitHub's rollup counts check runs and commit statuses
- * together, and its state is pending until every one finished. Null when the forge does not know
- * the commit, such as after a force-push removed it.
+ * together, and its state is pending while a check run has not completed or a status is
+ * `PENDING` or `EXPECTED`. Null when the checks could not be read, such as for a commit a
+ * force-push removed.
  */
 async function checksOf(
   gh: Runner,
@@ -161,7 +161,23 @@ async function checksOf(
   return answer === null ? null : ciOf(answer);
 }
 
-/** The summary from the rollup answer; a commit the forge does not know has none. */
+/** Whether the named commit is on the branch: the head is ahead of it or the same. */
+async function onBranch(
+  gh: Runner,
+  repository: string,
+  commit: string,
+  head: string,
+): Promise<boolean> {
+  const compared = await forgeRequest(() =>
+    gh(["api", `repos/${repository}/compare/${commit}...${head}`, "--jq", ".status"]),
+  );
+  // A 404 means the commit is gone from the repository, as after a force-push and a cleanup:
+  // it is not on the branch.
+  const status = compared?.trim();
+  return status === "ahead" || status === "identical";
+}
+
+/** The summary from the rollup answer; null when the forge does not know the commit. */
 function ciOf(text: string): PullRequestCi | null {
   const answer = JSON.parse(text) as {
     data?: { repository?: { object?: RollupCommit | null } | null };

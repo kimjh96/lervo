@@ -63,10 +63,12 @@ describe("the probes the anchor check reads live state through", () => {
       readPlanLedger: noPlan,
       gh: forge.run,
     });
+    // This forge answers no checks for the commit, so they could not be read.
     expect(await probes.pullRequest(REPO, 865, "e8fb9354a")).toEqual({
       state: "open",
       head: "ca2f5721c00",
       commitOnBranch: false,
+      ci: null,
     });
     expect(await probes.pullRequest(REPO, 865, "d91cd4b92")).toMatchObject({
       commitOnBranch: true,

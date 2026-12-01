@@ -39,8 +39,12 @@ const answer = {
         headRefOid: "17E1F65C5AA",
         mergeCommit: null,
         headCommit: { nodes: [{ commit: rollup("17e1f65c5aa", "SUCCESS") }] },
-        reviews: { nodes: [{ createdAt: "2026-12-01T10:00:00Z", viewerDidAuthor: true }] },
-        comments: { nodes: [{ createdAt: "2026-12-01T10:01:00Z", viewerDidAuthor: false }] },
+        reviews: {
+          nodes: [{ id: "PRR_1", createdAt: "2026-12-01T10:00:00Z", viewerDidAuthor: true }],
+        },
+        comments: {
+          nodes: [{ id: "IC_2", createdAt: "2026-12-01T10:01:00Z", viewerDidAuthor: false }],
+        },
       },
       a1: {
         state: "OPEN",
@@ -113,16 +117,25 @@ describe("one forge poll for every waited anchor", () => {
     // A tag the forge does not have names nothing yet.
     expect(now(4)).toBeUndefined();
 
-    expect(poll.comments).toEqual([
+    const record = { kind: "pull_request", repository: REPO, number: 908 };
+    expect(poll.observations).toEqual([
       {
-        pullRequest: { repository: REPO, number: 908 },
-        createdAt: "2026-12-01T10:00:00Z",
-        viewerDidAuthor: true,
+        anchor: record,
+        event: "review_commented",
+        agentId: null,
+        source: "poll",
+        occurredAt: "2026-12-01T10:00:00Z",
+        forgeId: "PRR_1",
+        ownAccount: true,
       },
       {
-        pullRequest: { repository: REPO, number: 908 },
-        createdAt: "2026-12-01T10:01:00Z",
-        viewerDidAuthor: false,
+        anchor: record,
+        event: "review_commented",
+        agentId: null,
+        source: "poll",
+        occurredAt: "2026-12-01T10:01:00Z",
+        forgeId: "IC_2",
+        ownAccount: false,
       },
     ]);
   });

@@ -10,7 +10,7 @@ import {
   AnchorProbeError,
   type Anchor,
   type AnchorProbes,
-  type ForgeComment,
+  type ForgeObservation,
   type PullRequestNow,
 } from "@lervo/repository-knowledge";
 
@@ -26,7 +26,8 @@ export interface PolledAnchor {
 export interface ForgePoll {
   /** The poll's answer as anchor-check probes; plan items and files come from `rest`. */
   readonly probes: AnchorProbes;
-  readonly comments: readonly ForgeComment[];
+  /** The reviews and comments read, as poll records; none carries an agent. */
+  readonly observations: readonly ForgeObservation[];
 }
 
 /** The newest reviews, and the newest comments, read per pull request. */
@@ -46,6 +47,7 @@ interface PullRequestAnswer {
 }
 type CommitAnswer = RollupCommit;
 interface CommentAnswer {
+  id?: string;
   createdAt?: string;
   viewerDidAuthor?: boolean;
 }
@@ -80,7 +82,7 @@ function forgePollQuery(repository: string, polled: readonly PolledAnchor[]): st
         `n${index}: object(expression: "${anchor.commit.toLowerCase()}") { ... on Commit { ${ROLLUP} } }`,
       );
     const read = comments
-      ? ` reviews(last: ${COMMENTS_READ}) { nodes { createdAt viewerDidAuthor } } comments(last: ${COMMENTS_READ}) { nodes { createdAt viewerDidAuthor } }`
+      ? ` reviews(last: ${COMMENTS_READ}) { nodes { id createdAt viewerDidAuthor } } comments(last: ${COMMENTS_READ}) { nodes { id createdAt viewerDidAuthor } }`
       : "";
     add(
       anchor.repository,
@@ -125,7 +127,7 @@ function forgePollAnswer(
     for (const [alias, value] of Object.entries(answer ?? {})) fields.set(alias, value);
   const pullRequests = new Map<string, PullRequestNow | null>();
   const tags = new Map<string, string | null>();
-  const comments: ForgeComment[] = [];
+  const observations: ForgeObservation[] = [];
   polled.forEach(({ anchor }, index) => {
     if (!fields.has(`a${index}`)) return;
     const value = fields.get(`a${index}`);
@@ -141,18 +143,26 @@ function forgePollAnswer(
       pullRequestKey(anchor.repository, anchor.number, anchor.commit),
       pull === null ? null : pullRequestNow(pull, anchor.commit, named ?? null),
     );
-    const target = { repository: anchor.repository, number: anchor.number };
+    const target = {
+      kind: "pull_request" as const,
+      repository: anchor.repository,
+      number: anchor.number,
+    };
     for (const node of [...(pull?.reviews?.nodes ?? []), ...(pull?.comments?.nodes ?? [])])
-      if (typeof node.createdAt === "string")
-        comments.push({
-          pullRequest: target,
-          createdAt: node.createdAt,
-          viewerDidAuthor: node.viewerDidAuthor === true,
+      if (typeof node.createdAt === "string" && typeof node.id === "string")
+        observations.push({
+          anchor: target,
+          event: "review_commented",
+          agentId: null,
+          source: "poll",
+          occurredAt: node.createdAt,
+          forgeId: node.id,
+          ownAccount: node.viewerDidAuthor === true,
         });
   });
   const unpolled = () => new AnchorProbeError("forge_unreachable");
   return {
-    comments,
+    observations,
     probes: {
       pullRequest: async (name, number, commit) => {
         const key = pullRequestKey(name, number, commit);
@@ -185,7 +195,8 @@ function pullRequestNow(
   const head = pull.headRefOid.toLowerCase();
   const nodes = pull.headCommit?.nodes;
   const checked = commit !== undefined && COMMIT.test(commit) ? named : nodes?.at(-1)?.commit;
-  const ci = state === "open" && checked != null ? ciOfCommit(checked) : null;
+  // An open pull request's checks are read; a commit the forge does not know has none to read.
+  const ci = state !== "open" ? undefined : checked == null ? null : ciOfCommit(checked);
   return {
     state,
     head,
@@ -193,7 +204,7 @@ function pullRequestNow(
       ? { mergeCommit: pull.mergeCommit.oid.toLowerCase() }
       : {}),
     commitOnBranch: null,
-    ...(ci === null ? {} : { ci }),
+    ...(ci === undefined ? {} : { ci }),
   };
 }
 
