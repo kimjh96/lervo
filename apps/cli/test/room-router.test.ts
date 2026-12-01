@@ -277,6 +277,65 @@ describe("routing between a conversation's agents", () => {
     expect(later.deliveries).toEqual([expect.objectContaining({ workspaceId: "wsp_1" })]);
   });
 
+  it("crosses an answer down only from the agent the report went to, for a reporter not here", () => {
+    let id = 0;
+    const room = new RoomRouter(
+      () => 1_000_000,
+      () => `dlv_${++id}`,
+    );
+    // Elio started wsp_sub from wsp_1 for Ciel. Arin works in wsp_1 with Elio; Ciel does not.
+    const parentSessions = { agt_elio: "s-elio", agt_arin: "s-arin" };
+    room.know("s-elio", context("agt_elio", parentSessions));
+    room.know("s-arin", context("agt_arin", parentSessions));
+    room.know("s-ciel-sub", {
+      ...context("agt_ciel", { agt_ciel: "s-ciel-sub" }),
+      workspaceId: "wsp_sub",
+      parent: { workspaceId: "wsp_1", startedBy: "agt_elio" },
+    });
+    room.observe("s-ciel-sub", said("@Elio the retry budget is merged."));
+
+    // Arin's mention of Ciel is not an answer to the report: it stays here, and Ciel joins.
+    const arin = room.observe("s-arin", said("@Ciel which backoff did you pick?"));
+    expect(arin.deliveries).toEqual([
+      expect.objectContaining({ workspaceId: "wsp_1", agentId: "agt_ciel", sessionId: null }),
+    ]);
+    expect(arin.events).not.toContainEqual(
+      expect.objectContaining({ content: expect.objectContaining({ code: "answered_to" }) }),
+    );
+
+    // Elio, whom the report went to, still answers it down below. Ciel's join above was never
+    // loaded here, so Ciel still has no session in wsp_1; once a join loads, RoomLink.joined()
+    // reloads the context and the answer stays in wsp_1.
+    const elio = room.observe("s-elio", said("@Ciel thanks, start the next layer."));
+    expect(elio.deliveries).toEqual([
+      expect.objectContaining({ workspaceId: "wsp_sub", agentId: "agt_ciel" }),
+    ]);
+  });
+
+  it("keeps an answer to a reporter that also works in the parent conversation there", () => {
+    let id = 0;
+    const room = new RoomRouter(
+      () => 1_000_000,
+      () => `dlv_${++id}`,
+    );
+    // Ciel works in wsp_1 beside Elio, and leads wsp_sub, which Elio started from wsp_1.
+    const parentSessions = { agt_elio: "s-elio", agt_ciel: "s-ciel" };
+    room.know("s-elio", context("agt_elio", parentSessions));
+    room.know("s-ciel", context("agt_ciel", parentSessions));
+    room.know("s-ciel-sub", {
+      ...context("agt_ciel", { agt_ciel: "s-ciel-sub" }),
+      workspaceId: "wsp_sub",
+      parent: { workspaceId: "wsp_1", startedBy: "agt_elio" },
+    });
+    room.observe("s-ciel-sub", said("@Elio the retry budget is merged."));
+    // Ciel asks Elio here; Elio's answer reaches Ciel's session here, not the one below.
+    room.observe("s-ciel", said("@Elio which release takes the retry budget?"));
+    const elio = room.observe("s-elio", said("@Ciel v0.76.0."));
+    expect(elio.deliveries).toEqual([
+      expect.objectContaining({ workspaceId: "wsp_1", agentId: "agt_ciel", sessionId: "s-ciel" }),
+    ]);
+  });
+
   it("keeps the progress of a turn that asks another agent out of the parent conversation", () => {
     // A sub-conversation that Elio started from another conversation and takes part in.
     const inSub = (agentId: string): RoomContext => ({
