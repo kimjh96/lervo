@@ -1,0 +1,195 @@
+import { describe, expect, it } from "vitest";
+
+import { observedForgeEvents, type ForgeCommandContext } from "../src/index.js";
+import { shellSimpleCommands } from "../src/shell-simple-commands.js";
+
+const agentId = `agt_${"a".repeat(24)}`;
+const occurredAt = "2026-12-01T10:00:00.000Z";
+const context: ForgeCommandContext = { repository: "kimjh96/lervo", agentId, occurredAt };
+const pr = (number: number, repository = "kimjh96/lervo") =>
+  ({ kind: "pull_request", repository, number }) as const;
+
+/** The events of `command`, as event name and target only. */
+const observed = (command: string, overrides: Partial<ForgeCommandContext> = {}) =>
+  observedForgeEvents(command, { ...context, ...overrides }).map(({ event, target }) => ({
+    event,
+    target,
+  }));
+
+describe("shell simple commands", () => {
+  const texts = (command: string) =>
+    shellSimpleCommands(command)?.map((words) => words.map((word) => word.text)) ?? null;
+
+  it("splits at operators and removes quotes", () => {
+    expect(texts(`cd a && gh pr merge 1 --squash; echo "x y" | tee 'z w' || true`)).toEqual([
+      ["cd", "a"],
+      ["gh", "pr", "merge", "1", "--squash"],
+      ["echo", "x y"],
+      ["tee", "z w"],
+      ["true"],
+    ]);
+  });
+
+  it("skips here-document bodies, substitutions, comments, and redirection targets", () => {
+    const command = [
+      `gh pr comment 5 --body "$(cat <<'EOF'`,
+      `He said "gh pr merge 9" && left ) here`,
+      `EOF`,
+      `)" 2>&1 > out.log # gh pr close 7`,
+      `cat <<-END >/dev/null`,
+      `\tgh pr merge 3`,
+      `\tEND`,
+    ].join("\n");
+    expect(texts(command)).toEqual([["gh", "pr", "comment", "5", "--body", ""], ["cat"]]);
+  });
+
+  it("marks words that depend on an expansion", () => {
+    const words = shellSimpleCommands(`gh pr merge $PR "\${N}" "lit" \`x\` <(y)`)![0]!;
+    expect(words.map((word) => word.dynamic)).toEqual([
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      true,
+      true,
+    ]);
+  });
+
+  it("returns null for a line it cannot read exactly", () => {
+    for (const command of [
+      `echo "open`,
+      `echo 'open`,
+      "cat <<EOF\nno end",
+      "echo $(open",
+      "echo )",
+    ])
+      expect(shellSimpleCommands(command), command).toBeNull();
+  });
+});
+
+describe("observed forge events", () => {
+  it("reads gh pr merge, close, review, and comment with the session's agent and time", () => {
+    expect(observedForgeEvents("gh pr merge 865 --squash --delete-branch", context)).toEqual([
+      { event: "pr_merged", target: pr(865), agentId, occurredAt },
+    ]);
+    expect(observed("gh pr close 12")).toEqual([{ event: "pr_closed", target: pr(12) }]);
+    expect(observed(`gh pr review 12 --approve -b "ok"`)).toEqual([
+      { event: "review_commented", target: pr(12) },
+    ]);
+    expect(observed(`gh pr comment 12 --body-file - <<'EOF'\nre-review please\nEOF`)).toEqual([
+      { event: "review_commented", target: pr(12) },
+    ]);
+    expect(observed(`gh pr close 12 --comment "superseded"`)).toEqual([
+      { event: "review_commented", target: pr(12) },
+      { event: "pr_closed", target: pr(12) },
+    ]);
+  });
+
+  it("keeps a null agent for a session Lervo did not launch", () => {
+    expect(observedForgeEvents("gh pr merge 1", { ...context, agentId: null })[0]?.agentId).toBe(
+      null,
+    );
+  });
+
+  it("names the repository from --repo or a pull request URL", () => {
+    expect(observed("gh pr merge 5 -R other/repo")).toEqual([
+      { event: "pr_merged", target: pr(5, "other/repo") },
+    ]);
+    expect(observed("gh pr merge --repo=github.com/other/repo 5")).toEqual([
+      { event: "pr_merged", target: pr(5, "other/repo") },
+    ]);
+    expect(observed("gh pr merge https://github.com/other/repo/pull/5")).toEqual([
+      { event: "pr_merged", target: pr(5, "other/repo") },
+    ]);
+    // A URL and a --repo that disagree name nothing exactly.
+    expect(observed("gh pr merge -R a/b https://github.com/other/repo/pull/5")).toEqual([]);
+  });
+
+  it("leaves a pull request named by branch, or by none, for the forge to resolve", () => {
+    expect(observed("gh pr merge feature/x")).toEqual([
+      {
+        event: "pr_merged",
+        target: {
+          kind: "pull_request_of_branch",
+          repository: "kimjh96/lervo",
+          branch: "feature/x",
+        },
+      },
+    ]);
+    expect(observed("gh pr review --approve")).toEqual([
+      {
+        event: "review_commented",
+        target: { kind: "pull_request_of_branch", repository: "kimjh96/lervo", branch: null },
+      },
+    ]);
+  });
+
+  it("reads past assignments, pass-through runners, and a program path", () => {
+    expect(observed("GH_PAGER= command /opt/homebrew/bin/gh pr merge 3")).toEqual([
+      { event: "pr_merged", target: pr(3) },
+    ]);
+    expect(observed("env GH_REPO=x gh pr close 4")).toEqual([
+      { event: "pr_closed", target: pr(4) },
+    ]);
+  });
+
+  it("yields nothing for commands that act on nothing now", () => {
+    for (const command of [
+      "gh pr merge 1 --auto",
+      "gh pr merge 1 --disable-auto",
+      "gh pr comment 1 --edit-last -b x",
+      "gh pr comment 1 --web",
+      "gh pr view 1",
+      "gh pr checks 1 --watch",
+      "gh pr merge 1 --unknown-flag",
+      "gh pr merge 1 2",
+      "gh pr merge $PR",
+      `gh pr merge "$(gh pr list --json number -q '.[0].number')"`,
+      "echo gh pr merge 1",
+      `git commit -m "gh pr merge 1"`,
+      "bash -c 'gh pr merge 1'",
+    ])
+      expect(observed(command), command).toEqual([]);
+  });
+
+  it("does not guess the repository after a directory change", () => {
+    expect(observed("cd ../other && gh pr merge 7")).toEqual([]);
+    expect(observed("cd ../other && gh pr merge 7 -R o/r")).toEqual([
+      { event: "pr_merged", target: pr(7, "o/r") },
+    ]);
+    expect(observed("gh pr merge 7", { repository: null })).toEqual([]);
+  });
+
+  it("reads release tags a git push publishes by name", () => {
+    const tag = (name: string) => ({ event: "tag_published", target: { kind: "tag", name } });
+    expect(observed("git push origin v0.78.0")).toEqual([tag("v0.78.0")]);
+    expect(observed("git push origin refs/tags/v0.78.0 main")).toEqual([tag("v0.78.0")]);
+    expect(observed("git push -u origin +v1.0.0 tag v1.0.1 HEAD:refs/tags/v1.0.2")).toEqual([
+      tag("v1.0.0"),
+      tag("v1.0.1"),
+      tag("v1.0.2"),
+    ]);
+    expect(observed("git -c core.askpass= push --no-verify origin v2.0.0")).toEqual([
+      tag("v2.0.0"),
+    ]);
+  });
+
+  it("yields no tag for pushes that publish none by name, or that it cannot place", () => {
+    for (const command of [
+      "git push origin main",
+      "git push --tags",
+      "git push --follow-tags origin main",
+      "git push origin :refs/tags/v1.0.0",
+      "git push --delete origin v1.0.0",
+      "git push -n origin v1.0.0",
+      "git push origin v$NEXT",
+      "git push origin release-1",
+      "git -C ../other push origin v1.0.0",
+      "cd ../other && git push origin v1.0.0",
+      "git tag v1.0.0",
+    ])
+      expect(observed(command), command).toEqual([]);
+  });
+});
