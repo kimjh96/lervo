@@ -190,7 +190,8 @@ async function entryOf(
     waitsOn:
       proposal.kind === "commitment" && proposal.waitsOn !== ""
         ? await resolveAgentMemoryWait(root, proposal.waitsOn, {
-            since: turn.enqueuedAt,
+            // The turn's start: an answer or review that arrives during the turn ends the wait.
+            since: turn.startedAt,
             conversationId: turn.workspaceId,
             repository,
           })

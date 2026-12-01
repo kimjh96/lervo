@@ -172,6 +172,12 @@ export function formatUpgradePlan(plan: RepositoryUpgradePlan): string {
     ...nodeConfigExecutableLines(plan.stages.node.configExecutables),
     `event writer: ${plan.stages.eventWriter.disposition} (${plan.stages.eventWriter.reason}) · schema ${plan.stages.eventWriter.currentSchemaVersion} → ${plan.stages.eventWriter.targetSchemaVersion}`,
     ...blockerLines(plan.stages.eventWriter.blockers, "  "),
+    `knowledge store: ${plan.stages.knowledgeStore.disposition} (${plan.stages.knowledgeStore.reason})${
+      plan.stages.knowledgeStore.planId === null
+        ? ""
+        : ` · plan ${plan.stages.knowledgeStore.planId}`
+    }`,
+    ...blockerLines(plan.stages.knowledgeStore.blockers, "  "),
     ...eventWriterBackupRetentionLines(plan.stages.eventWriterBackupRetention),
     ...hostStageLines(plan),
   ];

@@ -18,6 +18,7 @@ export type UpgradeTimedStage =
   | "node_completion"
   | "knowledge_lint"
   | "event_writer"
+  | "knowledge_store"
   | "host_service"
   | "replica_service"
   | "event_writer_backup_retention"
