@@ -10,6 +10,38 @@ async function git(root: string, args: string[]): Promise<string> {
 
 const nulList = (output: string) => output.split("\0").filter((path) => path !== "");
 
+// Reflog entries that record a commit this checkout created, as opposed to moving to one: a
+// fast-forward and a rebase's start or finish only move HEAD to an existing commit.
+const CREATING_ENTRY = /^(?:commit|merge|rebase|cherry-pick|pull)/u;
+const MOVING_ENTRY = /Fast-forward|\((?:start|finish)\)/u;
+
+/**
+ * The commits this checkout created since the turn began, from HEAD's reflog, which keeps the
+ * host's own time of each step, even when a rebase keeps author dates as commit dates. Commit dates
+ * count too; null means the reflog cannot be read, and commit dates alone decide.
+ */
+async function reflogCreated(root: string, started: number): Promise<Set<string> | null> {
+  try {
+    const created = new Set<string>();
+    const entries = await git(root, [
+      "reflog",
+      "show",
+      "--date=unix",
+      "--format=%H%x00%gd%x00%gs",
+      "HEAD",
+    ]);
+    for (const line of entries.split("\n")) {
+      const [hash, selector, subject] = line.split("\0");
+      const time = Number(/@\{(\d+)\}$/u.exec(selector ?? "")?.[1]);
+      const creates = CREATING_ENTRY.test(subject ?? "") && !MOVING_ENTRY.test(subject ?? "");
+      if (hash && Number.isFinite(time) && time >= started && creates) created.add(hash);
+    }
+    return created;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The commits that already existed when the turn began and that the checkout now builds on: the
  * prepared head, the checked-out commit when the turn made none, and every older parent of a
@@ -29,12 +61,15 @@ async function preTurnTips(
     "--not",
     preparedHead,
   ]);
+  const created = await reflogCreated(root, started);
   const commits = listing
     .split("\n")
     .filter((line) => line !== "")
     .map((line) => {
       const [hash, time, ...parents] = line.split(" ");
-      return { hash: hash!, made: Number(time) >= started, parents };
+      // Either sign makes it the turn's: binding too much is safe, binding too little is not.
+      const made = created?.has(hash!) === true || Number(time) >= started;
+      return { hash: hash!, made, parents };
     });
   const tips = new Set([preparedHead]);
   const head = (await git(root, ["rev-parse", "HEAD"])).trim();
@@ -51,6 +86,9 @@ async function preTurnTips(
  * before the turn, such as one brought in by switching to another branch or merging its base, was
  * not written by this turn, so it keeps its prepared hash; only what differs from every such commit
  * is the turn's own change. A repository whose history cannot be read binds every change, as before.
+ *
+ * Known limit: a file the turn restores on purpose to the bytes of such a commit, as with
+ * `git checkout main -- <path>`, reads as unchanged and is not bound.
  */
 export async function turnAuthoredFiles(input: {
   root: string;

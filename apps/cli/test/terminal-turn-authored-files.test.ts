@@ -15,9 +15,9 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
-// Commits before the turn are dated before it starts; the turn's own commits are dated now.
+// Commits before the turn carry an old date. The reflog keeps the real time of each step, so a turn
+// starts a second after its setup and a commit it makes is the turn's whatever date it carries.
 const BEFORE_TURN = "2026-01-01T00:00:00Z";
-const TURN_STARTED = new Date("2026-06-01T00:00:00Z");
 
 async function git(root: string, args: string[], dated = false) {
   const env = {
@@ -57,7 +57,9 @@ async function repository() {
   await git(root, ["commit", "-q", "-am", "other's work"], true);
   await git(root, ["checkout", "-q", "main"]);
   const preparedHead = await git(root, ["rev-parse", "HEAD"]);
-  return { root, preparedHead, beforeFiles: await files(root) };
+  const beforeFiles = await files(root);
+  await new Promise((done) => setTimeout(done, 1100));
+  return { root, preparedHead, beforeFiles, turnStartedAt: new Date() };
 }
 
 async function authored(input: Awaited<ReturnType<typeof repository>>, head: string | null) {
@@ -65,7 +67,7 @@ async function authored(input: Awaited<ReturnType<typeof repository>>, head: str
   const bound = await turnAuthoredFiles({
     root: input.root,
     preparedHead: head,
-    turnStartedAt: TURN_STARTED,
+    turnStartedAt: input.turnStartedAt,
     beforeFiles: input.beforeFiles,
     afterFiles,
   });
@@ -91,6 +93,16 @@ describe("the files a terminal declaration binds (pli_9a96e2a5)", () => {
     await writeFile(join(repo.root, "a.md"), "# A, revised\n");
     await git(repo.root, ["commit", "-q", "-am", "the turn's change"]);
     expect(await authored(repo, repo.preparedHead)).toEqual(["a.md"]);
+  });
+
+  it("binds a commit the turn rebased even when the rebase dates it before the turn", async () => {
+    const repo = await repository();
+    await git(repo.root, ["checkout", "-q", "-b", "mine"]);
+    await writeFile(join(repo.root, "b.ts"), "export const b = 3;\n");
+    await git(repo.root, ["commit", "-q", "-am", "the turn's change", `--date=${BEFORE_TURN}`]);
+    // The rebased commit carries its old author date as its commit date; the reflog does not.
+    await git(repo.root, ["rebase", "-q", "--committer-date-is-author-date", "other"]);
+    expect(await authored(repo, repo.preparedHead)).toEqual(["b.ts"]);
   });
 
   it("binds every change, as before, when the checkout had no Git head", async () => {
