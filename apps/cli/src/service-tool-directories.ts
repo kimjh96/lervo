@@ -13,7 +13,8 @@ export interface ServiceToolDirectories {
   missingOptional: string[];
 }
 
-async function executable(path: string): Promise<boolean> {
+/** Whether `path` is a regular file this user may execute; a symbolic link counts by its target. */
+export async function isExecutableFile(path: string): Promise<boolean> {
   try {
     // Provider installs are usually symbolic links; the directory, not the target, is recorded.
     if (!(await stat(path)).isFile()) return false;
@@ -35,7 +36,7 @@ export async function resolveServiceToolDirectories(input: {
   searchPath: string | undefined;
   isExecutable?: (path: string) => Promise<boolean>;
 }): Promise<ServiceToolDirectories> {
-  const isExecutable = input.isExecutable ?? executable;
+  const isExecutable = input.isExecutable ?? isExecutableFile;
   const search = (input.searchPath ?? "")
     .split(delimiter)
     .filter((entry) => isAbsolute(entry) && resolve(entry) === entry && !entry.includes(":"));

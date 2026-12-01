@@ -141,6 +141,12 @@ export function attributeOperatingAttention(
     // The resident retries a knowledge lifecycle issue within its delegation: the defaults hold.
     case "knowledge_lifecycle":
       break;
+    // ADR-0695: the sweep reports after the fact; nothing waits for the owner but its own file.
+    case "conversations_cleaned":
+    case "conversations_unrecoverable":
+    case "conversation_cleanup_degraded":
+      ({ actor, consequence, waitingSince, recommendation } = conversationCleanupStep(item));
+      break;
     default: {
       // Every kind is handled above; a new kind fails to compile here until it names its owner.
       const unhandled: never = item;
@@ -148,6 +154,26 @@ export function attributeOperatingAttention(
     }
   }
   if (prior?.waitingSince) waitingSince = prior.waitingSince;
+  return attributed(
+    item,
+    { actor, consequence, recommendation, inspectCommand, waitingSince },
+    now,
+  );
+}
+
+/** The item with its attribution: the owner acts only when a consequence is the owner's. */
+function attributed(
+  item: OperatingAttentionItemV1,
+  step: {
+    actor: string;
+    consequence: string | null;
+    recommendation: string;
+    inspectCommand: string;
+    waitingSince: string | null;
+  },
+  now: Date,
+): OperatingAttentionItemV1 {
+  const { actor, consequence, recommendation, inspectCommand, waitingSince } = step;
   const requiresUserAction = consequence !== null && item.state !== "stale";
   const attribution: RepositoryHealthAttentionV1 = {
     itemId: item.itemId,
@@ -174,6 +200,53 @@ export function attributeOperatingAttention(
       requiresUserAction || item.state === "stale"
         ? item.instruction
         : `${actor}: ${recommendation}. Inspect with ${inspectCommand}.`,
+  };
+}
+
+const CLEANUP_RECOVERY: Readonly<Record<string, string>> = {
+  gh_missing: "Install gh and sign in with gh auth login to judge conversations by pull requests",
+  gh_failed: "Judge by the default branch alone and retry gh on the next sweep",
+  sweep_failed: "Retry the conversation sweep on the next sweep",
+  sweep_interrupted: "Continue on the next sweep; lervo workspace sweep acknowledge clears this",
+  older_rules: "Skip sweeps until the older resident restarts on the installed version",
+  report_unreadable: "Look at conversation-cleanup.json, then remove it",
+};
+
+/** ADR-0695: who acts on the conversation sweep's items, and what they do. */
+function conversationCleanupStep(
+  item: Extract<
+    OperatingAttentionItemV1,
+    {
+      kind:
+        "conversations_cleaned" | "conversations_unrecoverable" | "conversation_cleanup_degraded";
+    }
+  >,
+) {
+  const actor = "conversation sweep";
+  if (item.kind === "conversations_cleaned")
+    return {
+      actor,
+      consequence: null,
+      waitingSince: item.since,
+      recommendation: `Mention the ${item.count} removed conversations in the turn report; lervo workspace sweep acknowledge marks them seen`,
+    };
+  if (item.kind === "conversations_unrecoverable")
+    return {
+      actor,
+      consequence: null,
+      waitingSince: item.since,
+      recommendation: `Keep ${item.path} (${item.reason}); Lervo never removes it`,
+    };
+  return {
+    actor,
+    consequence:
+      item.cause === "gh_missing"
+        ? "credentials"
+        : item.cause === "report_unreadable"
+          ? "owner_host_file"
+          : null,
+    waitingSince: item.since,
+    recommendation: CLEANUP_RECOVERY[item.cause] ?? "Retry on the next sweep",
   };
 }
 

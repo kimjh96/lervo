@@ -1,0 +1,335 @@
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import {
+  acknowledgeConversationCleanup,
+  type ConversationCleanupReport,
+  REMOVED_RETENTION_MS,
+} from "../src/conversation-cleanup-report.js";
+import type {
+  ConversationSweep,
+  ConversationSweepInput,
+  ConversationSweepResult,
+  RemovedConversation,
+} from "../src/conversation-sweep-contract.js";
+import { runConversationSweep, SWEEP_GAP_MS } from "../src/conversation-sweep-runner.js";
+
+let directory: string;
+let reportPath: string;
+
+beforeEach(async () => {
+  directory = await mkdtemp(join(tmpdir(), "lervo-sweep-"));
+  reportPath = join(directory, "conversation-cleanup.json");
+});
+
+afterEach(async () => {
+  await rm(directory, { recursive: true, force: true });
+});
+
+const removedFix: RemovedConversation = {
+  workspaceId: "wsp_fix",
+  projectId: "prj_1",
+  title: "Fix the footer",
+  repositoryRoot: "/work/lervo",
+  path: "/work/lervo-fix",
+  branch: "lervo/fix-the-footer-1a2b3c",
+  head: "0123456789abcdef0123456789abcdef01234567",
+  branchDeleted: true,
+  bytes: 1000,
+  workstream: { artifactId: "art_1", contentHash: "sha256:1" },
+};
+
+function result(overrides: Partial<ConversationSweepResult> = {}): ConversationSweepResult {
+  return {
+    judgedBy: "pull_requests",
+    pullRequestFailure: null,
+    removed: [],
+    kept: [],
+    stoppedBy: null,
+    nextCheckAt: null,
+    ...overrides,
+  };
+}
+
+/** A sweep that answers `answer` and records each input it was given. */
+function fakeSweep(
+  answer: ConversationSweepResult | (() => Promise<ConversationSweepResult>),
+  rulesVersion = 1,
+): ConversationSweep & { inputs: ConversationSweepInput[] } {
+  const inputs: ConversationSweepInput[] = [];
+  return {
+    rulesVersion,
+    inputs,
+    sweep: async (input) => {
+      inputs.push(input);
+      return typeof answer === "function" ? answer() : answer;
+    },
+  };
+}
+
+async function report(): Promise<ConversationCleanupReport> {
+  return JSON.parse(await readFile(reportPath, "utf8")) as ConversationCleanupReport;
+}
+
+const at = (iso: string) => () => new Date(iso);
+const withGh = async () => "/opt/homebrew/bin/gh";
+
+describe("runConversationSweep", () => {
+  it("records a finished sweep with each removal's restore command and the gap after it", async () => {
+    const sweep = fakeSweep(result({ removed: [removedFix], nextCheckAt: "2026-12-01T13:00:00Z" }));
+    const outcome = await runConversationSweep(sweep, {
+      caller: "application_serve",
+      reportPath,
+      now: at("2026-12-01T12:00:00Z"),
+      locateGh: withGh,
+    });
+    expect(outcome).toMatchObject({ status: "swept" });
+    expect(sweep.inputs[0]).toMatchObject({
+      dryRun: false,
+      limit: 20,
+      gh: "/opt/homebrew/bin/gh",
+      deadline: new Date("2026-12-01T12:05:00Z"),
+    });
+    const written = await report();
+    expect(written).toMatchObject({
+      rulesVersion: 1,
+      startedAt: "2026-12-01T12:00:00.000Z",
+      lastRunAt: "2026-12-01T12:00:00.000Z",
+      nextCheckAt: "2026-12-01T13:00:00Z",
+      lastRun: { caller: "application_serve", judgedBy: "pull_requests", bytesFreed: 1000 },
+      notices: {},
+    });
+    expect(written.removed[0]?.restore).toBe(
+      "git -C '/work/lervo' worktree add --detach '/work/lervo-fix' 0123456789abcdef0123456789abcdef01234567",
+    );
+
+    // Within the gap a resident's sweep does nothing; the owner's own sweep passes no gap.
+    const early = fakeSweep(result());
+    await expect(
+      runConversationSweep(early, {
+        caller: "knowledge_host_worker",
+        reportPath,
+        now: at("2026-12-01T12:10:00Z"),
+        locateGh: withGh,
+      }),
+    ).resolves.toEqual({ status: "not_due", dueAt: "2026-12-01T12:30:00.000Z" });
+    expect(early.inputs).toHaveLength(0);
+    await expect(
+      runConversationSweep(early, {
+        caller: "cli",
+        minimumGapMs: 0,
+        reportPath,
+        now: at("2026-12-01T12:10:00Z"),
+        locateGh: withGh,
+      }),
+    ).resolves.toMatchObject({ status: "swept" });
+  });
+
+  it("lets one sweep run on a host at a time", async () => {
+    let release: (value: ConversationSweepResult) => void = () => undefined;
+    const held = new Promise<ConversationSweepResult>((resolve) => (release = resolve));
+    const first = runConversationSweep(
+      fakeSweep(() => held),
+      { caller: "application_serve", reportPath, locateGh: withGh },
+    );
+    // Let the first sweep take the lock and reach its sweep before the second tries.
+    for (let attempt = 0; attempt < 50; attempt += 1) {
+      const startedAt = await readFile(reportPath, "utf8").catch(() => "");
+      if (startedAt.includes("startedAt")) break;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    const second = fakeSweep(result());
+    await expect(
+      runConversationSweep(second, {
+        caller: "knowledge_host_worker",
+        reportPath,
+        minimumGapMs: 0,
+        locateGh: withGh,
+      }),
+    ).resolves.toEqual({ status: "busy" });
+    expect(second.inputs).toHaveLength(0);
+    release(result());
+    await expect(first).resolves.toMatchObject({ status: "swept" });
+  });
+
+  it("never sweeps with rules older than the ones that swept the host, and says so once", async () => {
+    await runConversationSweep(fakeSweep(result(), 2), {
+      caller: "application_serve",
+      reportPath,
+      now: at("2026-12-01T12:00:00Z"),
+      locateGh: withGh,
+    });
+    const older = fakeSweep(result({ removed: [removedFix] }), 1);
+    for (const now of ["2026-12-01T13:00:00Z", "2026-12-01T14:00:00Z"])
+      await expect(
+        runConversationSweep(older, {
+          caller: "knowledge_host_worker",
+          reportPath,
+          now: at(now),
+          locateGh: withGh,
+        }),
+      ).resolves.toEqual({ status: "older_rules", reportRulesVersion: 2 });
+    expect(older.inputs).toHaveLength(0);
+    const written = await report();
+    expect(written.rulesVersion).toBe(2);
+    expect(written.notices.older_rules).toEqual({
+      since: "2026-12-01T13:00:00.000Z",
+      lastSeenAt: "2026-12-01T14:00:00.000Z",
+      detail: "rules_1",
+    });
+
+    // A sweep with the current rules settles the notice.
+    await runConversationSweep(fakeSweep(result(), 2), {
+      caller: "application_serve",
+      reportPath,
+      now: at("2026-12-01T15:00:00Z"),
+      locateGh: withGh,
+    });
+    expect((await report()).notices.older_rules).toBeUndefined();
+  });
+
+  it("judges by the default branch without gh and keeps one notice until gh is found", async () => {
+    const noGh = async () => null;
+    for (const now of ["2026-12-01T12:00:00Z", "2026-12-01T13:00:00Z"])
+      await runConversationSweep(fakeSweep(result({ judgedBy: "main_only" })), {
+        caller: "knowledge_host_worker",
+        reportPath,
+        now: at(now),
+        locateGh: noGh,
+      });
+    const written = await report();
+    expect(written.lastRun?.judgedBy).toBe("main_only");
+    expect(written.notices).toEqual({
+      gh_missing: {
+        since: "2026-12-01T12:00:00.000Z",
+        lastSeenAt: "2026-12-01T13:00:00.000Z",
+        detail: null,
+      },
+    });
+
+    await runConversationSweep(
+      fakeSweep(result({ judgedBy: "main_only", pullRequestFailure: "gh_failed" })),
+      {
+        caller: "knowledge_host_worker",
+        reportPath,
+        now: at("2026-12-01T14:00:00Z"),
+        locateGh: withGh,
+      },
+    );
+    expect(Object.keys((await report()).notices)).toEqual(["gh_failed"]);
+
+    await runConversationSweep(fakeSweep(result()), {
+      caller: "knowledge_host_worker",
+      reportPath,
+      now: at("2026-12-01T15:00:00Z"),
+      locateGh: withGh,
+    });
+    expect((await report()).notices).toEqual({});
+  });
+
+  it("tells a sweep that died from one still running, and a failed one from a finished one", async () => {
+    const failing = fakeSweep(async () => {
+      throw Object.assign(new Error("git exploded at /secret/path"), { code: "git_failed" });
+    });
+    await expect(
+      runConversationSweep(failing, {
+        caller: "application_serve",
+        reportPath,
+        now: at("2026-12-01T12:00:00Z"),
+        locateGh: withGh,
+      }),
+    ).resolves.toEqual({ status: "failed", startedAt: "2026-12-01T12:00:00.000Z" });
+    let written = await report();
+    expect(written.notices.sweep_failed?.detail).toBe("git_failed");
+    expect(written.lastRunAt).toBeNull();
+
+    // A sweep that started and never finished counts toward the gap, then shows as interrupted.
+    await expect(
+      runConversationSweep(fakeSweep(result()), {
+        caller: "application_serve",
+        reportPath,
+        now: at("2026-12-01T12:20:00Z"),
+        locateGh: withGh,
+      }),
+    ).resolves.toMatchObject({ status: "not_due" });
+    await runConversationSweep(fakeSweep(result()), {
+      caller: "application_serve",
+      reportPath,
+      now: at(new Date(Date.parse("2026-12-01T12:00:00Z") + SWEEP_GAP_MS).toISOString()),
+      locateGh: withGh,
+    });
+    written = await report();
+    expect(written.notices.sweep_failed).toBeUndefined();
+    expect(written.notices.sweep_interrupted?.since).toBe("2026-12-01T12:30:00.000Z");
+
+    // The owner's acknowledgement clears the interruption and the removals seen so far.
+    await acknowledgeConversationCleanup(reportPath, new Date("2026-12-01T13:00:00Z"));
+    written = await report();
+    expect(written.notices.sweep_interrupted).toBeUndefined();
+    expect(written.acknowledgedAt).toBe("2026-12-01T13:00:00.000Z");
+  });
+
+  it("writes nothing on a dry run, so the next sweep is still due", async () => {
+    const sweep = fakeSweep(result({ removed: [removedFix] }));
+    await expect(
+      runConversationSweep(sweep, {
+        caller: "cli",
+        dryRun: true,
+        reportPath,
+        locateGh: withGh,
+      }),
+    ).resolves.toMatchObject({ status: "swept", result: { removed: [removedFix] } });
+    expect(sweep.inputs[0]?.dryRun).toBe(true);
+    await expect(readFile(reportPath, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("never sweeps over a report it cannot read, and never writes over it", async () => {
+    await writeFile(reportPath, "{ not json");
+    const sweep = fakeSweep(result({ removed: [removedFix] }));
+    await expect(
+      runConversationSweep(sweep, { caller: "application_serve", reportPath, locateGh: withGh }),
+    ).resolves.toEqual({ status: "report_unreadable" });
+    expect(sweep.inputs).toHaveLength(0);
+    await expect(readFile(reportPath, "utf8")).resolves.toBe("{ not json");
+  });
+
+  it("keeps each removal 30 days, and a kept conversation's first time for its reason", async () => {
+    const kept = {
+      workspaceId: "wsp_env",
+      projectId: "prj_1",
+      title: "Keep the env",
+      path: "/work/lervo-env",
+      reason: "ignored_files" as const,
+      bytes: 10,
+    };
+    const start = Date.parse("2026-11-01T00:00:00Z");
+    await runConversationSweep(fakeSweep(result({ removed: [removedFix], kept: [kept] })), {
+      caller: "application_serve",
+      reportPath,
+      now: () => new Date(start),
+      locateGh: withGh,
+    });
+    await runConversationSweep(fakeSweep(result({ kept: [kept] })), {
+      caller: "application_serve",
+      reportPath,
+      now: () => new Date(start + REMOVED_RETENTION_MS - 1),
+      locateGh: withGh,
+    });
+    let written = await report();
+    expect(written.removed).toHaveLength(1);
+    expect(written.kept).toEqual([{ ...kept, since: "2026-11-01T00:00:00.000Z" }]);
+
+    await runConversationSweep(fakeSweep(result()), {
+      caller: "application_serve",
+      reportPath,
+      now: () => new Date(start + REMOVED_RETENTION_MS + SWEEP_GAP_MS),
+      locateGh: withGh,
+    });
+    written = await report();
+    expect(written.removed).toEqual([]);
+    expect(written.kept).toEqual([]);
+  });
+});

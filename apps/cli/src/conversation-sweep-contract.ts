@@ -1,0 +1,73 @@
+// ADR-0695: the boundary between the sweep, which judges and removes finished conversations, and
+// the runner that calls it (`conversation-sweep-runner.ts`), which owns the host lock, the report,
+// and attention. The sweep holds no lock and no state of its own.
+import type { ConversationKeptReasonV1 } from "@lervo/application-contract";
+
+/** What one sweep may do. */
+export interface ConversationSweepInput {
+  /** List what a sweep would remove and keep, and change nothing. */
+  dryRun: boolean;
+  /** Conversations one sweep removes at most; the rest wait for the next sweep. */
+  limit: number;
+  /** No removal starts after this; the rest wait for the next sweep. */
+  deadline: Date;
+  now: Date;
+  /** The absolute path of `gh`, or null when this host has none; then `judgedBy` is `main_only`. */
+  gh: string | null;
+}
+
+/** A conversation the sweep removed, with what brings its worktree back (D5). */
+export interface RemovedConversation {
+  workspaceId: string;
+  projectId: string;
+  title: string;
+  repositoryRoot: string;
+  /** The worktree's absolute path on this host. */
+  path: string;
+  /** The branch the worktree had, kept unless the default branch already held it. */
+  branch: string;
+  /** The worktree's last commit. */
+  head: string;
+  /** Whether retiring deleted the branch, so only `head` brings the commit back. */
+  branchDeleted: boolean;
+  /** Bytes the worktree took, measured just before it was removed. */
+  bytes: number;
+  /** The workstream snapshot the project store holds for the worktree's own file, if it had one. */
+  workstream: { artifactId: string; contentHash: string } | null;
+}
+
+/** A finished conversation the sweep kept, because removing it could lose something. */
+export interface KeptConversation {
+  workspaceId: string;
+  projectId: string;
+  title: string;
+  path: string;
+  reason: ConversationKeptReasonV1;
+  bytes: number;
+}
+
+export interface ConversationSweepResult {
+  /** How finished was judged: by pull requests, or by the default branch alone without `gh`. */
+  judgedBy: "pull_requests" | "main_only";
+  /** Why pull requests could not be read although `gh` was found; null when they were. */
+  pullRequestFailure: "gh_failed" | null;
+  removed: RemovedConversation[];
+  kept: KeptConversation[];
+  /** What ended the sweep before every finished conversation was handled. */
+  stoppedBy: "limit" | "deadline" | null;
+  /**
+   * The earliest time a conversation that is not finished yet becomes finished by time alone,
+   * such as when its quiet period ends, or null when none will (ADR-0602: one known deadline).
+   */
+  nextCheckAt: string | null;
+}
+
+export interface ConversationSweep {
+  /**
+   * The version of the rules that decide what is finished and recoverable. It grows whenever a
+   * rule keeps more than before, so a resident of an older Lervo never removes what newer rules
+   * keep.
+   */
+  readonly rulesVersion: number;
+  sweep(input: ConversationSweepInput): Promise<ConversationSweepResult>;
+}
