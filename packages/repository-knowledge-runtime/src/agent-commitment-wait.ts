@@ -35,17 +35,11 @@ export interface ObservedReviewComment {
   /** The agent whose session made it, as its `PostToolUse` hook saw; null when seen only by polling. */
   readonly authorAgentId: string | null;
   /**
-   * Seen only by polling as the forge account Lervo's sessions share, no later than the newest hook
-   * record the observation file's bound dropped: it may be a holder's own whose record is gone, so
-   * it neither ends the wait nor counts as anyone's.
+   * Seen by polling as the forge account Lervo's sessions share, with no hook record of a session
+   * that was posting then: it may be a holder's own, so it neither ends the wait nor counts as
+   * anyone's.
    */
   readonly unattributed?: true;
-  /**
-   * Polled as the shared account's with no hook record past the window. It is anyone's, unless a
-   * holder works through a provider that records none of its own calls: then it may be that
-   * holder's own, and it leaves the wait unchecked.
-   */
-  readonly sharedAccount?: true;
 }
 
 /**
@@ -82,11 +76,6 @@ export interface CommitmentWaitInput {
   readonly history: readonly CommitmentHistoryVersion[];
   /** False when an item on the subject has more versions than `history` holds. */
   readonly historyComplete: boolean;
-  /**
-   * Agents whose sessions run through a provider that cannot record their own forge calls, such
-   * as one without a `PostToolUse` source; none when absent.
-   */
-  readonly unrecordedAgents?: ReadonlySet<string>;
   readonly now: Date;
 }
 
@@ -171,30 +160,20 @@ function reviewOutcome(input: CommitmentWaitInput, holder: string | null): Commi
   if (input.comments === null) return unchecked("observations_unreadable");
   const since = Date.parse(input.wait.since);
   const all = input.comments.filter((comment) => Date.parse(comment.at) > since);
-  const unrecorded = input.unrecordedAgents ?? new Set<string>();
-  // A shared-account comment no hook recorded is anyone's, unless a holder's sessions record none.
-  const shared = (comment: ObservedReviewComment) =>
-    comment.sharedAccount === true && unrecorded.size > 0;
   const after = all.filter((comment) => comment.unattributed !== true);
-  if (after.some((comment) => comment.authorAgentId === null && !shared(comment))) return ENDED;
-  // A comment that may be a holder's own, its hook record dropped, never ends the wait.
-  let undecided = after.length !== all.length;
-  const needsChain = after.filter((comment) => comment.authorAgentId !== null || shared(comment));
-  if (needsChain.length === 0) return undecided ? unchecked("observation_unattributed") : WAITING;
+  // Another account's comment, or one of a session with no agent, is anyone's.
+  if (after.some((comment) => comment.authorAgentId === null)) return ENDED;
+  // A comment that may be a holder's own never ends the wait.
+  const undecided = after.length === all.length ? WAITING : unchecked("observation_unattributed");
+  if (after.length === 0) return undecided;
   // A chain cut at the history bound may hide an earlier holder's period: never an end.
   if (!input.historyComplete) return unchecked("handoff_chain_unreadable");
   const periods = holder === null ? [] : holderPeriods(input, holder);
-  if (needsChain.some(shared)) {
-    if (!periods.some((period) => unrecorded.has(period.agentId))) return ENDED;
-    undecided = true;
-  }
   const own = (comment: ObservedReviewComment, at: number) =>
     periods.some(
       (period) => period.agentId === comment.authorAgentId && period.start <= at && at < period.end,
     );
-  const attributed = needsChain.filter((comment) => comment.authorAgentId !== null);
-  if (attributed.some((comment) => !own(comment, Date.parse(comment.at)))) return ENDED;
-  return undecided ? unchecked("observation_unattributed") : WAITING;
+  return after.some((comment) => !own(comment, Date.parse(comment.at))) ? ENDED : undecided;
 }
 
 /** A state wait's outcome from the anchor check's answer for the wait's anchor. */

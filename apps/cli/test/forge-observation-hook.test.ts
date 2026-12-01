@@ -1,29 +1,24 @@
 import type { ForgeObservation } from "@lervo/repository-knowledge";
-import { afterEach, describe, expect, it } from "vitest";
-
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { describe, expect, it } from "vitest";
 
 import {
-  agentsRecordingNoCalls,
   githubRepositoryOf,
   observeForgeCommand,
   type ForgeObservationHookPorts,
 } from "../src/forge-observation-hook.js";
-import { recordHostedLaunch, type HostedLaunchRecord } from "../src/hosted-launch-records.js";
 import { parseTerminalHookIngress } from "../src/terminal-hook-input.js";
-import type { ParsedPostToolUseInput } from "../src/terminal-hook-contract.js";
+import type {
+  ParsedPostToolUseInput,
+  ParsedPreToolUseInput,
+} from "../src/terminal-hook-contract.js";
 
 const orin = `agt_${"b".repeat(24)}`;
-const roots: string[] = [];
-afterEach(async () => {
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
-});
+
 const at = "2026-12-01T10:00:00.000Z";
 
 function ports(overrides: Partial<ForgeObservationHookPorts> = {}) {
   const recorded: ForgeObservation[] = [];
+  const closed: { toolUseId: string; endedAt: string }[] = [];
   const asked: string[] = [];
   const value: ForgeObservationHookPorts = {
     sessionAgent: async (_provider, sessionId) => {
@@ -39,17 +34,35 @@ function ports(overrides: Partial<ForgeObservationHookPorts> = {}) {
     record: async (observations) => {
       recorded.push(...observations);
     },
+    close: async (toolUseId, endedAt) => {
+      const open = recorded.filter((record) => record.toolUseId === toolUseId);
+      closed.push(...open.map(() => ({ toolUseId, endedAt })));
+      return open.length > 0;
+    },
     now: () => new Date(at),
     ...overrides,
   };
-  return { value, recorded, asked };
+  return { value, recorded, closed, asked };
 }
 
-const call = (command: string, session = "orin-session"): ParsedPostToolUseInput => ({
+const call = (
+  command: string,
+  session = "orin-session",
+  toolUseId: string | null = null,
+): ParsedPostToolUseInput => ({
   event: "PostToolUse",
   providerSessionId: session,
   toolName: "Bash",
   toolInput: { command, description: "x" },
+  toolUseId,
+  workingDirectory: "/work",
+});
+const start = (command: string, toolUseId: string | null): ParsedPreToolUseInput => ({
+  event: "PreToolUse",
+  providerSessionId: "orin-session",
+  toolName: "Bash",
+  toolInput: { command, description: "x" },
+  toolUseId,
   workingDirectory: "/work",
 });
 const pr = (number: number) => ({ kind: "pull_request", repository: "kimjh96/lervo", number });
@@ -72,8 +85,53 @@ describe("the PostToolUse observation hook", () => {
       providerSessionId: "s1",
       toolName: "Bash",
       toolInput: { command: "gh pr merge 1" },
+      toolUseId: null,
       workingDirectory: "/work",
     });
+  });
+
+  it("opens a record at a command's start and closes it at its end", async () => {
+    const fake = ports();
+    const command = "gh pr comment 908 -b done && gh pr checks 908 --watch";
+    expect(
+      await observeForgeCommand(start(command, "toolu_1"), "claude", "/w", fake.value),
+    ).toEqual([
+      {
+        anchor: pr(908),
+        event: "review_commented",
+        agentId: orin,
+        source: "hook",
+        occurredAt: at,
+        toolUseId: "toolu_1",
+      },
+    ]);
+    // The end closes what the start opened, and adds nothing.
+    expect(
+      await observeForgeCommand(
+        call(command, "orin-session", "toolu_1"),
+        "claude",
+        "/w",
+        fake.value,
+      ),
+    ).toEqual([]);
+    expect(fake.closed).toEqual([{ toolUseId: "toolu_1", endedAt: at }]);
+    expect(fake.recorded).toHaveLength(1);
+  });
+
+  it("records a call at its end when its start left no record, and opens none without an ID", async () => {
+    const fake = ports();
+    expect(
+      await observeForgeCommand(start("gh pr comment 908 -b x", null), "claude", "/w", fake.value),
+    ).toEqual([]);
+    const ended = await observeForgeCommand(
+      call("gh pr comment 908 -b x", "orin-session", "toolu_9"),
+      "claude",
+      "/w",
+      fake.value,
+    );
+    expect(ended).toEqual([
+      { anchor: pr(908), event: "review_commented", agentId: orin, source: "hook", occurredAt: at },
+    ]);
   });
 
   it("records the session's agent from its launch record, never the environment", async () => {
@@ -145,39 +203,5 @@ describe("the PostToolUse observation hook", () => {
     expect(githubRepositoryOf("https://github.com/kimjh96/lervo.git\n")).toBe("kimjh96/lervo");
     expect(githubRepositoryOf("git@github.com:kimjh96/lervo.git")).toBe("kimjh96/lervo");
     expect(githubRepositoryOf("https://gitlab.com/a/b")).toBeNull();
-  });
-
-  it("names the agents with a session that records none of its own forge calls", async () => {
-    const root = await mkdtemp(join(tmpdir(), "lervo-unrecorded-"));
-    roots.push(root);
-    const path = join(root, "hosted-launches.json");
-    const launch = (agentId: string, provider: string, index: number): HostedLaunchRecord => ({
-      schemaVersion: 1,
-      workspaceId: `wsp_${"c".repeat(24)}`,
-      sessionId: `session-${index}`,
-      provider,
-      projectId: "prj_0123456789abcdef",
-      branch: `lervo/work-${index}`,
-      conversationMode: "native",
-      argumentDigest: `sha256:${"a".repeat(64)}`,
-      settingsDigest: null,
-      mcpConfigDigest: null,
-      preparedAt: new Date(index * 1000).toISOString(),
-      agentId,
-    });
-    const juno = `agt_${"a".repeat(24)}`;
-    await recordHostedLaunch(path, launch(orin, "codex", 1));
-    await recordHostedLaunch(path, launch(juno, "codex", 2));
-    // Juno's newest session runs Claude Code, whose Bash calls the hook reads.
-    await recordHostedLaunch(path, launch(juno, "claude", 3));
-    const nobody = `agt_${"d".repeat(24)}`;
-    const recent = new Date(3_000 + 86_400_000);
-    // Juno's newest session runs Claude Code, but a Codex session of the last 7 days counts too.
-    expect(await agentsRecordingNoCalls([orin, juno, nobody, orin], path, recent)).toEqual(
-      new Set([orin, juno]),
-    );
-    // Past the window only the newest launch counts: Juno's records its calls, Orin's does not.
-    const later = new Date(3_000 + 8 * 86_400_000);
-    expect(await agentsRecordingNoCalls([orin, juno], path, later)).toEqual(new Set([orin]));
   });
 });

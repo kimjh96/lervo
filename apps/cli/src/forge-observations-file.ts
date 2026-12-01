@@ -6,6 +6,7 @@
 import { dirname, resolve } from "node:path";
 
 import {
+  closeHookObservations,
   EMPTY_FORGE_OBSERVATION_LOG,
   parseForgeObservation,
   retainForgeObservations,
@@ -38,26 +39,23 @@ export async function readForgeObservations(path: string): Promise<ForgeObservat
   if (file.status !== "read") return null;
   const value = file.value as {
     observations?: unknown;
-    hookEvictedThrough?: unknown;
     keepHooksAfter?: unknown;
   } | null;
   if (!Array.isArray(value?.observations)) return null;
   const observations = value.observations.map(parseForgeObservation);
-  const hookEvictedThrough = value.hookEvictedThrough ?? null;
   const keepHooksAfter = value.keepHooksAfter ?? null;
   if (
     !observations.every((record) => record !== null) ||
-    (hookEvictedThrough !== null && !TIME(hookEvictedThrough)) ||
     (keepHooksAfter !== null && !TIME(keepHooksAfter))
   )
     return null;
-  return { observations, hookEvictedThrough, keepHooksAfter };
+  return { observations, keepHooksAfter };
 }
 
 /**
  * Applies `change` to the log and rewrites the file to its bound under the file's lock. A file
- * that cannot be read is replaced, with its watermark at `now`: every record it held is gone, so
- * a polled comment of the shared account from before then may be one whose hook record was lost.
+ * that cannot be read is replaced: a polled comment of the shared account whose hook record it
+ * held reads as unattributed afterwards, never as anyone's.
  */
 function updateForgeObservations(
   path: string,
@@ -66,10 +64,7 @@ function updateForgeObservations(
   added: readonly ForgeObservation[],
 ): Promise<void> {
   return withPrivateFileLock(path, async () => {
-    const log = (await readForgeObservations(path)) ?? {
-      ...EMPTY_FORGE_OBSERVATION_LOG,
-      hookEvictedThrough: now.toISOString(),
-    };
+    const log = (await readForgeObservations(path)) ?? EMPTY_FORGE_OBSERVATION_LOG;
     const kept = retainForgeObservations(change(log), added, now);
     await writePrivateJsonFile(path, { schemaVersion: 1, ...kept });
   });
@@ -95,4 +90,27 @@ export function keepForgeHookRecordsAfter(
   now = new Date(),
 ): Promise<void> {
   return updateForgeObservations(path, now, (log) => ({ ...log, keepHooksAfter: since }), []);
+}
+
+/**
+ * Closes the open hook records of `toolUseId` at `endedAt`, under the file's lock. False when the
+ * log holds no record of that tool call, so its end records the call instead.
+ */
+export function closeForgeHookRecords(
+  path: string,
+  toolUseId: string,
+  endedAt: string,
+  now = new Date(),
+): Promise<boolean> {
+  return withPrivateFileLock(path, async () => {
+    const log = await readForgeObservations(path);
+    if (log === null || !log.observations.some((record) => record.toolUseId === toolUseId))
+      return false;
+    const observations = closeHookObservations(log.observations, toolUseId, endedAt);
+    await writePrivateJsonFile(path, {
+      schemaVersion: 1,
+      ...retainForgeObservations({ ...log, observations }, [], now),
+    });
+    return true;
+  });
 }

@@ -7,9 +7,7 @@ import { execFile } from "node:child_process";
 
 import { claudeShellCommands } from "@lervo/adapter-claude/shell-commands";
 import type { ShellCommandReading } from "@lervo/adapter-contract";
-import { readPrivateJsonFile } from "@lervo/repository-knowledge-runtime";
 import {
-  FORGE_OBSERVATION_AGE_MS,
   hookObservations,
   observedForgeEvents,
   type ForgeObservation,
@@ -17,14 +15,13 @@ import {
   type TerminalIntegrationProvider,
 } from "@lervo/repository-knowledge";
 
-import { forgeObservationsPath, recordForgeObservations } from "./forge-observations-file.js";
 import {
-  HOSTED_LAUNCH_FILE_BYTES,
-  hostedLaunchRecordsPath,
-  isHostedLaunchRecord,
-} from "./hosted-launch-records.js";
+  closeForgeHookRecords,
+  forgeObservationsPath,
+  recordForgeObservations,
+} from "./forge-observations-file.js";
 import { lookUpSessionAgent, type SessionAgentLookup } from "./session-agent.js";
-import type { ParsedPostToolUseInput } from "./terminal-hook-contract.js";
+import type { ParsedPostToolUseInput, ParsedPreToolUseInput } from "./terminal-hook-contract.js";
 import type { CliIo } from "./types.js";
 
 /** Each provider's shell command reading; a provider without one records nothing. */
@@ -32,34 +29,8 @@ const readers: ReadonlyMap<string, ShellCommandReading> = new Map([
   ["claude", claudeShellCommands],
 ]);
 
-/**
- * Of `agentIds`, those with a session that runs through a provider whose shell commands Lervo
- * cannot read, so their own forge calls leave no hook record (Codex today): any launch within the
- * observation file's 7 days, and the agent's newest launch. A comment of the shared account on
- * their commitments is never taken as anyone's (ADR-0696, commitment waits).
- */
-export async function agentsRecordingNoCalls(
-  agentIds: Iterable<string>,
-  path = hostedLaunchRecordsPath(),
-  now = new Date(),
-): Promise<Set<string>> {
-  const file = await readPrivateJsonFile(path, HOSTED_LAUNCH_FILE_BYTES);
-  const records = file.status === "read" ? (file.value as { records?: unknown }).records : [];
-  const launches = (Array.isArray(records) ? records : []).filter(isHostedLaunchRecord);
-  const since = now.getTime() - FORGE_OBSERVATION_AGE_MS;
-  const unrecorded = new Set<string>();
-  for (const agentId of new Set(agentIds)) {
-    const own = launches.filter((launch) => launch.agentId === agentId);
-    const counted = own.filter(
-      (launch) => Date.parse(launch.preparedAt) >= since || launch === own.at(-1),
-    );
-    if (counted.some((launch) => !readers.has(launch.provider))) unrecorded.add(agentId);
-  }
-  return unrecorded;
-}
-
 /** Commands that cannot make a forge event skip every lookup. */
-const MAY_ACT_ON_FORGE = /\bgh\b[\s\S]*\bpr\b|\bgit\b[\s\S]*\bpush\b/u;
+const MAY_ACT_ON_FORGE = /\bgh\b[\s\S]*\b(?:pr|api)\b|\bgit\b[\s\S]*\bpush\b/u;
 /** Each lookup's limit; the whole handler stays inside the hook's budget. */
 const LOOKUP_MS = 4_000;
 
@@ -77,15 +48,20 @@ export interface ForgeObservationHookPorts {
     directory: string,
   ): Promise<number | null>;
   record(observations: readonly ForgeObservation[]): Promise<void>;
+  /** Closes the open records of a tool call at its end; false when it has no records. */
+  close(toolUseId: string, endedAt: string): Promise<boolean>;
   now(): Date;
 }
 
 /**
- * Records the forge events one tool call's shell command made, and returns them. Nothing is
- * recorded for a call that ran no shell command, or a command this cannot read exactly.
+ * Records the forge events one tool call's shell command makes, and returns what it added. At the
+ * call's start (`PreToolUse`) the records open with its start time; at its end (`PostToolUse`)
+ * they close, so a comment the forge made anywhere in between is matched, however long the command
+ * ran. A call whose start left no record, as with an older hook, is recorded at its end only.
+ * Nothing is recorded for a call that runs no shell command, or a command this cannot read exactly.
  */
 export async function observeForgeCommand(
-  input: ParsedPostToolUseInput,
+  input: ParsedPreToolUseInput | ParsedPostToolUseInput,
   provider: TerminalIntegrationProvider,
   fallbackDirectory: string,
   ports: ForgeObservationHookPorts,
@@ -93,6 +69,10 @@ export async function observeForgeCommand(
   const command = readers.get(provider)?.shellCommand(input.toolName, input.toolInput) ?? null;
   if (command === null || !MAY_ACT_ON_FORGE.test(command)) return [];
   const occurredAt = ports.now().toISOString();
+  if (input.event === "PostToolUse" && input.toolUseId !== null)
+    if (await ports.close(input.toolUseId, occurredAt)) return [];
+  // A start with no tool call to close it is left to the call's end.
+  if (input.event === "PreToolUse" && input.toolUseId === null) return [];
   const directory = input.workingDirectory ?? fallbackDirectory;
   const [repository, agent] = await Promise.all([
     ports.repositoryOf(directory),
@@ -108,7 +88,10 @@ export async function observeForgeCommand(
   });
   if (events.length === 0) return [];
   const resolved = await Promise.all(events.map((event) => resolvedEvent(event, directory, ports)));
-  const observations = hookObservations(resolved);
+  const observations = hookObservations(
+    resolved,
+    input.event === "PreToolUse" ? input.toolUseId : null,
+  );
   await ports.record(observations);
   return observations;
 }
@@ -179,16 +162,19 @@ export function defaultForgeObservationHookPorts(
     },
     record: (observations) =>
       recordForgeObservations(forgeObservationsPath(environment), observations),
+    close: (toolUseId, endedAt) =>
+      closeForgeHookRecords(forgeObservationsPath(environment), toolUseId, endedAt),
     now: () => new Date(),
   };
 }
 
 /**
- * The `PostToolUse` answer: records the forge events the call's own shell command made, and says
- * nothing, so the call's outcome never changes. A failure records nothing.
+ * The observation handler's answer, before and after a tool call: records the forge events its
+ * own shell command makes, and says nothing, so the call's outcome never changes. A failure
+ * records nothing.
  */
 export async function answerObservationHook(
-  input: ParsedPostToolUseInput,
+  input: ParsedPreToolUseInput | ParsedPostToolUseInput,
   provider: TerminalIntegrationProvider,
   io: CliIo,
 ): Promise<number> {

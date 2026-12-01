@@ -85,6 +85,10 @@ export function parseTerminalHookIngress(
         providerSessionId: parsed.session_id,
         toolName: parsed.tool_name,
         toolInput: parsed.tool_input,
+        toolUseId:
+          typeof parsed.tool_use_id === "string" && parsed.tool_use_id.length <= 512
+            ? parsed.tool_use_id
+            : null,
         workingDirectory,
       };
     return {

@@ -14,7 +14,7 @@ import {
   type PullRequestNow,
 } from "@lervo/repository-knowledge";
 
-import { ciOfCommit, forgeRequest, type RollupCommit } from "./anchor-probes.js";
+import { ciOfCommit, forgeRequest, ROLLUP_FIELDS, type RollupCommit } from "./anchor-probes.js";
 import type { Runner } from "./knowledge-publication-github-cli.js";
 
 /** An anchor a forge wait names, and whether a `review_commented` wait reads its comments. */
@@ -55,7 +55,7 @@ interface TagAnswer {
   target?: { oid?: string; target?: { oid?: string } } | null;
 }
 
-const ROLLUP = "oid statusCheckRollup { state contexts { totalCount } }";
+const ROLLUP = ROLLUP_FIELDS;
 
 /**
  * The poll's one query: each repository once, each pull request and tag under it by alias.
@@ -109,10 +109,30 @@ export async function pollForge(input: {
 }): Promise<ForgePoll> {
   const polled = input.polled.slice(0, ANCHOR_LIMIT);
   const text = await forgeRequest(() =>
-    input.gh(["api", "graphql", "-f", `query=${forgePollQuery(input.repository, polled)}`]),
+    input
+      .gh(["api", "graphql", "-f", `query=${forgePollQuery(input.repository, polled)}`])
+      .catch((error: unknown) => {
+        // One alias that names nothing, such as an issue number, fails the whole call but leaves
+        // the others' answers in `data`: those still decide, and the failed alias names nothing.
+        const partial = partialData(error);
+        if (partial !== null) return partial;
+        throw error;
+      }),
   );
   if (text === null) throw new AnchorProbeError("forge_unreachable");
   return forgePollAnswer(text, polled, input.rest);
+}
+
+/** The printed answer of a failed GraphQL call that still holds `data`, or null. */
+function partialData(error: unknown): string | null {
+  const stdout = (error as { stdout?: unknown } | null)?.stdout;
+  if (typeof stdout !== "string" || stdout.trim() === "") return null;
+  try {
+    const data = (JSON.parse(stdout) as { data?: unknown } | null)?.data;
+    return data !== null && typeof data === "object" ? stdout : null;
+  } catch {
+    return null;
+  }
 }
 
 /** The poll's answer, read back by the same aliases the query gave. */

@@ -44,14 +44,18 @@ function harness(
   const timers: { run: () => void; delayMs: number }[] = [];
   const records: AgentCommitmentResumedEventPayload[] = [];
   const deliveries: { message: string; deliveryId: string }[] = [];
-  const unavailable: string[] = [];
   const reports: string[] = [];
   const settledSeen: ReadonlySet<string>[] = [];
+  let checkCalls = 0;
   let pendingRuns = 0;
   let ids = 0;
+  /** The harness's clock, which a fired timer moves forward by its delay. */
+  let clock = Date.parse("2026-12-01T10:05:00.000Z");
   const ports: EventResumePorts = {
+    repositories: async () => ["/repo"],
     repositoryOf: async (sessionId) => (sessionId === "s1" ? "/repo" : null),
     check: async (_root, settled) => {
+      checkCalls += 1;
       settledSeen.push(settled);
       const next = checks.shift() ?? { status: "idle" };
       if (next instanceof Error) throw next;
@@ -71,21 +75,19 @@ function harness(
     report: (_root, message) => {
       reports.push(message);
     },
-    forgeUnavailable: async (_root, reason) => {
-      unavailable.push(reason);
-    },
     schedule: (run, delayMs) => {
       timers.push({ run, delayMs });
       return () => undefined;
     },
     newId: () => `delivery-${(ids += 1)}`,
-    now: () => new Date("2026-12-01T10:05:00.000Z"),
+    now: () => new Date(clock),
   };
   const resume = new EventResume(ports);
   /** Runs the next armed timer and waits for its check. */
   const fire = async () => {
     const timer = timers.shift();
     if (timer === undefined) throw new Error("nothing armed");
+    clock += timer.delayMs;
     timer.run();
     await new Promise((settle) => setTimeout(settle, 0));
     return timer.delayMs;
@@ -95,7 +97,7 @@ function harness(
     timers,
     records,
     deliveries,
-    unavailable,
+    checkCalls: () => checkCalls,
     reports,
     settledSeen,
     pendingRuns: () => pendingRuns,
@@ -172,23 +174,81 @@ describe("event resume (ADR-0696 part 2)", () => {
     expect(run.timers).toEqual([]);
   });
 
-  it("records nothing for a wait no session could take, and tries it again", async () => {
+  it("retries a wait no session could take without polling it again, and reports it", async () => {
     const run = harness([checked([merge], false)], false);
     await run.resume.wake("s1");
     await run.fire();
     expect(run.records).toEqual([]);
-    expect(run.timers.map((timer) => timer.delayMs)).toEqual([RESUME_CHECK_DELAY_MS]);
+    expect(run.reports).toEqual([`could not deliver ${merge.itemId}; trying again later`]);
+    // The delivery is tried again on its own; the repository is not polled for it.
+    expect(await run.fire()).toBe(RESUME_CHECK_DELAY_MS);
+    expect(run.deliveries).toHaveLength(2);
+    expect(run.checkCalls()).toBe(1);
+    expect(run.timers.map((timer) => timer.delayMs)).toEqual([2 * RESUME_CHECK_DELAY_MS]);
   });
 
-  it("names a failed poll once and stops polling the same waits", async () => {
-    const failed: ResumeCheck = { status: "failed", reason: "forge_unavailable", pollKey: "k" };
-    const run = harness([failed, failed]);
+  it("reports every failed poll and tries again, backing off, up to every 15 minutes", async () => {
+    const failed: ResumeCheck = { status: "failed", reason: "forge_unreachable", pollKey: "k" };
+    const run = harness([failed, failed, failed, failed, failed, failed, checked([merge], false)]);
+    await run.resume.wake("s1");
+    const delays: number[] = [];
+    await run.fire();
+    for (let round = 0; round < 6; round += 1) delays.push(await run.fire());
+    expect(delays.map((delay) => delay / RESUME_CHECK_DELAY_MS)).toEqual([1, 2, 4, 8, 15, 15]);
+    expect(run.reports.filter((line) => line.includes("forge_unreachable"))).toHaveLength(6);
+    // The poll that answers ends the wait.
+    expect(run.deliveries).toHaveLength(1);
+  });
+
+  it("never delivers a wait again after its record failed, and reports the failure", async () => {
+    // The first round ends the wait; its record waits in the pending marker. The next round's
+    // check is still told the wait was delivered, and the same ended wait is not delivered again.
+    const run = harness([checked([merge], true), checked([merge], false)], true, "pending");
+    await run.resume.wake("s1");
+    await run.fire();
+    expect(run.deliveries).toHaveLength(1);
+    expect(run.reports).toEqual([
+      `agent.commitment.resumed for ${merge.itemId} was not recorded (pending)`,
+    ]);
+    await run.fire();
+    expect(run.deliveries).toHaveLength(1);
+    expect(run.settledSeen.at(-1)).toEqual(new Set([`${merge.itemId}@${merge.wait.since}`]));
+    // Each round records what an earlier one could not before it decides anything.
+    expect(run.pendingRuns()).toBe(2);
+  });
+
+  it("reports a repository whose check failed once, and drops it", async () => {
+    const run = harness([new Error("store cannot open"), new Error("store cannot open")]);
     await run.resume.wake("s1");
     await run.fire();
     await run.resume.wake("s1");
     await run.fire();
-    expect(run.unavailable).toEqual(["forge_unavailable"]);
+    expect(run.reports).toEqual(["could not check the commitment waits: Error: store cannot open"]);
     expect(run.timers).toEqual([]);
+  });
+
+  it("checks again in a minute while a wait can still change, and stops when none can", async () => {
+    const run = harness([checked([], true), checked([], false)]);
+    await run.resume.wake("s1");
+    await run.fire();
+    expect(await run.fire()).toBe(RESUME_CHECK_DELAY_MS);
+    expect(run.timers).toEqual([]);
+  });
+
+  it("waits for the waits to change only when the forge cannot be used at all", async () => {
+    const failed: ResumeCheck = { status: "failed", reason: "forge_unavailable", pollKey: "k" };
+    const run = harness([failed]);
+    await run.resume.wake("s1");
+    await run.fire();
+    expect(run.reports).toEqual(["the forge poll failed (forge_unavailable)"]);
+    expect(run.timers).toEqual([]);
+  });
+
+  it("checks every repository on the host when the resident starts", async () => {
+    const run = harness([checked([merge], false)]);
+    await run.resume.start();
+    await run.fire();
+    expect(run.deliveries).toHaveLength(1);
   });
 
   it("checks again at once for a turn that ended while a check ran", async () => {

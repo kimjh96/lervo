@@ -69,8 +69,6 @@ export interface CommitmentGateInput {
    * observations could not be read; none until event resume reads them.
    */
   comments?: (wait: AgentMemoryWait) => readonly ObservedReviewComment[] | null;
-  /** Agents whose sessions record none of their own forge calls (ADR-0696, commitment waits). */
-  unrecordedAgents?: ReadonlySet<string>;
   now: Date;
 }
 
@@ -126,9 +124,6 @@ async function sortCommitments(
         comments: input.comments === undefined ? [] : input.comments(wait),
         history: history.versions,
         historyComplete: history.complete,
-        ...(input.unrecordedAgents === undefined
-          ? {}
-          : { unrecordedAgents: input.unrecordedAgents }),
         now: input.now,
       });
       if (outcome.outcome === "unchecked")

@@ -24,7 +24,15 @@ export interface ForgeObservation {
    */
   readonly agentId: string | null;
   readonly source: "hook" | "poll";
+  /**
+   * For a poll record, when the forge made the review or comment. For a hook record, when its
+   * command started: the `PreToolUse` hook records it before the command runs.
+   */
   readonly occurredAt: string;
+  /** For a hook record: when its command ended, from `PostToolUse`; absent while it runs. */
+  readonly endedAt?: string;
+  /** For a hook record: the provider's tool call, so its end closes the record its start opened. */
+  readonly toolUseId?: string;
   /** For a poll record: the review's or comment's forge ID, so a later poll adds it once. */
   readonly forgeId?: string;
   /** For a poll record: whether the forge account Lervo's sessions post as wrote it. */
@@ -39,6 +47,7 @@ const AGENT_ID = /^agt_[a-f0-9]{24}$/u;
 const REPOSITORY = /^[\w.-]+\/[\w.-]+$/u;
 const TAG_NAME = /^[\w.-]{1,128}$/u;
 const FORGE_ID = /^[\w=-]{1,128}$/u;
+const TOOL_USE_ID = /^[\w.:-]{1,512}$/u;
 const EVENTS: readonly ObservedForgeEventName[] = [
   "pr_merged",
   "pr_closed",
@@ -46,8 +55,15 @@ const EVENTS: readonly ObservedForgeEventName[] = [
   "tag_published",
 ];
 
-/** The hook's records of a command's events whose pull request or tag is known exactly. */
-export function hookObservations(events: readonly ObservedForgeEvent[]): ForgeObservation[] {
+/**
+ * The hook's records of a command's events whose pull request or tag is known exactly: at the
+ * command's start, open, with its tool call to close them at its end; or, when the provider gives
+ * no start, at its end only.
+ */
+export function hookObservations(
+  events: readonly ObservedForgeEvent[],
+  toolUseId: string | null = null,
+): ForgeObservation[] {
   return events.flatMap((event) =>
     event.target.kind === "pull_request_of_branch"
       ? []
@@ -58,8 +74,22 @@ export function hookObservations(events: readonly ObservedForgeEvent[]): ForgeOb
             agentId: event.agentId,
             source: "hook" as const,
             occurredAt: event.occurredAt,
+            ...(toolUseId === null ? {} : { toolUseId }),
           },
         ],
+  );
+}
+
+/** The records with the open hook records of `toolUseId` closed at `endedAt`. */
+export function closeHookObservations(
+  observations: readonly ForgeObservation[],
+  toolUseId: string,
+  endedAt: string,
+): ForgeObservation[] {
+  return observations.map((record) =>
+    record.source === "hook" && record.toolUseId === toolUseId && record.endedAt === undefined
+      ? { ...record, endedAt }
+      : record,
   );
 }
 
@@ -85,7 +115,11 @@ export function parseForgeObservation(value: unknown): ForgeObservation | null {
     Number.isFinite(Date.parse(record.occurredAt)) &&
     (record.forgeId === undefined ||
       (typeof record.forgeId === "string" && FORGE_ID.test(record.forgeId))) &&
-    (record.ownAccount === undefined || typeof record.ownAccount === "boolean");
+    (record.ownAccount === undefined || typeof record.ownAccount === "boolean") &&
+    (record.endedAt === undefined ||
+      (typeof record.endedAt === "string" && Number.isFinite(Date.parse(record.endedAt)))) &&
+    (record.toolUseId === undefined ||
+      (typeof record.toolUseId === "string" && TOOL_USE_ID.test(record.toolUseId)));
   if (!valid || anchor == null) return null;
   const parsed: ForgeObservation = {
     anchor:
@@ -102,6 +136,8 @@ export function parseForgeObservation(value: unknown): ForgeObservation | null {
     occurredAt: record.occurredAt as string,
     ...(record.forgeId === undefined ? {} : { forgeId: record.forgeId as string }),
     ...(record.ownAccount === undefined ? {} : { ownAccount: record.ownAccount as boolean }),
+    ...(record.endedAt === undefined ? {} : { endedAt: record.endedAt as string }),
+    ...(record.toolUseId === undefined ? {} : { toolUseId: record.toolUseId as string }),
   };
   return parsed;
 }
@@ -112,11 +148,6 @@ export function parseForgeObservation(value: unknown): ForgeObservation | null {
 export interface ForgeObservationLog {
   readonly observations: readonly ForgeObservation[];
   /**
-   * The newest `occurredAt` of a hook record the bound ever dropped, or null. A polled comment of
-   * the shared forge account no later than this may be one whose hook record is gone.
-   */
-  readonly hookEvictedThrough: string | null;
-  /**
    * The oldest `since` of an open `review_commented` wait, which event resume keeps current, or
    * null. A hook record after it outlives the 7-day bound while the log is under 512 records.
    */
@@ -125,14 +156,12 @@ export interface ForgeObservationLog {
 
 export const EMPTY_FORGE_OBSERVATION_LOG: ForgeObservationLog = {
   observations: [],
-  hookEvictedThrough: null,
   keepHooksAfter: null,
 };
 
 /**
  * The log after `added` joins it: a poll record once per forge ID, nothing older than 7 days
- * except a hook record after `keepHooksAfter`, and the newest 512, oldest dropped first. Each
- * hook record dropped moves `hookEvictedThrough` forward.
+ * except a hook record after `keepHooksAfter`, and the newest 512, oldest dropped first.
  */
 export function retainForgeObservations(
   log: ForgeObservationLog,
@@ -157,15 +186,5 @@ export function retainForgeObservations(
     (left, right) => Date.parse(left.occurredAt) - Date.parse(right.occurredAt),
   );
   const observations = all.filter(kept).slice(-FORGE_OBSERVATION_LIMIT);
-  const retained = new Set(observations);
-  const dropped = all.filter((record) => !retained.has(record));
-  let hookEvictedThrough = log.hookEvictedThrough;
-  for (const record of dropped)
-    if (
-      record.source === "hook" &&
-      (hookEvictedThrough === null ||
-        Date.parse(record.occurredAt) > Date.parse(hookEvictedThrough))
-    )
-      hookEvictedThrough = record.occurredAt;
-  return { observations, hookEvictedThrough, keepHooksAfter: log.keepHooksAfter };
+  return { observations, keepHooksAfter: log.keepHooksAfter };
 }

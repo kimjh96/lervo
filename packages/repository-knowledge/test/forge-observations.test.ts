@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  closeHookObservations,
   EMPTY_FORGE_OBSERVATION_LOG,
   FORGE_OBSERVATION_LIMIT,
   hookObservations,
@@ -78,18 +79,14 @@ describe("the observation log's bound", () => {
     expect(kept.observations.map((record) => record.occurredAt)).toEqual([at(1), at(2)]);
     const aged = retainForgeObservations(log([hook(juno, daysAgo(8))]), [hook(juno, at(5))], now);
     expect(aged.observations).toEqual([hook(juno, at(5))]);
-    // The dropped hook record moves the watermark.
-    expect(aged.hookEvictedThrough).toBe(daysAgo(8));
   });
 
   it("keeps a hook record after the oldest open review wait's since past 7 days, under the cap", () => {
     const open = log([hook(juno, daysAgo(8)), poll(daysAgo(8))], { keepHooksAfter: daysAgo(9) });
-    const kept = retainForgeObservations(open, [], now);
-    expect(kept.observations).toEqual([hook(juno, daysAgo(8))]);
-    expect(kept.hookEvictedThrough).toBeNull();
+    expect(retainForgeObservations(open, [], now).observations).toEqual([hook(juno, daysAgo(8))]);
   });
 
-  it("drops the oldest first at 512 records, protected or not, and moves the watermark", () => {
+  it("drops the oldest first at 512 records, protected or not", () => {
     const many = Array.from({ length: FORGE_OBSERVATION_LIMIT + 2 }, (_, index) =>
       hook(
         juno,
@@ -98,61 +95,90 @@ describe("the observation log's bound", () => {
     );
     const kept = retainForgeObservations(log([], { keepHooksAfter: daysAgo(1) }), many, now);
     expect(kept.observations).toHaveLength(FORGE_OBSERVATION_LIMIT);
-    expect(kept.hookEvictedThrough).toBe(many[1]!.occurredAt);
+    expect(kept.observations[0]).toEqual(many[2]);
+  });
+
+  it("closes a tool call's open records at its end, and leaves others open", () => {
+    const started = hookObservations(
+      observedForgeEvents("gh pr comment 908 -b x", {
+        repository: "kimjh96/lervo",
+        agentId: juno,
+        occurredAt: at(1),
+      }),
+      "toolu_1",
+    );
+    expect(started).toEqual([{ ...hook(juno, at(1)), toolUseId: "toolu_1" }]);
+    const other = { ...hook(orin, at(2)), toolUseId: "toolu_2" };
+    expect(closeHookObservations([...started, other], "toolu_1", at(9))).toEqual([
+      { ...started[0], endedAt: at(9) },
+      other,
+    ]);
   });
 });
 
 describe("review comment attribution", () => {
-  const on = (observations: ForgeObservation[], overrides: Partial<ForgeObservationLog> = {}) =>
-    reviewCommentsOn(log(observations, overrides), pullRequest, now);
-
-  it("uses the hook's records alone when no poll ran, a session without an agent as anyone's", () => {
-    expect(on([hook(juno, at(5)), hook(null, at(6)), hook(orin, at(7), 909)])).toEqual([
-      { at: at(5), authorAgentId: juno },
-      { at: at(6), authorAgentId: null },
-    ]);
+  const on = (observations: ForgeObservation[]) => reviewCommentsOn(log(observations), pullRequest);
+  const started = (agentId: string | null, start: string, end?: string): ForgeObservation => ({
+    ...hook(agentId, start),
+    toolUseId: `toolu_${start.replace(/\W/gu, "")}`,
+    ...(end === undefined ? {} : { endedAt: end }),
   });
 
-  it("names the agent whose hook recorded a polled comment right after the forge made it", () => {
-    expect(on([poll(at(10)), poll(at(20)), hook(orin, at(21)), hook(juno, at(11))])).toEqual([
+  it("names the agent whose command was running when the forge made the comment", () => {
+    expect(
+      on([poll(at(10)), poll(at(20)), started(juno, at(8), at(12)), started(orin, at(18), at(21))]),
+    ).toEqual([
       { at: at(10), authorAgentId: juno },
       { at: at(20), authorAgentId: orin },
     ]);
   });
 
-  it("passes another account's comment as anyone's, and keeps every hook record", () => {
-    expect(on([poll(at(10), false), hook(juno, at(11))])).toEqual([
-      { at: at(10), authorAgentId: null },
-      { at: at(11), authorAgentId: juno },
+  it("matches a comment in a chain that ran longer than two minutes", () => {
+    // `gh pr comment 908 -b x && gh pr checks 908 --watch`: the comment at its start, the end at 9m.
+    const minutes = (value: number) => new Date(Date.parse(at(0)) + value * 60_000).toISOString();
+    expect(on([poll(minutes(0.5)), started(juno, at(0), minutes(9))])).toEqual([
+      { at: minutes(0.5), authorAgentId: juno },
+    ]);
+    // While the chain still runs, its open record matches too.
+    expect(on([poll(minutes(5)), started(juno, at(0))])).toEqual([
+      { at: minutes(5), authorAgentId: juno },
     ]);
   });
 
-  it("holds a fresh comment of the account until its hook could have recorded it", () => {
-    const fresh = new Date(Date.UTC(2026, 11, 1, 10, 0, 30));
-    const read = (observations: ForgeObservation[]) =>
-      reviewCommentsOn(log(observations), pullRequest, fresh);
-    // Polling saw Juno's comment before Juno's hook recorded it: it does not count yet.
-    expect(read([poll(at(10))])).toEqual([]);
-    expect(read([poll(at(10)), hook(juno, at(31))])).toEqual([{ at: at(10), authorAgentId: juno }]);
-    // Past the window no recording session made it: the shared account's, anyone's unless a holder
-    // records none of its calls.
-    expect(on([poll(at(10))])).toEqual([{ at: at(10), authorAgentId: null, sharedAccount: true }]);
+  it("calls a comment of the shared account no running command names unattributed", () => {
+    // No hook record: maybe the holder's own, as from a command the reader did not read.
+    expect(on([poll(at(10))])).toEqual([{ at: at(10), authorAgentId: null, unattributed: true }]);
+    // A command that ended before the comment, or an open one past its 15 minutes, names nothing.
+    const late = new Date(Date.parse(at(0)) + 20 * 60_000).toISOString();
+    expect(on([poll(at(40)), started(juno, at(0), at(20))])).toEqual([
+      { at: at(40), authorAgentId: null, unattributed: true },
+    ]);
+    expect(on([poll(late), started(juno, at(0))])).toEqual([
+      { at: late, authorAgentId: null, unattributed: true },
+    ]);
   });
 
-  it("calls the account's comment unattributed when the bound dropped its hook record", () => {
-    // Juno's own review after since; the bound dropped Juno's hook record, and a poll sees it again.
-    const kept = retainForgeObservations(
-      log([hook(juno, daysAgo(8))]),
-      [poll(daysAgo(8), true, "PRR_juno"), poll(daysAgo(8), false, "IC_owner")],
-      now,
-    );
-    expect(kept.hookEvictedThrough).toBe(daysAgo(8));
-    // The poll records were dropped too; read them as a later poll would add them back.
-    const again = { ...kept, observations: [poll(daysAgo(8), true), poll(daysAgo(8), false, "x")] };
-    expect(reviewCommentsOn(again, pullRequest, now)).toEqual([
-      { at: daysAgo(8), authorAgentId: null, unattributed: true },
-      // The owner's own account is not the shared one: anyone's, and it ends a wait.
-      { at: daysAgo(8), authorAgentId: null },
+  it("counts a hook record only through a polled comment it names", () => {
+    // `gh pr review 908 --approve; echo done` exited 0 but posted nothing: no comment at all.
+    expect(on([started(orin, at(5), at(6))])).toEqual([]);
+  });
+
+  it("passes another account's comment as anyone's", () => {
+    expect(on([poll(at(10), false), started(juno, at(9), at(11))])).toEqual([
+      { at: at(10), authorAgentId: null },
+    ]);
+  });
+
+  it("names a session without an agent, such as the owner's terminal, as no agent", () => {
+    expect(on([poll(at(10)), started(null, at(9), at(11))])).toEqual([
+      { at: at(10), authorAgentId: null },
+    ]);
+  });
+
+  it("gives a record written only at a command's end the two minutes before it", () => {
+    expect(on([poll(at(10)), hook(juno, at(100))])).toEqual([{ at: at(10), authorAgentId: juno }]);
+    expect(on([poll(at(10)), hook(juno, at(200))])).toEqual([
+      { at: at(10), authorAgentId: null, unattributed: true },
     ]);
   });
 });

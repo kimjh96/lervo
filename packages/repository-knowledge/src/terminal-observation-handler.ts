@@ -1,6 +1,7 @@
-// The observation handler in a repository's provider settings (ADR-0696 part 2): one
-// `PostToolUse` group whose only handler runs Lervo's terminal hook with `--observe`, for the
-// tools that run shell commands, so a session's own `gh` and `git push` calls are recorded.
+// The observation handler in a repository's provider settings (ADR-0696 part 2): a `PreToolUse`
+// and a `PostToolUse` group whose only handler runs Lervo's terminal hook with `--observe`, for the
+// tools that run shell commands, so a session's own `gh` and `git push` calls are recorded from
+// their start to their end.
 import { parse, type ParseError } from "jsonc-parser";
 
 import { mergeLervoHandlerGroup } from "./terminal-handler-group.js";
@@ -25,7 +26,10 @@ export function isObservationCommand(command: unknown): boolean {
   );
 }
 
-/** The settings `output` with Lervo's one observation group for `command`. */
+/**
+ * The settings `output` with Lervo's observation groups for `command`: one at `PreToolUse`, which
+ * records a call's start, and one at `PostToolUse`, which records its end.
+ */
 export function mergeObservationHandler(
   output: string,
   provider: TerminalIntegrationProvider,
@@ -33,34 +37,42 @@ export function mergeObservationHandler(
 ): { content: string } | { blocker: "invalid_hook_shape" | "conflicting_lervo_hook" } {
   const matcher = OBSERVATION_HOOK_TOOLS[provider];
   if (matcher === undefined) return { content: output };
-  return mergeLervoHandlerGroup(output, {
-    event: "PostToolUse",
-    isLervoCommand: isObservationCommand,
-    command,
-    matcher,
-    timeoutSeconds: OBSERVATION_HOOK_TIMEOUT_SECONDS,
-  });
+  let content = output;
+  for (const event of ["PreToolUse", "PostToolUse"] as const) {
+    const merged = mergeLervoHandlerGroup(content, {
+      event,
+      isLervoCommand: isObservationCommand,
+      command,
+      matcher,
+      timeoutSeconds: OBSERVATION_HOOK_TIMEOUT_SECONDS,
+    });
+    if ("blocker" in merged) return merged;
+    content = merged.content;
+  }
+  return { content };
 }
 
 /**
- * Whether one of a session's settings files already runs the observation handler for `matcher`,
- * so a hosted session does not add a second one.
+ * Whether a session's settings files already run the observation handler for `matcher` at both
+ * ends of a call, so a hosted session does not add a second one.
  */
 export function observationHandlerCovered(settings: readonly string[], matcher: string): boolean {
-  return settings.some((text) => {
-    const errors: ParseError[] = [];
-    const root: unknown = parse(text, errors, { allowTrailingComma: true });
-    if (errors.length > 0 || !isObject(root) || !isObject(root.hooks)) return false;
-    const groups = root.hooks.PostToolUse;
-    return (
-      Array.isArray(groups) &&
-      groups.some(
-        (group) =>
-          isObject(group) &&
-          group.matcher === matcher &&
-          Array.isArray(group.hooks) &&
-          group.hooks.some((entry) => isObject(entry) && isObservationCommand(entry.command)),
-      )
-    );
-  });
+  const runs = (event: "PreToolUse" | "PostToolUse") =>
+    settings.some((text) => {
+      const errors: ParseError[] = [];
+      const root: unknown = parse(text, errors, { allowTrailingComma: true });
+      if (errors.length > 0 || !isObject(root) || !isObject(root.hooks)) return false;
+      const groups = root.hooks[event];
+      return (
+        Array.isArray(groups) &&
+        groups.some(
+          (group) =>
+            isObject(group) &&
+            group.matcher === matcher &&
+            Array.isArray(group.hooks) &&
+            group.hooks.some((entry) => isObject(entry) && isObservationCommand(entry.command)),
+        )
+      );
+    });
+  return runs("PreToolUse") && runs("PostToolUse");
 }

@@ -1,8 +1,10 @@
 // Event resume (ADR-0696 part 2): the event a commitment waits on becomes its holder's next turn.
-// The core-link resident wakes it at each turn's end; it then checks the repositories it has seen,
-// once a minute at most, only while a forge wait can still change, and stops when none can. Each
-// wait that ended is delivered to the holding session as Lervo's line and recorded as
-// `agent.commitment.resumed`; the check itself, one forge poll per repository, is a port.
+// The core-link resident starts it with the host's repositories, and wakes it at each turn's end.
+// It checks each repository once a minute at most, only while a forge wait can still change, and
+// stops when none can. A failed poll is reported and tried again later, backing off; only a forge
+// Lervo cannot use at all waits until the waits change. Each wait that ended stops being polled,
+// is delivered to the holding session as Lervo's line, with its own retries, and is recorded as
+// `agent.commitment.resumed`. The check itself, one forge poll per repository, is a port.
 import { waitKey, type ForgeWaitingCommitment } from "@lervo/repository-knowledge-runtime";
 import type { AgentCommitmentResumedEventPayload } from "@lervo/schemas";
 
@@ -17,7 +19,10 @@ import type { RoomLink } from "./room-link.js";
 export type ResumeCheck =
   /** Nothing waits on a forge event, or the store does not hold memory. */
   | { readonly status: "idle" }
-  /** The poll failed; the same waits are not polled again until they change. */
+  /**
+   * The poll failed, with the anchor check's reason; `unchanged` when the forge Lervo could not use
+   * at all is not asked again because the waits have not changed.
+   */
   | { readonly status: "failed"; readonly reason: string; readonly pollKey: string }
   | {
       readonly status: "checked";
@@ -29,6 +34,8 @@ export type ResumeCheck =
     };
 
 export interface EventResumePorts {
+  /** The host's repositories, checked when the resident starts. */
+  repositories(): Promise<readonly string[]>;
   /** The repository a session works in, or null when the room does not know it. */
   repositoryOf(sessionId: string): Promise<string | null>;
   check(
@@ -54,8 +61,6 @@ export interface EventResumePorts {
   recordPending(root: string): Promise<unknown>;
   /** Tells the resident's log what event resume could not do; it never throws. */
   report(root: string, message: string): void;
-  /** Records the anchor check's `anchor_forge_unavailable` attention item, once per failure. */
-  forgeUnavailable(root: string, reason: string): Promise<unknown>;
   schedule(run: () => void, delayMs: number): () => void;
   newId(): string;
   now(): Date;
@@ -63,6 +68,23 @@ export interface EventResumePorts {
 
 /** One request a minute for every waited anchor (ADR-0696 part 2, "Forge polling"). */
 export const RESUME_CHECK_DELAY_MS = 60_000;
+/** A failed poll or delivery is tried again after 1, 2, 4, 8 minutes, then every 15. */
+export const RETRY_LIMIT_MS = 15 * 60_000;
+/** Deliveries of one ended wait tried before giving up, about 1.5 hours. */
+export const DELIVERY_ATTEMPTS = 8;
+
+/** How long to wait after the `failures`th failure in a row. */
+export function retryDelayMs(failures: number): number {
+  return Math.min(RETRY_LIMIT_MS, RESUME_CHECK_DELAY_MS * 2 ** Math.max(0, failures - 1));
+}
+
+/** A wait that ended, waiting for its holder's session to take the line. */
+interface Undelivered {
+  readonly root: string;
+  readonly commitment: ForgeWaitingCommitment;
+  attempts: number;
+  notBefore: number;
+}
 
 /** Lervo's line to the holder: the event, its anchor, and the commitment it resumes. */
 export function resumeMessage(commitment: ForgeWaitingCommitment): string {
@@ -112,9 +134,14 @@ function resumedPayload(
 export class EventResume {
   private readonly roots = new Set<string>();
   private readonly settled = new Map<string, ReadonlySet<string>>();
-  private readonly failed = new Map<string, string>();
-  /** Waits delivered in this process, by item and `since`: never polled or delivered again. */
-  private readonly delivered = new Map<string, Set<string>>();
+  /** Repositories whose forge Lervo cannot use at all, by the waits it last failed on. */
+  private readonly unusable = new Map<string, string>();
+  /** Failed polls in a row, and when a repository may be polled again. */
+  private readonly failures = new Map<string, number>();
+  private readonly notBefore = new Map<string, number>();
+  /** Waits that ended, by item and `since`: never polled again, and delivered once. */
+  private readonly ended = new Map<string, Set<string>>();
+  private readonly undelivered = new Map<string, Undelivered>();
   /** Repositories whose check failed and was reported, so it is reported once. */
   private readonly broken = new Set<string>();
   private cancel: (() => void) | null = null;
@@ -123,11 +150,20 @@ export class EventResume {
 
   constructor(private readonly ports: EventResumePorts) {}
 
+  /** The resident started: every repository on the host is checked, idle waits included. */
+  async start(): Promise<void> {
+    const roots = await this.ports.repositories().catch(() => []);
+    for (const root of roots) this.roots.add(root);
+    if (roots.length > 0) this.arm(0);
+  }
+
   /** A turn ended in `sessionId`: its repository is checked soon. */
   async wake(sessionId: string): Promise<void> {
     const root = await this.ports.repositoryOf(sessionId).catch(() => null);
     if (root === null) return;
     this.roots.add(root);
+    // A turn's end may have recorded a new wait, which the forge may now answer.
+    this.unusable.delete(root);
     this.arm(0);
   }
 
@@ -142,79 +178,128 @@ export class EventResume {
       this.cancel = null;
       this.woken = false;
       this.running = this.check().then(
-        (again) => this.settle(again),
-        () => this.settle(false),
+        (next) => this.settle(next),
+        () => this.settle(null),
       );
     }, delayMs);
   }
 
-  private settle(again: boolean): void {
+  private settle(next: number | null): void {
     this.running = null;
     if (this.woken) this.arm(0);
-    else if (again) this.arm(RESUME_CHECK_DELAY_MS);
+    else if (next !== null) this.arm(next);
   }
 
-  /** Checks each repository once; answers whether a wait there can still change. */
-  async check(): Promise<boolean> {
-    let again = false;
-    for (const root of this.roots) {
-      await this.ports.recordPending(root).catch(() => undefined);
-      const delivered = this.delivered.get(root) ?? new Set<string>();
-      const settled = new Set([...(this.settled.get(root) ?? []), ...delivered]);
-      const checked = await this.ports
-        .check(root, settled, this.failed.get(root) ?? null)
-        .catch((error: unknown) => {
-          if (!this.broken.has(root))
-            this.ports.report(root, `could not check the commitment waits: ${String(error)}`);
-          this.broken.add(root);
-          return { status: "idle" } as const;
-        });
-      if (checked.status === "failed") {
-        if (this.failed.get(root) !== checked.pollKey)
-          await this.ports.forgeUnavailable(root, checked.reason).catch(() => undefined);
-        this.failed.set(root, checked.pollKey);
-        continue;
-      }
-      if (checked.status === "idle") {
-        this.roots.delete(root);
-        continue;
-      }
-      this.failed.delete(root);
-      this.broken.delete(root);
-      this.settled.set(root, checked.settled);
-      const undelivered = await this.resume(root, checked.ended);
-      if (checked.polling || undelivered) again = true;
-      else this.roots.delete(root);
+  /**
+   * Retries the deliveries that are due, then checks each repository that is due; answers how
+   * long until the next is due, or null when nothing is.
+   */
+  async check(): Promise<number | null> {
+    let next: number | null = null;
+    const soon = (delayMs: number): void => {
+      next = next === null ? delayMs : Math.min(next, delayMs);
+    };
+    for (const [key, waiting] of [...this.undelivered]) {
+      const wait = waiting.notBefore - this.ports.now().getTime();
+      if (wait <= 0) await this.deliver(key, waiting);
     }
-    return again;
-  }
-
-  /** Delivers each ended wait, then records it; answers whether one could not be delivered. */
-  private async resume(root: string, ended: readonly ForgeWaitingCommitment[]): Promise<boolean> {
-    let undelivered = false;
-    const given = this.delivered.get(root) ?? new Set<string>();
-    this.delivered.set(root, given);
-    for (const commitment of ended) {
-      // A wait delivered once is never delivered again, even when its record did not land.
-      if (given.has(waitKey(commitment))) continue;
-      const deliveryId = this.ports.newId();
-      const delivered = await this.ports
-        .deliver(commitment, resumeMessage(commitment), deliveryId)
-        .catch(() => false);
-      if (!delivered) {
-        undelivered = true;
+    for (const root of [...this.roots]) {
+      const due = (this.notBefore.get(root) ?? 0) - this.ports.now().getTime();
+      if (due > 0) {
+        soon(due);
         continue;
       }
-      given.add(waitKey(commitment));
-      const payload = resumedPayload(commitment, deliveryId, this.ports.now().toISOString());
-      const recorded = await this.ports.record(root, payload).catch(() => "unavailable" as const);
-      if (recorded === "pending" || recorded === "unavailable")
+      const delay = await this.checkRoot(root);
+      if (delay !== null) soon(delay);
+    }
+    // A delivery this check could not make is tried again on its own.
+    for (const waiting of this.undelivered.values())
+      soon(Math.max(0, waiting.notBefore - this.ports.now().getTime()));
+    return next;
+  }
+
+  /** One repository's check; answers when it should be checked again, or null. */
+  private async checkRoot(root: string): Promise<number | null> {
+    await this.ports.recordPending(root).catch(() => undefined);
+    const ended = this.ended.get(root) ?? new Set<string>();
+    const settled = new Set([...(this.settled.get(root) ?? []), ...ended]);
+    const checked = await this.ports
+      .check(root, settled, this.unusable.get(root) ?? null)
+      .catch((error: unknown) => {
+        if (!this.broken.has(root))
+          this.ports.report(root, `could not check the commitment waits: ${String(error)}`);
+        this.broken.add(root);
+        return { status: "idle" } as const;
+      });
+    if (
+      checked.status === "idle" ||
+      (checked.status === "failed" && checked.reason === "unchanged")
+    ) {
+      this.roots.delete(root);
+      return null;
+    }
+    if (checked.status === "failed") {
+      this.ports.report(root, `the forge poll failed (${checked.reason})`);
+      // A forge Lervo cannot use at all, such as no `gh`, is asked again once the waits change.
+      if (checked.reason === "forge_unavailable") {
+        this.unusable.set(root, checked.pollKey);
+        this.roots.delete(root);
+        return null;
+      }
+      const failures = (this.failures.get(root) ?? 0) + 1;
+      this.failures.set(root, failures);
+      this.notBefore.set(root, this.ports.now().getTime() + retryDelayMs(failures));
+      return retryDelayMs(failures);
+    }
+    this.failures.delete(root);
+    this.notBefore.delete(root);
+    this.unusable.delete(root);
+    this.broken.delete(root);
+    this.settled.set(root, checked.settled);
+    this.ended.set(root, ended);
+    for (const commitment of checked.ended) {
+      const key = waitKey(commitment);
+      if (ended.has(key)) continue;
+      // An ended wait is not polled again; only its delivery is tried again.
+      ended.add(key);
+      const waiting = { root, commitment, attempts: 0, notBefore: 0 };
+      this.undelivered.set(key, waiting);
+      await this.deliver(key, waiting);
+    }
+    if (checked.polling) return RESUME_CHECK_DELAY_MS;
+    this.roots.delete(root);
+    return null;
+  }
+
+  /** Delivers one ended wait, then records it; a failure is reported and tried again later. */
+  private async deliver(key: string, waiting: Undelivered): Promise<void> {
+    const { root, commitment } = waiting;
+    const deliveryId = this.ports.newId();
+    const delivered = await this.ports
+      .deliver(commitment, resumeMessage(commitment), deliveryId)
+      .catch(() => false);
+    if (!delivered) {
+      waiting.attempts += 1;
+      if (waiting.attempts >= DELIVERY_ATTEMPTS) {
+        this.undelivered.delete(key);
         this.ports.report(
           root,
-          `agent.commitment.resumed for ${commitment.itemId} was not recorded (${recorded})`,
+          `gave up delivering ${commitment.itemId} after ${waiting.attempts} attempts`,
         );
+        return;
+      }
+      waiting.notBefore = this.ports.now().getTime() + retryDelayMs(waiting.attempts);
+      this.ports.report(root, `could not deliver ${commitment.itemId}; trying again later`);
+      return;
     }
-    return undelivered;
+    this.undelivered.delete(key);
+    const payload = resumedPayload(commitment, deliveryId, this.ports.now().toISOString());
+    const recorded = await this.ports.record(root, payload).catch(() => "unavailable" as const);
+    if (recorded === "pending" || recorded === "unavailable")
+      this.ports.report(
+        root,
+        `agent.commitment.resumed for ${commitment.itemId} was not recorded (${recorded})`,
+      );
   }
 }
 
@@ -251,7 +336,8 @@ export function eventResumeOver(
   rooms: Pick<RoomLink, "working" | "fromLervo">,
   ports: (Omit<EventResumePorts, "deliver"> & { readonly launches: string }) | undefined,
 ): EventResume | undefined {
-  return ports === undefined
-    ? undefined
-    : new EventResume({ ...ports, deliver: roomResumeDelivery(rooms, ports.launches) });
+  if (ports === undefined) return undefined;
+  const resume = new EventResume({ ...ports, deliver: roomResumeDelivery(rooms, ports.launches) });
+  void resume.start();
+  return resume;
 }

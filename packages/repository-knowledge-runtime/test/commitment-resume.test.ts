@@ -159,7 +159,6 @@ describe("event resume's decision (ADR-0696 part 2)", () => {
         wait.anchor?.kind === "pull_request" && wait.anchor.number === 8
           ? [{ at: "2026-12-01T11:10:00.000Z", authorAgentId: juno }]
           : null,
-      unrecordedAgents: new Set(),
       now,
     });
     // Juno's review ends Orin's wait; PR 9 merged ends Juno's.
@@ -195,7 +194,6 @@ describe("event resume's decision (ADR-0696 part 2)", () => {
       anchorStates: new Map([prState(4, "merged")]),
       resumed,
       comments: () => [],
-      unrecordedAgents: new Set(),
       now,
     });
     expect(decision.unchecked.map(({ reason }) => reason)).toEqual(["pull_request_ended"]);
@@ -245,7 +243,6 @@ describe("event resume's decision (ADR-0696 part 2)", () => {
         anchorStates: new Map([state]),
         resumed: [],
         comments: () => [],
-        unrecordedAgents: new Set(),
         now,
       });
     // Right after a push the summary can name the commit before; a later read names the head.

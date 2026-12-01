@@ -18,7 +18,6 @@ import {
   checkCommitmentGate,
   createAgentMemoryEvidenceCheck,
   createAnchorProbes,
-  readAgentMemory,
   readPlanLedger,
   type CommitmentGateCheck,
   type GateCommitment,
@@ -95,11 +94,7 @@ export function defaultCommitmentGatePorts(
     openProject: (root) => openProjectStorage(root),
     check: async (storage, project, input) => {
       const readLedger = () => readPlanLedger(project);
-      const agents = await readAgentMemory(storage, null).then(
-        ({ entries }) => entries.map(({ entry }) => entry.agentId),
-        () => [],
-      );
-      const inputs = await commitmentWaitInputs({ project, agents, now: input.now, environment });
+      const inputs = await commitmentWaitInputs({ project, now: input.now, environment });
       return checkCommitmentGate({
         storage,
         agentId: input.agentId,

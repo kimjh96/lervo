@@ -43,6 +43,8 @@ export interface ParsedPostToolUseInput {
   providerSessionId: string;
   toolName: string;
   toolInput: unknown;
+  /** The provider's tool call, so its end closes what its start recorded. */
+  toolUseId: string | null;
   /** The session's working directory when the call was made. */
   workingDirectory: string | null;
 }

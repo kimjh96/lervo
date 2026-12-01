@@ -154,6 +154,47 @@ describe("observed forge events", () => {
       expect(observed(command), command).toEqual([]);
   });
 
+  it("reads Orin's four commands: gh api POSTs, a command inside if, and one behind timeout", () => {
+    const review = (number: number, repository = "kimjh96/lervo") => [
+      { event: "review_commented", target: pr(number, repository) },
+    ];
+    expect(observed("gh api repos/o/r/issues/908/comments -f body=done")).toEqual(
+      review(908, "o/r"),
+    );
+    expect(observed("gh api repos/o/r/pulls/908/reviews -f event=COMMENT -f body=x")).toEqual(
+      review(908, "o/r"),
+    );
+    expect(observed("if gh pr comment 908 -b done; then echo ok; fi")).toEqual(review(908));
+    expect(observed("timeout 60 gh pr comment 908 -b done")).toEqual(review(908));
+  });
+
+  it("reads gh behind other runners and inside subshells and loops", () => {
+    for (const command of [
+      "nice -n 10 gh pr comment 908 -b x",
+      "env -i GH_TOKEN=t gh pr comment 908 -b x",
+      "timeout -s KILL --preserve-status 5m gh pr comment 908 -b x",
+      "true && ( gh pr comment 908 -b x )",
+      "while ! gh pr comment 908 -b x; do sleep 1; done",
+      "gh api --method POST /repos/{owner}/{repo}/pulls/908/comments/12/replies -f body=x",
+      "gh api -X post repos/kimjh96/lervo/pulls/908/comments --input body.json",
+    ])
+      expect(observed(command), command).toEqual([{ event: "review_commented", target: pr(908) }]);
+  });
+
+  it("reads no gh api call that posts nothing, and no runner it cannot follow", () => {
+    for (const command of [
+      "gh api repos/o/r/issues/908/comments",
+      "gh api -X GET repos/o/r/pulls/908/reviews -f per_page=100",
+      "gh api repos/o/r/issues/908/labels -f labels[]=x",
+      "gh api $ENDPOINT -f body=x",
+      "gh api repos/o/r/issues/908/comments --unknown -f body=x",
+      "timeout $LIMIT gh pr comment 908 -b x",
+      "env -C ../other gh pr comment 908 -b x",
+      "nice --unknown gh pr comment 908 -b x",
+    ])
+      expect(observed(command), command).toEqual([]);
+  });
+
   it("does not guess the repository after a directory change", () => {
     expect(observed("cd ../other && gh pr merge 7")).toEqual([]);
     expect(observed("cd ../other && gh pr merge 7 -R o/r")).toEqual([

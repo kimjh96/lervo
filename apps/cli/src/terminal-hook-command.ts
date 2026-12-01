@@ -86,16 +86,16 @@ async function answerPreToolUse(
   return 0;
 }
 
-/** A tool call's hook: before the call, its claim or rules; after it, its forge events. */
+/** A tool call's hook: its claim or rules before it, and its forge events at both ends. */
 function answerToolHook(
-  handler: "claim" | "knowledge" | null,
+  handler: "claim" | "knowledge" | "observe" | null,
   input: ParsedPreToolUseInput | ParsedPostToolUseInput,
   provider: TerminalIntegrationProvider,
   io: CliIo,
   observation: TerminalStageObservationPort,
   startedAt: number,
 ): Promise<number> {
-  return input.event === "PostToolUse"
+  return handler === "observe" || input.event === "PostToolUse"
     ? answerObservationHook(input, provider, io)
     : answerPreToolUse(handler, input, provider, io, observation, startedAt);
 }
@@ -134,16 +134,18 @@ async function parseTerminalHookArguments(args: string[], io: CliIo) {
     throw new Error("Unsupported terminal integration contract.");
   if (io.stdin === undefined) throw new Error("Provider hook input is unavailable.");
   const input = parseTerminalHookIngress(await io.stdin());
-  // Only the claim and knowledge handlers answer PreToolUse, so the launcher can defer a claim
-  // unread; each handler is its own provider hook entry.
-  const handler: "claim" | "knowledge" | null =
-    parsed.values.claim === true ? "claim" : parsed.values.knowledge === true ? "knowledge" : null;
-  if (parsed.values.claim === true && parsed.values.knowledge === true)
-    throw new Error("A hook handler claims or delivers knowledge, not both.");
-  if ((handler !== null) !== (input.event === "PreToolUse"))
-    throw new Error("Only the claim and knowledge handlers answer PreToolUse.");
-  // ADR-0696 part 2: only the observation handler answers PostToolUse, and nothing else.
-  if ((parsed.values.observe === true) !== (input.event === "PostToolUse"))
+  // Only the claim, knowledge, and observation handlers answer a tool call, so the launcher can
+  // defer a claim unread; each handler is its own provider hook entry. The observation handler
+  // (ADR-0696 part 2) answers both ends of a call, and it alone answers PostToolUse.
+  const flags = (["claim", "knowledge", "observe"] as const).filter(
+    (flag) => parsed.values[flag] === true,
+  );
+  if (flags.length > 1) throw new Error("A hook handler claims, delivers knowledge, or observes.");
+  const handler = flags[0] ?? null;
+  const toolCall = input.event === "PreToolUse" || input.event === "PostToolUse";
+  if ((handler !== null) !== toolCall)
+    throw new Error("Only the claim, knowledge, and observation handlers answer a tool call.");
+  if (input.event === "PostToolUse" && handler !== "observe")
     throw new Error("Only the observation handler answers PostToolUse.");
   return {
     handler,

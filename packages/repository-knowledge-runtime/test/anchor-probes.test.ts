@@ -148,6 +148,45 @@ describe("the probes the anchor check reads live state through", () => {
     expect(merged.asked).not.toContain("graphql");
   });
 
+  it("counts a commit's checks unfinished while one of its check suites is still queued", async () => {
+    const answer = (suites: { totalCount: number; nodes: { status: string }[] }) =>
+      JSON.stringify({
+        data: {
+          repository: {
+            object: {
+              oid: "ca2f5721c00",
+              statusCheckRollup: { state: "SUCCESS", contexts: { totalCount: 1 } },
+              checkSuites: suites,
+            },
+          },
+        },
+      });
+    const ci = async (suites: { totalCount: number; nodes: { status: string }[] }) => {
+      const forge = gh({
+        [`repos/${REPO}/pulls/865`]: pull("open", "ca2f5721c00"),
+        graphql: answer(suites),
+      });
+      return (
+        await createAnchorProbes({
+          repositoryRoot: "/",
+          readPlanLedger: noPlan,
+          gh: forge.run,
+        }).pullRequest(REPO, 865)
+      )?.ci;
+    };
+    // A fast check finished, and a workflow's suite is queued with no runs yet: not finished.
+    expect(
+      await ci({ totalCount: 2, nodes: [{ status: "COMPLETED" }, { status: "QUEUED" }] }),
+    ).toMatchObject({ allCompleted: false, conclusion: null });
+    expect(
+      await ci({ totalCount: 2, nodes: [{ status: "COMPLETED" }, { status: "COMPLETED" }] }),
+    ).toMatchObject({ allCompleted: true, conclusion: "success" });
+    // More suites than were read are never judged finished.
+    expect(await ci({ totalCount: 60, nodes: [{ status: "COMPLETED" }] })).toMatchObject({
+      allCompleted: false,
+    });
+  });
+
   it("tells a forge Lervo cannot use from one that did not answer", async () => {
     const root = await repository();
     const probesWith = (error: Error) =>

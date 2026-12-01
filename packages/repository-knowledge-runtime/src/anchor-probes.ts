@@ -125,10 +125,19 @@ function pullRequestOf(text: string): Omit<PullRequestNow, "commitOnBranch"> {
   };
 }
 
+/** Check suites read per commit; a commit with more is never counted as finished. */
+const CHECK_SUITES_READ = 50;
+/**
+ * A commit's checks as the summary reads them: the status-check rollup, and the check suites,
+ * since a suite queued for a workflow that has not created its runs yet is not in the rollup.
+ */
+export const ROLLUP_FIELDS =
+  "oid statusCheckRollup { state contexts { totalCount } } " +
+  `checkSuites(first: ${CHECK_SUITES_READ}) { totalCount nodes { status } }`;
 const CHECKS_QUERY = `query($owner: String!, $name: String!, $commit: String!) {
   repository(owner: $owner, name: $name) {
     object(expression: $commit) {
-      ... on Commit { oid statusCheckRollup { state contexts { totalCount } } }
+      ... on Commit { ${ROLLUP_FIELDS} }
     }
   }
 }`;
@@ -191,6 +200,7 @@ function ciOf(text: string): PullRequestCiSummary | null {
 export interface RollupCommit {
   oid?: string;
   statusCheckRollup?: { state?: string; contexts?: { totalCount?: number } } | null;
+  checkSuites?: { totalCount?: number; nodes?: { status?: string }[] } | null;
 }
 
 /** One commit's check summary; a commit with no rollup has no checks yet. */
@@ -198,9 +208,18 @@ export function ciOfCommit(commit: RollupCommit): PullRequestCiSummary | null {
   if (typeof commit.oid !== "string") return null;
   const rollup = commit.statusCheckRollup ?? null;
   const checkCount = rollup?.contexts?.totalCount ?? 0;
+  const suites = commit.checkSuites?.nodes ?? [];
+  // A suite queued, requested, or in progress has runs still to come, which a fast check that
+  // already finished does not speak for; a commit with more suites than were read is not judged.
+  const suitesCompleted =
+    (commit.checkSuites?.totalCount ?? 0) <= suites.length &&
+    suites.every((suite) => suite.status === "COMPLETED");
   // `EXPECTED` is a required status nothing has reported yet; it has not finished either.
   const allCompleted =
-    checkCount > 0 && rollup?.state !== "PENDING" && rollup?.state !== "EXPECTED";
+    checkCount > 0 &&
+    rollup?.state !== "PENDING" &&
+    rollup?.state !== "EXPECTED" &&
+    suitesCompleted;
   return {
     headSha: commit.oid.toLowerCase(),
     checkCount,

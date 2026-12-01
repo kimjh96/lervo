@@ -1,7 +1,12 @@
 // The core-link resident's ports for event resume (ADR-0696 part 2): the repository of a session
 // whose turn ended, the check of a repository, the resumed record, and timers that never hold the
-// process. A failed poll stops; the `Stop` gate names each wait it left unchecked at turn end.
+// process. The host's registered repositories are checked when the resident starts.
 import { randomUUID } from "node:crypto";
+
+import {
+  defaultRepositoryRegistryPath,
+  listRegisteredRepositories,
+} from "@lervo/repository-registry";
 
 import {
   recordCommitmentGateEvent,
@@ -17,6 +22,10 @@ export function residentEventResume(
 ): Omit<EventResumePorts, "deliver"> & { readonly launches: string } {
   return {
     launches: hostedLaunchRecordsPath(environment),
+    repositories: async () =>
+      (await listRegisteredRepositories(defaultRepositoryRegistryPath(environment))).map(
+        (registration) => registration.repositoryRoot,
+      ),
     repositoryOf: async (sessionId) => (await loadRoomContext(sessionId))?.repositoryRoot ?? null,
     check: defaultResumeCheck(environment),
     record: (root, payload) =>
@@ -26,8 +35,6 @@ export function residentEventResume(
     report: (root, message) => {
       process.stderr.write(`lervo event resume (${root}): ${message}\n`);
     },
-    // The anchor check's attention item is not recorded yet; the gate names the unchecked waits.
-    forgeUnavailable: async () => undefined,
     schedule: (run, delayMs) => {
       const timer = setTimeout(run, delayMs);
       timer.unref();

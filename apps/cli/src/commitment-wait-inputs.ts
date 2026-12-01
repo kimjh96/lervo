@@ -1,7 +1,6 @@
 // What a commitment's wait is decided from (ADR-0696), read one way for every caller of the wait
 // function: the `Stop` gate, event resume, and session start's wait labels. The resumed records,
-// the reviews and comments observed on a wait's pull request, and the agents whose sessions record
-// none of their own forge calls.
+// and the reviews and comments observed on a wait's pull request.
 import type { KnowledgeStoreStorage, ProjectStorage } from "@lervo/project-storage";
 import {
   anchorKey,
@@ -21,9 +20,7 @@ import {
   type ResumedCommitmentRecord,
 } from "@lervo/repository-knowledge-runtime";
 
-import { agentsRecordingNoCalls } from "./forge-observation-hook.js";
 import { forgeObservationsPath, readForgeObservations } from "./forge-observations-file.js";
-import { hostedLaunchRecordsPath } from "./hosted-launch-records.js";
 
 /** The anchor check's share of a hook's budget: each probe, and the whole call. */
 export const WAIT_ANCHOR_PROBE_MS = 3_000;
@@ -55,14 +52,11 @@ export interface CommitmentWaitInputs {
   readonly resumed: readonly ResumedCommitmentRecord[];
   /** Null when the host's forge observations could not be read. */
   readonly comments: (wait: AgentMemoryWait) => readonly ObservedReviewComment[] | null;
-  readonly unrecordedAgents: ReadonlySet<string>;
 }
 
 /** The inputs beside the anchor check's states and the subject histories. */
 export async function commitmentWaitInputs(input: {
   readonly project: ProjectStorage;
-  /** The agents whose memory the decisions read, so their providers are known. */
-  readonly agents: Iterable<string>;
   readonly now: Date;
   readonly environment?: NodeJS.ProcessEnv;
 }): Promise<CommitmentWaitInputs> {
@@ -74,12 +68,8 @@ export async function commitmentWaitInputs(input: {
       log === null
         ? null
         : wait.anchor?.kind === "pull_request"
-          ? reviewCommentsOn(log, wait.anchor, input.now)
+          ? reviewCommentsOn(log, wait.anchor)
           : [],
-    unrecordedAgents: await agentsRecordingNoCalls(
-      input.agents,
-      hostedLaunchRecordsPath(environment),
-    ),
   };
 }
 
@@ -127,7 +117,6 @@ export async function sessionWaitChecks(input: {
     })([...anchors.values()]);
     const inputs = await commitmentWaitInputs({
       project,
-      agents: all.map(({ entry }) => entry.agentId),
       now: input.now,
       ...(input.environment === undefined ? {} : { environment: input.environment }),
     });

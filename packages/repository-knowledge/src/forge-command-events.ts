@@ -1,12 +1,16 @@
 /**
- * The forge events a Lervo session's own shell command made (ADR-0695 part 2, "Where Lervo learns
- * of them"): a pull request merged, closed, reviewed, or commented on with `gh pr`, and a release
- * tag pushed with `git push`. The `PostToolUse` hook reads the command the provider ran; decoded
- * tool activity carries no input and is not a source. A command is read only when it is exact:
+ * The forge events a Lervo session's own shell command made (ADR-0696 part 2, "Where Lervo learns
+ * of them"): a pull request merged, closed, reviewed, or commented on with `gh pr` or a `gh api`
+ * POST, and a release tag pushed with `git push`, wherever the command sits in the line: after
+ * `&&`, `;`, or `||`, inside `if` or a subshell, or behind a runner such as `timeout`. The
+ * session's tool hooks read the command the provider runs; decoded tool activity carries no input
+ * and is not a source. A command is read only when it is exact:
  * an unknown option, an expanded operand, or a directory change that hides which repository it
  * acted on yields no event rather than a guess. What an event means for a wait, and whether the
  * forge confirms it, is decided after this, never here.
  */
+import { ghApiComment } from "./gh-api-command.js";
+import { invokedWords } from "./shell-command-prefix.js";
 import { shellSimpleCommands, type ShellWord } from "./shell-simple-commands.js";
 
 /** The wait events a session's own command can make; CI and answers come from elsewhere. */
@@ -53,9 +57,6 @@ const PULL_REQUEST_URL =
 const PULL_REQUEST_NUMBER = /^#?(\d{1,7})$/u;
 const BRANCH = /^[\w./:-]{1,255}$/u;
 const RELEASE_TAG = /^v\d[\w.-]{0,126}$/u;
-const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/u;
-/** Commands that run the rest of their words as a command, with no options of their own read. */
-const PASS_THROUGH = new Set(["command", "exec", "nohup", "time"]);
 const DIRECTORY_CHANGES = new Set(["cd", "pushd", "popd"]);
 
 interface Options {
@@ -162,7 +163,9 @@ export function observedForgeEvents(
     const repository = moved ? null : context.repository;
     const found =
       name === "gh"
-        ? ghPullRequestEvents(invoked.slice(1), repository)
+        ? invoked[1]?.text === "api" && !invoked[1].dynamic
+          ? ghApiEvents(invoked.slice(2), repository)
+          : ghPullRequestEvents(invoked.slice(1), repository)
         : name === "git" && !moved
           ? gitTagEvents(invoked.slice(1))
           : [];
@@ -172,22 +175,6 @@ export function observedForgeEvents(
     }
   }
   return events;
-}
-
-/** The words that name the program and its arguments, past assignments and pass-through runners. */
-function invokedWords(words: readonly ShellWord[]): readonly ShellWord[] | null {
-  let at = 0;
-  for (;;) {
-    const word = words[at];
-    if (word === undefined) return null;
-    if (ASSIGNMENT.test(word.text)) at += 1;
-    else if (!word.dynamic && PASS_THROUGH.has(word.text)) at += 1;
-    else if (!word.dynamic && word.text === "env") {
-      at += 1;
-      // `env` with options of its own is not read.
-      if (words[at]?.text.startsWith("-")) return null;
-    } else return words.slice(at);
-  }
 }
 
 /** Splits `words` into known options and operands; null at any option `known` does not hold. */
@@ -300,6 +287,14 @@ function ghPullRequestEvents(words: readonly ShellWord[], checkout: string | nul
         ? []
         : [{ event: "review_commented", target }];
   }
+}
+
+/** The review or comment a `gh api` POST makes, from the words after `api`. */
+function ghApiEvents(words: readonly ShellWord[], checkout: string | null): Found[] {
+  const comment = ghApiComment(words, checkout);
+  return comment === null
+    ? []
+    : [{ event: "review_commented", target: { kind: "pull_request", ...comment } }];
 }
 
 /** The release tags a `git push` publishes by name, from the words after `git`. */

@@ -28,18 +28,27 @@ async function folder(files: Record<string, string>): Promise<string> {
   return root;
 }
 
-/** Settings running `command` for `events`; `PostToolUse` runs it as the observation handler. */
-const settings = (events: string[], command = projectCommand) =>
-  JSON.stringify({
+/**
+ * Settings running `command` for `events`; `PostToolUse` runs it as the observation handler, which
+ * also answers `PreToolUse`, as Lervo writes it.
+ */
+const settings = (events: string[], command = projectCommand) => {
+  const observe = [
+    { matcher: "Bash", hooks: [{ type: "command", command: `${command} --observe` }] },
+  ];
+  return JSON.stringify({
     hooks: Object.fromEntries(
-      events.map((event) => [
-        event,
+      events.flatMap((event): [string, unknown][] =>
         event === "PostToolUse"
-          ? [{ matcher: "Bash", hooks: [{ type: "command", command: `${command} --observe` }] }]
-          : [{ hooks: [{ type: "command", command, timeout: 30 }] }],
-      ]),
+          ? [
+              ["PreToolUse", observe],
+              ["PostToolUse", observe],
+            ]
+          : [[event, [{ hooks: [{ type: "command", command, timeout: 30 }] }]]],
+      ),
     ),
   });
+};
 const EVERY_EVENT = ["SessionStart", "UserPromptSubmit", "Stop", "PostToolUse"];
 
 /** A user home without Claude settings, and no host launcher, unless a test says otherwise. */
@@ -153,6 +162,12 @@ describe("the terminal hooks a hosted session adds", () => {
           ],
           UserPromptSubmit: [{ hooks: [{ type: "command", command: projectCommand }] }],
           Stop: [{ hooks: [{ type: "command", command: projectCommand }] }],
+          PreToolUse: [
+            {
+              matcher: "Bash",
+              hooks: [{ type: "command", command: `${projectCommand} --observe` }],
+            },
+          ],
           PostToolUse: [
             {
               matcher: "Bash",

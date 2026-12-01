@@ -84,11 +84,18 @@ describe("terminal integration migration", () => {
     ]);
     expect(claudeHooks.SessionStart[0].hooks[0].command).toBe(terminalHookCommand("claude"));
     // ADR-0687: Claude's pre-tool hook delivers rules before the reads and actions they cover.
+    // ADR-0696 part 2: the observation handler also records a Bash call's start.
     expect(claudeHooks.PreToolUse).toEqual([
       {
         matcher: "Read|Grep|Glob|Bash|Edit|Write|MultiEdit|NotebookEdit",
         hooks: [
           { type: "command", command: `${terminalHookCommand("claude")} --knowledge`, timeout: 10 },
+        ],
+      },
+      {
+        matcher: "Bash",
+        hooks: [
+          { type: "command", command: `${terminalHookCommand("claude")} --observe`, timeout: 15 },
         ],
       },
     ]);

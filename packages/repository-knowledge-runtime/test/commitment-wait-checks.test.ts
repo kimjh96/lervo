@@ -110,7 +110,6 @@ describe("session start's wait labels (ADR-0696)", () => {
       anchorStates: new Map(states),
       resumed: [],
       comments: () => [],
-      unrecordedAgents: new Set(),
       now,
     });
     return (subject: string, owner = juno) =>

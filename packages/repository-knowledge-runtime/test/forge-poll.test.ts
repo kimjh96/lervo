@@ -153,4 +153,48 @@ describe("one forge poll for every waited anchor", () => {
       reason: "forge_unreachable",
     });
   });
+
+  it("decides the other anchors when one alias names nothing and gh exits with an error", async () => {
+    const twoPulls: PolledAnchor[] = [
+      { anchor: { kind: "pull_request", repository: REPO, number: 9999999 }, comments: false },
+      { anchor: { kind: "pull_request", repository: REPO, number: 923 }, comments: false },
+    ];
+    const printed = JSON.stringify({
+      data: {
+        r0: {
+          a0: null,
+          a1: {
+            state: "MERGED",
+            merged: true,
+            headRefOid: "aaaa111",
+            mergeCommit: { oid: "bbbb222" },
+            headCommit: { nodes: [{ commit: rollup("aaaa111", "SUCCESS") }] },
+          },
+        },
+      },
+      errors: [{ type: "NOT_FOUND", path: ["r0", "a0"] }],
+    });
+    const poll = await pollForge({
+      gh: () =>
+        Promise.reject(
+          Object.assign(new Error("gh exited 1"), {
+            stderr: "GraphQL: Could not resolve to a PullRequest with the number of 9999999.",
+            stdout: printed,
+          }),
+        ),
+      repository: REPO,
+      polled: twoPulls,
+      rest,
+    });
+    const states = await createAnchorChecker({ probes: poll.probes, now: () => 1 })(
+      twoPulls.map(({ anchor }) => anchor),
+    );
+    expect(states).toEqual([
+      expect.objectContaining({ verdict: "unverified", reason: "not_found" }),
+      expect.objectContaining({
+        verdict: "closed",
+        now: expect.objectContaining({ pullRequest: expect.objectContaining({ state: "merged" }) }),
+      }),
+    ]);
+  });
 });
