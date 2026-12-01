@@ -47,7 +47,7 @@ Each of these already has a defined no-Hub path. AGENTS.md invariant 1 requires 
    6. The Hub service stops after a backup of its data, which is kept.
    7. The Hub code and its callers are removed in one pull request.
 
-   Undo before step 7: restore the Hub from its backup, start it and the WSL units, and set `owner.mode: hub` again. Undo after step 7: revert that pull request and redeploy from the last tag that shipped the Hub.
+   Undo before step 7: restore the Hub from its backup and start it with the WSL units, restore the Mac's backed-up Hub coordinate sources, and run `lervo upgrade`, so derivation chooses Hub mode itself. Editing the configuration by hand would leave it operator-owned. Undo after step 7: revert that pull request and redeploy from the last tag that shipped the Hub.
 
 ## Consequences
 
