@@ -14,13 +14,13 @@ Search separates recommendation, engine execution, plan composition, and context
 
 ## Decisions
 
-- [Lexical search](../decisions/search/0053-deterministic-lexical-search-observations.md)
+- [Lexical search](../decisions/search/0053-deterministic-lexical-search-observations.md), whose assessment part [ADR-0560](../decisions/foundation/0560-remove-unused-subsystems-to-harden-the-core.md) superseded
 - [Recommendation boundary](../decisions/search/0054-search-recommendation-managed-context-boundary.md)
 - [Engine selection](../decisions/search/0060-policy-bound-search-engine-selection.md), whose activation and rollout tooling [ADR-0560](../decisions/foundation/0560-remove-unused-subsystems-to-harden-the-core.md) removed
-- [Operational resolution](../decisions/search/0061-fail-closed-operational-search-engine-resolution.md)
-- [Adapter build identity](../decisions/search/0063-search-adapter-build-identity-and-replay-receipt.md)
+- [Operational resolution](../decisions/search/0061-fail-closed-operational-search-engine-resolution.md), whose selection chain ADR-0560 superseded
+- [Adapter build identity](../decisions/search/0063-search-adapter-build-identity-and-replay-receipt.md), whose comparison and receipt part ADR-0560 superseded
 - [Linked-default retirement](../decisions/search/activation/provider-shadow-structured/typed-context/0302-retire-linked-default-and-use-search-engine-ports.md)
-- [Replacement and composition](../decisions/search/engines/0306-separate-search-engine-replacement-and-composition.md)
+- [Replacement and composition](../decisions/search/engines/0306-separate-search-engine-replacement-and-composition.md), whose evaluation and rollout part ADR-0560 superseded
 - [Lexical-v2 evaluation disposition](../decisions/search/engines/0307-revise-lexical-v2-after-local-and-provider-evaluation.md)
 - [Lexical-v2 v12 confirmation disposition](../decisions/search/engines/0309-retain-lexical-v1-after-lexical-v2-v12-confirmation.md)
 - [Lexical-v2 v20 engineering qualification](../decisions/search/engines/0318-qualify-lexical-v2-after-v20-cross-provider-confirmation.md)
