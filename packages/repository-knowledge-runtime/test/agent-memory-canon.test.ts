@@ -233,7 +233,8 @@ describe("agent memory against canon, when a check cannot settle (ADR-0693)", ()
       } as never;
     });
     expect(await checkAgentMemoryAgainstCanon(context(storage), storage)).toMatchObject({
-      checked: 1,
+      // Superseded, so not counted as checked: the newer version is checked on its own.
+      checked: 0,
       held: 0,
     });
     const [current] = (await readAgentMemory(storage, agentId)).entries;
@@ -297,5 +298,22 @@ describe("agent memory against canon, when a check cannot settle (ADR-0693)", ()
     await checkAgentMemoryAgainstCanon(context(storage), storage);
     const kept = JSON.parse(await readFile(state, "utf8")) as { checked: Record<string, string> };
     expect(Object.keys(kept.checked)).toHaveLength(1);
+  });
+
+  it("settles nothing, and prunes nothing, while an owner rule cannot be read", async () => {
+    const storage = await project();
+    const root = storage.paths.repositoryRoot;
+    await recordAgentMemory(storage, { entry: decision, checkEvidence: verified });
+    // A rule file with no title line does not read as a rule.
+    await writeFile(
+      resolve(root, `docs/instructions/generated/rule_${"3".repeat(24)}.md`),
+      "no title here\n",
+    );
+    answer({ schemaVersion: 1, verdict: "consistent", ruleIds: [] });
+    expect(await checkAgentMemoryAgainstCanon(context(storage), storage)).toMatchObject({
+      checked: 0,
+      failed: 1,
+    });
+    expect([...(await unsettled(storage)).values()]).toEqual(["rules_unreadable"]);
   });
 });

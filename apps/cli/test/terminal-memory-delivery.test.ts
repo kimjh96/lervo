@@ -339,6 +339,15 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
         },
         checkEvidence: async () => ({ verdict: "verified" }),
       });
+      // Then the agent records new text: the held version, and the one before it, stay withheld.
+      await recordAgentMemory(storage, {
+        entry: {
+          ...current!.entry,
+          text: "Keep commands grouped by area under apps.",
+          recordedAt: new Date(Date.now() + 1000).toISOString(),
+        },
+        checkEvidence: async () => ({ verdict: "verified" }),
+      });
     } finally {
       await storage.close();
     }
@@ -356,10 +365,10 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
     expect(await read(["recall", "apps", "layout", "module", "--json"])).not.toContain(
       "Keep one command per module",
     );
-    expect(await read(["show"])).toContain("- decision apps/layout (held)");
+    // The held version and the one before it, both with the held text, are withheld.
+    expect(recalled.split("its text is withheld")).toHaveLength(3);
     expect((await deliveries(root)).at(-1)).toMatchObject({
       trigger: "recall",
-      loadedMemory: [],
       omittedMemory: expect.arrayContaining([expect.objectContaining({ reason: "against_canon" })]),
     });
   });
