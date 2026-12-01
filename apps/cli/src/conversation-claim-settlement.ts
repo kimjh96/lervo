@@ -12,7 +12,8 @@ const SINCE_THE_START = "1970-01-01T00:00:00.000Z";
 /**
  * The claims a reconciliation settles: the session's deferrals, which wrote without a claim, the
  * conflicts an earlier reconciliation recorded for it, which carry no tool use, and every
- * unresolved entry of the conversation. A refusal of a tool call stopped its write, so it stays.
+ * unresolved entry of the conversation. A refusal of a tool call stopped its write, so it stays. A
+ * branch claim holds no path, and Lervo checks its deferral afterwards on its own, so none is here.
  */
 export function pendingClaims(
   log: ClaimLog,
@@ -24,7 +25,7 @@ export function pendingClaims(
     ...log
       .refusedSince(providerSessionId, SINCE_THE_START)
       .filter((entry) => entry.toolUseId === null),
-  ].filter((entry) => entry.workspaceId === workspaceId);
+  ].filter((entry) => entry.workspaceId === workspaceId && entry.branch === undefined);
   const seen = new Set(entries.map((entry) => entry.claimId));
   return [...entries, ...log.unresolvedOf(workspaceId).filter((entry) => !seen.has(entry.claimId))];
 }
