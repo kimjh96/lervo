@@ -464,13 +464,13 @@
   "connection.notice.retry": [
     {
       "type": 0,
-      "value": "Retry"
+      "value": "Try again"
     }
   ],
   "connection.notice.startFailed": [
     {
       "type": 0,
-      "value": "Can't start Lervo"
+      "value": "Lervo could not start"
     }
   ],
   "connection.notice.startFailed.detail": [

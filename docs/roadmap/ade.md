@@ -446,7 +446,7 @@ On 2026-11-28 the owner expected the app to notice a newer installed version and
 
 On 2026-11-30 the footer stacked up to four notices of different shapes: the connection status, an application update offer, a session host update offer, and their results, each a wrapped sentence with its own Restart, with the list's rows passing behind them. The owner confirmed one line instead ([patterns](../specifications/execution/product-surfaces/ade-design-patterns.md), "Sidebar footer notices"). The footer now shows the most urgent notice with "+N" for the others that count, and pressing it opens every notice with its detail in place. "Lervo updated" stands for every pending update, and one Restart relaunches the application first and has the relaunched window restart the session host ([protocol](../specifications/execution/product-surfaces/ade-session-host-protocol.md), "One restart for both"). The footer sits under the list behind a border. "Hub unreachable" has its place and copy and waits for a Hub connection state in the ADE.
 
-Completion criteria: the tests in `apps/ade/test/footer-notices.test.ts` pass for the order, "+N", the one restart, and the planned session host restart; `session-host-client.test.ts` passes for Retry; and captures of the five cases in light and dark match the confirmed mockup.
+Completion criteria: the tests in `apps/ade/test/footer-notices.test.ts` pass for the order, "+N", the one restart, and the planned session host restart; `session-host-client.test.ts` passes for Try again; the shell tests in `src-tauri/src/app_update.rs` pass for the relaunch argument; and captures of the five cases in light and dark match the confirmed mockup.
 
 ### Lists that follow changes made outside the app
 

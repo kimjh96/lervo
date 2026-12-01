@@ -54,10 +54,12 @@ export function footerNotices(sources: NoticeSources): readonly Notice[] {
   if (state === "unavailable") notices.push({ kind: "startFailed", code: START_FAILED_CODE });
   if (appUpdate.kind === "failed") notices.push({ kind: "restartFailed", code: appUpdate.code });
   else if (update.kind === "failed") notices.push({ kind: "restartFailed", code: update.code });
+  // While the window relaunches, its Restart has been pressed, so nothing offers it again.
+  const relaunching = appUpdate.kind === "restarting";
   const appPending = appUpdate.kind === "available";
   // A failed session host restart is still pending: Restart tries it again with the application.
   const hostPending = update.kind === "available" || update.kind === "failed";
-  if (appPending || update.kind === "available")
+  if (!relaunching && (appPending || update.kind === "available"))
     notices.push({ kind: "updated", stopsTurns: hostPending });
   if (update.kind === "restarting") notices.push({ kind: "restarting" });
   else if (state === "reconnecting" || state === "connecting") notices.push({ kind: state });

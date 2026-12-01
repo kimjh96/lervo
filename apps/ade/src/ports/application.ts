@@ -12,16 +12,16 @@ export interface ApplicationVersions {
 export interface Application {
   versions(): Promise<ApplicationVersions>;
   /**
-   * Relaunches from the bundle on disk. The process exits, so the promise settles, either way,
-   * only when the window kept running.
+   * Relaunches from the bundle on disk; with `restartHost`, the new window restarts the session
+   * host next. The process exits, so the promise settles, either way, only when the window kept
+   * running.
    */
-  restart(): Promise<unknown>;
+  restart(options: { readonly restartHost: boolean }): Promise<unknown>;
   /**
-   * When an earlier window recorded that the window after it restarts the session host, as a
-   * restart for both an application and a session host update does, or null. It survives the
-   * relaunch.
+   * Whether the window before this one relaunched it to restart the session host. The shell keeps
+   * the plan in the process, so reading it again finds it until it is cleared.
    */
-  plannedHostRestart(): number | null;
-  /** Records the time of a planned session host restart, or clears the record with null. */
-  planHostRestart(at: number | null): void;
+  plannedHostRestart(): Promise<boolean>;
+  /** Ends the plan once it is handled, so a reloaded page restarts nothing. */
+  clearPlannedHostRestart(): Promise<void>;
 }

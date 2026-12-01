@@ -23,19 +23,19 @@ const quiet: NoticeSources = {
 const kinds = (sources: Partial<NoticeSources>) =>
   footerNotices({ ...quiet, ...sources }).map((notice) => notice.kind);
 
-function fakes(options: { planned?: number | null; restart?: () => Promise<unknown> } = {}) {
-  let planned = options.planned ?? null;
+function fakes(options: { planned?: boolean; restart?: () => Promise<unknown> } = {}) {
+  let planned = options.planned ?? false;
   const calls: string[] = [];
   const application: Application = {
     versions: async () => ({ running: "0.17.0", installed: "0.18.0" }),
-    restart: async () => {
-      calls.push("app");
+    restart: async ({ restartHost }) => {
+      calls.push(restartHost ? "app+host" : "app");
       return options.restart?.();
     },
-    plannedHostRestart: () => planned,
-    planHostRestart: (at) => {
-      calls.push(at === null ? "unplan" : "plan");
-      planned = at;
+    plannedHostRestart: async () => planned,
+    clearPlannedHostRestart: async () => {
+      calls.push("clear");
+      planned = false;
     },
   };
   const replacement: HostReplacement = {
@@ -48,6 +48,9 @@ function fakes(options: { planned?: number | null; restart?: () => Promise<unkno
   };
   return { application, replacement, calls, planned: () => planned };
 }
+
+/** Lets the plan's read settle. */
+const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe("the sidebar footer's notices", () => {
   beforeEach(() => useConnectionStore.setState({ ...quiet }));
@@ -152,64 +155,82 @@ describe("one restart for every pending update", () => {
     void restartForUpdates(fake.application, fake.replacement);
     await Promise.resolve();
     expect(fake.calls).toEqual(["app"]);
-    expect(fake.planned()).toBeNull();
   });
 
-  it("records the session host restart before relaunching when both are pending", async () => {
+  it("relaunches with the session host restart when both are pending", async () => {
+    const fake = fakes({ restart: () => new Promise(() => undefined) });
+    useConnectionStore.setState({
+      update: { kind: "failed", code: "host_replace_failed" },
+      appUpdate: { kind: "available", version: "0.18.0" },
+    });
+    void restartForUpdates(fake.application, fake.replacement);
+    await Promise.resolve();
+    expect(fake.calls).toEqual(["app+host"]);
+  });
+
+  it("does nothing on a second press while the window relaunches, and offers no Restart", async () => {
     const fake = fakes({ restart: () => new Promise(() => undefined) });
     useConnectionStore.setState({
       update: { kind: "available", reason: "host" },
       appUpdate: { kind: "available", version: "0.18.0" },
     });
-    void restartForUpdates(fake.application, fake.replacement, () => 1_000);
+    void restartForUpdates(fake.application, fake.replacement);
     await Promise.resolve();
-    expect(fake.calls).toEqual(["plan", "app"]);
-    expect(fake.planned()).toBe(1_000);
-  });
-
-  it("drops the record when the window keeps running", async () => {
-    const fake = fakes({ restart: () => Promise.reject(new Error("ipc")) });
-    useConnectionStore.setState({
-      update: { kind: "failed", code: "host_replace_failed" },
-      appUpdate: { kind: "available", version: "0.18.0" },
-    });
+    expect(useConnectionStore.getState().appUpdate).toEqual({ kind: "restarting" });
     await restartForUpdates(fake.application, fake.replacement);
-    expect(fake.calls).toEqual(["plan", "app", "unplan"]);
-    expect(useConnectionStore.getState().appUpdate).toMatchObject({ kind: "failed" });
+    expect(fake.calls).toEqual(["app+host"]);
+    expect(footerNotices(useConnectionStore.getState())).toEqual([]);
   });
 
-  it("restarts the session host once in the relaunched window, when it offers the restart", () => {
-    const fake = fakes({ planned: 1_000 });
-    const unbind = bindPlannedHostRestart(fake.application, fake.replacement, () => 2_000);
+  it("does nothing on a second press while the session host restarts", async () => {
+    const fake = fakes();
+    useConnectionStore.setState({ update: { kind: "restarting" } });
+    await restartForUpdates(fake.application, fake.replacement);
+    expect(fake.calls).toEqual([]);
+  });
+
+  it("restarts the session host once in the relaunched window, when it offers the restart", async () => {
+    const fake = fakes({ planned: true });
+    const unbind = bindPlannedHostRestart(fake.application, fake.replacement, () => 0);
+    await settled();
     expect(fake.calls).toEqual([]);
     useConnectionStore.setState({ update: { kind: "available", reason: "host" } });
-    expect(fake.calls).toEqual(["unplan", "host"]);
+    expect(fake.calls).toEqual(["clear", "host"]);
     expect(useConnectionStore.getState().update).toEqual({ kind: "restarting" });
     useConnectionStore.setState({ update: { kind: "available", reason: "host" } });
-    expect(fake.calls).toEqual(["unplan", "host"]);
+    expect(fake.calls).toEqual(["clear", "host"]);
     unbind();
   });
 
-  it("drops a plan whose relaunch never came", () => {
-    const fake = fakes({ planned: 0 });
-    const unbind = bindPlannedHostRestart(
-      fake.application,
-      fake.replacement,
-      () => PLANNED_HOST_RESTART_MS + 1,
-    );
-    expect(fake.calls).toEqual(["unplan"]);
+  it("restarts nothing when the session host offers no restart in time", async () => {
+    const fake = fakes({ planned: true });
+    let time = 0;
+    const unbind = bindPlannedHostRestart(fake.application, fake.replacement, () => time);
+    await settled();
+    time = PLANNED_HOST_RESTART_MS + 1;
     useConnectionStore.setState({ update: { kind: "available", reason: "host" } });
-    expect(fake.calls).toEqual(["unplan"]);
+    expect(fake.calls).toEqual(["clear"]);
     unbind();
   });
 
-  it("keeps the plan until a window binds it, so a remounted root still carries it out", () => {
-    const fake = fakes({ planned: 1_000 });
-    bindPlannedHostRestart(fake.application, fake.replacement, () => 1_000)();
-    expect(fake.planned()).toBe(1_000);
-    const unbind = bindPlannedHostRestart(fake.application, fake.replacement, () => 1_000);
+  it("restarts nothing without a plan", async () => {
+    const fake = fakes();
+    const unbind = bindPlannedHostRestart(fake.application, fake.replacement);
+    await settled();
+    useConnectionStore.setState({ update: { kind: "available", reason: "host" } });
+    expect(fake.calls).toEqual([]);
+    unbind();
+  });
+
+  it("reads the plan first, so a root unbound before the read still leaves it for the next", async () => {
+    const fake = fakes({ planned: true });
+    bindPlannedHostRestart(fake.application, fake.replacement)();
+    await settled();
+    expect(fake.planned()).toBe(true);
+    const unbind = bindPlannedHostRestart(fake.application, fake.replacement);
+    await settled();
     useConnectionStore.setState({ update: { kind: "available", reason: "core" } });
-    expect(fake.calls).toEqual(["unplan", "host"]);
+    expect(fake.calls).toEqual(["clear", "host"]);
     unbind();
   });
 });
