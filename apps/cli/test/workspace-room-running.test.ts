@@ -571,6 +571,10 @@ describe("a room.join the session host sends twice", () => {
     );
     expect(second.launch.arguments).not.toContain("--resume");
     expect(second.launch.initialInput).toBe(request.instruction);
+    // A join without a turn, as reopening the conversation does, has nothing to resume yet and
+    // starts nothing.
+    const { instruction: _instruction, ...reopening } = request;
+    await expect(joinRoom(reopening)).rejects.toMatchObject({ code: "room_resume_unavailable" });
 
     // Once the provider ran it, the next join resumes it.
     await providerRan(first.sessionId, first.launch.workingDirectory);
