@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
@@ -234,6 +234,19 @@ describe("knowledge delivery through terminal hooks (ADR-0687)", () => {
     expect(use.byRule[pathRule]).toMatchObject({ loaded: 1, used: 1, usedShare: 1 });
     expect(use.byRule[required]).toMatchObject({ loaded: 1, used: 0, usedShare: 0 });
     expect(await usage(false)).toContain("1/2 rule loads (50%)");
+  });
+
+  it("matches a path the provider names through a link to the checkout", async () => {
+    const root = await repository();
+    // Claude Code names `/private/tmp/…` for a checkout under `/tmp`; a link stands in for that.
+    const link = `${root}-link`;
+    await symlink(root, link);
+    try {
+      const read = await tool(root, "Read", { file_path: resolve(link, "apps/a.ts") });
+      expect(read.hookSpecificOutput?.additionalContext).toContain("Split CLI modules");
+    } finally {
+      await rm(link, { force: true });
+    }
   });
 
   it("delivers again after a compaction, but not after a resume", async () => {

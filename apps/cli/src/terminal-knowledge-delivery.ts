@@ -1,8 +1,8 @@
 // Knowledge delivery through terminal hooks (ADR-0687, delivery): reads the owner rules of the
 // current authority and the session's delivered set, lets core choose what to deliver, then keeps
 // the session's state and records what was selected, loaded, and omitted.
-import { lstat } from "node:fs/promises";
-import { isAbsolute, relative, sep } from "node:path";
+import { lstat, realpath } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import {
@@ -42,13 +42,26 @@ const NOTHING: TerminalKnowledgeAnswer = { decision: "none", text: "" };
  * A path relative to the checkout with forward slashes, `/` after a directory, or null outside it.
  * A path that does not exist yet, such as a new file, is a file.
  */
+/**
+ * The path with links resolved, as the provider may name it: Claude Code passes `/private/tmp/…`
+ * for a checkout under `/tmp`. A path that does not exist yet, such as a new file, resolves its
+ * nearest existing parent.
+ */
+async function realPath(path: string): Promise<string> {
+  const found = await realpath(path).catch(() => null);
+  if (found !== null) return found;
+  const parent = dirname(path);
+  return parent === path ? path : join(await realPath(parent), basename(path));
+}
+
 async function repositoryPath(executionRoot: string, path: string): Promise<string | null> {
-  const inside = relative(executionRoot, path);
+  const real = await realPath(path);
+  const inside = relative(await realPath(executionRoot), real);
   // The checkout itself: only a rule for every path covers a search of all of it.
   if (inside === "") return "./";
   if (inside.startsWith("..") || isAbsolute(inside)) return null;
   const portable = inside.split(sep).join("/");
-  const stats = await lstat(path).catch(() => null);
+  const stats = await lstat(real).catch(() => null);
   return stats?.isDirectory() === true ? `${portable}/` : portable;
 }
 
