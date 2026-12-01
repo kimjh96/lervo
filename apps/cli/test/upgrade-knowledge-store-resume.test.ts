@@ -25,12 +25,17 @@ import type {
 } from "../../../packages/repository-knowledge-runtime/src/knowledge-store-migration-forge.js";
 import { runEventContractCommand } from "../src/event-contract-command.js";
 import type { CliIo } from "../src/types.js";
+import type { UpgradeReceipt } from "../src/upgrade-format.js";
 import {
   applyKnowledgeStoreStep,
   inspectKnowledgeStoreStage,
 } from "../src/upgrade-knowledge-store-stage.js";
 
-const interruption = vi.hoisted(() => ({ requestId: null as string | null }));
+const interruption = vi.hoisted(() => ({
+  requestId: null as string | null,
+  /** A batch the store reports applied without writing, the shape of the bug Orin found in #918. */
+  droppedRequestId: null as string | null,
+}));
 
 // A process that stops between two import versions: the write of the armed batch never happens.
 vi.mock(
@@ -47,6 +52,11 @@ vi.mock(
           interruption.requestId = null;
           throw new Error("interrupted between import versions");
         }
+        if (input.request.requestId === interruption.droppedRequestId)
+          return {
+            outcome: "already_applied",
+            version: actual.readKnowledgeStore(storage).version,
+          };
         return actual.writeKnowledge(storage, input);
       }) satisfies typeof actual.writeKnowledge,
     };
@@ -109,11 +119,13 @@ afterEach(async () => {
   if (configured === undefined) delete process.env.LERVO_USER_STATE_DIRECTORY;
   else process.env.LERVO_USER_STATE_DIRECTORY = configured;
   interruption.requestId = null;
+  interruption.droppedRequestId = null;
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
 const ruleId = `rule_${"c".repeat(24)}`;
-const ruleText = `---\nlervo:\n  durableInstruction:\n    schemaVersion: 1\n    ruleId: ${ruleId}\n    authority: explicit_user\n---\n\n# Keep replies short\n\nReply in two sentences.\n`;
+const ruleText = (id: string) =>
+  `---\nlervo:\n  durableInstruction:\n    schemaVersion: 1\n    ruleId: ${id}\n    authority: explicit_user\n---\n\n# Keep replies short ${id.slice(-3)}\n\nReply in two sentences.\n`;
 /** More normalization records than one import version takes, so the import has two versions. */
 const recordCount = KNOWLEDGE_STORE_MIGRATION_BATCH + 20;
 
@@ -165,8 +177,11 @@ async function activateSchema20(root: string): Promise<void> {
   ).toBe(0);
 }
 
-/** A checkout pushed to a bare origin, with one owner rule and enough records for two versions. */
-async function repository(): Promise<string> {
+/** A checkout pushed to a bare origin, with owner rules and enough records for two versions. */
+async function repository(
+  records = recordCount,
+  rules: readonly string[] = [ruleId],
+): Promise<string> {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-upgrade-resume-"));
   roots.push(root);
   const remote = join(root, "remote.git");
@@ -175,8 +190,9 @@ async function repository(): Promise<string> {
   await mkdir(checkout);
   git(checkout, "init", "--quiet", "--initial-branch=main");
   await applyInitPlan(await createInitPlan({ root: checkout, projectId: "prj_upgrade_resume" }));
-  await write(checkout, `docs/instructions/generated/${ruleId}.md`, ruleText);
-  for (let index = 0; index < recordCount; index++)
+  for (const id of rules)
+    await write(checkout, `docs/instructions/generated/${id}.md`, ruleText(id));
+  for (let index = 0; index < records; index++)
     await write(
       checkout,
       `.lervo/knowledge/document-normalizations/${String(index).padStart(3, "0")}.yaml`,
@@ -194,7 +210,11 @@ async function repository(): Promise<string> {
 /** One `lervo upgrade --apply --knowledge-store`: the plan's inspection, then the stage's apply. */
 async function upgrade(root: string) {
   const stage = await inspectKnowledgeStoreStage(root, true);
-  const run = { appliedStages: [] as string[], skippedStages: [], notices: [] };
+  const run = {
+    appliedStages: [] as string[],
+    skippedStages: [],
+    notices: [] as UpgradeReceipt["notices"],
+  };
   await applyKnowledgeStoreStep(
     { repositoryRoot: root, stages: { knowledgeStore: stage } as never },
     { ...run, confirmExclusion: async () => undefined },
@@ -214,6 +234,12 @@ async function storeState(root: string) {
         (item) => item.kind === "normalization_result",
       ).length,
       hasRule: ledger.items.has(ruleId),
+      ruleItems: [...ledger.items.values()].filter((item) => item.kind === "owner_rule").length,
+      verifiedChecks: (planId: string) =>
+        status.plans
+          .find((plan) => plan.planId === planId)!
+          .phases.filter((phase) => phase.phase === "verified")
+          .at(-1)?.checks,
       importVersions: (planId: string) =>
         [0, 1].map((batch) =>
           ledger.versions.filter(
@@ -274,5 +300,42 @@ describe("lervo upgrade and an interrupted knowledge-store apply", () => {
       planId,
     });
     expect((await storeState(root)).version).toBe(moved.version);
+  }, 120_000);
+
+  it("writes every planned rule when an interrupted import resumes (Orin's #918 reproduction)", async () => {
+    // Records first fill most of batch 0; 30 rules, each with its profile, cross the boundary.
+    const rules = Array.from(
+      { length: 30 },
+      (_, index) => `rule_${String(index).padStart(24, "0")}`,
+    );
+    const records = KNOWLEDGE_STORE_MIGRATION_BATCH - 10;
+    const root = await repository(records, rules);
+    const planId = (await inspectKnowledgeStoreStage(root, true)).planId!;
+    interruption.requestId = knowledgeStoreMigrationRequestId(planId, 1);
+    await expect(upgrade(root)).rejects.toThrow("interrupted between import versions");
+    const resumed = await upgrade(root);
+    const moved = await storeState(root);
+    expect(moved.status.authority).toBe("store");
+    expect(moved.ruleItems).toBe(rules.length);
+    expect(moved.normalizationItems).toBe(records);
+    expect(moved.verifiedChecks(planId)?.filter((check) => check.result === "failed")).toEqual([]);
+    expect(resumed.run.notices[0]?.summary).toMatch(/^Moved /u);
+  }, 120_000);
+
+  it("reports a failed verification as failed in the same upgrade, never as a clean move", async () => {
+    const root = await repository();
+    const planId = (await inspectKnowledgeStoreStage(root, true)).planId!;
+    // The store answers batch 1 as applied without holding its items, so item_count fails.
+    interruption.droppedRequestId = knowledgeStoreMigrationRequestId(planId, 1);
+    const { run } = await upgrade(root);
+    const moved = await storeState(root);
+    expect(moved.verifiedChecks(planId)).toContainEqual({
+      checkId: "item_count",
+      result: "failed",
+    });
+    expect(run.notices).toHaveLength(1);
+    expect(run.notices[0]!.summary).toMatch(/^Verification FAILED \(.*item_count.*\)/u);
+    expect(run.notices[0]!.summary).not.toMatch(/^Moved /u);
+    expect(run.notices[0]!.undo).toBe(`lervo knowledge store restore --plan ${planId}`);
   }, 120_000);
 });
