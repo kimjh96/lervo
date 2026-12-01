@@ -17,7 +17,15 @@ use crate::diagnostics::Field;
 use crate::host::Host;
 use crate::lifecycle::Role;
 use crate::messages;
+use crate::native::Outcome;
 use crate::session::{Command, SessionHandle};
+
+mod starts;
+
+use starts::{StartFailure, Starts};
+
+/// The room line's `stage` for an agent whose session failed at start.
+const STAGE_START: &str = "start";
 
 /// Running sessions a `room.join` names, the newest first.
 const NAMED_RUNNING_SESSIONS: usize = 256;
@@ -33,6 +41,8 @@ pub(crate) enum RoomWork {
     /// session ended first, or the write failed. The worker forgets it, so it is performed when
     /// it is offered again.
     Unwritten(String),
+    /// How the first finished turn of a session's run went, by session.
+    FirstTurn { session: String, outcome: Outcome },
 }
 
 /// The deliveries a session took, by `deliveryId`. The core cannot always tell whether the
@@ -89,11 +99,17 @@ impl<C: Core> Host<C> {
         mut delivered: mpsc::UnboundedReceiver<RoomWork>,
     ) {
         let mut performed = Performed::default();
+        let mut starts = Starts::default();
         while let Some(work) = delivered.recv().await {
             let delivery = match work {
                 RoomWork::Deliver(delivery) => delivery,
                 RoomWork::Unwritten(delivery_id) => {
                     performed.forget(&delivery_id);
+                    continue;
+                }
+                RoomWork::FirstTurn { session, outcome } => {
+                    self.first_turn(&mut starts, &mut performed, &session, outcome)
+                        .await;
                     continue;
                 }
             };
@@ -104,11 +120,55 @@ impl<C: Core> Host<C> {
                 );
                 continue;
             }
+            // A turn the agent's failing sessions already took waits for a new mention.
+            if starts.holds(&delivery) {
+                self.diagnostics.record(
+                    "room.delivery_held",
+                    &[("delivery", Field::Code(&delivery.delivery_id))],
+                );
+                continue;
+            }
             match self.deliver(&delivery).await {
-                Ok(()) => performed.remember(&delivery.delivery_id),
+                Ok(session) => {
+                    performed.remember(&delivery.delivery_id);
+                    starts.took(&session, &delivery);
+                }
                 Err(code) => self.report_failed(&delivery, code).await,
             }
         }
+    }
+
+    /// Records how a session's first finished turn went. A session that failed at start ends
+    /// the turns it took, which are tried again when offered until its agent is held, and shows
+    /// one line in the conversation that mentioned the agent.
+    async fn first_turn(
+        &self,
+        starts: &mut Starts,
+        performed: &mut Performed,
+        session: &str,
+        outcome: Outcome,
+    ) {
+        let reason = match outcome {
+            Outcome::Succeeded => {
+                starts.succeeded(session);
+                return;
+            }
+            Outcome::Failed(reason) => reason,
+        };
+        self.diagnostics.record(
+            "session.start_failed",
+            &[
+                ("session", Field::Code(session)),
+                ("reason", Field::Code(&reason)),
+            ],
+        );
+        let Some(failure) = starts.failed(session) else {
+            return;
+        };
+        for delivery in &failure.deliveries {
+            performed.forget(delivery);
+        }
+        self.report_start_failed(&failure, reason).await;
     }
 
     /// `room.join`'s arguments with the sessions this host runs (`RUNNING_SESSIONS`). An agent
@@ -161,17 +221,16 @@ impl<C: Core> Host<C> {
             .cloned()
     }
 
-    /// Gives the delivered turn to the agent's running session, or joins the agent first. A
-    /// delivery that fails answers the code that names the cause best.
-    async fn deliver(&self, delivery: &RoomDelivery) -> Result<(), String> {
+    /// Gives the delivered turn to the agent's running session, or joins the agent first, and
+    /// answers the session that took it. A delivery that fails answers the code that names the
+    /// cause best.
+    async fn deliver(&self, delivery: &RoomDelivery) -> Result<String, String> {
         // A named session that ends before it takes the turn joins again below.
-        if let Some(handle) = delivery
-            .session_id
-            .as_deref()
-            .and_then(|id| self.running_session(id))
+        if let Some(session) = delivery.session_id.as_deref()
+            && let Some(handle) = self.running_session(session)
             && hand(&handle, delivery).await
         {
-            return Ok(());
+            return Ok(session.to_owned());
         }
         let mut arguments = Map::new();
         arguments.insert(
@@ -213,7 +272,7 @@ impl<C: Core> Host<C> {
                 drop(serial);
                 return hand(&handle, delivery)
                     .await
-                    .then_some(())
+                    .then(|| launch.session_id.clone())
                     .ok_or_else(unavailable);
             }
             // The lead of a conversation it started opens the conversation's own session, so the
@@ -241,7 +300,7 @@ impl<C: Core> Host<C> {
         if resumed && !hand(&handle, delivery).await {
             return Err(unavailable());
         }
-        Ok(())
+        Ok(launch.session_id)
     }
 
     /// Records a delivery that failed and shows it as a line in the session whose mention set it
@@ -262,6 +321,42 @@ impl<C: Core> Host<C> {
                 })
                 .await;
         }
+    }
+
+    /// Shows an agent's session that failed at start as one `room_delivery_failed` line in the
+    /// session whose mention set off its first turn, with the agent, the provider's reason as
+    /// `code`, the failures in a row, and whether its turns wait for a new mention. An interface
+    /// that knows no `stage` shows the code as any failed delivery's.
+    async fn report_start_failed(&self, failure: &StartFailure, reason: String) {
+        let source = failure
+            .source_session_id
+            .as_deref()
+            .and_then(|id| self.running_session(id));
+        let Some(source) = source else {
+            return;
+        };
+        let parameters = BTreeMap::from([
+            ("code".to_owned(), NoticeValue::Text(reason)),
+            (
+                "stage".to_owned(),
+                NoticeValue::Text(STAGE_START.to_owned()),
+            ),
+            (
+                "agentId".to_owned(),
+                NoticeValue::Text(failure.agent_id.clone()),
+            ),
+            (
+                "attempts".to_owned(),
+                NoticeValue::Integer(i64::from(failure.attempts)),
+            ),
+            ("held".to_owned(), NoticeValue::Flag(failure.held)),
+        ]);
+        source
+            .send(Command::Notice {
+                code: "room_delivery_failed".to_owned(),
+                parameters,
+            })
+            .await;
     }
 }
 

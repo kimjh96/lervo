@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_ff67f03880a5274e201d2513"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "An agent whose session fails at start no longer shows as working: the conversation that mentioned it shows one line with the reason and the failures in a row, and its turns stop being retried after three failures until the next mention."

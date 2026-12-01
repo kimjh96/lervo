@@ -1990,5 +1990,17 @@
   "room.closedConversation": {
     "defaultMessage": "a closed conversation",
     "description": "Stands in for the title of a conversation that is no longer listed, in a quiet line that names it."
+  },
+  "room.startFailed": {
+    "defaultMessage": "{agent} could not start ({code}).",
+    "description": "A room line: the mentioned agent's session ended its first turn as failed before any turn succeeded; {code} is the provider's reason, such as error_during_execution."
+  },
+  "room.startFailedAgain": {
+    "defaultMessage": "{agent} could not start again ({code}, {attempts} times in a row).",
+    "description": "A room line: the mentioned agent's session failed at start again; {attempts} counts its start failures in a row, at least 2."
+  },
+  "room.startFailedHeld": {
+    "defaultMessage": "{agent} could not start {attempts} times in a row ({code}). Lervo stops retrying its turns until the next mention.",
+    "description": "A room line: after repeated start failures, Lervo no longer gives the agent the turns its failed sessions took; a new mention tries again."
   }
 }

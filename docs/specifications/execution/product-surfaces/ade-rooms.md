@@ -96,6 +96,14 @@ The resident core decodes every hosted session's output, so it sees each turn en
   - a delivery its session took and did not write: the session ended while the turn waited behind a running one or was still in the session's queue, or the write failed. The session tells the delivery worker, which forgets the delivery;
   - any delivery after the session host restarts, because the memory is gone. A delivery offered again then is written again.
 
+- **A session that fails at start.** A session can end its turns as failed before any turn succeeds. On 2026-12-01 a hired agent's session was resumed although no provider had run it. Each start ended with `provider_turn_failed` (`error_during_execution`), and the mentions queued behind it went unanswered. `room.join` no longer resumes such a session, but a provider that cannot start, such as one nobody is signed in to, fails the same way. The session host reads only the core's notice code, so no provider format reaches it (invariant 2).
+  - **What counts.** A run's turn that ends with the core's `provider_turn_failed` notice before any turn of that run succeeded. The notice's `subtype` is the reason, or `unknown` when the notice has none. A failed notice whose turn never finishes, because the provider exited right after it, counts too. A turn the person stopped succeeded for this rule. Once one turn of the run succeeds, later failures are ordinary failed turns.
+  - **The session.** A run that failed at start and ends ends as `ended` with `endReason` `failed`, not `provider_exited`, unless the person stopped it. A provider that keeps running after a failed first turn stays `idle`. The session host does not stop the provider, and the exit goes to the core as before, through `decoder.close` and `session.exited`. Neither status is working, so the conversation's working line and the sidebar's working marks drop the agent.
+  - **The room line.** The delivery worker remembers which session took each delivery. When a session that took a delivery fails at start, the conversation whose mention set off the session's first delivery gets one `room_delivery_failed` line, if its session runs. The line's parameters are `code` (the reason), `stage` `start`, `agentId`, `attempts` (the agent's start failures in a row in that conversation, this one included), and `held`. The ADE shows "Haru could not start (error_during_execution).", then "Haru could not start again (error_during_execution, 2 times in a row).". An interface that does not know `stage` shows the code as it shows any failed delivery. A session that took no delivery, such as one the owner opened, shows the failure only in its own conversation, as the `provider_turn_failed` notice.
+  - **Trying again.** The deliveries the failed session took are forgotten, so the core's next offer performs them again. After 3 start failures in a row, the deliveries the agent's failed sessions took in that conversation are held: an offer of one is ignored and recorded as `room.delivery_held`. The third line says so: "Haru could not start 3 times in a row (error_during_execution). Lervo stops retrying its turns until the next mention." A delivery the agent never took, which only a new mention sets off, is always tried once, and a failure adds to the count. A turn of the agent's session that succeeds ends the count and the hold.
+  - **Bounds and memory.** The worker remembers the deliveries of the last 256 sessions it gave a turn, at most 64 per session, and at most 64 held deliveries per agent, in memory, for as long as the session host runs. A session host that restarts tries every delivery again.
+  - **Diagnostics.** `session.start_failed` with the session and the reason, for every start failure, and `room.delivery_held` with the delivery ID. Neither holds message text. No core event records a start failure yet. The core already records the turn's end, and the exit with its code.
+
 - **Joining.** `room.join` (`workspaceId`, `agentId`) prepares a read-access launch for an agent in the conversation's worktree, records it in the launch record's `sessions`, and returns the launch. For the lead of a conversation it started, whose session has not opened, it returns the lead's prepared write launch with `lead: true` (slice 2).
   - Without `instruction`, the join only resumes. When the agent has nothing to resume here, it refuses with `room_resume_unavailable` and changes nothing. That happens when the agent has no record in the conversation, its member worktree is gone, or its provider cannot resume. A turn that mentions the agent starts it again. An empty or oversized `instruction` stays `room_request_invalid`.
   - **The session to continue.** A session host adds one argument to the join, only for a core that advertises `room.running`: `runningSessionIds` names every session the session host runs, whatever conversation each belongs to, at most 256. The core takes only those that are the agent's sessions in this conversation, by its launch records, and continues, in this order:
@@ -127,7 +135,7 @@ The resident core decodes every hosted session's output, so it sees each turn en
 - **Room lines.** The core adds `lervo_notice` items to the conversation for what the room does:
   - `room_joined`, with the agent and the agent who mentioned it. An owner's own mention adds no line: the header gains the agent's mark and its speaker line introduces it, so a line would only repeat what the owner just did;
   - `room_paused`, with the turn count and limit;
-  - `room_delivery_failed`, with the agent and a code.
+  - `room_delivery_failed`, with the agent and a code. The session host adds it with `stage` `start` for an agent whose session failed at start ("A session that fails at start").
 - **Advertising.** The core advertises `room.route`, `room.join`, and `decoder.deliveries`. The session host and the ADE use none of them with a core that does not, and an older ADE sees one-agent conversations as before.
 
 ## Answers across a restart
@@ -314,14 +322,14 @@ Work for a conversation a teammate already leads goes there rather than to a new
   - `room.mention.failed` has no writer yet: the session host shows a failed delivery in the conversation, but does not report it to the core.
 - **Failures.** A mention that cannot be delivered shows as a room line and as attention, and is never retried silently.
 
-| Code                         | Meaning                                                                                |
-| ---------------------------- | -------------------------------------------------------------------------------------- |
-| `mention_target_inactive`    | The mentioned agent is suspended or retired.                                           |
-| `room_session_unavailable`   | The agent's session could not start, such as when no one is signed in to its provider. |
-| `room_delivery_failed`       | The session host could not write the turn to the agent's session.                      |
-| `exchange_paused`            | The exchange budget or depth bound stopped the chain.                                  |
-| `agent_not_caller`           | `--started-by` names an agent other than the calling session's. Nothing was prepared.  |
-| `conversation_start_limited` | The agent started 4 conversations in the last hour. Nothing was prepared.              |
+| Code                         | Meaning                                                                                                                        |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `mention_target_inactive`    | The mentioned agent is suspended or retired.                                                                                   |
+| `room_session_unavailable`   | The agent's session could not start, such as when no one is signed in to its provider.                                         |
+| `room_delivery_failed`       | The session host could not write the turn to the agent's session, or with `stage` `start` the agent's session failed at start. |
+| `exchange_paused`            | The exchange budget or depth bound stopped the chain.                                                                          |
+| `agent_not_caller`           | `--started-by` names an agent other than the calling session's. Nothing was prepared.                                          |
+| `conversation_start_limited` | The agent started 4 conversations in the last hour. Nothing was prepared.                                                      |
 
 - A mention grants no repository authority. Work a mention asks for runs under the mentioned agent's own assignment and lease.
 
