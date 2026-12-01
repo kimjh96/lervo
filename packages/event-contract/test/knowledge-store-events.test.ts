@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { knowledgeStoreEventTypes, validateSchema, type EventType } from "@lervo/schemas";
-import { knowledgeStoreEventSchemaVersion } from "../src/event-schema-versions.js";
+import {
+  knowledgeStoreEventSchemaVersion,
+  knowledgeStoreWriteEventSchemaVersion,
+} from "../src/event-schema-versions.js";
 import { sanitizeEventPayload } from "../src/redaction.js";
 
 const projectId = "prj_knowledge_store1";
@@ -199,11 +202,24 @@ describe("the knowledge store (schema 19, ADR-0687)", () => {
     expect(knowledgeStoreEventSchemaVersion).toBe(19);
     expect(types.sort()).toEqual([...knowledgeStoreEventTypes].sort());
     for (const type of types)
-      for (let schemaVersion = 1; schemaVersion <= 19; schemaVersion++)
+      for (let schemaVersion = 1; schemaVersion <= 20; schemaVersion++)
         expect(
           validateSchema("event", envelope(type, schemaVersion, payloads[type])).valid,
           `${type} ${schemaVersion}`,
         ).toBe(schemaVersion >= 19);
+  });
+
+  it("writes at schema 20 and still reads a delivery as 0.76.0 wrote it at 19", () => {
+    // Schema 19 is frozen as shipped in 0.76.0; the adapter and decision arrived with schema 20.
+    expect(knowledgeStoreWriteEventSchemaVersion).toBe(20);
+    const { adapter, decision, ...shipped } = payloads["knowledge.delivery.recorded"];
+    expect([adapter, decision]).toEqual(["claude", "context"]);
+    for (const schemaVersion of [19, 20])
+      expect(
+        validateSchema("event", envelope("knowledge.delivery.recorded", schemaVersion, shipped))
+          .valid,
+      ).toBe(true);
+    expect(sanitizeEventPayload("knowledge.delivery.recorded", shipped).payload).toEqual(shipped);
   });
 
   it("keeps identifiers, digests, and counts, and drops text, paths, and raw session ids", () => {

@@ -41,7 +41,7 @@ const defaultBackends: ProjectStorageBackends = {
 
 /**
  * Opens the knowledge store of the project whose checkout is `repositoryRoot`. The checkout gives
- * only the project ID and the event schema its writer has activated; the store writes schema 19
+ * only the project ID and the event schema its writer has activated; the store writes schema 20
  * only after the repository activates it, so a store never holds events a reader cannot read.
  */
 export async function openKnowledgeStoreStorage(

@@ -5,6 +5,8 @@ As of: 2026-11-30
 
 These are the events of [the knowledge store](../knowledge-store.md) for [ADR-0687](../../../decisions/knowledge/store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md).
 
+Schema 19 is frozen as shipped in 0.76.0; knowledge store changes after it are schema 20. The store writes only at schema 20, which adds no event type, so a reader that announces 20 admits every field below and a 0.76.0 reader blocks activating that writer. A 0.76.0 record of schema 19 still reads: it lacks the fields marked "from schema 20".
+
 Privacy for every event: events carry IDs, hashes, counts, and enumerated reasons only. A provider session, a turn, a checkout, and a document path appear only as their sha256 (`sessionDigest`, `turnDigest`, `checkoutDigest`, `documentPathDigest`). Rule text, skill text, prompt text, command text, and author names or emails never enter an event. Content stays in CAS.
 
 ## Writes
@@ -69,7 +71,7 @@ These events implement the rule lifecycle in [the rule lifecycle contract](rule-
 
 ### `knowledge.delivery.recorded`
 
-- **Required fields:** `sessionDigest`, `agentId` (`null` for a session no Lervo agent identity names, such as the owner's own terminal), `adapter` (the adapter whose hook delivered, such as `claude`), `turnDigest`, `version`, `trigger` (`session_start`, `prompt`, `tool_call`, or `gate`), `decision` (`context`, or `deny` when the call was refused with the loaded rules as its reason), `selectedRuleIds`, `loadedRuleIds`, `omittedRules` each with its item ID and reason (`character_limit` or `not_applicable`), and `outputCharacters`.
+- **Required fields:** `sessionDigest`, `agentId` (`null` from schema 20 for a session no Lervo agent identity names, such as the owner's own terminal), `adapter` (from schema 20: the adapter whose hook delivered, such as `claude`; a record without it counts under `unknown`), `turnDigest`, `version`, `trigger` (`session_start`, `prompt`, `tool_call`, or `gate`), `decision` (from schema 20: `context`, or `deny` when the call was refused with the loaded rules as its reason), `selectedRuleIds`, `loadedRuleIds`, `omittedRules` each with its item ID and reason (`character_limit` or `not_applicable`), and `outputCharacters`.
 - **Failure meaning:** a turn without this record has an unknown delivery, never a delivered one. A delivery that selected no rule writes no record.
 
 ### `knowledge.delivery.observed`
