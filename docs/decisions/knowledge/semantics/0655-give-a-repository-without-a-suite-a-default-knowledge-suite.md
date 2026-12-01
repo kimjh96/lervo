@@ -6,7 +6,7 @@ Related: [ADR-0469](../../coordination/sync/0469-keep-background-knowledge-conti
 
 ## Context
 
-Seeding a convergence delegation binds the repository's own default verification suite. Seeding accepts the latest `repository.default.vN`, `repository.default`, or exactly one other non-pilot suite. With none of these, the seed fails with `convergence_seed_verification_missing`, and nothing anywhere creates a suite. On 2026-11-28 the new Mac project `~/Lervo/axli` had no `.lervo/verifications/`, and neither had axli-lab before it. Background knowledge maintenance therefore never started for either repository, and the host reported `knowledge_authority_unavailable` indefinitely. The owner rule [rule_304aa2496fe08f7935fb1c8c](../../../instructions/generated/rule_304aa2496fe08f7935fb1c8c.md) requires that new projects receive automatic knowledge maintenance.
+Seeding a convergence delegation binds the repository's own default verification suite. Seeding accepts the latest `repository.default.vN`, `repository.default`, or exactly one other non-pilot suite. With none of these, the seed fails with `convergence_seed_verification_missing`, and nothing anywhere creates a suite. On 2026-11-28 the new Mac project `~/Lervo/axli` had no `.lervo/verifications/`, and neither had axli-lab before it. Background knowledge maintenance therefore never started for either repository, and the host reported `knowledge_authority_unavailable` indefinitely. The owner rule `rule_304aa2496fe08f7935fb1c8c` (replaced by `rule_93b79e19827b42f069c5eaee`) requires that new projects receive automatic knowledge maintenance.
 
 ## Decision
 
