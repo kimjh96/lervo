@@ -1,29 +1,22 @@
-import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { resolve } from "node:path";
 
-import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import { sha256 } from "@lervo/repository-knowledge";
 import {
   planKnowledgeStoreMigration,
   readKnowledgeStore,
   writeKnowledge,
-  type KnowledgeStoreMigrationContext,
 } from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { runEventContractCommand } from "../src/event-contract-command.js";
-import type { CliIo } from "../src/types.js";
 import {
   applyKnowledgeStoreStep,
   inspectKnowledgeStoreStage,
   type KnowledgeStoreStageOptions,
 } from "../src/upgrade-knowledge-store-stage.js";
-
-type Forge = KnowledgeStoreMigrationContext["forge"];
-type Pull = Awaited<ReturnType<Forge["createPullRequest"]>> & { head: string };
+import { FakeForge, storeRepository } from "./knowledge-store-fixture.js";
 
 const roots: string[] = [];
 const configured = process.env.LERVO_USER_STATE_DIRECTORY;
@@ -38,100 +31,7 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
-const ruleId = `rule_${"c".repeat(24)}`;
-const rulePath = `docs/instructions/generated/${ruleId}.md`;
-const ruleText = `---\nlervo:\n  durableInstruction:\n    schemaVersion: 1\n    ruleId: ${ruleId}\n    authority: explicit_user\n---\n\n# Keep replies short\n\nReply in two sentences.\n`;
-
-function git(cwd: string, ...args: string[]): string {
-  return execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@lervo.invalid", ...args], {
-    cwd,
-    encoding: "utf8",
-  });
-}
-
-async function write(root: string, path: string, content: string): Promise<void> {
-  await mkdir(dirname(join(root, path)), { recursive: true });
-  await writeFile(join(root, path), content);
-}
-
-function io(root: string, stdin = "") {
-  const stdout: string[] = [];
-  const value: CliIo = {
-    cwd: root,
-    stdin: async () => stdin,
-    stdout: (message) => stdout.push(message),
-    stderr: () => undefined,
-  };
-  return { value, stdout };
-}
-
-/** Activates the checkout's event writer at schema 21, as the follower does after an upgrade. */
-async function activate(root: string): Promise<void> {
-  const evidence = io(root);
-  expect(await runEventContractCommand(["evidence", "--json"], evidence.value)).toBe(0);
-  const args = ["activate", "--stdin", "--schema-version", "21", "--json"];
-  const plan = io(root, evidence.stdout.join(""));
-  expect(await runEventContractCommand(args, plan.value)).toBe(0);
-  const planId = JSON.parse(plan.stdout.join("")).planId as string;
-  const applied = io(root, evidence.stdout.join(""));
-  expect(await runEventContractCommand([...args, "--apply", planId], applied.value)).toBe(0);
-}
-
-/** A forge that records pull requests; `failCreate` stands in for a crash before the cleanup. */
-class FakeForge implements Forge {
-  pulls: Pull[] = [];
-  failCreate = false;
-  async openPullRequests(head: string) {
-    return this.pulls.filter((pull) => pull.head === head && pull.state === "open");
-  }
-  async pullRequest(head: string) {
-    return this.pulls.filter((pull) => pull.head === head).at(-1) ?? null;
-  }
-  async createPullRequest(input: { headBranch: string }) {
-    if (this.failCreate) throw new Error("interrupted before the cleanup pull request");
-    const number = 100 + this.pulls.length;
-    const pull: Pull = {
-      number,
-      state: "open",
-      headRevision: "",
-      mergeCommit: null,
-      url: `https://example.test/pull/${number}`,
-      head: input.headBranch,
-    };
-    this.pulls.push(pull);
-    return pull;
-  }
-  async closePullRequest(number: number) {
-    this.pulls.find((pull) => pull.number === number)!.state = "closed";
-  }
-  async pullRequestByNumber(number: number) {
-    return this.pulls.find((pull) => pull.number === number) ?? null;
-  }
-  async reopenPullRequest(number: number) {
-    this.pulls.find((pull) => pull.number === number)!.state = "open";
-  }
-}
-
-async function repository(): Promise<string> {
-  const base = await mkdtemp(resolve(tmpdir(), "lervo-upgrade-resume-"));
-  roots.push(base);
-  const remote = join(base, "remote.git");
-  const root = join(base, "checkout");
-  git(base, "init", "--quiet", "--bare", "--initial-branch=main", remote);
-  await mkdir(root);
-  git(root, "init", "--quiet", "--initial-branch=main");
-  await applyInitPlan(await createInitPlan({ root, projectId: "prj_upgrade_resume" }));
-  await write(root, rulePath, ruleText);
-  await write(root, ".lervo/knowledge/source-lineage/ab/lineage.json", '{"lineage":1}\n');
-  await write(root, ".prettierignore", "node_modules/\n");
-  git(root, "add", "-A");
-  git(root, "commit", "--quiet", "-m", "chore: seed");
-  git(root, "remote", "add", "origin", remote);
-  git(root, "push", "--quiet", "origin", "main");
-  git(root, "remote", "set-head", "origin", "main");
-  await activate(root);
-  return root;
-}
+const repository = () => storeRepository(roots);
 
 function run() {
   return {
