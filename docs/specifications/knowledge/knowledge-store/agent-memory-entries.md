@@ -41,7 +41,7 @@ A result must name at least one commit, pull request, tag, or plan item. Named e
 
 ## Open commitments
 
-A commitment ends only by its result on the same subject, a newer commitment, or its own `closesOn`. A `decision` or `feedback` entry on the subject of an open commitment is refused with `agent_memory_commitment_open`, so it never ends the commitment with nothing fulfilled. It goes on another subject.
+A commitment ends only by its result on the same subject, a newer commitment, or its own `closesOn`. A `decision` or `feedback` entry on the subject of an open commitment is refused with `agent_memory_commitment_open`, so it never ends the commitment with nothing fulfilled. It goes on another subject. One exception is a hand-off (ADR-0696): `recordAgentMemory` with `handoff: { toAgentId }` accepts a `decision` over the giver's open commitment once the receiver's own commitment on the same subject is recorded. The receiver's commitment is written first, so the commitment is never held by no one; a hand-off to oneself, a hand-off before the receiver holds it, and a `feedback` entry are still refused.
 
 ## Writing
 
