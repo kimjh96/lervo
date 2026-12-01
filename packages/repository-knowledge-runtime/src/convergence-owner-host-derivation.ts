@@ -145,11 +145,10 @@ export async function deriveConvergenceOwnerHost(input: {
   now: Date;
   random?: () => string;
   /**
-   * ADR-0656: the project, read at this reconciliation. With `hubSyncEnabled` false only its own
-   * credentials coordinate it through the Hub, and without one this host maintains it standalone.
-   * Its ID recognizes a token path of another project pinned by an earlier release.
+   * ADR-0656: the project, read at this reconciliation. Its ID recognizes a token path of another
+   * project pinned by an earlier release.
    */
-  project?: { projectId: string; hubSyncEnabled: boolean };
+  project?: { projectId: string };
 }): Promise<ConvergenceOwnerHostDerivationResult> {
   let current: ConvergenceOwnerHostConfig | null;
   try {
@@ -163,11 +162,10 @@ export async function deriveConvergenceOwnerHost(input: {
 
   let chosen: ConvergenceOwnerHubCandidate | null = null;
   let hubFailure: KnowledgeConvergenceOwnerFailure | null = null;
-  // ADR-0656: without Hub sync only the project's own credentials coordinate it through the Hub.
-  const hubSync = input.project?.hubSyncEnabled !== false;
-  const candidates = hubSync
-    ? input.candidates
-    : input.candidates.filter((candidate) => candidate.credential === undefined);
+  // ADR-0694: only the project's own credentials coordinate it through a Hub. A Hub that other
+  // checkouts use, offered without a credential of its own (ADR-0656), no longer holds this host
+  // read-only, so removing this host's own Hub sources retires the Hub for every checkout.
+  const candidates = input.candidates.filter((candidate) => candidate.credential === undefined);
   const pinned = current?.coordination.mode === "hub" ? current.coordination.hub : null;
   // ADR-0656: another project's token path an earlier release pinned becomes this project's own.
   const currentHub = pinned === null ? null : ownTokenCoordinates(pinned, input.project?.projectId);
@@ -190,16 +188,16 @@ export async function deriveConvergenceOwnerHost(input: {
     }
     hubFailure ??= failure;
   }
-  const unproven =
-    chosen === null ? unprovenCandidate(candidates, currentHub, borrowed, hubSync) : null;
-  // A proven Hub configuration whose coordinates disappeared from every source stays as written:
-  // losing a local service definition must not silently downgrade a coordinated host to
-  // standalone, and with Hub sync on, neither do unproven ones without a replacement (ADR-0471).
+  const unproven = chosen === null ? (candidates[0] ?? null) : null;
+  // A proven Hub configuration whose candidates all fail their probe stays as written (ADR-0471).
+  // ADR-0694: once no source names a Hub this host may use, the Hub is retired here and the host
+  // becomes standalone, keeping its identity and publication setting.
   if (
     chosen === null &&
     currentHub !== null &&
     !borrowed &&
-    (marker?.unproven !== true || (hubSync && unproven === null))
+    candidates.length > 0 &&
+    marker?.unproven !== true
   )
     return {
       derivation: { status: "unchanged", mode: "hub", source: marker?.source ?? "none" },
@@ -275,23 +273,6 @@ export async function deriveConvergenceOwnerHost(input: {
       : {}),
     publication: desired.publication === undefined ? "unavailable" : "configured",
   };
-}
-
-/**
- * ADR-0656: the coordinates written unproven when no candidate is proven: the most specific own
- * candidate; else, with Hub sync on, a borrowed configuration rewritten to this project's own
- * token path, so it stays read-only instead of falling back to standalone (ADR-0471).
- */
-function unprovenCandidate(
-  candidates: readonly ConvergenceOwnerHubCandidate[],
-  currentHub: ConvergenceOwnerHubCoordinates | null,
-  borrowed: boolean,
-  hubSync: boolean,
-): ConvergenceOwnerHubCandidate | null {
-  if (candidates[0] !== undefined) return candidates[0];
-  return borrowed && hubSync && currentHub !== null
-    ? { source: "host_repository", hub: currentHub, credential: "absent" }
-    : null;
 }
 
 /** A token path under another project's `nodes/<projectId>/`, moved to this project's own. */

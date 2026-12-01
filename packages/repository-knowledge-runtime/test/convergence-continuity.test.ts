@@ -458,7 +458,7 @@ describe("two hosts of one repository", () => {
   });
 });
 
-describe("a project without a Hub credential of its own (ADR-0656)", () => {
+describe("a project without a Hub credential of its own (ADR-0656, ADR-0694)", () => {
   /** This project's own token path, which holds no token on this host. */
   const ownPath = (f: Fixture) => ({
     source: "host_repository" as const,
@@ -493,38 +493,7 @@ describe("a project without a Hub credential of its own (ADR-0656)", () => {
     });
   });
 
-  it("follows a data policy changed after the resident started, without a restart", async () => {
-    const f = await tracked(true);
-    const path = await policyFile(f, templatePolicy());
-    const hosts = new FakeHostRecordHub();
-    hosts.refuse = { failureCode: "hub_forbidden", httpStatus: 403 };
-    const manifestPath = resolve(f.root, ".lervo/project.yaml");
-    const original = await readFile(manifestPath, "utf8");
-    await writeFile(
-      manifestPath,
-      original.replace(/hubSyncEnabled: false/u, "hubSyncEnabled: true"),
-    );
-    const synced = await continuity({
-      f,
-      policyPath: path,
-      hosts,
-      candidates: [ownPath(f)],
-    }).reconcile();
-    expect(synced?.ownerHost).toMatchObject({
-      state: "hub",
-      hubFailureCode: "hub_credential_absent",
-    });
-    await writeFile(manifestPath, original);
-    const local = await continuity({
-      f,
-      policyPath: path,
-      hosts,
-      candidates: [ownPath(f)],
-    }).reconcile();
-    expect(local?.ownerHost).toMatchObject({ state: "standalone" });
-  });
-
-  it("stays read-only behind its own missing token, one notice, when it syncs through the Hub", async () => {
+  it("is maintained standalone even when it syncs through the Hub, which is retired (ADR-0694)", async () => {
     const f = await tracked(true);
     const manifestPath = resolve(f.root, ".lervo/project.yaml");
     await writeFile(
@@ -543,20 +512,14 @@ describe("a project without a Hub credential of its own (ADR-0656)", () => {
       hosts,
       candidates: [ownPath(f)],
     }).reconcile();
-    expect(state?.ownerHost).toMatchObject({
-      state: "hub",
-      hubFailureCode: "hub_credential_absent",
-    });
+    expect(state?.ownerHost).toMatchObject({ state: "standalone", hubFailureCode: null });
     expect(
       state?.findings.filter((finding) =>
         ["owner_host_hub_unusable", "hub_unavailable"].includes(finding.code),
       ),
-    ).toEqual([
-      { code: "owner_host_hub_unusable", severity: "attention", detail: "hub_credential_absent" },
-    ]);
+    ).toEqual([]);
     expect((await readConvergenceOwnerHost(f.root))?.config.coordination).toEqual({
-      mode: "hub",
-      hub: ownPath(f).hub,
+      mode: "standalone",
     });
   });
 });
