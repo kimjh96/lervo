@@ -73,6 +73,19 @@ describe("exact CLI release tag", () => {
     expect(conflict.blockers).toContain("release_tag_conflict");
   });
 
+  it("reports a version already tagged on an earlier main revision as released", async () => {
+    const root = await fixture();
+    await git(root, "tag", "-a", "v0.2.0", "-m", "Release @lervo/cli v0.2.0");
+    await writeFile(resolve(root, "later.txt"), "later\n");
+    await git(root, "add", ".");
+    await git(root, "commit", "-m", "fix(ade): a change after the release");
+    const plan = await createReleaseTagPlan({ repositoryRoot: root });
+    expect(plan).toMatchObject({ status: "released", tagDisposition: "released", blockers: [] });
+    await expect(applyReleaseTag({ plan, approval: plan.planId })).rejects.toMatchObject({
+      code: "release_tag_already_released",
+    });
+  });
+
   it("rejects stale plans and version-bound metadata mismatches", async () => {
     const root = await fixture();
     const plan = await createReleaseTagPlan({ repositoryRoot: root });
