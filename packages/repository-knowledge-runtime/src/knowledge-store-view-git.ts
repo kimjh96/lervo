@@ -38,14 +38,16 @@ export function viewGit(
 ): Promise<Buffer> {
   recordSynchronousGitProcess(args);
   return new Promise((resolveRun, reject) => {
+    // Only a command that reads input gets a stdin pipe; Git may exit before it reads all of it,
+    // and the close code, not the pipe, reports the outcome.
     const child = spawn("git", ["-C", root, ...args], {
       env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...options.env },
-      stdio: ["pipe", "pipe", "pipe"],
+      stdio: [options.input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
     });
     const out: Buffer[] = [];
     const err: Buffer[] = [];
-    child.stdout.on("data", (chunk: Buffer) => out.push(chunk));
-    child.stderr.on("data", (chunk: Buffer) => err.push(chunk));
+    child.stdout!.on("data", (chunk: Buffer) => out.push(chunk));
+    child.stderr!.on("data", (chunk: Buffer) => err.push(chunk));
     child.on("error", (error) =>
       reject(new KnowledgeStoreViewGitError(operation, { cause: error })),
     );
@@ -58,7 +60,10 @@ export function viewGit(
           }),
         );
     });
-    child.stdin.end(options.input ?? "");
+    if (options.input !== undefined) {
+      child.stdin!.on("error", () => undefined);
+      child.stdin!.end(options.input);
+    }
   });
 }
 
