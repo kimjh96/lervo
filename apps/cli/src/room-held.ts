@@ -3,6 +3,7 @@
 // one batch when that turn ends. The text stays in this process's memory; the routing state keeps
 // each delivery as pending, without text, as it keeps any delivery not handed over yet.
 import type { RoomDelivery } from "./room-delivery.js";
+import { ROUTING_HELD_LIMIT } from "./room-routing-state.js";
 
 /** One held delivery, and when it was held, which is when its sender's turn ended. */
 export interface HeldDelivery {
@@ -12,8 +13,8 @@ export interface HeldDelivery {
 
 /** The most deliveries one session holds; one more releases what it holds at once. */
 export const HELD_PER_SESSION = 64;
-/** The most sessions that hold deliveries at once. */
-const HELD_SESSIONS = 512;
+/** The most deliveries held at once across sessions, as the routing state keeps them. */
+const HELD_TOTAL = ROUTING_HELD_LIMIT;
 
 export class HeldDeliveries {
   private readonly held = new Map<string, HeldDelivery[]>();
@@ -24,7 +25,7 @@ export class HeldDeliveries {
   hold(sessionId: string, delivery: RoomDelivery, atMs: number): boolean {
     const held = this.held.get(sessionId) ?? [];
     if (held.length >= HELD_PER_SESSION) return false;
-    if (!this.held.has(sessionId) && this.held.size >= HELD_SESSIONS) return false;
+    if (this.count() >= HELD_TOTAL) return false;
     held.push({ delivery, heldAtMs: atMs });
     this.held.set(sessionId, held);
     return true;
@@ -35,6 +36,12 @@ export class HeldDeliveries {
     return [...this.held.values()].some((held) =>
       held.some((item) => item.delivery.deliveryId === deliveryId),
     );
+  }
+
+  private count(): number {
+    let count = 0;
+    for (const held of this.held.values()) count += held.length;
+    return count;
   }
 
   holds(sessionId: string): boolean {

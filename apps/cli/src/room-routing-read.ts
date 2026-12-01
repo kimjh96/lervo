@@ -84,7 +84,13 @@ function isWorked(value: unknown): value is WorkedSession {
 
 function isHeldFor(value: unknown): boolean {
   const held = record(value);
-  return held !== null && text(held.sessionId) && text(held.workspaceId) && text(held.agentId);
+  return (
+    held !== null &&
+    text(held.sessionId) &&
+    text(held.workspaceId) &&
+    text(held.agentId) &&
+    text(held.holder)
+  );
 }
 
 function isDelivery(value: unknown): value is PendingDelivery {

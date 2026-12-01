@@ -11,8 +11,11 @@ import { deliveryDigest } from "./room-envelope.js";
 import type { RoomExchange, Routed } from "./room-exchange.js";
 import { LERVO_SENDER, lervoTurn } from "./room-lervo-turn.js";
 import { HeldDeliveries, type HeldDelivery } from "./room-held.js";
+import type { RoomReceipt } from "./room-ledger.js";
+import type { PendingDelivery } from "./room-routing-state.js";
 import type { RoomRoutingStore } from "./room-routing-store.js";
 import type { TurnClosing } from "./room-turn-closing.js";
+import type { SessionTurn } from "./room-turn.js";
 import { buildWaited, type CheckWaitedAnchors, heldMessage } from "./room-waited-batch.js";
 
 /** Silence after which a session that holds deliveries is released as if its turn had ended. */
@@ -54,6 +57,39 @@ export class WaitedTurns {
   }
 
   /**
+   * What a turn the session host wrote opens with: its receipt, and for a waited batch the
+   * deliveries it carries, and the agents whose message it received. The owner's words written
+   * into a running turn keep what that turn opened with.
+   */
+  opening(
+    sessionId: string,
+    deliveryId: string | undefined,
+    delivery: PendingDelivery | undefined,
+    earlier: SessionTurn | undefined,
+    running: RoomReceipt | undefined,
+  ): {
+    receipt?: RoomReceipt | undefined;
+    members?: readonly string[];
+    senders?: readonly string[];
+  } {
+    if (delivery?.members !== undefined) {
+      const batch = this.receipt(sessionId, delivery.members);
+      return { receipt: batch.receipt, members: delivery.members, senders: batch.senders };
+    }
+    if (deliveryId !== undefined && delivery?.mention !== undefined)
+      return {
+        receipt: this.exchange.received(sessionId, deliveryId, delivery, delivery.mention),
+        senders: [delivery.mention.fromAgentId],
+      };
+    if (deliveryId !== undefined) return { receipt: running };
+    return {
+      receipt: running,
+      ...(earlier?.members === undefined ? {} : { members: earlier.members }),
+      ...(earlier?.senders === undefined ? {} : { senders: earlier.senders }),
+    };
+  }
+
+  /**
    * The receipt of a waited batch the session host wrote: each delivery it carries is received,
    * so each mention has its receipt. The newest one's receipt is the turn's, and the turn's end
    * is routed once under its claim; the others close now, since that one routing answers every
@@ -62,14 +98,17 @@ export class WaitedTurns {
   receipt(
     sessionId: string,
     members: readonly string[],
-  ): ReturnType<RoomExchange["received"]> | undefined {
+  ): { receipt: ReturnType<RoomExchange["received"]> | undefined; senders: string[] } {
     const receipts = members.flatMap((memberId) => {
       const member = this.routing.take(memberId);
       if (member?.mention === undefined) return [];
       return [this.exchange.received(sessionId, memberId, member, member.mention)];
     });
     for (const older of receipts.slice(1)) void this.closings.closeQuietly(older.mentionId);
-    return receipts[0];
+    return {
+      receipt: receipts[0],
+      senders: [...new Set(receipts.map((item) => item.mention.fromAgentId))],
+    };
   }
 
   /** How a batch checks the anchors its messages name; without one, a batch names no state. */
@@ -94,7 +133,12 @@ export class WaitedTurns {
     if (heldMessage({ delivery, heldAtMs: 0 }) === null) return false;
     if (!this.held.hold(sessionId, delivery, this.now())) return false;
     const { workspaceId, agentId } = delivery;
-    this.routing.held(delivery.deliveryId, { sessionId, workspaceId, agentId });
+    this.routing.held(delivery.deliveryId, {
+      sessionId,
+      workspaceId,
+      agentId,
+      holder: this.routing.holder,
+    });
     return true;
   }
 
@@ -108,6 +152,10 @@ export class WaitedTurns {
     return this.routing.allPending().flatMap((pending) => {
       const held = pending.heldFor;
       if (held === undefined || this.held.has(pending.deliveryId)) return [];
+      // A process that still runs holds its own, as during an upgrade's overlap, until the hold
+      // limit; it releases them itself.
+      const old = this.now() - pending.atMs >= this.holdLimitMs;
+      if (this.routing.holderRuns(held.holder) && !old) return [];
       this.routing.take(pending.deliveryId);
       const deliveryId = this.newId();
       this.routing.made({ deliveryId, depth: 0, from: LERVO_SENDER });

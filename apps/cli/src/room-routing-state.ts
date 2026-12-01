@@ -57,12 +57,17 @@ export interface PendingDelivery {
   readonly atMs: number;
 }
 
-/** Where a held delivery waits: the session, and its conversation and agent. */
+/** Where a held delivery waits: the session, its conversation and agent, and who holds it. */
 export interface HeldFor {
   readonly sessionId: string;
   readonly workspaceId: string;
   readonly agentId: string;
+  /** The resident process that holds the text, as `<pid>:<instance>`. */
+  readonly holder: string;
 }
+
+/** The most deliveries held at once across sessions; each is exempt from the pending limit. */
+export const ROUTING_HELD_LIMIT = 128;
 
 /** A delivered turn whose end the router has not routed: its receipt, and where it runs. */
 export interface DeliveredTurn {
@@ -222,9 +227,15 @@ export function applyRoutingChange(state: RoutingState, change: RoutingChange): 
       const others = state.deliveries.filter(
         (delivery) => delivery.deliveryId !== change.delivery.deliveryId,
       );
+      // A held delivery waits up to the hold limit; a burst of others never evicts it.
+      const held = others.filter((delivery) => delivery.heldFor !== undefined);
+      const rest = others.filter((delivery) => delivery.heldFor === undefined);
       return {
         ...state,
-        deliveries: newest([...others, change.delivery], ROUTING_DELIVERY_LIMIT),
+        deliveries: [
+          ...newest(held, ROUTING_HELD_LIMIT),
+          ...newest([...rest, change.delivery], ROUTING_DELIVERY_LIMIT),
+        ],
       };
     }
     case "held":

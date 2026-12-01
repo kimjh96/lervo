@@ -184,8 +184,13 @@ describe("turns that wait for a busy session (Lervo ADE rooms, #734)", () => {
       update: (changes) => Promise.resolve((kept = changes.reduce(applyRoutingChange, kept))),
     };
     let id = 0;
-    const start = async () => {
-      const routing = new RoomRoutingStore(() => Date.parse("2026-12-01T08:20:00Z"), file);
+    const start = async (alive: (holder: string) => boolean = () => true) => {
+      const routing = new RoomRoutingStore(
+        () => Date.parse("2026-12-01T08:20:00Z"),
+        file,
+        undefined,
+        alive,
+      );
       await routing.sync();
       const router = new RoomRouter(
         () => Date.parse("2026-12-01T08:20:00Z"),
@@ -206,14 +211,59 @@ describe("turns that wait for a busy session (Lervo ADE rooms, #734)", () => {
     expect(before.router.lostHeld()).toEqual([]);
     await before.routing.sync();
 
-    // The next process finds the delivery held, but not its words.
-    const after = await start();
+    // A process that starts while the holder still runs, as in an upgrade's overlap, takes
+    // nothing: the holder releases its own.
+    const overlapping = await start(() => true);
+    expect(overlapping.router.lostHeld()).toEqual([]);
+
+    // Once the holder no longer runs, the next process finds the delivery held, without words.
+    const after = await start(() => false);
     const [line] = after.router.lostHeld();
     expect(line).toMatchObject({ agentId: "agt_ciel", sessionId: "s-ciel", workspaceId: "wsp_1" });
     expect(line?.text).toContain(
       "Lervo restarted and could not read back Elio's message sent at 08:20:00Z, which waited for your turn to end. Ask Elio for it if you need it.",
     );
     expect(after.router.lostHeld()).toEqual([]);
+  });
+
+  it("answers the request a turn received, and again with the batch of what waited", async () => {
+    const { router, mention } = room();
+    // Elio's request starts Ciel's turn; Elio follows up while Ciel works.
+    const [request] = mention("s-elio", "@Ciel fix the footer.").deliveries;
+    router.sent("s-ciel", request?.deliveryId, owner(request?.text ?? ""));
+    router.observe("s-ciel", working);
+    expect(mention("s-elio", "@Ciel also the header.").deliveries).toEqual([]);
+    // Ciel's turn answers the request it received.
+    const end = router.observe("s-ciel", said("Footer fixed."));
+    expect(end.deliveries.map((item) => item.agentId)).toEqual(["agt_elio"]);
+    // The follow-up comes as the next turn, whose end answers Elio again.
+    const [batch] = await ended(end);
+    router.sent("s-ciel", (batch as { deliveryId: string }).deliveryId, owner(batch?.text ?? ""));
+    const next = router.observe("s-ciel", said("Header fixed."));
+    const answers = [
+      ...next.deliveries,
+      ...(await Promise.all(next.later)).flatMap((item) => item.deliveries),
+    ];
+    expect(answers.map((item) => item.agentId)).toEqual(["agt_elio"]);
+  });
+
+  it("keeps a held delivery through a burst of other pending deliveries", () => {
+    let state = applyRoutingChange(EMPTY_ROUTING_STATE, {
+      kind: "made",
+      delivery: { deliveryId: "dlv_held", depth: 1, from: "Elio", atMs: 1 },
+    });
+    state = applyRoutingChange(state, {
+      kind: "held",
+      deliveryId: "dlv_held",
+      heldFor: { sessionId: "s-ciel", workspaceId: "wsp_1", agentId: "agt_ciel", holder: "1:a" },
+    });
+    for (let index = 0; index < 300; index += 1)
+      state = applyRoutingChange(state, {
+        kind: "made",
+        delivery: { deliveryId: `dlv_${index}`, depth: 1, from: "Arin", atMs: 2 },
+      });
+    expect(state.deliveries.some((item) => item.deliveryId === "dlv_held")).toBe(true);
+    expect(state.deliveries.some((item) => item.deliveryId === "dlv_0")).toBe(false);
   });
 
   it("never holds a report, which names no session, so it is still answered below", async () => {

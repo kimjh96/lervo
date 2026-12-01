@@ -200,13 +200,13 @@ export class RoomRouter {
     // and the message it has so far, and its end is routed as its own.
     const earlier = deliveryId === undefined ? this.taken(sessionId) : undefined;
     const running = earlier?.receipt === undefined ? undefined : earlier;
-    const receipt =
-      delivery?.members !== undefined
-        ? this.waited.receipt(sessionId, delivery.members)
-        : deliveryId !== undefined && delivery?.mention !== undefined
-          ? this.exchange.received(sessionId, deliveryId, delivery, delivery.mention)
-          : running?.receipt;
-    const members = delivery?.members ?? (deliveryId === undefined ? earlier?.members : undefined);
+    const { receipt, members, senders } = this.waited.opening(
+      sessionId,
+      deliveryId,
+      delivery,
+      earlier,
+      running?.receipt,
+    );
     const owned = deliveryId === undefined || delivery?.owner === true;
     // The owner's words written into a running turn leave the delivery that started it.
     const started = deliveryId ?? earlier?.delivery;
@@ -218,6 +218,7 @@ export class RoomRouter {
       ...(delivery?.progress === true ? { progress: true as const } : {}),
       ...(started === undefined ? {} : { delivery: started }),
       ...(members === undefined ? {} : { members }),
+      ...(senders === undefined ? {} : { senders }),
       // The owner's turns of a session that had not ended its turn stay to be checked.
       ...(owned ? { owner: [...(this.turns.get(sessionId)?.owner ?? [])] } : {}),
       ...(deliveryId !== undefined && delivery === undefined

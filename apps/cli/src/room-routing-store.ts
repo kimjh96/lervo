@@ -195,6 +195,11 @@ export class RoomRoutingStore {
     this.change({ kind: "made", delivery: { ...delivery, atMs: this.now() } });
   }
 
+  /** Whether the resident process `holder` still runs: this one, or one the system reports. */
+  holderRuns(holder: string): boolean {
+    return holder === this.holder || this.alive(holder);
+  }
+
   /** Marks a pending delivery as held for a busy session's next turn. */
   held(deliveryId: string, heldFor: HeldFor): void {
     this.change({ kind: "held", deliveryId, heldFor });
