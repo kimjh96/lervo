@@ -255,3 +255,19 @@ export function parseAgentMemoryEntry(bytes: Uint8Array): AgentMemoryEntry | nul
     return null;
   return agentMemoryEntryProblem(value) === null ? value : null;
 }
+
+const HANDED_TO = /^Handed to (agt_[a-f0-9]{24})\.$/u;
+
+/**
+ * The text of a giver's `decision` after `lervo agent commitment hand` (ADR-0696): it names the
+ * receiver, and the version's `recordedAt` is the hand-off time, so event resume follows the
+ * chain of holders back without a new field.
+ */
+export function agentMemoryHandOffText(receiverId: string): string {
+  return `Handed to ${receiverId}.`;
+}
+
+/** The agent a `decision` handed its commitment to, or null when it is no hand-off. */
+export function agentMemoryHandedTo(entry: AgentMemoryEntry): string | null {
+  return entry.kind === "decision" ? (HANDED_TO.exec(entry.text)?.[1] ?? null) : null;
+}

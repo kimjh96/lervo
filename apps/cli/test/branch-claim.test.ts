@@ -14,6 +14,7 @@ import { hostedWorkspaceRetireEffects } from "../src/hosted-workspace-retire-eff
 import { parseTerminalHookIngress } from "../src/terminal-hook-input.js";
 import { answerClaimHook } from "../src/write-claims.js";
 import { claimFixture, git, type ClaimFixture } from "./conversation-claim-fixture.js";
+import { sessionLabel } from "../src/session-label.js";
 
 const execute = promisify(execFile);
 
@@ -104,6 +105,9 @@ describe("a branch another live conversation holds", () => {
       expect(reason, command).toContain("Lervo stopped this push.");
       expect(reason).toContain(`Branch \`${logFormat}\` on \`origin\``);
       expect(reason).toContain(`"Log format" (\`${app.first.workspaceId}\`)`);
+      // The holder's session, by its Lervo session label, never by the provider's session ID.
+      expect(reason).toContain(`in session \`${sessionLabel("claude", app.first.sessionId)}\``);
+      expect(reason).not.toContain(app.first.sessionId);
       expect(reason).toContain("Mention @Arin in the room");
       expect(reason).toContain("wait until that conversation is retired");
     }

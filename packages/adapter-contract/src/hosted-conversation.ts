@@ -116,6 +116,39 @@ export function answersQuestions(
   return typeof (decoder as Partial<HostedQuestionAnswering>).answer === "function";
 }
 
+/** What a background task is, as the provider declares it; `other` for anything else. */
+export type HostedBackgroundKind = "command" | "subagent" | "monitor" | "other";
+
+/** Work the agent left running beyond its turn (Lervo ADE sessions, "In background"). */
+export interface HostedBackgroundTask {
+  /** The provider's own task ID; it never leaves the core and the session host. */
+  readonly id: string;
+  readonly kind: HostedBackgroundKind;
+  /** The provider's words for the task, at most 200 characters; shown, never stored. */
+  readonly description: string;
+  /** When the decoder first saw the task. */
+  readonly startedAtMs: number;
+}
+
+/**
+ * A decoder that follows the provider's background work. Only a provider that reports when that
+ * work starts and ends implements it, so an unobserved session never shows as idle by mistake.
+ */
+export interface HostedBackgroundReporting {
+  /**
+   * Every background task the provider runs now, at most 32, when output since the last call
+   * changed them; null when nothing changed.
+   */
+  takeBackground(): readonly HostedBackgroundTask[] | null;
+}
+
+/** Whether `decoder` follows the provider's background work. */
+export function reportsBackground(
+  decoder: HostedStreamDecoder,
+): decoder is HostedStreamDecoder & HostedBackgroundReporting {
+  return typeof (decoder as Partial<HostedBackgroundReporting>).takeBackground === "function";
+}
+
 /** A hosted-session adapter whose provider supports the native conversation. */
 export interface HostedStreamDecoding {
   createStreamDecoder(): HostedStreamDecoder;

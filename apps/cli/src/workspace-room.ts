@@ -309,8 +309,7 @@ async function continueSession(
       // Every session of the conversation asks as its lead does.
       ...(previous.questions === true ? { questions: true } : {}),
     }),
-    agentId,
-    workspaceId,
+    { agentId, conversationId: workspaceId, session: { provider: adapter.provider, sessionId } },
   );
   if (launch.settingsFile !== null) await writeHostedSessionSettings(launch.settingsFile);
   const written =

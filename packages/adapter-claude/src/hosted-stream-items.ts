@@ -2,11 +2,7 @@
 // compaction notices.
 import type { HostedDecodedContent } from "@lervo/adapter-contract";
 
-type Line = Record<string, unknown>;
-
-function text(value: unknown): string | undefined {
-  return typeof value === "string" ? value : undefined;
-}
+import { text, type Line } from "./hosted-stream-lines.js";
 
 /** Where Claude Code appends a notice of its own to a relayed message's body. */
 const RELAY_NOTICE = "\n\n<artifact-content-authored-by-others/>";

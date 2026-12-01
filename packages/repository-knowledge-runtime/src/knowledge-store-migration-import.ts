@@ -36,6 +36,17 @@ interface ImportGroup {
   event: ((version: number) => KnowledgeVersionEvent) | null;
 }
 
+/**
+ * The changes a planned item may need, read from the plan alone: an owner rule may bring its
+ * profile. Batches are cut by this weight, never by what the store already holds, so a batch keeps
+ * the same items and request ID when an interrupted apply runs again. Cut by the store instead, a
+ * profile written by batch 0 would shrink batch 0 on the rerun, and the items that moved into it
+ * would sit behind a request the store already applied and never be written (Orin, #918).
+ */
+function plannedWeight(kind: KnowledgeItemKind): number {
+  return kind === "owner_rule" ? 2 : 1;
+}
+
 function ruleGroup(
   storage: KnowledgeStoreStorage,
   ledger: KnowledgeStoreLedger,
@@ -77,18 +88,22 @@ function ruleGroup(
   };
 }
 
-function batches(groups: readonly ImportGroup[]): ImportGroup[][] {
+function batches(
+  groups: readonly ImportGroup[],
+  plan: KnowledgeStoreMigrationPlan,
+): ImportGroup[][] {
   const result: ImportGroup[][] = [];
   let current: ImportGroup[] = [];
   let size = 0;
-  for (const group of groups) {
-    if (size + group.changes.length > KNOWLEDGE_STORE_MIGRATION_BATCH && current.length > 0) {
+  for (const [index, group] of groups.entries()) {
+    const weight = plannedWeight(plan.items[index]!.kind);
+    if (size + weight > KNOWLEDGE_STORE_MIGRATION_BATCH && current.length > 0) {
       result.push(current);
       current = [];
       size = 0;
     }
     current.push(group);
-    size += group.changes.length;
+    size += weight;
   }
   if (current.length > 0) result.push(current);
   return result;
@@ -120,7 +135,7 @@ export async function importKnowledgeStoreMigrationPlan(
       ? ruleGroup(storage, ledger, change, input.planDigest)
       : { changes: [change], event: null };
   });
-  for (const [index, batch] of batches(groups).entries()) {
+  for (const [index, batch] of batches(groups, input.plan).entries()) {
     const changes = batch.flatMap((group) => group.changes);
     const decision = await writeKnowledge(storage, {
       request: {

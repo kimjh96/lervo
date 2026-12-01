@@ -9,6 +9,7 @@ export * from "./application-results.js";
 export * from "./conversation.js";
 export * from "./core-link.js";
 export * from "./core-link-decoded.js";
+export * from "./core-link-decoder-answer.js";
 export * from "./handshake.js";
 export * from "./image.js";
 export * from "./lervo-commands.js";

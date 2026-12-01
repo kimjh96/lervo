@@ -57,6 +57,11 @@ export interface ClaimHolder {
    */
   readonly worktree?: string | null;
   readonly seen?: { readonly file: string; readonly change: string } | null;
+  /**
+   * For `branch`: the Lervo session label of the session that writes in the holder's worktree, so
+   * two sessions of one agent stay apart; null when no launch record names one. Absent otherwise.
+   */
+  readonly session?: string | null;
 }
 
 /**
