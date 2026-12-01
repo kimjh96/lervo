@@ -26,10 +26,14 @@ export const agentCommitmentWaitEvents = [
   "room_answered",
 ] as const;
 
-/** Why the gate let a turn end unchecked: it could not read the store, or keep its count. */
+/**
+ * Why the gate let a turn end unchecked: it could not read the store, keep its count, or read the
+ * hosted launch records that name the session's agent.
+ */
 export const agentCommitmentGateUncheckedReasons = [
   "store_unreadable",
   "gate_state_unavailable",
+  "launch_records_unreadable",
 ] as const;
 
 /** An ADR-0693 memory item: one agent's entry on one subject. */
@@ -107,12 +111,24 @@ export const agentCommitmentGateUncheckedEventPayloadSchema = {
   $id: "https://schemas.lervo.dev/v0/agent-commitment-gate-unchecked-event-payload.schema.json",
   type: "object",
   properties: {
-    agentId: workforceAgentIdSchema,
+    /** Null only for `launch_records_unreadable`: no readable record names the session's agent. */
+    agentId: { anyOf: [workforceAgentIdSchema, { type: "null" }] },
     providerSessionDigest: sha256Schema,
     reason: { type: "string", enum: agentCommitmentGateUncheckedReasons },
     occurredAt: timestampSchema,
   },
   required: ["agentId", "providerSessionDigest", "reason", "occurredAt"],
+  oneOf: [
+    {
+      properties: { reason: { const: "launch_records_unreadable" }, agentId: { type: "null" } },
+    },
+    {
+      properties: {
+        reason: { enum: ["store_unreadable", "gate_state_unavailable"] },
+        agentId: workforceAgentIdSchema,
+      },
+    },
+  ],
   additionalProperties: false,
 } as const;
 

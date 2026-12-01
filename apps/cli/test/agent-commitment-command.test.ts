@@ -1,7 +1,11 @@
+import { writeFile } from "node:fs/promises";
+
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import { agentMemoryHandedTo, agentMemoryItemId } from "@lervo/repository-knowledge";
 import { recordAgentMemory } from "@lervo/repository-knowledge-runtime";
 import { describe, expect, it } from "vitest";
+
+import { hostedLaunchRecordsPath } from "../src/hosted-launch-records.js";
 
 import {
   CONVERSATION,
@@ -209,5 +213,16 @@ describe("lervo agent commitment (ADR-0696 part 1)", () => {
       recordedAt: handedAt,
     });
     expect(receiver).toMatchObject({ kind: "commitment", recordedAt: handedAt });
+  });
+
+  it("refuses, naming the launch records, when they do not read", async () => {
+    const { root, juno } = await repository();
+    await writeFile(hostedLaunchRecordsPath(caller(juno)), "{ not json", { mode: 0o600 });
+    const add = ["add", "--subject", "work/a", "--closes-on", "pr:o/r#1"];
+    expect(await run(root, add, caller(juno))).toMatchObject({
+      code: 1,
+      output: { error: { code: "launch_records_unreadable" } },
+    });
+    expect(await memory(root, juno)).toEqual([]);
   });
 });

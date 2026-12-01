@@ -66,6 +66,13 @@
       "disposition": "cohesive"
     },
     {
+      "path": "packages/application-contract/src/operating-attention.ts",
+      "contentHash": "sha256:62cc6d92e7f9a3198f7f5bd3da2cc1e239508aefad2a3e681df862023ca89894",
+      "responsibility": "Operating attention report contract types",
+      "rationale": "The module declares the operating attention report and the shape of each item kind as interfaces and type unions only, with no functions or runtime values. Each kind adds one interface and one union member. Reading sources, projecting items, attributing owners, and formatting stay in apps/cli, so the length comes from the closed set of declarative item shapes.",
+      "disposition": "cohesive"
+    },
+    {
       "path": "packages/deliberation-runtime/src/runtime.ts",
       "contentHash": "sha256:c7239ed7b4ee0bba19ac8c4321fbb93568f2598d1a3ed85456d34ec7cd9d0714",
       "responsibility": "Stateful deliberation lifecycle coordinator",

@@ -173,6 +173,16 @@ describe("attention authority at consequential effects", () => {
       ageSeconds: 3600,
       since: healthNow.toISOString(),
     },
+    commitment_gate_unchecked: {
+      ...base,
+      kind: "commitment_gate_unchecked",
+      state: "action_required",
+      itemId: "commitment_gate_unchecked_launch_records_unreadable",
+      reason: "launch_records_unreadable",
+      since: healthNow.toISOString(),
+      ageSeconds: 600,
+      count: 2,
+    },
     workspace_worktree_foreign: {
       ...base,
       kind: "workspace_worktree_foreign",
@@ -246,6 +256,8 @@ describe("attention authority at consequential effects", () => {
     ["git_index_lock_stale", "owner", true],
     // The file set aside is the only record of what the room lost, so only the owner removes it.
     ["room_routing_unreadable", "owner", true],
+    // The hosted launch records are the owner's host file; Lervo never rewrites them.
+    ["commitment_gate_unchecked", "owner", true],
     // The directory may hold an agent's work, so only the owner restores or moves it.
     ["workspace_worktree_foreign", "owner", true],
     // The resident hosts the owner's work, so only the owner chooses when it restarts.

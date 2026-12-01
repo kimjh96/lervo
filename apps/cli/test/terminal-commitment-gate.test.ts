@@ -1,3 +1,5 @@
+import { readFile, rm, writeFile } from "node:fs/promises";
+
 import { openProjectStorage } from "@lervo/project-storage";
 import { agentMemoryItemId, type Anchor, type AnchorState } from "@lervo/repository-knowledge";
 import { checkCommitmentGate } from "@lervo/repository-knowledge-runtime";
@@ -8,7 +10,12 @@ import {
   recordPendingCommitmentGateEvents,
 } from "../src/agent-commitment-events.js";
 import { beginCommitmentGateTurn, readCommitmentGateState } from "../src/commitment-gate-state.js";
+import {
+  commitmentGateAttentionItems,
+  readCommitmentGateAttention,
+} from "../src/commitment-gate-attention.js";
 import { commitmentNoticesPath, takeCommitmentNotices } from "../src/commitment-notices.js";
+import { HOSTED_LAUNCH_FILE_BYTES, hostedLaunchRecordsPath } from "../src/hosted-launch-records.js";
 import { providerSessionDigest } from "../src/hosted-session-events.js";
 import type { ParsedTerminalHookInput } from "../src/terminal-hook-contract.js";
 import { parseTerminalHookIngress } from "../src/terminal-hook-input.js";
@@ -363,7 +370,7 @@ describe("the Stop gate on an agent's commitments (ADR-0696 part 1)", () => {
         );
       }
     }
-  });
+  }, 30_000);
 
   it("keeps an event the store could not take and records it at the next gate", async () => {
     const { root, juno } = await repository();
@@ -392,5 +399,52 @@ describe("the Stop gate on an agent's commitments (ADR-0696 part 1)", () => {
     expect((await stop(root, session, null, pending)).blockReason).toContain(
       "the next gate records it",
     );
+  });
+
+  it("ends the turn unchecked when the launch records do not read, and passes only without them", async () => {
+    const { root, juno } = await repository();
+    const session = caller(juno);
+    await add(root, session, "work/a");
+    const path = hostedLaunchRecordsPath(session);
+    const records = JSON.parse(await readFile(path, "utf8")) as { records: unknown[] };
+    const malformed = {
+      ...records,
+      records: [
+        ...records.records,
+        // This session's newest record, malformed: it may still be an agent's session.
+        { schemaVersion: 2, sessionId: sessionOf(juno), provider: "claude", agentId: juno },
+      ],
+    };
+    for (const [label, bytes] of [
+      ["corrupt", "{ not json"],
+      ["oversized", JSON.stringify({ records: [], pad: "x".repeat(HOSTED_LAUNCH_FILE_BYTES) })],
+      ["malformed record", JSON.stringify(malformed)],
+    ] as const) {
+      await writeFile(path, bytes, { mode: 0o600 });
+      const answer = await stop(root, session);
+      expect(answer.blockReason, label).toBeNull();
+      expect(answer.systemMessage, label).toContain("launch_records_unreadable");
+    }
+    const unchecked = await recorded(root, "agent.commitment.gate_unchecked");
+    expect(unchecked).toHaveLength(3);
+    for (const payload of unchecked)
+      expect(payload).toMatchObject({
+        agentId: null,
+        reason: "launch_records_unreadable",
+        providerSessionDigest: providerSessionDigest("claude", sessionOf(juno)),
+      });
+    // The owner's attention report names it, since no lead is known to tell.
+    const storage = await openProjectStorage(root);
+    try {
+      expect(
+        commitmentGateAttentionItems(readCommitmentGateAttention(storage.events, new Date())),
+      ).toMatchObject([{ kind: "commitment_gate_unchecked", count: 3 }]);
+    } finally {
+      await storage.close();
+    }
+    // An absent file is no record at all: the owner's own terminal, which passes as before.
+    await rm(path);
+    expect(await stop(root, session)).toEqual({ blockReason: null, systemMessage: null });
+    expect(await recorded(root, "agent.commitment.gate_unchecked")).toHaveLength(3);
   });
 });

@@ -42,7 +42,7 @@ import {
   type CommitmentNotice,
 } from "./commitment-notices.js";
 import { providerSessionDigest } from "./hosted-session-events.js";
-import { sessionAgentOf, type SessionAgent } from "./session-agent.js";
+import { lookUpSessionAgent, type SessionAgentLookup } from "./session-agent.js";
 
 /** Refusals in one turn; the next `Stop` ends it (ADR-0696, "Bound"). */
 export const COMMITMENT_REFUSAL_LIMIT = 3;
@@ -67,7 +67,7 @@ export interface CommitmentGatePorts {
   sessionAgent(
     provider: TerminalIntegrationProvider,
     providerSessionId: string,
-  ): Promise<SessionAgent | null>;
+  ): Promise<SessionAgentLookup>;
   openStore(root: string): Promise<KnowledgeStoreStorage>;
   /** Checks the gate against the store, given the project's events and plan ledger. */
   check(
@@ -135,7 +135,7 @@ export function defaultCommitmentGatePorts(
       });
     },
     sessionAgent: (provider, providerSessionId) =>
-      sessionAgentOf(provider, providerSessionId, environment),
+      lookUpSessionAgent(provider, providerSessionId, environment),
     readState: readCommitmentGateState,
     writeState: writeCommitmentGateState,
     recordEvent: recordCommitmentGateEvent,
@@ -191,6 +191,34 @@ function recordNote(outcome: Awaited<ReturnType<CommitmentGatePorts["recordEvent
 }
 
 /**
+ * A session whose launch record cannot be read: the gate cannot tell whose commitments to check.
+ * It records `gate_unchecked` for the repository, with no agent, which the operating attention
+ * report shows the owner and the agents' health lines, and tells the session's agent.
+ */
+async function launchRecordsUnreadable(
+  input: { root: string; now: Date },
+  providerSessionDigest: string,
+  ports: CommitmentGatePorts,
+): Promise<CommitmentGateAnswer> {
+  const recorded = await ports.recordEvent(input.root, {
+    type: "agent.commitment.gate_unchecked",
+    payload: {
+      agentId: null,
+      providerSessionDigest,
+      reason: "launch_records_unreadable",
+      occurredAt: input.now.toISOString(),
+    },
+  });
+  return {
+    blockReason: null,
+    systemMessage: [
+      "Lervo could not read the hosted launch records, so it could not tell which agent's commitments to check; this turn ends unchecked, and the owner's attention report names it (launch_records_unreadable).",
+      ...recordNote(recorded),
+    ].join("\n"),
+  };
+}
+
+/**
  * The gate at an agent session's `Stop`. The agent comes from the session's launch record, never
  * from the environment: a served `Stop` runs with the context server's. A session without one,
  * such as the owner's own terminal, is never gated. Refusals count per session and provider turn,
@@ -209,24 +237,16 @@ export async function gateCommitmentsAtStop(
   },
   ports: CommitmentGatePorts = defaultCommitmentGatePorts(input.environment),
 ): Promise<CommitmentGateAnswer> {
-  let agent: SessionAgent | null;
-  try {
-    agent = await ports.sessionAgent(input.provider, input.providerSessionId);
-  } catch {
-    return {
-      blockReason: null,
-      systemMessage:
-        "Lervo could not read the hosted launch records, so it could not tell which agent's commitments to check; this turn ends unchecked.",
-    };
-  }
-  if (agent === null) return PASS;
-  const { agentId, conversationId: workspaceId } = agent;
+  const digest = providerSessionDigest(input.provider, input.providerSessionId);
+  const lookup = await ports
+    .sessionAgent(input.provider, input.providerSessionId)
+    .catch((): SessionAgentLookup => ({ status: "unreadable" }));
+  if (lookup.status === "none") return PASS;
   await ports.recordPending(input.root).catch(() => undefined);
-  const base = {
-    agentId,
-    providerSessionDigest: providerSessionDigest(input.provider, input.providerSessionId),
-    occurredAt: input.now.toISOString(),
-  };
+  // The session may be an agent's, but no record says whose: never a silent pass.
+  if (lookup.status === "unreadable") return launchRecordsUnreadable(input, digest, ports);
+  const { agentId, conversationId: workspaceId } = lookup.agent;
+  const base = { agentId, providerSessionDigest: digest, occurredAt: input.now.toISOString() };
   const unchecked = async (reason: "store_unreadable" | "gate_state_unavailable") => {
     const recorded = await ports.recordEvent(input.root, {
       type: "agent.commitment.gate_unchecked",

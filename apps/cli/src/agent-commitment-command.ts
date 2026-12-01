@@ -32,7 +32,7 @@ import {
   type CommitmentCaller,
 } from "./agent-commitment-entries.js";
 import { CommandFailure, writeCommandError } from "./command-error-output.js";
-import { commandProviderSession, sessionAgentOf } from "./session-agent.js";
+import { commandProviderSession, lookUpSessionAgent } from "./session-agent.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
 import { teamAgents } from "./workspace-participants.js";
@@ -87,14 +87,20 @@ async function callerOf(
   if (values.agent !== undefined)
     refuse("A commitment belongs to the session's own agent; --agent is not accepted.");
   const session = commandProviderSession(environment);
-  const agent =
+  const lookup =
     session === null
-      ? null
-      : await sessionAgentOf(session.provider, session.providerSessionId, environment);
-  if (session === null || agent === null)
+      ? ({ status: "none" } as const)
+      : await lookUpSessionAgent(session.provider, session.providerSessionId, environment);
+  if (lookup.status === "unreadable")
+    throw new CommandFailure(
+      "launch_records_unreadable",
+      "Lervo could not read the hosted launch records, so it cannot tell which agent this session runs as; nothing was recorded.",
+    );
+  if (session === null || lookup.status === "none")
     return refuse(
       "Only an agent's own session holds commitments; this session has no launch record naming an agent.",
     );
+  const { agent } = lookup;
   if (environment.LERVO_AGENT_ID !== agent.agentId)
     refuse(`This session runs as ${agent.agentId}; LERVO_AGENT_ID names another agent.`);
   return {

@@ -47,6 +47,8 @@ Events are recorded only after the anchor check, from what it confirmed ([commit
 
 The gate never lets a turn end as if it had been checked:
 
+- Hosted launch records that do not read end the turn with `agent.commitment.gate_unchecked` and `reason: launch_records_unreadable`, recorded with no agent. That covers a file that is not valid JSON, is larger than its 1 MiB bound, is not a regular file, or cannot be read for any reason but its absence, and this session's newest record when it is malformed. Only an absent file, or a file that reads and holds no record of the session, or one naming no agent, is no agent session and passes. The operating attention report names such turns in a `commitment_gate_unchecked` item for the last 24 hours. The four commands refuse in such a session with `launch_records_unreadable`.
+
 - A store that cannot be opened or read, or a memory item that does not parse, ends the turn with `agent.commitment.gate_unchecked` and `reason: store_unreadable`.
 - A refusal count that cannot be read or written ends the turn with `reason: gate_state_unavailable`: without its count the gate could refuse without end.
 

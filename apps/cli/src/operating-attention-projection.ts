@@ -26,6 +26,10 @@ import { heldEffectAttentionItems, type HeldEffect } from "./held-effect-debt.js
 import { gitIndexLockAttentionItems } from "./git-index-lock-attention.js";
 import { roomRoutingAttentionItems, type UnreadableRouting } from "./room-routing-unreadable.js";
 import {
+  commitmentGateAttentionItems,
+  type UnreadableLaunchRecordsGate,
+} from "./commitment-gate-attention.js";
+import {
   foreignWorktreeAttentionItems,
   type ForeignWorktree,
 } from "./workspace-worktree-attention.js";
@@ -234,6 +238,8 @@ export function createOperatingAttentionReport(input: {
   staleGitIndexLock?: StaleGitIndexLock | null;
   /** The room routing state files the resident core could not read and set aside. */
   unreadableRoomRouting?: readonly UnreadableRouting[] | null;
+  /** ADR-0696: `Stop`s whose commitment gate could not read the hosted launch records. */
+  unreadableLaunchRecordsGate?: UnreadableLaunchRecordsGate | null;
   /** Hosted workspaces whose worktree path holds what the repository does not list. */
   foreignWorktrees?: readonly ForeignWorktree[] | null;
   /** ADR-0685: live residents that run another CLI version than the installed one. */
@@ -274,6 +280,7 @@ export function createOperatingAttentionReport(input: {
         ...heldEffectAttentionItems(input.heldEffects ?? []),
         ...gitIndexLockAttentionItems(input.staleGitIndexLock),
         ...roomRoutingAttentionItems(input.unreadableRoomRouting),
+        ...commitmentGateAttentionItems(input.unreadableLaunchRecordsGate),
         ...foreignWorktreeAttentionItems(input.foreignWorktrees),
         ...cliResidentAttentionItems(input.cliResidents),
       ].map((item) => [item.itemId, attributeOperatingAttention(item, input.observedAt)]),

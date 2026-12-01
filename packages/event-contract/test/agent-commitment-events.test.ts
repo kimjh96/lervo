@@ -102,6 +102,15 @@ describe("ADR-0696 commitment events (schema 21)", () => {
     expect(sanitizeEventPayload("agent.commitment.resumed", answered).payload).toEqual(answered);
     const tagged = { ...resumed, event: "tag_published", anchor: { kind: "tag", name: "v0.78.0" } };
     expect(sanitizeEventPayload("agent.commitment.resumed", tagged).payload).toEqual(tagged);
+    // A gate that could not read the launch records knows no agent, and records none.
+    const agentless = {
+      ...payloads["agent.commitment.gate_unchecked"],
+      agentId: null,
+      reason: "launch_records_unreadable",
+    };
+    expect(sanitizeEventPayload("agent.commitment.gate_unchecked", agentless).payload).toEqual(
+      agentless,
+    );
     const unchecked = { ...payloads["agent.commitment.gate_unchecked"] };
     for (const reason of ["store_unreadable", "gate_state_unavailable"])
       expect(
@@ -123,6 +132,14 @@ describe("ADR-0696 commitment events (schema 21)", () => {
       [
         "agent.commitment.gate_unchecked",
         { ...payloads["agent.commitment.gate_unchecked"], reason: "timeout" },
+      ],
+      [
+        "agent.commitment.gate_unchecked",
+        { ...payloads["agent.commitment.gate_unchecked"], agentId: null },
+      ],
+      [
+        "agent.commitment.gate_unchecked",
+        { ...payloads["agent.commitment.gate_unchecked"], reason: "launch_records_unreadable" },
       ],
       ["agent.commitment.resumed", { ...resumed, event: "pr_reopened" }],
       ["agent.commitment.resumed", { ...resumed, anchor: null }],

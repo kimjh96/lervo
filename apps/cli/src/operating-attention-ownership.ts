@@ -88,19 +88,12 @@ export function attributeOperatingAttention(
       recommendation = "Assess queued owner turns once a convergence delegation is active";
       inspectCommand = "lervo knowledge convergence doctor --json";
       break;
-    // ADR-0561: a held foreground effect is Lervo debt retried by the next run, never owner work.
     case "held_effect":
-      actor = item.effect === "capability_install" ? "capability installer" : "repository upgrade";
-      waitingSince = item.since;
-      recommendation =
-        item.reasonCode === "owner_hold" || item.reasonCode === "owner_restored"
-          ? "Held by the owner; lervo repository release --root <repository> releases it"
-          : `Retry ${item.subject} once its plan or provider changes`;
-      inspectCommand =
-        item.effect === "capability_install" ? "lervo capability list" : "lervo upgrade";
+      ({ actor, waitingSince, recommendation, inspectCommand } = heldEffectStep(item));
       break;
     case "git_index_lock_stale":
     case "room_routing_unreadable":
+    case "commitment_gate_unchecked":
     case "workspace_worktree_foreign":
     case "cli_resident_stale":
       ({ actor, consequence, waitingSince, recommendation, inspectCommand } = ownerStep(item));
@@ -196,6 +189,7 @@ function ownerStep(
       kind:
         | "git_index_lock_stale"
         | "room_routing_unreadable"
+        | "commitment_gate_unchecked"
         | "workspace_worktree_foreign"
         | "cli_resident_stale";
     }
@@ -208,6 +202,15 @@ function ownerStep(
       consequence: "owner_host_file",
       waitingSince: null,
       recommendation: `Restore ${item.path} as a worktree of the repository, or move it away`,
+      inspectCommand: ATTENTION,
+    };
+  // ADR-0696: the hosted launch records are the owner's host file; Lervo never rewrites them.
+  if (item.kind === "commitment_gate_unchecked")
+    return {
+      actor: "owner",
+      consequence: "owner_host_file",
+      waitingSince: item.since,
+      recommendation: "Make the hosted launch records readable again",
       inspectCommand: ATTENTION,
     };
   if (item.kind === "room_routing_unreadable")
@@ -235,6 +238,20 @@ function ownerStep(
         recommendation: `Restart ${CLI_RESIDENT_LABEL[item.resident]} (pid ${item.processId}) when you choose`,
         inspectCommand: ATTENTION,
       };
+}
+
+/** ADR-0561: a held foreground effect is Lervo debt retried by the next run, never owner work. */
+function heldEffectStep(item: Extract<OperatingAttentionItemV1, { kind: "held_effect" }>) {
+  return {
+    actor: item.effect === "capability_install" ? "capability installer" : "repository upgrade",
+    waitingSince: item.since,
+    recommendation:
+      item.reasonCode === "owner_hold" || item.reasonCode === "owner_restored"
+        ? "Held by the owner; lervo repository release --root <repository> releases it"
+        : `Retry ${item.subject} once its plan or provider changes`,
+    inspectCommand:
+      item.effect === "capability_install" ? "lervo capability list" : "lervo upgrade",
+  };
 }
 
 /** ADR-0656: Hub coordinates this host cannot use without a credential are a credential notice. */

@@ -38,7 +38,7 @@ export function appendCommitmentGateEvent(
   const digest = sha256(JSON.stringify([event.type, event.payload])).slice(7, 39);
   const eventId = `evt_${digest}`;
   if (storage.events.get(eventId)) return "recorded";
-  const anchor = `${event.payload.agentId}\0${event.payload.providerSessionDigest}`;
+  const anchor = `${event.payload.agentId ?? "system"}\0${event.payload.providerSessionDigest}`;
   storage.events.append({
     eventId,
     projectId: storage.manifest.projectId,

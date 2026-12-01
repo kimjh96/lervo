@@ -23,8 +23,8 @@ These three are recorded by the gate ([agent commitments and the Stop gate](agen
 
 ### `agent.commitment.gate_unchecked`
 
-- **Required fields:** `agentId`, `providerSessionDigest`, `reason`: `store_unreadable` when the store, or a memory item in it, could not be read, or `gate_state_unavailable` when the gate could not read or keep its refusal count.
-- **Failure meaning:** the turn ended unverified, and the lead was notified with a room line. It is never a pass.
+- **Required fields:** `agentId`, `providerSessionDigest`, `reason`: `store_unreadable` when the store, or a memory item in it, could not be read; `gate_state_unavailable` when the gate could not read or keep its refusal count; or `launch_records_unreadable` when the hosted launch records could not be read, so no agent is known. With `launch_records_unreadable`, and only then, `agentId` is `null`: the event is the repository's, and the session appears only as its digest.
+- **Failure meaning:** the turn ended unverified, never as a pass. With an agent, the lead is notified with a room line. With `launch_records_unreadable`, no lead is known, so the operating attention report shows a `commitment_gate_unchecked` item to the owner and in the agents' health lines, and the turn's `systemMessage` tells the agent.
 
 ## Event resume and routing
 

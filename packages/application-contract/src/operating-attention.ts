@@ -256,6 +256,22 @@ export interface RoomRoutingUnreadableAttentionItemV1 extends OperatingAttention
 }
 
 /**
+ * `Stop`s whose commitment gate could not read the hosted launch records (ADR-0696 part 1), so it
+ * could not tell whose commitments to check and the turns ended unchecked. No agent is known, so
+ * no room line reaches a lead; this item names them while the last one is under a day old.
+ */
+export interface CommitmentGateUncheckedAttentionItemV1 extends OperatingAttentionItemBaseV1 {
+  kind: "commitment_gate_unchecked";
+  state: "action_required";
+  reason: "launch_records_unreadable";
+  /** The newest such `Stop`. */
+  since: string;
+  ageSeconds: number;
+  /** How many such `Stop`s the last day holds. */
+  count: number;
+}
+
+/**
  * A directory that stands where a hosted conversation's worktree was made, and that the
  * repository does not list as a worktree (Lervo ADE rooms, "A session's worktree"). Turns and
  * joins that need the worktree fail with `workspace_worktree_foreign` while it stands, and Lervo
@@ -360,6 +376,7 @@ export type OperatingAttentionItemV1 =
   | HeldEffectAttentionItemV1
   | GitIndexLockStaleAttentionItemV1
   | RoomRoutingUnreadableAttentionItemV1
+  | CommitmentGateUncheckedAttentionItemV1
   | WorkspaceWorktreeForeignAttentionItemV1
   | CliResidentStaleAttentionItemV1
   | KnowledgeConvergenceOwnerAttentionItemV1
