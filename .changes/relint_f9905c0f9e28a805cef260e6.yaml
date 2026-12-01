@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_f9905c0f9e28a805cef260e6"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "`lervo knowledge instruction retire` commits the rule's deletion on a single host too, refuses before deleting on a host that does not own convergence or a checkout off its base branch, and keeps the rule if the commit fails, so no rule is left deleted in a working tree."
