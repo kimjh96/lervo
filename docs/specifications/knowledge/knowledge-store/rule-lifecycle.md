@@ -110,12 +110,12 @@ A repository that is created from, or moved from, another one imports the other 
 
 ## Agent memory
 
-An agent's memory follows the same principle: it keeps what later work needs and nothing that only fills context.
+An agent's memory follows the same principle: it keeps what later work needs and nothing that only fills context. [Agent memory](agent-memory.md) sets its directions, and [ADR-0693](../../../decisions/knowledge/store/0693-keep-agent-memory-as-merged-entries-in-the-knowledge-store.md) (proposed) sets how entries are written, delivered, measured, and raised to the team.
 
-- It keeps results (a merged pull request, a verified fix), decisions, and owner feedback, each once, keyed by subject. A repeat merges into the existing entry.
-- The per-turn conversation notes of ADR-0648, written after every delivered turn, are removed. In their place, owner-turn capture writes a memory entry only when a turn produced a result, a decision, or owner feedback. A turn that produced none writes nothing.
+- It keeps results, decisions, feedback, and commitments, each once, keyed by subject. A repeat merges into the existing entry.
+- The per-turn conversation notes of ADR-0648 are removed. The knowledge resident captures an entry from the agent's turn only when the turn produced one.
 - It is delivered like a rule: before an action its scope matches, once per session, within the same budget.
-- It is measured like a rule. An entry whose scope stopped matching for 60 days goes dormant, and dormancy for an unused entry waits for the same citation measurement as for rules.
+- Its dormancy, superseding, restore, and retirement follow this page's decisions. Dormancy for an unused entry waits for the same citation measurement as for rules.
 
 ## The 2026-11-30 knowledge review
 

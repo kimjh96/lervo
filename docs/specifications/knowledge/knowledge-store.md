@@ -17,6 +17,8 @@ This specification holds the mechanics of [ADR-0687](../../decisions/knowledge/s
 
 A store is host-scoped: an event store and CAS at `knowledge/<projectId>/` in this user's Lervo state directory, built on the existing SQLite event store and CAS adapters. That directory is the one `LERVO_USER_STATE_DIRECTORY` overrides and the knowledge resident is configured with, so the CLI and the resident open one store, and no new setting exists for it. Every checkout and worktree of the project on that host, ADE workspaces included, reads the same store, so one project on one host reads one version. A store inside a checkout's `.lervo/state` would split between two clones on one host, vanish on a fresh clone, and be deleted with the checkout. The store folds its schema 19 and 20 events and writes only once the repository activates writer 20; before that each repository keeps its knowledge in its files.
 
+Lervo home is the user-state directory the Lervo resolver returns (macOS `~/Library/Application Support/Lervo`, Linux and WSL `~/.local/state/lervo`, or `$XDG_STATE_HOME/lervo` when that is set), unless `LERVO_USER_STATE_DIRECTORY` names another absolute path, as the knowledge host service's configuration may; `~/.lervo` holds working files only. Owner rules that place state "under the Lervo home" mean this directory (product owner, 2026-12-01).
+
 | Setup                 | Writer                                       | Readers                       |
 | --------------------- | -------------------------------------------- | ----------------------------- |
 | One host, no Hub      | That host's store                            | Every session on that host    |
