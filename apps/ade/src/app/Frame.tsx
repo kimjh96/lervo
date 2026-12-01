@@ -1,7 +1,7 @@
 import { workspaceTitle } from "@lervo/session-host-contract";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 
-import { AppUpdateNotice, ConnectionStatus, HostUpdateNotice } from "../features/connection";
+import { FooterNotices } from "../features/connection";
 import { preloadConversation, WorkspaceConversation } from "../features/conversation";
 import {
   AgentList,
@@ -162,10 +162,9 @@ export function Frame() {
           rowSigns={(workspace) => <WorkingMarks workspace={workspace} />}
           conversationsHeading={agentsManaged && agentsShown}
         />
+        {/* The notices sit under the list, which scrolls above their border and never behind it. */}
         <div className={styles.footer}>
-          <ConnectionStatus />
-          <AppUpdateNotice />
-          <HostUpdateNotice />
+          <FooterNotices />
         </div>
       </nav>
       <main className={styles.content}>

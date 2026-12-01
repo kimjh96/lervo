@@ -34,6 +34,7 @@ fn main() -> ExitCode {
         .plugin(measure::plugin(measurement.as_ref()))
         .manage(relay)
         .manage(measurement)
+        .manage(app_update::LaunchPlan::from_arguments(std::env::args_os()))
         .setup(|_app| {
             #[cfg(debug_assertions)]
             window::apply_development_appearance(_app);
@@ -47,6 +48,8 @@ fn main() -> ExitCode {
             commands::host_replace,
             app_update::app_versions,
             app_update::app_restart,
+            app_update::app_planned_host_restart,
+            app_update::app_clear_planned_host_restart,
             window::window_ready,
             window::window_painted,
             measure::measure_report,

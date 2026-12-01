@@ -1,0 +1,126 @@
+import { Fragment, useEffect, useMemo, useState } from "react";
+
+import { motion } from "../../../design/generated/motion";
+import { useApplication, useHostReplacement } from "../../../ports";
+import { Presence } from "../../../ui/Presence";
+import {
+  counts,
+  type FooterLine,
+  footerLine,
+  footerNotices,
+  type Notice,
+  waits,
+} from "../model/notices";
+import { restartForUpdates } from "../model/restart";
+import { useConnectionStore } from "../model/store";
+import { settleHostUpdate } from "../model/update";
+import styles from "./FooterNotices.module.css";
+import { NoticeDetail } from "./NoticeDetail";
+import { NoticeLine } from "./NoticeLine";
+
+/**
+ * The sidebar footer's notices as one line (owner-confirmed mockup, 2026-11-30): the most urgent
+ * notice, and "+N" for the others that count. Pressing the line opens every counted notice in the
+ * same line shape with its detail, in place. The footer's space opens and its line fades in when
+ * a notice arrives, fades out and closes when the last leaves, and crossfades when the top notice
+ * changes (ADE motion, "Coming and going", "Changing in place").
+ */
+export function FooterNotices() {
+  const state = useConnectionStore((store) => store.state);
+  const update = useConnectionStore((store) => store.update);
+  const appUpdate = useConnectionStore((store) => store.appUpdate);
+  const application = useApplication();
+  const replacement = useHostReplacement();
+  const line = useAfterWait(
+    useMemo(
+      () => footerLine(footerNotices({ state, update, appUpdate })),
+      [state, update, appUpdate],
+    ),
+  );
+  useSettledRestart(update.kind === "restarted");
+  // Which top notice the details were opened for; a new top notice closes them. Presentation
+  // state that performs no I/O stays in the view.
+  const [openFor, setOpenFor] = useState<string | null>(null);
+  const top = line?.top;
+  const openable = top !== undefined && counts(top);
+  const open = openable && openFor === top.kind;
+  const toggle = openable ? () => setOpenFor(open ? null : top.kind) : undefined;
+  const act = (notice: Notice) => {
+    if (notice.kind === "startFailed") replacement.reconnect();
+    else void restartForUpdates(application, replacement);
+  };
+  return (
+    <Presence align="end" contentKey={top?.kind ?? "none"}>
+      {line === null ? null : (
+        <div className={styles.footer} role="status">
+          <Lines line={line} open={open} onToggle={toggle} onAction={act} />
+        </div>
+      )}
+    </Presence>
+  );
+}
+
+function Lines(props: {
+  line: FooterLine;
+  open: boolean;
+  onToggle: (() => void) | undefined;
+  onAction: (notice: Notice) => void;
+}) {
+  const { line, open, onToggle, onAction } = props;
+  const rest = line.counted.filter((notice) => notice !== line.top);
+  return (
+    <>
+      <NoticeLine
+        notice={line.top}
+        more={open ? 0 : line.more}
+        open={open}
+        onToggle={onToggle}
+        onAction={onAction}
+      />
+      {/* Opened details open their space and fade in; closed ones fade out and close it (ADE
+          motion, "Disclosure"). */}
+      <Presence>
+        {open ? (
+          <div>
+            <NoticeDetail notice={line.top} />
+            {rest.map((notice) => (
+              <Fragment key={notice.kind}>
+                <div className={styles.separator} />
+                <NoticeLine notice={notice} more={0} open onToggle={onToggle} onAction={onAction} />
+                <NoticeDetail notice={notice} />
+              </Fragment>
+            ))}
+          </div>
+        ) : null}
+      </Presence>
+    </>
+  );
+}
+
+/**
+ * `line`, except that a wait shows only after `motion.duration.wait`, or after
+ * `motion.duration.waitLaunch` for the first connection, since most waits end sooner and a line
+ * that flashes for a few frames reads as a fault (ADE design patterns, "Waiting"). One wait that
+ * becomes another keeps showing.
+ */
+function useAfterWait(line: FooterLine | null): FooterLine | null {
+  const waiting = line !== null && waits(line.top);
+  const delay = line?.top.kind === "connecting" ? motion.waitLaunchMs : motion.waitMs;
+  const [ready, setReady] = useState(false);
+  if (!waiting && ready) setReady(false);
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setTimeout(() => setReady(true), delay);
+    return () => clearTimeout(timer);
+  }, [waiting, delay]);
+  return waiting && !ready ? null : line;
+}
+
+/** Clears "Restarted" once it has stayed `motion.duration.settle`. */
+function useSettledRestart(restarted: boolean): void {
+  useEffect(() => {
+    if (!restarted) return;
+    const timer = setTimeout(settleHostUpdate, motion.settleMs);
+    return () => clearTimeout(timer);
+  }, [restarted]);
+}

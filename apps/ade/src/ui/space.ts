@@ -1,4 +1,4 @@
-import { type RefObject, useLayoutEffect, useRef } from "react";
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 
 import { motion } from "../design/generated/motion";
 import { reducedMotion } from "./reduced-motion";
@@ -173,5 +173,93 @@ export function useItemSpace<T extends HTMLElement>(
       margins: { from: margins, to: leaving ? NO_MARGINS : marginsOf(item, axis) },
     });
   }, [leaving, axis]);
+  return element;
+}
+
+/**
+ * The move of a place whose own content changed its height while it stays shown, such as a line
+ * whose action wraps to a second row, or null when nothing moves: there was no earlier height, or
+ * the height did not change. It resizes over `leave`, as every resize of a space does (ADE motion,
+ * "Space").
+ */
+export function resizeMove(
+  from: number | null,
+  to: number,
+): { axis: "block"; from: number; to: number; duration: number; hold: false } | null {
+  if (from === null || Math.abs(from - to) < 0.5) return null;
+  return { axis: "block", from, to, duration: motion.leaveMs, hold: false };
+}
+
+/**
+ * Moves an element's height when its own content changes it in place, like a disclosure, instead
+ * of letting it jump (owner rule: space that comes or goes collapses and expands like a disclosure).
+ * That includes a change in the middle of another motion, such as a count whose place opens and
+ * pushes an action to a second row. A change in the middle of a move continues from the height on
+ * screen. A change that comes with a new width, such as the window narrowing, takes effect at once,
+ * and nothing moves under reduced motion (`moveSpace`). Returns the ref for the element.
+ */
+export function useResizeSpace<T extends HTMLElement>(): RefObject<T | null> {
+  const element = useRef<T>(null);
+  const last = useRef<{ width: number; height: number } | null>(null);
+  const animation = useRef<Animation | null>(null);
+  // Moves from the last height to the one laid out now; `widened` takes it at once instead.
+  const follow = useCallback((node: T, widened: boolean) => {
+    const running = animation.current?.playState === "running";
+    const from = running ? sizeOf(node, "block") : (last.current?.height ?? null);
+    animation.current?.cancel();
+    const to = sizeOf(node, "block");
+    last.current = { width: sizeOf(node, "inline"), height: to };
+    const move = widened ? null : resizeMove(from, to);
+    animation.current = move === null ? null : moveSpace(node, move);
+  }, []);
+  // A render that changes the height moves it before the frame paints.
+  useLayoutEffect(() => {
+    const node = element.current;
+    if (node !== null) follow(node, false);
+  });
+  // A change no render made, during another motion or with a new width, follows the layout. The
+  // element is not observed while a move this callback starts runs: the move changes its size
+  // during the callback, which would end the observer's delivery with an undelivered loop. It is
+  // observed again on the frame after the move, which reports any size it reached meanwhile.
+  useEffect(() => {
+    const node = element.current;
+    if (node === null || typeof ResizeObserver !== "function") return;
+    let live = true;
+    const resume = () =>
+      requestAnimationFrame(() => {
+        if (live) observer.observe(node);
+      });
+    const observer = new ResizeObserver(() => {
+      // The element's own move changes its height every frame; the move's end settles it.
+      if (animation.current?.playState === "running") return;
+      const width = sizeOf(node, "inline");
+      const height = sizeOf(node, "block");
+      const before = last.current;
+      if (before !== null && Math.abs(before.height - height) < 0.5) {
+        last.current = { width, height };
+        return;
+      }
+      observer.unobserve(node);
+      follow(node, before !== null && Math.abs(before.width - width) >= 0.5);
+      const move = animation.current;
+      if (move === null) resume();
+      else {
+        // A move that finishes is cancelled too (`moveSpace`), so only the first end resumes.
+        let ended = false;
+        const end = () => {
+          if (ended) return;
+          ended = true;
+          resume();
+        };
+        move.addEventListener("finish", end, { once: true });
+        move.addEventListener("cancel", end, { once: true });
+      }
+    });
+    observer.observe(node);
+    return () => {
+      live = false;
+      observer.disconnect();
+    };
+  }, [follow]);
   return element;
 }

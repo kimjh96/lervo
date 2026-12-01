@@ -1,0 +1,88 @@
+import type { ConnectionState } from "../../../ports";
+import type { AppUpdate, HostUpdate } from "./store";
+
+/** The code a session host that could not be started or reached is shown with. */
+export const START_FAILED_CODE = "session_host_unavailable";
+
+/**
+ * One notice the sidebar footer can show, most urgent kind first (owner-confirmed mockup,
+ * 2026-11-30). The first four block or offer something, so each has a detail and counts in "+N";
+ * the waits and `restarted` pass by themselves and count in nothing.
+ */
+export type Notice =
+  | { readonly kind: "startFailed"; readonly code: string }
+  /** No producer yet: the ADE has no Hub connection state. The slot keeps its place and copy. */
+  | { readonly kind: "hubUnreachable"; readonly since: number }
+  | { readonly kind: "restartFailed"; readonly code: string }
+  /** One line for every pending update; `stopsTurns` when the session host restarts too. */
+  | { readonly kind: "updated"; readonly stopsTurns: boolean }
+  | { readonly kind: "restarting" }
+  | { readonly kind: "reconnecting" }
+  | { readonly kind: "connecting" }
+  | { readonly kind: "restarted" };
+
+export type NoticeKind = Notice["kind"];
+
+/** The kinds that wait for something to finish; they show only after the wait's delay. */
+const WAITS: ReadonlySet<NoticeKind> = new Set(["restarting", "reconnecting", "connecting"]);
+
+/** Whether `notice` blocks or offers something, so it has a detail and counts in "+N". */
+export function counts(notice: Notice): boolean {
+  return !WAITS.has(notice.kind) && notice.kind !== "restarted";
+}
+
+/** Whether `notice` waits for something to finish. */
+export function waits(notice: Notice): boolean {
+  return WAITS.has(notice.kind);
+}
+
+/** What the footer's notices are read from. */
+export interface NoticeSources {
+  readonly state: ConnectionState;
+  readonly update: HostUpdate;
+  readonly appUpdate: AppUpdate;
+}
+
+/**
+ * Every notice the sources hold, most urgent first. An application restart closes the window
+ * before a wait could show, so it has none; a session host restart's wait stands for the
+ * connection's, so only one wait is listed.
+ */
+export function footerNotices(sources: NoticeSources): readonly Notice[] {
+  const { state, update, appUpdate } = sources;
+  const notices: Notice[] = [];
+  if (state === "unavailable") notices.push({ kind: "startFailed", code: START_FAILED_CODE });
+  if (appUpdate.kind === "failed") notices.push({ kind: "restartFailed", code: appUpdate.code });
+  else if (update.kind === "failed") notices.push({ kind: "restartFailed", code: update.code });
+  // While the window relaunches, its Restart has been pressed, so nothing offers it again.
+  const relaunching = appUpdate.kind === "restarting";
+  const appPending = appUpdate.kind === "available";
+  // A failed session host restart is still pending: Restart tries it again with the application.
+  const hostPending = update.kind === "available" || update.kind === "failed";
+  if (!relaunching && (appPending || update.kind === "available"))
+    notices.push({ kind: "updated", stopsTurns: hostPending });
+  if (update.kind === "restarting") notices.push({ kind: "restarting" });
+  else if (state === "reconnecting" || state === "connecting") notices.push({ kind: state });
+  if (update.kind === "restarted") notices.push({ kind: "restarted" });
+  return notices;
+}
+
+/** The one line the footer shows: the most urgent notice, and how many others count. */
+export interface FooterLine {
+  readonly top: Notice;
+  /** The notices that count, the top one first when it counts; the open footer lists them. */
+  readonly counted: readonly Notice[];
+  /** The "+N": how many counted notices the top one stands for besides itself. */
+  readonly more: number;
+}
+
+/**
+ * The line for `notices`, or null when none shows. A wait shows only when nothing counts, and
+ * `restarted` only when nothing else is listed.
+ */
+export function footerLine(notices: readonly Notice[]): FooterLine | null {
+  const counted = notices.filter(counts);
+  const top = counted[0] ?? notices.find(waits) ?? notices[0];
+  if (top === undefined) return null;
+  return { top, counted, more: Math.max(0, counted.length - 1) };
+}
