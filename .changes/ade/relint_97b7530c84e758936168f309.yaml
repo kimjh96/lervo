@@ -1,5 +1,5 @@
 "schemaVersion": 1
-"intentId": "relint_4bcc9e6e7637a50404913c5e"
+"intentId": "relint_97b7530c84e758936168f309"
 "package": "@lervo/ade"
 "impact": "patch"
 "summary": "A conversation an agent started keeps its first turn when the owner opens it while its lead's session is joining."
