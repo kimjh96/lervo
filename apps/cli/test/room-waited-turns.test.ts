@@ -197,7 +197,6 @@ describe("turns that wait for a busy session (Lervo ADE rooms, #734)", () => {
         () => Date.parse("2026-12-01T08:20:00Z"),
         () => `dlv_${++id}`,
         undefined,
-        undefined,
         routing,
       );
       for (const agentId of Object.keys(sessions))
