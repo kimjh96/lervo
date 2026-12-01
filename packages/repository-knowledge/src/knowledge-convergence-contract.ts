@@ -124,6 +124,16 @@ export interface KnowledgeConvergenceStatus {
    */
   scopeGap?: { pendingDocuments: number; outsideNormalizationRoots: string[] };
   /**
+   * ADR-0687: under the store's authority, stored document proposals whose documents do not hold
+   * the proposed bytes yet, and the oldest one's age. Convergence reads such a document as settled,
+   * so this is the waiting work a current state would otherwise hide. Absent when none waits.
+   */
+  pendingProposals?: {
+    count: number;
+    byKind: { freshness: number; normalization: number; canonicalization: number };
+    oldestAgeMilliseconds: number;
+  };
+  /**
    * Present only for `knowledge_sources_parked` (ADR-0479): the repository-relative sources that
    * remain after every other stage finished, why each was parked, and its generation attempts.
    */

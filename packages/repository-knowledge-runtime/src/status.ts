@@ -14,6 +14,7 @@ import { withVerificationChangesStatus } from "./verification-source-changes.js"
 import { withVerificationFailureStatus } from "./verification-failure-status.js";
 import { readMaintenanceObservation } from "./maintenance-observation.js";
 import { knowledgeStoreViewInspectionStorage } from "./knowledge-store-view-inspection.js";
+import { withPendingKnowledgeProposals } from "./knowledge-proposal-debt.js";
 
 /**
  * Read-only debt detection: currency, normalization, and candidate inspection without a baseline
@@ -37,7 +38,7 @@ export async function inspectConvergenceDebt(
     storage.events,
     storage.artifacts,
   );
-  const status = await withVerificationFailureStatus(
+  const inspected = await withVerificationFailureStatus(
     storage,
     await withVerificationChangesStatus(
       storage,
@@ -54,6 +55,11 @@ export async function inspectConvergenceDebt(
       ),
     ),
   );
+  // Only the view runs under store authority; its stored proposals that still wait are debt.
+  const status =
+    storage === checkoutStorage
+      ? inspected
+      : await withPendingKnowledgeProposals(inspected, checkoutStorage.paths.repositoryRoot);
   return {
     status,
     baselineCurrent:

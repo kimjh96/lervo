@@ -72,6 +72,10 @@ export type { KnowledgeStoreMigrationContext } from "./knowledge-store-migration
 export { knowledgeStoreViewLocation } from "./knowledge-store-view-location.js";
 export { readKnowledgeStoreViewSkips } from "./knowledge-store-view-skips.js";
 export {
+  pendingKnowledgeProposalsAt,
+  type PendingKnowledgeProposals,
+} from "./knowledge-proposal-debt.js";
+export {
   KNOWLEDGE_STORE_CONVERGENCE_PROPOSALS_STORED,
   knowledgeStoreMigrationGate,
 } from "./knowledge-store-migration-gate.js";

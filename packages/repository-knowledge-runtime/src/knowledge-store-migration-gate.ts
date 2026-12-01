@@ -13,10 +13,11 @@ export const KNOWLEDGE_STORE_CONVERGENCE_PROPOSALS_STORED = true;
 
 /**
  * Restore carries back what the store gained after apply, and writes only what the base tree held
- * (plan items `pli_55497a33`, `pli_e8734011`, and `pli_8017f5db`). Whichever of them lands last
- * sets this to `true`; until then a restore could lose rules or lifecycle state, so apply waits.
+ * (plan items `pli_55497a33`, `pli_e8734011`, and `pli_8017f5db`). The last of them to land, the
+ * frozen-list removals of item C of `pli_55497a33`, set this; before it, a restore could lose
+ * rules or lifecycle state, so apply waited.
  */
-export const KNOWLEDGE_STORE_RESTORE_READY = false;
+export const KNOWLEDGE_STORE_RESTORE_READY = true;
 
 /**
  * Lervo offers stored proposals at the commit gate and Stop and records their outcomes (plan item

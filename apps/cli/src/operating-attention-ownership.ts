@@ -16,6 +16,16 @@ const HUB_CREDENTIAL_RECOVERY: Readonly<Record<string, string>> = {
 };
 
 /** Authority comes from structured state, never from words such as 'review' in an instruction. */
+/** ADR-0687: stored proposals wait for the commit-gate offer, which is Lervo's own work. */
+function proposalStep(item: { since: string }) {
+  return {
+    actor: "knowledge store",
+    waitingSince: item.since,
+    recommendation: "Apply each stored proposal when a pull request next touches its document",
+    inspectCommand: "lervo knowledge convergence inspect --json",
+  };
+}
+
 export function attributeOperatingAttention(
   item: OperatingAttentionItemV1,
   now: Date,
@@ -98,6 +108,9 @@ export function attributeOperatingAttention(
           : `Retry ${item.subject} once its plan or provider changes`;
       inspectCommand =
         item.effect === "capability_install" ? "lervo capability list" : "lervo upgrade";
+      break;
+    case "knowledge_proposal_pending":
+      ({ actor, waitingSince, recommendation, inspectCommand } = proposalStep(item));
       break;
     case "git_index_lock_stale":
     case "room_routing_unreadable":

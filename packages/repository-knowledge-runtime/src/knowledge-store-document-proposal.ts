@@ -29,6 +29,13 @@ export interface DocumentProposal {
   checkoutDigest: string;
   /** Every writer whose change the content holds, in the order they first contributed. */
   kinds: DocumentProposalKind[];
+  /**
+   * The `.prettierignore` frozen-list lines (migration.md "Prettier") applying this proposal must
+   * delete in the same change, read from the base's block when the proposal was stored. The list
+   * only shrinks, so a listed path a proposal changes leaves it. Absent on a proposal stored before
+   * this field, which reads as none.
+   */
+  frozenListRemovals?: string[];
 }
 
 export interface StoredDocumentProposal extends DocumentProposal {
@@ -69,7 +76,10 @@ function parseDocumentProposal(bytes: Uint8Array): DocumentProposal | null {
     !hashOrNull(value.contentHash) ||
     typeof value.checkoutDigest !== "string" ||
     !Array.isArray(value.kinds) ||
-    !value.kinds.every((kind) => KINDS.includes(kind))
+    !value.kinds.every((kind) => KINDS.includes(kind)) ||
+    (value.frozenListRemovals !== undefined &&
+      (!Array.isArray(value.frozenListRemovals) ||
+        !value.frozenListRemovals.every((path) => typeof path === "string")))
   )
     return null;
   return value as DocumentProposal;

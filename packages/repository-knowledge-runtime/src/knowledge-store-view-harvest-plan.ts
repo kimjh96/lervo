@@ -57,6 +57,8 @@ export async function planHarvestGroup(input: {
   baseProposals: ReadonlyMap<string, string>;
   superseded: (path: string, baseHash: string | null) => StoredDocumentProposal[];
   stored: (itemId: string) => boolean;
+  /** The paths the base's `.prettierignore` frozen list names. */
+  frozenList: ReadonlySet<string>;
   /** The bytes freshness applied to each path in the view, by content hash. */
   freshnessApplied: ReadonlyMap<string, string>;
   storage: KnowledgeStoreStorage;
@@ -120,6 +122,7 @@ export async function planHarvestGroup(input: {
       contentHash,
       checkoutDigest: input.checkout,
       kinds: [...new Set([...(previous?.kinds ?? []), kind])],
+      frozenListRemovals: input.frozenList.has(path) ? [path] : [],
     };
     const encoded = encodeDocumentProposal(proposal);
     if (previous?.itemContentHash === sha256(encoded)) continue;

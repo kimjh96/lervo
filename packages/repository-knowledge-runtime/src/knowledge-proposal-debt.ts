@@ -1,0 +1,98 @@
+// Stored proposals no one has applied yet (ADR-0687, knowledge-store.md "Convergence under store
+// authority"). Under the store's authority, harvest keeps freshness, normalization, and
+// canonicalization results as document proposals, and no commit gate offers them yet (plan item
+// `pli_17d6f7f9`). While a proposal waits, its document reads as settled in the convergence view,
+// so the wait is shown as Lervo debt with its count and oldest age instead of hiding behind a
+// current state.
+import { realpath } from "node:fs/promises";
+
+import type { KnowledgeStoreStorage } from "@lervo/project-storage";
+import {
+  knowledgeAuthority,
+  sha256,
+  type KnowledgeConvergenceStatus,
+} from "@lervo/repository-knowledge";
+
+import {
+  documentProposalPending,
+  readDocumentProposals,
+  type DocumentProposalKind,
+} from "./knowledge-store-document-proposal.js";
+import { readKnowledgeStore } from "./knowledge-store.js";
+import { committedFiles } from "./knowledge-store-view-git.js";
+import { withKnowledgeStoreAt } from "./knowledge-write-route.js";
+
+export interface PendingKnowledgeProposals {
+  count: number;
+  /** Proposals by the writer that last contributed to each. */
+  byKind: Record<DocumentProposalKind, number>;
+  /** When the oldest pending proposal was last stored. */
+  oldestSince: string;
+}
+
+/**
+ * Every stored proposal still pending in the checkout at `repositoryRoot`, whose committed bytes
+ * are still the proposal's base, or `null` when none waits. A proposal for another base, such as
+ * another branch's, is not this checkout's to apply.
+ */
+export async function readPendingKnowledgeProposals(
+  storage: KnowledgeStoreStorage,
+  repositoryRoot: string,
+): Promise<PendingKnowledgeProposals | null> {
+  const ledger = readKnowledgeStore(storage);
+  const proposals = await readDocumentProposals(storage, ledger);
+  if (proposals.length === 0) return null;
+  const committed = await committedFiles(repositoryRoot, "HEAD", [
+    ...new Set(proposals.map((proposal) => proposal.path)),
+  ]);
+  const byKind: Record<DocumentProposalKind, number> = {
+    freshness: 0,
+    normalization: 0,
+    canonicalization: 0,
+  };
+  let oldest: string | null = null;
+  for (const proposal of proposals) {
+    const bytes = committed.get(proposal.path);
+    if (!documentProposalPending(proposal, bytes === undefined ? null : sha256(bytes))) continue;
+    byKind[proposal.kinds.at(-1) ?? "canonicalization"] += 1;
+    const version = ledger.history.get(proposal.itemId)?.at(-1)?.version;
+    const since = ledger.versions.find((entry) => entry.version === version)?.publishedAt ?? null;
+    if (since !== null && (oldest === null || since < oldest)) oldest = since;
+  }
+  const count = byKind.freshness + byKind.normalization + byKind.canonicalization;
+  return count === 0 ? null : { count, byKind, oldestSince: oldest ?? new Date(0).toISOString() };
+}
+
+/**
+ * The pending proposals of the checkout at `repositoryRoot` once its knowledge is in the store;
+ * `null` while the repository holds it, when none waits, or when the store cannot be read, which
+ * convergence reports on its own as `knowledge_store_unreadable`.
+ */
+export async function pendingKnowledgeProposalsAt(
+  repositoryRoot: string,
+): Promise<PendingKnowledgeProposals | null> {
+  const root = await realpath(repositoryRoot).catch(() => repositoryRoot);
+  return withKnowledgeStoreAt(root, async (storage) =>
+    knowledgeAuthority(readKnowledgeStore(storage), storage.manifest.projectId) === "store"
+      ? readPendingKnowledgeProposals(storage, root)
+      : null,
+  ).catch(() => null);
+}
+
+/** `status` with the pending proposals of the checkout at `repositoryRoot`, when any wait. */
+export async function withPendingKnowledgeProposals(
+  status: KnowledgeConvergenceStatus,
+  repositoryRoot: string,
+  now: Date = new Date(),
+): Promise<KnowledgeConvergenceStatus> {
+  const pending = await pendingKnowledgeProposalsAt(repositoryRoot);
+  if (pending === null) return status;
+  return {
+    ...status,
+    pendingProposals: {
+      count: pending.count,
+      byKind: pending.byKind,
+      oldestAgeMilliseconds: Math.max(0, now.getTime() - Date.parse(pending.oldestSince)),
+    },
+  };
+}

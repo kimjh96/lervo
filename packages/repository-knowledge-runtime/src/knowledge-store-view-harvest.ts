@@ -11,6 +11,7 @@ import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   assertNoKnowledgeMaterializationTransaction,
   canonicalJson,
+  knowledgeFrozenListPaths,
   sha256,
 } from "@lervo/repository-knowledge";
 
@@ -33,6 +34,7 @@ import { recordKnowledgeStoreViewSkips } from "./knowledge-store-view-skips.js";
 /** The schema `knowledge_path` items and `canonicalization` proposals take. */
 export const KNOWLEDGE_STORE_VIEW_WRITER_SCHEMA = 21;
 const MAXIMUM_CHANGES_PER_VERSION = 200;
+const PRETTIER_IGNORE = ".prettierignore";
 
 export type KnowledgeStoreViewHarvest =
   | { status: "unchanged" | "busy" }
@@ -137,12 +139,16 @@ export async function planKnowledgeStoreViewHarvest(input: {
     (await readDocumentProposals(storage, ledger)).map((proposal) => [proposal.itemId, proposal]),
   );
   const registry = await loadDocumentRegistry(location.checkoutRoot).catch(() => null);
+  // A proposal's base is the checkout's committed bytes the view's base was built on.
+  const committed = await committedFiles(location.checkoutRoot, `${registration.baseCommit}^`, [
+    ...new Set([...changed.keys(), PRETTIER_IGNORE]),
+  ]);
   const context = {
     changed,
-    // A proposal's base is the checkout's committed bytes the view's base was built on.
-    committed: await committedFiles(location.checkoutRoot, `${registration.baseCommit}^`, [
-      ...changed.keys(),
-    ]),
+    committed,
+    frozenList: new Set(
+      knowledgeFrozenListPaths(committed.get(PRETTIER_IGNORE)?.toString("utf8") ?? "") ?? [],
+    ),
     ownership: new Map(
       Object.values(registry?.documents ?? {}).map((record) => [
         record.path,
