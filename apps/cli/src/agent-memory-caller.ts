@@ -48,3 +48,32 @@ export async function callerAgent(
     );
   return resolved.agent;
 }
+
+/**
+ * Refuses any caller but the owner's own terminal (`owner_only`): a session whose launch record
+ * names an agent, or that carries `LERVO_AGENT_ID`, acts as an agent. Turning memory into an owner
+ * rule, or retiring entries, is the owner's act alone (ADR-0693). An unreadable record file
+ * refuses with its own reason instead of being taken for the owner's terminal.
+ */
+export async function requireOwnerTerminal(environment: NodeJS.ProcessEnv): Promise<void> {
+  const refuse = (): never => {
+    throw new CommandFailure(
+      "owner_only",
+      "Only the owner runs this, from their own terminal; an agent session cannot.",
+    );
+  };
+  if ((environment.LERVO_AGENT_ID ?? "") !== "") refuse();
+  const session = commandProviderSession(environment);
+  if (session === null) return;
+  const resolved = await lookUpSessionAgent(
+    session.provider,
+    session.providerSessionId,
+    environment,
+  );
+  if (resolved.status === "unreadable")
+    throw new CommandFailure(
+      "launch_records_unreadable",
+      "Lervo cannot read its launch records, so it cannot tell whether this session is an agent's.",
+    );
+  if (resolved.status === "agent") refuse();
+}
