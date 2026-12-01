@@ -13,7 +13,7 @@ import {
   MAX_CLAIM_REASON_CHARACTERS,
 } from "@lervo/adapter-contract";
 
-import { shellStatements } from "./shell-statements.js";
+import { shellStatements } from "@lervo/adapter-contract/shell";
 
 const FILE_TOOLS: Readonly<Record<string, "file_path" | "notebook_path">> = {
   Edit: "file_path",

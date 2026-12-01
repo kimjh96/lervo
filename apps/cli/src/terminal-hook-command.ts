@@ -39,7 +39,8 @@ import type { CliIo, CliServices } from "./types.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import { answerClaimHook, unverifiedClaimAnswer } from "./write-claims.js";
 import { answerSessionStart } from "./terminal-session-start-hook.js";
-import { answerKnowledgeHook, knowledgeAgentId } from "./terminal-knowledge-hooks.js";
+import { knowledgeAgentId } from "./knowledge-session-identity.js";
+import { answerKnowledgeHook } from "./terminal-knowledge-hooks.js";
 
 /**
  * Claims at first write (Lervo ADE coordination). A claim that took the scheduler lock finishes

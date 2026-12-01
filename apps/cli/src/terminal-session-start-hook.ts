@@ -9,7 +9,7 @@ import { inspectEventWriterCoordinate } from "@lervo/project";
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
 import { roomBlock } from "./room-context.js";
-import { knowledgeAgentId } from "./terminal-knowledge-hooks.js";
+import { knowledgeAgentId } from "./knowledge-session-identity.js";
 import { terminalProviderSessionDigest } from "./terminal-event-coordinates.js";
 import { TERMINAL_HOOK_BUDGET_MS, withinTerminalDeadline } from "./terminal-hook-budget.js";
 import type { ParsedSessionStartInput } from "./terminal-hook-contract.js";

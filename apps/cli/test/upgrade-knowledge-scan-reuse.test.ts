@@ -115,7 +115,11 @@ describe("upgrade knowledge inspection (ADR-0578)", () => {
       runCli(["upgrade", "--apply", "--json"], io(root, stdout, stderr)),
     );
     const receipt = JSON.parse(stdout.join("")) as { appliedStages?: string[] };
-    expect(receipt.appliedStages, `${stdout.join("")}${stderr.join("")}`).toEqual(["event_writer"]);
+    // ADR-0687: the first apply also installs Lervo's Git hooks in the fixture's checkout.
+    expect(receipt.appliedStages, `${stdout.join("")}${stderr.join("")}`).toEqual([
+      "knowledge_git_hooks",
+      "event_writer",
+    ]);
     // One scan, and one more only when the event writer's own events change the evidence.
     expect(scans).toBeGreaterThanOrEqual(1);
     expect(scans).toBeLessThanOrEqual(2);
@@ -155,6 +159,10 @@ describe("upgrade knowledge inspection (ADR-0578)", () => {
     const receipt = JSON.parse(stdout.join("")) as { planId?: string; appliedStages?: string[] };
     // ADR-0561: the plan recreated inside the window is the one applied; the edit came after it.
     expect(receipt.planId, `${code} ${stdout.join("")}`).toBe(plan.planId);
-    expect(receipt.appliedStages).toEqual(["knowledge_materialization", "event_writer"]);
+    expect(receipt.appliedStages).toEqual([
+      "knowledge_git_hooks",
+      "knowledge_materialization",
+      "event_writer",
+    ]);
   }, 120_000);
 });

@@ -9,6 +9,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./knowledge": {
+      "types": "./dist/knowledge-reading.d.ts",
+      "default": "./dist/knowledge-reading.js"
     }
   },
   "scripts": {

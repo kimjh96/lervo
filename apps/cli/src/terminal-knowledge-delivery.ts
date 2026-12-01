@@ -4,7 +4,7 @@
 import { lstat, realpath, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
-import { openKnowledgeStoreStorage } from "@lervo/project-storage";
+import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   selectKnowledgeDelivery,
   sha256,
@@ -16,7 +16,16 @@ import {
   readDeliverableKnowledgeRules,
   recordKnowledgeDelivery,
   type DeliverableKnowledgeRules,
+  type KnowledgeDeliveryRecord,
 } from "@lervo/repository-knowledge-runtime";
+
+import type { KnowledgeVersionVerification } from "./knowledge-action-gate.js";
+import { knowledgeVersionLine } from "./knowledge-version-line.js";
+import {
+  enforceBeforeToolCall,
+  retainDeliveredRuleTexts,
+  withSessionEnforcementState,
+} from "./terminal-knowledge-enforcement.js";
 
 import {
   MAXIMUM_PENDING_OBSERVATIONS,
@@ -115,17 +124,19 @@ async function trigger(
   };
 }
 
-function header(rules: DeliverableKnowledgeRules): string {
-  const line = `Lervo knowledge v${rules.version} (${rules.ruleSetDigest})`;
-  return rules.authority === "store"
-    ? `${line}.`
-    : `${line}; owner rules come from this repository's rule files until it moves to the store.`;
+/** What the hook knows about the session's enforcement; only the pre-tool hook passes it. */
+export interface TerminalKnowledgeEnforcementInput {
+  /** The agent the session's hosted launch names; null holds nothing (`unmanaged`). */
+  agentId: string | null;
+  versionVerification: KnowledgeVersionVerification;
 }
 
 /**
  * Delivers knowledge for `calls`, in order, within `characterLimit` each, and keeps the session's
  * state. `session` adjusts the state first: it empties it after a compaction, or marks that the
- * session's pre-tool hook ran. A repository with no readable store delivers nothing; the caller's
+ * session's pre-tool hook ran. With `enforcement`, the pre-tool hook's, a consequential action the
+ * session has not acknowledged the rules for is held, and an unacknowledged change is told once
+ * before the call's own rules. A repository with no readable store delivers nothing; the caller's
  * own context still goes out.
  */
 export async function deliverTerminalKnowledge(input: {
@@ -142,6 +153,7 @@ export async function deliverTerminalKnowledge(input: {
   session?: (current: TerminalKnowledgeSession) => TerminalKnowledgeSession;
   /** The provider transcript, where the observer later checks what reached the model. */
   transcriptPath?: string;
+  enforcement?: TerminalKnowledgeEnforcementInput;
 }): Promise<TerminalKnowledgeAnswer> {
   let storage;
   try {
@@ -150,25 +162,60 @@ export async function deliverTerminalKnowledge(input: {
     return NOTHING;
   }
   try {
-    const rules = await readDeliverableKnowledgeRules(storage, input.executionRoot);
+    const rules = await readDeliverableKnowledgeRules(
+      storage,
+      input.executionRoot,
+      sha256(input.providerSessionId),
+    );
     const stored = await readTerminalKnowledgeSession(
       input.evidenceRoot,
       input.provider,
       input.providerSessionId,
     );
-    let session = input.session?.(stored) ?? stored;
-    const versionLine = header(rules);
-    const transcriptOffset =
-      input.transcriptPath === undefined
-        ? null
-        : ((await lstat(input.transcriptPath).catch(() => null))?.size ?? 0);
+    const triggers = await Promise.all(
+      input.calls.map((call) => trigger(input.executionRoot, call)),
+    );
+    let session = withSessionEnforcementState(input.session?.(stored) ?? stored, rules, triggers);
+    const record = recorder(storage, rules, input);
     const texts: string[] = [];
     let denied = false;
-    for (const call of input.calls) {
+    if (input.enforcement !== undefined) {
+      const enforced = await enforceBeforeToolCall({
+        storage,
+        rules,
+        session,
+        triggers,
+        agentId: input.enforcement.agentId,
+        providerSessionId: input.providerSessionId,
+        executionRoot: input.executionRoot,
+        characterLimit: input.characterLimit,
+        versionVerification: input.enforcement.versionVerification,
+        now: input.now,
+      });
+      session = enforced.session;
+      const told = enforced.held ?? enforced.change;
+      if (told !== null) {
+        texts.push(told.text);
+        session = await record({
+          session,
+          trigger: enforced.held === null ? "tool_call" : "gate",
+          decision: enforced.held === null ? "context" : "deny",
+          loadedRuleIds: told.shownRuleIds,
+          selectedRuleIds: told.shownRuleIds,
+          omittedRules: [],
+          outputCharacters: told.text.length,
+        });
+      }
+      denied = enforced.held !== null;
+    }
+    const versionLine = knowledgeVersionLine(rules);
+    // A held action's reason is the whole answer: the session reads the change, acknowledges, and
+    // repeats the call, which then brings the action's rules.
+    for (const [index, call] of (denied ? [] : input.calls).entries()) {
       const selection = selectKnowledgeDelivery({
         header: versionLine,
         rules: rules.rules,
-        trigger: await trigger(input.executionRoot, call),
+        trigger: triggers[index]!,
         actor: { role: null, phase: null },
         session,
         characterLimit: input.characterLimit,
@@ -180,43 +227,19 @@ export async function deliverTerminalKnowledge(input: {
       texts.push(
         texts.length === 0 ? selection.text : selection.text.slice(versionLine.length).trim(),
       );
-      const turnDigest = sha256(`${input.providerSessionId}\0${input.occasion}`);
-      // A deny reason is not context the hook adds, so only context deliveries wait to be observed.
-      if (transcriptOffset !== null && selection.decision === "context")
-        session = withPendingObservation(session, {
-          provider: input.provider,
-          providerSessionId: input.providerSessionId,
-          transcriptPath: input.transcriptPath!,
-          pending: {
-            turnDigest,
-            version: rules.version,
-            transcriptOffset,
-            rules: rules.rules
-              .filter((rule) => selection.loadedRuleIds.includes(rule.ruleId))
-              .map((rule) => ({ ruleId: rule.ruleId, contentHash: rule.contentHash })),
-          },
+      if (selection.selectedRuleIds.length > 0)
+        session = await record({
+          session,
+          trigger:
+            call.kind === "session_start" || call.kind === "prompt" ? call.kind : "tool_call",
+          decision: selection.decision === "deny" ? "deny" : "context",
+          selectedRuleIds: selection.selectedRuleIds,
+          loadedRuleIds: selection.loadedRuleIds,
+          omittedRules: selection.omittedRules,
+          outputCharacters: selection.text.length,
         });
-      if (selection.selectedRuleIds.length > 0 && knowledgeStoreWritable(storage))
-        recordKnowledgeDelivery(
-          storage,
-          {
-            sessionDigest: sha256(input.providerSessionId),
-            agentId: input.agentId,
-            adapter: input.provider,
-            turnDigest,
-            version: rules.version,
-            trigger:
-              call.kind === "session_start" || call.kind === "prompt" ? call.kind : "tool_call",
-            decision: selection.decision === "deny" ? "deny" : "context",
-            selectedRuleIds: selection.selectedRuleIds,
-            loadedRuleIds: selection.loadedRuleIds,
-            omittedRules: selection.omittedRules,
-            outputCharacters: selection.text.length,
-          },
-          input.now,
-        );
     }
-    if (session !== stored)
+    if (JSON.stringify(session) !== JSON.stringify(stored))
       await writeTerminalKnowledgeSession(
         input.evidenceRoot,
         input.provider,
@@ -231,4 +254,69 @@ export async function deliverTerminalKnowledge(input: {
   } finally {
     await storage.close();
   }
+}
+
+/** One delivery as `knowledge.delivery.recorded` keeps it, before its session digests are added. */
+type TerminalDeliveryRecord = Pick<
+  KnowledgeDeliveryRecord,
+  "trigger" | "decision" | "selectedRuleIds" | "loadedRuleIds" | "omittedRules" | "outputCharacters"
+> & { session: TerminalKnowledgeSession };
+
+/**
+ * Records one delivery that selected rules, keeps each loaded rule file's text where a later change
+ * can show it, and queues a context delivery to observe. A deny reason is not context the hook
+ * adds, so only context deliveries wait to be observed.
+ */
+function recorder(
+  storage: KnowledgeStoreStorage,
+  rules: DeliverableKnowledgeRules,
+  input: {
+    provider: TerminalIntegrationProvider;
+    providerSessionId: string;
+    occasion: string;
+    agentId: string | null;
+    now: Date;
+    transcriptPath?: string;
+  },
+): (delivery: TerminalDeliveryRecord) => Promise<TerminalKnowledgeSession> {
+  const turnDigest = sha256(`${input.providerSessionId}\0${input.occasion}`);
+  const transcriptOffset =
+    input.transcriptPath === undefined
+      ? Promise.resolve(null)
+      : lstat(input.transcriptPath).then(
+          (stats) => stats.size,
+          () => 0,
+        );
+  return async ({ session, ...delivery }) => {
+    if (delivery.selectedRuleIds.length === 0) return session;
+    await retainDeliveredRuleTexts(storage, rules, delivery.loadedRuleIds).catch(() => undefined);
+    if (knowledgeStoreWritable(storage))
+      recordKnowledgeDelivery(
+        storage,
+        {
+          ...delivery,
+          sessionDigest: sha256(input.providerSessionId),
+          agentId: input.agentId,
+          adapter: input.provider,
+          turnDigest,
+          version: rules.version,
+        },
+        input.now,
+      );
+    const offset = await transcriptOffset;
+    if (offset === null || delivery.decision !== "context") return session;
+    return withPendingObservation(session, {
+      provider: input.provider,
+      providerSessionId: input.providerSessionId,
+      transcriptPath: input.transcriptPath!,
+      pending: {
+        turnDigest,
+        version: rules.version,
+        transcriptOffset: offset,
+        rules: rules.rules
+          .filter((rule) => delivery.loadedRuleIds.includes(rule.ruleId))
+          .map((rule) => ({ ruleId: rule.ruleId, contentHash: rule.contentHash })),
+      },
+    });
+  };
 }

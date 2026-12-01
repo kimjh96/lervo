@@ -99,6 +99,11 @@ export function attributeOperatingAttention(
       inspectCommand =
         item.effect === "capability_install" ? "lervo capability list" : "lervo upgrade";
       break;
+    // ADR-0687: the user's hook stays; Lervo relies on the provider hook there and records the gap.
+    case "git_hook_skipped_user_owned":
+      actor = "repository upgrade";
+      recommendation = `Leave ${item.path} as it is; a person's ${item.hook === "pre-commit" ? "commits" : "pushes"} there stay unrecorded, and the provider hook still holds an agent session's`;
+      break;
     case "git_index_lock_stale":
     case "room_routing_unreadable":
     case "workspace_worktree_foreign":
@@ -147,7 +152,32 @@ export function attributeOperatingAttention(
       void unhandled;
     }
   }
-  if (prior?.waitingSince) waitingSince = prior.waitingSince;
+  return attributed(
+    item,
+    {
+      actor,
+      consequence,
+      recommendation,
+      inspectCommand,
+      waitingSince: prior?.waitingSince || waitingSince,
+    },
+    now,
+  );
+}
+
+/** The item with its attribution, the owner's only where a consequence needs the owner. */
+function attributed(
+  item: OperatingAttentionItemV1,
+  step: {
+    actor: string;
+    consequence: string | null;
+    recommendation: string;
+    inspectCommand: string;
+    waitingSince: string | null;
+  },
+  now: Date,
+): OperatingAttentionItemV1 {
+  const { actor, consequence, recommendation, inspectCommand, waitingSince } = step;
   const requiresUserAction = consequence !== null && item.state !== "stale";
   const attribution: RepositoryHealthAttentionV1 = {
     itemId: item.itemId,

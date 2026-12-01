@@ -17,16 +17,28 @@ import type { CliIo } from "../src/types.js";
 
 const execute = promisify(execFile);
 const roots: string[] = [];
-const configured = process.env.LERVO_USER_STATE_DIRECTORY;
+/**
+ * The variables a hook or command reads to name its agent and provider session. A test that runs
+ * inside an agent's own session would otherwise act as that agent; each test names its own.
+ */
+const SESSION_VARIABLES = [
+  "LERVO_USER_STATE_DIRECTORY",
+  "LERVO_AGENT_ID",
+  "CLAUDE_CODE_SESSION_ID",
+  "CODEX_THREAD_ID",
+] as const;
+const configured = Object.fromEntries(SESSION_VARIABLES.map((name) => [name, process.env[name]]));
 let stateDirectory = "";
 beforeEach(async () => {
   stateDirectory = await mkdtemp(resolve(tmpdir(), "lervo-knowledge-delivery-state-"));
   roots.push(stateDirectory);
+  for (const name of SESSION_VARIABLES) delete process.env[name];
   process.env.LERVO_USER_STATE_DIRECTORY = stateDirectory;
 });
 afterEach(async () => {
-  if (configured === undefined) delete process.env.LERVO_USER_STATE_DIRECTORY;
-  else process.env.LERVO_USER_STATE_DIRECTORY = configured;
+  for (const name of SESSION_VARIABLES)
+    if (configured[name] === undefined) delete process.env[name];
+    else process.env[name] = configured[name];
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 

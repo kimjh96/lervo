@@ -8,6 +8,7 @@ import {
   listKnowledgeRules,
   listKnowledgeSkills,
   measureKnowledgeStoreUse,
+  readDeliverableKnowledgeRules,
   restoreKnowledgeRule,
   readKnowledgeRule,
   type KnowledgeRuleRestorer,
@@ -15,6 +16,7 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import { writeCommandError } from "./command-error-output.js";
+import { knowledgeProviderSession, launchedKnowledgeAgent } from "./knowledge-session-identity.js";
 import {
   formatKnowledgeRule,
   formatKnowledgeRules,
@@ -60,11 +62,11 @@ async function knowledgeRuleRestorer(
 }
 
 /**
- * The provider session this command runs in. Claude Code names it in its environment; a provider
- * that does not passes `--session`. Only its sha256 is recorded.
+ * The provider session this command runs in. Each provider names it in the commands its session
+ * runs; `--session` names it otherwise. Only its sha256 is recorded.
  */
 function providerSessionId(explicit: string | undefined, environment: NodeJS.ProcessEnv) {
-  return explicit ?? environment.CLAUDE_CODE_SESSION_ID;
+  return explicit ?? knowledgeProviderSession(environment)?.providerSessionId;
 }
 
 async function withStorage<T>(
@@ -232,12 +234,16 @@ export async function runKnowledgeAck(
     const version = Number(values.version);
     if (!/^\d+$/u.test(values.version) || !Number.isSafeInteger(version))
       throw new KnowledgeStoreUsageError("--version is a store version number, such as 3.");
-    const agentId = values.agent ?? environment.LERVO_AGENT_ID;
-    if (agentId === undefined || !AGENT_ID.test(agentId))
+    const sessionId = providerSessionId(values.session, environment);
+    // The agent the session's hosted launch names, as the gate finds it, or the one named here.
+    const agentId =
+      values.agent ??
+      (sessionId === undefined ? null : await launchedKnowledgeAgent(sessionId)) ??
+      environment.LERVO_AGENT_ID;
+    if (agentId === undefined || agentId === null || !AGENT_ID.test(agentId))
       throw new KnowledgeStoreUsageError(
         "Only an agent session acknowledges a version; pass --agent or run it from the agent's session.",
       );
-    const sessionId = providerSessionId(values.session, environment);
     if (sessionId === undefined || sessionId.trim() === "")
       throw new KnowledgeStoreUsageError(
         "This provider does not name its session; pass --session with the provider session id.",
@@ -248,6 +254,10 @@ export async function runKnowledgeAck(
         agentId,
         version,
         appliedRuleIds: values.applied ?? [],
+        // While the repository holds its rules, the session acknowledges its checkout's rule files.
+        checkoutRuleSetDigest: (
+          await readDeliverableKnowledgeRules(input.storage, input.executionRoot)
+        ).ruleSetDigest,
       }),
     );
     io.stdout(

@@ -66,6 +66,24 @@ Every turn was `unmanaged`, so injection and use could not be observed. The comp
 
 ADR-0687 closes each gap with an event; [the knowledge store contract](../../specifications/knowledge/knowledge-store/events.md) defines them.
 
+### Pre-tool hook latency
+
+Rollout step 2b measured the pre-tool hook before telling rule changes at every tool call it covers ([delivery](../../specifications/knowledge/knowledge-store/delivery.md#next-tool-call-after-a-change)).
+
+- **Setup:** the Mac, on 2026-12-01 between 09:00Z and 09:20Z, at a load average of 11 to 18 with the team's sessions running. The repository had this repository's 21 owner rule files, its authority was `repository`, and its writer was at schema 20.
+- **Runs:** four runs of 120 calls per tool (`Read`, `Bash`, `Write`), with a hosted agent session, and 30 calls that each told a changed rule. Runs 2 to 4 also started the hook as a whole process 40 times each.
+- **Host store:** the host's store held 680 delivery events and no version, so the steady state reads no version history.
+
+| Measure, 95th percentile                   | Runs 1, 3, 4              | Run 2, right after a full build |
+| ------------------------------------------ | ------------------------- | ------------------------------- |
+| Hook in process, `Read`                    | 14 to 21 ms               | 113 ms                          |
+| Hook in process, `Bash`                    | 3 to 8 ms                 | 43 ms                           |
+| Hook in process, `Write`                   | 3 to 8 ms                 | 54 ms                           |
+| Telling a change, with `git diff --cached` | 28 to 55 ms               | 216 ms                          |
+| Whole hook process, Node start included    | 181 to 187 ms (runs 3, 4) | 533 ms                          |
+
+The fast path stays under 100 ms outside the run that followed a build, so the hook keeps every tool. The whole-process cost is the 2a hook's own, which already runs on each covered call. The served path through the resident context server was not measured separately.
+
 ## Verification
 
 The move is complete for a repository when all six checks pass there. Checks 1, 2, and 4 each include at least one Claude session and one Codex session. Each result is posted in the main room, recorded in the plan item, and recorded as a check in `knowledge.migration.recorded` with `phase: verified`.

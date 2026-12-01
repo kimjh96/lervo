@@ -5,9 +5,13 @@
 import { isAbsolute, resolve } from "node:path";
 
 import type { KnowledgeDeliveryReading, KnowledgeToolCall } from "@lervo/adapter-contract";
+import {
+  shellCommandWords,
+  shellConsequentialAction,
+  shellStatements,
+} from "@lervo/adapter-contract/shell";
 
 import { claudeWriteIntent } from "./hosted-claims.js";
-import { shellStatements } from "./shell-statements.js";
 
 /**
  * Claude Code takes up to 10,000 characters of hook `additionalContext` into the model's context;
@@ -33,46 +37,6 @@ function absolute(path: string, directory: string): string | null {
   return isAbsolute(path) ? resolve(path) : resolve(directory, path);
 }
 
-/**
- * A statement's command and its words, without leading variable assignments or redirections:
- * a redirection's file is written or fed in, never an operand the command reads.
- */
-function commandWords(statement: readonly string[]): string[] {
-  const words: string[] = [];
-  for (let at = 0; at < statement.length; at += 1) {
-    const redirect = /^\d*(?:&>>|&>|>>|>\||>&|>|<<<|<<-|<<|<)(.*)$/u.exec(statement[at]!);
-    if (redirect === null) words.push(statement[at]!);
-    else if (redirect[1] === "") at += 1;
-  }
-  let first = 0;
-  while (first < words.length && /^[A-Za-z_][A-Za-z0-9_]*=/u.test(words[first]!)) first += 1;
-  return words.slice(first);
-}
-
-/** `git`'s subcommand after its global options, such as `-C <dir>` and `-c <name>=<value>`. */
-function gitSubcommand(words: readonly string[]): string | undefined {
-  for (let at = 1; at < words.length; at += 1) {
-    const word = words[at]!;
-    if (word === "-C" || word === "-c" || word === "--git-dir" || word === "--work-tree") at += 1;
-    else if (!word.startsWith("-")) return word;
-  }
-  return undefined;
-}
-
-function shellAction(words: readonly string[]): KnowledgeToolCall | null {
-  const [command, first, second] = words;
-  if (command === "git") {
-    const subcommand = gitSubcommand(words);
-    if (subcommand === "commit") return { kind: "action", action: "commit" };
-    if (subcommand === "push") return { kind: "action", action: "push" };
-  }
-  if (command === "gh" && first === "pr" && second === "merge")
-    return { kind: "action", action: "merge" };
-  if (command === "lervo" && first === "assignment" && second === "claim")
-    return { kind: "action", action: "claim" };
-  return null;
-}
-
 function shellReadPaths(words: readonly string[], directory: string): string[] {
   const [command, ...rest] = words;
   if (command === undefined) return [];
@@ -93,12 +57,12 @@ function shellCalls(command: string, workingDirectory: string): KnowledgeToolCal
   const calls: KnowledgeToolCall[] = [];
   let directory = workingDirectory;
   for (const statement of shellStatements(command)) {
-    const words = commandWords(statement.words);
+    const words = shellCommandWords(statement.words);
     if (words[0] === "cd" && words[1] !== undefined) {
       directory = absolute(words[1], directory) ?? directory;
       continue;
     }
-    const action = shellAction(words);
+    const action = shellConsequentialAction(words);
     if (action !== null) {
       calls.push(action);
       continue;

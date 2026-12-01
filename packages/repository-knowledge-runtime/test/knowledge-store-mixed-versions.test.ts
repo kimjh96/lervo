@@ -128,6 +128,7 @@ it("folds schema 19 history and schema 20 writes in one store, in order, after a
     agentId,
     version: 1,
     appliedRuleIds: [ruleId],
+    checkoutRuleSetDigest: sha256("checkout rules"),
     now: new Date("2026-12-01T02:00:00.000Z"),
   });
   recordKnowledgeDelivery(
@@ -165,9 +166,11 @@ it("folds schema 19 history and schema 20 writes in one store, in order, after a
     };
   };
   const live = fold(storage);
+  // The repository still holds its rules, so the acknowledgement keeps its checkout's digest.
+  expect(acknowledged.ruleSetDigest).toBe(sha256("checkout rules"));
   expect(live).toMatchObject({
     version: 1,
-    ruleSetDigest: acknowledged.ruleSetDigest,
+    ruleSetDigest: knowledgeRuleSetDigest([{ itemId: ruleId, kind: "owner_rule", contentHash }]),
     acknowledgements: [
       { version: 0, ruleSetDigest: knowledgeRuleSetDigest([]) },
       { version: 1, ruleSetDigest: acknowledged.ruleSetDigest },

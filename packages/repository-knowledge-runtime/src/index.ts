@@ -50,6 +50,7 @@ export {
   withdrawInstructionCandidate,
 } from "./instruction-candidate-withdrawal.js";
 export { recordKnowledgeRuleViolation } from "./knowledge-rule-violations.js";
+export { recordKnowledgeActionCheck, type KnowledgeActionCheck } from "./knowledge-action-check.js";
 export { measureKnowledgeStoreUse } from "./knowledge-use.js";
 export {
   changeKnowledgeRule,

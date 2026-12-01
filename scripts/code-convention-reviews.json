@@ -66,6 +66,13 @@
       "disposition": "cohesive"
     },
     {
+      "path": "packages/application-contract/src/operating-attention.ts",
+      "contentHash": "sha256:2ae482ce8c5e680264d837bced3e71325f1b2328886a00d0eb0420119d697640",
+      "responsibility": "Declarative operating attention report contract",
+      "rationale": "The module declares only types: one interface per attention item kind, the union of those kinds, and the report envelope that carries them. It holds no evaluation, I/O, or rendering; inspection, projection, ownership attribution, and formatting each live in their own CLI modules. Each kind changes with its own source, but every kind shares the item base and must join the one union the report and its readers switch on, so splitting the catalog would scatter one closed contract.",
+      "disposition": "cohesive"
+    },
+    {
       "path": "packages/deliberation-runtime/src/runtime.ts",
       "contentHash": "sha256:c7239ed7b4ee0bba19ac8c4321fbb93568f2598d1a3ed85456d34ec7cd9d0714",
       "responsibility": "Stateful deliberation lifecycle coordinator",

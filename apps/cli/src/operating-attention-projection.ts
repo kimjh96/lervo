@@ -1,3 +1,7 @@
+import {
+  skippedGitHookAttentionItems,
+  type SkippedKnowledgeGitHook,
+} from "./knowledge-git-hook-attention.js";
 import type {
   CanonicalizationAttentionItemV1,
   KnowledgeLifecycleAttentionItemV1,
@@ -236,6 +240,8 @@ export function createOperatingAttentionReport(input: {
   unreadableRoomRouting?: readonly UnreadableRouting[] | null;
   /** Hosted workspaces whose worktree path holds what the repository does not list. */
   foreignWorktrees?: readonly ForeignWorktree[] | null;
+  /** ADR-0687: Git hook paths where Lervo installed nothing, leaving the user's arrangement. */
+  skippedGitHooks?: readonly SkippedKnowledgeGitHook[] | null;
   /** ADR-0685: live residents that run another CLI version than the installed one. */
   cliResidents?: CliResidentObservation | null;
   workstreamCoverage?: OperatingAttentionReportV1["coverage"]["workstream"];
@@ -275,6 +281,7 @@ export function createOperatingAttentionReport(input: {
         ...gitIndexLockAttentionItems(input.staleGitIndexLock),
         ...roomRoutingAttentionItems(input.unreadableRoomRouting),
         ...foreignWorktreeAttentionItems(input.foreignWorktrees),
+        ...skippedGitHookAttentionItems(input.skippedGitHooks),
         ...cliResidentAttentionItems(input.cliResidents),
       ].map((item) => [item.itemId, attributeOperatingAttention(item, input.observedAt)]),
     ).values(),
