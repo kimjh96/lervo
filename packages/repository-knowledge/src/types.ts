@@ -86,6 +86,8 @@ export interface RepositoryKnowledgePolicy {
   workstream?: import("./workstream-freshness.js").WorkstreamFreshnessPolicy;
   /** Optional document freshness bounds (ADR-0463); defaults apply to absent keys. */
   documentFreshness?: import("./document-freshness-policy.js").DocumentFreshnessPolicySection;
+  /** ADR-0687: where readers without a store find Lervo knowledge; `repository` when absent. */
+  knowledge?: { authority: "repository" | "store" };
   exclude: string[];
   limits: {
     maxFiles: number;

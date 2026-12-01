@@ -5,7 +5,10 @@ import { parseArgs, promisify } from "node:util";
 
 import * as prettier from "prettier";
 
-import { lervoLifecycleOwnedFormatPaths } from "./lib/format-ownership.mjs";
+import {
+  frozenFormatListProblems,
+  lervoLifecycleOwnedFormatPaths,
+} from "./lib/format-ownership.mjs";
 
 const execFile = promisify(execFileCallback);
 
@@ -16,6 +19,19 @@ async function repositoryFiles(repositoryRoot) {
     { cwd: repositoryRoot, encoding: "buffer", maxBuffer: 16 * 1024 * 1024 },
   );
   return result.stdout.toString("utf8").split("\0").filter(Boolean).toSorted();
+}
+
+/** Changed since the merge base with main in CI; staged locally (migration.md "Prettier"). */
+async function changedPaths(repositoryRoot) {
+  const run = async (args) =>
+    (await execFile("git", args, { cwd: repositoryRoot, maxBuffer: 16 * 1024 * 1024 })).stdout
+      .split("\n")
+      .filter(Boolean);
+  if (process.env.CI !== undefined) {
+    const base = (await run(["merge-base", "HEAD", "origin/main"]))[0];
+    return run(["diff", "--name-only", base, "HEAD"]);
+  }
+  return run(["diff", "--cached", "--name-only"]);
 }
 
 async function formatTargets(repositoryRoot) {
@@ -42,6 +58,17 @@ try {
   if (parsed.values.check === parsed.values.write)
     throw new Error("Choose exactly one of --check or --write.");
   const repositoryRoot = resolve(".");
+  if (parsed.values.check) {
+    const problems = await frozenFormatListProblems(repositoryRoot, () =>
+      changedPaths(repositoryRoot),
+    );
+    if (problems.length > 0) {
+      process.stderr.write(
+        `The Prettier frozen list is out of date (${problems.length}):\n${problems.map((line) => `  ${line}`).join("\n")}\n`,
+      );
+      process.exitCode = 1;
+    }
+  }
   const changed = [];
   for (const target of await formatTargets(repositoryRoot)) {
     const source = await readFile(target.absolute, "utf8");
