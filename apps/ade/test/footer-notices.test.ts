@@ -12,6 +12,7 @@ import {
   restartForUpdates,
 } from "../src/features/connection/model/restart";
 import { useConnectionStore } from "../src/features/connection/model/store";
+import { lineWraps } from "../src/features/connection/view/line-fit";
 import type { Application, HostIdentity, HostReplacement } from "../src/ports";
 
 const quiet: NoticeSources = {
@@ -232,5 +233,22 @@ describe("one restart for every pending update", () => {
     useConnectionStore.setState({ update: { kind: "available", reason: "core" } });
     expect(fake.calls).toEqual(["clear", "host"]);
     unbind();
+  });
+});
+
+describe("whether a footer line's +N and action move to a second row", () => {
+  // The 232 px sidebar's line: 212 px of room, a 7 px dot, 6 px gaps, and "+1 Try again".
+  const line = { room: 212, dot: 7, headGap: 6, lineGap: 6, tail: 97 };
+
+  it("keeps a sentence that fits on one row, and wraps one that does not, by width alone", () => {
+    expect(lineWraps({ ...line, sentence: 90 })).toBe(false);
+    expect(lineWraps({ ...line, sentence: 122 })).toBe(true);
+    // The same sentence at the 160 px minimum.
+    expect(lineWraps({ ...line, room: 140, sentence: 90 })).toBe(true);
+  });
+
+  it("keeps a sentence that fits to within half a pixel on one row", () => {
+    expect(lineWraps({ ...line, sentence: 96.4 })).toBe(false);
+    expect(lineWraps({ ...line, sentence: 96.6 })).toBe(true);
   });
 });

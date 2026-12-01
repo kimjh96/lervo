@@ -165,7 +165,7 @@
   },
   "connection.notice.hubUnreachable": {
     "defaultMessage": "Hub unreachable",
-    "description": "Sidebar footer notice, with a caret: the Hub this project coordinates through has not answered. A sentence that does not fit its line wraps rather than being shortened."
+    "description": "Sidebar footer notice, with a caret: the Hub this project coordinates through has not answered. When it doesn't fit beside +N and the caret, those move to a second row; never an ellipsis."
   },
   "connection.notice.hubUnreachable.detail": {
     "defaultMessage": "Last heard at {since}. Showing that state; new rules wait.",
@@ -189,7 +189,7 @@
   },
   "connection.notice.restartFailed": {
     "defaultMessage": "Restart failed",
-    "description": "Sidebar footer notice, beside Try again: restarting the application or the session host failed. A sentence that does not fit beside its action is not shortened: the action wraps to a second row."
+    "description": "Sidebar footer notice, beside Try again: restarting the application or the session host failed. When it doesn't fit beside +N and its action, those move to a second row; never an ellipsis."
   },
   "connection.notice.restartFailed.detail": {
     "defaultMessage": "Nothing stopped ({code}).",
@@ -205,11 +205,11 @@
   },
   "connection.notice.retry": {
     "defaultMessage": "Try again",
-    "description": "The small action beside \"Lervo could not start\" or \"Restart failed\": tries again now. When the sentence does not fit beside it, it wraps to a second row on the right."
+    "description": "The small action beside \"Lervo could not start\" or \"Restart failed\": tries again now. When the sentence does not fit beside it and +N, both move to a second row."
   },
   "connection.notice.startFailed": {
     "defaultMessage": "Lervo could not start",
-    "description": "Sidebar footer notice, beside Try again: the shell could not start or reach the session host, worded by owner rule rule_53ad90c706c3bb565c226236. A sentence that does not fit beside its action is not shortened: the action wraps to a second row."
+    "description": "Sidebar footer notice, beside Try again: the shell could not start or reach the session host. When it doesn't fit beside +N and Try again, those move to a second row; never an ellipsis."
   },
   "connection.notice.startFailed.detail": {
     "defaultMessage": "The session host did not start ({code}).",
@@ -217,7 +217,7 @@
   },
   "connection.notice.updated": {
     "defaultMessage": "Lervo updated",
-    "description": "Sidebar footer notice, beside Restart: a newer application was installed, the session host is older than the application, or its core runs a CLI from before an upgrade. One Restart restarts all of them. A sentence that does not fit beside its action is not shortened: the action wraps to a second row."
+    "description": "Sidebar footer notice, beside Restart: a newer application was installed, the session host is older than the application, or its core runs a CLI from before an upgrade. One Restart restarts all of them. When it doesn't fit beside +N and its action, those move to a second row; never an ellipsis."
   },
   "connection.notice.updated.keepsWorking": {
     "defaultMessage": "Working agents keep working.",
