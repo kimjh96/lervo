@@ -79,7 +79,15 @@ describe("whether a conversation is finished", () => {
   });
 
   it("waits while a session runs, the ADE shows it, or the room routes a turn, and never sweeps a locked worktree", () => {
-    expect(judge({ sessionRunning: true })).toMatchObject({ kind: "wait" });
+    // Only a running session holds it: the ADE may stop that session.
+    expect(judge({ sessionRunning: true })).toEqual({ kind: "wait", stoppable: true });
+    expect(judge({ sessionRunning: true, pullRequests: "open" })).toEqual({
+      kind: "wait",
+      outside: true,
+    });
+    expect(
+      judge({ sessionRunning: true, worktree: { ...finished.worktree, uncommitted: true } }),
+    ).toEqual({ kind: "wait" });
     expect(judge({ shown: true })).toMatchObject({ kind: "wait" });
     expect(judge({ routed: true })).toMatchObject({ kind: "wait" });
     expect(judge({ locked: true, worktree: { ...finished.worktree, uncommitted: true } })).toEqual({

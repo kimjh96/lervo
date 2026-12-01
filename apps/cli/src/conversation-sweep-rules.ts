@@ -82,8 +82,9 @@ export type Judgment =
    * It is not finished yet, or someone uses it; a later sweep looks again. `until` is when time
    * alone may finish it (epoch milliseconds), and `outside` says that it waits on state outside
    * this host, such as a pull request or the default branch, which only GitHub or a fetch changes.
+   * `stoppable` says that only a resting session holds it, which the ADE may stop.
    */
-  | { kind: "wait"; until?: number; outside?: boolean }
+  | { kind: "wait"; until?: number; outside?: boolean; stoppable?: boolean }
   /** Never swept and never listed, as a locked worktree. */
   | { kind: "skip" }
   /** Finished, but something in it cannot be recovered; listed for the owner. */
@@ -120,8 +121,16 @@ function unrecoverable(worktree: ConversationFacts["worktree"]): KeepReason | nu
 /** Decides what a sweep does with one conversation at `now` (epoch milliseconds). */
 export function judgeConversation(facts: ConversationFacts, now: number): Judgment {
   if (facts.locked) return { kind: "skip" };
-  // Someone uses it: a session, the owner's eyes, or the room.
-  if (facts.sessionRunning || facts.shown || facts.routed) return WAIT;
+  // Someone uses it: the owner's eyes or the room.
+  if (facts.shown || facts.routed) return WAIT;
+  // A running session holds a conversation that is otherwise finished and recoverable; the ADE
+  // may stop it (ADR-0695, "Stopping a resting session").
+  if (facts.sessionRunning) {
+    const otherwise = judgeConversation({ ...facts, sessionRunning: false }, now);
+    if (otherwise.kind === "remove") return { kind: "wait", stoppable: true };
+    // A wait keeps its deadlines; nothing is listed for the owner while a session runs.
+    return otherwise.kind === "wait" ? otherwise : WAIT;
+  }
   if (facts.answerOwedSince !== null) {
     const asked = Date.parse(facts.answerOwedSince);
     if (!Number.isFinite(asked)) return WAIT;

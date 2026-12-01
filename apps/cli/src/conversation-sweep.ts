@@ -114,6 +114,8 @@ export interface SweepOutcome {
   kept: KeptConversation[];
   stoppedBy: "limit" | "deadline" | null;
   nextCheckAt: string | null;
+  /** Conversations only a resting session holds, whose sessions the ADE may stop. */
+  stoppable: string[];
 }
 
 /** The pull request state of a conversation's branches. */
@@ -169,6 +171,7 @@ export async function sweepFinishedConversations(
   const removed: SweptConversation[] = [];
   const kept: KeptConversation[] = [];
   const judgments: Judgment[] = [];
+  const stoppable: string[] = [];
   let stoppedBy: SweepOutcome["stoppedBy"] = null;
   for (const candidate of candidates) {
     const judged = await judge(
@@ -181,6 +184,8 @@ export async function sweepFinishedConversations(
     if (judged === null || candidate.worktree === null) continue;
     const { judgment, worktree } = judged;
     judgments.push(judgment);
+    if (judgment.kind === "wait" && judgment.stoppable === true)
+      stoppable.push(candidate.workspaceId);
     if (judgment.kind === "keep")
       kept.push({
         workspaceId: candidate.workspaceId,
@@ -240,5 +245,6 @@ export async function sweepFinishedConversations(
     kept,
     stoppedBy,
     nextCheckAt: next === null ? null : new Date(next).toISOString(),
+    stoppable,
   };
 }

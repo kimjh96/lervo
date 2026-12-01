@@ -39,6 +39,7 @@ function effects(
     pullRequests?: Record<string, string[]> | null;
     worktree?: Record<string, Partial<WorktreeFacts["worktree"]>>;
     refuse?: string[];
+    running?: string[];
   } = {},
 ) {
   const log: string[] = [];
@@ -46,9 +47,9 @@ function effects(
     candidates: async () => candidates,
     pullRequests: async () =>
       options.pullRequests === null ? null : new Map(Object.entries(options.pullRequests ?? {})),
-    activity: async () => ({
+    activity: async (conversation) => ({
       lastTurnEndedAt: longAgo,
-      sessionRunning: false,
+      sessionRunning: (options.running ?? []).includes(conversation.workspaceId),
       routed: false,
       answerOwedSince: null,
     }),
@@ -201,6 +202,19 @@ describe("a conversation the owner reads", () => {
     const outcome = await sweepFinishedConversations(fake, options({ isShown }));
     expect(log).toEqual(["retiring:wsp_done"]);
     expect(outcome.removed).toEqual([]);
+  });
+});
+
+describe("a conversation a resting session holds", () => {
+  it("is listed stoppable for the ADE and not removed", async () => {
+    const [held, done] = [candidate("held"), candidate("done")];
+    const { fake } = effects([held, done], {
+      pullRequests: { [held.branch]: ["MERGED"], [done.branch]: ["MERGED"] },
+      running: ["wsp_held"],
+    });
+    const outcome = await sweepFinishedConversations(fake, options());
+    expect(outcome.stoppable).toEqual(["wsp_held"]);
+    expect(outcome.removed.map((removed) => removed.workspaceId)).toEqual(["wsp_done"]);
   });
 });
 
