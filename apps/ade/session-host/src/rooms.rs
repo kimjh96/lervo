@@ -108,22 +108,13 @@ impl<C: Core> Host<C> {
                     continue;
                 }
                 RoomWork::FirstTurn { session, outcome } => {
-                    self.first_turn(&mut starts, &mut performed, &session, outcome)
-                        .await;
+                    self.first_turn(&mut starts, &session, outcome).await;
                     continue;
                 }
             };
             if performed.contains(&delivery.delivery_id) {
                 self.diagnostics.record(
                     "room.delivery_repeated",
-                    &[("delivery", Field::Code(&delivery.delivery_id))],
-                );
-                continue;
-            }
-            // A turn the agent's failing sessions already took waits for a new mention.
-            if starts.holds(&delivery) {
-                self.diagnostics.record(
-                    "room.delivery_held",
                     &[("delivery", Field::Code(&delivery.delivery_id))],
                 );
                 continue;
@@ -138,16 +129,9 @@ impl<C: Core> Host<C> {
         }
     }
 
-    /// Records how a session's first finished turn went. A session that failed at start ends
-    /// the turns it took, which are tried again when offered until its agent is held, and shows
-    /// one line in the conversation that mentioned the agent.
-    async fn first_turn(
-        &self,
-        starts: &mut Starts,
-        performed: &mut Performed,
-        session: &str,
-        outcome: Outcome,
-    ) {
+    /// Records how a session's run started. A session that failed at start shows one line in the
+    /// conversation whose mention set it off.
+    async fn first_turn(&self, starts: &mut Starts, session: &str, outcome: Outcome) {
         let reason = match outcome {
             Outcome::Succeeded => {
                 starts.succeeded(session);
@@ -162,13 +146,9 @@ impl<C: Core> Host<C> {
                 ("reason", Field::Code(&reason)),
             ],
         );
-        let Some(failure) = starts.failed(session) else {
-            return;
-        };
-        for delivery in &failure.deliveries {
-            performed.forget(delivery);
+        if let Some(failure) = starts.failed(session) {
+            self.report_start_failed(&failure, reason).await;
         }
-        self.report_start_failed(&failure, reason).await;
     }
 
     /// `room.join`'s arguments with the sessions this host runs (`RUNNING_SESSIONS`). An agent
@@ -325,8 +305,8 @@ impl<C: Core> Host<C> {
 
     /// Shows an agent's session that failed at start as one `room_delivery_failed` line in the
     /// session whose mention set off its first turn, with the agent, the provider's reason as
-    /// `code`, the failures in a row, and whether its turns wait for a new mention. An interface
-    /// that knows no `stage` shows the code as any failed delivery's.
+    /// `code`, and the failures in a row. An interface that knows no `stage` shows the code as any
+    /// failed delivery's.
     async fn report_start_failed(&self, failure: &StartFailure, reason: String) {
         let source = failure
             .source_session_id
@@ -349,7 +329,6 @@ impl<C: Core> Host<C> {
                 "attempts".to_owned(),
                 NoticeValue::Integer(i64::from(failure.attempts)),
             ),
-            ("held".to_owned(), NoticeValue::Flag(failure.held)),
         ]);
         source
             .send(Command::Notice {

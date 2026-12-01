@@ -1,9 +1,10 @@
-//! Whether a native session's provider ever finished a turn (Lervo ADE rooms, "A session that
+//! Whether a native session's provider ever worked in a run (Lervo ADE rooms, "A session that
 //! fails at start"). A run whose turns all end with the core's `provider_turn_failed` notice
-//! before one succeeds failed at start: Claude Code that cannot resume a session answers its
-//! first turn with `error_during_execution` and exits, and a session that cannot reach its
-//! provider fails every turn. Only the core's notice code is read, so no provider format leaks
-//! in (invariant 2).
+//! before the provider wrote anything failed at start: Claude Code that cannot resume a session
+//! answers its first turn with `error_during_execution` and exits, and a session that cannot
+//! reach its provider fails every turn. A turn that wrote a message, asked a question, or used a
+//! tool before it failed is an ordinary failure, however long it ran. Only the core's decoded
+//! items are read, so no provider format leaks in (invariant 2).
 
 use lervo_session_core::ports::Decoded;
 use lervo_session_core::status::SessionEvent;
@@ -22,7 +23,7 @@ pub(crate) enum Outcome {
     /// The turn ended with `provider_turn_failed` and no turn of the run succeeded before it,
     /// with the notice's subtype.
     Failed(String),
-    /// A turn of the run ended without failing.
+    /// The provider wrote something in the run, or a turn of it ended without failing.
     Succeeded,
 }
 
@@ -31,7 +32,8 @@ pub(crate) enum Outcome {
 pub(crate) struct FirstTurn {
     /// The subtype of a `provider_turn_failed` notice the turn now ending carries.
     failing: Option<String>,
-    /// Set once a turn succeeded; a later failed turn is an ordinary failure.
+    /// Set once a turn succeeded or the provider wrote anything; a later failed turn is an
+    /// ordinary failure.
     succeeded: bool,
     /// The subtype of the run's latest start failure.
     failed: Option<String>,
@@ -43,6 +45,13 @@ impl FirstTurn {
     pub(crate) fn observe(&mut self, decoded: &Decoded) -> Option<Outcome> {
         if self.succeeded {
             return None;
+        }
+        if worked(decoded) {
+            // The provider started: what fails from here is an ordinary failure.
+            self.succeeded = true;
+            self.failing = None;
+            self.failed = None;
+            return Some(Outcome::Succeeded);
         }
         match decoded {
             Decoded::Conversation(Input::Item {
@@ -84,13 +93,27 @@ impl FirstTurn {
     }
 }
 
+/// Whether the decoded event shows the provider working: an agent message, a question, or a tool
+/// call, complete or streaming.
+fn worked(decoded: &Decoded) -> bool {
+    let (Decoded::Conversation(Input::Item { content, .. })
+    | Decoded::Conversation(Input::Start { content, .. })) = decoded
+    else {
+        return false;
+    };
+    matches!(
+        content,
+        Content::AgentMessage(_) | Content::Question { .. } | Content::ToolActivity { .. }
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
 
     use lervo_session_core::ports::Decoded;
     use lervo_session_core::status::SessionEvent;
-    use lervo_session_core::transcript::{Content, Input, NoticeValue};
+    use lervo_session_core::transcript::{Content, Input, NoticeValue, ToolStatus};
 
     use super::{FirstTurn, Outcome};
 
@@ -140,6 +163,40 @@ mod tests {
         first.observe(&notice("provider_turn_failed", Some("error_max_turns")));
         assert_eq!(first.observe(&FINISHED), None);
         assert_eq!(first.end(), (None, false));
+    }
+
+    #[test]
+    fn takes_a_turn_that_worked_before_it_failed_as_an_ordinary_failure() {
+        // A resumed run whose turn used tools for a long time and then hit an API error.
+        let mut first = FirstTurn::default();
+        let tool = Decoded::Conversation(Input::Item {
+            content: Content::ToolActivity {
+                name: "Bash".to_owned(),
+                status: ToolStatus::Succeeded,
+                calls: 1,
+                detail: None,
+            },
+            created_at_ms: 1,
+        });
+        assert_eq!(first.observe(&tool), Some(Outcome::Succeeded));
+        first.observe(&notice(
+            "provider_turn_failed",
+            Some("error_during_execution"),
+        ));
+        assert_eq!(first.observe(&FINISHED), None);
+        assert_eq!(first.end(), (None, false));
+
+        let mut streamed = FirstTurn::default();
+        let message = Decoded::Conversation(Input::Start {
+            content: Content::AgentMessage(String::new()),
+            created_at_ms: 1,
+        });
+        assert_eq!(streamed.observe(&message), Some(Outcome::Succeeded));
+        streamed.observe(&notice(
+            "provider_turn_failed",
+            Some("error_during_execution"),
+        ));
+        assert_eq!(streamed.end(), (None, false));
     }
 
     #[test]

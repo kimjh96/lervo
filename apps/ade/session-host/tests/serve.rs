@@ -213,6 +213,17 @@ impl StreamDecoder for LineDecoder {
                     text: if again { "two" } else { "one" }.to_owned(),
                 }));
             }
+            // A mention of Haru whose session answers and only then fails a turn.
+            if reply == "late-haru" {
+                decoded.push(Decoded::Delivery(RoomDelivery {
+                    delivery_id: "dlv_late".to_owned(),
+                    workspace_id: "wks_late".to_owned(),
+                    agent_id: "agt_haru".to_owned(),
+                    session_id: None,
+                    source_session_id: None,
+                    text: "to-haru".to_owned(),
+                }));
+            }
             // Each mention of Haru, whose session fails at start: `fail-<delivery>`.
             if let Some(delivery) = reply.strip_prefix("fail-") {
                 decoded.push(Decoded::Delivery(RoomDelivery {
@@ -394,6 +405,11 @@ impl Core for FakeCore {
                 ConversationMode::Native,
                 "while read line; do printf 'reply:%s\\n' \"$line\"; done",
             ),
+            "wks_late" => (
+                "ses_late_lead",
+                ConversationMode::Native,
+                "while read line; do printf 'reply:%s\\n' \"$line\"; done",
+            ),
             "wks_fail" => (
                 "ses_fail_lead",
                 ConversationMode::Native,
@@ -508,6 +524,7 @@ impl Core for FakeCore {
             }
             "wks_twin" => "ses_twin_idle",
             "wks_fail" => "ses_fail_haru",
+            "wks_late" => "ses_late_haru",
             _ => "ses_room_arin",
         };
         let script = if session_id == "ses_lost_arin" {
@@ -516,6 +533,9 @@ impl Core for FakeCore {
             // It takes its turn, fails it, and exits, as Claude Code does for a session it
             // cannot resume.
             "read line; printf 'fail:error_during_execution\\n'; exit 1"
+        } else if session_id == "ses_late_haru" {
+            // It answers its turn, and only its next turn fails before it exits.
+            "read line; printf 'reply:%s\\n' \"$line\"; printf 'fail:error_during_execution\\n'; exit 1"
         } else {
             "while read line; do printf 'reply:%s\\n' \"$line\"; done"
         };
@@ -1869,7 +1889,7 @@ fn joins_of(workspace: &str) -> usize {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn shows_an_agent_that_fails_at_start_and_holds_its_turns_after_repeated_failures() {
+async fn shows_an_agent_that_fails_at_start_with_its_failures_in_a_row() {
     let directory = tempfile::tempdir().unwrap();
     let (layout, stop, serving) = started(directory.path().join("host")).await;
     let mut watcher = Client::connect(&layout).await;
@@ -1909,27 +1929,13 @@ async fn shows_an_agent_that_fails_at_start_and_holds_its_turns_after_repeated_f
             "code": "error_during_execution",
             "stage": "start",
             "agentId": "agt_haru",
-            "attempts": 1,
-            "held": false
+            "attempts": 1
         })
     );
 
-    // The core offers the turn again; it is tried until Haru failed three times in a row.
-    for attempt in 2..=3 {
-        client
-            .send(json!({"kind": "session.send", "requestId": format!("req_again_{attempt}"), "sessionId": "ses_fail_lead", "text": "fail-1"}))
-            .await;
-        let lines = delivery_failures_with(&mut client, "ses_fail_lead", attempt).await;
-        assert_eq!(lines.len(), attempt);
-        let last = &lines[attempt - 1]["parameters"];
-        assert_eq!(last["attempts"], attempt);
-        assert_eq!(last["held"], attempt == 3);
-    }
-    assert_eq!(joins_of("wks_fail"), 3);
-
-    // Offered once more, the turn waits for a new mention: no join, and no line.
+    // The core does not offer a taken delivery again; a repeat changes nothing.
     client
-        .send(json!({"kind": "session.send", "requestId": "req_held", "sessionId": "ses_fail_lead", "text": "fail-1"}))
+        .send(json!({"kind": "session.send", "requestId": "req_repeat", "sessionId": "ses_fail_lead", "text": "fail-1"}))
         .await;
     for _ in 0..100 {
         let replies = conversation_of(&mut client, "ses_fail_lead").await;
@@ -1937,28 +1943,68 @@ async fn shows_an_agent_that_fails_at_start_and_holds_its_turns_after_repeated_f
             .iter()
             .filter(|text| *text == "agent:fail-1")
             .count()
-            == 4
+            == 2
         {
             break;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     tokio::time::sleep(Duration::from_millis(300)).await;
-    assert_eq!(joins_of("wks_fail"), 3);
+    assert_eq!(joins_of("wks_fail"), 1);
     assert_eq!(
         delivery_failures(&mut client, "ses_fail_lead").await.len(),
-        3
+        1
     );
 
-    // A new mention is tried.
+    // A new mention starts Haru again, and its failure counts as the second in a row.
     client
         .send(json!({"kind": "session.send", "requestId": "req_new", "sessionId": "ses_fail_lead", "text": "fail-2"}))
         .await;
-    let lines = delivery_failures_with(&mut client, "ses_fail_lead", 4).await;
-    assert_eq!(joins_of("wks_fail"), 4);
-    assert_eq!(lines[3]["parameters"]["attempts"], 4);
-    assert_eq!(lines[3]["parameters"]["held"], true);
+    let lines = delivery_failures_with(&mut client, "ses_fail_lead", 2).await;
+    assert_eq!(joins_of("wks_fail"), 2);
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[1]["parameters"]["attempts"], 2);
+    assert_eq!(lines[1]["parameters"].get("held"), None);
 
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn takes_a_session_that_worked_before_its_turn_failed_as_started() {
+    let directory = tempfile::tempdir().unwrap();
+    let (layout, stop, serving) = started(directory.path().join("host")).await;
+    let mut watcher = Client::connect(&layout).await;
+    watcher.send(json!({"kind": "sessions.watch"})).await;
+    let mut client = Client::connect(&layout).await;
+    client
+        .send(json!({"kind": "session.open", "requestId": "req_1", "workspaceId": "wks_late"}))
+        .await;
+    let HostMessage::SessionOpenedMessage(_) = client.next_message().await else {
+        panic!("expected session.opened")
+    };
+    client
+        .send(json!({"kind": "session.send", "requestId": "req_2", "sessionId": "ses_late_lead", "text": "late-haru"}))
+        .await;
+    let ended = loop {
+        if let HostMessage::SessionStatusMessage(status) = watcher.next_message().await
+            && status.session_id.as_str() == "ses_late_haru"
+            && status.status == SessionStatusMessageStatus::Ended
+        {
+            break status;
+        }
+    };
+    // The provider exited with a failure after it worked: no start failure, and no line.
+    assert_eq!(
+        serde_json::to_value(ended.end_reason).unwrap(),
+        json!("provider_exited")
+    );
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(
+        delivery_failures(&mut client, "ses_late_lead")
+            .await
+            .is_empty()
+    );
     stop.send(()).unwrap();
     serving.await.unwrap().unwrap();
 }

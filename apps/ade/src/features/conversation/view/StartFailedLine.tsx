@@ -13,8 +13,7 @@ export function isStartFailedLine(item: Notice): boolean {
 
 /**
  * The words of an agent's start failure: "Haru could not start (error_during_execution)", then
- * the failures in a row, and once Lervo holds the agent's turns, that they wait for the next
- * mention.
+ * the failures in a row.
  */
 export function StartFailedText({
   parameters,
@@ -28,8 +27,6 @@ export function StartFailedText({
     code: String(parameters.code ?? ""),
     attempts: Number(parameters.attempts ?? 1),
   };
-  if (parameters.held === true)
-    return <FormattedMessage id="room.startFailedHeld" values={values} />;
   if (values.attempts > 1) return <FormattedMessage id="room.startFailedAgain" values={values} />;
   return <FormattedMessage id="room.startFailed" values={values} />;
 }

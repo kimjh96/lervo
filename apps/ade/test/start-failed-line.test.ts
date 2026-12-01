@@ -29,22 +29,14 @@ const start = { code: "error_during_execution", stage: "start", agentId: haruId 
 
 describe("the line of an agent that fails at start", () => {
   it("names the agent and the provider's reason, then the failures in a row", () => {
-    expect(words({ ...start, attempts: 1, held: false })).toBe(
-      "Haru could not start (error_during_execution).",
-    );
-    expect(words({ ...start, attempts: 2, held: false })).toBe(
+    expect(words({ ...start, attempts: 1 })).toBe("Haru could not start (error_during_execution).");
+    expect(words({ ...start, attempts: 2 })).toBe(
       "Haru could not start again (error_during_execution, 2 times in a row).",
     );
   });
 
-  it("says that its turns wait for the next mention once Lervo holds them", () => {
-    expect(words({ ...start, attempts: 3, held: true })).toBe(
-      "Haru could not start 3 times in a row (error_during_execution). Lervo stops retrying its turns until the next mention.",
-    );
-  });
-
   it("shows an agent the team does not list by its ID, and any other failed delivery as before", () => {
-    expect(render(line({ ...start, attempts: 1, held: false }))).toContain(
+    expect(render(line({ ...start, attempts: 1 }))).toContain(
       `>${haruId} could not start (error_during_execution).</p>`,
     );
     expect(render(line({ code: "mention_target_inactive" }))).toContain(
