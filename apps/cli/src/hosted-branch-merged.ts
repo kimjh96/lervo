@@ -23,7 +23,11 @@ async function copiesIn(root: string, against: string, tip: string, limit: strin
  * patch to compare. A commit made in the workspace, even by Lervo, keeps the branch.
  */
 export async function branchMergedIntoDefault(root: string, branch: string): Promise<boolean> {
-  const tip = `refs/heads/${branch}`;
+  return tipMergedIntoDefault(root, `refs/heads/${branch}`);
+}
+
+/** The same rule for any commit or ref, such as a worktree's detached `HEAD`. */
+export async function tipMergedIntoDefault(root: string, tip: string): Promise<boolean> {
   const { ref: local, upstream } = await defaultBranchOf(root);
   if (await isAncestor(root, tip, local)) return true;
   if (upstream === null) return false;

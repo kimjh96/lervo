@@ -130,7 +130,8 @@ export const workspaceListResultSchema = {
 /**
  * One registered repository. `displayName` and `mark` come from its profile; `root` is this
  * host's folder for it, local operational data the interface uses only to show it in Finder.
- * Older cores omit all three.
+ * `knowledgeEmptyHost` is true when the repository keeps its Lervo knowledge in the store and this
+ * host's store has none of it yet (ADR-0687, "A fresh host"). Older cores omit all four.
  */
 export const repositorySummarySchema = {
   title: "RepositorySummary",
@@ -142,6 +143,7 @@ export const repositorySummarySchema = {
     displayName: nameSchema,
     mark: projectMarkOrNullSchema,
     root: rootSchema,
+    knowledgeEmptyHost: { type: "boolean" },
   },
 } as const;
 

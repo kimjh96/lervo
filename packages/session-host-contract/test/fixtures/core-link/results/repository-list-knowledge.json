@@ -1,0 +1,6 @@
+{
+  "repositories": [
+    { "projectId": "prj_0123456789abcdef", "name": "argo", "knowledgeEmptyHost": true },
+    { "projectId": "prj_fedcba9876543210", "name": "lervo", "knowledgeEmptyHost": false }
+  ]
+}

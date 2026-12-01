@@ -164,7 +164,7 @@ export function Frame() {
         />
         {/* The notices sit under the list, which scrolls above their border and never behind it. */}
         <div className={styles.footer}>
-          <FooterNotices />
+          <FooterNotices knowledgeEmpty={project?.knowledgeEmptyHost === true} />
         </div>
       </nav>
       <main className={styles.content}>

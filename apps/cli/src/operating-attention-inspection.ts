@@ -10,6 +10,7 @@ import {
 import { readDocumentFreshnessAttention } from "./document-freshness-attention.js";
 import { readHeldEffectsWithRepositoryHold } from "./held-effect-debt.js";
 import { readStaleGitIndexLock } from "./git-index-lock-attention.js";
+import { readAgentMemoryUnattributed } from "./memory-session-agent.js";
 import { readInstructionCaptureAttention } from "./instruction-capture-attention.js";
 import { readKnowledgeConvergenceAttention } from "./knowledge-convergence-attention.js";
 import { createOperatingAttentionReport } from "./operating-attention-projection.js";
@@ -27,6 +28,10 @@ import { observeCliResidents } from "./cli-resident-inspection.js";
 import { roomRoutingPath } from "./room-routing-store.js";
 import { readUnreadableRouting } from "./room-routing-unreadable.js";
 import { readForeignWorktrees } from "./workspace-worktree-attention.js";
+import {
+  conversationCleanupReportPath,
+  readConversationCleanupReport,
+} from "./conversation-cleanup-report.js";
 
 export interface InspectOperatingAttentionInput {
   repositoryRoot: string;
@@ -67,6 +72,8 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       cliResidents,
       unreadableRoomRouting,
       foreignWorktrees,
+      agentMemoryUnattributed,
+      conversationCleanup,
     ] = await Promise.all([
       input.cachedSourcesOnly
         ? readHealthWorkstream(storage)
@@ -112,6 +119,8 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       observeCliResidents(),
       readUnreadableRouting(roomRoutingPath(), observedAt),
       readForeignWorktrees(input.repositoryRoot, storage.manifest.projectId),
+      readAgentMemoryUnattributed(input.repositoryRoot).catch(() => null),
+      readConversationCleanupReport(conversationCleanupReportPath()).catch(() => null),
     ]);
     const workstream = workstreamObservation.snapshot;
     const workstreamFreshness =
@@ -161,6 +170,8 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       staleGitIndexLock: gitIndexLock,
       unreadableRoomRouting,
       foreignWorktrees,
+      agentMemoryUnattributed,
+      conversationCleanup,
       cliResidents,
       observedAt,
       ...(health === undefined ? {} : { health }),

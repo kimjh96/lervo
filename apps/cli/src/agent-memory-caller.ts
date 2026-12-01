@@ -3,28 +3,30 @@ import { recordEffectNotice } from "@lervo/project";
 import { sha256 } from "@lervo/repository-knowledge";
 
 import { CommandFailure } from "./command-error-output.js";
-import { commandProviderSession, lookUpSessionAgent, type SessionAgent } from "./session-agent.js";
+import {
+  lookUpCommandSessionAgent,
+  type CommandProviderSession,
+  type SessionAgent,
+} from "./session-agent.js";
+import { PROVIDER_SESSION_VARIABLES } from "./terminal-open-turns.js";
 
 /**
  * The agent calling a memory command: only an agent, as itself, from its own session (ADR-0693).
- * The command's provider session must have a launch record naming an agent, and `LERVO_AGENT_ID`
- * must name the same one (`agent_not_caller`); the owner's terminal has no such record. `--agent`
- * may only repeat that agent. An unreadable record file refuses with its own reason instead of
- * being taken for no record. The agent must be registered in the project.
+ * One of the command's provider sessions must have a launch record naming an agent, and
+ * `LERVO_AGENT_ID` must name the same one (`agent_not_caller`); the owner's terminal has no such
+ * record. `--agent` may only repeat that agent. An unreadable record file refuses with its own
+ * reason instead of being taken for no record. The agent must be registered in the project. The
+ * session and conversation returned are the ones the launch record names.
  */
 export async function callerAgent(
   named: string | undefined,
   root: string,
   environment: NodeJS.ProcessEnv,
-): Promise<SessionAgent> {
+): Promise<{ agent: SessionAgent; session: CommandProviderSession }> {
   const refuse = (message: string): never => {
     throw new CommandFailure("agent_not_caller", message);
   };
-  const session = commandProviderSession(environment);
-  const resolved =
-    session === null
-      ? ({ status: "none" } as const)
-      : await lookUpSessionAgent(session.provider, session.providerSessionId, environment);
+  const resolved = await lookUpCommandSessionAgent(environment);
   if (resolved.status === "unreadable")
     throw new CommandFailure(
       "launch_records_unreadable",
@@ -48,7 +50,7 @@ export async function callerAgent(
       "agent_not_registered",
       `Agent ${caller} is not registered in this project.`,
     );
-  return resolved.agent;
+  return { agent: resolved.agent, session: resolved.session };
 }
 
 /**
@@ -65,13 +67,7 @@ export async function requireOwnerTerminal(environment: NodeJS.ProcessEnv): Prom
     );
   };
   if ((environment.LERVO_AGENT_ID ?? "") !== "") refuse();
-  const session = commandProviderSession(environment);
-  if (session === null) return;
-  const resolved = await lookUpSessionAgent(
-    session.provider,
-    session.providerSessionId,
-    environment,
-  );
+  const resolved = await lookUpCommandSessionAgent(environment);
   if (resolved.status === "unreadable")
     throw new CommandFailure(
       "launch_records_unreadable",
@@ -90,8 +86,11 @@ export async function noticeOwnerAct(
   environment: NodeJS.ProcessEnv,
   act: { kind: "promote" | "retire"; itemId: string; undo: string },
 ): Promise<void> {
-  const session = commandProviderSession(environment);
-  const digest = session === null ? null : sha256(session.providerSessionId);
+  // The session named first in the environment is the terminal the act ran from.
+  const sessionId = PROVIDER_SESSION_VARIABLES.map(([, name]) => environment[name]).find(
+    (value) => value !== undefined && value !== "",
+  );
+  const digest = sessionId === undefined ? null : sha256(sessionId);
   const now = new Date().toISOString();
   await recordEffectNotice(root, {
     noticeId: `agent_memory_${act.kind}:${act.itemId}:${now}`,
