@@ -44,7 +44,8 @@ export async function lookUpSessionAgent(
     HOSTED_LAUNCH_FILE_BYTES,
   );
   if (file.status === "absent") return { status: "none" };
-  const records = file.status === "read" ? (file.value as { records?: unknown }).records : null;
+  const records =
+    file.status === "read" ? (file.value as { records?: unknown } | null)?.records : null;
   if (!Array.isArray(records)) return { status: "unreadable" };
   const own = records.findLast(
     (record: unknown) =>

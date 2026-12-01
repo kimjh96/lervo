@@ -35,7 +35,9 @@ export type AgentMemoryErrorCode =
   /** Evidence a check could not finish; the entry waits for a check that can. */
   | "agent_memory_evidence_unverified"
   /** A decision or feedback would silently replace an open commitment on the same subject. */
-  | "agent_memory_commitment_open";
+  | "agent_memory_commitment_open"
+  /** A hand-off whose receiver does not hold the same commitment, recorded at the hand-off. */
+  | "agent_memory_handoff_unmatched";
 
 export class AgentMemoryError extends Error {
   constructor(
@@ -97,14 +99,50 @@ function sameEntry(left: AgentMemoryEntry, right: AgentMemoryEntry): boolean {
   return canonicalJson(leftRest) === canonicalJson(rightRest);
 }
 
+/** A `decision` that ends the giver's open commitment by handing it to another agent (ADR-0696). */
+export interface AgentMemoryHandoff {
+  /** The receiving agent, which must already hold the same commitment on the subject. */
+  receiverId: string;
+}
+
+/**
+ * Whether the receiver holds `given` as its own commitment: same subject, text, `closesOn`, and
+ * `waitsOn` (`since` included), recorded at the hand-off's own `recordedAt`. The receiver's write
+ * goes first, so a giver's commitment never ends with no one holding it.
+ */
+async function receiverHolds(
+  storage: KnowledgeStoreStorage,
+  given: AgentMemoryEntry,
+  decision: AgentMemoryEntry,
+  receiverId: string,
+): Promise<boolean> {
+  if (receiverId === decision.agentId) return false;
+  const held = readKnowledgeStore(storage).items.get(agentMemoryItemId(receiverId, given.subject));
+  if (held === undefined) return false;
+  const received = parseAgentMemoryEntry(await readKnowledgeContent(storage, held.contentHash));
+  return (
+    received !== null &&
+    received.kind === "commitment" &&
+    received.text === given.text &&
+    canonicalJson(received.closesOn) === canonicalJson(given.closesOn) &&
+    canonicalJson(received.waitsOn ?? null) === canonicalJson(given.waitsOn ?? null) &&
+    received.recordedAt === decision.recordedAt
+  );
+}
+
 /**
  * Records `entry` as the current version of its agent's item on its subject. The same agent and
  * subject is one item, so a later entry merges into it, and the earlier one stays in history. A
- * repeat of the current entry changes nothing.
+ * repeat of the current entry changes nothing. `handoff` lets a `decision` end the agent's open
+ * commitment only once the receiver holds that same commitment.
  */
 export async function recordAgentMemory(
   storage: KnowledgeStoreStorage,
-  input: { entry: AgentMemoryEntry; checkEvidence: AgentMemoryEvidenceCheck },
+  input: {
+    entry: AgentMemoryEntry;
+    checkEvidence: AgentMemoryEvidenceCheck;
+    handoff?: AgentMemoryHandoff;
+  },
 ): Promise<AgentMemoryRecordResult> {
   const { entry } = input;
   const problem = agentMemoryEntryProblem(entry);
@@ -117,17 +155,28 @@ export async function recordAgentMemory(
     const stored = parseAgentMemoryEntry(await readKnowledgeContent(storage, current.contentHash));
     if (stored !== null && sameEntry(stored, entry))
       return { outcome: "unchanged", itemId, version: ledger.version };
-    // An open commitment ends only by its result, a newer commitment, or its own close; a decision
-    // or a correction on its subject would otherwise end it with nothing fulfilled.
+    // An open commitment ends only by its result, a newer commitment, its own close, or a hand-off
+    // the receiver already holds; a decision or a correction on its subject would otherwise end it
+    // with nothing fulfilled.
     if (
       stored !== null &&
       stored.kind === "commitment" &&
       (entry.kind === "decision" || entry.kind === "feedback")
-    )
-      throw new AgentMemoryError(
-        "agent_memory_commitment_open",
-        `"${entry.subject}" holds an open commitment; record its result or a new commitment, or use another subject.`,
-      );
+    ) {
+      if (input.handoff === undefined)
+        throw new AgentMemoryError(
+          "agent_memory_commitment_open",
+          `"${entry.subject}" holds an open commitment; record its result or a new commitment, or use another subject.`,
+        );
+      if (
+        entry.kind !== "decision" ||
+        !(await receiverHolds(storage, stored, entry, input.handoff.receiverId))
+      )
+        throw new AgentMemoryError(
+          "agent_memory_handoff_unmatched",
+          `${input.handoff.receiverId} does not hold "${entry.subject}" as the same commitment, recorded at this hand-off; record the receiver's commitment first.`,
+        );
+    }
   }
   const bytes = serializeAgentMemoryEntry(entry);
   const contentHash = sha256(bytes);
