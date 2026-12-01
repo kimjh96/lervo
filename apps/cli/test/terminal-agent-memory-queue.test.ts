@@ -99,7 +99,7 @@ it("queues nothing and leaves attention when the launch records do not read", as
   ]);
 });
 
-it("keeps the record of turns it lost once the launch records read again, for a week", async () => {
+it("keeps the record of turns it lost once the launch records read again, for a day after the last miss", async () => {
   const f = await fixture(false, "claude", true, true, 21);
   const path = hostedLaunchRecordsPath({ LERVO_USER_STATE_DIRECTORY: f.userState });
   const at = (minutes: number) => new Date(now.getTime() + minutes * 60_000);
@@ -136,11 +136,27 @@ it("keeps the record of turns it lost once the launch records read again, for a 
       requiresUserAction: false,
     }),
   ]);
-  // A week after recovery the item is gone, and the next readable Stop removes the record.
-  const week = 7 * 24 * 60 + 3;
-  expect(agentMemoryUnattributedAttentionItems(recovered, at(week))).toEqual([]);
-  await stop(week);
+  // The item stands until 24 hours after the last miss, at minute 1, as the gate's item does;
+  // after that it is gone, and the next readable Stop removes the record.
+  const day = 24 * 60;
+  expect(agentMemoryUnattributedAttentionItems(recovered, at(day))).toHaveLength(1);
+  expect(agentMemoryUnattributedAttentionItems(recovered, at(day + 2))).toEqual([]);
+  await stop(day + 2);
   expect(await readAgentMemoryUnattributed(f.root)).toBeNull();
+});
+
+it("clears a miss no hook recovered from a day after it, as the gate's item does", async () => {
+  const f = await fixture(false, "claude", true, true, 21);
+  await writeFile(
+    hostedLaunchRecordsPath({ LERVO_USER_STATE_DIRECTORY: f.userState }),
+    "{ not json",
+  );
+  await f.stop(f.transcriptPath, servedBy(f.userState, juno));
+  const open = await readAgentMemoryUnattributed(f.root);
+  expect(agentMemoryUnattributedAttentionItems(open, now)).toHaveLength(1);
+  expect(
+    agentMemoryUnattributedAttentionItems(open, new Date(now.getTime() + 24 * 3_600_000 + 1)),
+  ).toEqual([]);
 });
 
 it("adds a miss after recovery to the earlier loss", async () => {
