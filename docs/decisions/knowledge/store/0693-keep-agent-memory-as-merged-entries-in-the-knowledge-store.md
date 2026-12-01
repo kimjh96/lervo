@@ -32,7 +32,8 @@ The owner listed Hermes's memory strengths as a reference in [core outcomes](../
    - a `kind`: `result`, `decision`, `feedback` (a correction the agent received), or `commitment` (what it promised to do);
    - a text of at most 600 characters;
    - an optional scope (`paths` and `actions`, as rules have);
-   - its `source`: the turn's work digest and the evidence it rests on.
+   - its `source`: the turn's work digest and the evidence it rests on;
+   - optional `anchors`, the live state it is about: a pull request and its head, a plan item, a release tag, or a file and its content hash.
 
    Its item ID derives from the agent and the subject, so a later entry on the same subject is a new version of that item: it merges, never adds. A `result` on a subject closes the `commitment` it fulfils.
 
@@ -40,21 +41,22 @@ The owner listed Hermes's memory strengths as a reference in [core outcomes](../
    - When an agent's turn ends, the `Stop` hook's bounded work record (ADR-0543) is queued with the agent's identity. The knowledge resident reads that one turn and writes its results, decisions, corrections, and commitments as entries within 10 minutes, in the next resident cycle. Owner-turn capture (ADR-0467) skips sessions bound to an assignment workspace, because their prompts come from Lervo or another agent; this capture reads exactly those sessions, for the agent's own work. A turn that produced none writes nothing. A result needs verified evidence from the turn, such as a passing check, a merge, or a commit; Lervo never takes the agent's word for it.
    - Results that Lervo observes directly, such as a merged pull request, a release, or a closed plan item, are written without reading the turn.
    - An agent may record one itself with `lervo agent memory record --kind <kind> --subject <subject> --evidence <ref>`, as bookkeeping it never asks the owner to do.
-   - Owner feedback that intake classifies as about one agent's work becomes that agent's `feedback` entry instead of a repository rule.
+   - Owner feedback that intake classifies as about one agent's work becomes that agent's `feedback` entry instead of a repository rule. When the classification is unsure, it stays a rule. Every feedback that becomes memory instead is named in the after-the-fact notice, so a rule never disappears silently.
    - A new entry is a `candidate`, delivered marked unreviewed. It becomes `accepted` on used-in-practice evidence (ADR-0458): it was delivered, reached the model, and was acknowledged as applied in three later turns that passed with no correction. Independent review can also accept it. An entry the agent or the owner contradicts is superseded by the contradicting entry, with that turn as evidence.
 3. **Delivered where needed, to its own agent only.** Delivery follows ADR-0687's delivery rules, in the agent's own sessions only, which Lervo knows by the session's agent identity. A session with no agent identity, such as the owner's terminal, receives no agent memory.
-   - Session start carries no memory text, only one line per subject, at most five, newest first, within the existing 2,000-character start budget.
+   - Session start carries no memory text, only subject lines, ordered by relevance to the session's current work: open commitments first, then entries whose anchors or scope match its assignment, its plan item, the room's open pull requests, or its first prompt. The lines fill a share of the 2,000-character start budget by characters, starting at five lines' worth. Which lines the session went on to read is recorded, so that share is tuned on data.
    - An entry's text arrives with the read or action its scope matches, or when the prompt names its subject, within the same per-action budget as rules and once per session.
    - The room block's "Your own notes" section is removed.
    - **Handoff.** When a mention or an assignment hands an agent work on a subject another agent holds entries for, the receiving session gets those entries' subject lines, with their agent and source, marked non-canonical. Their text arrives as for its own entries.
    - **Against canon.** Before delivery, an entry whose subject a current owner rule or accepted ADR decides differently is held back and flagged for its owner agent to supersede. Canon wins over memory.
+   - **Anchored, so it goes stale visibly.** Before delivery, each anchor is checked against the repository and the plan: a head that moved, a pull request that merged or closed, a plan item that closed, or a file whose hash changed. An entry whose anchor moved is delivered marked stale, with the current state beside it, so no agent acts on a head that is gone. When the anchor's change fulfils the entry, the entry becomes a `result`. A `commitment` names what closes it, such as a merge, a plan item, or an answer in a conversation, and closes itself when that happens. Recall returns checked state, not only matching text.
    - **Recall.** `lervo agent memory recall <query> [--conversation <id>]` finds earlier entries, including dormant and superseded ones, by lexical search over subject and text. It is scoped to the asking agent, and to one conversation when named. When a prompt asks about an earlier promise or judgment, the prompt hook runs the same search and delivers at most three matches within the budget. Every recalled entry says it is non-canonical and names its source turn and conversation, and its delivery is recorded like any other.
 4. **Measured like rules.** Deliveries and observed reach record memory entries next to rules. Acknowledgements name the entries an agent applied, as they name rules. Usage reports memory per agent and per subject.
 5. **Kept current by the rule lifecycle.**
    - An entry goes `dormant` or `superseded` on evidence, the same way and through the same decisions as a rule. A later decision on the same subject supersedes by merging. A result a revert undid goes dormant, with the revert as evidence.
    - Dormancy for an entry that goes unused stays off until citation can be measured.
    - The owner restores or retires an entry the way they restore a rule.
-6. **Schema 21, readers first.** Schema 20 is frozen as shipped in 0.77.0, so the `agent_memory` item kind and the memory fields of delivery, observation, and acknowledgement are schema 21. As with ADR-0692, the release that adds the readers also raises the writer target to 21. Activation still waits for every reader, the Hub included, so the Hub moves first. No memory is written until then.
+6. **Schema 21, readers first, and the last one an item kind forces.** Schema 20 is frozen as shipped in 0.77.0, and its item kind is a closed enum, so the `agent_memory` item kind and the memory fields of delivery, observation, and acknowledgement are schema 21. Schema 21 also opens item kind for reading to a pattern, while writing still accepts only known kinds, and a reader test proves an unknown kind folds without harm. A later kind then needs neither a new schema nor a new writer activation. As with ADR-0692, the release that adds the readers also raises the writer target to 21. Activation still waits for every reader, the Hub included, so the Hub moves first. No memory is written until then.
 7. **The conversation note is removed.** The room stops writing `conversation_note` and stops recalling notes at session start. `agent.context` keeps reading notes already written until they expire, and none is migrated, because fragments are what this decision removes.
 
 ## What this closes, against core outcomes, and what it does not
@@ -73,7 +75,7 @@ The owner listed Hermes's memory strengths as a reference in [core outcomes](../
 
 - An agent starts with at most five subject lines of its own memory, not its last three replies. Text arrives when its work reaches the subject.
 - Capture needs no agent effort: the resident reads the turn. Its cost is one bounded provider read per agent turn, within the knowledge resident's existing budget, and a turn that is over budget is held with a reason, never dropped.
-- Memory is in the store, so it waits for the same migration as rules. Until a repository's authority is `store`, entries are written, but only the agent's own sessions on hosts with the store read them.
+- Memory is in the store, so it waits for the same migration as rules. Until a repository's authority is `store`, entries are written, but only the agent's own sessions on hosts with the store read them. Until the Hub writer (ADR-0687 rollout step 3), memory written on one host is not read by the same agent on another. That is an accepted limit: the agents of this team work on the Mac, and keeping the note for the rest would keep the stuffing this decision removes.
 - One more schema version and writer activation, with the Hub-first deploy order of ADR-0692.
 
 ## Verification
@@ -84,7 +86,9 @@ The owner listed Hermes's memory strengths as a reference in [core outcomes](../
 - Recall finds an entry by its subject for the asking agent only and labels it non-canonical.
 - An entry acknowledged in three later passing turns is accepted.
 - A session with no agent identity receives none.
-- Session start carries subject lines only.
+- Session start carries subject lines only, open commitments first, ordered by relevance to the current work.
+- An entry whose pull request head moved is delivered marked stale with the current head. A commitment closes when the merge it names lands.
+- A schema 21 reader folds an item of an unknown kind without harm.
 - An action whose scope matches receives the entry once.
 - A delivered entry appears in the delivery and observed records.
 - A real session of one agent in the product team's room starts with merged subject lines instead of truncated replies, and receives an entry's text only when its work reaches the subject.
