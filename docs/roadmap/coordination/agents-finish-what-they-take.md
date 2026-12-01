@@ -36,4 +36,4 @@ Haru, PR 923.
 - `pli_7d54e4d8158b0bc83dde2e85`: record the `anchor_forge_unavailable` attention item when a forge poll fails.
 - `pli_5162d5bdff93792bc09a9957`: fold the resume line into the batch turn's text.
 - `pli_61f3cd72d052e9fde7c60ca2`: a hook source for providers without `PostToolUse`, which lifts the unattributed rule for Codex holders.
-- The cost of the two observation hook processes per Bash call, recorded by Haru.
+- Measure the observation hooks' `PostToolUse` time per Bash call after release, now that the resident context server answers them (Haru).
