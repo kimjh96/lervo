@@ -1,6 +1,7 @@
 // The acknowledgement gate (ADR-0687, delivery, "Acknowledgement" and "Enforcement points"): what
 // a session's rules are compared from, and whether a commit, push, merge, or claim is held.
 import {
+  applyKnowledgeItemChanges,
   knowledgeDeliverySetDigest,
   knowledgeRuleSetDigest,
   type KnowledgeAcknowledgement,
@@ -31,28 +32,18 @@ export type KnowledgeGateBasis =
   | { kind: "baseline"; deliverySetDigest: string }
   | { kind: "none" };
 
-const DELIVERED_KINDS = new Set(["owner_rule", "rule_profile"]);
-
 /** The owner rules and profiles as they were at `version`, from the versions' item changes. */
 function deliveredItemsAt(
   ledger: Pick<KnowledgeStoreLedger, "versions">,
   version: number,
 ): KnowledgeItem[] {
-  const items = new Map<string, KnowledgeItem>();
-  for (const published of ledger.versions) {
-    if (published.version > version) break;
-    for (const change of published.itemChanges) {
-      if (!DELIVERED_KINDS.has(change.kind)) continue;
-      if (change.contentHash === null) items.delete(change.itemId);
-      else
-        items.set(change.itemId, {
-          itemId: change.itemId,
-          kind: change.kind,
-          contentHash: change.contentHash,
-        });
-    }
-  }
-  return [...items.values()];
+  let items: ReadonlyMap<string, KnowledgeItem> = new Map();
+  for (const published of ledger.versions)
+    if (published.version <= version)
+      items = applyKnowledgeItemChanges(items, published.itemChanges);
+  return [...items.values()].filter(
+    (item) => item.kind === "owner_rule" || item.kind === "rule_profile",
+  );
 }
 
 /**
