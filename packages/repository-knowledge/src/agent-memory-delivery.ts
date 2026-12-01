@@ -9,7 +9,6 @@
 import {
   agentMemoryCommitmentState,
   type AgentMemoryEntry,
-  type AgentMemoryWait,
   type AgentMemoryWaitCheck,
 } from "./agent-memory-entry.js";
 import { anchorKey, type Anchor } from "./anchor-check.js";
@@ -131,15 +130,19 @@ export function selectAgentMemoryAtStart(input: {
   conversationId: string | null;
   characterLimit: number;
   share?: number;
-  /** Checks what a commitment waits on; absent, every wait is named unchecked. */
-  checkWait?: (wait: AgentMemoryWait) => AgentMemoryWaitCheck;
+  /**
+   * Checks what a stored commitment waits on; called only for one that waits. It gets the item,
+   * not just the wait, because whether a wait ended can depend on the commitment's own history
+   * (a hand-off, a resume). Absent, every wait is named unchecked.
+   */
+  checkWait?: (stored: { itemId: string; entry: AgentMemoryEntry }) => AgentMemoryWaitCheck;
 }): AgentMemorySelection {
   if (input.entries.length === 0) return EMPTY;
   const checkWait = input.checkWait ?? NO_WAIT_CHECK;
   const checks = new Map<string, AgentMemoryWaitCheck | null>();
   for (const stored of input.entries) {
     const wait = stored.entry.kind === "commitment" ? (stored.entry.waitsOn ?? null) : null;
-    checks.set(stored.itemId, wait === null ? null : checkWait(wait));
+    checks.set(stored.itemId, wait === null ? null : checkWait(stored));
   }
   // An actionable commitment first, a waiting one next (ADR-0696), then this conversation's.
   const rank = (stored: DeliverableAgentMemory) =>
