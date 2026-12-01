@@ -72,8 +72,11 @@ export type AnchorState =
 
 /** A probe that could not answer, and why. */
 export class AnchorProbeError extends Error {
-  constructor(readonly reason: "forge_unreachable" | "forge_unavailable") {
-    super(reason);
+  constructor(
+    readonly reason: "forge_unreachable" | "forge_unavailable",
+    options?: ErrorOptions,
+  ) {
+    super(reason, options);
     this.name = "AnchorProbeError";
   }
 }
