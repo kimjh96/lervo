@@ -1,0 +1,74 @@
+// What the work link is given (ADR-0700): the work room, and what it shows and keeps.
+import type { TurnReport, WatchedSessions } from "./core-link-turn-push.js";
+import type { RoomContext, RoomDelivery } from "./room-delivery.js";
+import type { WorkArrival, WorkArrivals } from "./work-arrivals.js";
+import type { EndedWorkTurn, OwnerMessage } from "./work-room.js";
+
+/** What the link asks of the work room. */
+export interface WorkLinkRoom {
+  ownerWrote(
+    context: RoomContext,
+    sessionId: string,
+    busy: boolean,
+    message?: OwnerMessage,
+  ): Promise<void>;
+  /** No agent is known to have got the message: its record is not called by itself. */
+  messageNotGiven(context: RoomContext, messageId: string): Promise<void>;
+  /** Its agent never got the message, and the app gave its words back. */
+  messageReturned(context: RoomContext, sessionId: string, messageId: string): Promise<void>;
+  began(context: RoomContext, sessionId: string, deliveryId: string): Promise<void>;
+  ended(
+    context: RoomContext,
+    sessionId: string,
+    ended: EndedWorkTurn,
+  ): Promise<readonly RoomDelivery[]>;
+  backgroundEnded(context: RoomContext, sessionId: string): Promise<readonly RoomDelivery[]>;
+  stopped(context: RoomContext): Promise<void>;
+  cutOff(sessions: WatchedSessions): Promise<readonly RoomDelivery[]>;
+  reported(report: TurnReport): Promise<boolean>;
+  due(): Promise<readonly RoomDelivery[]>;
+  /** The earliest reset time of a usage limit that holds an agent, or null. */
+  nextReset(): Promise<string | null>;
+  /** Of an agent's sessions in a conversation, the one whose turn was recorded last. */
+  lastWorked(
+    workspaceId: string,
+    agentId: string,
+    sessions: readonly string[],
+  ): Promise<string | null>;
+}
+
+export interface WorkLinkPorts {
+  now(): number;
+  /** Runs once after a delay; answers how to call it off. */
+  schedule(run: () => void, delayMs: number): () => void;
+  /** Tells when a repository's records changed, never on a timer; answers how to stop. */
+  watchRecords(changed: () => void): Promise<() => void>;
+  /** Shows a line in the session's conversation, with the owner's words when they are its subject. */
+  notice(sessionId: string, code: WorkNotice, shown?: NoticeShown): void;
+  /** Why the repository has no work records yet, or null when that is not known. */
+  notRaised?(repositoryRoot: string): string | null;
+  /** Keeps the owner's messages until they are with their agent; absent, in memory alone. */
+  readonly arrivals?: Pick<WorkArrivals, "left" | "keep" | "settled" | "unsure" | "later">;
+  newItemId(): string;
+  /** Whether the session's transcript shows the message. */
+  given?(arrival: WorkArrival): Promise<boolean>;
+}
+
+/**
+ * What could not be saved, or cannot be recorded in this repository yet. `work_message_unsure`: nobody
+ * knows whether the agent got the owner's message, which the line shows.
+ */
+export type WorkNotice =
+  | "work_stop_unsaved"
+  | "work_message_unrecorded"
+  | "work_message_unsure"
+  | "work_call_unrecorded"
+  | "work_turn_unrecorded"
+  | "work_inactive";
+
+/**
+ * What a line shows: the beginning of a message of the owner's with its number, by which the same
+ * message is one line however often it is told, or why a repository's records are not active.
+ */
+export type NoticeShown =
+  { readonly text: string; readonly message: string } | { readonly reason: string };

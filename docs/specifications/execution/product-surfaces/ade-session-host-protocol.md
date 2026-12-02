@@ -58,6 +58,7 @@ One session host runs per OS user. Its owner-only directory is `~/Library/Applic
 - `conversations/`, one conversation index per native session;
 - `diagnostics.log` and `diagnostics.log.1`, the diagnostics log at mode 0600 (see "Privacy and failure");
 - `core-stderr.log` and `core-stderr.log.1`, the resident core's standard error at mode 0600 (see "Privacy and failure");
+- `turns.json`, at mode 0600, the turns the core may not have heard about and the sessions the owner stopped ([turns the core starts](ade-core-link/turns-the-core-starts.md)), at most 1,024 of each. An unreadable file is moved to `turns.unreadable`, and the diagnostics log records `turns.unreadable`;
 - `session-claims/`, at mode 0700, the claims of provider sessions (below). Only the platform default directory holds it.
 
 The session host removes the socket and the token when it shuts down. Its sessions end with it.
@@ -127,7 +128,7 @@ The interface never names a path or a launch descriptor. `workspace.start` and `
 | `session.resync_required` | Tells a client that fell behind to attach again.                                                                 |
 | `notice`                  | Reports a condition that is notice-only, such as `provider_login_unavailable`.                                   |
 
-A `notice` also carries two states that a `sessions.watch` connection follows: `core_outdated` ("Restarting for an outdated resident core") and `lists_changed` (below).
+A `notice` also carries states that a `sessions.watch` connection follows: `core_unreachable` with the boolean `unreachable` ([turns the core starts](ade-core-link/turns-the-core-starts.md)), `core_outdated` ("Restarting for an outdated resident core") and `lists_changed` (below).
 
 ## Lists that change outside the interface
 

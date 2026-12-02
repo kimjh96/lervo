@@ -66,6 +66,8 @@ export async function retireWorkspace(input: {
   workspaceId: string;
   /** Removes the workspace with its uncommitted changes, which the core keeps a copy of first. */
   discardChanges?: boolean;
+  /** Lervo closes a finished sub-conversation: the core checks that nothing is lost (ADR-0700). */
+  finished?: boolean;
   onStep?: (step: RetireStep) => void;
 }): Promise<void> {
   const workspace = useWorkspaceStore
@@ -85,6 +87,7 @@ export async function retireWorkspace(input: {
   const result = await input.commands.run("workspace.retire", {
     workspaceId: input.workspaceId,
     ...(input.discardChanges === true ? { discardChanges: true } : {}),
+    ...(input.finished === true ? { finished: true } : {}),
   });
   useKeptChanges.setState({
     restore: result.keptChanges?.restore ?? null,

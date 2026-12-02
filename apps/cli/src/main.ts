@@ -40,6 +40,8 @@ import { runUpgradeCommand, upgradeUsage } from "./upgrade-command.js";
 import { hostUsage, runHostCommand } from "./host-command.js";
 import { runVersionCommand, versionUsage } from "./version-command.js";
 import { planUsage, runPlanCommand } from "./plan-command.js";
+import { runWorkCommand } from "./work-command.js";
+import { workUsage } from "./work-command-arguments.js";
 import { modelUsage, runModelCommand } from "./model-command.js";
 import { runWorkstreamCommand, workstreamUsage } from "./workstream-command.js";
 import { runWorkspaceCommand, workspaceUsage } from "./workspace-command.js";
@@ -69,6 +71,7 @@ ${projectUsage}
 ${terminalUsage}
 ${workstreamUsage}
 ${planUsage}
+${workUsage}
 ${modelUsage}
 ${workspaceUsage}
 ${workforceUsage}
@@ -124,6 +127,7 @@ export async function runCli(
   if (command === "terminal") return runTerminalCommand(args.slice(1), io, services);
   if (command === "workstream") return runWorkstreamCommand(args.slice(1), io);
   if (command === "plan") return runPlanCommand(args.slice(1), io);
+  if (command === "work") return runWorkCommand(args.slice(1), io);
   if (command === "model") return runModelCommand(args.slice(1), io);
   if (command === "workspace") return runWorkspaceCommand(args.slice(1), io);
   if (command === "agent" || command === "assignment")

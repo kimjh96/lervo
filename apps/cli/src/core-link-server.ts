@@ -16,10 +16,13 @@ import { DecoderTable } from "./core-link-decoder-table.js";
 import type { CoreLinkHandlers } from "./core-link-handlers.js";
 import { lines } from "./core-link-lines.js";
 import { ListChangeLink } from "./core-link-list-change-link.js";
-import { DECODER_ROOM_WAIT_MS, ROOM_RESTORE_WAIT_MS, within } from "./core-link-wait.js";
+import { PUSHED_AT_ONCE, TurnPushLink } from "./core-link-turn-push.js";
+import { DECODER_ROOM_WAIT_MS, within } from "./core-link-wait.js";
 import { failedResponse, startedResponse } from "./core-link-responses.js";
+import type { RoomDelivery } from "./room-delivery.js";
+import { CoreLinkWork } from "./core-link-work.js";
 import { coreLinkRooms } from "./core-link-rooms.js";
-import { type RoomLink, type RoomOutput, roomReads } from "./room-link.js";
+import { type RoomLink, roomReads } from "./room-link.js";
 import { roomTranscriptContent } from "./room-transcript-content.js";
 import { TurnUsageQueue } from "./core-link-usage-queue.js";
 
@@ -49,6 +52,9 @@ export class CoreLinkServer {
   private readonly pending = new Set<Promise<void>>();
   private readonly rooms: RoomLink;
   private readonly changes: ListChangeLink;
+  private readonly turns: TurnPushLink;
+  /** The records of work and the turns they start (ADR-0700). */
+  private readonly work: CoreLinkWork;
   readonly usage: TurnUsageQueue;
 
   constructor(
@@ -59,16 +65,14 @@ export class CoreLinkServer {
       this.handlers.recordTurnUsage(sessionId, accounting, usage),
     );
     this.changes = new ListChangeLink(handlers.watchListChanges, write);
-    this.rooms = coreLinkRooms(handlers, (task) => this.wait(task));
+    this.work = new CoreLinkWork(handlers, (task) => this.wait(task));
+    this.turns = new TurnPushLink(this.work.watchTurns(), write, this.work.reported);
+    this.rooms = coreLinkRooms(handlers, this.work, (task) => this.wait(task));
   }
 
   /** Serves until the input ends or a malformed line arrives, then lets running commands finish. */
   async serve(input: AsyncIterable<Uint8Array | string>): Promise<CoreLinkEnd> {
     let end: CoreLinkEnd = "input_closed";
-    // What the process before this one left is read before the first request, so a turn that
-    // ends at once finds the answer it owes. The wait is bounded: a file that cannot be read
-    // never holds the link, and the room then starts from nothing, as it did before.
-    await within(this.rooms.restored, ROOM_RESTORE_WAIT_MS);
     for await (const line of lines(input)) {
       if (line === null || !this.receive(line)) {
         end = "message_invalid";
@@ -76,6 +80,7 @@ export class CoreLinkServer {
       }
     }
     this.changes.stop();
+    this.turns.stop();
     await Promise.allSettled([...this.pending]);
     await this.usage.idle();
     return end;
@@ -116,9 +121,20 @@ export class CoreLinkServer {
       case "changes.watch":
         this.respond(request.id, () => this.changes.watching());
         return;
+      case "turns.watch":
+      case "turns.report":
+        this.respond(request.id, () => this.turns.answer(request));
+        return;
+      case "session.stopped":
+        // The session host stopped the provider itself, so the turn's end says it was stopped.
+        for (const decoder of this.decoders.ofSession(request.sessionId as string))
+          if (interruptsTurns(decoder)) decoder.interrupt();
+        this.respond(request.id, () => this.work.stopped(request.sessionId as string));
+        return;
       case "session.exited":
         this.decoders.sessionExited(request.sessionId as string);
         this.rooms.exited(request.sessionId as string);
+        this.work.exited(request.sessionId as string);
         this.respond(request.id, () =>
           this.handlers.recordSessionExit(
             request.sessionId as string,
@@ -139,9 +155,7 @@ export class CoreLinkServer {
       this.respond(request.id, answer.run);
       return;
     }
-    // A joined agent's session is one more place its conversation's mentions reach.
     const joins = request.command === "room.join";
-    if (joins) this.rooms.joining(arguments_);
     this.track(request.id, async () => {
       const started = await answer.run();
       if (joins) this.rooms.joined();
@@ -255,13 +269,13 @@ export class CoreLinkServer {
         if (pending.length > 0 && reportsUsage(existing))
           this.usage.push(request.sessionId, existing.usageAccounting(), pending);
         this.decoders.setReads(decoderId, reads);
-        this.openedOnce(request.id, known);
+        this.openedOnce(request, known);
         return;
       }
       this.decoders.open(decoderId, this.handlers.createDecoder(request.provider as string));
       const known = typeof request.sessionId === "string" ? this.name(decoderId, request) : null;
       this.decoders.setReads(decoderId, reads);
-      this.openedOnce(request.id, known);
+      this.openedOnce(request, known);
     } catch (error) {
       this.fail(request.id, error);
     }
@@ -273,9 +287,30 @@ export class CoreLinkServer {
    * after this answer, so a turn that ends at once is routed, as is one a restart's reopening
    * sends again. Other requests are answered meanwhile.
    */
-  private openedOnce(id: number, known: Promise<void> | null): void {
-    if (known === null) this.decoded(id, []);
-    else this.wait(within(known, DECODER_ROOM_WAIT_MS).then(() => this.decoded(id, [])));
+  private openedOnce(request: Request, known: Promise<void> | null): void {
+    const decoder = this.decoders.get(request.decoderId as string);
+    const stops = request.stopInput === true && decoder !== undefined && interruptsTurns(decoder);
+    const extras = stops ? { stopInput: Buffer.from(decoder.stopInput()).toString("base64") } : {};
+    const answer = () => this.decoded(request.id, [], extras);
+    if (known === null) answer();
+    else this.wait(within(known, DECODER_ROOM_WAIT_MS).then(answer));
+  }
+
+  /** The owner's answer to a question with choices. */
+  private answerQuestion(request: Request, decoder: HostedStreamDecoder): void {
+    const answers = request.answers as Record<string, string>;
+    const answered = answersQuestions(decoder)
+      ? decoder.answer(request.requestId as string, answers)
+      : null;
+    if (answered === null || answered.input.length === 0) {
+      const code = answered === null ? "questions_unsupported" : "question_not_open";
+      this.fail(request.id, { code });
+      return;
+    }
+    const session = this.decoders.sessionOf(request.decoderId as string);
+    this.work.answered(session, request.messageId as string | undefined, answers);
+    const input = Buffer.from(answered.input).toString("base64");
+    this.decoded(request.id, answered.events, { input });
   }
 
   private decode(request: Request): void {
@@ -301,31 +336,15 @@ export class CoreLinkServer {
         this.fail(request.id, { code: "images_unsupported" });
         return;
       }
-      const shown = this.rooms.sent(
-        decoderId,
-        this.decoders.sessionOf(decoderId),
-        request.deliveryId as string | undefined,
-        sent.events,
-      );
-      this.decoded(request.id, shown, { input: Buffer.from(sent.input).toString("base64") });
+      const sessionId = this.decoders.sessionOf(decoderId);
+      const ids = request as { deliveryId?: string; messageId?: string };
+      const shown = this.rooms.sent(decoderId, sessionId, ids.deliveryId, sent.events);
+      const input = Buffer.from(sent.input).toString("base64");
+      this.work.sent(sessionId, ids, text, () => this.decoded(request.id, shown, { input }));
       return;
     }
     if (request.kind === "decoder.answer") {
-      if (!answersQuestions(decoder)) {
-        this.fail(request.id, { code: "questions_unsupported" });
-        return;
-      }
-      const answered = decoder.answer(
-        request.requestId as string,
-        request.answers as Record<string, string>,
-      );
-      if (answered.input.length === 0) {
-        this.fail(request.id, { code: "question_not_open" });
-        return;
-      }
-      this.decoded(request.id, answered.events, {
-        input: Buffer.from(answered.input).toString("base64"),
-      });
+      this.answerQuestion(request, decoder);
       return;
     }
     if (request.kind === "decoder.interrupt") {
@@ -333,6 +352,7 @@ export class CoreLinkServer {
         this.fail(request.id, { code: "interrupt_unsupported" });
         return;
       }
+      this.work.interrupted(this.decoders.sessionOf(decoderId));
       const stopping = decoder.interrupt();
       this.decoded(request.id, stopping.events, {
         input: Buffer.from(stopping.input).toString("base64"),
@@ -340,27 +360,26 @@ export class CoreLinkServer {
       return;
     }
     const output = decoder.output(Buffer.from(request.data as string, "base64"));
-    // What the provider repeated proves which deliveries reached it, before the room goes on.
-    if (reportsReceipts(decoder)) {
-      const texts = decoder.takeReceived();
-      this.rooms.received(this.decoders.sessionOf(decoderId), texts);
-    }
+    // Nothing waits on what the provider repeats, and an unread list would only grow.
+    if (reportsReceipts(decoder)) decoder.takeReceived();
     const background = this.decoders.takeBackground(decoderId);
     const activity = this.decoders.takeActivity(decoderId);
-    const routed = this.rooms.output(decoderId, this.decoders.sessionOf(decoderId), output);
+    const session = this.decoders.sessionOf(decoderId);
+    const due = this.work.due(session, decoder, output, background);
+    const routed = this.rooms.output(decoderId, session, output);
     const replies = answersQuestions(decoder) ? decoder.takeReplies() : new Uint8Array();
     const input = replies.length === 0 ? undefined : Buffer.from(replies).toString("base64");
-    const answer = (room: RoomOutput) =>
-      this.decoded(request.id, room.events, {
+    const answer = (turns: readonly RoomDelivery[]) =>
+      this.decoded(request.id, [...this.work.lines(session), ...routed.events], {
         input,
-        deliveries: room.deliveries,
+        deliveries: [...routed.deliveries, ...turns].slice(0, PUSHED_AT_ONCE),
         background,
         activity,
       });
-    // The end of a delivered turn is answered once its claim is written. The session host
+    // The end of a turn is answered once what it does to the records is written. The session host
     // sends a decoder's next request only after this answer, so the decoder's order holds.
-    if (routed.settled === undefined) answer(routed);
-    else this.wait(routed.settled.then(answer, () => answer({ events: output })));
+    if (due === null) answer([]);
+    else this.wait(due.catch(() => []).then(answer));
     // Usage leaves the decoder after the events are answered: to the queue for a named session,
     // and held, bounded, for one the session host has not named yet.
     if (!reportsUsage(decoder)) return;

@@ -86,6 +86,8 @@ export function staleWorkstreamEntryCount(
 
 export function formatCompactTerminalPreamble(input: {
   publicationLanguage: string;
+  /** ADR-0700: how much work the agent has; near the top, so no cut ever leaves it out. */
+  workHeadline?: string | null;
   attention: OperatingAttentionReportV1;
   /** Synchronous declaration contract, used only while no background owner is running. */
   declarationInstruction: string;
@@ -123,6 +125,7 @@ export function formatCompactTerminalPreamble(input: {
     .slice(0, 5);
   return [
     TERMINAL_AGENTS_POINTER,
+    ...(input.workHeadline == null ? [] : [input.workHeadline]),
     terminalPublicationInstruction(input.publicationLanguage),
     ...formatTerminalWorkspaceContext(input.workspaceBinding ?? null),
     ...(blocking.length === 0
@@ -205,7 +208,7 @@ export function formatDegradedTerminalContext(
       : reason === "knowledge_inspection_failed"
         ? "knowledge checks were skipped this turn."
         : "full context preparation or recording did not finish this turn.";
-  const notice = `Lervo context degraded (${reason}); ${skipped}`;
+  const notice = `Lervo context degraded (${reason}); ${skipped} An agent's work is not shown: \`lervo work list\`.`;
   const optional =
     workspaceBinding?.executionKind === "worker"
       ? lines

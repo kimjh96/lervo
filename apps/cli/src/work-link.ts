@@ -1,0 +1,375 @@
+// The core link's side of work records (ADR-0700): what it hears of each session's turns goes to
+// the work room, and the turns the room asks for go to the app. An app that asked for them gets them
+// by themselves; until then they ride the answer to whatever a session writes.
+import type { HostedDecodedEvent, HostedTurnEnd } from "@lervo/adapter-contract";
+
+import type { TurnReport, TurnWatch, WatchedSessions } from "./core-link-turn-push.js";
+import type { RoomContext, RoomDelivery } from "./room-delivery.js";
+import { followTurn } from "./room-turn.js";
+import type { WorkArrival } from "./work-arrivals.js";
+import type { WorkLinkPorts, WorkLinkRoom, WorkNotice } from "./work-link-ports.js";
+import { beginning, isInactive, keyOf, OwnerMessages } from "./work-messages.js";
+import { callOf } from "./work-room-deliveries.js";
+import { type SessionEnd, WorkSession } from "./work-session.js";
+
+export type { NoticeShown, WorkLinkPorts, WorkLinkRoom, WorkNotice } from "./work-link-ports.js";
+
+type End = HostedTurnEnd | { readonly kind: "cut_off" };
+type Session = WorkSession<End>;
+
+/** The number the app gives a message of the owner's, and the record it makes. */
+const MESSAGE = /^msg_([a-f0-9]{24})$/u;
+const isMessage = (id: string): boolean => MESSAGE.test(id);
+const itemOfMessage = (id: string): string => `pli_${MESSAGE.exec(id)![1]!}`;
+const messageOfItem = (id: string): string => id.replace(/^pli_/u, "msg_");
+
+type Push = (turns: readonly RoomDelivery[]) => void;
+
+export class WorkLink {
+  private readonly sessions = new Map<string, Session>();
+  /** Agents whose stop could not be saved: nothing starts for them from here. */
+  private readonly unsaved = new Set<string>();
+  /** What arrives is passed on in order; each step settles before the next starts. */
+  private last: Promise<unknown> = Promise.resolve();
+  private push: Push | null = null;
+  private stopWatch: (() => void) | null = null;
+  private stopTimer: (() => void) | null = null;
+  private readonly messages: OwnerMessages;
+  /** This app numbers the owner's messages, so a text without a number is not the owner's. */
+  private numbered = false;
+  private readonly toldInactive = new Set<string>();
+
+  constructor(
+    private readonly room: WorkLinkRoom,
+    private readonly contextOf: (sessionId: string) => Promise<RoomContext | null>,
+    private readonly ports: WorkLinkPorts,
+  ) {
+    this.messages = new OwnerMessages({
+      arrivals: ports.arrivals,
+      newItemId: () => ports.newItemId(),
+      contextOf,
+      record: (...of) => room.ownerWrote(...of),
+      notGiven: (...of) => room.messageNotGiven(...of),
+      given: async (arrival) => ports.given?.(arrival) ?? false,
+      unsure: ({ sessionId, itemId, text }) =>
+        ports.notice(sessionId, "work_message_unsure", {
+          text: beginning(text),
+          message: messageOfItem(itemId),
+        }),
+      unrecorded: ({ sessionId }) => ports.notice(sessionId, "work_message_unrecorded"),
+    });
+  }
+
+  private inOrder<T>(work: () => Promise<T>): Promise<T> {
+    const done = this.last.then(work);
+    this.last = done.catch(() => undefined);
+    return done;
+  }
+
+  /** Settles when everything that arrived before was passed on. */
+  settled(): Promise<void> {
+    return this.inOrder(async () => undefined);
+  }
+
+  private of(sessionId: string): Session {
+    const known = this.sessions.get(sessionId) ?? new WorkSession<End>();
+    this.sessions.set(sessionId, known);
+    return known;
+  }
+
+  /** Passes something on; tried once more when it could not be saved, and then shown. */
+  private with(
+    sessionId: string,
+    unsaved: WorkNotice,
+    work: (context: RoomContext) => Promise<void>,
+  ): Promise<boolean> {
+    return this.inOrder(() => this.pass(sessionId, unsaved, work)).catch(() => false);
+  }
+
+  private async pass(
+    sessionId: string,
+    unsaved: WorkNotice,
+    work: (context: RoomContext) => Promise<void>,
+  ): Promise<boolean> {
+    let context: RoomContext | null = null;
+    for (let tries = 1; ; tries += 1)
+      try {
+        context = await this.contextOf(sessionId);
+        if (context !== null) await work(context);
+        return true;
+      } catch (error) {
+        if (isInactive(error)) this.tellInactive(sessionId, context);
+        else if (tries === 1) continue;
+        else this.ports.notice(sessionId, unsaved);
+        return false;
+      }
+  }
+
+  /** Once in a conversation: until the next start of the core nothing changes it. */
+  private tellInactive(sessionId: string, context: RoomContext | null): void {
+    if (this.toldInactive.has(sessionId)) return;
+    this.toldInactive.add(sessionId);
+    const root = context?.repositoryRoot;
+    const reason = root === undefined ? null : (this.ports.notRaised?.(root) ?? null);
+    this.ports.notice(sessionId, "work_inactive", reason === null ? undefined : { reason });
+  }
+
+  /** The owner's message gets its record, and stays kept until a turn ended after it. */
+  private async ownerWrote(
+    arrival: WorkArrival,
+    before: ReadonlyMap<string, string>,
+  ): Promise<void> {
+    const { sessionId, busy, itemId } = arrival;
+    let inactive = false;
+    this.unsaved.delete(sessionId);
+    const passed = await this.pass(sessionId, "work_message_unrecorded", async (context) => {
+      this.unsaved.delete(keyOf(context));
+      await this.messages.later(before, keyOf(context), "message").catch(() => undefined);
+      try {
+        await this.room.ownerWrote(context, sessionId, busy, { itemId });
+      } catch (error) {
+        inactive = isInactive(error);
+        throw error;
+      }
+    });
+    if (passed) this.messages.recorded(arrival);
+    // A repository whose records are not active has none to write, now or later.
+    else if (inactive) await this.messages.dropped(arrival);
+    else this.messages.unrecorded(arrival);
+  }
+
+  /** Whether a turn of the session runs, as this process saw it. */
+  runs(sessionId: string): boolean {
+    return this.sessions.get(sessionId)?.running === true;
+  }
+
+  /**
+   * A turn is written to the session: a call, or the owner's own words. Answers when the words are
+   * kept on disk; null when nothing is.
+   */
+  sent(
+    sessionId: string,
+    deliveryId: string | undefined,
+    owner: boolean,
+    text = "",
+    messageId?: string,
+  ): Promise<void> | null {
+    const session = this.of(sessionId);
+    this.numbered ||= messageId !== undefined;
+    // An app that numbers the owner's messages numbers all of them, and nothing else.
+    const owners = messageId !== undefined || (owner && !this.numbered);
+    if (!owners && (deliveryId === undefined || callOf(deliveryId) === null)) return null;
+    // An app that numbers messages says first what became of those a core before this one left.
+    if (messageId === undefined)
+      void this.inOrder(() => this.messages.lookAtLeft([])).catch(() => undefined);
+    // A stopped turn is over for the owner, though its end is still to come.
+    const { busy } = session;
+    session.gave(messageId ?? deliveryId ?? null);
+    if (owners) {
+      const before = this.messages.before();
+      const kept = this.messages.keep(
+        { sessionId, busy, saidAt: new Date(this.ports.now()).toISOString(), text },
+        messageId === undefined ? undefined : itemOfMessage(messageId),
+      );
+      void this.inOrder(async () => this.ownerWrote(await kept, before)).catch(() => undefined);
+      return this.ports.arrivals === undefined ? null : kept.then(() => undefined);
+    }
+    void this.with(sessionId, "work_call_unrecorded", (context) =>
+      this.room.began(context, sessionId, deliveryId!),
+    );
+    return null;
+  }
+
+  /**
+   * What a session wrote: how its turns ended, and how many commands and subagents it runs when
+   * that changed. Answers the turns that ride this answer.
+   */
+  async output(
+    sessionId: string,
+    events: readonly HostedDecodedEvent[],
+    ends: readonly HostedTurnEnd[],
+    tasks: number | null,
+  ): Promise<readonly RoomDelivery[]> {
+    const session = this.of(sessionId);
+    const had = session.tasks;
+    if (tasks !== null) session.tasks = tasks;
+    for (const event of events) followTurn(session.turn, event);
+    if (events.some((event) => event.kind === "status" && event.event === "turn_started"))
+      session.began();
+    const due: RoomDelivery[] = [];
+    for (const end of ends) due.push(...(await this.ended(sessionId, session, end)));
+    if (ends.length === 0 && had > 0 && session.tasks === 0)
+      due.push(
+        ...(await this.turned(sessionId, (context) =>
+          this.room.backgroundEnded(context, sessionId),
+        )),
+      );
+    return this.given(due);
+  }
+
+  private ended(sessionId: string, session: Session, end: End): Promise<readonly RoomDelivery[]> {
+    const ended = { end, text: session.turn.last, background: session.tasks > 0 };
+    session.turn.last = null;
+    if (end.kind !== "cut_off")
+      void this.inOrder(() => this.messages.turnEnded(sessionId)).catch(() => undefined);
+    // The stopped turn says nothing more, but what waited for its last words may start now.
+    return session.ended(ended)
+      ? this.judged(sessionId, ended)
+      : this.inOrder(() => this.room.due()).catch(() => []);
+  }
+
+  private judged(sessionId: string, ended: SessionEnd<End>): Promise<readonly RoomDelivery[]> {
+    const before = this.messages.before();
+    return this.turned(sessionId, async (context) => {
+      // An older app tells of a stop only by how the turn ended.
+      if (ended.end.kind === "stopped")
+        await this.messages.later(before, keyOf(context), "stop").catch(() => undefined);
+      return this.room.ended(context, sessionId, ended);
+    });
+  }
+
+  /** What a turn's end sets off; an end that could not be saved is tried once more, and shown. */
+  private async turned(
+    sessionId: string,
+    work: (context: RoomContext) => Promise<readonly RoomDelivery[]>,
+  ): Promise<readonly RoomDelivery[]> {
+    let due: readonly RoomDelivery[] = [];
+    await this.with(sessionId, "work_turn_unrecorded", async (context) => {
+      due = await work(context);
+    });
+    return due;
+  }
+
+  /** How the app says a call, or a message of the owner's, went. */
+  async reported(report: TurnReport): Promise<boolean> {
+    const { deliveryId, outcome } = report;
+    const held = [...this.sessions].find(([, session]) => session.holds(deliveryId))?.[0];
+    const sessionId = report.sessionId ?? held ?? null;
+    const session = sessionId === null ? undefined : this.sessions.get(sessionId);
+    const late = outcome === "written" ? null : (session?.notGiven(deliveryId) ?? null);
+    const known = await this.inOrder(() => this.passReport({ ...report, sessionId }));
+    if (late !== null) this.give(await this.judged(sessionId!, late));
+    // The agent may be free for what waited.
+    else if (outcome !== "written") await this.look();
+    return known;
+  }
+
+  private async passReport(report: TurnReport): Promise<boolean> {
+    const { deliveryId, sessionId, outcome } = report;
+    if (!isMessage(deliveryId)) return this.room.reported(report);
+    const context = sessionId === null ? null : await this.contextOf(sessionId);
+    if (sessionId === null || context === null) return false;
+    const itemId = itemOfMessage(deliveryId);
+    if (outcome === "returned") await this.room.messageReturned(context, sessionId, itemId);
+    if (outcome === "unknown") await this.room.messageNotGiven(context, itemId);
+    await this.messages.reported(sessionId, itemId, outcome);
+    return true;
+  }
+
+  /**
+   * The owner pressed stop, whether a turn runs or not. The agent is held from now on; answers
+   * whether that was saved. An unsaved stop holds in this process until the owner writes.
+   */
+  stop(sessionId: string): Promise<boolean> {
+    const session = this.of(sessionId);
+    session.stop();
+    const before = this.messages.before();
+    void this.inOrder(() => this.messages.lookAtLeft([sessionId])).catch(() => undefined);
+    return this.inOrder(() => {
+      // Held by its session too, for a conversation that cannot be read.
+      this.unsaved.add(sessionId);
+      return this.pass(sessionId, "work_stop_unsaved", async (context) => {
+        this.unsaved.add(keyOf(context));
+        await this.messages.later(before, keyOf(context), "stop");
+        await this.room.stopped(context);
+        this.unsaved.delete(keyOf(context));
+        this.unsaved.delete(sessionId);
+      });
+    });
+  }
+
+  /** {@link WorkLinkRoom.lastWorked} */
+  lastWorked(...of: Parameters<WorkLinkRoom["lastWorked"]>): Promise<string | null> {
+    return this.room.lastWorked(...of);
+  }
+
+  /** The session's process ended; a turn it was in was cut off. */
+  exited(sessionId: string): void {
+    const session = this.sessions.get(sessionId);
+    this.sessions.delete(sessionId);
+    // Its process may have ended before it read them.
+    void this.inOrder(() => this.messages.exited(sessionId)).catch(() => undefined);
+    if (session?.running !== true) return;
+    void this.judged(sessionId, {
+      end: { kind: "cut_off" },
+      text: session.turn.last,
+      background: false,
+    })
+      .then((due) => this.given(due))
+      .catch(() => undefined);
+  }
+
+  /** The app asks for the turns the core starts by itself. */
+  watch(push: Push, sessions: WatchedSessions): TurnWatch {
+    this.push = push;
+    this.numbered ||= sessions.messageIds === true;
+    void this.inOrder(async () => {
+      await this.messages.lookAtLeft([...sessions.running, ...sessions.unknown]);
+      for (const sessionId of sessions.running) this.of(sessionId).began();
+      // The app may not have listed a turn whose answer from here is still on its way.
+      const known = [...this.sessions].flatMap(([id, { running }]) => (running ? [id] : []));
+      const running = [...new Set([...sessions.running, ...known])];
+      this.give(await this.room.cutOff({ running, unknown: sessions.unknown }));
+      this.stopWatch = await this.ports.watchRecords(() => void this.look());
+      await this.arm();
+    }).catch(() => undefined);
+    return {
+      reported: (report) => this.reported(report),
+      stop: () => {
+        this.push = null;
+        this.stopWatch?.();
+        this.stopTimer?.();
+        this.stopWatch = null;
+        this.stopTimer = null;
+      },
+    };
+  }
+
+  /** The records changed, or a limit was reset: what is due now goes to the app. */
+  private look(): Promise<void> {
+    return this.inOrder(async () => {
+      if (this.push === null) return;
+      this.give(await this.room.due());
+      await this.arm();
+    });
+  }
+
+  /** The one timer there is: the reset time a provider named. */
+  private async arm(): Promise<void> {
+    this.stopTimer?.();
+    this.stopTimer = null;
+    const reset = await this.room.nextReset();
+    if (reset === null || this.push === null) return;
+    const delay = Math.max(0, Date.parse(reset) - this.ports.now());
+    this.stopTimer = this.ports.schedule(() => void this.look(), delay);
+  }
+
+  private give(turns: readonly RoomDelivery[]): void {
+    const free = this.free(turns);
+    if (free.length > 0) this.push?.(free);
+  }
+
+  /** The turns of agents whose stop is not waiting to be saved. */
+  private free(turns: readonly RoomDelivery[]): readonly RoomDelivery[] {
+    return turns.filter(
+      (turn) => !this.unsaved.has(keyOf(turn)) && !this.unsaved.has(turn.sessionId ?? ""),
+    );
+  }
+
+  /** What rides this answer: nothing when the app has them already. */
+  private given(turns: readonly RoomDelivery[]): readonly RoomDelivery[] {
+    if (this.push === null) return this.free(turns);
+    this.give(turns);
+    return [];
+  }
+}

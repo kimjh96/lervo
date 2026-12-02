@@ -1,0 +1,368 @@
+import { PLAN_ITEM_ID } from "./plan-ledger.js";
+
+/**
+ * ADR-0700: one record for one piece of work. A change to a record calls an agent; text never does.
+ * This module holds the record, its fold, and the reads every move needs. It decides nothing.
+ */
+export interface WorkAgent {
+  readonly kind: "agent";
+  readonly agentId: string;
+  /** The conversation that does the work, so two conversations of one agent never both do it. */
+  readonly workspaceId: string;
+}
+export type WorkParty = WorkAgent | { readonly kind: "owner" };
+export const OWNER: WorkParty = Object.freeze({ kind: "owner" });
+
+export type WorkVerdict = "approve" | "problem";
+
+export interface WorkResult {
+  readonly commit: string | null;
+  readonly branch: string | null;
+  readonly verdict: WorkVerdict | null;
+  /** Finds the final message in its transcript; the record holds no text. */
+  readonly messageDigest: string | null;
+}
+
+/** `aside` ends the work but leaves the plan item open, with no worker. */
+export type WorkState = "open" | "done" | "cancelled" | "aside";
+
+export interface WorkRecord {
+  readonly itemId: string;
+  /** One more than the change before it; a change from an older copy never applies. */
+  readonly revision: number;
+  readonly title: string;
+  readonly doneWhen: string;
+  readonly requester: WorkParty;
+  readonly worker: WorkAgent;
+  /** Whose move it is. */
+  readonly with: WorkParty;
+  /** The record the requester was working on when it assigned this one. */
+  readonly parentId: string | null;
+  /** Records that must end first, beside the work assigned under this one. */
+  readonly after: readonly string[];
+  readonly state: WorkState;
+  readonly result: WorkResult | null;
+  /** The worker was given the record once more and has brought nothing new since. */
+  readonly again: boolean;
+  /** Who was asked, and who handed the record over, since anything new came. */
+  readonly askedOf: readonly WorkParty[];
+  readonly handedBy: readonly WorkParty[];
+  /** Who sent the record back, and the last commit that was new then, if any. */
+  readonly sentBack: {
+    readonly commit: string | null;
+    readonly by: readonly WorkParty[];
+  } | null;
+  /** A question waits for its answer. */
+  readonly question: boolean;
+  /** A problem below, or the owner's word: its worker is called although it waits for work. */
+  readonly urgent: boolean;
+  /**
+   * Whose move it was when the owner stopped it: only a turn the owner's next message starts may
+   * take it up again.
+   */
+  readonly stopped: WorkAgent | null;
+  /** The record whose result this one reviews. */
+  readonly reviews: string | null;
+  /** Every verdict this review gave; one stays also when the review is sent back or dropped. */
+  readonly verdicts: readonly {
+    readonly by: WorkAgent;
+    readonly verdict: WorkVerdict;
+    readonly commit: string | null;
+    readonly at: string;
+  }[];
+  /** The latest revision that calls whoever has the move. */
+  readonly callRevision: number;
+  readonly createdAt: string;
+}
+
+export type WorkCause =
+  | "assigned"
+  | "added"
+  | "done"
+  | "asked"
+  | "answered"
+  | "returned"
+  | "again"
+  | "up"
+  | "ready"
+  | "problem"
+  | "stopped"
+  | "limited"
+  | "dropped"
+  | "handed"
+  | "gone"
+  | "closed";
+
+export interface WorkChange {
+  readonly record: WorkRecord;
+  readonly cause: WorkCause;
+  /** Who made the change: the agent whose move or turn it was, or the owner. */
+  readonly by: WorkParty;
+  /** When it was written; the store adds it. */
+  readonly occurredAt?: string;
+  /** The owner's message that made the change. */
+  readonly message?: { readonly id: string };
+}
+
+/** A call no session took. A `final` one is offered again only by a later revision. */
+export interface WorkUndelivered {
+  readonly revision: number;
+  readonly code: string;
+  readonly final: boolean;
+}
+
+/** May already be written, the owner stopped it, or it is the owner's own: never offered by itself. */
+const FINAL_CODES: ReadonlySet<string> = new Set(["unknown", "owner_stopped", "message_returned"]);
+
+/**
+ * Why an agent's conversation starts nothing: the owner stopped it, a usage limit is reached, or it
+ * is gone.
+ */
+export interface WorkHold {
+  readonly agentId: string;
+  readonly workspaceId: string;
+  readonly reason: "stopped" | "limited" | "gone";
+  /** The reset time the provider named, for `limited` only; null when it named none. */
+  readonly until: string | null;
+}
+
+export type WorkLedgerEvent =
+  | { readonly type: "plan.work.changed"; readonly payload: WorkChange }
+  | {
+      readonly type: "plan.work.called";
+      readonly payload: {
+        readonly itemId: string;
+        readonly revision: number;
+        readonly providerSessionDigest?: string | null;
+      };
+    }
+  | {
+      readonly type: "plan.work.undelivered";
+      readonly payload: {
+        readonly itemId: string;
+        readonly revision: number;
+        readonly code: string;
+      };
+    }
+  | {
+      readonly type: "plan.work.held";
+      readonly payload: {
+        readonly agentId: string;
+        readonly workspaceId: string;
+        readonly reason: WorkHold["reason"] | null;
+        readonly until: string | null;
+      };
+    };
+
+export interface WorkLedger {
+  readonly records: ReadonlyMap<string, WorkRecord>;
+  /** The latest revision of each record that reached its session. */
+  readonly called: ReadonlyMap<string, number>;
+  /**
+   * The last call each session took, by the digest of its provider session: what its turn is for.
+   * The session that took one last is the last.
+   */
+  readonly sessions: ReadonlyMap<string, { readonly itemId: string; readonly revision: number }>;
+  readonly undelivered: ReadonlyMap<string, WorkUndelivered>;
+  /** Who made each record's last change. */
+  readonly causedBy: ReadonlyMap<string, WorkParty>;
+  /** When each record last changed. */
+  readonly changedAt: ReadonlyMap<string, string>;
+  readonly holds: ReadonlyMap<string, WorkHold>;
+  /** The change each of the owner's messages made, so one is recorded once. */
+  readonly messages: ReadonlyMap<string, { readonly itemId: string; readonly revision: number }>;
+}
+
+export const EMPTY_WORK_LEDGER: WorkLedger = Object.freeze({
+  records: new Map(),
+  called: new Map(),
+  sessions: new Map(),
+  undelivered: new Map(),
+  causedBy: new Map(),
+  changedAt: new Map(),
+  holds: new Map(),
+  messages: new Map(),
+});
+
+export function partyKey(party: WorkParty): string {
+  return party.kind === "owner" ? "owner" : `${party.agentId}\0${party.workspaceId}`;
+}
+
+export function sameParty(left: WorkParty, right: WorkParty): boolean {
+  return partyKey(left) === partyKey(right);
+}
+
+export function sameAgent(left: WorkParty, right: WorkParty): boolean {
+  return left.kind === "agent" && right.kind === "agent" && left.agentId === right.agentId;
+}
+
+/**
+ * Applies events in order. A change that is not exactly the next revision of its record was made
+ * from an old copy and never applies, and nothing changes a record that has ended.
+ */
+export function foldWorkLedger(
+  events: Iterable<WorkLedgerEvent>,
+  base: WorkLedger = EMPTY_WORK_LEDGER,
+): WorkLedger {
+  const records = new Map(base.records);
+  const called = new Map(base.called);
+  const sessions = new Map(base.sessions);
+  const undelivered = new Map(base.undelivered);
+  const causedBy = new Map(base.causedBy);
+  const changedAt = new Map(base.changedAt);
+  const holds = new Map(base.holds);
+  const messages = new Map(base.messages);
+  for (const event of events) {
+    if (event.type === "plan.work.held") {
+      const { agentId, workspaceId, reason, until } = event.payload;
+      const key = partyKey({ kind: "agent", agentId, workspaceId });
+      if (reason === null) holds.delete(key);
+      else holds.set(key, { agentId, workspaceId, reason, until });
+      continue;
+    }
+    if (event.type === "plan.work.called") {
+      const { itemId, revision, providerSessionDigest } = event.payload;
+      if (revision > (called.get(itemId) ?? 0)) called.set(itemId, revision);
+      if (providerSessionDigest) {
+        sessions.delete(providerSessionDigest);
+        sessions.set(providerSessionDigest, { itemId, revision });
+      }
+      const missed = undelivered.get(itemId);
+      // A call that was returned and offered again is given now; returned once more, it stays so.
+      if (missed !== undefined && missed.revision < revision) undelivered.delete(itemId);
+      else if (missed?.final === true && missed.revision === revision) undelivered.delete(itemId);
+      continue;
+    }
+    if (event.type === "plan.work.undelivered") {
+      const { itemId, revision, code } = event.payload;
+      const before = undelivered.get(itemId);
+      // What is said late of an earlier call says nothing of a later one.
+      if (revision < Math.max(before?.revision ?? 0, called.get(itemId) ?? 0)) continue;
+      const again = before?.revision === revision;
+      undelivered.set(itemId, { revision, code, final: again || FINAL_CODES.has(code) });
+      // Recorded as given when it was written, and then never got.
+      if (called.get(itemId) === revision) called.set(itemId, revision - 1);
+      continue;
+    }
+    const { record } = event.payload;
+    const current = records.get(record.itemId);
+    if (!PLAN_ITEM_ID.test(record.itemId) || record.revision !== (current?.revision ?? 0) + 1)
+      continue;
+    if (current !== undefined && current.state !== "open") continue;
+    records.set(record.itemId, record);
+    causedBy.set(record.itemId, event.payload.by);
+    changedAt.set(record.itemId, event.payload.occurredAt ?? record.createdAt);
+    const { message } = event.payload;
+    if (message === undefined) continue;
+    messages.set(message.id, { itemId: record.itemId, revision: record.revision });
+  }
+  return { records, called, sessions, undelivered, causedBy, changedAt, holds, messages };
+}
+
+/** Whether the work waits no longer: it ended, or its result waits for its requester. */
+export function workEnded(record: WorkRecord | undefined): boolean {
+  return record === undefined || record.state !== "open" || record.result !== null;
+}
+
+/** The records assigned while this one was worked on. */
+export function childrenOf(ledger: WorkLedger, itemId: string): WorkRecord[] {
+  return [...ledger.records.values()].filter((item) => item.parentId === itemId);
+}
+
+/** The work under the record, the reviews of that work, and what must end before the record. */
+export function linkedTo(ledger: WorkLedger, record: WorkRecord): WorkRecord[] {
+  const first = record.after
+    .map((itemId) => ledger.records.get(itemId))
+    .filter((item): item is WorkRecord => item !== undefined);
+  const under = childrenOf(ledger, record.itemId);
+  const reviewed = new Set(
+    under.filter(({ state }) => state === "open").map((item) => item.itemId),
+  );
+  const reviews = [...ledger.records.values()].filter(
+    (item) => item.reviews !== null && reviewed.has(item.reviews),
+  );
+  return [...new Set([...under, ...reviews, ...first])];
+}
+
+/** What the record still waits for. */
+export function waitingFor(ledger: WorkLedger, record: WorkRecord): WorkRecord[] {
+  return linkedTo(ledger, record).filter((item) => !workEnded(item));
+}
+
+/** The record and those above it, nearest first; a broken or circular chain ends. */
+export function withAncestors(ledger: WorkLedger, record: WorkRecord): WorkRecord[] {
+  const chain: WorkRecord[] = [];
+  const seen = new Set<string>();
+  for (let next: WorkRecord | undefined = record; next !== undefined;) {
+    if (seen.has(next.itemId)) break;
+    seen.add(next.itemId);
+    chain.push(next);
+    next = next.parentId === null ? undefined : ledger.records.get(next.parentId);
+  }
+  return chain;
+}
+
+export function partyGone(ledger: WorkLedger, party: WorkParty): boolean {
+  return ledger.holds.get(partyKey(party))?.reason === "gone";
+}
+
+export function inParties(parties: readonly WorkParty[], party: WorkParty): boolean {
+  return parties.some((item) => sameParty(item, party));
+}
+
+/** Who stands above the worker of a record and is still here, nearest first, the owner last. */
+export function partiesAbove(ledger: WorkLedger, record: WorkRecord): WorkParty[] {
+  const above: WorkParty[] = [];
+  for (const item of withAncestors(ledger, record)) {
+    if (sameParty(item.requester, record.worker) || partyGone(ledger, item.requester)) continue;
+    if (!inParties(above, item.requester)) above.push(item.requester);
+  }
+  return inParties(above, OWNER) ? above : [...above, OWNER];
+}
+
+/** Whether the requester sees this result with the record it assigned the work under. */
+export function shownWithParent(ledger: WorkLedger, record: WorkRecord): boolean {
+  const parent = record.parentId === null ? undefined : ledger.records.get(record.parentId);
+  return (
+    parent?.state === "open" &&
+    parent.result === null &&
+    sameParty(parent.worker, record.with) &&
+    sameParty(parent.with, record.with)
+  );
+}
+
+/**
+ * The results a turn for this record is shown, and accepts unless they are sent back: those of the
+ * work under it or, for a turn about a result, its reviews and the results that came with it.
+ */
+export function shownResults(ledger: WorkLedger, record: WorkRecord): WorkRecord[] {
+  const { itemId, parentId, result } = record;
+  return [...ledger.records.values()].filter(
+    (item) =>
+      item.itemId !== itemId &&
+      item.state === "open" &&
+      item.result !== null &&
+      sameParty(item.with, record.with) &&
+      (item.parentId === itemId ||
+        (result !== null &&
+          (item.reviews === itemId || (parentId !== null && item.parentId === parentId)))),
+  );
+}
+
+/** Whether a review's result is shown with the result it reviews, so it calls nobody by itself. */
+export function shownWithReviewed(ledger: WorkLedger, record: WorkRecord): boolean {
+  const reviewed = record.reviews === null ? undefined : ledger.records.get(record.reviews);
+  return (
+    reviewed?.state === "open" &&
+    reviewed.result !== null &&
+    sameParty(reviewed.with, record.with) &&
+    shownResults(ledger, reviewed).includes(record)
+  );
+}
+
+/** The reviews of a record that have no verdict yet. */
+export function openReviews(ledger: WorkLedger, itemId: string): WorkRecord[] {
+  return [...ledger.records.values()].filter(
+    (item) => item.reviews === itemId && item.state === "open" && item.result === null,
+  );
+}

@@ -133,7 +133,17 @@ const noticeMessages: Readonly<Record<string, MessageDescriptor>> = {
   core_decoding_failed: { id: "notice.core_decoding_failed" },
   core_link_unavailable: { id: "notice.core_link_unavailable" },
   provider_turn_failed: { id: "notice.provider_turn_failed" },
+  stop_failed: { id: "notice.stop_failed" },
+  stop_unkept: { id: "notice.stop_unkept" },
+  stop_unsaved: { id: "notice.stop_unsaved" },
+  stopped_with_work: { id: "notice.stopped_with_work" },
+  stopped_work_left: { id: "notice.stopped_work_left" },
   turn_stopped: { id: "notice.turn_stopped" },
+  turns_waiting: { id: "notice.turns_waiting" },
+  work_call_unrecorded: { id: "notice.work_call_unrecorded" },
+  work_inactive: { id: "notice.work_inactive" },
+  work_message_unrecorded: { id: "notice.work_message_unrecorded" },
+  work_stop_unsaved: { id: "notice.work_stop_unsaved" },
 };
 
 /**

@@ -44,15 +44,14 @@ The owner-turn assessment that already reads each owner turn and the preceding a
 By 2026-11-23 the Lervo ledger held 59 open items, many of them finished: merges and releases from earlier sessions. Nothing closed an item except `lervo plan close`, so every turn's plan lines showed stale work, and a Stop check over them would block every turn. The owner-turn assessment therefore also returns `closedPlanItems`, in the same call.
 
 - **What it reports.** A shown item the exchange finished (`done`) or replaced with another shown item (`superseded`), by its `p<n>` reference.
-- **Evidence by name.** A `done` close names the merged pull request number or the release tag that finished the work. The assessment never writes a commit hash (ADR-0608).
-- **Grounded in the exchange.** A close is permanent, so the evidence must appear in the owner turn or the preceding agent turn itself: a pull request as `#N`, `PR N` or `/pull/N`, a release as its exact tag. A number or tag the provider supplies on its own never closes an item.
+- **Evidence by name.** A `done` close names the release tag that finished the work, never a pull request ([ADR-0700](../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md)). The assessment never writes a commit hash (ADR-0608).
+- **Grounded in the exchange.** A close is permanent, so the evidence must appear in the owner turn or the preceding agent turn itself, as its exact tag. A tag the provider supplies on its own never closes an item.
 - **Lervo verifies.**
-  - A pull request number resolves to its merge commit on the integration branch (`origin/HEAD`, else `origin/main` or `origin/master`), by the subject alone that GitHub writes for a merge or a squash merge, in the latest 2,000 first-parent commits. That commit is recorded as `commit` evidence. Without an integration branch, no pull request resolves.
   - A release must be a tag of this repository.
   - Evidence may predate its item by at most a day, the time a named turn can wait in the queue. Older evidence belongs to other work.
 - **Supersede.** The replacement must be another shown item that stays open after the response, so two items never replace each other and the work never disappears.
   - Anything Lervo cannot observe leaves the item open. A statement in the conversation never closes an item.
-- **Bounds.** At most eight closes per turn, one per reference, and one item per pull request or tag. A malformed close, or one naming both a pull request and a tag, is dropped alone. A value that is not a list marks the parsed assessment `closedPlanItemsFailure: invalid`, closes nothing, and never fails rule capture.
+- **Bounds.** At most eight closes per turn, one per reference, and one item per tag. A malformed close, or one naming a pull request, is dropped alone. A value that is not a list marks the parsed assessment `closedPlanItemsFailure: invalid`, closes nothing, and never fails rule capture.
 - **Once per turn.** Closes come from the settling attempt only, like captured items.
 
 ## Items and states
@@ -130,14 +129,9 @@ ADR-0563 named five events. `plan.item.updated` was added so that a candidate ca
 
 ## Delivery
 
-Each terminal turn receives the confirmed open items as optional context lines: a count, then at most six items with in-progress items first. Candidates stay out until S3 confirms them.
-
-- Owner rules keep priority when the context budget is short.
-- The plan lines come after the find pointers, the governance check and the learned notice. Those lines are short, and each counts as shown only once it is delivered. The plan is on every turn and one `lervo plan list` away.
-- A ledger that cannot be read, such as before schema 9 is active, adds no lines and never fails a turn.
+A turn is not shown plan items. It is shown the agent's own [work records](work-records/commands.md#what-a-turn-is-shown) ([ADR-0700](../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md)). `lervo plan list` shows every open item.
 
 ## Known limits of S1
 
 - **Ledger read cost.** Every prompt folds all plan events again. The `events_type_seq` index keeps this cheap at today's sizes. A bounded snapshot of the fold is a follow-up before the ledger grows large.
-- **No delivery telemetry.** No record says whether the plan lines reached a turn. S3 needs that record.
 - **Rollback after activation.** A repository whose writer selected schema 9 cannot be opened by a CLI older than this release. A host rollback across the activation therefore needs the writer rolled back first (`lervo event-contract rollback`). This was already true when schema 8 was activated.

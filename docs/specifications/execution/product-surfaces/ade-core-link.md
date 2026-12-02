@@ -28,7 +28,7 @@ This specification defines the core link: the protocol between the ADE session h
 
 ## Requests and responses
 
-Every request carries a positive integer `id`, and the resident process answers each request exactly once with that `id`. One message answers no request and carries no `id`: `core.changed`, which the resident process sends only after `changes.watch` ("List changes").
+Every request carries a positive integer `id`, and the resident process answers each request exactly once with that `id`. Two messages answer no request and carry no `id`: `core.changed`, which the resident process sends only after `changes.watch` ("List changes"), and `core.turns`, which it sends only after `turns.watch` ([turns the core starts](ade-core-link/turns-the-core-starts.md)).
 
 | Request             | Purpose                                                                     | Answer                                                               |
 | ------------------- | --------------------------------------------------------------------------- | -------------------------------------------------------------------- |

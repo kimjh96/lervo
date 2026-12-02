@@ -14,6 +14,7 @@ import {
   assertConversationRetirable,
   hasConversationWorkspaceRecords,
   listConversationWorkspaceGenerations,
+  releaseConversationClaims,
   retireConversation,
   type AgentWorkspace,
 } from "@lervo/agent-workforce";
@@ -35,6 +36,11 @@ export interface ConversationRetirementEffects {
    * after a branch switch or a detached `HEAD`.
    */
   worktreeOf(root: string, conversationId: string): Promise<string | null>;
+  /**
+   * Ends the claims of a conversation that closes while its worktree stays, with nothing uncommitted
+   * in it. Its records stay until the worktree is gone.
+   */
+  release(root: string, conversationId: string): Promise<void>;
   /**
    * Releases the conversation's lease and removes its records once its worktree is gone. A
    * checkout that is still on disk or still registered refuses with `workspace_worktree_unresolved`.
@@ -88,6 +94,19 @@ export function conversationRetirementEffects(): ConversationRetirementEffects {
       if (path === undefined) return null;
       const real = await realpath(path).catch(() => null);
       return real !== null && (await registeredWorktrees(root)).has(real) ? real : null;
+    },
+    async release(root, conversationId) {
+      if (!(await hasConversationWorkspaceRecords(root, conversationId))) return;
+      const storage = await openProjectStorage(root);
+      try {
+        await releaseConversationClaims({
+          repositoryRoot: root,
+          conversationId,
+          recordEvent: (event) => recordWorkforceEvent(storage, event),
+        }).catch((error: unknown) => asCommandFailure(error, conversationId));
+      } finally {
+        await storage.close();
+      }
     },
     async retire(root, conversationId) {
       if (!(await hasConversationWorkspaceRecords(root, conversationId))) return;

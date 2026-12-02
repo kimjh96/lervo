@@ -9,6 +9,8 @@ import {
   type HostedStreamDecoder,
   type HostedTurnInterrupting,
   type HostedTurnActivity,
+  type HostedTurnEnd,
+  type HostedTurnEndReporting,
   type HostedTurnUsage,
   type HostedUsageReporting,
   imageMark,
@@ -40,6 +42,16 @@ const RECEIVED_KEPT = 64;
 /** The status that returns a turn to work after the person answered its question. */
 const RESUMED: HostedDecodedEvent = { kind: "status", event: "turn_started" };
 
+/** A stream-json control request that interrupts the running turn. */
+function interruptLine(requestId: string): Uint8Array {
+  const line = JSON.stringify({
+    type: "control_request",
+    request_id: requestId,
+    request: { subtype: "interrupt" },
+  });
+  return new TextEncoder().encode(`${line}\n`);
+}
+
 /**
  * Decodes Claude Code's `stream-json` output with partial messages into conversation events.
  *
@@ -68,6 +80,7 @@ export class ClaudeHostedStreamDecoder
     HostedQuestionAnswering,
     HostedBackgroundReporting,
     HostedActivityReporting,
+    HostedTurnEndReporting,
     HostedReceiptReporting
 {
   private readonly decoder = new TextDecoder();
@@ -328,10 +341,12 @@ export class ClaudeHostedStreamDecoder
     // just before it arrived may show as stopped.
     const reason = text(line.terminal_reason);
     const stopped = reason === undefined ? this.interrupting : reason.startsWith("aborted_");
+    const failed = line.subtype !== "success" || line.is_error === true;
     this.interrupting = false;
+    this.signals.turnEnds.ended(stopped, failed);
     if (stopped)
       events.push(this.item({ kind: "lervo_notice", code: "turn_stopped", parameters: {} }));
-    else if (line.subtype !== "success" || line.is_error === true)
+    else if (failed)
       events.push(
         this.item({
           kind: "lervo_notice",
@@ -377,12 +392,12 @@ export class ClaudeHostedStreamDecoder
     if (!this.inTurn) return { input: new Uint8Array(), events: [] };
     this.interrupting = true;
     this.interruptions += 1;
-    const line = JSON.stringify({
-      type: "control_request",
-      request_id: `lervo_interrupt_${this.interruptions}`,
-      request: { subtype: "interrupt" },
-    });
-    return { input: new TextEncoder().encode(`${line}\n`), events: [] };
+    return { input: interruptLine(`lervo_interrupt_${this.interruptions}`), events: [] };
+  }
+
+  /** Claude Code answers an interrupt with no turn running and goes on waiting. */
+  stopInput(): Uint8Array {
+    return interruptLine("lervo_stop");
   }
 
   usageAccounting(): ResourceAccountingDescriptor {
@@ -395,6 +410,10 @@ export class ClaudeHostedStreamDecoder
 
   takeActivity(): HostedTurnActivity | null {
     return this.signals.activity.take();
+  }
+
+  takeTurnEnds(): readonly HostedTurnEnd[] {
+    return this.signals.turnEnds.take();
   }
 
   takeUsage(): HostedTurnUsage[] {

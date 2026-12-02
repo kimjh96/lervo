@@ -45,6 +45,11 @@ it("keeps the records' launches for a relaying client instead of starting them i
   // Taken for the relay: `/repo` does not exist, so a launch started here would have failed.
   expect(seen.launched).toEqual([true]);
   expect(answer.laterLaunches!()).toEqual([
-    { entry: "/cli/bin.js", args: ["knowledge"], cwd: "/repo", env: {} },
+    {
+      entry: "/cli/bin.js",
+      args: ["knowledge"],
+      cwd: "/repo",
+      env: { LERVO_BACKGROUND: "1" },
+    },
   ]);
 });

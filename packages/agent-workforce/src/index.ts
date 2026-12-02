@@ -121,6 +121,7 @@ export {
   assertConversationRetirable,
   CONVERSATION_RETIRED,
   CONVERSATION_WORKTREE_GONE,
+  releaseConversationClaims,
   retireConversation,
   type ConversationCheckoutRemoval,
   type ConversationRetirement,

@@ -106,6 +106,23 @@ export async function retireConversation(input: {
 }
 
 /**
+ * Ends a closed conversation's claims while its checkout stays (Lervo ADE coordination, "Release
+ * when closed"): the same holder-bound cancellation a retire starts with. Its generation records
+ * stay as they are until the checkout is gone, so a later retire finishes it. The caller has found
+ * nothing uncommitted in the checkout. Idempotent.
+ */
+export async function releaseConversationClaims(input: {
+  repositoryRoot: string;
+  conversationId: string;
+  now?: Date;
+  recordEvent?: WorkforceEventRecorder;
+}): Promise<string[]> {
+  await assertConversationRetirable(input.repositoryRoot, input.conversationId);
+  const { live } = await liveGenerations(input.repositoryRoot, input.conversationId);
+  return cancelConversationAssignments(input, live);
+}
+
+/**
  * Cancels the live generations' assignments that are not finished, each once, binding each live
  * lease to the conversation's lead.
  */

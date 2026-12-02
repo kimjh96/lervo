@@ -185,7 +185,8 @@ describe("a linked worktree of a registered repository", () => {
       "No current Lervo workstream exists.\n",
     );
 
-    // A plan item captured here is the repository's, and this checkout's prompts show it.
+    // A plan item captured here is the repository's. Nobody's prompts show it (ADR-0700): this
+    // session is no agent's, so none of the work is its own.
     await cli(worktree, ["plan", "add", "--title", "Check the password length limit"]);
     const plans = JSON.parse(await cli(main, ["plan", "list", "--json"])) as {
       items: { title: string }[];
@@ -201,10 +202,17 @@ describe("a linked worktree of a registered repository", () => {
     const context = (JSON.parse(prompt) as { hookSpecificOutput: { additionalContext: string } })
       .hookSpecificOutput.additionalContext;
     expect(context).toContain("Fix the login form");
-    expect(context).toContain("Check the password length limit");
+    expect(context).not.toContain("Check the password length limit");
+    expect(context).not.toMatch(/Lervo (?:plan|work):/u);
     const prepared = await events(main, ["terminal.context.prepared"]);
     expect(prepared).toHaveLength(1);
     expect(await listQueuedInstructionCaptures(main)).toHaveLength(1);
+    // The turn left the item where it was.
+    expect(
+      (JSON.parse(await cli(main, ["plan", "list", "--json"])) as typeof plans).items.map(
+        (item) => item.title,
+      ),
+    ).toEqual(["Check the password length limit"]);
 
     // The turn changes a file and checkpoints the workstream; Stop records it in the repository.
     await writeFile(resolve(worktree, "login.ts"), "export const maximum = 1024;\n");

@@ -1,5 +1,5 @@
 // Offering stored document proposals (ADR-0687, delivery.md "Proposals for repository
-// documents"). At the commit gate and at `Stop`, an agent session whose branch or index touches a
+// documents"). At the commit gate and at a prompt, an agent session whose branch or index touches a
 // document with a proposal pending on the base branch is offered it once, merged three ways with
 // what it holds, and a commit that brought a proposal to the base branch settles it as `applied`.
 // A check that cannot finish says so and is kept as Lervo debt; it never passes (rule_71ba2fb3).
@@ -38,11 +38,15 @@ import {
 } from "./knowledge-proposal-state.js";
 import { lookUpSessionAgent, type SessionAgentLookup } from "./session-agent.js";
 
-export type ProposalOccasion = "commit_gate" | "stop";
-
 export type ProposalOfferAnswer =
   | { status: "none" }
-  | { status: "offered"; text: string; proposalIds: string[] }
+  | {
+      status: "offered";
+      text: string;
+      proposalIds: string[];
+      /** Records the offer; called once its text was really shown, so none is lost in between. */
+      shown(): Promise<void>;
+    }
   | { status: "unchecked"; text: string; reason: string };
 
 /** What the gate reads and writes, so a test can stand in for the launch records and the store. */
@@ -63,7 +67,7 @@ export function defaultProposalOfferPorts(
   };
 }
 
-const NONE: ProposalOfferAnswer = { status: "none" };
+const NONE = { status: "none" } as const;
 
 class UncheckedProposalCheck extends Error {
   constructor(readonly reason: string) {
@@ -161,7 +165,7 @@ async function offerWithStore(input: {
   executionRoot: string;
   sessionDigest: string;
   now: Date;
-}): Promise<ProposalOfferAnswer> {
+}): Promise<typeof NONE | { text: string; proposals: TimedDocumentProposal[] }> {
   const { storage } = input;
   if (knowledgeAuthority(readKnowledgeStore(storage), storage.manifest.projectId) !== "store")
     return NONE;
@@ -204,15 +208,29 @@ async function offerWithStore(input: {
     if (documentProposalOffered(storage, proposal, input.sessionDigest)) continue;
     offers.push({ proposal, merge: await merged(storage, input.executionRoot, proposal) });
   }
-  // Recorded only once every merge finished, so an offer is never recorded without its text.
-  for (const { proposal } of offers)
-    recordDocumentProposalOffered(storage, proposal, input.sessionDigest, input.now);
   if (offers.length === 0) return NONE;
-  return {
-    status: "offered",
-    text: offerText(offers),
-    proposalIds: offers.map(({ proposal }) => proposal.proposalId),
-  };
+  return { text: offerText(offers), proposals: offers.map(({ proposal }) => proposal) };
+}
+
+/** Records what was shown. One that cannot be recorded is shown again, which loses nothing. */
+async function recordShown(
+  ports: ProposalOfferPorts,
+  evidenceRoot: string,
+  proposals: readonly TimedDocumentProposal[],
+  sessionDigest: string,
+  now: Date,
+): Promise<void> {
+  const storage = await ports.openStore(evidenceRoot).catch(() => null);
+  if (storage === null) return;
+  try {
+    for (const proposal of proposals)
+      if (!documentProposalOffered(storage, proposal, sessionDigest))
+        recordDocumentProposalOffered(storage, proposal, sessionDigest, now);
+  } catch {
+    // Shown again instead.
+  } finally {
+    await storage.close();
+  }
 }
 
 /**
@@ -239,13 +257,24 @@ export async function offerDocumentProposals(input: {
       throw new UncheckedProposalCheck("knowledge_store_unreadable");
     });
     try {
-      answer = await offerWithStore({
+      const sessionDigest = providerSessionDigest(input.provider, input.providerSessionId);
+      const offer = await offerWithStore({
         storage,
         evidenceRoot: input.evidenceRoot,
         executionRoot: input.executionRoot,
-        sessionDigest: providerSessionDigest(input.provider, input.providerSessionId),
+        sessionDigest,
         now: input.now,
       });
+      answer =
+        "status" in offer
+          ? offer
+          : {
+              status: "offered",
+              text: offer.text,
+              proposalIds: offer.proposals.map(({ proposalId }) => proposalId),
+              shown: () =>
+                recordShown(ports, input.evidenceRoot, offer.proposals, sessionDigest, input.now),
+            };
     } finally {
       await storage.close();
     }

@@ -1,18 +1,14 @@
 import type { AgentMemoryUnattributedAttentionItemV1 } from "./agent-memory-attention.js";
-import type { CommitmentGateUncheckedAttentionItemV1 } from "./commitment-gate-attention.js";
-import type { CommitmentDeliveryFailedAttentionItemV1 } from "./commitment-delivery-attention.js";
-import type { CommitmentWakeUnrecordedAttentionItemV1 } from "./commitment-wake-attention.js";
 import type {
   ConversationCleanupDegradedAttentionItemV1,
   ConversationsCleanedAttentionItemV1,
   ConversationsUnrecoverableAttentionItemV1,
 } from "./conversation-cleanup-attention.js";
 import type {
-  RoomSendsHeldAttentionItemV1,
-  RoomSendsUnreadableAttentionItemV1,
-  RoomSendUndeliverableAttentionItemV1,
-} from "./room-sends-attention.js";
-import type { RoomExchangeHeldAttentionItemV1 } from "./room-exchange-attention.js";
+  WorkForOwnerAttentionItemV1,
+  WorkRecordsUnavailableAttentionItemV1,
+  WorkRecordsUnmovedAttentionItemV1,
+} from "./work-attention.js";
 
 export type OperatingAttentionActionOwnerV1 =
   "agent" | "reviewer" | "user" | "unassigned" | "host resident";
@@ -241,7 +237,7 @@ export interface HeldEffectAttentionItemV1 extends OperatingAttentionItemBaseV1 
 /**
  * ADR-0687: stored document proposals pending in this checkout for 7 days or more, which no pull
  * request has applied or declined (`knowledge_proposal_aged`). Lervo debt with the count and the
- * oldest one's time, never owner work; the commit gate and `Stop` keep offering them. One item.
+ * oldest one's time, never owner work; the commit gate and a prompt keep offering them. One item.
  */
 export interface KnowledgeProposalAgedAttentionItemV1 extends OperatingAttentionItemBaseV1 {
   kind: "knowledge_proposal_aged";
@@ -253,7 +249,7 @@ export interface KnowledgeProposalAgedAttentionItemV1 extends OperatingAttention
 }
 
 /**
- * ADR-0687: a proposal check at the commit gate or `Stop` that could not finish, because the
+ * ADR-0687: a proposal check at the commit gate or a prompt that could not finish, because the
  * launch records, the store, its writer, or Git did not answer in time. Nothing was offered and
  * nothing passed as checked; the item stays until a later check finishes. One item.
  */
@@ -281,23 +277,6 @@ export interface GitIndexLockStaleAttentionItemV1 extends OperatingAttentionItem
   ageSeconds: number;
   /** The lock's last modification time. */
   since: string;
-}
-
-/**
- * A room routing state file the resident core could not read as a whole (Lervo ADE rooms, "When
- * the routing state fails"). The core went on without it, so what a conversation's agents owed
- * each other before then may not return. The core set the file aside instead of writing over it,
- * and the item stands while that file does: it is the only record of what was lost, so only the
- * owner removes it. One item per file set aside, at most five on a host.
- */
-export interface RoomRoutingUnreadableAttentionItemV1 extends OperatingAttentionItemBaseV1 {
-  kind: "room_routing_unreadable";
-  state: "action_required";
-  /** The file set aside: an absolute path on this host. */
-  path: string;
-  /** When the file was set aside. */
-  since: string;
-  ageSeconds: number;
 }
 
 /**
@@ -422,14 +401,7 @@ export type OperatingAttentionItemV1 =
   | GitIndexLockStaleAttentionItemV1
   | KnowledgeProposalAgedAttentionItemV1
   | KnowledgeProposalUncheckedAttentionItemV1
-  | RoomRoutingUnreadableAttentionItemV1
-  | RoomSendsHeldAttentionItemV1
-  | RoomSendsUnreadableAttentionItemV1
-  | RoomSendUndeliverableAttentionItemV1
-  | RoomExchangeHeldAttentionItemV1
-  | CommitmentGateUncheckedAttentionItemV1
-  | CommitmentWakeUnrecordedAttentionItemV1
-  | CommitmentDeliveryFailedAttentionItemV1
+  | WorkRecordsUnmovedAttentionItemV1
   | AgentMemoryUnattributedAttentionItemV1
   | WorkspaceWorktreeForeignAttentionItemV1
   | GitHookSkippedUserOwnedAttentionItemV1
@@ -439,7 +411,9 @@ export type OperatingAttentionItemV1 =
   | KnowledgeConvergenceContinuityAttentionItemV1
   | ConversationsCleanedAttentionItemV1
   | ConversationsUnrecoverableAttentionItemV1
-  | ConversationCleanupDegradedAttentionItemV1;
+  | ConversationCleanupDegradedAttentionItemV1
+  | WorkForOwnerAttentionItemV1
+  | WorkRecordsUnavailableAttentionItemV1;
 
 export interface OperatingAttentionReportV1 {
   schemaVersion: 1;

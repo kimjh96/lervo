@@ -131,6 +131,15 @@
           "$ref": "#/$defs/ChangesWatchRequest"
         },
         {
+          "$ref": "#/$defs/TurnsWatchRequest"
+        },
+        {
+          "$ref": "#/$defs/TurnsReportRequest"
+        },
+        {
+          "$ref": "#/$defs/SessionStoppedRequest"
+        },
+        {
           "$ref": "#/$defs/DecoderOpenRequest"
         },
         {
@@ -167,6 +176,12 @@
         },
         {
           "$ref": "#/$defs/CoreChangedMessage"
+        },
+        {
+          "$ref": "#/$defs/CoreNoticesMessage"
+        },
+        {
+          "$ref": "#/$defs/CoreTurnsMessage"
         }
       ]
     },
@@ -722,7 +737,8 @@
           "type": "string",
           "enum": [
             "removed",
-            "absent"
+            "absent",
+            "kept"
           ]
         },
         "branch": {
@@ -2111,6 +2127,114 @@
         }
       }
     },
+    "TurnsWatchRequest": {
+      "title": "TurnsWatchRequest",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "id",
+        "running",
+        "unknown"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "turns.watch"
+          ]
+        },
+        "id": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "running": {
+          "type": "array",
+          "maxItems": 512,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/Identifier"
+          }
+        },
+        "unknown": {
+          "type": "array",
+          "maxItems": 512,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/Identifier"
+          }
+        },
+        "messageIds": {
+          "type": "boolean"
+        }
+      }
+    },
+    "TurnsReportRequest": {
+      "title": "TurnsReportRequest",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "id",
+        "deliveryId",
+        "outcome"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "turns.report"
+          ]
+        },
+        "id": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "deliveryId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "written",
+            "returned",
+            "unknown"
+          ]
+        },
+        "sessionId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "code": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,63}$"
+        }
+      }
+    },
+    "SessionStoppedRequest": {
+      "title": "SessionStoppedRequest",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "id",
+        "sessionId"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "session.stopped"
+          ]
+        },
+        "id": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "sessionId": {
+          "$ref": "#/$defs/Identifier"
+        }
+      }
+    },
     "DecoderOpenRequest": {
       "title": "DecoderOpenRequest",
       "type": "object",
@@ -2153,6 +2277,9 @@
         },
         "activity": {
           "type": "boolean"
+        },
+        "stopInput": {
+          "type": "boolean"
         }
       }
     },
@@ -2194,6 +2321,10 @@
         },
         "deliveryId": {
           "$ref": "#/$defs/Identifier"
+        },
+        "messageId": {
+          "type": "string",
+          "pattern": "^msg_[a-f0-9]{24}$"
         }
       }
     },
@@ -2288,6 +2419,10 @@
             "minLength": 1,
             "maxLength": 4096
           }
+        },
+        "messageId": {
+          "type": "string",
+          "pattern": "^msg_[a-f0-9]{24}$"
         }
       }
     },
@@ -2409,6 +2544,10 @@
         "input": {
           "type": "string",
           "maxLength": 1398104
+        },
+        "stopInput": {
+          "type": "string",
+          "maxLength": 65536
         },
         "deliveries": {
           "type": "array",
@@ -2626,6 +2765,112 @@
         },
         "projectId": {
           "$ref": "#/$defs/Identifier"
+        }
+      }
+    },
+    "CoreNoticesMessage": {
+      "title": "CoreNoticesMessage",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "notices"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "core.notices"
+          ]
+        },
+        "notices": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "sessionId",
+              "code",
+              "parameters",
+              "createdAtMs"
+            ],
+            "properties": {
+              "sessionId": {
+                "$ref": "#/$defs/Identifier"
+              },
+              "code": {
+                "$ref": "#/$defs/Code"
+              },
+              "parameters": {
+                "$ref": "#/$defs/Parameters"
+              },
+              "createdAtMs": {
+                "$ref": "#/$defs/EpochMilliseconds"
+              }
+            }
+          }
+        }
+      }
+    },
+    "CoreTurnsMessage": {
+      "title": "CoreTurnsMessage",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "deliveries"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "core.turns"
+          ]
+        },
+        "deliveries": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "title": "RoomDelivery",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "deliveryId",
+              "workspaceId",
+              "agentId",
+              "sessionId",
+              "text"
+            ],
+            "properties": {
+              "deliveryId": {
+                "$ref": "#/$defs/Identifier"
+              },
+              "workspaceId": {
+                "$ref": "#/$defs/Identifier"
+              },
+              "agentId": {
+                "$ref": "#/$defs/Identifier"
+              },
+              "sessionId": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Identifier"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 65536
+              }
+            }
+          }
         }
       }
     },

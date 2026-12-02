@@ -8,6 +8,7 @@
 //! the turns it holds.
 
 mod advertised;
+mod calls;
 mod changes;
 mod decoder;
 mod events;
@@ -18,9 +19,11 @@ mod lists;
 mod names;
 mod process;
 mod program;
+mod queued;
 mod reviving;
 mod session_exit;
 mod sinks;
+mod turns;
 mod watching;
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -28,8 +31,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lervo_session_core::ports::{
-    ChangeSink, CommandOutcome, ConversationMode, Core, CoreErrors, CoreReport, CoreReports,
-    Failure, FailureCode, Launch, RUNNING_SESSIONS, TranscriptPage,
+    CallSink, ChangeSink, CommandOutcome, ConversationMode, Core, CoreErrors, CoreReport,
+    CoreReports, Failure, FailureCode, Launch, RUNNING_SESSIONS, RunningTurns, StopHeard,
+    TranscriptPage, TurnOutcome,
 };
 use lervo_session_core::signals::BackgroundCounts;
 use lervo_session_protocol::codec::CodecError;
@@ -191,7 +195,8 @@ fn outcome(response: CoreLinkResponse) -> Result<CommandOutcome, Failure> {
         )),
         CoreLinkResponse::DecoderDecodedResponse(_)
         | CoreLinkResponse::TranscriptPageResponse(_)
-        | CoreLinkResponse::CoreChangedMessage(_) => {
+        | CoreLinkResponse::CoreChangedMessage(_)
+        | CoreLinkResponse::CoreTurnsMessage(_) => {
             Err(Failure::new(FailureCode::ApplicationFailed))
         }
     }
@@ -319,6 +324,26 @@ impl Core for CoreLink {
         self.link.changes().listen(sink);
     }
 
+    fn report_calls(&self, sink: CallSink, running: RunningTurns) {
+        self.link.calls().listen(sink, running);
+    }
+
+    fn wake(&self) {
+        self.start_again();
+    }
+
+    async fn report_turn(&self, delivery_id: &str, outcome: &TurnOutcome) -> bool {
+        self.send_turn_report(delivery_id, outcome).await
+    }
+
+    async fn owner_stopped(&self, session_id: &str) -> StopHeard {
+        self.tell_stop(session_id).await
+    }
+
+    fn takes_returns(&self) -> bool {
+        self.link.calls().ever_armed()
+    }
+
     fn report_to(&self, reports: CoreReports) {
         self.sinks.report_to(reports);
     }
@@ -366,7 +391,8 @@ impl Core for CoreLink {
             }
             CoreLinkResponse::CoreResultResponse(_)
             | CoreLinkResponse::DecoderDecodedResponse(_)
-            | CoreLinkResponse::CoreChangedMessage(_) => {
+            | CoreLinkResponse::CoreChangedMessage(_)
+            | CoreLinkResponse::CoreTurnsMessage(_) => {
                 Err(Failure::new(FailureCode::ApplicationFailed))
             }
         }

@@ -18,11 +18,12 @@ use crate::images;
 use crate::index::Index;
 use crate::items::to_wire;
 use crate::messages;
-use crate::rooms::RoomWork;
+use crate::rooms::Room;
 use crate::session::{Command, Fanout, Reply, linger, undelivered};
-use deliveries::Retry;
+use deliveries::Outage;
 use lervo_session_core::ports::{Decoded, Failure, SentImage, StreamDecoder};
 
+mod brake;
 mod deliveries;
 mod ending;
 mod first_input;
@@ -30,12 +31,15 @@ mod first_turn;
 mod prepare;
 mod range;
 
+pub(crate) use brake::Brake;
 pub(crate) use first_turn::Outcome;
 pub(crate) use prepare::{IndexPlace, StartError, prepare};
 
 use ending::ask_to_end;
 use first_turn::FirstTurn;
 
+/// How long the end of a provider that was ended waits for the core, which may be why.
+const LONGEST_CLOSE: Duration = Duration::from_millis(200);
 /// How long a provider may run after closing its output before the session host stops it.
 const EXIT_GRACE: Duration = Duration::from_secs(5);
 /// How long a session no one shows and no work holds keeps its provider running (Lervo ADE
@@ -61,16 +65,18 @@ struct Native<D> {
     decoder: D,
     on_exit: Option<ExitReport>,
     /// Where the turns this session's mentions set off go: the session host's delivery worker.
-    /// It also hears of each delivery this session took and did not write.
-    deliveries: mpsc::UnboundedSender<RoomWork>,
+    /// It also hears what became of each delivery this session took.
+    room: Room,
+    /// What a stop takes to the provider while this actor waits for the core.
+    brake: Brake,
     /// The delivery the first instruction performs, for an agent that joined with it.
     initial_delivery: Option<String>,
     /// Between a turn's start and its finish; a delivered turn waits until the turn ends.
     in_turn: bool,
     /// Delivered turns waiting for the running turn, oldest first.
     waiting: VecDeque<(String, String)>,
-    /// Set while the core does not answer for the first of them.
-    retry: Option<Retry>,
+    /// What is known of a core that did not answer for the first of them.
+    outage: Outage,
     /// Whether the run's provider finished a turn yet, which tells a start failure.
     first_turn: FirstTurn,
 }
@@ -83,11 +89,17 @@ impl<D: StreamDecoder> Native<D> {
         text: &str,
         images: &[SentImage],
     ) -> Result<(Vec<u8>, Vec<Decoded>), Failure> {
-        if images.is_empty() {
-            return Ok(self.decoder.send(text).await);
+        self.runs_ahead();
+        let encoded = if images.is_empty() {
+            Ok(self.decoder.send(text).await)
+        } else {
+            images::keep(&self.directory, images);
+            self.decoder.send_with_images(text, images).await
+        };
+        if !encoded.as_ref().is_ok_and(|(bytes, _)| !bytes.is_empty()) {
+            self.runs_after_all();
         }
-        images::keep(&self.directory, images);
-        self.decoder.send_with_images(text, images).await
+        encoded
     }
 
     async fn run(mut self, mut process: StreamProcess, mut commands: mpsc::Receiver<Command>) {
@@ -107,10 +119,8 @@ impl<D: StreamDecoder> Native<D> {
         // Wakes the loop when unconfirmed background work stops keeping the session from resting.
         let unheld = tokio::time::sleep(Duration::ZERO);
         tokio::pin!(unheld);
-        // Wakes the loop to ask the core again for a delivered turn it did not answer for.
-        let retry = tokio::time::sleep(Duration::ZERO);
-        tokio::pin!(retry);
         loop {
+            self.brake.arm(self.decoder.stop_input());
             // Work the provider left running would end with it.
             let rests = !stopped
                 && !self.fanout.attended()
@@ -129,15 +139,18 @@ impl<D: StreamDecoder> Native<D> {
             if let Some(deadline) = held_until {
                 unheld.as_mut().reset(deadline);
             }
-            let retries = !stopped && !self.in_turn && !self.waiting.is_empty();
-            let retry_at = self.retry.map(|retry| retry.at).filter(|_| retries);
-            if let Some(at) = retry_at {
-                retry.as_mut().reset(at);
-            }
+            let brake = self.brake.clone();
             tokio::select! {
+                // Not its output, which what it started may hold open.
+                _ = brake.forced() => break,
                 output = process.output() => match output {
                     Ok(Some(bytes)) => {
-                        let decoded = self.decoder.output(&bytes).await;
+                        let brake = self.brake.clone();
+                        let decoded = tokio::select! {
+                            biased;
+                            decoded = self.decoder.output(&bytes) => decoded,
+                            _ = brake.forced() => break,
+                        };
                         // The core's own answers, such as allowing a tool, go before anything
                         // else, since the provider waits on them.
                         let replies = self.decoder.take_replies();
@@ -159,14 +172,19 @@ impl<D: StreamDecoder> Native<D> {
                             reply.send(messages::failed(&request, RequestFailedMessageCode::MessageEmpty));
                             continue;
                         }
-                        let encoded = self.encode(&text, &images).await;
+                        let encoded = self.encode_unless_stopped(&text, &images).await;
                         self.write_answered(&mut process, encoded, &request, &reply, messages::sent).await;
                     }
                     Some(Command::Deliver { delivery_id, text }) => {
-                        self.waiting.push_back((delivery_id, text));
+                        self.take_delivery(&mut process, delivery_id, text).await;
+                    }
+                    Some(Command::CoreReached) => {
+                        self.outage.over();
                         self.deliver_waiting(&mut process).await;
                     }
+                    Some(Command::OwnerStopped) => self.return_stopped(),
                     Some(Command::Interrupt { request, reply }) => {
+                        self.return_stopped();
                         let encoded = self.decoder.interrupt().await;
                         self.write_answered(&mut process, encoded, &request, &reply, messages::interrupted).await;
                     }
@@ -185,9 +203,6 @@ impl<D: StreamDecoder> Native<D> {
                     let _ = process.kill().await;
                 }
                 () = &mut unheld, if held_until.is_some() => {}
-                () = &mut retry, if retry_at.is_some() => {
-                    self.deliver_waiting(&mut process).await;
-                }
                 () = &mut idle, if idle_armed => {
                     // The provider ends as a stop ends it; the conversation and its index stay.
                     stopped = true;
@@ -198,12 +213,15 @@ impl<D: StreamDecoder> Native<D> {
             }
         }
         self.apply(vec![Decoded::Conversation(Input::Finish)]);
+        let forced = self.show_forced();
+        stopped |= forced;
         let (unreported, failed_at_start) = self.first_turn.end();
         if let Some(outcome) = unreported {
             self.first_turn_ended(outcome);
         }
+        self.set_turn(false);
         self.drop_waiting();
-        process.close_input();
+        process.close_input().await;
         let exit = match tokio::time::timeout(EXIT_GRACE, process.wait()).await {
             Ok(exit) => exit,
             Err(_) => {
@@ -218,7 +236,12 @@ impl<D: StreamDecoder> Native<D> {
             .and_then(|code| u8::try_from(code).ok());
         // The core forgets the decoder before it hears of the exit, so the exit's report finds
         // no turn that this run still follows.
-        let decoder = self.decoder.close().await;
+        let decoder = if forced {
+            let closing = tokio::time::timeout(LONGEST_CLOSE, self.decoder.close());
+            closing.await.ok().flatten()
+        } else {
+            self.decoder.close().await
+        };
         if let Some(report) = self.on_exit.take() {
             report(code, decoder, self.fanout.background_counts());
         }
@@ -238,7 +261,7 @@ impl<D: StreamDecoder> Native<D> {
         // A delivery still queued when the actor ends reaches no session.
         undelivered(&mut commands)
             .into_iter()
-            .for_each(|delivery| self.unwritten(delivery));
+            .for_each(|delivery| self.too_late(delivery));
     }
 
     fn command(&mut self, command: Command) {
@@ -273,10 +296,13 @@ impl<D: StreamDecoder> Native<D> {
                     created_at_ms: now_ms(),
                 })])
             }
-            // A delivery to an ended session is lost with it; the conversation's next mention
-            // joins the agent again.
-            Command::Deliver { delivery_id, .. } => self.unwritten(delivery_id),
-            Command::Input(_) | Command::Resize { .. } | Command::Stop | Command::Release => {}
+            Command::Deliver { delivery_id, .. } => self.too_late(delivery_id),
+            Command::OwnerStopped
+            | Command::Input(_)
+            | Command::Resize { .. }
+            | Command::Stop
+            | Command::CoreReached
+            | Command::Release => {}
         }
     }
 
@@ -293,10 +319,19 @@ impl<D: StreamDecoder> Native<D> {
     ) {
         match encoded {
             Ok((bytes, decoded)) => {
-                if bytes.is_empty() || process.input(&bytes).await.is_ok() {
+                let brake = self.brake.clone();
+                let written = tokio::select! {
+                    biased;
+                    written = process.input(&bytes), if !bytes.is_empty() => written.is_ok(),
+                    _ = brake.forced(), if !bytes.is_empty() => false,
+                    else => true,
+                };
+                if written {
+                    self.stop_again().await;
                     self.apply(decoded);
                     reply.send(answered(request, self.fanout.session()));
                 } else {
+                    self.runs_after_all();
                     reply.send(messages::failed(
                         request,
                         RequestFailedMessageCode::SessionEnded,
@@ -319,8 +354,11 @@ impl<D: StreamDecoder> Native<D> {
                 Decoded::Status(event) => {
                     self.flush(&mut pending);
                     match event {
-                        SessionEvent::TurnStarted => self.in_turn = true,
-                        SessionEvent::TurnFinished => self.in_turn = false,
+                        SessionEvent::TurnStarted => self.set_turn(true),
+                        SessionEvent::TurnFinished => {
+                            self.set_turn(false);
+                            self.outage.over();
+                        }
                         _ => {}
                     }
                     self.fanout.change(event);

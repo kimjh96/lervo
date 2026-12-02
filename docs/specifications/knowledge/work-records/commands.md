@@ -1,0 +1,45 @@
+# Work commands
+
+Status: `planned`
+As of: 2026-12-02
+
+An agent changes [work records](../work-records.md) with `lervo work` ([ADR-0700](../../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md)). It says the rest in its message. Until the repository's event writer selects schema 22, a change is refused with `work_inactive`.
+
+```text
+lervo work list
+lervo work assign --to <agent-id> --title <text> --done-when <text> [--after <item-id>]... [--reviews <item-id>] [--in <workspace-id>]
+lervo work assign <item-id> --to <agent-id> [--in <workspace-id>]
+lervo work done [<item-id>] [--commit <sha> [--branch <name>]] [--approve | --problem]
+lervo work ask [<item-id>] [--to <agent-id|owner>]
+lervo work return <item-id>
+lervo work drop <item-id> [--aside]
+```
+
+Each also takes `--root <path>` and `--json`.
+
+- **Who acts.** The agent and the conversation of the provider session the command runs in, as its hosted launch record names them. `LERVO_AGENT_ID` must name the same agent. Anything else is refused with `agent_not_caller`. Launch records that do not read are refused with `launch_records_unreadable`.
+- **The session that really ran it.** Each change's event carries the session of the nearest process above the command that Lervo launched, as terminal events name it. An environment can name another session of the same user; the event then shows which one ran. It refuses nothing. When no such process is found, the event names no session.
+- **The turn.** Which record a turn is for comes from the ledger, by the session. Without `<item-id>`, `done` and `ask` mean that record.
+- **`list`** shows only the caller's own: its move, what it waits for, what waits for the owner, and what it gave away.
+- **`assign`** gives new work, or hands over the record it names. `--to` is an active teammate (`work_worker_unknown`). `--in` is another conversation of the project on this host (`work_conversation_unknown`); without it, the caller's own.
+- **`ask`** without `--to` asks the next one above the caller.
+- **`return`** answers a question, sends a result back, or takes up what waited for the owner.
+
+## Commits
+
+The rules trust the commit they are given, so the commands check it first.
+
+- **`done --commit`** must name a commit of this repository (`work_commit_unknown`), and `--branch` a branch that holds it (`work_branch_without_commit`). An approval of a result that has a commit must name the commit.
+- **`return`** takes no commit. A result counts as new only when its commit holds a file's content that its worker committed itself, in its own worktree, since it took the work, and that no earlier result holds. A commit an earlier result's commit already holds is not new. Neither is another's commit, an empty one, a new message, a change taken back, or one made again. A rebase keeps what was the worker's own.
+- **`ask` and handing over** count as tried again with something new only when the worker's own worktree committed such a content since the last try. The `HEAD` reflog says who made a commit. It keeps whole seconds, so one in the same second does not count.
+- **Being new and being ground differ.** Work may end on a commit that was there before, such as one another agent made.
+- **What Git cannot read** is not new.
+- **A record that changed while Git was asked** is read again, five times at most, and is then refused with `work_changed`.
+
+## What a turn is shown
+
+A terminal turn of an agent's session is always told how much of its own work it has in that conversation, and nothing when it has none. The line is near the top of the context, so no cut leaves it out. The records follow while they fit, six of each at most, and work that waits for other work says so.
+
+A turn the owner's message started is also told what waits for the owner that the agent may take up again. The records say so: the core wrote the owner's message and the session before it gave the message to the agent. No text is read for it.
+
+A session that is no agent's is told none. Records that cannot be read give one line with `work_unchecked`, never an empty list. A turn whose context could not be made says that no work is shown, and names `lervo work list`.

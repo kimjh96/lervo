@@ -1,0 +1,80 @@
+import { coreLinkProtocolDocument } from "@lervo/session-host-contract";
+import { Ajv2020 } from "ajv/dist/2020.js";
+import { describe, expect, it } from "vitest";
+
+import { NOTICE_VALUE_UNITS, noticeValue, WorkNotices } from "../src/work-notices.js";
+
+const document = coreLinkProtocolDocument();
+const ajv = new Ajv2020({ strict: true });
+ajv.addSchema(document);
+const validateCoreLinkResponse = ajv.getSchema(`${String(document.$id)}#/$defs/CoreLinkResponse`)!;
+
+function notices() {
+  const written: Record<string, unknown>[] = [];
+  const made = new WorkNotices(() => 1);
+  return { made, written, write: (line: string) => written.push(JSON.parse(line) as never) };
+}
+
+describe("lines for a conversation (ADR-0700)", () => {
+  it("go to the app at once, though no session says anything", () => {
+    const { made, written, write } = notices();
+    made.add("s1", "work_stop_unsaved", undefined);
+    expect(written).toEqual([]);
+    made.sendWith(write);
+    made.add("s2", "work_inactive", { reason: "terminal_hook_reader_stale" });
+    expect(written).toEqual([
+      {
+        kind: "core.notices",
+        notices: [{ sessionId: "s1", code: "work_stop_unsaved", parameters: {}, createdAtMs: 1 }],
+      },
+      {
+        kind: "core.notices",
+        notices: [
+          {
+            sessionId: "s2",
+            code: "work_inactive",
+            parameters: { reason: "terminal_hook_reader_stale" },
+            createdAtMs: 1,
+          },
+        ],
+      },
+    ]);
+    for (const message of written) expect(validateCoreLinkResponse(message)).toBe(true);
+    // None is told twice.
+    expect(made.lines("s1")).toEqual([]);
+  });
+
+  it("ride the session's next answer, once, for an app that did not ask", () => {
+    const { made } = notices();
+    made.add("s1", "work_call_unrecorded", undefined);
+    expect(made.lines(undefined)).toEqual([]);
+    expect(made.lines("s2")).toEqual([]);
+    expect(made.lines("s1")).toMatchObject([{ content: { code: "work_call_unrecorded" } }]);
+    expect(made.lines("s1")).toEqual([]);
+  });
+
+  it("carry no more than one message may, and drop none", () => {
+    const { made, written, write } = notices();
+    for (let n = 0; n < 40; n += 1) made.add(`s${n}`, "work_inactive", undefined);
+    made.sendWith(write);
+    expect(written.flatMap(({ notices: lines }) => lines as unknown[])).toHaveLength(40);
+    for (const message of written) expect(validateCoreLinkResponse(message)).toBe(true);
+  });
+
+  it.each([
+    ["256 characters", "가".repeat(256), 256],
+    ["257 characters", "가".repeat(257), 256],
+    ["emoji", "👩‍💻".repeat(200), NOTICE_VALUE_UNITS],
+    ["a very long text", "글 ".repeat(100_000), 256],
+  ])("hold no value the link cannot take: %s", (_name, text, most) => {
+    const { made, written, write } = notices();
+    made.sendWith(write);
+    made.add("s1", "work_message_unsure", { text, message: text });
+    made.add("s1", "work_inactive", { reason: text });
+    for (const message of written) expect(validateCoreLinkResponse(message)).toBe(true);
+    const cut = noticeValue(text);
+    expect(cut.length).toBeLessThanOrEqual(most);
+    expect(Buffer.from(cut, "utf8").toString("utf8")).toBe(cut);
+    expect(cut === text || cut.endsWith("…")).toBe(true);
+  });
+});

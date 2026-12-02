@@ -16,6 +16,7 @@ use lervo_session_protocol::{HostMessage, Identifier};
 use tokio::sync::{mpsc, watch};
 
 use crate::messages;
+use crate::native::Brake;
 use crate::subscriber::{Output, Subscriber, encoded};
 use lervo_session_core::ports::{ConversationMode, SentImage};
 use lervo_session_core::transcript::NoticeValue;
@@ -90,7 +91,9 @@ pub(crate) enum Command {
         images: Vec<SentImage>,
         reply: Reply,
     },
-    /// Stops the native conversation's running turn and keeps the session.
+    /// The owner pressed Stop, and the provider was asked to stop already: what waits goes back.
+    OwnerStopped,
+    /// Stops the native conversation's running turn through the core and keeps the session.
     Interrupt {
         request: Identifier,
         reply: Reply,
@@ -113,6 +116,8 @@ pub(crate) enum Command {
         delivery_id: String,
         text: String,
     },
+    /// The core answers, so the turns it did not answer for may be tried again.
+    CoreReached,
     /// Shows a line of what the conversation's room did, such as a delivery that failed.
     Notice {
         code: String,
@@ -129,6 +134,8 @@ pub(crate) struct SessionHandle {
     commands: mpsc::Sender<Command>,
     /// Becomes `true` when the provider process ended; the actor alone writes it.
     ended: watch::Receiver<bool>,
+    /// The way a stop takes to a native session's provider.
+    brake: Option<Brake>,
 }
 
 impl SessionHandle {
@@ -144,8 +151,20 @@ impl SessionHandle {
             channel,
             commands,
             ended,
+            brake: None,
         };
         (handle, receiver, ended_sender)
+    }
+
+    /// The handle of a session whose provider a stop reaches through `brake`.
+    pub(crate) fn with_brake(mut self, brake: Brake) -> Self {
+        self.brake = Some(brake);
+        self
+    }
+
+    /// The way a stop takes to a native session's provider.
+    pub(crate) fn brake(&self) -> Option<Brake> {
+        self.brake.clone()
     }
 
     /// Sends a command. Returns `false` once the actor is gone.

@@ -1,5 +1,7 @@
 import { spawn } from "node:child_process";
 
+import { BACKGROUND_MARK } from "./background-mark.js";
+
 /** A detached process the hook asks for, as the context server hands it to the hook's client. */
 export interface DetachedLaunch {
   entry: string;
@@ -42,7 +44,10 @@ export async function launchDetachedKnowledgeWorker(input: {
       entry: input.entry,
       args: [...input.args],
       cwd: input.root,
-      env: runtime === undefined ? {} : { LERVO_TERMINAL_HOOK_RUNTIME: runtime },
+      env: {
+        ...BACKGROUND_MARK,
+        ...(runtime === undefined ? {} : { LERVO_TERMINAL_HOOK_RUNTIME: runtime }),
+      },
     });
     if (taken !== null) return taken;
   }
@@ -51,7 +56,7 @@ export async function launchDetachedKnowledgeWorker(input: {
       cwd: input.root,
       detached: true,
       stdio: "ignore",
-      env: process.env,
+      env: { ...process.env, ...BACKGROUND_MARK },
     });
     return await new Promise<boolean>((resolve) => {
       child.once("error", () => resolve(false));

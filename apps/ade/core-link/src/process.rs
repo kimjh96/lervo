@@ -13,7 +13,7 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{ChildStderr, Command};
 use tokio::sync::{mpsc, oneshot};
 
-use crate::changes::Changes;
+use crate::calls::Unasked;
 use crate::events;
 use crate::exit::{self, Ended, Watched};
 use crate::program::ProgramIdentity;
@@ -47,7 +47,7 @@ pub(crate) struct Process {
 
 impl Process {
     /// Starts `program` with `arguments` as generation `generation`, answering through `codec`
-    /// and reporting the list changes it sends to `changes`. Its standard error goes where
+    /// and reporting what it sends unasked to `unasked`. Its standard error goes where
     /// `sinks` names, or nowhere, and its end is reported there.
     pub(crate) fn start(
         program: &str,
@@ -56,7 +56,7 @@ impl Process {
         generation: u64,
         identity: Option<ProgramIdentity>,
         sinks: &Arc<Sinks>,
-        changes: Arc<Changes>,
+        unasked: Unasked,
     ) -> std::io::Result<Self> {
         let errors = sinks.errors();
         let mut child = Command::new(program)
@@ -83,7 +83,7 @@ impl Process {
             Arc::clone(&pending),
             Arc::clone(&alive),
             generation,
-            changes,
+            unasked,
         ));
         // A pipe nothing reads would stop the process once it is full, so it is read to its end.
         if let (Some(errors), Some(stderr)) = (errors, child.stderr.take()) {
@@ -196,7 +196,7 @@ async fn read(
     routes: Pending,
     alive: Arc<AtomicBool>,
     generation: u64,
-    changes: Arc<Changes>,
+    unasked: Unasked,
 ) -> Ended {
     let mut reader = BufReader::new(stdout);
     let mut line = Vec::new();
@@ -225,9 +225,16 @@ async fn read(
             break;
         };
         let id = match response {
-            // The one message that answers no request.
+            // The two messages that answer no request.
             CoreLinkResponse::CoreChangedMessage(changed) => {
-                changes.heard(generation, events::list_change(changed));
+                unasked
+                    .changes
+                    .heard(generation, events::list_change(changed));
+                continue;
+            }
+            CoreLinkResponse::CoreTurnsMessage(message) => {
+                let deliveries = message.deliveries.into_iter().map(events::room_delivery);
+                unasked.calls.heard(generation, deliveries.collect());
                 continue;
             }
             CoreLinkResponse::CoreResultResponse(ref response) => response.id.get(),
@@ -246,7 +253,8 @@ async fn read(
     let in_flight = waiting.len();
     waiting.clear();
     drop(waiting);
-    changes.ended(generation);
+    unasked.changes.ended(generation);
+    unasked.calls.ended(generation);
     Ended { in_flight, broken }
 }
 

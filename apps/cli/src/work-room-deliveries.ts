@@ -1,0 +1,186 @@
+// The turns the work records ask for now (ADR-0700): one for each agent's conversation that is free,
+// with the last words of whoever made the change and the record as it is.
+import {
+  partyKey,
+  pendingWorkCalls,
+  sameParty,
+  shownResults,
+  type WorkAgent,
+  type WorkCall,
+  type WorkLedger,
+  type WorkMove,
+  type WorkParty,
+} from "@lervo/repository-knowledge";
+
+import type { RoomContext, RoomDelivery } from "./room-delivery.js";
+import { workCallText, type WorkCallMessage } from "./work-call-text.js";
+
+export interface WorkRoomPorts {
+  /** The repositories whose records this host serves. */
+  roots(): Promise<readonly string[]>;
+  ledger(root: string): Promise<WorkLedger>;
+  /** The records of a repository could not be read; the owner's list says so. */
+  unreadable(root: string, error: unknown): void;
+  /** Decides a move from the latest records and writes all of it, or none. */
+  move(
+    root: string,
+    decide: (ledger: WorkLedger) => WorkMove,
+    providerSessionDigest?: string | null,
+  ): Promise<WorkMove>;
+  /** What the core knows of a conversation, or null when it cannot be loaded. */
+  contextOf(workspaceId: string): Promise<RoomContext | null>;
+  /** What a conversation an agent started opens with, while its session has not opened. */
+  opening(workspaceId: string, agentId: string): Promise<string | null>;
+  /** Whether a turn of the session runs. */
+  runs(sessionId: string): boolean;
+  /** Whether the session's agent made a commit of its own that changes files in this turn. */
+  changedFiles(sessionId: string, sinceMs: number): Promise<boolean>;
+  /** The last message of the session's agent, from its transcript. */
+  lastMessage(sessionId: string): Promise<string | null>;
+  /** Keeps the agent's own note of work it gave the result of, off this path. */
+  note(root: string, agent: WorkAgent, itemId: string, text: string): void;
+  newItemId(): string;
+  /** The digest that names a session in the records, by its own provider; null when unknown. */
+  sessionDigest(sessionId: string): Promise<string | null>;
+  now(): string;
+}
+
+const DELIVERY = /^wrk_([a-f0-9]{24})_([1-9][0-9]{0,8})$/u;
+
+/** The same turn has the same ID in every process and after every restart. */
+export function deliveryIdOf({ itemId, revision }: Pick<WorkCall, "itemId" | "revision">): string {
+  return `wrk_${itemId.slice("pli_".length)}_${revision}`;
+}
+
+export function callOf(deliveryId: string): Pick<WorkCall, "itemId" | "revision"> | null {
+  const match = DELIVERY.exec(deliveryId);
+  return match === null ? null : { itemId: `pli_${match[1]!}`, revision: Number(match[2]) };
+}
+
+/** Each repository's records. One that cannot be read is reported and stops no other. */
+export async function* readable(
+  ports: Pick<WorkRoomPorts, "roots" | "ledger" | "unreadable">,
+): AsyncGenerator<readonly [root: string, ledger: WorkLedger]> {
+  for (const root of await ports.roots()) {
+    let ledger: WorkLedger;
+    try {
+      ledger = await ports.ledger(root);
+    } catch (error) {
+      ports.unreadable(root, error);
+      continue;
+    }
+    yield [root, ledger];
+  }
+}
+
+/** Every session of the agent in the conversation, the one prepared last at the end. */
+function sessionsOf(context: RoomContext, agentId: string): readonly string[] {
+  const all = context.agentSessions?.get(agentId) ?? [];
+  const last = context.sessions.get(agentId);
+  return last === undefined ? all : [...all.filter((id) => id !== last), last];
+}
+
+/** Of `sessions`, the one whose turn the records hold last. */
+export async function lastWorked(
+  ports: Pick<WorkRoomPorts, "sessionDigest">,
+  ledger: WorkLedger,
+  sessions: readonly string[],
+): Promise<string | null> {
+  const order = [...ledger.sessions.keys()];
+  let last: { readonly sessionId: string; readonly at: number } | null = null;
+  for (const sessionId of sessions) {
+    const at = order.indexOf((await ports.sessionDigest(sessionId)) ?? "");
+    if (at >= 0 && at > (last?.at ?? -1)) last = { sessionId, at };
+  }
+  return last?.sessionId ?? null;
+}
+
+export class WorkDeliveries {
+  constructor(
+    private readonly ports: WorkRoomPorts,
+    /** The last words of each agent's conversation, as this process heard them. */
+    private readonly messages: ReadonlyMap<string, string>,
+    /** Whether a session's ended turn still waits for what it started. */
+    private readonly waits: (sessionId: string) => boolean,
+  ) {}
+
+  /** Every call that may go out now, one for each agent's conversation. */
+  async due(): Promise<RoomDelivery[]> {
+    const made: RoomDelivery[] = [];
+    for await (const [, ledger] of readable(this.ports)) {
+      const taken = new Set<string>();
+      for (const call of pendingWorkCalls(ledger, this.ports.now())) {
+        const key = partyKey(call.agent);
+        if (taken.has(key)) continue;
+        const turn = await this.deliveryOf(ledger, call);
+        if (turn === null) continue;
+        taken.add(key);
+        made.push(turn);
+      }
+    }
+    return made;
+  }
+
+  private async deliveryOf(ledger: WorkLedger, call: WorkCall): Promise<RoomDelivery | null> {
+    const context = await this.ports.contextOf(call.agent.workspaceId);
+    if (context === null) return null;
+    const { agentId, workspaceId } = call.agent;
+    const opening = await this.ports.opening(workspaceId, agentId);
+    const sessions = opening === null ? sessionsOf(context, agentId) : [];
+    if (sessions.some((id) => this.ports.runs(id) || this.waits(id))) return null;
+    const last = await lastWorked(this.ports, ledger, sessions);
+    const sessionId = last ?? sessions.at(-1) ?? null;
+    const by = ledger.causedBy.get(call.itemId);
+    const causing = by === undefined ? null : await this.sessionOf(by);
+    // The turn that made the call is still writing; its last message goes with it.
+    if (causing !== null && !sessions.includes(causing) && this.ports.runs(causing)) return null;
+    const record = ledger.records.get(call.itemId)!;
+    return {
+      deliveryId: deliveryIdOf(call),
+      workspaceId,
+      agentId,
+      sessionId,
+      text: workCallText({
+        ledger,
+        record,
+        shown: shownResults(ledger, record),
+        message: await this.messageOf(by, causing, call, opening),
+        nameOf: (party) => nameOf(context, party),
+      }),
+    };
+  }
+
+  private async sessionOf(party: WorkParty): Promise<string | null> {
+    if (party.kind === "owner") return null;
+    const context = await this.ports.contextOf(party.workspaceId);
+    return context?.sessions.get(party.agentId) ?? null;
+  }
+
+  private async messageOf(
+    by: WorkParty | undefined,
+    causing: string | null,
+    call: WorkCall,
+    opening: string | null,
+  ): Promise<WorkCallMessage> {
+    const own = by === undefined || by.kind === "owner" || sameParty(by, call.agent);
+    if (own) return { from: null, text: "Lervo gives you this work again." };
+    const text =
+      opening ??
+      this.messages.get(partyKey(by)) ??
+      (causing === null ? null : await this.ports.lastMessage(causing)) ??
+      "Lervo could not read the message back. Ask for it on this record if you need it.";
+    const context = await this.ports.contextOf(by.workspaceId);
+    const member = context?.team.find(({ agentId }) => agentId === by.agentId);
+    return {
+      from: { name: member?.displayName ?? by.agentId, role: member?.roleName ?? "Agent" },
+      text,
+      ...(by.workspaceId === call.agent.workspaceId ? {} : { source: by.workspaceId }),
+    };
+  }
+}
+
+function nameOf(context: RoomContext, party: WorkParty): string {
+  if (party.kind === "owner") return "the owner";
+  const member = context.team.find(({ agentId }) => agentId === party.agentId);
+  return member?.displayName ?? party.agentId;
+}

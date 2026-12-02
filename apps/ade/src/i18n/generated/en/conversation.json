@@ -831,15 +831,7 @@
   "conversation.stop.failed": [
     {
       "type": 0,
-      "value": "The agent did not stop ("
-    },
-    {
-      "type": 1,
-      "value": "code"
-    },
-    {
-      "type": 0,
-      "value": "). It keeps working."
+      "value": "The agent did not stop and may still be working. Press Stop again."
     }
   ],
   "conversation.tool.added": [
@@ -2084,36 +2076,6 @@
       "value": " other"
     }
   ],
-  "lervo.command.agent.commitment.add": [
-    {
-      "type": 0,
-      "value": "Took on a commitment"
-    }
-  ],
-  "lervo.command.agent.commitment.done": [
-    {
-      "type": 0,
-      "value": "Finished a commitment"
-    }
-  ],
-  "lervo.command.agent.commitment.hand": [
-    {
-      "type": 0,
-      "value": "Handed a commitment to another agent"
-    }
-  ],
-  "lervo.command.agent.commitment.wait": [
-    {
-      "type": 0,
-      "value": "Recorded what a commitment waits on"
-    }
-  ],
-  "lervo.command.agent.commitment.withdraw": [
-    {
-      "type": 0,
-      "value": "Withdrew a commitment captured by mistake"
-    }
-  ],
   "lervo.command.agent.context.handoff": [
     {
       "type": 0,
@@ -3130,16 +3092,46 @@
       "value": "Upgraded the repository's Lervo files"
     }
   ],
+  "lervo.command.work.ask": [
+    {
+      "type": 0,
+      "value": "Asked about its work"
+    }
+  ],
+  "lervo.command.work.assign": [
+    {
+      "type": 0,
+      "value": "Assigned work"
+    }
+  ],
+  "lervo.command.work.done": [
+    {
+      "type": 0,
+      "value": "Gave the result of its work"
+    }
+  ],
+  "lervo.command.work.drop": [
+    {
+      "type": 0,
+      "value": "Dropped work"
+    }
+  ],
+  "lervo.command.work.list": [
+    {
+      "type": 0,
+      "value": "Read its work"
+    }
+  ],
+  "lervo.command.work.return": [
+    {
+      "type": 0,
+      "value": "Gave work back"
+    }
+  ],
   "lervo.command.workspace.cleanup": [
     {
       "type": 0,
       "value": "Cleaned up workspaces"
-    }
-  ],
-  "lervo.command.workspace.done": [
-    {
-      "type": 0,
-      "value": "Finished this sub-conversation"
     }
   ],
   "lervo.command.workspace.hook": [
@@ -3182,12 +3174,6 @@
     {
       "type": 0,
       "value": "Retired unstarted workspaces"
-    }
-  ],
-  "lervo.command.workspace.send": [
-    {
-      "type": 0,
-      "value": "Sent work to a teammate's conversation"
     }
   ],
   "lervo.command.workspace.start": [
@@ -3292,10 +3278,46 @@
       "value": ")."
     }
   ],
+  "notice.stop_failed": [
+    {
+      "type": 0,
+      "value": "The agent did not stop and may still be working. Press Stop again."
+    }
+  ],
+  "notice.stop_unkept": [
+    {
+      "type": 0,
+      "value": "The agent is stopped, but that could not be saved. If you restart the app, check that it is still stopped."
+    }
+  ],
+  "notice.stop_unsaved": [
+    {
+      "type": 0,
+      "value": "The agent is stopped. Lervo does not answer now and saves that when it does. You don't need to do anything."
+    }
+  ],
+  "notice.stopped_with_work": [
+    {
+      "type": 0,
+      "value": "You stopped the agent. Its background work ended too. Send a message to continue."
+    }
+  ],
+  "notice.stopped_work_left": [
+    {
+      "type": 0,
+      "value": "The agent stopped, but its background work may still be running."
+    }
+  ],
   "notice.turn_stopped": [
     {
       "type": 0,
       "value": "You stopped the agent's turn. Send a message to continue."
+    }
+  ],
+  "notice.turns_waiting": [
+    {
+      "type": 0,
+      "value": "Lervo does not answer. Messages for this agent wait here and go out when it does."
     }
   ],
   "notice.unknown": [
@@ -3312,6 +3334,30 @@
     {
       "type": 1,
       "value": "code"
+    }
+  ],
+  "notice.work_call_unrecorded": [
+    {
+      "type": 0,
+      "value": "The agent started, but Lervo could not record that. If it does the same work twice, stop it."
+    }
+  ],
+  "notice.work_inactive": [
+    {
+      "type": 0,
+      "value": "Agents can't hand work to each other in this project until Lervo is upgraded here. Ask an agent to run lervo upgrade."
+    }
+  ],
+  "notice.work_message_unrecorded": [
+    {
+      "type": 0,
+      "value": "The agent got your message, but Lervo could not record the work. If the agent stops early, write to it again."
+    }
+  ],
+  "notice.work_stop_unsaved": [
+    {
+      "type": 0,
+      "value": "The agent is stopped. Lervo could not save that yet and will try again. You don't need to do anything."
     }
   ],
   "notice.workspace_base.base_unresolved": [
