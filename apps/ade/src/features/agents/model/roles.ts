@@ -2,7 +2,7 @@ import type { HireableRole } from "@lervo/session-host-contract";
 
 import { type ApplicationCommands, RequestFailure } from "../../../ports";
 import { changeAgent } from "./controller";
-import { showProjectAgents } from "./listing";
+import { refreshProjectAgents } from "./listing";
 import { useAgentStore } from "./store";
 
 /**
@@ -59,7 +59,7 @@ async function changeThenList(
   try {
     await change();
   } finally {
-    await showProjectAgents(commands, projectId);
+    await refreshProjectAgents(commands, projectId);
   }
 }
 
