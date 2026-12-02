@@ -1,6 +1,7 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 import { describe, expect, it } from "vitest";
 
+import { applyAppended, emptyWindow } from "../src/features/conversation/model/window";
 import { roomPause } from "../src/features/conversation/model/room-pause";
 
 function item(itemId: string, at: number, content: Partial<ConversationItem>): ConversationItem {
@@ -56,6 +57,15 @@ describe("a stopped loop", () => {
     const lead = [owner("i1", 1000), paused("i2", 2000), said("i3", 3000)];
     expect(roomPause([lead, [owner("m1", 1500)]])).toEqual({ decider: "Yuna" });
     expect(roomPause([lead, [owner("m1", 3500)]])).toBeNull();
+  });
+
+  it("is kept by Lervo's summary when that arrives as a user message, as after a restart", () => {
+    const summary = item("i3", 3000, {
+      kind: "user_message",
+      text: "[Lervo room] From Lervo (Coordination):\nLervo stopped a loop in this conversation.\n\n[Lervo room] Lervo sent this about your own work here; nobody waits on an answer.",
+    });
+    const shown = applyAppended(emptyWindow, [owner("i1", 1000), paused("i2", 2000), summary]);
+    expect(roomPause([shown.items])).toEqual({ decider: "Yuna" });
   });
 
   it("names no one to decide from a core that sends only turns and limit", () => {
