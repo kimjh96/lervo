@@ -204,7 +204,7 @@ impl<D: StreamDecoder> Native<D> {
             }
         }
         self.apply(vec![Decoded::Conversation(Input::Finish)]);
-        let forced = self.show_forced();
+        let forced = self.show_forced().await;
         stopped |= forced;
         let (unreported, failed_at_start) = self.first_turn.end();
         if let Some(outcome) = unreported {

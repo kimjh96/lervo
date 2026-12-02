@@ -77,7 +77,7 @@ impl<D: StreamDecoder> Native<D> {
     /// Gives the provider what the owner wrote, in order. While the turn is being stopped it
     /// waits: a provider that does not stop is ended, and what it was given would end with it.
     pub(super) async fn give_held(&mut self, process: &mut StreamProcess) {
-        while !self.stopping() && self.brake.outcome().is_none() {
+        while !self.stopping() && !self.brake.ending() {
             let Some(held) = self.held.pop_front() else {
                 return;
             };

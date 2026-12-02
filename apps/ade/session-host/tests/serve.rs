@@ -95,6 +95,8 @@ fn force_script(session: &str) -> &'static str {
     let script = match session.rsplit('_').next().unwrap_or_default() {
         // It reads nothing, so its input fills.
         "full" => format!("{note}printf 'working\\n'; sleep 30"),
+        // It runs nothing beside itself, so its output closes the moment it is ended.
+        "bare" => format!("{note}read line; printf 'working\\n'; while read line; do :; done"),
         // It ends a turn as soon as it is asked to stop, and starts the next.
         "obeys" | "idle" => {
             format!("{note}while read line; do printf 'reply:%s\\n' \"$line\"; done")
@@ -3798,6 +3800,21 @@ async fn ends_no_resting_agent_whose_message_the_core_is_slow_over() {
     );
     assert!(
         !items.iter().any(|item| item.contains("stopped_")),
+        "{items:?}"
+    );
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn says_that_it_stopped_a_provider_whose_output_closes_when_it_is_ended() {
+    let (session, mut client, _calls, _directory, stop, serving) = forced("bare").await;
+    let processes = forced_processes(&session);
+    assert_eq!(processes.len(), 1);
+    press_stop(&mut client, &session, || !lives(processes[0])).await;
+    let items = noticed(&mut client, &session, "turn_stopped").await;
+    assert!(
+        items.iter().any(|item| item.contains("turn_stopped")),
         "{items:?}"
     );
     stop.send(()).unwrap();

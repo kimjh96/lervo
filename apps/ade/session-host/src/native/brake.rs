@@ -9,6 +9,9 @@ use lervo_session_stream::family::{self, Ended};
 use lervo_session_stream::{StreamInput, StreamProcess};
 use tokio::sync::watch;
 
+/// How long the end of a session waits to learn that its provider was ended. Ending one looks at
+/// the processes ten times, a tenth of a second apart.
+const LONGEST_ENDING: Duration = Duration::from_secs(3);
 /// How long a stop waits for the provider to take its bytes before it goes on.
 const LONGEST_WAIT: Duration = Duration::from_millis(500);
 
@@ -21,6 +24,8 @@ pub(crate) struct Brake {
     bytes: Arc<Mutex<Option<Vec<u8>>>>,
     /// The turn the owner stopped, until it is known that it runs on.
     stopping: Arc<Mutex<Option<u64>>>,
+    /// Whether the provider is being ended now, which closes its output before it is known.
+    ending: Arc<std::sync::atomic::AtomicBool>,
     /// How often the owner gave up a turn the core was still asked for.
     abandons: Arc<watch::Sender<u64>>,
     /// What became of a provider that was ended because it did not stop.
@@ -35,6 +40,7 @@ impl Brake {
             bytes: Arc::default(),
             stopping: Arc::default(),
             abandons: Arc::new(watch::Sender::new(0)),
+            ending: Arc::default(),
             ended: Arc::new(watch::Sender::new(None)),
         }
     }
@@ -98,7 +104,11 @@ impl Brake {
         let Some(process) = self.process else {
             return false;
         };
-        let Ok(ended) = tokio::task::spawn_blocking(move || family::end(process)).await else {
+        self.ending.store(true, std::sync::atomic::Ordering::SeqCst);
+        let ended = tokio::task::spawn_blocking(move || family::end(process)).await;
+        self.ending
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        let Ok(ended) = ended else {
             return false;
         };
         if ended.provider {
@@ -107,8 +117,17 @@ impl Brake {
         ended.provider
     }
 
-    /// What became of the provider, when it was ended because it did not stop.
-    pub(super) fn outcome(&self) -> Option<Ended> {
+    /// Whether the provider is being ended, or was.
+    pub(super) fn ending(&self) -> bool {
+        self.ending.load(std::sync::atomic::Ordering::SeqCst) || self.ended.borrow().is_some()
+    }
+
+    /// What became of the provider, when it was ended because it did not stop. Its output closes
+    /// as it is ended, before that is known, so this waits for an ending that runs.
+    pub(super) async fn outcome(&self) -> Option<Ended> {
+        if self.ending.load(std::sync::atomic::Ordering::SeqCst) {
+            let _ = tokio::time::timeout(LONGEST_ENDING, self.forced()).await;
+        }
         *self.ended.borrow()
     }
 
