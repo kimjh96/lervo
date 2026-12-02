@@ -11,11 +11,12 @@ A turn for an agent used to ride the answer to something a session wrote. While 
 
 ## Messages
 
-| Message        | From         | Fields                                                                                                         | Meaning                                                        |
-| -------------- | ------------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| `turns.watch`  | session host | `id`, `running`, `unknown`                                                                                     | Send me each turn you start by yourself. Answer: `core.result` |
-| `core.turns`   | core         | `deliveries`, 1 to 16, no `id`                                                                                 | Start these turns, as if a decoder's answer carried them       |
-| `turns.report` | session host | `id`, `deliveryId`, `outcome` (`written`, `returned`, `unknown`), `sessionId` with `written`, `code` otherwise | How that turn went                                             |
+| Message           | From         | Fields                                                                                                         | Meaning                                                              |
+| ----------------- | ------------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `turns.watch`     | session host | `id`, `running`, `unknown`                                                                                     | Send me each turn you start by yourself. Answer: `core.result`       |
+| `core.turns`      | core         | `deliveries`, 1 to 16, no `id`                                                                                 | Start these turns, as if a decoder's answer carried them             |
+| `turns.report`    | session host | `id`, `deliveryId`, `outcome` (`written`, `returned`, `unknown`), `sessionId` with `written`, `code` otherwise | How that turn went                                                   |
+| `session.stopped` | session host | `id`, `sessionId`                                                                                              | The owner pressed stop there. Answer: `core.result` once it is saved |
 
 A delivery has the fields it already has: `deliveryId`, `workspaceId`, `agentId`, `sessionId` (null: the agent joins), and `text`.
 
@@ -30,7 +31,11 @@ A delivery has the fields it already has: `deliveryId`, `workspaceId`, `agentId`
    - it cannot tell: `unknown`, and nothing is written.
 5. **The core records a call when it is reported `written`,** and not when it was sent. A turn that never came back is offered again on the next `turns.watch` and when another turn becomes due.
 6. **A turn returned** is offered once more. Returned again, or `unknown`, it stays in the owner's list with its `code`, and the owner can start it again. `owner_stopped` is never offered again by itself.
-7. **A stopped agent.** The core leaves out every turn of an agent the owner stopped in that conversation, until the owner writes there. The session host returns a turn that waits there when the owner presses stop, and every later one, as `owner_stopped`, also after it restarts.
+7. **A stop.** The session host sends `session.stopped` when the owner presses stop, whether a turn runs or not, before it asks the provider to stop and before anything the owner writes next. The core holds that agent in that conversation from the moment it receives it. Only the owner's next words there end it. The end of the stopped turn, which may come late, stops nothing again.
+   - The core saves it, tries once more when that fails, and then answers `core.failed` with `work_stop_unsaved`. It still holds the agent until it ends.
+   - The session host keeps a stop that was not answered or not saved, shows that, and sends it on the next link before `turns.watch` and before anything else. It drops it once saved.
+   - To a core that does not advertise `session.stopped` it sends nothing new; that core takes `decoder.interrupt` for the stop.
+   - The core leaves out every turn of a stopped agent. The session host returns a turn that waits there when the owner presses stop as `owner_stopped`.
 8. **No polling.** Neither side asks again on a timer. While a core does not answer, the interface shows that messages wait.
 9. **An older session host** never asks. Its turns ride decoder answers as before, and the owner's list shows those that wait with nobody writing.
 
@@ -38,6 +43,7 @@ A delivery has the fields it already has: `deliveryId`, `workspaceId`, `agentId`
 
 - The link ends: both sides start over, and the session host asks again.
 - `command_unsupported`: this core starts no turns by itself.
+- `work_stop_unsaved`, for `session.stopped`: the stop holds in this core and could not be saved.
 - `turn_unknown`, for `turns.report`: the core has no such turn. The session host forgets it.
 
 ## Privacy
