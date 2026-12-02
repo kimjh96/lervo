@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_02580f24c61408567131b208"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "lervo agent memory promote makes a rule only from the message the owner sent in the app, never from a memory's wording or a team lesson"

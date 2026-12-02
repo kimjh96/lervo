@@ -126,6 +126,8 @@ async function queueForBackground(input: {
     ownerTurn: input.owner.text,
     precedingAgentTurn: input.owner.precedingAgentTurn,
     retained: true,
+    // Its quotes were found in the owner's kept turns, so the text is the owner's own.
+    ownerVerified: true,
     proposedRule: input.proposed,
     now: input.now,
   });

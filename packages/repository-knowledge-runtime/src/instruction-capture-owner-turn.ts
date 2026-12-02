@@ -102,3 +102,22 @@ export async function findOwnerTurns(
   }
   return null;
 }
+
+/**
+ * The kept turn whose text has this sha256 digest, as a capture's `promptDigest` names it; `null`
+ * when no kept turn has it, as when it is older than seven days.
+ */
+export async function findOwnerTurnByDigest(
+  root: string,
+  digest: string,
+  now: Date,
+): Promise<OwnerTurn | null> {
+  const short = digest.slice("sha256:".length, "sha256:".length + 24);
+  for (const name of (await names(root)).reverse()) {
+    if (expired(name, now)) break;
+    if (!name.endsWith(`-${short}.json`)) continue;
+    const turn = ownerTurn(await readPrivate(resolve(root, OWNER_TURN_ROOT, name)));
+    if (turn !== null && sha256(turn.turn) === digest) return turn;
+  }
+  return null;
+}

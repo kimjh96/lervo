@@ -189,7 +189,12 @@ export {
   readHeldCaptures,
   type ProposedOwnerRule,
 } from "./instruction-capture-held-rule.js";
-export { findOwnerTurns, recordOwnerTurn } from "./instruction-capture-owner-turn.js";
+export {
+  findOwnerTurnByDigest,
+  findOwnerTurns,
+  recordOwnerTurn,
+  type OwnerTurn,
+} from "./instruction-capture-owner-turn.js";
 export {
   enqueueInstructionCapture,
   readPrecedingAgentTurn,

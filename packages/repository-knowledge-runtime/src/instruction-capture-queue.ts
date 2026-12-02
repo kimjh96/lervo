@@ -155,6 +155,11 @@ export async function enqueueInstructionCapture(input: {
   messageId?: string;
   /** Keep the record until it is settled (ADR-0561 explicit owner rules). */
   retained?: boolean;
+  /**
+   * With `retained`: the turn is a message the owner sent in the app, found among their kept turns.
+   * Without it a retained record waits unassessed and is shown as held.
+   */
+  ownerVerified?: boolean;
   /** With `retained`, the rule the agent asked to store. */
   proposedRule?: { title: string; statement: string };
   now: Date;
@@ -223,7 +228,10 @@ export async function enqueueInstructionCapture(input: {
     enqueuedAt: input.now.toISOString(),
     expiresAt: new Date(input.now.getTime() + CAPTURE_RETENTION_MILLISECONDS).toISOString(),
     attempts: 0,
-    ...(input.retained === true ? { retained: true as const, ownerVerified: true as const } : {}),
+    ...(input.retained === true ? { retained: true as const } : {}),
+    ...(input.retained === true && input.ownerVerified === true
+      ? { ownerVerified: true as const }
+      : {}),
     ...(input.retained === true && input.proposedRule !== undefined
       ? { proposedRule: input.proposedRule }
       : {}),

@@ -2,12 +2,14 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
+import type { AgentMemoryEntry } from "@lervo/repository-knowledge";
 import {
-  agentMemoryOffered,
   enqueueInstructionCapture,
+  findOwnerTurnByDigest,
   readAgentMemory,
   recordAgentMemory,
   requestKnowledgeResidentCycle,
+  type OwnerTurn,
 } from "@lervo/repository-knowledge-runtime";
 
 import { noticeOwnerAct, requireOwnerTerminal } from "./agent-memory-caller.js";
@@ -70,8 +72,37 @@ async function retire(
 }
 
 /**
+ * The owner's message an entry came from. Only the owner's correction routed to an agent has one,
+ * and only while that message is among the owner's kept turns: words the owner sent in the app in
+ * the last seven days. A team lesson is the agents' words, and an agent's entry its own, so neither
+ * becomes an owner rule this way; the owner says it in the app instead.
+ */
+async function ownerWordsOf(
+  root: string,
+  itemId: string,
+  entry: AgentMemoryEntry,
+): Promise<OwnerTurn> {
+  const { origin, workDigest } = entry.source;
+  if (origin !== "owner_feedback")
+    throw new CommandFailure(
+      origin === "rise" ? "memory_not_owner_words" : "memory_not_owner_feedback",
+      origin === "rise"
+        ? `${itemId} is the team's lesson, not the owner's words, so it cannot become an owner rule. If it is a rule for every agent, say it in the app in your own words.`
+        : `${itemId} is an agent's own entry, not the owner's correction, so it cannot become an owner rule.`,
+    );
+  const owner =
+    workDigest === null ? null : await findOwnerTurnByDigest(root, workDigest, new Date());
+  if (owner === null)
+    throw new CommandFailure(
+      "memory_not_owner_words",
+      `The message ${itemId} came from is not among the messages you sent in the app in the last seven days, so Lervo cannot show it is yours. If it is a rule for every agent, say it again in the app.`,
+    );
+  return owner;
+}
+
+/**
  * `lervo agent memory promote <memory-id>`: the undo of ADR-0693's routing of owner feedback to one
- * agent's memory. It queues the entry's text for owner-turn capture as the owner's own turn, with
+ * agent's memory. It queues the owner's message the entry came from for owner-turn capture, with
  * no agent, so it is assessed as a rule for every agent and cross-checked like any other. The
  * memory entry stays; the owner retires it the way they retire a rule.
  */
@@ -101,29 +132,14 @@ export async function runAgentMemoryPromoteCommand(
     if (action === "retire") return await retire(io, values.root, itemId, json, environment);
     const roots = await resolveCommandRoots(resolve(io.cwd, values.root ?? "."));
     const storage = await openKnowledgeStoreStorage(roots.evidenceRoot);
-    let text: string;
+    let owner: OwnerTurn;
     try {
       const found = (await readAgentMemory(storage, null)).entries.find(
         (stored) => stored.itemId === itemId,
       );
       if (found === undefined)
         throw new AgentMemoryPromoteUsageError(`No current memory entry ${itemId}.`);
-      // Only the owner's own correction routed to an agent, or a team lesson Lervo offered the
-      // owner as a rule, goes to the rule path; an agent's own words never do.
-      // A team lesson only as the version Lervo offered the owner as a rule: not a role lesson, one
-      // the owner retired, one canon holds back, or one never offered.
-      const offeredLesson =
-        found.entry.source.origin === "rise" &&
-        found.entry.rise?.shape === "instruction" &&
-        (found.entry.dormant ?? null) === null &&
-        (found.entry.heldAgainstCanon ?? null) === null &&
-        (await agentMemoryOffered(roots.evidenceRoot, itemId, found.contentHash));
-      if (found.entry.source.origin !== "owner_feedback" && !offeredLesson)
-        throw new CommandFailure(
-          "memory_not_owner_feedback",
-          `${itemId} is neither the owner's correction routed to an agent nor a team lesson offered as a rule, so it cannot become an owner rule.`,
-        );
-      text = found.entry.text;
+      owner = await ownerWordsOf(roots.evidenceRoot, itemId, found.entry);
     } finally {
       await storage.close();
     }
@@ -133,13 +149,15 @@ export async function runAgentMemoryPromoteCommand(
       itemId,
       undo: "lervo knowledge instruction retire <the rule it produces>",
     });
+    // The owner's own message is assessed, never the entry's text, which a check wrote.
     const queued = await enqueueInstructionCapture({
       repositoryRoot: roots.evidenceRoot,
       source: "terminal_prompt",
       provider: null,
-      ownerTurn: text,
-      precedingAgentTurn: null,
+      ownerTurn: owner.turn,
+      precedingAgentTurn: owner.precedingAgentTurn,
       retained: true,
+      ownerVerified: true,
       now: new Date(),
     });
     if (queued.status === "queued") await requestKnowledgeResidentCycle(roots.evidenceRoot);

@@ -704,6 +704,7 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
       ownerTurn,
       precedingAgentTurn: null,
       retained: true,
+      ownerVerified: true,
       proposedRule: { title: "Hide maintenance agents", statement: "The sidebar hides them." },
       now: new Date("2026-11-02T00:00:00.000Z"),
     });
@@ -760,6 +761,7 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
         ownerTurn,
         precedingAgentTurn: null,
         retained: true,
+        ownerVerified: true,
         proposedRule: { title: `Waits: ${ownerTurn}`, statement: "Proposed." },
         now: new Date("2026-11-02T00:00:00.000Z"),
       });
@@ -796,6 +798,7 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
         ownerTurn,
         precedingAgentTurn: null,
         retained: true,
+        ownerVerified: true,
         proposedRule: { title, statement: "The sidebar hides them." },
         now: new Date("2026-11-02T00:00:00.000Z"),
       });
@@ -829,6 +832,7 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
       ownerTurn,
       precedingAgentTurn: null,
       retained: true,
+      ownerVerified: true,
       now: new Date("2026-11-02T00:00:00.000Z"),
     });
     if (queued.status === "skipped") throw new Error("unreachable");
@@ -873,6 +877,7 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
       ownerTurn,
       precedingAgentTurn: null,
       retained: true,
+      ownerVerified: true,
       proposedRule: { title: "Hide maintenance agents", statement: "The sidebar hides them." },
       now: new Date("2026-11-02T00:00:00.000Z"),
     });
@@ -899,6 +904,7 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
       ownerTurn,
       precedingAgentTurn: null,
       retained: true,
+      ownerVerified: true,
       now: new Date("2026-11-02T00:00:00.000Z"),
     });
     for (const minute of [0, 10, 30, 70, 200])
