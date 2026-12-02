@@ -17,6 +17,11 @@ export {
   WORK_LEDGER_EVENT_TYPES,
   WorkRecordsInactiveError,
 } from "./work-record-store.js";
+export {
+  earlierResultCommits,
+  readWorkHistory,
+  type WorkHistoryEntry,
+} from "./work-record-history.js";
 export { createAnchorProbes, type AnchorProbeOptions } from "./anchor-probes.js";
 export {
   AGENT_MEMORY_EVENT_SCHEMA_VERSION,

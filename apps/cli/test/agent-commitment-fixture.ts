@@ -62,7 +62,7 @@ export function io(root: string, stdin = "") {
 }
 
 /** A committed repository whose writer is activated at `schema`, with two hired agents. */
-export async function repository(schema: 20 | 21 = 21) {
+export async function repository(schema: 20 | 21 | 22 = 21) {
   const root = await realpath(await mkdtemp(resolve(tmpdir(), "lervo-commitment-repository-")));
   roots.push(root);
   const git = (...args: string[]) =>

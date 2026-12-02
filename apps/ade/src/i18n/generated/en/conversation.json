@@ -3130,6 +3130,42 @@
       "value": "Upgraded the repository's Lervo files"
     }
   ],
+  "lervo.command.work.ask": [
+    {
+      "type": 0,
+      "value": "Asked about its work"
+    }
+  ],
+  "lervo.command.work.assign": [
+    {
+      "type": 0,
+      "value": "Assigned work"
+    }
+  ],
+  "lervo.command.work.done": [
+    {
+      "type": 0,
+      "value": "Gave the result of its work"
+    }
+  ],
+  "lervo.command.work.drop": [
+    {
+      "type": 0,
+      "value": "Dropped work"
+    }
+  ],
+  "lervo.command.work.list": [
+    {
+      "type": 0,
+      "value": "Read its work"
+    }
+  ],
+  "lervo.command.work.return": [
+    {
+      "type": 0,
+      "value": "Gave work back"
+    }
+  ],
   "lervo.command.workspace.cleanup": [
     {
       "type": 0,
