@@ -4,7 +4,7 @@ import { useShallow } from "zustand/react/shallow";
 import { Presence } from "../../../ui/Presence";
 import { StatusRing } from "../../../ui/StatusRing";
 import { useWorkspaceStore, type Workspace } from "../../workspaces";
-import { rowWorkingAgents } from "../model/decisions";
+import { rowBackgroundAgents, rowWorkingAgents } from "../model/decisions";
 import { useAgentStore } from "../model/store";
 import { MarkStack } from "./MarkStack";
 import styles from "./WorkingMarks.module.css";
@@ -29,11 +29,18 @@ export function WorkingMarks(props: {
   const working = useWorkspaceStore(
     useShallow((store) => rowWorkingAgents(props.workspace, props.folded ?? [], store.statuses)),
   );
+  // Agents whose work runs on after their turn share the group; the ring breathes while any turn
+  // runs, and stays still at its faintest while only such work does.
+  const left = useWorkspaceStore(
+    useShallow((store) =>
+      rowBackgroundAgents(props.workspace, props.folded ?? [], store.statuses, store.backgrounds),
+    ),
+  );
   const agents = useAgentStore((store) => store.agents);
-  const shown = working
-    .map((agentId) => agents.find((agent) => agent.agentId === agentId))
-    .filter((agent) => agent !== undefined)
-    .slice(0, SHOWN);
+  const known = (ids: readonly string[]) =>
+    ids.flatMap((agentId) => agents.filter((agent) => agent.agentId === agentId));
+  const shown = [...known(working), ...known(left)].slice(0, SHOWN);
+  const turns = known(working).length > 0;
   const names = new Intl.ListFormat(intl.locale, { type: "unit", style: "short" }).format(
     shown.map((agent) => agent.displayName),
   );
@@ -42,8 +49,12 @@ export function WorkingMarks(props: {
       {shown.length === 0 ? null : (
         <span className={styles.marks}>
           <StatusRing
-            tone="working"
-            label={intl.formatMessage({ id: "agents.working" }, { names, count: shown.length })}
+            tone={turns ? "working" : "background"}
+            label={
+              turns
+                ? intl.formatMessage({ id: "agents.working" }, { names, count: shown.length })
+                : intl.formatMessage({ id: "agents.inBackground" }, { names, count: shown.length })
+            }
           >
             <MarkStack agents={shown} />
           </StatusRing>
