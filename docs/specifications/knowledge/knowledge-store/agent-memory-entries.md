@@ -108,6 +108,15 @@ Only an agent's session receives memory, and only its own agent's entries. The a
   A prompt that only shares a word with an entry recalls nothing.
 
 - **Handoff.** When a prompt names an anchor or a subject that other agents' entries hold, the session also gets those entries' subject lines with their agent, origin, and conversation, once per session and at most three. From then on the session reads those entries as handed over: their text arrives as for its own entries, on a matching read, write, or action and on prompt recall, once per session, marked `(handed over: <agent>'s)`. Session start still lists only the agent's own entries. A mention or an assignment reaches the agent as a prompt, so the trigger is any prompt that names the anchor or subject, which is broader than a hand-over alone; the line names whose entry it is, so the agent can tell.
+- **Against canon.** Canon wins over memory. The knowledge resident checks each `decision` and `feedback` entry against the active owner rules in force, two per cycle, through a governed no-capability call (`agent_memory_canon_check`). The call sees the entry and the rules, at most 24,000 characters of whole rules. An entry a rule decides differently gets a new version with `heldAgainstCanon` (the rule IDs, the rule-set digest, and the time):
+  - Its text reaches no one; a read, action, or prompt it matches records it as omitted with `against_canon`.
+  - Its own agent sees it first at session start, marked `(held: owner rule … decides differently; supersede it)`.
+  - Recording the subject again with new text replaces it, and that version is checked on its own; a rule change checks it again, which can release it.
+
+  - `show <subject>` prints it under `Held`, naming the rules, so its agent can supersede it; `show` lists it with `(held)`. `recall` withholds the text of every version of a held item, of any version that itself carries a hold, and of any version of that item with the same text as a held one, since the version before a hold has the same text, names it, and records it as omitted with `against_canon`. `--json` output gives a held item's text as `null` with `withheld: against_canon`.
+
+  A check that could not finish is never passed. The call failing or its response not reading records `check_failed`; rules in force past the 24,000-character cap make a `consistent` verdict settle nothing and record `rules_over_cap`, and so does an owner rule that cannot be read, recorded as `rules_unreadable`; a contradiction still holds. While a rule cannot be read, the record of checks is not pruned, since the rule-set digest it would prune by may not be the real one. A recorded failure is retried after 10 minutes, doubling up to a day, so it never takes the checks of other entries. A verdict counts as settled only once the hold or release it asks for is written, or a newer version superseded the checked one; a refused write records `check_failed`. The record of checks (`.lervo/state/knowledge/agent-memory/canon-checks.json`) keeps only the keys of current entries under the current rule set, and has its own reader; a record that exists but cannot be read marks every entry `state_unreadable` until the next check rewrites it, and is never taken for an empty one. Until a check settles it, the entry is delivered, and shown by `show` and `recall`, marked `(unchecked against owner rules: <reason>)`, with `not_checked_yet` before its first check and `rules_unreadable` when delivery could not read the rules. A hold is written only onto the version that was checked: an agent's newer version is checked on its own and never overwritten. Recording the same text again keeps a hold; only a check sets or releases it. Each entry is checked once per rule set.
+
 - **Stale marks.** Before delivery, each anchor's state is read:
   - A file's content hash and a plan item's state are read fresh, because both are local.
   - A pull request and a tag need the forge or the remote, which no hook waits on. The knowledge resident checks them every 10 minutes through the shared anchor check, along with commitments' closes, and delivery uses that answer for 30 minutes.
@@ -140,6 +149,6 @@ lervo agent memory recall <query> [--conversation <wsp-id>] [--agent <agent-id>]
 
 These parts of ADR-0693 decision 3 and 4 are not implemented yet:
 
-- holding back an entry that a current owner rule or accepted decision contradicts (`against_canon`);
+- checking entries against accepted decision records as well as owner rules;
 - recall when semantic grounding classifies a prompt as asking about earlier work, because the terminal prompt hook runs no grounding stage;
 - routing owner feedback about one agent's work into that agent's `feedback` entry.

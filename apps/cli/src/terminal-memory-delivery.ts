@@ -28,7 +28,9 @@ import {
   agentMemoryAnchorStates,
   agentMemoryWritable,
   originGitHubRepository,
+  agentMemoryCanonUnchecked,
   readAgentMemory,
+  readDeliverableKnowledgeRules,
   readKnowledgeStore,
   readPlanLedger,
   recordKnowledgeDelivery,
@@ -86,9 +88,26 @@ export async function readSessionMemory(input: {
       await project?.close();
     }
   }
+  // An entry the check against canon has not settled is delivered marked so (ADR-0693).
+  const rules = await readDeliverableKnowledgeRules(input.storage, input.evidenceRoot).catch(
+    () => null,
+  );
+  const unchecked =
+    rules === null
+      ? null
+      : await agentMemoryCanonUnchecked(input.evidenceRoot, entries, rules.ruleSetDigest);
+  const marked: DeliverableAgentMemory[] = entries.map((stored) => {
+    const checkable = stored.entry.kind === "decision" || stored.entry.kind === "feedback";
+    const why = !checkable
+      ? undefined
+      : unchecked === null
+        ? "rules_unreadable"
+        : unchecked.get(stored.itemId);
+    return why === undefined ? stored : { ...stored, canonUnchecked: why };
+  });
   const states = await agentMemoryAnchorStates({
     root: input.executionRoot,
-    entries,
+    entries: marked,
     readPlanLedger: () => ledger,
     now: input.now,
   });
@@ -104,7 +123,7 @@ export async function readSessionMemory(input: {
         }).catch(() => undefined)
       : undefined;
   return {
-    entries,
+    entries: marked,
     states,
     agentId: input.agentId,
     ...(checkWait === undefined ? {} : { checkWait }),

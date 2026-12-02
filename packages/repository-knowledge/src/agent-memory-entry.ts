@@ -95,6 +95,11 @@ export interface AgentMemoryEntry {
    * a wait, or whose awaited event already happened, is actionable (ADR-0696).
    */
   waitsOn?: AgentMemoryWait | null;
+  /**
+   * Set when the owner rules in force, by `ruleSetDigest`, decide differently (ADR-0693, "Against
+   * canon"): the entry is held back from delivery and named to its agent to supersede.
+   */
+  heldAgainstCanon?: { ruleIds: string[]; ruleSetDigest: string; checkedAt: string } | null;
   /** `agent` when written; `role` and `repository` only after it rises (ADR-0693 decision 8). */
   level: "agent";
   recordedAt: string;

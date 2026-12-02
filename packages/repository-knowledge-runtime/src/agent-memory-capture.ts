@@ -18,6 +18,7 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { cacheAgentMemoryAnchorStates, residentAnchors } from "./agent-memory-anchors.js";
+import { checkAgentMemoryAgainstCanon } from "./agent-memory-canon.js";
 import { closeFulfilledCommitments, recordClosedPlanItem } from "./agent-memory-closure.js";
 import { createAgentMemoryEvidenceCheck } from "./agent-memory-evidence.js";
 import {
@@ -75,6 +76,9 @@ export type AgentMemoryCycleResult =
       closed: number;
       held: number;
       abandoned: number;
+      /** Entries a check against the owner rules held back or released this cycle. */
+      heldAgainstCanon: number;
+      releasedByCanon: number;
       unreadable: number;
       expired: number;
     };
@@ -319,15 +323,19 @@ export async function runAgentMemoryCycle(
       closed: 0,
       held: 0,
       abandoned: 0,
+      heldAgainstCanon: 0,
+      releasedByCanon: 0,
       unreadable: 0,
       expired,
     };
+    let deferred = false;
     for (const turn of turns.slice(0, TURNS_PER_CYCLE)) {
       const outcome = await captureTurn(context, tools, turn);
       if (outcome.status === "held") {
         if (outcome.stopCycle) {
           await holdAgentMemoryTurn(root, turn, outcome.reason, now);
           result.held += 1;
+          deferred = true;
           break;
         }
         if ((turn.held?.attempts ?? 0) + 1 >= MAXIMUM_ATTEMPTS) {
@@ -346,6 +354,12 @@ export async function runAgentMemoryCycle(
         result.observed += outcome.observed;
       }
     }
+    // ADR-0693, "Against canon": a provider that deferred a turn is not asked again this cycle.
+    if (!deferred) {
+      const canon = await checkAgentMemoryAgainstCanon(context, store);
+      result.heldAgainstCanon = canon.held;
+      result.releasedByCanon = canon.released;
+    }
     if (await anchorsDue(root, now)) {
       // One check serves both: commitments close on it, and delivery marks stale entries from it.
       const anchors = residentAnchors((await readAgentMemory(store, null)).entries);
@@ -363,7 +377,11 @@ export async function runAgentMemoryCycle(
         });
       }
     }
-    const idle = turns.length === 0 && expired === 0 && result.closed === 0;
+    const idle =
+      turns.length === 0 &&
+      expired === 0 &&
+      result.closed === 0 &&
+      result.heldAgainstCanon + result.releasedByCanon === 0;
     return idle ? { status: "idle" } : { status: "completed", ...result };
   } finally {
     await store.close();
