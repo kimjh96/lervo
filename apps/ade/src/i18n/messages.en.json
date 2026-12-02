@@ -739,6 +739,10 @@
     "defaultMessage": "{count} more",
     "description": "The chip that holds the agents the working line does not name, when the line is too narrow to count their states."
   },
+  "conversation.working.open": {
+    "defaultMessage": "{shown}{needs, plural, =0 {} other {, # needs you}}, show every agent",
+    "description": "Accessible name of the working line's chip, which opens the list of every agent; {shown} is its visible words, such as \"6\" or \"6 more\", and {needs} is how many in it wait on the owner."
+  },
   "conversation.working.announce": {
     "defaultMessage": "Working: {names}",
     "description": "Read aloud by assistive technology when who is on the working line changes, never at each new activity; {names} lists them in a fixed order, such as \"Juno, Orin · Needs you, Yuna\"."

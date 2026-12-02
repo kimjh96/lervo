@@ -23,7 +23,7 @@
 }
 
 .between {
-  margin-inline: var(--space-4);
+  margin-inline: var(--space-6);
 }
 
 /* The line's own part, apart from the background part after it; its box is its parts'. */
@@ -80,13 +80,13 @@
 }
 
 .comma {
-  margin-inline-end: var(--space-4);
+  margin-inline-end: var(--space-6);
   color: var(--color-text-tertiary);
 }
 
 .separator {
   flex: none;
-  margin-inline: var(--space-6);
+  margin-inline: var(--space-8);
   color: var(--color-text-tertiary);
 }
 

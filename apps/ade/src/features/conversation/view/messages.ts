@@ -2,6 +2,7 @@ import type { ConversationItem } from "@lervo/session-host-contract";
 import type { IntlShape, MessageDescriptor } from "react-intl";
 
 import { type Activity, SHOWN_RETRY_WAIT_MS } from "../model/activity";
+import type { LineChip } from "../model/working-line";
 
 /** The working line's text for each activity, with static IDs the catalog check can see. */
 const activityMessages = {
@@ -84,4 +85,17 @@ export function activityGroup(
     default:
       return activityText(intl, activity);
   }
+}
+
+/**
+ * The chip's accessible name: its visible words, then how many in it wait on the owner, which the
+ * amber dot shows, then what pressing it does.
+ */
+export function chipName(intl: IntlShape, chip: LineChip, more: boolean): string {
+  const count = chip.agents.length;
+  const shown = more
+    ? intl.formatMessage({ id: "conversation.working.chipMore" }, { count })
+    : intl.formatMessage({ id: "conversation.working.chipCount" }, { count });
+  const needs = chip.agents.filter((agent) => agent.needsYou).length;
+  return intl.formatMessage({ id: "conversation.working.open" }, { shown, needs });
 }

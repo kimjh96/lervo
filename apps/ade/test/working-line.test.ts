@@ -3,7 +3,16 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { fittedStage } from "../src/features/conversation/view/WorkingAgents";
+import { createIntl } from "react-intl";
+
+import {
+  fittedStage,
+  heldStage,
+  listCloses,
+  nextFit,
+} from "../src/features/conversation/model/line-fit";
+import { chipName } from "../src/features/conversation/view/messages";
+import { everyMessage } from "./every-message";
 import {
   announcedAgents,
   type LineAgent,
@@ -152,6 +161,39 @@ describe("the working line with many agents (option B, owner, 2026-12-02)", () =
     // Widening by less than 24 px keeps the stage shown; past it, the fuller stage returns.
     expect(fittedStage(widths, 610, 2)).toBe(2);
     expect(fittedStage(widths, 624, 2)).toBe(1);
+  });
+
+  it("keeps the stage and the opened list while new words wait to be measured (Bora, #944)", () => {
+    // Three agents: the fullest stage names everyone, so it has no chip; the others have one.
+    const shapes = lineShapeOf(eight.slice(0, 3))!.stages;
+    expect(shapes[0]?.form.chip).toBeNull();
+    const widths = shapes.map((_, index) => 700 - index * 100);
+    const folded = nextFit({ key: "", stages: 0, index: 0 }, "before", widths, 605);
+    expect(folded.index).toBe(1);
+    const held = heldStage(folded, shapes.length);
+    expect(shapes[held]?.form.chip).not.toBeNull();
+    expect(listCloses(false, false)).toBe(false);
+    // A measurement that finds room for everyone closes it.
+    const wide = nextFit(folded, "after", widths, 900);
+    expect(shapes[wide.index]?.form.chip).toBeNull();
+    expect(listCloses(wide.key === "after", false)).toBe(true);
+  });
+
+  it("keeps the 24 px to spare when an activity changes the words", () => {
+    const widths = [700, 600, 500, 400];
+    const last = { key: "before", stages: 4, index: 2 };
+    expect(nextFit(last, "after", widths, 605).index).toBe(2);
+    expect(nextFit(last, "after", widths, 624).index).toBe(1);
+  });
+
+  it("names the chip by its visible words, then how many in it wait on the owner", () => {
+    const intl = createIntl({ locale: "en", messages: everyMessage });
+    const chip = (agents: readonly LineAgent[]) => ({ agents, waiting: agents.includes(orin) });
+    expect(chipName(intl, chip(eight.slice(2)), true)).toBe("6 more, show every agent");
+    expect(chipName(intl, chip([...eight.slice(1), orin]), true)).toBe(
+      "8 more, 1 needs you, show every agent",
+    );
+    expect(chipName(intl, chip(eight.slice(2)), false)).toBe("6, show every agent");
   });
 
   it("reads the line aloud again only when who is on it changes, not at a retry", () => {

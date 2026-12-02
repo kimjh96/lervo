@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 
 import { useDismiss } from "../../../ui/dismiss";
@@ -8,6 +8,7 @@ import { StatusRing } from "../../../ui/StatusRing";
 import { AgentMark, useAgentStore } from "../../agents";
 import { runningForOf } from "../model/elapsed";
 import type { BackgroundLine } from "../model/background-line";
+import { listCloses } from "../model/line-fit";
 import {
   announcedAgents,
   type LineAgent,
@@ -20,15 +21,14 @@ import {
   pinned,
 } from "../model/working-line";
 import { BackgroundWork } from "./BackgroundWork";
+import { useFittedStage } from "./fitted-stage";
+import { chipName } from "./messages";
 import styles from "./WorkingAgents.module.css";
 
 /** How often the opened list's times move on. */
 const TICK_MS = 30_000;
 /** The most marks the chip shows. */
 const CHIP_MARKS = 3;
-
-/** The room a fuller stage needs beyond its width before the line steps back to it. */
-const STEP_BACK_PX = 24;
 
 /**
  * The working line's agents on one row at any count (Lervo ADE rooms, "The working line"). Every
@@ -55,10 +55,12 @@ export function WorkingAgents(props: {
     useCallback(() => setOpen(false), []),
   );
   const { stages } = props.shape;
-  const [row, measured, index] = useFittedStage(stages.map(stageKey).join("|"));
+  const key = stages.map(stageKey).join("|");
+  const [row, measured, index, fresh] = useFittedStage(key, stages.length);
   const stage = stages[Math.min(index, stages.length - 1)];
-  // The list closes with the chip that opened it, so a later fold never opens it unasked.
-  if (open && stage?.form.chip == null) setOpen(false);
+  // The list closes with the chip that opened it, so a later fold never opens it unasked; words not
+  // measured yet never close it.
+  if (open && listCloses(fresh, stage?.form.chip != null)) setOpen(false);
   const toggle = () => setOpen((opened) => !opened);
   const background = props.background;
   return (
@@ -101,9 +103,7 @@ export function WorkingAgents(props: {
       </div>
       <div ref={list}>
         <Presence className={styles.above}>
-          {open && stage !== undefined && stage.form.chip !== null ? (
-            <AgentList agents={props.agents} />
-          ) : null}
+          {open ? <AgentList agents={props.agents} /> : null}
         </Presence>
       </div>
     </div>
@@ -119,49 +119,6 @@ const stageKey = (stage: LineStage): string =>
     stage.form.other,
     stage.background ?? "",
   ].join(";");
-
-/**
- * The index of the first stage that fits the row, fit again when the row's width or the stages'
- * words change. Stepping back to a fuller stage than the one shown takes 24 px beyond its width.
- */
-function useFittedStage(key: string) {
-  const row = useRef<HTMLDivElement>(null);
-  const measured = useRef<HTMLSpanElement>(null);
-  const [fit, setFit] = useState({ key, index: 0 });
-  // Observed before the frame paints, so new words never show the fullest stage for a frame.
-  useLayoutEffect(() => {
-    const line = row.current;
-    const shapes = measured.current;
-    if (line === null || shapes === null) return;
-    // The observer answers once it starts and again with each change, before the frame paints.
-    // The room is the whole row's: each laid-out stage holds the dot and the background part too,
-    // so nothing is taken off its width. The row fills the line, so widening the window grows it.
-    const observer = new ResizeObserver(() => {
-      const room = line.clientWidth;
-      const widths = [...shapes.children].map((each) => each.getBoundingClientRect().width);
-      setFit((last) => ({
-        key,
-        index: fittedStage(widths, room, last.key === key ? last.index : null),
-      }));
-    });
-    observer.observe(line);
-    observer.observe(shapes);
-    return () => observer.disconnect();
-  }, [key]);
-  return [row, measured, fit.key === key ? fit.index : 0] as const;
-}
-
-/**
- * The stage to show for stage `widths` in `room`: the first that fits, or the last when none does.
- * A stage fuller than the one `shown` takes 24 px beyond its width, so the line never flips.
- */
-export function fittedStage(widths: readonly number[], room: number, shown: number | null): number {
-  const fits = widths.findIndex((width) => width <= room + 0.5);
-  const first = fits === -1 ? Math.max(0, widths.length - 1) : fits;
-  if (shown === null || first >= shown) return first;
-  const roomy = widths.findIndex((width) => width + STEP_BACK_PX <= room);
-  return roomy === -1 || roomy > shown ? shown : roomy;
-}
 
 /** Who is on the line, such as "Working: Juno, Orin · Needs you, Yuna"; nothing when no one is. */
 function Announcement(props: { agents: readonly LineAgent[] }) {
@@ -285,6 +242,7 @@ function Chip(props: {
   onToggle: () => void;
   measuring: boolean;
 }) {
+  const intl = useIntl();
   const known = useAgentStore((store) => store.agents);
   const marks = props.chip.agents
     .slice(0, CHIP_MARKS)
@@ -296,6 +254,7 @@ function Chip(props: {
       tabIndex={props.measuring ? -1 : undefined}
       className={styles.chip}
       aria-expanded={props.open}
+      aria-label={chipName(intl, props.chip, props.more)}
       onClick={props.onToggle}
     >
       {/* motion: Working status */}

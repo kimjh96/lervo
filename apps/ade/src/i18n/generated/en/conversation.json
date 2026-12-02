@@ -2032,6 +2032,42 @@
       "value": "Needs you"
     }
   ],
+  "conversation.working.open": [
+    {
+      "type": 1,
+      "value": "shown"
+    },
+    {
+      "type": 6,
+      "value": "needs",
+      "options": {
+        "=0": {
+          "value": []
+        },
+        "other": {
+          "value": [
+            {
+              "type": 0,
+              "value": ", "
+            },
+            {
+              "type": 7
+            },
+            {
+              "type": 0,
+              "value": " needs you"
+            }
+          ]
+        }
+      },
+      "offset": 0,
+      "pluralType": "cardinal"
+    },
+    {
+      "type": 0,
+      "value": ", show every agent"
+    }
+  ],
   "conversation.working.other": [
     {
       "type": 1,
