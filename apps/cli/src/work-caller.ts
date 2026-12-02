@@ -7,7 +7,9 @@ import {
   hostedLaunchOfSession,
   hostedLaunchRecordsPath,
   latestHostedLaunch,
+  roomSessionRecords,
 } from "./hosted-launch-records.js";
+import { executingSession } from "./executing-session.js";
 import { lookUpCommandSessionAgent } from "./session-agent.js";
 import type { TerminalRoots } from "./terminal-roots.js";
 import { runGit } from "./workspace-base-git.js";
@@ -19,8 +21,14 @@ export interface WorkCaller {
   readonly sessionDigest: string;
   /** Whether a conversation is one of this project on this host. */
   knowsConversation(workspaceId: string): Promise<boolean>;
-  /** The worktree the agent commits in, wherever the command runs; null when it writes in none. */
-  worktree(): Promise<string | null>;
+  /**
+   * The session of the process the command really runs under, by its digest, or null when none is
+   * found. It is only recorded: an environment can name another session, and the record then shows
+   * which one did.
+   */
+  executedBy(): Promise<string | null>;
+  /** The worktree an agent commits in, wherever it runs commands; null when it writes in none. */
+  worktreeOf(party: WorkAgent): Promise<string | null>;
   branchHolds(branch: string, commit: string): Promise<boolean>;
 }
 
@@ -31,6 +39,7 @@ function notAnAgent(message: string): never {
 export async function callerOfWork(
   environment: NodeJS.ProcessEnv,
   roots: Pick<TerminalRoots, "evidenceRoot">,
+  processId: number = process.pid,
 ): Promise<WorkCaller> {
   const lookup = await lookUpCommandSessionAgent(environment);
   if (lookup.status === "unreadable")
@@ -62,8 +71,15 @@ export async function callerOfWork(
         found.projectId === launch?.projectId
       );
     },
-    worktree: async () =>
-      launch === null || launch.access === "read" ? null : worktreeOfRecord(root, launch),
+    executedBy: async () => {
+      const found = await executingSession(path, processId).catch(() => null);
+      return found === null ? null : sha256(`${found.provider}\0${found.sessionId}`);
+    },
+    worktreeOf: async (party) => {
+      const sessions = await roomSessionRecords(path, party.workspaceId);
+      const own = sessions.find(({ agentId }) => agentId === party.agentId);
+      return own === undefined || own.access === "read" ? null : worktreeOfRecord(root, own);
+    },
     branchHolds: (branch, commit) =>
       runGit(root, ["merge-base", "--is-ancestor", commit, `refs/heads/${branch}`]).then(
         () => true,

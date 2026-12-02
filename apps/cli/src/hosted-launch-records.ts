@@ -265,6 +265,11 @@ export async function projectSubConversations(path: string, projectId: string): 
     .map((record) => record.workspaceId);
 }
 
+/** Each session of the kept records, with its provider. */
+export async function hostedLaunchSessionProviders(path: string): Promise<Map<string, string>> {
+  return new Map((await readRecords(path)).map((record) => [record.sessionId, record.provider]));
+}
+
 /** The sessions of every kept record. */
 export async function hostedLaunchSessions(path: string): Promise<Set<string>> {
   return new Set((await readRecords(path)).map((record) => record.sessionId));

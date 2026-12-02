@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { rm, writeFile } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -16,6 +16,7 @@ import { moveWork, readWorkLedger, recordWorkCalled } from "@lervo/repository-kn
 import { describe, expect, it } from "vitest";
 
 import { runAgentCommand } from "../src/agent-command.js";
+import { callerOfWork } from "../src/work-caller.js";
 import { runWorkCommand } from "../src/work-command.js";
 import {
   caller,
@@ -133,6 +134,48 @@ async function given(at: Setup, ...extra: string[]): Promise<WorkRecord> {
   expect(assigned.code, assigned.text).toBe(0);
   await at.turn(at.orin, assigned.record!);
   return assigned.record!;
+}
+
+interface Own {
+  git(...args: string[]): Promise<string>;
+  /** A commit in the worker's own worktree. */
+  commit(text: string): Promise<string>;
+  /** A commit someone else made, in the main checkout. */
+  others(text: string): Promise<string>;
+}
+
+/** A setup whose agents have a worktree to commit in, removed at the end. */
+async function inWorktree(use: (at: Setup, own: Own) => Promise<void>): Promise<void> {
+  const at = await setup();
+  const worktree = resolve(at.root, "..", `${basename(at.root)}-own`);
+  await at.git("worktree", "add", "-q", "-b", "lervo/session-fixture", worktree);
+  const git = async (...args: string[]) => {
+    const who = ["-c", "user.name=T", "-c", "user.email=t@lervo.invalid"];
+    return (await execute("git", ["-C", worktree, ...who, ...args])).stdout.trim();
+  };
+  try {
+    await use(at, {
+      git,
+      others: at.committed,
+      commit: async (text) => {
+        await writeFile(resolve(worktree, "own.txt"), text);
+        await git("add", ".");
+        await git("commit", "-q", "-m", text);
+        return git("rev-parse", "HEAD");
+      },
+    });
+  } finally {
+    await rm(worktree, { recursive: true, force: true });
+  }
+}
+
+/** Orin gives a commit, and Juno sends it back; whose move it is then. */
+function giver(at: Setup, record: WorkRecord) {
+  return async (commit: string) => {
+    const done = await at.run(at.orin, "done", record.itemId, "--commit", commit);
+    expect(done.code, done.text).toBe(0);
+    return (await at.run(at.juno, "return", record.itemId)).record!.with;
+  };
 }
 
 describe("lervo work (ADR-0700)", () => {
@@ -280,78 +323,111 @@ describe("lervo work (ADR-0700)", () => {
   });
 
   it("asks the same agent again after a commit in the agent's own worktree, wherever it runs", async () => {
-    const at = await setup();
-    const record = await given(at);
-    const worktree = resolve(at.root, "..", `${basename(at.root)}-own`);
-    await at.git("worktree", "add", "-q", "-b", "lervo/session-fixture", worktree);
-    try {
+    await inWorktree(async (at, { commit, others }) => {
+      const record = await given(at);
       await at.run(at.orin, "ask");
       await at.run(at.juno, "return", record.itemId);
       // A commit made elsewhere is not the agent's own.
-      await at.committed("elsewhere");
+      await others("elsewhere");
       // The reflog keeps whole seconds.
       await new Promise((done) => setTimeout(done, 1100));
-      await writeFile(resolve(worktree, "own.txt"), "own");
-      await execute("git", ["-C", worktree, "add", "."]);
-      await execute("git", [
-        ...["-C", worktree, "-c", "user.name=T", "-c", "user.email=t@lervo.invalid"],
-        ...["commit", "-q", "-m", "own"],
-      ]);
+      await commit("own");
       expect(await at.run(at.orin, "ask")).toMatchObject({ record: { with: party(at.juno) } });
       await at.run(at.juno, "return", record.itemId);
       expect(await at.run(at.orin, "ask")).toMatchObject({ record: { with: { kind: "owner" } } });
+    });
+  });
+
+  it("records the session a change really ran under, whatever the environment says", async () => {
+    const at = await setup();
+    await given(at);
+    // A process of Juno's session runs the command as if it were Orin's.
+    const child = spawn(process.execPath, [
+      "-e",
+      "setTimeout(() => {}, 60000)",
+      sessionOf(at.juno),
+    ]);
+    try {
+      const asOrin = await callerOfWork(
+        { ...process.env, ...caller(at.orin) },
+        { evidenceRoot: at.root },
+        child.pid,
+      );
+      expect(asOrin.agent).toEqual(party(at.orin));
+      expect(await asOrin.executedBy()).toBe(digest(at.juno));
+      const now = new Date().toISOString();
+      const executedBy = await asOrin.executedBy();
+      await at.store((storage) =>
+        moveWork(storage, (ledger) => ownerStopped(ledger, party(at.juno)), { now, executedBy }),
+      );
+      const changed = await at.store((storage) =>
+        storage.events.list({ types: ["plan.work.changed"], afterSeq: 0, limit: 50 }).at(-1),
+      );
+      expect(changed?.sessionId).toBe(`ses_terminal_${digest(at.juno).slice(7, 31)}`);
     } finally {
-      await rm(worktree, { recursive: true, force: true });
+      child.kill();
     }
   });
 
   it("sends a result back without end only while each result is really new", async () => {
-    const at = await setup();
-    const record = await given(at);
-    const first = await at.committed("first");
-    const give = async (commit: string) => {
-      const done = await at.run(at.orin, "done", record.itemId, "--commit", commit);
-      expect(done.code, done.text).toBe(0);
-      return (await at.run(at.juno, "return", record.itemId)).record!.with;
-    };
-    expect(await give(first)).toEqual(party(at.orin));
-    const second = await at.committed("second");
-    expect(await give(second)).toEqual(party(at.orin));
-    const third = await at.committed("third");
-    expect(await give(third)).toEqual(party(at.orin));
-    // The same one again is not new, so it goes one step up.
-    expect(await give(third)).toEqual({ kind: "owner" });
+    await inWorktree(async (at, { commit }) => {
+      const record = await given(at);
+      const give = giver(at, record);
+      expect(await give(await commit("first"))).toEqual(party(at.orin));
+      expect(await give(await commit("second"))).toEqual(party(at.orin));
+      const third = await commit("third");
+      expect(await give(third)).toEqual(party(at.orin));
+      // The same one again is not new, so it goes one step up.
+      expect(await give(third)).toEqual({ kind: "owner" });
+    });
   });
 
   it.each([
-    ["an earlier commit", async (at: Setup, first: string) => at.git("rev-parse", first)],
+    ["an earlier commit", async ({ git }: Own) => git("rev-parse", "HEAD~1")],
     [
       "an empty commit",
-      async (at: Setup) => {
-        await at.git("commit", "-q", "--allow-empty", "-m", "empty");
-        return at.git("rev-parse", "HEAD");
+      async ({ git }: Own) => {
+        await git("commit", "-q", "--allow-empty", "-m", "empty");
+        return git("rev-parse", "HEAD");
       },
     ],
     [
       "the same files in a reworded commit",
-      async (at: Setup) => {
-        await at.git("commit", "-q", "--amend", "-m", "reworded");
-        return at.git("rev-parse", "HEAD");
+      async ({ git }: Own) => {
+        await git("commit", "-q", "--amend", "-m", "reworded");
+        return git("rev-parse", "HEAD");
       },
     ],
+    [
+      "a change taken back and made again",
+      async ({ git, commit }: Own) => {
+        await git("revert", "--no-edit", "HEAD");
+        return commit("second");
+      },
+    ],
+    ["another's commit", async ({ others }: Own) => others("theirs")],
+    ["another's older commit", async ({ git }: Own) => git("rev-parse", "main")],
   ])("does not take %s for something new", async (_what, made) => {
-    const at = await setup();
-    const record = await given(at);
-    const first = await at.committed("first");
-    const second = await at.committed("second");
-    for (const commit of [first, second]) {
-      await at.run(at.orin, "done", record.itemId, "--commit", commit);
-      expect((await at.run(at.juno, "return", record.itemId)).record!.with).toEqual(party(at.orin));
-    }
-    const repeated = await made(at, first);
-    await at.run(at.orin, "done", record.itemId, "--commit", repeated);
-    expect((await at.run(at.juno, "return", record.itemId)).record!.with).toEqual({
-      kind: "owner",
+    await inWorktree(async (at, own) => {
+      await own.others("before");
+      const record = await given(at);
+      const give = giver(at, record);
+      for (const text of ["first", "second"])
+        expect(await give(await own.commit(text))).toEqual(party(at.orin));
+      expect(await give(await made(own))).toEqual({ kind: "owner" });
+    });
+  });
+
+  it("ends work on a commit that was there before, which is ground but nothing new", async () => {
+    await inWorktree(async (at, { others }) => {
+      const before = await others("already finished here");
+      const record = await given(at);
+      const done = await at.run(at.orin, "done", "--commit", before);
+      expect(done, done.text).toMatchObject({ code: 0, record: { result: { commit: before } } });
+      const end = await at.run(at.juno, "done", "--commit", before);
+      expect(end, end.text).toMatchObject({ code: 0, record: { state: "done" } });
+      const records = await at.store((storage) => readWorkLedger(storage).records);
+      expect(records.get(record.itemId)).toMatchObject({ state: "done" });
     });
   });
 

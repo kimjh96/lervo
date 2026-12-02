@@ -92,6 +92,7 @@ interface Context {
   readonly values: Values;
   readonly item: string | undefined;
   readonly now: Date;
+  readonly executedBy: string | null;
 }
 
 /** Decides from one copy of the records; what Git says of them is asked before. */
@@ -147,7 +148,7 @@ function lastTried(context: Context, record: WorkRecord): number {
 /** Whether the caller, as the record's worker, committed something since it last tried. */
 async function broughtChanges(context: Context, record: WorkRecord | undefined): Promise<boolean> {
   if (record === undefined || !sameParty(record.worker, context.caller.agent)) return false;
-  const worktree = await context.caller.worktree();
+  const worktree = await context.caller.worktreeOf(record.worker);
   return worktree !== null && committedSince(worktree, lastTried(context, record));
 }
 
@@ -246,6 +247,21 @@ const ask: Action = async (context, ledger) => {
   return (latest) => askWork(latest, { itemId, by: agent, to: asked(latest), changedFiles });
 };
 
+/** Whether a result's commit holds something its worker made since it took the work. */
+async function isNewResult(context: Context, record: WorkRecord, commit: string): Promise<boolean> {
+  const worktree = await context.caller.worktreeOf(record.worker);
+  if (worktree === null) return false;
+  const history = readWorkHistory(context.storage, record.itemId);
+  const before = history.findLastIndex(({ record: was }) => !sameParty(was.worker, record.worker));
+  const taken = history[before + 1]?.occurredAt ?? record.createdAt;
+  return bringsNewWork({
+    worktree,
+    commit,
+    earlier: earlierResultCommits(history),
+    takenMs: Date.parse(taken),
+  });
+}
+
 function namedItem(context: Context): string {
   if (context.item === undefined) throw new WorkUsageError("Name the work with <item-id>.");
   return context.item;
@@ -257,12 +273,7 @@ const giveBack: Action = async (context, ledger) => {
   const given = record?.result?.commit ?? null;
   // The rules count any other commit as something new, so only one that is new reaches them.
   const isNew =
-    given !== null &&
-    (await bringsNewWork(
-      context.repositoryRoot,
-      given,
-      earlierResultCommits(readWorkHistory(context.storage, itemId)),
-    ));
+    record !== undefined && given !== null && (await isNewResult(context, record, given));
   return (latest) => {
     if (latest.records.get(itemId)?.revision !== record?.revision) throw new WorkChangedMeanwhile();
     return returnWork(latest, {
@@ -313,7 +324,10 @@ async function change(context: Context, action: ActionName): Promise<WorkMove> {
   for (let attempt = 1; ; attempt += 1) {
     const decide = await ACTIONS[action](context, readWorkLedger(context.storage));
     try {
-      return moveWork(context.storage, decide, { now: context.now.toISOString() });
+      return moveWork(context.storage, decide, {
+        now: context.now.toISOString(),
+        executedBy: context.executedBy,
+      });
     } catch (error) {
       if (!(error instanceof WorkChangedMeanwhile)) throw error;
       if (attempt === ATTEMPTS)
@@ -355,6 +369,7 @@ export async function runWorkCommand(
         values,
         item,
         now: new Date(),
+        executedBy: await caller.executedBy(),
       };
       if (action === "list") {
         const own = ownWork(readWorkLedger(storage), caller.agent);

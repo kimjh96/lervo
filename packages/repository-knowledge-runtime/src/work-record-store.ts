@@ -70,13 +70,15 @@ function drafted(
   storage: ProjectStorage,
   type: EventDraftV22["type"],
   payload: Record<string, unknown>,
+  executedBy: string | null = null,
 ): EventDraftV22 {
   const id = sha256(JSON.stringify([type, payload])).slice(7, 39);
   return {
     eventId: `evt_${id}`,
     projectId: storage.manifest.projectId,
     runId: `run_${id}`,
-    sessionId: `ses_${id}`,
+    // The session that really ran the change, as terminal events name it; its agent is in the payload.
+    sessionId: executedBy === null ? `ses_${id}` : `ses_terminal_${executedBy.slice(7, 31)}`,
     type,
     schemaVersion: workRecordEventSchemaVersion,
     occurredAt: String(payload.occurredAt),
@@ -130,7 +132,12 @@ function planItemEvents(
 export function moveWork(
   storage: ProjectStorage,
   decide: (ledger: WorkLedger) => WorkMove,
-  input: { readonly now: string; readonly providerSessionDigest?: string | null },
+  input: {
+    readonly now: string;
+    readonly providerSessionDigest?: string | null;
+    /** The session the change really ran under, when it is known; only recorded. */
+    readonly executedBy?: string | null;
+  },
 ): WorkMove {
   if ((storage.writableEventSchemaVersion ?? 1) < workRecordEventSchemaVersion)
     throw new WorkRecordsInactiveError();
@@ -142,7 +149,12 @@ export function moveWork(
         type === "plan.work.called"
           ? { providerSessionDigest: input.providerSessionDigest ?? null }
           : {};
-      const draft = drafted(storage, type, { ...payload, ...called, occurredAt: input.now });
+      const draft = drafted(
+        storage,
+        type,
+        { ...payload, ...called, occurredAt: input.now },
+        input.executedBy ?? null,
+      );
       transaction.append(draft);
       if (type !== "plan.work.changed") continue;
       for (const event of planItemEvents(storage, payload.record, draft.eventId, input.now))
