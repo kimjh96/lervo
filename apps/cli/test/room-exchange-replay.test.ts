@@ -151,6 +151,7 @@ const NOTHING_LEFT: readonly Turn[] = (
     ["00:11:47", "orin", "haru"],
     ["00:12:04", "bora", "haru"],
     ["00:12:07", "haru", "orin"],
+    ["00:12:23", "haru", "bora"],
     ["00:12:26", "bora", "haru"],
     ["00:12:30", "haru", "bora"],
     ["00:12:36", "bora", "haru"],
@@ -163,6 +164,8 @@ const NOTHING_LEFT: readonly Turn[] = (
   by,
   to: [to],
   text: `@${display(to)} confirmed; nothing is left for me on #928.`,
+  // The one turn of the loop that recorded something: a plan item for later.
+  ran: at === "00:12:23" ? ["lervo plan add --kind finding --title later"] : [],
 }));
 
 /** `count` turns, each agent of `names` in turn writing to the next, one every `seconds`. */
@@ -191,6 +194,22 @@ describe("the working exchanges the loop check stopped on 2026-12-02", () => {
     },
   );
 
+  it.fails("lets one agent ask eight and hear each of them twice", async () => {
+    const others = NAMES.filter((name) => name !== "yuna");
+    const asked: Turn = { at: "03:00:00", by: "yuna", to: others };
+    const answered = others.map((by, index): Turn => ({
+      at: `03:01:${10 + index}`,
+      by,
+      to: ["yuna"],
+    }));
+    const again = others.map((by, index): Turn => ({
+      at: `03:02:${10 + index}`,
+      by,
+      to: ["yuna"],
+    }));
+    expect(await replay([asked, ...answered, ...again])).toBeNull();
+  });
+
   it.fails("lets five agents answer once or twice each", async () => {
     const said: readonly (readonly [Name, readonly Name[]])[] = [
       ["yuna", ["noel", "orin"]],
@@ -202,6 +221,35 @@ describe("the working exchanges the loop check stopped on 2026-12-02", () => {
     ];
     const turns = said.map(([by, to], index): Turn => ({ at: `02:00:${10 + index}`, by, to }));
     expect(await replay(turns)).toBeNull();
+  });
+});
+
+describe("ways an exchange can look busy, which the check must still stop", () => {
+  const every = (ran: string[], seconds = 20, count = 14) =>
+    replay(ring(["noel", "orin"], count, "noted.", ran, seconds));
+
+  it("stops a comment on one pull request every turn, at two minutes a turn", async () => {
+    expect(await every(["comment 928"], 120)).not.toBeNull();
+  });
+
+  it("stops a push with nothing to push every turn", async () => {
+    expect(await every(["git push origin HEAD", "comment 928"])).not.toBeNull();
+  });
+
+  it("stops a new plan item every turn", async () => {
+    expect(await every(["lervo plan add --kind finding --title later"])).not.toBeNull();
+  });
+
+  it("stops a command that talks or that cannot have changed anything", async () => {
+    expect(await every(["lervo workspace send --workspace wsp_2 --json"])).not.toBeNull();
+    expect(await every(["lervo upgrade --apply --help"])).not.toBeNull();
+    expect(await every(["echo 'gh pr comment 928 --body done'"])).not.toBeNull();
+  });
+
+  it("stops a new look every turn", async () => {
+    const turns = ring(["noel", "orin"], 24, "noted.", []);
+    const looked = turns.map((turn, index): Turn => ({ ...turn, ran: [`look ${index}`] }));
+    expect(await replay(looked)).not.toBeNull();
   });
 });
 

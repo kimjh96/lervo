@@ -342,14 +342,13 @@ export const STOPS_2026_12_02: readonly RecordedStop[] = [
       ],
     ],
   },
-  // The conversation that repairs the check was stopped as well: one agent told three others three
-  // times, and no one had answered.
+  // The conversation that repairs the check: one agent spoke three times and nobody answered.
   {
     stoppedAt: "08:21:48",
     turns: [
-      ["08:19:30", "juno", ["eren", "orin"], ["commit"]],
+      ["08:19:30", "juno", ["eren", "orin"], ["commit", "edit 900", "look 900"]],
       ["08:20:16", "juno", ["eren", "haru", "orin"], ["lervo workspace send", "look 901"]],
-      ["08:21:48", "juno", ["haru", "orin"], ["look 900"]],
+      ["08:21:48", "juno", ["haru", "orin"], ["look 902"]],
     ],
   },
 ];

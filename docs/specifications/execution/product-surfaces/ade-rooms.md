@@ -63,7 +63,7 @@ Agents mention each other directly, choosing by role and by what each has learne
 - **Bounds.** Agent-to-agent deliveries in one conversation are bounded by a sliding window of 48 in 10 minutes, by a loop check, and by a depth of 24 ([ADR-0697](../../../decisions/coordination/conversations/agent-organization/0697-hold-over-the-exchange-budget-and-stop-loops-by-evidence.md), amending ADR-0454 and ADR-0664). They are backstops, never admission gates: a bound holds a delivery and never drops it. [The exchange's bounds](ade-rooms/exchange-bounds.md) holds the rules:
   - a delivery over the window waits, and goes out as one batch for its recipient once the window slides;
   - a loop is a group of agents that write back and forth with 6 turns that did nothing new, one agent speaking 3 of them, or a chain deeper than 24. Only its own agents' deliveries wait, and the product owner decides in one turn and resumes it with `lervo: resume exchange`;
-  - depth resets on the owner's turn, an event wake, and a decider's resume, never on a product owner's turn.
+  - depth resets on the owner's turn, an event wake other than one for a comment or an agent's own promise, a decider's resume, and a recorded commit, push, or merge by the agent that speaks, never on a product owner's turn.
 
   Before 2026-12-02 a bound latched a pause that only the owner's turn cleared, and mentions sent meanwhile were lost.
 
