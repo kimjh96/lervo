@@ -1,9 +1,10 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createIntl, IntlProvider } from "react-intl";
 import { describe, expect, it } from "vitest";
-
-import { createIntl } from "react-intl";
 
 import {
   fittedStage,
@@ -12,6 +13,7 @@ import {
   nextFit,
 } from "../src/features/conversation/model/line-fit";
 import { chipName } from "../src/features/conversation/view/messages";
+import { WorkingAgents } from "../src/features/conversation/view/WorkingAgents";
 import { everyMessage } from "./every-message";
 import {
   announcedAgents,
@@ -238,6 +240,21 @@ describe("the working line with many agents (option B, owner, 2026-12-02)", () =
     expect(/\.separator \{([^}]*)\}/u.exec(css)?.[1]).toContain("margin-inline: var(--space-8);");
     // A gap beside it would add to the room on one side alone.
     expect(/\.part \{([^}]*)\}/u.exec(css)?.[1]).not.toContain("gap:");
+  });
+
+  it("draws no empty box of state counts after a chip that reads N more", () => {
+    const shape = lineShapeOf(eight)!;
+    const markup = renderToStaticMarkup(
+      createElement(
+        IntlProvider,
+        { locale: "en", messages: everyMessage },
+        createElement(WorkingAgents, { shape, agents: eight, background: null }),
+      ),
+    );
+    // Every stage is laid out to measure, so both kinds of chip are in the markup.
+    expect(markup).toContain("6 more");
+    expect(markup).toContain("2</b> Thinking");
+    expect(markup).not.toMatch(/<span class="[^"]*groups[^"]*"><\/span>/u);
   });
 
   it("times each agent from the message that started its turn", () => {
