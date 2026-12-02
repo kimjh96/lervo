@@ -177,6 +177,7 @@ export {
 } from "./document-freshness-debt.js";
 export {
   applyDocumentFreshnessHunks,
+  locateDocumentFreshnessHunks,
   documentFreshnessOutsideBytesUnchanged,
 } from "./document-freshness-hunks.js";
 export { applyDocumentFreshnessArchive } from "./document-freshness-archive.js";
@@ -191,6 +192,7 @@ export {
 } from "./document-freshness-response.js";
 export {
   documentFreshnessAutoApplicableHunks,
+  documentFreshnessProposableHunks,
   documentFreshnessUserOwnedChange,
 } from "./document-freshness-candidate-state.js";
 export {

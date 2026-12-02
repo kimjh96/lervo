@@ -12,6 +12,7 @@ import {
   type KnowledgeWriteDecision,
 } from "@lervo/repository-knowledge";
 
+import { assertNotKnowledgeStoreView } from "./knowledge-store-view-location.js";
 import type { InstructionCaptureContext } from "./instruction-capture-assessment.js";
 import {
   readKnowledgeStore,
@@ -61,6 +62,7 @@ export async function materializePracticeByRoute(
 ): Promise<boolean> {
   const { name, draft } = skill;
   const root = context.storage.paths.repositoryRoot;
+  await assertNotKnowledgeStoreView(root, "Practice");
   const decision = await withKnowledgeStoreAt(
     root,
     async (storage): Promise<KnowledgeWriteDecision | "repository" | "taken"> => {
@@ -118,6 +120,7 @@ export async function retirePracticeByRoute(
   skill: GeneratedPracticeSkill,
 ): Promise<boolean> {
   const root = context.storage.paths.repositoryRoot;
+  await assertNotKnowledgeStoreView(root, "Practice");
   const routed = await withKnowledgeStoreAt(root, async (storage) => {
     const route = knowledgeOwnerWriteRoute(storage);
     if (route.route === "repository") return false;

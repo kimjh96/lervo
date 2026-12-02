@@ -7,7 +7,7 @@ import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   applyKnowledgeStoreMigration,
   ghKnowledgeStoreMigrationForge,
-  KNOWLEDGE_STORE_CONVERGENCE_PROPOSALS_STORED,
+  knowledgeStoreMigrationGate,
   knowledgeStoreMigrationStatus,
   planKnowledgeStoreMigration,
   type KnowledgeStoreMigrationApplyResult,
@@ -31,8 +31,17 @@ export interface KnowledgeStoreStage {
   blockers: UpgradeStageBlocker[];
 }
 
+/** What tests stand in for: the forge, and the rollout gate. The CLI passes none. */
+export type KnowledgeStoreStageOptions = Partial<
+  Pick<
+    KnowledgeStoreMigrationContext,
+    "forge" | "now" | "convergenceProposalsStored" | "restoreReady" | "proposalOfferingReady"
+  >
+>;
+
 async function withContext<T>(
   repositoryRoot: string,
+  options: KnowledgeStoreStageOptions,
   use: (context: KnowledgeStoreMigrationContext) => Promise<T>,
 ): Promise<T> {
   const roots = await resolveCommandRoots(repositoryRoot);
@@ -43,6 +52,7 @@ async function withContext<T>(
       evidenceRoot: roots.evidenceRoot,
       storage,
       forge: ghKnowledgeStoreMigrationForge(roots.executionRoot),
+      ...options,
     });
   } finally {
     await storage.close();
@@ -95,20 +105,17 @@ function movedStage(
 export async function inspectKnowledgeStoreStage(
   repositoryRoot: string,
   requested: boolean,
+  options: KnowledgeStoreStageOptions = {},
 ): Promise<KnowledgeStoreStage> {
   try {
-    return await withContext(repositoryRoot, async (context) => {
+    return await withContext(repositoryRoot, options, async (context) => {
       const status = knowledgeStoreMigrationStatus(context.storage);
       if (status.authority === "store") return movedStage(status, requested);
       const idle = { requested, authority: "repository" as const, planId: null, blockers: [] };
       if (!requested)
         return { ...idle, disposition: "current", reason: "knowledge_store_not_requested" };
-      if (!KNOWLEDGE_STORE_CONVERGENCE_PROPOSALS_STORED)
-        return {
-          ...idle,
-          disposition: "lervo_debt",
-          reason: "knowledge_store_convergence_pending",
-        };
+      const gate = knowledgeStoreMigrationGate(context.storage, context);
+      if (gate !== null) return { ...idle, disposition: "lervo_debt", reason: gate.code };
       const planned = await planKnowledgeStoreMigration(context, { record: false });
       if (planned.blockers.length > 0)
         return {
@@ -148,8 +155,9 @@ export async function inspectKnowledgeStoreStage(
 export function applyKnowledgeStoreStage(
   repositoryRoot: string,
   stage: KnowledgeStoreStage,
+  options: KnowledgeStoreStageOptions = {},
 ): Promise<KnowledgeStoreMigrationApplyResult> {
-  return withContext(repositoryRoot, (context) =>
+  return withContext(repositoryRoot, options, (context) =>
     applyKnowledgeStoreMigration(context, stage.planId === null ? {} : { planId: stage.planId }),
   );
 }
@@ -166,12 +174,13 @@ export async function applyKnowledgeStoreStep(
     skippedStages: UpgradeReceipt["skippedStages"];
     notices: UpgradeReceipt["notices"];
   },
+  options: KnowledgeStoreStageOptions = {},
 ): Promise<void> {
   const approvedStage = approved.stages.knowledgeStore;
   if (!approvedStage.requested) return;
   const stage =
     approvedStage.disposition === "deferred"
-      ? await inspectKnowledgeStoreStage(approved.repositoryRoot, true)
+      ? await inspectKnowledgeStoreStage(approved.repositoryRoot, true, options)
       : approvedStage;
   if (stage.disposition !== "safe_apply") {
     if (stage.disposition !== "current")
@@ -179,7 +188,7 @@ export async function applyKnowledgeStoreStep(
     return;
   }
   await run.confirmExclusion("knowledge_store");
-  const applied = await applyKnowledgeStoreStage(approved.repositoryRoot, stage);
+  const applied = await applyKnowledgeStoreStage(approved.repositoryRoot, stage, options);
   run.appliedStages.push("knowledge_store");
   run.notices.push({
     stage: "knowledge_store",
