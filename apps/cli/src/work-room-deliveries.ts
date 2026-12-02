@@ -4,11 +4,11 @@ import {
   partyKey,
   pendingWorkCalls,
   sameParty,
+  shownResults,
   type WorkCall,
   type WorkLedger,
   type WorkMove,
   type WorkParty,
-  type WorkRecord,
 } from "@lervo/repository-knowledge";
 
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
@@ -49,17 +49,6 @@ export function deliveryIdOf({ itemId, revision }: Pick<WorkCall, "itemId" | "re
 export function callOf(deliveryId: string): Pick<WorkCall, "itemId" | "revision"> | null {
   const match = DELIVERY.exec(deliveryId);
   return match === null ? null : { itemId: `pli_${match[1]!}`, revision: Number(match[2]) };
-}
-
-/** The results a turn for this record is shown. */
-export function resultsFor(ledger: WorkLedger, record: WorkRecord): WorkRecord[] {
-  return [...ledger.records.values()].filter(
-    (item) =>
-      item.parentId === record.itemId &&
-      item.state === "open" &&
-      item.result !== null &&
-      sameParty(item.with, record.with),
-  );
 }
 
 /** Each repository's records. One that cannot be read is reported and stops no other. */
@@ -122,7 +111,7 @@ export class WorkDeliveries {
       text: workCallText({
         ledger,
         record,
-        shown: resultsFor(ledger, record),
+        shown: shownResults(ledger, record),
         message: await this.messageOf(by, causing, call),
         nameOf: (party) => nameOf(context, party),
       }),

@@ -8,6 +8,7 @@ import {
   ownerWrote,
   partyKey,
   sameParty,
+  shownResults,
   type WorkAgent,
   type WorkCall,
   type WorkLedger,
@@ -18,13 +19,7 @@ import {
 import type { TurnReport, WatchedSessions } from "./core-link-turn-push.js";
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { ownerLine } from "./work-call-text.js";
-import {
-  callOf,
-  readable,
-  resultsFor,
-  WorkDeliveries,
-  type WorkRoomPorts,
-} from "./work-room-deliveries.js";
+import { callOf, readable, WorkDeliveries, type WorkRoomPorts } from "./work-room-deliveries.js";
 
 export { deliveryIdOf, type WorkRoomPorts } from "./work-room-deliveries.js";
 
@@ -125,7 +120,7 @@ export class WorkRoom {
   private async start(root: string, sessionId: string, itemId: string): Promise<void> {
     const ledger = await this.ports.ledger(root);
     const record = ledger.records.get(itemId);
-    const shown = record === undefined ? [] : resultsFor(ledger, record);
+    const shown = record === undefined ? [] : shownResults(ledger, record);
     this.turns.set(sessionId, {
       itemId,
       shown: shown.map(({ itemId: shownId, revision }) => ({ itemId: shownId, revision })),
