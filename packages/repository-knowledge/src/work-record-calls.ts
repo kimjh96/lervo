@@ -1,6 +1,8 @@
 import {
+  openReviews,
   partyKey,
   sameParty,
+  shownWithParent,
   waitingFor,
   type WorkAgent,
   type WorkHold,
@@ -22,24 +24,15 @@ export function holdInForce(hold: WorkHold | undefined, now: string): boolean {
   return hold.until === null || Date.parse(now) < Date.parse(hold.until);
 }
 
-/** Whether the requester sees this result with the record it assigned the work under. */
-function shownWithParent(ledger: WorkLedger, record: WorkRecord): boolean {
-  const parent = record.parentId === null ? undefined : ledger.records.get(record.parentId);
-  return (
-    parent?.state === "open" &&
-    parent.result === null &&
-    sameParty(parent.worker, record.with) &&
-    sameParty(parent.with, record.with)
-  );
-}
-
 function callable(ledger: WorkLedger, record: WorkRecord): boolean {
   if (record.state !== "open" || record.with.kind !== "agent") return false;
   const missed = ledger.undelivered.get(record.itemId);
   if (missed?.final === true && missed.revision === record.revision) return false;
   if (record.result !== null)
     return (
-      !shownWithParent(ledger, record) && record.revision > (ledger.called.get(record.itemId) ?? 0)
+      !shownWithParent(ledger, record) &&
+      record.revision > (ledger.called.get(record.itemId) ?? 0) &&
+      (record.urgent || openReviews(ledger, record.itemId).length === 0)
     );
   if (record.callRevision <= (ledger.called.get(record.itemId) ?? 0)) return false;
   // Only its worker waits for what is under it; whoever it went up to decides now.

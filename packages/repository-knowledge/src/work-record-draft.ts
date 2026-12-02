@@ -1,8 +1,11 @@
 import {
   foldWorkLedger,
+  openReviews,
   OWNER,
   partiesAbove,
+  partyKey,
   sameParty,
+  shownWithParent,
   waitingFor,
   type WorkAgent,
   type WorkCause,
@@ -29,7 +32,10 @@ export type WorkRefusalCode =
   | "work_same_worker"
   | "work_no_turn"
   | "work_own_review"
-  | "work_stopped";
+  | "work_stopped"
+  | "work_stopped_gone"
+  | "work_you_are_stopped"
+  | "work_verdict_needed";
 
 export type WorkMove =
   | { readonly ok: true; readonly itemId: string; readonly events: readonly WorkLedgerEvent[] }
@@ -122,6 +128,18 @@ export function moveUp(draft: WorkDraft, record: WorkRecord, from: WorkParty): v
 }
 
 /**
+ * A review ended: a result that waits for it on its own, not with the record it belongs to, calls
+ * its requester when no other review of it is open, or at once for a problem.
+ */
+function callReviewed(draft: WorkDraft, reviewed: WorkRecord, problem: boolean): void {
+  const alone = reviewed.state === "open" && reviewed.result !== null;
+  if (!alone || reviewed.with.kind !== "agent" || shownWithParent(draft.ledger, reviewed)) return;
+  if (problem) draft.change(reviewed.itemId, "problem", { urgent: true }, true);
+  else if (openReviews(draft.ledger, reviewed.itemId).length === 0)
+    draft.change(reviewed.itemId, "ready", { again: false }, true);
+}
+
+/**
  * Work ended or brought a result: whoever waits for it is called when nothing else is open under
  * them, or at once for a problem. The record whose own turn is running is not called.
  */
@@ -132,6 +150,7 @@ export function callWaiting(
   problem = false,
 ): void {
   const reviewed = ended.reviews === null ? undefined : draft.ledger.records.get(ended.reviews);
+  if (reviewed !== undefined) callReviewed(draft, reviewed, problem);
   const waiting = [...draft.ledger.records.values()].filter(
     (item) =>
       item.state === "open" &&
@@ -155,3 +174,17 @@ export function callWaiting(
       draft.change(item.itemId, "ready", fresh);
   }
 }
+
+/** The open record, or why it cannot be changed. */
+export function openWork(ledger: WorkLedger, itemId: string): WorkRecord | WorkMove {
+  const record = ledger.records.get(itemId);
+  if (record === undefined) return refuseWork("work_unknown", itemId);
+  return record.state === "open" ? record : refuseWork("work_ended", itemId);
+}
+
+/** A stopped agent's commands start nothing until the owner writes to it. */
+export function stoppedAgent(ledger: WorkLedger, by: WorkAgent): boolean {
+  return ledger.holds.get(partyKey(by))?.reason === "stopped";
+}
+
+export const refused = (value: WorkRecord | WorkMove): value is WorkMove => "ok" in value;

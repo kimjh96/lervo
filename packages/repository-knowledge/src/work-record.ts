@@ -315,3 +315,21 @@ export function workCircle(
   };
   return visit(target) ? [from, ...path] : null;
 }
+
+/** Whether the requester sees this result with the record it assigned the work under. */
+export function shownWithParent(ledger: WorkLedger, record: WorkRecord): boolean {
+  const parent = record.parentId === null ? undefined : ledger.records.get(record.parentId);
+  return (
+    parent?.state === "open" &&
+    parent.result === null &&
+    sameParty(parent.worker, record.with) &&
+    sameParty(parent.with, record.with)
+  );
+}
+
+/** The reviews of a record that have no verdict yet. */
+export function openReviews(ledger: WorkLedger, itemId: string): WorkRecord[] {
+  return [...ledger.records.values()].filter(
+    (item) => item.reviews === itemId && item.state === "open" && item.result === null,
+  );
+}

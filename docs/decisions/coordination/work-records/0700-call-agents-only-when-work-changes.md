@@ -46,7 +46,7 @@ A commit of the agent's own that changes files, a result, or a result from work 
 
 Two things are not stopping, and nothing goes up for them:
 
-- **The owner pressed stop,** with or without a turn running. That agent starts nothing in that conversation until the owner writes there again. Everything that was its move, and what came for it meanwhile, then waits in the owner's list. A message about something else starts none of it, and no other agent can, not even by taking the work over. The owner's word to the stopped agent lets it take up what was its move, also a teammate's question. Only that word ends a stop; a usage limit does not replace it.
+- **The owner pressed stop,** with or without a turn running. That agent starts nothing in that conversation, and its commands start nothing, until the owner writes there again. Everything that was its move, and what came for it meanwhile, then waits in the owner's list. A message about something else starts none of it, and no other agent can, not even by taking the work over. The owner's word to the stopped agent lets it take up what was its move, also a teammate's question. Only that word ends a stop; a usage limit does not replace it.
 - **The provider's usage limit is reached.** The record stays where it is and is started once, at the reset time the provider names. When it names none, the record is not started; the owner's list shows why, and it goes on when the owner writes. Nothing asks whether the limit has ended.
 
 A question to the owner waits in the owner's list.
@@ -79,7 +79,7 @@ The agent writes its message as always; the command says only what changed.
 
 Lervo never refuses the end of a turn because work is left. The overlap check alone may refuse it: when two conversations really changed the same file, or when the check could not finish.
 
-**Reviewed work** may give any result, such as a fix. It closes only when no review of it is open and every reviewer's last word approves exactly its commit. A reviewer's problem stays until that reviewer approves, also when the review is sent back, handed on, or dropped. Another reviewer may speak only for one that is gone. A review names an open record, never of the reviewer's own work. Landing it is a separate record.
+**Reviewed work** may give any result, such as a fix. It closes only when no review of it is open and every reviewer's last word approves exactly its commit. A reviewer's problem stays until that reviewer approves, also when the review is sent back, handed on, or dropped. A review ends only with a verdict. Another reviewer may speak only for one that is gone. While a review is open, the result waits with its requester, who is called when the last review has ended, or at once for a problem. A review names an open record, never of the reviewer's own work. Landing it is a separate record.
 
 **Checks outside Lervo.** Nothing waits for them. An agent ends its work before the check, having run what it can here. A check that fails later is new work.
 

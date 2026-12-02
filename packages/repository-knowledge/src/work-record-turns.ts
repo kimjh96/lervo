@@ -1,4 +1,5 @@
 import {
+  openReviews,
   OWNER,
   partiesAbove,
   partyGone,
@@ -165,6 +166,8 @@ export function endWorkTurn(ledger: WorkLedger, end: WorkTurnEnd): WorkMove {
   if (brought && (record.again || record.askedOf.length > 0 || record.handedBy.length > 0))
     record = draft.change(record.itemId, "ready", { again: false, askedOf: [], handedBy: [] });
   if (byWorker && waitingFor(draft.ledger, record).length > 0) return draft.move(end.itemId);
+  if (record.result !== null && openReviews(draft.ledger, record.itemId).length > 0)
+    return draft.move(end.itemId);
   // Something came in while the turn ran, and its call is still to be delivered.
   if (record.callRevision > (draft.ledger.called.get(record.itemId) ?? 0))
     return draft.move(end.itemId);
