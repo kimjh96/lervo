@@ -10,6 +10,13 @@ export {
   type PlanLedgerErrorCode,
 } from "./plan-ledger-store.js";
 export { closePlanItemsFromAssessment } from "./plan-ledger-closure.js";
+export {
+  moveWork,
+  readWorkLedger,
+  recordWorkCalled,
+  WORK_LEDGER_EVENT_TYPES,
+  WorkRecordsInactiveError,
+} from "./work-record-store.js";
 export { createAnchorProbes, type AnchorProbeOptions } from "./anchor-probes.js";
 export {
   AGENT_MEMORY_EVENT_SCHEMA_VERSION,

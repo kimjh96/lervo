@@ -1,0 +1,281 @@
+import { spawn } from "node:child_process";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+import { FileSystemCas } from "@lervo/cas";
+import { SQLiteEventStore } from "@lervo/event-store-sqlite";
+import {
+  applyInitPlan,
+  createInitPlan,
+  loadProjectManifest,
+  resolveProjectPaths,
+} from "@lervo/project";
+import type { ProjectStorage } from "@lervo/project-storage";
+import {
+  assignWork,
+  finishWork,
+  handWork,
+  ownerWrote,
+  pendingWorkCalls,
+  type WorkAgent,
+} from "@lervo/repository-knowledge";
+import { afterEach, describe, expect, it } from "vitest";
+
+import { readPlanLedger } from "../src/plan-ledger-store.js";
+import { moveWork, readWorkLedger, recordWorkCalled } from "../src/work-record-store.js";
+
+const roots: string[] = [];
+const opened: ProjectStorage[] = [];
+afterEach(async () => {
+  await Promise.all(opened.splice(0).map((storage) => storage.close()));
+  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+});
+
+const now = "2026-12-02T10:00:00.000Z";
+const id = (n: number) => `pli_${n.toString(16).padStart(24, "0")}`;
+const agent = (name: string): WorkAgent => ({
+  kind: "agent",
+  agentId: `agt_${name}`,
+  workspaceId: "wsp_room",
+});
+const [yuna, juno, orin, haru] = [agent("yuna"), agent("juno"), agent("orin"), agent("haru")];
+
+async function open(root: string, writableEventSchemaVersion: 21 | 22 = 22) {
+  const paths = resolveProjectPaths(root);
+  const manifest = await loadProjectManifest(root);
+  const events = await SQLiteEventStore.open({
+    path: paths.eventDatabase,
+    projectId: manifest.projectId,
+    writableEventSchemaVersion,
+  });
+  const artifacts = await FileSystemCas.open(paths.cas);
+  const storage: ProjectStorage = {
+    manifest,
+    paths,
+    writableEventSchemaVersion,
+    events,
+    artifacts,
+    close: async () => {
+      events.close();
+      await artifacts.close?.();
+    },
+  };
+  opened.push(storage);
+  return storage;
+}
+
+async function project(): Promise<string> {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-work-record-"));
+  roots.push(root);
+  await applyInitPlan(await createInitPlan({ root, projectId: "prj_work_records1" }));
+  return root;
+}
+
+/** The owner writes to Yuna, and Yuna gives work to Juno. */
+function begin(storage: ProjectStorage): string {
+  moveWork(
+    storage,
+    (ledger) =>
+      ownerWrote(ledger, {
+        agent: yuna,
+        itemId: id(1),
+        title: "Owner message",
+        startsTurn: true,
+        now,
+      }),
+    { now },
+  );
+  moveWork(
+    storage,
+    (ledger) =>
+      assignWork(ledger, {
+        itemId: id(2),
+        by: yuna,
+        to: juno,
+        turnItemId: id(1),
+        title: "Write the store",
+        doneWhen: "Its tests pass",
+        after: [],
+        now,
+      }),
+    { now },
+  );
+  return id(2);
+}
+const done = (itemId: string, by: WorkAgent) => ({
+  itemId,
+  by,
+  turnItemId: itemId,
+  result: { commit: null, branch: null, verdict: null, messageDigest: null },
+});
+
+describe("the work record store (ADR-0700)", () => {
+  it("decides each move from what another handle already wrote", async () => {
+    const root = await project();
+    const [first, second] = [await open(root), await open(root)];
+    const work = begin(first);
+    expect(readWorkLedger(second).records.get(work)!.worker).toEqual(juno);
+    moveWork(first, (ledger) => handWork(ledger, { itemId: work, by: juno, to: orin }), { now });
+    const late = moveWork(
+      second,
+      (ledger) => handWork(ledger, { itemId: work, by: juno, to: haru }),
+      { now },
+    );
+    expect(late).toMatchObject({ ok: false, code: "work_not_yours" });
+    expect(readWorkLedger(second).records.get(work)!.worker).toEqual(orin);
+  });
+
+  it("writes every event of a move or none", async () => {
+    const root = await project();
+    const storage = await open(root);
+    const work = begin(storage);
+    const before = storage.events.latest()!.seq;
+    expect(() =>
+      moveWork(
+        storage,
+        (ledger) => {
+          const move = finishWork(ledger, done(work, juno));
+          if (!move.ok) return move;
+          const [event] = move.events as [(typeof move.events)[number]];
+          if (event.type !== "plan.work.changed") return move;
+          const record = { ...event.payload.record, revision: 3, title: "x".repeat(500) };
+          return {
+            ...move,
+            events: [...move.events, { ...event, payload: { ...event.payload, record } }],
+          };
+        },
+        { now },
+      ),
+    ).toThrow();
+    expect(storage.events.latest()!.seq).toBe(before);
+    expect(readWorkLedger(storage).records.get(work)!.result).toBeNull();
+  });
+
+  it("closes work without a commit by what really ended it", async () => {
+    const root = await project();
+    const storage = await open(root);
+    const work = begin(storage);
+    moveWork(storage, (ledger) => finishWork(ledger, done(work, juno)), { now });
+    moveWork(storage, (ledger) => finishWork(ledger, done(id(1), yuna)), { now });
+    for (const itemId of [work, id(1)]) {
+      const item = readPlanLedger(storage).items.get(itemId)!;
+      expect(item.state).toBe("done");
+      expect(item.closed!.evidence).toMatchObject([{ kind: "event" }]);
+      const evidence = storage.events.get(item.closed!.evidence[0]!.ref)!;
+      expect(evidence).toMatchObject({ type: "plan.work.changed" });
+      expect(evidence.payload).toMatchObject({ record: { itemId, state: "done" } });
+    }
+  });
+
+  it("delivers a call once, across a restart", async () => {
+    const root = await project();
+    const storage = await open(root);
+    const work = begin(storage);
+    const [call] = pendingWorkCalls(readWorkLedger(storage), now);
+    expect(call).toMatchObject({ itemId: work, revision: 1 });
+    const digest = `sha256:${"a".repeat(64)}`;
+    recordWorkCalled(storage, call!, { now, providerSessionDigest: digest });
+    recordWorkCalled(storage, call!, {
+      now: "2026-12-02T10:00:01Z",
+      providerSessionDigest: digest,
+    });
+    const restarted = await open(root);
+    expect(pendingWorkCalls(readWorkLedger(restarted), now)).toEqual([]);
+    expect(restarted.events.list({ types: ["plan.work.called"] })).toHaveLength(2);
+  });
+
+  it("writes nothing while the repository still writes 21", async () => {
+    const root = await project();
+    const storage = await open(root, 21);
+    expect(() => begin(storage)).toThrow(/schema 22/u);
+    expect(storage.events.list({ types: ["plan.work.changed"] })).toEqual([]);
+  });
+});
+
+/**
+ * Processes that hand one record on at once, each killed at some point. Whatever they did, the
+ * record has one worker, and no event of a move is there without the others.
+ */
+describe("processes that write at once and are killed (ADR-0700)", () => {
+  const hooks = fileURLToPath(
+    new URL("../../event-store-sqlite/test/support/register-workspace-source.mjs", import.meta.url),
+  );
+  const SCRIPT = `
+    const [root, seed] = process.argv.slice(1);
+    const { SQLiteEventStore } = await import("@lervo/event-store-sqlite");
+    const { resolveProjectPaths, loadProjectManifest } = await import("@lervo/project");
+    const { handWork } = await import("@lervo/repository-knowledge");
+    const { moveWork, readWorkLedger } = await import("@lervo/repository-knowledge-runtime");
+    const manifest = await loadProjectManifest(root);
+    const events = await SQLiteEventStore.open({
+      path: resolveProjectPaths(root).eventDatabase,
+      projectId: manifest.projectId,
+      writableEventSchemaVersion: 22,
+    });
+    const storage = { manifest, writableEventSchemaVersion: 22, events };
+    const names = ["juno", "orin", "haru"];
+    process.stdout.write("ready\\n");
+    for (let turn = 0; ; turn += 1) {
+      const record = readWorkLedger(storage).records.get("${id(2)}");
+      const to = { kind: "agent", agentId: "agt_" + names[(turn + Number(seed)) % 3], workspaceId: "wsp_room" };
+      moveWork(storage, (ledger) =>
+        handWork(ledger, { itemId: record.itemId, by: record.worker, to, changedFiles: true }),
+        { now: new Date().toISOString() });
+    }
+  `;
+
+  it("leaves one worker and no half move", async () => {
+    const root = await project();
+    begin(await open(root));
+    const children = [1, 2].map((seed) =>
+      spawn(
+        process.execPath,
+        [
+          "--no-warnings",
+          "--import",
+          pathToFileURL(hooks).href,
+          "--input-type=module",
+          "-e",
+          SCRIPT,
+          root,
+          String(seed),
+        ],
+        { stdio: ["ignore", "pipe", "inherit"] },
+      ),
+    );
+    const ended = children.map(
+      (child) =>
+        new Promise<NodeJS.Signals | null>((settle) =>
+          child.on("exit", (_, signal) => settle(signal)),
+        ),
+    );
+    await Promise.all(
+      children.map((child, at) =>
+        Promise.race([
+          new Promise<void>((settle) => child.stdout.once("data", () => settle())),
+          ended[at]!.then(() => Promise.reject(new Error("a process ended before it started"))),
+        ]),
+      ),
+    );
+    await new Promise((settle) => setTimeout(settle, 1_500));
+    for (const child of children) child.kill("SIGKILL");
+    expect(await Promise.all(ended)).toEqual(["SIGKILL", "SIGKILL"]);
+    const storage = await open(root);
+    expect(storage.events.verifyIntegrity().valid).toBe(true);
+    const changes: { itemId: string; revision: number }[] = [];
+    for (let afterSeq = 0, full = true; full;) {
+      const page = storage.events.list({ afterSeq, limit: 500, types: ["plan.work.changed"] });
+      for (const { payload } of page) changes.push(payload.record as (typeof changes)[number]);
+      full = page.length === 500;
+      afterSeq = page.at(-1)?.seq ?? afterSeq;
+    }
+    while (changes[0]!.itemId !== id(2)) changes.shift();
+    expect(changes.length).toBeGreaterThan(20);
+    expect(changes.map(({ revision }) => revision)).toEqual(changes.map((_, at) => at + 1));
+    const record = readWorkLedger(storage).records.get(id(2))!;
+    expect(record.revision).toBe(changes.length);
+    expect(record.with).toEqual(record.worker);
+  }, 60_000);
+});
