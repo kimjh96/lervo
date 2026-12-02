@@ -2,7 +2,8 @@
 // line"): thinking, waiting for the model, compacting its context, or retrying a failed request.
 // Observed with Claude Code 2.1.330 on 2026-12-02: a `system` line of subtype `status` names
 // `requesting` before the model's reply starts and `compacting` while the context compacts, a
-// `system` line of subtype `api_retry` names each retry's `attempt`, and a thinking block streams
+// `system` line of subtype `api_retry` names each retry's `attempt`, with `max_retries` and
+// `retry_delay_ms`, and a thinking block streams
 // as a `content_block_start` of type `thinking` up to its `content_block_stop`. Anything else
 // leaves the turn simply working, and writing or a running tool shows through the items.
 import type { HostedTurnActivity } from "@lervo/adapter-contract";
@@ -12,6 +13,13 @@ import type { Line } from "./hosted-stream-lines.js";
 
 const THINKING_BLOCKS = new Set(["thinking", "redacted_thinking"]);
 const MAX_ATTEMPT = 1000;
+const MAX_DELAY_MS = 3_600_000;
+
+/** A whole number from `value` within 1 to `limit`, or undefined when it is none. */
+function bounded(value: unknown, limit: number, least = 1): number | undefined {
+  if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
+  return Math.min(Math.max(Math.trunc(value), least), limit);
+}
 
 export class ClaudeTurnActivity {
   private current: HostedTurnActivity = { state: "working" };
@@ -28,8 +36,14 @@ export class ClaudeTurnActivity {
       return;
     }
     if (line.type === "system" && line.subtype === "api_retry") {
-      const attempt = typeof line.attempt === "number" ? Math.trunc(line.attempt) : 0;
-      this.set({ state: "retrying", attempt: Math.min(Math.max(attempt, 1), MAX_ATTEMPT) });
+      const maxAttempts = bounded(line.max_retries, MAX_ATTEMPT);
+      const delayMs = bounded(line.retry_delay_ms, MAX_DELAY_MS, 0);
+      this.set({
+        state: "retrying",
+        attempt: bounded(line.attempt, MAX_ATTEMPT) ?? 1,
+        ...(maxAttempts === undefined ? {} : { maxAttempts }),
+        ...(delayMs === undefined ? {} : { delayMs }),
+      });
       return;
     }
     if (line.type === "result") {
@@ -64,10 +78,8 @@ export class ClaudeTurnActivity {
   }
 
   private set(next: HostedTurnActivity): void {
-    const same =
-      next.state === this.current.state &&
-      (next.state !== "retrying" ||
-        (this.current.state === "retrying" && next.attempt === this.current.attempt));
+    // Each value is a few flat fields, so their JSON compares them whole.
+    const same = JSON.stringify(next) === JSON.stringify(this.current);
     this.current = next;
     if (!same) this.changed = true;
   }

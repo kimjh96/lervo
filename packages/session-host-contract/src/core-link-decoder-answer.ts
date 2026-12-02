@@ -85,6 +85,10 @@ export const turnActivitySchema = {
       properties: {
         state: { type: "string", enum: ["retrying"] },
         attempt: { type: "integer", minimum: 1, maximum: 1000 },
+        /** The most attempts the provider makes, when it says. */
+        maxAttempts: { type: "integer", minimum: 1, maximum: 1000 },
+        /** How long the provider waits before this attempt, when it says. */
+        delayMs: { type: "integer", minimum: 0, maximum: 3600000 },
       },
     },
   ],

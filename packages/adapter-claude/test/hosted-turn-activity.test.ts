@@ -43,10 +43,23 @@ describe("what a Claude Code turn does between its items", () => {
     decoder.output(status(null));
     expect(decoder.takeActivity()).toEqual({ state: "working" });
 
-    decoder.output(line({ type: "system", subtype: "api_retry", attempt: 2, max_retries: 10 }));
-    expect(decoder.takeActivity()).toEqual({ state: "retrying", attempt: 2 });
+    decoder.output(
+      line({
+        type: "system",
+        subtype: "api_retry",
+        attempt: 2,
+        max_retries: 10,
+        retry_delay_ms: 1200,
+      }),
+    );
+    expect(decoder.takeActivity()).toEqual({
+      state: "retrying",
+      attempt: 2,
+      maxAttempts: 10,
+      delayMs: 1200,
+    });
     decoder.output(line({ type: "system", subtype: "api_retry", attempt: 3, max_retries: 10 }));
-    expect(decoder.takeActivity()).toEqual({ state: "retrying", attempt: 3 });
+    expect(decoder.takeActivity()).toEqual({ state: "retrying", attempt: 3, maxAttempts: 10 });
 
     decoder.output(line({ type: "result", subtype: "success", is_error: false, result: "" }));
     expect(decoder.takeActivity()).toEqual({ state: "working" });

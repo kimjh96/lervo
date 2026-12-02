@@ -156,7 +156,14 @@ export function reportsBackground(
  */
 export type HostedTurnActivity =
   | { readonly state: "working" | "thinking" | "waiting" | "compacting" }
-  | { readonly state: "retrying"; readonly attempt: number };
+  | {
+      readonly state: "retrying";
+      readonly attempt: number;
+      /** The most attempts the provider makes, when it says. */
+      readonly maxAttempts?: number;
+      /** How long the provider waits before this attempt, in milliseconds, when it says. */
+      readonly delayMs?: number;
+    };
 
 /** A decoder that follows what its turn does between items. */
 export interface HostedActivityReporting {

@@ -2539,6 +2539,16 @@
                   "type": "integer",
                   "minimum": 1,
                   "maximum": 1000
+                },
+                "maxAttempts": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000
+                },
+                "delayMs": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 3600000
                 }
               }
             }
