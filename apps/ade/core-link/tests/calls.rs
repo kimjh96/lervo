@@ -7,10 +7,11 @@
 
 use lervo_core_link::CoreLink;
 use lervo_session_core::ports::{
-    ConversationMode, Core, CoreCall, Launch, RoomDelivery, Running, StopHeard, StreamDecoder,
-    TurnOutcome,
+    ConversationMode, ConversationNotice, Core, CoreCall, Launch, OwnerMessage, RoomDelivery,
+    Running, StopHeard, StreamDecoder, TurnOutcome, TurnReport,
 };
-use serde_json::{Map, Value};
+use lervo_session_core::transcript::NoticeValue;
+use serde_json::{Map, Value, json};
 
 /// The stand-in of `release` that collects the requests it receives in `reports`.
 fn reporting(release: &str, reports: &std::path::Path) -> CoreLink {
@@ -20,6 +21,14 @@ fn reporting(release: &str, reports: &std::path::Path) -> CoreLink {
         vec![release.to_owned(), reports.display().to_string()],
     )
     .unwrap()
+}
+
+fn report(id: &str, session: Option<&str>, outcome: TurnOutcome) -> TurnReport {
+    TurnReport {
+        id: id.to_owned(),
+        session: session.map(str::to_owned),
+        outcome,
+    }
 }
 
 fn none() -> Map<String, Value> {
@@ -36,7 +45,7 @@ fn calls(core: &CoreLink) -> tokio::sync::mpsc::UnboundedReceiver<CoreCall> {
         Box::new(|| Running {
             turns: vec!["ses_b".to_owned(), "ses_a".to_owned()],
             unknown: vec!["ses_terminal".to_owned()],
-            unsaved_stops: Vec::new(),
+            ..Running::default()
         }),
     );
     receiver
@@ -121,8 +130,8 @@ async fn asks_a_core_that_starts_no_turns_for_none_and_reports_nothing_to_it() {
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
         let asked = collected(&reports, "turns.watch").len();
         assert_eq!(asked, usize::from(release == "uncalling"));
-        let written = TurnOutcome::Written("ses_1".to_owned());
-        assert!(!core.report_turn("wrk_1", &written).await, "{release}");
+        let written = report("wrk_1", Some("ses_1"), TurnOutcome::Written);
+        assert!(!core.report_turn(&written).await, "{release}");
         assert!(
             !core.takes_returns(),
             "{release} would lose a turn it got back"
@@ -141,34 +150,40 @@ async fn reports_what_became_of_each_turn() {
     core.command("workspace.list", none()).await.unwrap();
     next_calls(&mut seen, 3).await;
     assert!(core.takes_returns());
-    for (id, outcome) in [
-        ("wrk_1", TurnOutcome::Written("ses_1".to_owned())),
-        ("wrk_2", TurnOutcome::Returned("session_ended".to_owned())),
-        ("wrk_3", TurnOutcome::Unknown("cut_off".to_owned())),
+    let returned = |code: &str| TurnOutcome::Returned(code.to_owned());
+    for told in [
+        report("wrk_1", Some("ses_1"), TurnOutcome::Written),
+        report("wrk_2", None, returned("session_ended")),
+        report("wrk_3", None, TurnOutcome::Unknown("cut_off".to_owned())),
+        report("msg_1", Some("ses_1"), returned("message_not_written")),
     ] {
-        assert!(core.report_turn(id, &outcome).await);
+        assert!(core.report_turn(&told).await);
     }
-    let told = collected(&reports, "turns.report");
-    for (line, expected) in told.iter().zip([
+    let told: Vec<Value> = collected(&reports, "turns.report")
+        .iter()
+        .map(|line| {
+            let mut report: Value = serde_json::from_str(line).unwrap();
+            report.as_object_mut().unwrap().remove("id");
+            report
+        })
+        .collect();
+    let of = |rest: Value| {
+        let mut report = json!({"kind": "turns.report"});
+        let fields = report.as_object_mut().unwrap();
+        fields.extend(rest.as_object().unwrap().clone());
+        report
+    };
+    assert_eq!(
+        told,
         [
-            r#""deliveryId":"wrk_1""#,
-            r#""outcome":"written""#,
-            r#""sessionId":"ses_1""#,
-        ],
-        [
-            r#""deliveryId":"wrk_2""#,
-            r#""outcome":"returned""#,
-            r#""code":"session_ended""#,
-        ],
-        [
-            r#""deliveryId":"wrk_3""#,
-            r#""outcome":"unknown""#,
-            r#""code":"cut_off""#,
-        ],
-    ]) {
-        assert!(expected.iter().all(|part| line.contains(part)), "{line}");
-    }
-    assert_eq!(told.len(), 3);
+            of(json!({"deliveryId": "wrk_1", "outcome": "written", "sessionId": "ses_1"})),
+            of(json!({"deliveryId": "wrk_2", "outcome": "returned", "code": "session_ended"})),
+            of(json!({"deliveryId": "wrk_3", "outcome": "unknown", "code": "cut_off"})),
+            of(
+                json!({"deliveryId": "msg_1", "outcome": "returned", "code": "message_not_written", "sessionId": "ses_1"})
+            ),
+        ]
+    );
     let _ = std::fs::remove_file(&reports);
 }
 
@@ -340,4 +355,182 @@ async fn gives_the_bytes_that_stop_a_turn_and_keeps_them_while_no_core_runs() {
         assert_eq!(decoder.stop_input(), bytes, "{release}");
         let _ = std::fs::remove_file(&reports);
     }
+}
+
+#[tokio::test]
+async fn sends_messages_while_a_core_answers_for_no_stop() {
+    let reports = scratch("mute-stops");
+    let core = reporting("mutestops", &reports);
+    core.report_calls(
+        Box::new(|_| {}),
+        Box::new(|| Running {
+            unsaved_stops: (0..5).map(|stop| format!("ses_{stop}")).collect(),
+            ..Running::default()
+        }),
+    );
+    core.command("workspace.list", none()).await.unwrap();
+    for _ in 0..100 {
+        if collected(&reports, "session.stopped").len() == 5 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let mut decoder = core.decoder(&launch("ses_message"));
+    let sent = tokio::time::timeout(std::time::Duration::from_secs(2), decoder.send("hi")).await;
+    assert!(!sent.expect("it waits for no stop").0.is_empty());
+    let lines = std::fs::read_to_string(&reports).unwrap();
+    let watch = lines.find("turns.watch").unwrap();
+    assert!(lines.rfind("session.stopped").unwrap() < watch, "{lines}");
+    let _ = std::fs::remove_file(&reports);
+}
+
+#[tokio::test]
+async fn says_that_nobody_saved_a_stop_when_no_core_was_reached() {
+    let core = reporting("calling", &scratch("unreached"));
+    assert_eq!(core.owner_stopped("ses_1").await, StopHeard::Nothing);
+}
+
+#[tokio::test]
+async fn says_that_the_core_could_not_be_reached_after_its_last_try() {
+    let core = CoreLink::new("/nonexistent/lervo".to_owned(), Vec::new()).unwrap();
+    let mut seen = calls(&core);
+    core.wake();
+    assert_eq!(next_calls(&mut seen, 1).await, [CoreCall::Unreachable]);
+}
+
+#[tokio::test]
+async fn numbers_the_owners_messages_for_a_core_that_reads_the_numbers() {
+    let number = "msg_0123456789abcdef01234567";
+    for (release, numbers) in [("numbering", true), ("calling", false)] {
+        let reports = scratch(&format!("numbers-{release}"));
+        let core = reporting(release, &reports);
+        let mut seen = calls(&core);
+        core.command("workspace.list", none()).await.unwrap();
+        next_calls(&mut seen, 3).await;
+        let mut decoder = core.decoder(&launch("ses_numbers"));
+        let message = OwnerMessage {
+            id: number.to_owned(),
+            pressed_at_ms: 1_796_000_000_000,
+        };
+        let sent = decoder.send_message("go on", &[], &message).await.unwrap();
+        assert!(!sent.0.is_empty());
+        // So does the owner's answer to a question. This stand-in answers none, and says so.
+        let answers = std::collections::BTreeMap::new();
+        let _ = decoder.answer("req_1", &answers, number).await;
+        // Neither a turn the core starts nor any other text carries a number.
+        decoder.send_delivery("a turn", "wrk_1").await;
+        decoder.send("nobody wrote this").await;
+        let told: Vec<Value> = collected(&reports, "decoder.send")
+            .iter()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        let numbered: Vec<_> = told.iter().map(|send| send.get("messageId")).collect();
+        let expected = numbers.then(|| json!(number));
+        assert_eq!(numbered, [expected.as_ref(), None, None], "{release}");
+        let pressed = numbers.then(|| json!(1_796_000_000_000_u64));
+        assert_eq!(told[0].get("pressedAtMs"), pressed.as_ref(), "{release}");
+        assert_eq!(told[1]["deliveryId"], "wrk_1");
+        let watch = collected(&reports, "turns.watch");
+        for field in [r#""messageIds":true"#, r#""notices":true"#] {
+            assert_eq!(watch[0].contains(field), numbers, "{watch:?}");
+        }
+        let answered = collected(&reports, "decoder.answer");
+        assert_eq!(answered.len(), usize::from(numbers), "{release}");
+        assert!(answered.iter().all(|line| line.contains(number)));
+        let _ = std::fs::remove_file(&reports);
+    }
+}
+
+#[tokio::test]
+async fn tells_the_next_core_of_the_owners_messages_before_it_asks_for_turns() {
+    for (release, told) in [("numbering", 1), ("calling", 0)] {
+        let reports = scratch(&format!("messages-{release}"));
+        let core = reporting(release, &reports);
+        let (sender, mut seen) = tokio::sync::mpsc::unbounded_channel();
+        core.report_calls(
+            Box::new(move |call| {
+                let _ = sender.send(call);
+            }),
+            Box::new(|| Running {
+                messages: vec![report(
+                    "msg_1",
+                    Some("ses_1"),
+                    TurnOutcome::Returned("message_not_written".to_owned()),
+                )],
+                ..Running::default()
+            }),
+        );
+        core.wake();
+        // That core also says a line.
+        let seen = next_calls(&mut seen, 3 + 2 * told).await;
+        let heard = CoreCall::Reported("msg_1".to_owned());
+        let at = |call: &CoreCall| seen.iter().position(|seen| seen == call);
+        assert_eq!(at(&heard).is_some(), told == 1, "{seen:?}");
+        assert!(
+            told == 0 || at(&heard) < at(&CoreCall::Watching),
+            "{seen:?}"
+        );
+        let lines = std::fs::read_to_string(&reports).unwrap();
+        assert_eq!(collected(&reports, "turns.report").len(), told);
+        if told == 1 {
+            assert!(
+                lines.find("turns.report") < lines.find("turns.watch"),
+                "{lines}"
+            );
+        }
+        let _ = std::fs::remove_file(&reports);
+    }
+}
+
+#[tokio::test]
+async fn passes_on_the_lines_the_core_says_at_once() {
+    let reports = scratch("notices");
+    let core = reporting("numbering", &reports);
+    let mut seen = calls(&core);
+    core.wake();
+    let seen = next_calls(&mut seen, 4).await;
+    let notice = CoreCall::Notice(ConversationNotice {
+        session: "ses_said".to_owned(),
+        code: "work_stop_unsaved".to_owned(),
+        parameters: std::collections::BTreeMap::from([(
+            "reason".to_owned(),
+            NoticeValue::Text("busy".to_owned()),
+        )]),
+        created_at_ms: 7,
+    });
+    assert!(seen.contains(&notice), "{seen:?}");
+    let _ = std::fs::remove_file(&reports);
+}
+
+#[tokio::test]
+async fn reads_a_whole_message_from_a_core_that_keeps_it() {
+    for release in ["numbering", "calling"] {
+        let reports = scratch(&format!("read-{release}"));
+        let core = reporting(release, &reports);
+        core.command("workspace.list", none()).await.unwrap();
+        let read = core.read_message("msg_0123456789abcdef01234567").await;
+        if release == "calling" {
+            assert_eq!(read.unwrap_err().reason, Some("command_unsupported"));
+            continue;
+        }
+        assert_eq!(read.unwrap(), "The whole message.");
+        let unknown = core.read_message("msg_ffffffffffffffffffffffff").await;
+        assert_eq!(
+            unknown.unwrap_err().core_code.as_deref(),
+            Some("message_unknown")
+        );
+        let _ = std::fs::remove_file(&reports);
+    }
+}
+
+#[tokio::test]
+async fn fails_a_message_the_core_cannot_be_reached_for() {
+    let core = CoreLink::new("/nonexistent/lervo".to_owned(), Vec::new()).unwrap();
+    let mut decoder = core.decoder(&launch("ses_gone"));
+    let message = OwnerMessage {
+        id: "msg_0123456789abcdef01234567".to_owned(),
+        pressed_at_ms: 1,
+    };
+    let sent = decoder.send_message("go on", &[], &message);
+    assert!(sent.await.is_err(), "so the owner gets the words back");
 }

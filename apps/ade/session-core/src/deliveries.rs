@@ -1,7 +1,10 @@
 //! Turns delivered to an agent's session: what another agent's turn, or the core itself, starts
 //! (Lervo ADE rooms, "The core link and the session host").
 
+use std::collections::BTreeMap;
+
 use crate::ports::Decoded;
+use crate::transcript::NoticeValue;
 
 /// `room.join`'s argument that names the sessions the session host runs. The core knows which
 /// sessions an agent has in a conversation, and only the session host knows which of them run, so
@@ -47,15 +50,40 @@ pub enum CoreCall {
     Watching,
     /// The core saved the owner's stop of this session.
     StopSaved(String),
+    /// The core heard what became of the turn or message of this number.
+    Reported(String),
+    /// A line for a conversation.
+    Notice(ConversationNotice),
+    /// The core was tried and could not be reached.
+    Unreachable,
     /// The process that sends turns ended, so nothing starts one until the core is reached.
     Lost,
+}
+
+/// What the core hears of a turn or of a message of the owner's, by its number.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TurnReport {
+    /// The turn's `deliveryId`, or the message's `messageId`.
+    pub id: String,
+    /// Named with a turn that was written, and always with a message.
+    pub session: Option<String>,
+    pub outcome: TurnOutcome,
+}
+
+/// A line the core shows in a conversation without a session having written.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConversationNotice {
+    pub session: String,
+    pub code: String,
+    pub parameters: BTreeMap<String, NoticeValue>,
+    pub created_at_ms: u64,
 }
 
 /// What became of a turn, as the core hears it (core link, "Turns the core starts").
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TurnOutcome {
-    /// The provider of this session has it.
-    Written(String),
+    /// The provider of its session has it.
+    Written,
     /// It reached no provider, and why.
     Returned(String),
     /// The session host was cut off while it wrote, so nobody can tell; why.
@@ -81,6 +109,8 @@ pub struct Running {
     pub unknown: Vec<String>,
     /// The sessions the owner stopped without the core having saved it.
     pub unsaved_stops: Vec<String>,
+    /// What became of the owner's messages, as far as the core may not have heard.
+    pub messages: Vec<TurnReport>,
 }
 
 /// What tells which turns run, asked when the core starts sending turns.

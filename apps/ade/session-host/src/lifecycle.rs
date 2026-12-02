@@ -15,7 +15,7 @@ use crate::claims::ClaimError;
 use crate::holders;
 use crate::host::Host;
 use crate::messages;
-use crate::native::{self, ExitReport, IndexPlace};
+use crate::native::{self, ExitReport, FirstInput, IndexPlace};
 use crate::session::{Command, SessionHandle};
 use crate::start_failures::{native_failed, pty_failed, start_failed};
 use crate::terminal;
@@ -36,11 +36,10 @@ const STOP_DEADLINE: Duration = Duration::from_secs(10);
 const HELD_ELSEWHERE: &str = "session_held_elsewhere";
 
 /// Whose session a launch starts: the workspace's own, or an agent's that joined its conversation
-/// (Lervo ADE rooms). Either's first instruction may perform a delivery: a joining agent's, or the
-/// first turn of a conversation its lead started.
+/// (Lervo ADE rooms).
 pub(crate) enum Role {
-    Lead { initial_delivery: Option<String> },
-    Member { initial_delivery: Option<String> },
+    Lead,
+    Member,
 }
 
 impl<C: Core> Host<C> {
@@ -65,7 +64,11 @@ impl<C: Core> Host<C> {
             }
         }
         match self.core.open(workspace.as_str(), mode).await {
-            Ok(launch) => self.start_serially(request, &launch).await,
+            // Opening a conversation writes nothing; what it still has to send nobody wrote here.
+            Ok(launch) => {
+                self.start_as(request, &launch, Role::Lead, FirstInput::Other)
+                    .await
+            }
             Err(failure) => messages::core_failed(request, &failure),
         }
     }
@@ -83,19 +86,17 @@ impl<C: Core> Host<C> {
         })
     }
 
-    /// Starts the session of a launch the core returned with an application command, such as
-    /// `workspace.start`, or confirms it when it already runs.
-    pub(crate) async fn start(&self, request: &Identifier, launch: &Launch) -> HostMessage {
+    /// Starts the session of a launch the core returned with an application command, or confirms
+    /// it when it already runs. `first_input` says who its first instruction is from.
+    pub(crate) async fn start(
+        &self,
+        request: &Identifier,
+        launch: &Launch,
+        first_input: FirstInput,
+    ) -> HostMessage {
         let _serial = self.lifecycle.lock().await;
-        self.start_serially(request, launch).await
-    }
-
-    /// Starts `launch` while the caller holds the lifecycle lock.
-    async fn start_serially(&self, request: &Identifier, launch: &Launch) -> HostMessage {
-        let role = Role::Lead {
-            initial_delivery: None,
-        };
-        self.start_as(request, launch, role).await
+        self.start_as(request, launch, Role::Lead, first_input)
+            .await
     }
 
     /// Starts `launch` in its role while the caller holds the lifecycle lock.
@@ -104,6 +105,7 @@ impl<C: Core> Host<C> {
         request: &Identifier,
         launch: &Launch,
         role: Role,
+        first_input: FirstInput,
     ) -> HostMessage {
         let (Some(session), Some(workspace)) = (
             messages::identifier(&launch.session_id),
@@ -165,12 +167,7 @@ impl<C: Core> Host<C> {
                 .map_err(|_| start_failed(request, "task_failed"))
                 .and_then(|prepared| prepared.map_err(|error| native_failed(request, &error)))
                 .map(|prepared| {
-                    let initial = match &role {
-                        Role::Lead { initial_delivery } | Role::Member { initial_delivery } => {
-                            initial_delivery.clone()
-                        }
-                    };
-                    prepared.start(self.watch.clone(), on_exit, self.room.clone(), initial)
+                    prepared.start(self.watch.clone(), on_exit, self.room.clone(), first_input)
                 })
             }
         };
@@ -186,9 +183,10 @@ impl<C: Core> Host<C> {
                     ],
                 );
                 let message = opened(request, &session, &workspace, &handle);
+                self.show_kept(session.as_str(), &handle).await;
                 match role {
-                    Role::Lead { .. } => self.registry().insert(workspace, session, handle),
-                    Role::Member { .. } => self.registry().insert_member(session, handle),
+                    Role::Lead => self.registry().insert(workspace, session, handle),
+                    Role::Member => self.registry().insert_member(session, handle),
                 }
                 message
             }

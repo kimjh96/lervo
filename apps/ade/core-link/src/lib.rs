@@ -19,9 +19,11 @@ mod lists;
 mod names;
 mod process;
 mod program;
+mod queued;
 mod reviving;
 mod session_exit;
 mod sinks;
+mod transcript;
 mod turns;
 mod watching;
 
@@ -32,7 +34,7 @@ use std::time::Duration;
 use lervo_session_core::ports::{
     CallSink, ChangeSink, CommandOutcome, ConversationMode, Core, CoreErrors, CoreReport,
     CoreReports, Failure, FailureCode, Launch, RUNNING_SESSIONS, RunningTurns, StopHeard,
-    TranscriptPage, TurnOutcome,
+    TranscriptPage, TurnReport,
 };
 use lervo_session_core::signals::BackgroundCounts;
 use lervo_session_protocol::codec::CodecError;
@@ -195,7 +197,8 @@ fn outcome(response: CoreLinkResponse) -> Result<CommandOutcome, Failure> {
         CoreLinkResponse::DecoderDecodedResponse(_)
         | CoreLinkResponse::TranscriptPageResponse(_)
         | CoreLinkResponse::CoreChangedMessage(_)
-        | CoreLinkResponse::CoreTurnsMessage(_) => {
+        | CoreLinkResponse::CoreTurnsMessage(_)
+        | CoreLinkResponse::CoreNoticesMessage(_) => {
             Err(Failure::new(FailureCode::ApplicationFailed))
         }
     }
@@ -331,8 +334,12 @@ impl Core for CoreLink {
         self.start_again();
     }
 
-    async fn report_turn(&self, delivery_id: &str, outcome: &TurnOutcome) -> bool {
-        self.send_turn_report(delivery_id, outcome).await
+    async fn report_turn(&self, report: &TurnReport) -> bool {
+        self.send_turn_report(report).await
+    }
+
+    async fn read_message(&self, message_id: &str) -> Result<String, Failure> {
+        self.read_owner_message(message_id).await
     }
 
     async fn owner_stopped(&self, session_id: &str) -> StopHeard {
@@ -370,30 +377,6 @@ impl Core for CoreLink {
         offset: u64,
         limit: u64,
     ) -> Result<TranscriptPage, Failure> {
-        let request = json!({
-            "kind": "transcript.read",
-            "workspaceId": workspace_id,
-            "offset": offset,
-            "limit": limit,
-        });
-        match self.ask(request, COMMAND_DEADLINE).await? {
-            CoreLinkResponse::TranscriptPageResponse(page) => Ok(TranscriptPage {
-                items: page
-                    .items
-                    .into_iter()
-                    .map(events::transcript_item)
-                    .collect(),
-                complete: page.complete,
-            }),
-            CoreLinkResponse::CoreFailedResponse(response) => {
-                Err(failures::from_core(&response.code, None))
-            }
-            CoreLinkResponse::CoreResultResponse(_)
-            | CoreLinkResponse::DecoderDecodedResponse(_)
-            | CoreLinkResponse::CoreChangedMessage(_)
-            | CoreLinkResponse::CoreTurnsMessage(_) => {
-                Err(Failure::new(FailureCode::ApplicationFailed))
-            }
-        }
+        self.read_transcript(workspace_id, offset, limit).await
     }
 }

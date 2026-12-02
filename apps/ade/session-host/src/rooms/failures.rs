@@ -29,6 +29,7 @@ impl<C: Core> Host<C> {
                 .send(Command::Notice {
                     code: "room_delivery_failed".to_owned(),
                     parameters,
+                    created_at_ms: None,
                 })
                 .await;
         }
@@ -65,6 +66,7 @@ impl<C: Core> Host<C> {
             .send(Command::Notice {
                 code: "room_delivery_failed".to_owned(),
                 parameters,
+                created_at_ms: None,
             })
             .await;
     }

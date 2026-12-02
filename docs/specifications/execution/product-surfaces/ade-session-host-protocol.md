@@ -90,21 +90,22 @@ A session host serving from another state directory has its own lock, so the loc
 
 ## Messages from the client
 
-| Message               | Purpose                                                                                                                           |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `hello`               | Opens the connection.                                                                                                             |
-| `application.command` | Forwards a Lervo application command, such as `workspace.start`, to the resident Lervo process.                                   |
-| `session.open`        | Starts or returns the agent session of an existing workspace, optionally in a conversation mode.                                  |
-| `session.attach`      | Subscribes to a session from a sequence.                                                                                          |
-| `session.detach`      | Ends the subscription. The session keeps running.                                                                                 |
-| `sessions.watch`      | Subscribes to the status of every session, without output.                                                                        |
-| `session.send`        | Sends the user's message, text and up to three images, to the native conversation; `session.sent` or `request.failed` answers it. |
-| `image.read`          | Asks for the bytes of an image a session's message carried, by its identity; `image.data` or `request.failed` answers it.         |
-| `session.interrupt`   | Stops the native conversation's running turn and keeps the session; `session.interrupted` or `request.failed` answers it.         |
-| `session.answer`      | Answers an agent's question with choices by its `questionId`; `session.sent` or `request.failed` answers it.                      |
-| `session.resize`      | Sets the CLI conversation's terminal size.                                                                                        |
-| `session.stop`        | Stops the agent session.                                                                                                          |
-| `conversation.range`  | Requests older or newer conversation items, at most 200 per request.                                                              |
+| Message               | Purpose                                                                                                                                           |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hello`               | Opens the connection.                                                                                                                             |
+| `application.command` | Forwards a Lervo application command, such as `workspace.start`, to the resident Lervo process.                                                   |
+| `session.open`        | Starts or returns the agent session of an existing workspace, optionally in a conversation mode.                                                  |
+| `session.attach`      | Subscribes to a session from a sequence.                                                                                                          |
+| `session.detach`      | Ends the subscription. The session keeps running.                                                                                                 |
+| `sessions.watch`      | Subscribes to the status of every session, without output.                                                                                        |
+| `session.send`        | Sends the user's message, text and up to three images, to the native conversation; `session.sent` or `request.failed` answers it.                 |
+| `image.read`          | Asks for the bytes of an image a session's message carried, by its identity; `image.data` or `request.failed` answers it.                         |
+| `message.read`        | Asks for the whole of a message of the owner's by the number its `work_message_unsure` line names; `message.text` or `request.failed` answers it. |
+| `session.interrupt`   | Stops the native conversation's running turn and keeps the session; `session.interrupted` or `request.failed` answers it.                         |
+| `session.answer`      | Answers an agent's question with choices by its `questionId`; `session.sent` or `request.failed` answers it.                                      |
+| `session.resize`      | Sets the CLI conversation's terminal size.                                                                                                        |
+| `session.stop`        | Stops the agent session.                                                                                                                          |
+| `conversation.range`  | Requests older or newer conversation items, at most 200 per request.                                                                              |
 
 A session host from before `session.interrupt` closes the connection on it, so the interface sends it only to a session host at least as new as itself, and only while the core advertises `decoder.interrupt` ([core link](ade-core-link.md)). `session.answer` follows the same rule with `decoder.questions` ([Lervo ADE sessions](ade-sessions.md), "Questions").
 
@@ -119,8 +120,9 @@ The interface never names a path or a launch descriptor. `workspace.start` and `
 | `request.failed`          | Reports that a request failed, with a code and parameters.                                                       |
 | `session.opened`          | Confirms a session, its conversation mode, and its terminal channel.                                             |
 | `image.data`              | The bytes of an image, as Base64, answering `image.read`.                                                        |
+| `message.text`            | The whole of a message of the owner's, answering `message.read`.                                                 |
 | `session.sent`            | Confirms that the text of a `session.send` reached the provider.                                                 |
-| `session.interrupted`     | Confirms that a `session.interrupt` reached the provider, or found no turn.                                      |
+| `session.interrupted`     | Confirms that the turn a `session.interrupt` stopped ended, or that no turn ran.                                 |
 | `session.status`          | Reports `starting`, `working`, `needs_user`, `idle`, or `ended`, with `activity` and `background` when observed. |
 | `conversation.appended`   | Appends live conversation items, or replaces an item with the same `itemId`.                                     |
 | `conversation.delta`      | Appends streamed text to one conversation item.                                                                  |
@@ -128,7 +130,7 @@ The interface never names a path or a launch descriptor. `workspace.start` and `
 | `session.resync_required` | Tells a client that fell behind to attach again.                                                                 |
 | `notice`                  | Reports a condition that is notice-only, such as `provider_login_unavailable`.                                   |
 
-A `notice` also carries two states that a `sessions.watch` connection follows: `core_outdated` ("Restarting for an outdated resident core") and `lists_changed` (below).
+A `notice` also carries states that a `sessions.watch` connection follows: `core_unreachable` with the boolean `unreachable` ([turns the core starts](ade-core-link/turns-the-core-starts.md)), `core_outdated` ("Restarting for an outdated resident core") and `lists_changed` (below).
 
 ## Lists that change outside the interface
 
@@ -261,10 +263,10 @@ A count that is not a non-negative integer, a `startLine` below 1, or a `kind` o
   - `application_unavailable`: the resident Lervo process is not running or not reachable;
   - `application_timeout`: the resident Lervo process did not answer within the request's deadline;
   - `session_start_failed`: the provider's CLI exists, but its process could not start, for example because the system refused a PTY or a process. The `reason` parameter names the error kind. The reason `session_held_elsewhere` means that another session host runs the provider session, so nothing started ("Session claims"). The reason `working_directory_unavailable` means that the launch's working directory is missing or is not a directory. The session host checks it before it starts the process and never creates it. Without the check, a PTY would start in the home directory, and a structured-stream process would be reported as a missing CLI;
-  - `session_stop_timeout`: a conversation mode switch could not stop the running provider process in time. The session keeps running in its current mode.
+  - `session_stop_timeout`: a conversation mode switch or a `session.interrupt` could not stop the running provider process in time. The session keeps running in its current mode.
   - `message_empty`: a `session.send` carried neither text nor images;
   - `image_not_found`: the session host keeps no image with the identity `image.read` named;
   - `images_unsupported`: the session cannot carry images. A resident process may not advertise `decoder.images`, and a provider's decoder may not offer it. Nothing was sent;
-  - `interrupt_unsupported`: the session cannot stop a turn and keep running. The CLI conversation stops a turn in its terminal, a provider's decoder may not offer it, and a resident process may not advertise `decoder.interrupt`. The turn goes on;
+  - `interrupt_unsupported`: the CLI conversation stops a turn in its terminal. The turn goes on;
   - `question_not_open`: the question a `session.answer` named no longer waits: it was answered, the user replied in a message, its turn ended, or the session cannot answer questions this way. Nothing was sent.
 - A failure that the core reported carries the core's own code in the `coreCode` parameter and, for `workspace.start`, the failed stage in the `stage` parameter. The [core link](ade-core-link.md) defines how the session host reaches the core.

@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { copyOldRoom, readOldRoomCopies } from "../src/old-room-copies.js";
 import { EMPTY_OLD_ROOM, OldRoomUnreadableError, readOldRoom } from "../src/old-room.js";
 import type { OldHeldMessage } from "../src/old-room-state.js";
+import type { ReadHeldMessage } from "../src/room-held-text.js";
 import { moveOldRecordsAtStart } from "../src/work-move-resident.js";
 import {
   keepOldRoomMessages,
@@ -46,9 +47,9 @@ const held = (id: string, sentAtMs: number, more: Partial<OldHeldMessage["heldFo
       ...more,
     },
   }) as OldHeldMessage;
-const keep = (path: string, messages: OldHeldMessage[]) =>
-  keepOldRoomMessages(path, { held: messages, counted: [] });
 const said = async (_session: string, digest: string) => `words of ${digest}`;
+const keep = (path: string, messages: OldHeldMessage[], read: ReadHeldMessage = said) =>
+  keepOldRoomMessages(path, { held: messages, counted: [] }, read);
 
 describe("what the old room rules left (ADR-0700)", () => {
   it("reads owed answers of any age, and names what is malformed", async () => {
@@ -146,26 +147,26 @@ describe("messages that were held (ADR-0700)", () => {
     const path = resolve(await directory(), "old.json");
     expect(await keep(path, [held("b", 200), held("a", 100)])).toBe(2);
     expect(await keep(path, [held("b", 200), held("c", 300)])).toBe(1);
-    expect(await oldRoomMessagesFor(path, { ...reader, agentId: "agt_x" }, said)).toBeNull();
+    expect(await oldRoomMessagesFor(path, { ...reader, agentId: "agt_x" })).toBeNull();
 
-    const shown = (await oldRoomMessagesFor(path, reader, said))!;
+    const shown = (await oldRoomMessagesFor(path, reader))!;
     expect(shown.ids).toEqual(["a", "b", "c"]);
     expect(shown.text).toContain("From Orin (Adversarial Reviewer), sent 1970-01-01 00:00Z:");
     expect(shown.text.indexOf("digest-a")).toBeLessThan(shown.text.indexOf("digest-b"));
     // A turn that could not be prepared shows them again.
-    expect((await oldRoomMessagesFor(path, reader, said))!.ids).toEqual(["a", "b", "c"]);
+    expect((await oldRoomMessagesFor(path, reader))!.ids).toEqual(["a", "b", "c"]);
 
     await oldRoomMessagesShown(path, shown.ids, "2026-12-02T00:00:00.000Z");
-    expect(await oldRoomMessagesFor(path, reader, said)).toBeNull();
+    expect(await oldRoomMessagesFor(path, reader)).toBeNull();
     // The next start finds the old entry still in the routing state, and does not repeat it.
     expect(await keep(path, [held("a", 100)])).toBe(0);
-    expect(await oldRoomMessagesFor(path, reader, said)).toBeNull();
+    expect(await oldRoomMessagesFor(path, reader)).toBeNull();
   });
 
   it("says that a message cannot be read back instead of leaving it out", async () => {
     const path = resolve(await directory(), "old.json");
-    await keep(path, [held("a", 100), held("b", 200, { lostFrom: "Juno" })]);
-    const shown = await oldRoomMessagesFor(path, reader, async () => null);
+    await keep(path, [held("a", 100), held("b", 200, { lostFrom: "Juno" })], async () => null);
+    const shown = await oldRoomMessagesFor(path, reader);
     expect(shown!.ids).toEqual(["a", "b"]);
     expect(shown!.text).toContain("Ask Orin for it");
     expect(shown!.text).toContain("Ask Juno for it");
@@ -177,23 +178,42 @@ describe("messages that were held (ADR-0700)", () => {
     await keep(
       path,
       ["a", "b", "c", "d"].map((id, index) => held(id, 100 * index)),
+      long,
     );
-    const first = (await oldRoomMessagesFor(path, reader, long))!;
+    await keep(path, [held("e", 900)], async () => "가".repeat(9_000));
+    const first = (await oldRoomMessagesFor(path, reader))!;
     expect(first.ids).toEqual(["a"]);
-    expect(first.text).toContain("3 more come with your next turns.");
+    expect(first.text).toContain("4 more come with your next turns.");
     await oldRoomMessagesShown(path, first.ids, "2026-12-02T00:00:00.000Z");
-    expect((await oldRoomMessagesFor(path, reader, long))!.ids).toEqual(["b"]);
-    const cut = (await oldRoomMessagesFor(path, reader, async () => "가".repeat(9_000)))!;
-    expect(cut.ids).toEqual(["b"]);
+    expect((await oldRoomMessagesFor(path, reader))!.ids).toEqual(["b"]);
+    await oldRoomMessagesShown(path, ["b", "c", "d"], "2026-12-02T00:00:00.000Z");
+    const cut = (await oldRoomMessagesFor(path, reader))!;
+    expect(cut.ids).toEqual(["e"]);
     expect(cut.text).toContain("The rest is cut.");
+  });
+
+  it("keeps the words as they were when it moved, so showing it reads no transcript", async () => {
+    const path = resolve(await directory(), "old.json");
+    let reads = 0;
+    await keep(path, [held("a", 100)], async (_session, digest) => {
+      reads += 1;
+      return `words of ${digest}`;
+    });
+    const shown = (await oldRoomMessagesFor(path, reader))!;
+    expect(shown.text).toContain("words of digest-a");
+    expect(reads).toBe(1);
+    // Kept again at the next start, it is not read again.
+    await keep(path, [held("a", 100)], async () => {
+      throw new Error("a transcript was read");
+    });
   });
 
   it("says how many were only counted", async () => {
     const path = resolve(await directory(), "old.json");
     const counted = [{ ...reader, count: 3, senders: ["Orin", "Juno"], oldestAtMs: 1 }];
-    await keepOldRoomMessages(path, { held: [], counted });
-    expect(await keepOldRoomMessages(path, { held: [], counted })).toBe(0);
-    const shown = (await oldRoomMessagesFor(path, reader, said))!;
+    await keepOldRoomMessages(path, { held: [], counted }, said);
+    expect(await keepOldRoomMessages(path, { held: [], counted }, said)).toBe(0);
+    const shown = (await oldRoomMessagesFor(path, reader))!;
     expect(shown.text).toContain("3 more from Orin, Juno");
   });
 
@@ -201,7 +221,7 @@ describe("messages that were held (ADR-0700)", () => {
     const path = resolve(await directory(), "old.json");
     await writeFile(path, "{");
     await expect(keep(path, [held("a", 1)])).rejects.toThrow();
-    await expect(oldRoomMessagesFor(path, reader, said)).rejects.toThrow();
+    await expect(oldRoomMessagesFor(path, reader)).rejects.toThrow();
   });
 });
 

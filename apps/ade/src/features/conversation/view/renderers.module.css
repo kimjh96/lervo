@@ -111,3 +111,8 @@
   color: inherit;
   cursor: default;
 }
+
+/* The row's room around a notice that goes once it is over. */
+.ending {
+  padding-block: var(--space-14);
+}

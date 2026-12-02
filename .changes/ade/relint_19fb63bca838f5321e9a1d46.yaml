@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_19fb63bca838f5321e9a1d46"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A message no agent got goes back to you and leaves no agent busy, and Stop says the agent stopped only once it did"

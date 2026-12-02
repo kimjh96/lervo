@@ -11,6 +11,7 @@ use lervo_session_protocol::{
 use crate::host::Host;
 use crate::images;
 use crate::messages;
+use crate::native::FirstInput;
 use crate::session::{Command, Range, Reply, SessionHandle};
 use crate::stored_range::{self, StoredRange};
 use crate::subscriber::{Output, Subscriber};
@@ -36,6 +37,7 @@ impl<C: Core> Host<C> {
                 // An agent joining a conversation runs beside its lead, never as the workspace's
                 // session (Lervo ADE rooms).
                 let joins = command.command.as_str() == "room.join";
+                let starts = command.command.as_str() == "workspace.start";
                 // The owner's turn a join carries, for an agent the interface could not write to.
                 let turn = joins
                     .then(|| command.arguments.get("instruction").and_then(Value::as_str))
@@ -57,12 +59,18 @@ impl<C: Core> Host<C> {
                             reply.send(messages::application_result(&request, outcome.result));
                             if let Some(mut launch) = outcome.launch {
                                 launch.initial_images = images;
+                                // Only a command that carries what the owner wrote gives it.
+                                let first = if starts || turn.is_some() {
+                                    FirstInput::Owner
+                                } else {
+                                    FirstInput::Other
+                                };
                                 if !joins {
-                                    reply.send(host.start(&request, &launch).await);
+                                    reply.send(host.start(&request, &launch, first).await);
                                     return;
                                 }
                                 let (started, from_turn) =
-                                    host.start_joined(&request, &launch).await;
+                                    host.start_joined(&request, &launch, first).await;
                                 reply.send(started);
                                 // A session that continues did not start from the join's turn:
                                 // the core answered with one that runs, or with one to resume.
@@ -93,6 +101,16 @@ impl<C: Core> Host<C> {
                         &id,
                         found,
                     ));
+                });
+            }
+            ClientMessage::MessageReadMessage(read) => {
+                let host = Arc::clone(self);
+                tokio::spawn(async move {
+                    let id = read.message_id.to_string();
+                    reply.send(match host.core.read_message(&id).await {
+                        Ok(text) => messages::message_text(&read.request_id, &id, &text),
+                        Err(failure) => messages::core_failed(&read.request_id, &failure),
+                    });
                 });
             }
             ClientMessage::SessionOpenMessage(open) => {
@@ -140,12 +158,8 @@ impl<C: Core> Host<C> {
             ClientMessage::SessionInterruptMessage(interrupt) => {
                 let (session, request) = (&interrupt.session_id, &interrupt.request_id);
                 let answer = Reply::new(output);
-                let native = self.native_session(session);
-                if let Some(handle) = native
-                    && self
-                        .stop_for_owner(session, &handle, request, &answer)
-                        .await
-                {
+                if let Some(handle) = self.native_session(session) {
+                    self.stop_for_owner(session, &handle, request, answer).await;
                     return;
                 }
                 let command = Command::Interrupt {

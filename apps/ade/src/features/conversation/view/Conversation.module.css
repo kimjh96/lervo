@@ -103,6 +103,12 @@
   padding-block-start: var(--space-20);
 }
 
+/* A notice that goes once it is over keeps the row's room inside its line, so the room closes with
+   the line (ADE motion, "Disclosure"). */
+.row[data-ends="true"][data-kind] {
+  padding-block: 0;
+}
+
 /* An item that shows nothing, such as a compaction, keeps no room, wherever it follows. */
 .row[data-silent="true"][data-kind] {
   padding-block: 0;

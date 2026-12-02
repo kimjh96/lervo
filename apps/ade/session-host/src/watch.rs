@@ -23,6 +23,8 @@ enum Event {
     Retain(HashSet<Identifier>),
     /// Whether the resident core runs an executable other than the installed one.
     Core(bool),
+    /// Whether the resident core was tried and could not be reached.
+    Unreachable(bool),
     /// A list the interface shows may have changed outside it.
     Lists(ListChange),
 }
@@ -55,6 +57,11 @@ impl WatchSender {
         let _ = self.0.send(Event::Core(outdated));
     }
 
+    /// Reports whether the resident core could not be reached; watchers hear only a change.
+    pub(crate) fn core_unreachable(&self, unreachable: bool) {
+        let _ = self.0.send(Event::Unreachable(unreachable));
+    }
+
     /// Tells every watcher to load a list again. Nothing is kept for a later watcher, which
     /// loads its lists when it connects.
     pub(crate) fn lists(&self, change: ListChange) {
@@ -80,6 +87,8 @@ struct Watch {
     /// Whether the resident core runs an executable other than the installed one; a new watcher
     /// hears it only when it does.
     core_outdated: bool,
+    /// Whether the resident core could not be reached; a new watcher hears it only when it was not.
+    core_unreachable: bool,
     connections: Vec<Output>,
 }
 
@@ -101,10 +110,15 @@ impl Watch {
                     .core_outdated
                     .then(|| messages::core_outdated(true))
                     .flatten();
+                let unreachable = self
+                    .core_unreachable
+                    .then(|| messages::core_unreachable(true))
+                    .flatten();
                 if self
                     .statuses
                     .values()
                     .chain(&core)
+                    .chain(&unreachable)
                     .all(|message| output.send(message))
                 {
                     self.connections.push(output);
@@ -123,6 +137,13 @@ impl Watch {
                 }
             }
             Event::Core(_) => {}
+            Event::Unreachable(unreachable) if unreachable != self.core_unreachable => {
+                self.core_unreachable = unreachable;
+                if let Some(message) = messages::core_unreachable(unreachable) {
+                    self.connections.retain(|output| output.send(&message));
+                }
+            }
+            Event::Unreachable(_) => {}
             Event::Lists(change) => {
                 if let Some(message) = messages::lists_changed(&change) {
                     self.connections.retain(|output| output.send(&message));
@@ -192,6 +213,33 @@ mod tests {
             }
         }
         seen
+    }
+
+    #[test]
+    fn tells_every_watcher_that_the_core_could_not_be_reached_until_it_is() {
+        let mut watch = Watch::default();
+        let (sender, mut queue) = mpsc::unbounded_channel();
+        watch.apply(Event::Watch(Output::new(1, sender)));
+        for unreachable in [true, true, false] {
+            watch.apply(Event::Unreachable(unreachable));
+        }
+        watch.apply(Event::Unreachable(true));
+        let (sender, mut later) = mpsc::unbounded_channel();
+        watch.apply(Event::Watch(Output::new(2, sender)));
+        let codec = MessageCodec::new().unwrap();
+        let seen = |queue: &mut mpsc::UnboundedReceiver<Outgoing>| {
+            let mut seen = Vec::new();
+            while let Ok(Outgoing::Control { payload, .. }) = queue.try_recv() {
+                if let HostMessage::NoticeMessage(notice) = codec.decode_host(&payload).unwrap() {
+                    assert_eq!(notice.code.as_str(), "core_unreachable");
+                    let parameters = serde_json::to_value(&notice.parameters).unwrap();
+                    seen.push(parameters["unreachable"].as_bool().unwrap());
+                }
+            }
+            seen
+        };
+        assert_eq!(seen(&mut queue), [true, false, true]);
+        assert_eq!(seen(&mut later), [true], "a watcher that comes later");
     }
 
     #[test]
