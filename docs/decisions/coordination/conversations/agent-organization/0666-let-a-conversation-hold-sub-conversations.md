@@ -44,7 +44,7 @@ The owner asked that separate work be possible, that its results come back, that
   - indented, with a thin guide line, one type step smaller and quieter;
   - each child row shows its working agents' marks;
   - the parent has a fold at its row's end;
-  - a folded parent shows only its pin, and the amber dot when one of its sub-conversations needs the owner; who works shows in the agents list;
+  - a folded parent keeps, in one working ring, the marks of the agents working in it and in the sub-conversations its fold hides, so folding never makes a working conversation look idle (owner, 2026-12-02); it also shows its pin, and the amber dot when one of its sub-conversations needs the owner;
   - a sub-conversation whose parent is gone nests under its nearest listed ancestor, and shows at the top level only when none is listed (amended 2026-11-29, below).
 - **In the header,** a sub-conversation's title follows its parent's name, quieter, which opens the parent.
 
