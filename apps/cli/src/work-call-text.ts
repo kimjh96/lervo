@@ -1,0 +1,66 @@
+// The text of a turn a work record starts (ADR-0700): what the other agent wrote, then the record
+// as it is now. The record comes from the ledger at the moment the turn is made, so a message that
+// waited never hides that the work has moved on since.
+import type { WorkLedger, WorkParty, WorkRecord } from "@lervo/repository-knowledge";
+
+const MARK = "[Lervo room]";
+
+export interface WorkCallMessage {
+  /** Who wrote it, as the conversation shows them; null for Lervo's own word. */
+  readonly from: { readonly name: string; readonly role: string } | null;
+  readonly text: string;
+}
+
+export type NameOf = (party: WorkParty) => string;
+
+function result(record: WorkRecord, nameOf: NameOf): string {
+  const { verdict, commit } = record.result!;
+  const said =
+    verdict === "problem" ? "found a problem" : verdict === "approve" ? "approves" : "is done";
+  return `- ${record.itemId} "${record.title}": ${nameOf(record.worker)} ${said}${commit === null ? "" : ` (${commit})`}`;
+}
+
+/** Why the record calls now, in one line for the agent that reads it. */
+function why(record: WorkRecord, shown: readonly WorkRecord[], nameOf: NameOf): string {
+  if (record.result !== null) return "This result is yours to take or to send back.";
+  if (record.question)
+    return `${nameOf(record.worker)} asks you. Answer with \`lervo work return\`.`;
+  if (record.worker.kind === "agent" && nameOf(record.with) !== nameOf(record.worker))
+    return `${nameOf(record.worker)} stopped without a result. Send it back with what is missing, hand it to another agent, or drop it.`;
+  if (record.again) return "Your last turn ended without a result. Go on, ask, or hand it over.";
+  if (shown.length > 0)
+    return "What you waited for has a result. Send back what is not right; what you leave is accepted when this turn ends.";
+  return "This work is yours.";
+}
+
+/** One line for a record that waits for the owner. */
+export function ownerLine(record: WorkRecord): string {
+  const reason = record.stopped
+    ? "the owner stopped it"
+    : record.question
+      ? "it asks the owner"
+      : "it stopped";
+  return `- ${record.itemId} "${record.title}" (${reason})`;
+}
+
+export function workCallText(input: {
+  readonly ledger: WorkLedger;
+  readonly record: WorkRecord;
+  readonly shown: readonly WorkRecord[];
+  readonly message: WorkCallMessage;
+  readonly nameOf: NameOf;
+}): string {
+  const { record, shown, message, nameOf } = input;
+  const from = message.from ?? { name: "Lervo", role: "Lervo" };
+  const lines = [
+    `${MARK} From ${from.name} (${from.role}):\n${message.text.trim()}`,
+    [
+      `${MARK} Work ${record.itemId}: "${record.title}"`,
+      `Asked by: ${nameOf(record.requester)}. Finished when: ${record.doneWhen}`,
+      why(record, shown, nameOf),
+    ].join("\n"),
+  ];
+  if (shown.length > 0)
+    lines.push(`${MARK} Results:\n${shown.map((item) => result(item, nameOf)).join("\n")}`);
+  return lines.join("\n\n");
+}
