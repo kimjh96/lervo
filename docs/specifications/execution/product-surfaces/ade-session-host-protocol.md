@@ -157,7 +157,7 @@ A conversation item has an opaque `itemId`, a `kind`, a creation time, and a `st
 | `lervo_notice`  | A Lervo code with parameters, such as `knowledge_lint_passed`                                                                    |
 | `peer_message`  | A message another agent session sent this one: the sender's session name and the text                                            |
 
-A Lervo notice carries a code, never a sentence, and the interface renders it from its message catalog. Conversation text from the user and the agent passes through unchanged.
+A Lervo notice carries a code, never a sentence, and the interface renders it from its message catalog. A code the catalog does not hold reads as a plain sentence that opens to the code ([patterns](ade-design-patterns.md), "Notifications and notices"). Conversation text from the user and the agent passes through unchanged.
 
 ### Tool detail
 
