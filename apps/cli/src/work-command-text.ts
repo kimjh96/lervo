@@ -35,18 +35,19 @@ export function refusalText(code: WorkRefusalCode, involves: readonly string[]):
 
 const who = (party: WorkParty): string => (party.kind === "owner" ? "the owner" : party.agentId);
 
-function line(record: WorkRecord, what: string): string {
+/** One line for a record. */
+export function workLine(record: WorkRecord, what: string): string {
   return `- ${record.itemId} "${record.title}": ${what}`;
 }
 
 /** The agent's own records, or that it has none. */
 export function ownWorkText(own: OwnWork): string {
   const parts = [
-    ["Your move:", own.move.map((record) => line(record, moveHint(record)))],
+    ["Your move:", own.move.map((record) => workLine(record, moveHint(record)))],
     [
       "Waiting:",
       own.waits.map((record) =>
-        line(
+        workLine(
           record,
           record.with.kind === "agent" && record.with.agentId === record.worker.agentId
             ? "waits for work under it"
@@ -54,7 +55,7 @@ export function ownWorkText(own: OwnWork): string {
         ),
       ),
     ],
-    ["Given to others:", own.given.map((record) => line(record, `with ${who(record.with)}`))],
+    ["Given to others:", own.given.map((record) => workLine(record, `with ${who(record.with)}`))],
   ] as const;
   const shown = parts.filter(([, lines]) => lines.length > 0);
   return shown.length === 0

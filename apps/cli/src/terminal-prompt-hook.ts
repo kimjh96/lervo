@@ -54,7 +54,7 @@ async function promptContextWithKnowledge(input: {
 }): Promise<PreparedTerminalPromptContext> {
   // ADR-0693: the session's agent from its launch record; a served prompt's environment is the
   // context server's. Records that do not read deliver no agent's rules or memory, and say so.
-  const agent = withinTerminalDeadline(input.deadlineMs, () =>
+  const sessionAgent = withinTerminalDeadline(input.deadlineMs, () =>
     memorySessionAgent({
       root: input.root,
       provider: input.provider,
@@ -63,10 +63,8 @@ async function promptContextWithKnowledge(input: {
       occurredAt: input.occurredAt,
       environment: input.environment,
     }),
-  ).then(
-    (found) => found?.agentId ?? null,
-    () => null,
-  );
+  ).catch(() => null);
+  const agent = sessionAgent.then((found) => found?.agentId ?? null);
   const [assembled, knowledge, memory] = await Promise.all([
     prepareTerminalPromptContext({
       root: input.root,
@@ -76,6 +74,7 @@ async function promptContextWithKnowledge(input: {
       workspaceBinding: input.workspaceBinding,
       timing: input.timing,
       observationId: input.observationId,
+      sessionAgent,
     }),
     agent.then((agentId) =>
       promptKnowledge({

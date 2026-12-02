@@ -6,6 +6,7 @@ import type { ContextPreparationReport } from "@lervo/schemas";
 import type { SearchQueryProjectionReceipt } from "@lervo/search";
 
 import { prepareCompactTerminalPromptContext } from "./terminal-compact-context.js";
+import type { SessionAgent } from "./session-agent.js";
 import { terminalDeclarationInstruction } from "./terminal-declaration-instruction.js";
 import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
 import type { TerminalWorkspaceBinding } from "./terminal-workspace-lifecycle.js";
@@ -86,6 +87,8 @@ export async function prepareTerminalPromptContext(input: {
   observationId: string;
   workspaceBinding: TerminalWorkspaceBinding | null;
   timing: TerminalStageObservationPort;
+  /** The agent the session runs as, whose own work the turn is shown; none shows no work. */
+  sessionAgent?: Promise<SessionAgent | null>;
 }): Promise<PreparedTerminalPromptContext> {
   return prepareCompactTerminalPromptContext({
     ...input,
