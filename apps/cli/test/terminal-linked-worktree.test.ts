@@ -15,6 +15,7 @@ import {
 } from "@lervo/repository-knowledge";
 import {
   listQueuedInstructionCaptures,
+  readUnreadTerminalTexts,
   recordKnowledgeResidentHealth,
 } from "@lervo/repository-knowledge-runtime";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -206,7 +207,9 @@ describe("a linked worktree of a registered repository", () => {
     expect(context).not.toMatch(/Lervo (?:plan|work):/u);
     const prepared = await events(main, ["terminal.context.prepared"]);
     expect(prepared).toHaveLength(1);
-    expect(await listQueuedInstructionCaptures(main)).toHaveLength(1);
+    // A terminal's text is read for no rule (ADR-0700): the repository counts it, nothing more.
+    expect(await listQueuedInstructionCaptures(main)).toHaveLength(0);
+    expect((await readUnreadTerminalTexts(main, new Date()))?.count).toBe(1);
     // The turn left the item where it was.
     expect(
       (JSON.parse(await cli(main, ["plan", "list", "--json"])) as typeof plans).items.map(
@@ -319,7 +322,8 @@ describe("a linked worktree of a registered repository", () => {
     const capture = JSON.parse(
       await cli(worktree, ["knowledge", "instruction", "capture", "--json"]),
     ) as { queuedCount: number };
-    expect(capture.queuedCount).toBe(1);
+    expect(capture.queuedCount).toBe(0);
+    expect((await readUnreadTerminalTexts(main, new Date()))?.count).toBe(1);
     // Status exits 1 while the lifecycle needs action; its report is what counts here.
     const out: string[] = [];
     await runCli(["terminal", "status", "--json"], {
