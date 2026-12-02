@@ -216,7 +216,9 @@ type ReplyFailure = CommandFailure | { readonly id: string; readonly code: strin
 /** A sending or stopping that failed, with the code and parameters it opens to. */
 function commandFailure(message: { id: string }, error: unknown): CommandFailure {
   const parameters = error instanceof RequestFailure ? error.parameters : {};
-  return { id: message.id, code: failureCode(error), parameters };
+  // As message numbers are drawn: `getRandomValues` works where `randomUUID` needs a secure origin.
+  const key = crypto.getRandomValues(new Uint32Array(2)).join("-");
+  return { id: message.id, code: failureCode(error), parameters, key };
 }
 
 /**
@@ -237,7 +239,8 @@ function ReplyAlert(props: { alert: ReplyFailure | null; notice: MessageDescript
           </InlineAlert>
         )
       ) : "parameters" in alert ? (
-        <FailureLine failure={alert} />
+        // Each failure starts closed, also when the one before it was opened.
+        <FailureLine key={alert.key} failure={alert} />
       ) : (
         <InlineAlert size="meta">
           <FormattedMessage id={alert.id} values={{ code: alert.code }} />
