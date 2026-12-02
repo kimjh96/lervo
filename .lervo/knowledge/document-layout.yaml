@@ -109,6 +109,10 @@ routes:
     path: coordination/deliberation
     priority: 84
     description: "Scope carried from the legacy title terms: deliberation."
+  - id: coordination.work-records
+    path: coordination/work-records
+    priority: 85
+    description: "The one record of a piece of work: who holds it, what it waits for, its review, and how it continues and finishes."
   - id: coordination.conversations.delivery
     path: coordination/conversations/delivery
     priority: 85
