@@ -82,6 +82,11 @@ export const decoderOpenRequestSchema = request(
      * carry its snapshots. It sends it only to a core that advertised `session.background`.
      */
     background: { type: "boolean" },
+    /**
+     * Whether the session host shows what a turn does between its items, so `decoder.output`
+     * answers carry its changes. It sends it only to a core that advertised `session.activity`.
+     */
+    activity: { type: "boolean" },
   },
   ["decoderId", "provider"],
 );
@@ -201,7 +206,8 @@ export const changesWatchRequestSchema = request("ChangesWatchRequest", "changes
  * `workspace.start`'s `participants`, `decoder.peer_origin` names the `peerOrigin` of
  * `decoder.open` and `transcript.read`, and `room.running` names `room.join`'s
  * `runningSessionIds`. `session.background` names `decoder.open`'s `background` and
- * `session.exited`'s `backgroundTasks`. `room.interrupted` names no request: a core that advertises it closes a
+ * `session.exited`'s `backgroundTasks`, and `session.activity` names `decoder.open`'s `activity`.
+ * `room.interrupted` names no request: a core that advertises it closes a
  * delivered turn that shows no end as interrupted and routes nothing the turn said, so a session
  * host may close a decoder when its session's process ends.
  */
@@ -219,6 +225,7 @@ export const advertisedCoreRequestNames = [
   "room.running",
   "room.interrupted",
   "session.background",
+  "session.activity",
 ] as const;
 
 export const coreLinkRequestSchemas = [

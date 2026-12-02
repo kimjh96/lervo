@@ -5,11 +5,19 @@
 // session whose process ended. Without that a process refused `decoder.open` after its 256th
 // session.
 import {
+  reportsActivity,
   reportsBackground,
   type HostedBackgroundTask,
+  type HostedTurnActivity,
   type HostedStreamDecoder,
   type HostedTurnUsage,
 } from "@lervo/adapter-contract";
+
+/** What a session host reads beside a decoder's events. */
+export interface DecoderReads {
+  readonly background: boolean;
+  readonly activity: boolean;
+}
 
 /** Sessions remembered as ended; the oldest are dropped past it. */
 const EXITED_KEPT = 1024;
@@ -20,8 +28,11 @@ export class DecoderTable {
   private readonly sessions = new Map<string, string>();
   /** Sessions whose process the session host reported as ended, oldest first. */
   private readonly exited = new Set<string>();
-  /** Decoders whose session host shows the provider's background work (`decoder.open`'s `background`). */
-  private readonly background = new Set<string>();
+  /**
+   * What each decoder's session host asked to read beside its events, as it last opened it:
+   * `decoder.open`'s `background` and `activity`.
+   */
+  private readonly reads = new Map<string, DecoderReads>();
   /** Usage of decoders opened before their session was named, by decoder. */
   private readonly heldUsage = new Map<string, HostedTurnUsage[]>();
 
@@ -90,10 +101,12 @@ export class DecoderTable {
       .map(([other]) => other);
   }
 
-  /** Whether the decoder's session host asked for its background work, as it opened it last. */
-  showBackground(decoderId: string, shown: boolean): void {
-    if (shown) this.background.add(decoderId);
-    else this.background.delete(decoderId);
+  /**
+   * What the decoder's session host asked to read beside its events. Recorded only once its open
+   * succeeded, so a refused open leaves no reads behind for that ID.
+   */
+  setReads(decoderId: string, reads: DecoderReads): void {
+    this.reads.set(decoderId, reads);
   }
 
   /**
@@ -102,14 +115,21 @@ export class DecoderTable {
    */
   takeBackground(decoderId: string): readonly HostedBackgroundTask[] | null {
     const decoder = this.decoders.get(decoderId);
-    if (!this.background.has(decoderId) || decoder === undefined) return null;
+    if (this.reads.get(decoderId)?.background !== true || decoder === undefined) return null;
     return reportsBackground(decoder) ? decoder.takeBackground() : null;
+  }
+
+  /** What the turn does now, when the session host asked for it and output changed it. */
+  takeActivity(decoderId: string): HostedTurnActivity | null {
+    const decoder = this.decoders.get(decoderId);
+    if (this.reads.get(decoderId)?.activity !== true || decoder === undefined) return null;
+    return reportsActivity(decoder) ? decoder.takeActivity() : null;
   }
 
   /** Forgets the decoder, and answers the session it served. */
   close(decoderId: string): string | undefined {
     const sessionId = this.sessions.get(decoderId);
-    this.background.delete(decoderId);
+    this.reads.delete(decoderId);
     this.decoders.delete(decoderId);
     this.sessions.delete(decoderId);
     this.heldUsage.delete(decoderId);

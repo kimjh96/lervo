@@ -1,4 +1,5 @@
 import {
+  type HostedActivityReporting,
   type HostedBackgroundReporting,
   type HostedBackgroundTask,
   type HostedDecodedContent,
@@ -7,6 +8,7 @@ import {
   type HostedSentImage,
   type HostedStreamDecoder,
   type HostedTurnInterrupting,
+  type HostedTurnActivity,
   type HostedTurnUsage,
   type HostedUsageReporting,
   imageMark,
@@ -21,9 +23,9 @@ import {
   claudeToolDetail,
   type ClaudeToolCall,
 } from "./hosted-tool-detail.js";
-import { ClaudeBackgroundTasks } from "./hosted-background.js";
+import { ClaudeSessionSignals } from "./hosted-session-signals.js";
 import { ClaudeQuestions } from "./hosted-questions.js";
-import { compacted, peerMessage } from "./hosted-stream-items.js";
+import { compacted, imagePlaceholders, peerMessage } from "./hosted-stream-items.js";
 import { blocks, text, type Line } from "./hosted-stream-lines.js";
 import { CLAUDE_HOSTED_USAGE_ACCOUNTING, turnUsage } from "./hosted-usage.js";
 import { asRecord } from "./normalization-utils.js";
@@ -49,14 +51,10 @@ const RESUMED: HostedDecodedEvent = { kind: "status", event: "turn_started" };
  * - Replayed user messages (`--replay-user-messages`) repeat the person's own, which `send`
  *   already showed; one another session sent becomes that session's message.
  * - A `compact_boundary` line, where Claude Code compacted the conversation, adds the
- *   `context_compacted` notice. A `background_tasks_changed` line updates the background work
- *   `takeBackground` reports, outside the conversation. Subagent messages, thinking, hooks, and
+ *   `context_compacted` notice. Background work (`takeBackground`) and what the turn does between
+ *   items (`takeActivity`) are reported outside the conversation. Subagent messages, thinking, hooks, and
  *   other system lines are not part of the conversation.
  */
-/** Claude Code's placeholders for `count` images, as its terminal writes them into a prompt. */
-export function imagePlaceholders(count: number): string {
-  return Array.from({ length: count }, (_, index) => `[Image #${index + 1}]`).join(" ");
-}
 
 export class ClaudeHostedStreamDecoder
   implements
@@ -65,7 +63,8 @@ export class ClaudeHostedStreamDecoder
     HostedTurnInterrupting,
     HostedImageSending,
     HostedQuestionAnswering,
-    HostedBackgroundReporting
+    HostedBackgroundReporting,
+    HostedActivityReporting
 {
   private readonly decoder = new TextDecoder();
   private partial = "";
@@ -88,13 +87,13 @@ export class ClaudeHostedStreamDecoder
   private lastModel: string | undefined;
   /** The questions Claude Code asks with choices, and its other control requests. */
   private readonly questions = new ClaudeQuestions();
-  private readonly background: ClaudeBackgroundTasks;
+  private readonly signals: ClaudeSessionSignals;
 
   constructor(
     private readonly now: () => number = Date.now,
     private readonly home: string | undefined = homedir(),
   ) {
-    this.background = new ClaudeBackgroundTasks(now);
+    this.signals = new ClaudeSessionSignals(now);
   }
 
   send(value: string): { input: Uint8Array; events: HostedDecodedEvent[] } {
@@ -173,6 +172,7 @@ export class ClaudeHostedStreamDecoder
     }
     if (line === undefined) return [];
     if (line.parent_tool_use_id !== null && line.parent_tool_use_id !== undefined) return [];
+    this.signals.observe(line);
     switch (line.type) {
       case "stream_event":
         return this.streamEvent(asRecord(line.event));
@@ -198,7 +198,6 @@ export class ClaudeHostedStreamDecoder
       case "system":
         if (line.subtype === "init")
           this.workingDirectory = text(line.cwd) ?? this.workingDirectory;
-        if (line.subtype === "background_tasks_changed") this.background.report(line.tasks);
         if (line.subtype === "compact_boundary")
           return [this.item(compacted(asRecord(line.compact_metadata)?.trigger))];
         return [];
@@ -377,7 +376,11 @@ export class ClaudeHostedStreamDecoder
   }
 
   takeBackground(): readonly HostedBackgroundTask[] | null {
-    return this.background.take();
+    return this.signals.background.take();
+  }
+
+  takeActivity(): HostedTurnActivity | null {
+    return this.signals.activity.take();
   }
 
   takeUsage(): HostedTurnUsage[] {

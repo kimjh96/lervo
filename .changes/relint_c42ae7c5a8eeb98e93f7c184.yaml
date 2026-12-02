@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_c42ae7c5a8eeb98e93f7c184"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "The core reports what a native Claude turn does between its items, thinking, waiting for the model, compacting, or retrying, to a session host that asks"

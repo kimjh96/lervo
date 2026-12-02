@@ -1,10 +1,11 @@
 // A `decoder.decoded` answer as the session host receives it (ADE core link, "Decoders"): each
 // conversation item annotated and never with a shell output, and the bytes, the deliveries, and
-// the background work only when there are any.
+// the background work and the turn's activity only when there are any.
 import type {
   HostedBackgroundTask,
   HostedDecodedContent,
   HostedDecodedEvent,
+  HostedTurnActivity,
 } from "@lervo/adapter-contract";
 
 import { withoutShellOutput } from "./lervo-command-detail.js";
@@ -16,6 +17,8 @@ export interface DecodedExtras {
   readonly deliveries?: readonly RoomDelivery[] | undefined;
   /** The provider's background tasks, only when the decoder's output changed them. */
   readonly background?: readonly HostedBackgroundTask[] | null;
+  /** What the turn does now, only when the decoder's output changed it. */
+  readonly activity?: HostedTurnActivity | null;
 }
 
 /** An item as the session host receives it: annotated, and never with a shell output. */
@@ -33,7 +36,7 @@ export function decodedAnswer(
   annotate: ((content: HostedDecodedContent) => HostedDecodedContent) | undefined,
   extras: DecodedExtras = {},
 ): string {
-  const { input, deliveries, background } = extras;
+  const { input, deliveries, background, activity } = extras;
   return JSON.stringify({
     kind: "decoder.decoded",
     id,
@@ -47,5 +50,6 @@ export function decodedAnswer(
     ...(background === undefined || background === null
       ? {}
       : { background: { tasks: background } }),
+    ...(activity === undefined || activity === null ? {} : { activity }),
   });
 }

@@ -236,7 +236,11 @@ export class CoreLinkServer {
       this.release(spare);
     }
     try {
-      this.decoders.showBackground(decoderId, request.background === true);
+      // Recorded only once the open succeeds, so a refused open leaves no reads behind.
+      const reads = {
+        background: request.background === true,
+        activity: request.activity === true,
+      };
       const existing = this.decoders.get(decoderId);
       if (
         existing !== undefined &&
@@ -249,11 +253,13 @@ export class CoreLinkServer {
         const pending = this.decoders.takeUsage(decoderId);
         if (pending.length > 0 && reportsUsage(existing))
           this.usage.push(request.sessionId, existing.usageAccounting(), pending);
+        this.decoders.setReads(decoderId, reads);
         this.openedOnce(request.id, known);
         return;
       }
       this.decoders.open(decoderId, this.handlers.createDecoder(request.provider as string));
       const known = typeof request.sessionId === "string" ? this.name(decoderId, request) : null;
+      this.decoders.setReads(decoderId, reads);
       this.openedOnce(request.id, known);
     } catch (error) {
       this.fail(request.id, error);
@@ -334,11 +340,17 @@ export class CoreLinkServer {
     }
     const output = decoder.output(Buffer.from(request.data as string, "base64"));
     const background = this.decoders.takeBackground(decoderId);
+    const activity = this.decoders.takeActivity(decoderId);
     const routed = this.rooms.output(decoderId, this.decoders.sessionOf(decoderId), output);
     const replies = answersQuestions(decoder) ? decoder.takeReplies() : new Uint8Array();
     const input = replies.length === 0 ? undefined : Buffer.from(replies).toString("base64");
     const answer = (room: RoomOutput) =>
-      this.decoded(request.id, room.events, { input, deliveries: room.deliveries, background });
+      this.decoded(request.id, room.events, {
+        input,
+        deliveries: room.deliveries,
+        background,
+        activity,
+      });
     // The end of a delivered turn is answered once its claim is written. The session host
     // sends a decoder's next request only after this answer, so the decoder's order holds.
     if (routed.settled === undefined) answer(routed);
