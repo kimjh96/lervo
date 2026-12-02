@@ -20,6 +20,8 @@ const CODES = [
   "work_inactive",
   "work_message_unrecorded",
   "work_message_unsure",
+  "work_turn_unrecorded",
+  "owner_words_unsaved",
   "work_stop_unsaved",
 ];
 
@@ -50,6 +52,6 @@ describe("the notices about stops, waiting messages, and work", () => {
     const shown = render(code);
     expect(shown).not.toContain(code);
     expect(shown).not.toContain("cannot show this notice");
-    expect(shown).toMatch(/(?:agent|Agents)/u);
+    expect(shown).toMatch(/(?:agent|Agents|Lervo could not)/u);
   });
 });

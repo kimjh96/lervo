@@ -88,3 +88,42 @@
   overflow-wrap: anywhere;
   user-select: text;
 }
+
+/* A line with nothing to open keeps the pressable line's place and type. */
+.still {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-8);
+  min-width: 0;
+  margin: 0;
+  padding-block: var(--space-2);
+  padding-inline-start: calc(var(--size-icon-sm) + var(--space-8));
+  color: var(--color-text-tertiary);
+  font-size: var(--type-meta-size);
+  line-height: var(--type-meta-line-height);
+}
+
+/* Reading the whole message failed; pressing it tries again. */
+.retry {
+  justify-self: start;
+  margin-block-start: var(--space-4);
+  margin-inline-start: calc(var(--size-icon-sm) + var(--space-8));
+  padding: var(--space-2) var(--space-4);
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: var(--type-meta-size);
+  line-height: var(--type-meta-line-height);
+  background: transparent;
+  cursor: pointer;
+}
+
+.retry:hover {
+  background: var(--color-surface-hover);
+}
+
+.retry:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-inset);
+}

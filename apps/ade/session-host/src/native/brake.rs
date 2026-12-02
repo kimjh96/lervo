@@ -21,6 +21,8 @@ pub(crate) struct Brake {
     bytes: Arc<Mutex<Option<Vec<u8>>>>,
     /// The turn the owner stopped, until it is known that it runs on.
     stopping: Arc<Mutex<Option<u64>>>,
+    /// How often the owner gave up a turn the core was still asked for.
+    abandons: Arc<watch::Sender<u64>>,
     /// What became of a provider that was ended because it did not stop.
     ended: Arc<watch::Sender<Option<Ended>>>,
 }
@@ -32,6 +34,7 @@ impl Brake {
             process: process.id(),
             bytes: Arc::default(),
             stopping: Arc::default(),
+            abandons: Arc::new(watch::Sender::new(0)),
             ended: Arc::new(watch::Sender::new(None)),
         }
     }
@@ -44,6 +47,26 @@ impl Brake {
     /// The turn the owner stopped last, which may have ended since.
     pub(super) fn stopping(&self) -> Option<u64> {
         *self.stopping.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The owner pressed Stop while the core was asked for what starts a turn: that asking ends,
+    /// and what it was for is not written.
+    pub(crate) fn abandon(&self) {
+        self.abandons.send_modify(|abandons| *abandons += 1);
+    }
+
+    /// What to wait on with `abandoned` for an asking that starts now.
+    pub(super) fn asked(&self) -> u64 {
+        *self.abandons.borrow()
+    }
+
+    /// Resolves once the owner gave up an asking that started at `since`.
+    pub(super) async fn abandoned(&self, since: u64) {
+        let mut abandons = self.abandons.subscribe();
+        // The sender lives as long as this brake.
+        if abandons.wait_for(|now| *now != since).await.is_err() {
+            std::future::pending::<()>().await;
+        }
     }
 
     /// Keeps the bytes the decoder knows by now.

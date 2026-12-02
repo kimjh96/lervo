@@ -401,7 +401,11 @@ async fn says_that_the_core_could_not_be_reached_after_its_last_try() {
 #[tokio::test]
 async fn numbers_the_owners_messages_for_a_core_that_reads_the_numbers() {
     let number = "msg_0123456789abcdef01234567";
-    for (release, numbers) in [("numbering", true), ("calling", false)] {
+    for (release, numbers, extras) in [
+        ("numbering", true, true),
+        ("numbers", true, false),
+        ("calling", false, false),
+    ] {
         let reports = scratch(&format!("numbers-{release}"));
         let core = reporting(release, &reports);
         let mut seen = calls(&core);
@@ -417,6 +421,7 @@ async fn numbers_the_owners_messages_for_a_core_that_reads_the_numbers() {
         // So does the owner's answer to a question. This stand-in answers none, and says so.
         let answers = std::collections::BTreeMap::new();
         let _ = decoder.answer("req_1", &answers, number).await;
+        let _ = numbers;
         // Neither a turn the core starts nor any other text carries a number.
         decoder.send_delivery("a turn", "wrk_1").await;
         decoder.send("nobody wrote this").await;
@@ -427,15 +432,18 @@ async fn numbers_the_owners_messages_for_a_core_that_reads_the_numbers() {
         let numbered: Vec<_> = told.iter().map(|send| send.get("messageId")).collect();
         let expected = numbers.then(|| json!(number));
         assert_eq!(numbered, [expected.as_ref(), None, None], "{release}");
-        let pressed = numbers.then(|| json!(1_796_000_000_000_u64));
+        let pressed = extras.then(|| json!(1_796_000_000_000_u64));
         assert_eq!(told[0].get("pressedAtMs"), pressed.as_ref(), "{release}");
         assert_eq!(told[1]["deliveryId"], "wrk_1");
         let watch = collected(&reports, "turns.watch");
-        for field in [r#""messageIds":true"#, r#""notices":true"#] {
-            assert_eq!(watch[0].contains(field), numbers, "{watch:?}");
-        }
+        assert_eq!(
+            watch[0].contains(r#""messageIds":true"#),
+            numbers,
+            "{watch:?}"
+        );
+        assert_eq!(watch[0].contains(r#""notices":true"#), extras, "{watch:?}");
         let answered = collected(&reports, "decoder.answer");
-        assert_eq!(answered.len(), usize::from(numbers), "{release}");
+        assert_eq!(answered.len(), usize::from(extras), "{release}");
         assert!(answered.iter().all(|line| line.contains(number)));
         let _ = std::fs::remove_file(&reports);
     }

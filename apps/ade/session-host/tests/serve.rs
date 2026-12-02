@@ -188,6 +188,11 @@ impl StreamDecoder for LineDecoder {
             "unanswered words" => Err(Failure::new(FailureCode::ApplicationTimeout)),
             // The core never answers for these.
             "pending words" => std::future::pending().await,
+            // Longer than a stop may take.
+            "slower words" => {
+                tokio::time::sleep(Duration::from_millis(3500)).await;
+                Ok(self.send(text).await)
+            }
             _ => Ok(self.send(text).await),
         }
     }
@@ -3734,6 +3739,66 @@ async fn reads_the_whole_of_a_message_the_core_keeps() {
     assert_eq!(
         failure_for(&mut client, "req_2").await,
         json!("application_failed")
+    );
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn ends_no_resting_agent_whose_message_the_core_is_slow_over() {
+    let directory = tempfile::tempdir().unwrap();
+    let core = FakeCore::default();
+    let (layout, stop, serving) = started_with(directory.path().join("host"), core).await;
+    let mut client = Client::connect(&layout).await;
+    let session = "ses_call_msg_rests";
+    let start = json!({"workspaceId": "wks_call_msg_rests", "instruction": "start"});
+    opens(&mut client, "req_1", "workspace.start", start).await;
+    conversation_with(&mut client, session, 2).await;
+    // The agent rests, and the core takes longer over the message than a stop may.
+    client
+        .send(json!({"kind": "session.send", "requestId": "req_2", "sessionId": session, "text": "slower words"}))
+        .await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let pressed = std::time::Instant::now();
+    client
+        .send(json!({"kind": "session.interrupt", "requestId": "req_stop", "sessionId": session}))
+        .await;
+    loop {
+        match client.next_message().await {
+            HostMessage::SessionInterruptedMessage(_) => break,
+            HostMessage::RequestFailedMessage(failed)
+                if failed.request_id.as_str() == "req_stop" =>
+            {
+                panic!("{failed:?}")
+            }
+            _ => {}
+        }
+    }
+    assert!(
+        pressed.elapsed() < Duration::from_millis(1500),
+        "{:?}",
+        pressed.elapsed()
+    );
+    // The core was never waited for, so its answer wrote nothing.
+    assert_eq!(
+        told_with("slower words", 1).await,
+        [format!(
+            "returned:slower words:{session}:message_not_written"
+        )]
+    );
+    // The agent still runs, and takes the next message.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    client
+        .send(json!({"kind": "session.send", "requestId": "req_3", "sessionId": session, "text": "after the stop"}))
+        .await;
+    let items = noticed(&mut client, session, "agent:after the stop").await;
+    assert!(
+        items.contains(&"agent:after the stop".to_owned()),
+        "{items:?}"
+    );
+    assert!(
+        !items.iter().any(|item| item.contains("stopped_")),
+        "{items:?}"
     );
     stop.send(()).unwrap();
     serving.await.unwrap().unwrap();

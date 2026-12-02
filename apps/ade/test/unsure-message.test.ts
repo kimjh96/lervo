@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { ConversationController } from "../src/features/conversation/model/controller";
 import { ConversationItemView } from "../src/features/conversation/view/renderers";
 import { ToolLinesProvider } from "../src/features/conversation/view/ToolLinesProvider";
+import { WholeMessages } from "../src/features/conversation/view/whole-messages";
 import { type HostTransport, SessionHostClient } from "../src/platform/session-host";
 import { everyMessage } from "./every-message";
 
@@ -19,15 +20,19 @@ const unsure: ConversationItem = {
   code: "work_message_unsure",
   parameters: { text: words, message: "msg_0123456789abcdef01234567" },
 };
-const render = (opened: readonly string[]) =>
+const render = (opened: readonly string[], reads = true) =>
   renderToStaticMarkup(
     createElement(
       IntlProvider,
       { locale: "en", messages: everyMessage },
       createElement(
-        ToolLinesProvider,
-        { conversation: {}, opened },
-        createElement(ConversationItemView, { item: unsure }),
+        WholeMessages,
+        { read: reads ? async () => "The whole message." : undefined },
+        createElement(
+          ToolLinesProvider,
+          { conversation: {}, opened },
+          createElement(ConversationItemView, { item: unsure }),
+        ),
       ),
     ),
   );
@@ -39,9 +44,16 @@ describe("a message nobody can tell the agent got", () => {
     expect(closed).toContain(`${"word ".repeat(31).trim()}…`);
     expect(closed).not.toContain("and the end");
     expect(closed).not.toContain("work_message_unsure");
-    const opened = render(["n1"]);
-    expect(opened).toContain('aria-expanded="true"');
-    expect(opened).toContain("and the end");
+    expect(closed).toContain('aria-expanded="false"');
+    // Open, it reads the whole message, which arrives after the first render.
+    expect(render(["n1"])).toContain('aria-expanded="true"');
+  });
+
+  it("opens to nothing where the whole message cannot be read", () => {
+    const shown = render(["n1"], false);
+    expect(shown).not.toContain("aria-expanded");
+    expect(shown).toContain(`${"word ".repeat(31).trim()}…`);
+    expect(shown).not.toContain("and the end");
   });
 
   it("reads the whole of it from the session host by its number", async () => {
