@@ -15,7 +15,8 @@ import { listRepositories, listWorkspaces } from "../src/workspace-list-service.
 import { openWorkspace, startWorkspaceFromInstruction } from "../src/workspace-launch-service.js";
 import { openRanWorkspace, providerRan, providerRanWorkspace } from "./provider-ran-fixture.js";
 import { joinWorkspaceRoom, routeRoomTurn } from "../src/workspace-room.js";
-import { pendingSendsOf, pendingSendsPath, SELF_SEND_CHAIN_LIMIT } from "../src/room-sends.js";
+import { changeSends } from "../src/room-send-store.js";
+import { roomSendsDirectory } from "../src/room-sends.js";
 import { pendingStartsOf, pendingStartsPath } from "../src/room-starts.js";
 import { sendToConversation } from "../src/workspace-agent-send.js";
 import { startAgentConversation } from "../src/workspace-agent-start.js";
@@ -784,7 +785,16 @@ describe("conversations an agent starts", () => {
       as,
     );
     expect(queued).toMatchObject({ status: "queued", agentId: machining.agentId });
-    expect(await pendingSendsOf(pendingSendsPath(), bora.agentId)).toMatchObject([
+    const recorded = (sentBy: string) =>
+      changeSends(roomSendsDirectory(), Date.now(), async (index, files) => ({
+        index,
+        result: await Promise.all(
+          index.entries
+            .filter((entry) => entry.sentBy === sentBy)
+            .map((entry) => files.message(entry.sendId)),
+        ),
+      }));
+    expect(await recorded(bora.agentId)).toMatchObject([
       {
         workspaceId: started.workspaceId,
         sessionId: started.sessionId,
@@ -814,25 +824,17 @@ describe("conversations an agent starts", () => {
     expect(await sendToConversation(up, inSub)).toMatchObject({ status: "queued" });
     expect(await sendToConversation(down, inStarted)).toMatchObject({ status: "queued" });
     expect(
-      (await pendingSendsOf(pendingSendsPath(), machining.agentId))
-        .slice(-3)
-        .map((send) => [send.workspaceId, send.from?.relation]),
+      (await recorded(machining.agentId)).map((send) => [send?.workspaceId, send?.from?.relation]),
     ).toEqual([
       [sub.workspaceId, "parent"],
       [started.workspaceId, "sub"],
       [sub.workspaceId, "parent"],
     ]);
-    // Its conversations waking each other stop at the backstop, observably.
-    expect(SELF_SEND_CHAIN_LIMIT).toBe(3);
-    await expect(sendToConversation(up, inSub)).rejects.toMatchObject({
-      code: "conversation_send_loop_limited",
+    // A fourth send in a row is no longer refused (ADR-0698).
+    expect(await sendToConversation(up, inSub)).toMatchObject({
+      status: "queued",
+      workspaceId: started.workspaceId,
     });
-    // A teammate's send into one of them starts a new run.
-    await sendToConversation(
-      { workspaceId: started.workspaceId, from: bora.agentId, text: "Then step 3." },
-      as,
-    );
-    expect(await sendToConversation(up, inSub)).toMatchObject({ status: "queued" });
     await expect(
       sendToConversation(
         { workspaceId: started.workspaceId, from: bora.agentId, text: "Hi." },

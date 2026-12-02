@@ -252,6 +252,37 @@ describe("turns that wait for a busy session (Lervo ADE rooms, #734)", () => {
     }
   });
 
+  it("checks what joins while the titles are read (Orin on #964)", async () => {
+    let finish: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    let start: () => void = () => undefined;
+    const asked = new Promise<void>((resolve) => {
+      start = resolve;
+    });
+    const { router, busyCiel, mention } = room(async () => {
+      start();
+      await gate;
+      return "Footer work";
+    });
+    const checked: string[] = [];
+    router.checkAnchorsWith((messages) => {
+      checked.push(...messages);
+      return Promise.resolve(messages.map(() => []));
+    });
+    busyCiel();
+    mention("s-elio", "@Ciel fix the footer.");
+    const end = router.observe("s-ciel", said("Build fixed."));
+    await asked;
+    mention("s-arin", "@Ciel the study favours backoff.");
+    finish();
+    const [batch] = await ended(end);
+    expect(readWaited(batch?.text ?? "")).toHaveLength(2);
+    expect(checked.join("\n")).toContain("fix the footer");
+    expect(checked.join("\n")).toContain("the study favours backoff");
+  });
+
   it("names each message's own conversation when they come from several (pli_e5596b37)", () => {
     const from = (deliveryId: string, message: string, atMs: number, source?: string) => ({
       delivery: {

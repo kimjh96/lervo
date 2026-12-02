@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_f061d8f5ec377026c2111c81"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Record an agent session's commit, push, merge, or claim as unchecked when its launch records do not read, find the agent of a session nested in another, and never take LERVO_AGENT_ID alone for the agent."

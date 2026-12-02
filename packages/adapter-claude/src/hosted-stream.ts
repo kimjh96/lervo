@@ -13,6 +13,7 @@ import {
   type HostedUsageReporting,
   imageMark,
   type HostedQuestionAnswering,
+  type HostedReceiptReporting,
 } from "@lervo/adapter-contract";
 import type { ResourceAccountingDescriptor } from "@lervo/schemas";
 import { homedir } from "node:os";
@@ -26,7 +27,7 @@ import {
 import { ClaudeSessionSignals } from "./hosted-session-signals.js";
 import { ClaudeQuestions } from "./hosted-questions.js";
 import { compacted, imagePlaceholders, peerMessage } from "./hosted-stream-items.js";
-import { blocks, text, type Line } from "./hosted-stream-lines.js";
+import { blocks, replayedText, text, type Line } from "./hosted-stream-lines.js";
 import { CLAUDE_HOSTED_USAGE_ACCOUNTING, turnUsage } from "./hosted-usage.js";
 import { asRecord } from "./normalization-utils.js";
 
@@ -34,6 +35,8 @@ import { asRecord } from "./normalization-utils.js";
 const MAX_LINE_CHARACTERS = 16 * 1024 * 1024;
 const MAX_TOOL_NAME_CHARACTERS = 64;
 const MAX_PARAMETER_CHARACTERS = 256;
+/** Repeated messages kept until they are taken, which the core does after each output. */
+const RECEIVED_KEPT = 64;
 /** The status that returns a turn to work after the person answered its question. */
 const RESUMED: HostedDecodedEvent = { kind: "status", event: "turn_started" };
 
@@ -64,12 +67,15 @@ export class ClaudeHostedStreamDecoder
     HostedImageSending,
     HostedQuestionAnswering,
     HostedBackgroundReporting,
-    HostedActivityReporting
+    HostedActivityReporting,
+    HostedReceiptReporting
 {
   private readonly decoder = new TextDecoder();
   private partial = "";
   private dropping = false;
   private inTurn = false;
+  /** The messages Claude Code repeated, which shows it received them. */
+  private received: string[] = [];
   /** The index of the text block that is streaming, if any. */
   private streamingBlock: number | null = null;
   /** Whether the current assistant message streamed its text, so the full copy is a repeat. */
@@ -184,7 +190,9 @@ export class ClaudeHostedStreamDecoder
         // message another session sent shows as that session's message.
         if (line.isReplay === true) {
           const message = peerMessage(asRecord(line.origin));
-          return message === undefined ? [] : [this.item(message)];
+          if (message !== undefined) return [this.item(message)];
+          this.received = [...this.received, replayedText(line)].slice(-RECEIVED_KEPT);
+          return [];
         }
         return this.toolResults(line);
       case "result":
@@ -204,6 +212,12 @@ export class ClaudeHostedStreamDecoder
       default:
         return [];
     }
+  }
+
+  takeReceived(): readonly string[] {
+    const received = this.received;
+    this.received = [];
+    return received;
   }
 
   private startTurn(): HostedDecodedEvent[] {

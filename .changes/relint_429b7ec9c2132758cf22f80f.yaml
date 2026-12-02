@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_429b7ec9c2132758cf22f80f"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Lervo can judge which finished conversations and worktrees are safe to remove and which to keep for the owner; nothing runs the sweep yet."

@@ -1,13 +1,13 @@
-// The work a finished turn hands out (Lervo ADE rooms, "How an agent starts a conversation";
-// ADR-0657): the first turn of each conversation its agent started, for itself or a teammate to
-// lead, and each request it sent to a conversation a teammate already leads. Each becomes a
-// delivery to the lead and a line in both conversations.
+// The work agents hand out (Lervo ADE rooms, "How an agent starts a conversation"; ADR-0657): the
+// first turn of each conversation a turn's agent started, for itself or a teammate to lead, and
+// the line a conversation shows for work its agent sent to another.
 import type { HostedDecodedEvent } from "@lervo/adapter-contract";
 
 import { envelopeText } from "./room-envelope.js";
 import type { RoomDelivery } from "./room-delivery.js";
 import type { PendingDelivery } from "./room-routing-state.js";
-import type { PendingSend, SendRelation } from "./room-sends.js";
+import type { SendLine, SendOffer } from "./room-send-desk.js";
+import type { SendRelation } from "./room-send-types.js";
 import { type PendingStart, starterOf } from "./room-starts.js";
 import type { TeamAgent } from "./workspace-participants.js";
 
@@ -25,12 +25,18 @@ function towardTarget(relation: SendRelation): SendRelation {
   return relation === "sub" ? "parent" : relation === "parent" ? "sub" : "own";
 }
 
+/** A quiet line about work that was handed out. */
+export interface HandOffLine {
+  readonly code: string;
+  readonly parameters: Record<string, string | number>;
+}
+
 /** One handed-out turn: its delivery, the line it leaves here, and the line it opens with there. */
 export interface HandOff {
   readonly delivery: RoomDelivery;
   /** When its work was prepared. */
   readonly sentAtMs: number;
-  readonly line: { readonly code: string; readonly parameters: Record<string, string> };
+  readonly line: HandOffLine;
   readonly origin: HandOffOrigin;
 }
 
@@ -67,53 +73,39 @@ export function startHandOffs(
     }));
 }
 
-/** The work `self` sent to teammates' conversations that its turn's end delivers. */
-export function sendHandOffs(
-  self: TeamAgent,
-  workspaceId: string,
-  sends: readonly PendingSend[],
-  newId: () => string,
-): HandOff[] {
-  return sends
-    .filter((send) => send.sentBy === self.agentId)
-    .map((send) => ({
-      sentAtMs: Date.parse(send.preparedAt),
-      delivery: {
-        deliveryId: newId(),
-        workspaceId: send.workspaceId,
-        agentId: send.agentId,
-        sessionId: send.sessionId,
-        text: envelopeText({
-          from: self.displayName,
-          role: self.roleName,
-          message: send.text,
-          sentAtMs: Date.parse(send.preparedAt),
-          recent: [],
-          source: workspaceId,
-          ...(send.from === undefined
-            ? { reason: "sent" as const }
-            : {
-                reason: "sent_own" as const,
-                fromConversation: { title: send.from.title, relation: send.from.relation },
-              }),
+/** What routing keeps of an offered delivery of sent work until the session host sends it. */
+export function offeredDelivery(offer: SendOffer): Omit<PendingDelivery, "atMs"> {
+  return {
+    deliveryId: offer.deliveryId,
+    depth: 0,
+    from: offer.from,
+    members: offer.members,
+    ...(offer.source === undefined
+      ? {}
+      : {
+          origin: {
+            code: "work_sent_from",
+            workspace: offer.source,
+            ...(offer.relation === undefined ? {} : { relation: offer.relation }),
+          },
         }),
-      },
+  };
+}
+
+/** The line the sender's conversation shows for a send; `agent` is the sender's name there. */
+export function sendLine(line: SendLine, agent: string | null): HandOffLine {
+  return {
+    code: line.code,
+    parameters: {
+      agent: agent ?? line.sentBy,
+      title: line.title,
+      workspace: line.workspaceId,
       // Between one lead's conversations the lines name how they relate, not who sent (ADR-0670).
-      line: {
-        code: "work_sent",
-        parameters: {
-          agent: self.displayName,
-          title: send.title,
-          workspace: send.workspaceId,
-          ...(send.from === undefined ? {} : { relation: towardTarget(send.from.relation) }),
-        },
-      },
-      origin: {
-        code: "work_sent_from",
-        workspace: workspaceId,
-        ...(send.from === undefined ? {} : { relation: send.from.relation }),
-      },
-    }));
+      ...(line.relation === undefined ? {} : { relation: towardTarget(line.relation) }),
+      ...(line.reason === undefined ? {} : { reason: line.reason }),
+      ...(line.notBeforeMs === undefined ? {} : { notBefore: line.notBeforeMs }),
+    },
+  };
 }
 
 /** What the routing state keeps of a handed-out turn until it is delivered. */
@@ -130,7 +122,7 @@ export function handedOut(handOff: HandOff, from: string): Omit<PendingDelivery,
 /** The events and deliveries of `handOffs`, as a finished turn returns them. */
 export function handOffOutput(
   handOffs: readonly HandOff[],
-  notice: (code: string, parameters: Record<string, string>) => HostedDecodedEvent,
+  notice: (code: string, parameters: Record<string, string | number>) => HostedDecodedEvent,
 ): { events: HostedDecodedEvent[]; deliveries: RoomDelivery[] } {
   return {
     events: handOffs.map((handOff) => notice(handOff.line.code, handOff.line.parameters)),

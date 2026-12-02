@@ -1,7 +1,7 @@
 // The turn a mention delivers to an agent (Lervo ADE rooms, "Routing"), and reading it back.
 import { createHash } from "node:crypto";
 
-import type { SendRelation } from "./room-sends.js";
+import type { SendRelation } from "./room-send-types.js";
 
 /** One earlier turn of the conversation, as the delivered turn recalls it. */
 export interface RoomTurn {
@@ -42,6 +42,8 @@ export interface RoomEnvelope {
   readonly fromConversation?: { readonly title: string; readonly relation: SendRelation };
   /** The conversation a turn crossed from, named on its last line so it can be read back. */
   readonly source?: string;
+  /** What Lervo says about the message itself, such as how long it was held (ADR-0698). */
+  readonly notice?: string;
 }
 
 const MARK = "[Lervo room]";
@@ -54,6 +56,13 @@ function ownConversation(from: RoomEnvelope["fromConversation"]): string {
     : from.relation === "parent"
       ? `your parent conversation ${title}`
       : `${title}, another conversation you lead`;
+}
+
+/** What a message of sent work asks for, when `own` is the sender's other conversation or not. */
+export function sentGuide(from: string, own: RoomEnvelope["fromConversation"]): string {
+  return own === undefined
+    ? `${from} sent you this work from another conversation. Do it here, in the conversation you lead; mention @${from} when you need it or when the work is done.`
+    : `This work comes from ${ownConversation(own)}. Do it here. When it is done, send the result back there once with \`lervo workspace send\`: messages your conversations send back and forth are held for an hour each once they repeat, until the owner or another agent speaks in one of them.`;
 }
 
 /**
@@ -103,7 +112,10 @@ export function recentWithin(turns: readonly RoomTurn[]): RoomTurn[] {
 function sentLine(envelope: RoomEnvelope): string {
   if (envelope.sentAtMs === undefined || !Number.isFinite(envelope.sentAtMs)) return "";
   const at = new Date(envelope.sentAtMs).toISOString();
-  return `\n\n${MARK} Sent ${at.slice(0, 10)} ${at.slice(11, 19)}Z. If you already read a newer message from ${envelope.from}, the newer one holds where they conflict.`;
+  const sent = `\n\n${MARK} Sent ${at.slice(0, 10)} ${at.slice(11, 19)}Z.`;
+  // Lervo's own word may carry the reader's own message back, which nothing newer overrules.
+  if (envelope.reason === "lervo") return sent;
+  return `${sent} If you already read a newer message from ${envelope.from}, the newer one holds where they conflict.`;
 }
 
 /**
@@ -141,15 +153,16 @@ export function envelopeText(envelope: RoomEnvelope): string {
               : envelope.reason === "report"
                 ? `\n\n${MARK} ${envelope.from} reports from a sub-conversation it works in for you. Answer here; mention @${envelope.from} to answer it there.`
                 : envelope.reason === "sent"
-                  ? `\n\n${MARK} ${envelope.from} sent you this work from another conversation. Do it here, in the conversation you lead; mention @${envelope.from} when you need it or when the work is done.`
+                  ? `\n\n${MARK} ${sentGuide(envelope.from, undefined)}`
                   : envelope.reason === "sent_own"
-                    ? `\n\n${MARK} This work comes from ${ownConversation(envelope.fromConversation)}. Do it here. When it is done, send the result back there once with \`lervo workspace send\`: a few sends in a row between your conversations stop until the owner or another agent speaks in one of them.`
+                    ? `\n\n${MARK} ${sentGuide(envelope.from, envelope.fromConversation)}`
                     : envelope.reason === "handed"
                       ? `\n\n${MARK} ${envelope.from} started this conversation for your work and handed it to you: you lead it and change the files here. Do the work yourself; mention @${envelope.from} when you need it or when the work is done, and @Name for another agent's role or knowledge.`
                       : `\n\n${MARK} Answer here; your answer returns to ${envelope.from}. Mention @Name only when your work needs that agent's role or knowledge.`;
   const source =
     envelope.source === undefined ? "" : `\n\n${MARK} Sent from conversation ${envelope.source}.`;
-  return `${head}\n${envelope.message.trim()}${sentLine(envelope)}${recalled}${guide}${source}`;
+  const notice = envelope.notice === undefined ? "" : `\n\n${MARK} ${envelope.notice}`;
+  return `${head}\n${envelope.message.trim()}${sentLine(envelope)}${notice}${recalled}${guide}${source}`;
 }
 
 /**

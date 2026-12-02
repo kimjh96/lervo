@@ -33,12 +33,9 @@ import { loadRoomContext } from "./room-context.js";
 import { writeConversationNote } from "./conversation-notes.js";
 import { roomAnswers } from "./room-answers.js";
 import { recordRoomEvents } from "./room-events.js";
-import {
-  dropPendingSend,
-  pendingSendsOf,
-  pendingSendsPath,
-  recordOwnerTurn,
-} from "./room-sends.js";
+import { SendDesk } from "./room-send-desk.js";
+import { findSendRecipient } from "./room-send-recipient.js";
+import { roomSendsDirectory } from "./room-sends.js";
 import { pendingStartsOf, pendingStartsPath } from "./room-starts.js";
 import { roomRoutingFile, roomRoutingPath } from "./room-routing-store.js";
 import { residentProgressEvidence } from "./room-progress-sources.js";
@@ -87,9 +84,7 @@ export const coreLinkHandlers: CoreLinkHandlers = {
   joinRoom: joinWorkspaceRoom,
   loadRoomContext,
   pendingStarts: (agentId) => pendingStartsOf(pendingStartsPath(), agentId),
-  pendingSends: (agentId) => pendingSendsOf(pendingSendsPath(), agentId),
-  settleSend: (sendId) => dropPendingSend(pendingSendsPath(), sendId),
-  noteOwnerTurn: (workspaceId) => recordOwnerTurn(pendingSendsPath(), workspaceId),
+  roomSends: new SendDesk(roomSendsDirectory(), findSendRecipient()),
   takeCommitmentNotices: (agentId, workspaceId) =>
     takeCommitmentNotices(commitmentNoticesPath(), agentId, workspaceId),
   eventResume: residentEventResume(),

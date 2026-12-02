@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_d8b5e383b7113a7f21dfa29c"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Rooms: messages that reach a busy agent wait and arrive as one turn when its turn ends, newest first, with what moved marked; a restart that loses one says so."

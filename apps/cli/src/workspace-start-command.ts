@@ -119,7 +119,9 @@ async function runSend(args: string[], io: CliIo): Promise<number> {
     io.stdout(
       json
         ? `${JSON.stringify(result, null, 2)}\n`
-        : `Work queued for ${result.agentId} in ${result.workspaceId}; it is delivered when your turn ends.\n`,
+        : result.status === "held"
+          ? `Work for ${result.agentId} in ${result.workspaceId} is recorded and held (${result.reason}); it goes out by itself, not before ${result.notBefore}. Do not send it again.\n`
+          : `Work queued for ${result.agentId} in ${result.workspaceId}; it is delivered when your turn ends.\n`,
     );
     return 0;
   } catch (error) {

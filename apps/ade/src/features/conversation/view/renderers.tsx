@@ -1,6 +1,6 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 import { type ComponentType, lazy, type ReactNode, Suspense } from "react";
-import { FormattedMessage, type MessageDescriptor } from "react-intl";
+import { FormattedMessage, FormattedTime, type MessageDescriptor } from "react-intl";
 
 import { attachedFiles } from "../model/files";
 import { useRoomStore } from "../model/room-store";
@@ -158,6 +158,7 @@ const startedMessages: Readonly<Record<string, MessageDescriptor>> = {
   conversation_started: { id: "room.conversationStarted" },
   conversation_started_by: { id: "room.conversationStartedBy" },
   work_sent: { id: "room.workSent" },
+  work_held: { id: "room.workHeld" },
   work_sent_from: { id: "room.workSentFrom" },
   // A report up from a sub-conversation, and the answer back down (ADR-0666).
   reported_to: { id: "room.reportedTo" },
@@ -167,7 +168,7 @@ const startedMessages: Readonly<Record<string, MessageDescriptor>> = {
 };
 
 /** The lines that carry the other conversation's title; the rest name it from the list. */
-const TITLED = new Set(["conversation_started", "work_sent"]);
+const TITLED = new Set(["conversation_started", "work_sent", "work_held"]);
 
 function StartedLine({ item }: { item: Extract<ConversationItem, { kind: "lervo_notice" }> }) {
   const workspaceId = String(item.parameters.workspace ?? "");
@@ -179,6 +180,17 @@ function StartedLine({ item }: { item: Extract<ConversationItem, { kind: "lervo_
     ? String(item.parameters.title ?? "")
     : (known?.title ?? known?.branch ?? null);
   const agent = String(item.parameters.agent ?? "");
+  // Held work names when it goes out at the earliest (ADR-0698).
+  const { notBefore } = item.parameters;
+  const held = {
+    reason: String(item.parameters.reason ?? ""),
+    time:
+      typeof notBefore === "number" ? (
+        <FormattedTime value={notBefore} hour="numeric" minute="2-digit" />
+      ) : (
+        ""
+      ),
+  };
   if (title === null && item.code !== "conversation_started_by")
     return (
       <p className={styles.roomLine}>
@@ -186,6 +198,7 @@ function StartedLine({ item }: { item: Extract<ConversationItem, { kind: "lervo_
           {...startedMessages[item.code]}
           values={{
             agent,
+            ...held,
             relation: String(item.parameters.relation ?? ""),
             title: <FormattedMessage id="room.closedConversation" />,
             link: (chunks: ReactNode) => chunks,
@@ -213,7 +226,7 @@ function StartedLine({ item }: { item: Extract<ConversationItem, { kind: "lervo_
     <p className={styles.roomLine}>
       <FormattedMessage
         {...startedMessages[item.code]}
-        values={{ agent, title, link, relation: String(item.parameters.relation ?? "") }}
+        values={{ agent, title, link, ...held, relation: String(item.parameters.relation ?? "") }}
       />
     </p>
   );

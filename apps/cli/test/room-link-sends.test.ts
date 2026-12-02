@@ -1,212 +1,21 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-
 import type { HostedDecodedEvent } from "@lervo/adapter-contract";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { RoomLink } from "../src/room-link.js";
 import { roomTranscriptContent } from "../src/room-transcript-content.js";
 import { envelopeText } from "../src/room-envelope.js";
+import { sendLine } from "../src/room-handoffs.js";
 import { RoomRouter } from "../src/room-router.js";
-import {
-  AGENT_SENDS_PER_HOUR,
-  dropPendingSend,
-  pendingSendsOf,
-  recordOwnerTurn,
-  recordPendingSend,
-  selfSendChain,
-  type PendingSend,
-} from "../src/room-sends.js";
+import type { SendOffer } from "../src/room-send-offers.js";
+import { deliveryText, type SendMessage } from "../src/room-send-text.js";
+import type { PendingSend } from "../src/room-sends.js";
+import { readWaited } from "../src/room-waited.js";
 
 const team = [
   { agentId: "agt_bora", displayName: "Bora", roleName: "Product Owner" },
   { agentId: "agt_mach", displayName: "Machining", roleName: "Developer" },
 ];
-const send: PendingSend = {
-  sendId: "snd_1",
-  workspaceId: "wsp_mach",
-  agentId: "agt_mach",
-  sessionId: "s-mach",
-  title: "Port the verifier",
-  sentBy: "agt_bora",
-  text: "Review step 1, then start step 2.",
-  preparedAt: "2026-11-28T00:00:00.000Z",
-};
-const tool: HostedDecodedEvent = {
-  kind: "item",
-  content: { kind: "tool_activity", name: "Bash", status: "succeeded", calls: 1 },
-  createdAtMs: 1,
-};
-const ended: HostedDecodedEvent = { kind: "status", event: "turn_finished" };
-
-const directories: string[] = [];
-afterEach(async () => {
-  await Promise.all(
-    directories.splice(0).map((path) => rm(path, { recursive: true, force: true })),
-  );
-});
-
 describe("work an agent sends to a teammate's conversation", () => {
-  it("keeps each send until it is delivered, within the hourly backstop", async () => {
-    const directory = await mkdtemp(join(tmpdir(), "lervo-room-sends-"));
-    directories.push(directory);
-    const path = join(directory, "room-sends.json");
-    const at = new Date("2026-11-28T00:00:00.000Z");
-    const { sendId: _sendId, preparedAt: _preparedAt, ...request } = send;
-    const recorded = await recordPendingSend(path, request, at);
-    expect(recorded).toMatchObject({ workspaceId: "wsp_mach", sentBy: "agt_bora" });
-    expect(await pendingSendsOf(path, "agt_bora", at)).toHaveLength(1);
-    // Only the sender's turn delivers it.
-    expect(await pendingSendsOf(path, "agt_mach", at)).toEqual([]);
-    await dropPendingSend(path, recorded?.sendId ?? "", at);
-    expect(await pendingSendsOf(path, "agt_bora", at)).toEqual([]);
-    // Past the backstop the next send is refused; an hour later it is allowed again.
-    for (let index = 1; index < AGENT_SENDS_PER_HOUR; index += 1)
-      expect(await recordPendingSend(path, request, at)).not.toBeNull();
-    expect(await recordPendingSend(path, request, at)).toBeNull();
-    expect(
-      await recordPendingSend(path, request, new Date(at.getTime() + 60 * 60_000 + 1)),
-    ).not.toBeNull();
-  });
-
-  it("reads a relation a later CLI adds as own, so the send is still delivered", async () => {
-    const directory = await mkdtemp(join(tmpdir(), "lervo-room-sends-"));
-    directories.push(directory);
-    const path = join(directory, "room-sends.json");
-    const at = new Date("2026-11-28T00:00:00.000Z");
-    const later = {
-      ...send,
-      preparedAt: at.toISOString(),
-      from: { workspaceId: "wsp_a", title: "A", relation: "cousin" },
-    };
-    await writeFile(path, JSON.stringify({ schemaVersion: 1, sends: [later], sent: [] }), {
-      mode: 0o600,
-    });
-    expect(await pendingSendsOf(path, "agt_bora", at)).toMatchObject([
-      { sendId: "snd_1", from: { relation: "own" } },
-    ]);
-  });
-
-  it("counts the sends in a row between two conversations one agent leads", async () => {
-    const directory = await mkdtemp(join(tmpdir(), "lervo-room-sends-"));
-    directories.push(directory);
-    const path = join(directory, "room-sends.json");
-    const at = new Date("2026-11-28T00:00:00.000Z");
-    const own = (workspaceId: string, from: string) => ({
-      workspaceId,
-      agentId: "agt_mach",
-      sessionId: null,
-      title: workspaceId,
-      sentBy: "agt_mach",
-      text: "Continue.",
-      from: { workspaceId: from, title: from, relation: "own" as const },
-    });
-    const pair = { from: "wsp_a", to: "wsp_b" };
-    await recordPendingSend(path, own("wsp_b", "wsp_a"), at);
-    await recordPendingSend(path, own("wsp_a", "wsp_b"), at);
-    // A send that touches neither conversation is passed over.
-    const { from: _unused, ...elsewhere } = own("wsp_c", "wsp_a");
-    await recordPendingSend(path, elsewhere, at);
-    expect(await selfSendChain(path, "agt_mach", pair, at)).toBe(2);
-    // Another agent's send into either conversation ends the run.
-    const { from: _teammate, ...teammate } = own("wsp_a", "wsp_x");
-    await recordPendingSend(path, { ...teammate, sentBy: "agt_bora" }, at);
-    expect(await selfSendChain(path, "agt_mach", pair, at)).toBe(0);
-    await recordPendingSend(path, own("wsp_b", "wsp_a"), at);
-    expect(await selfSendChain(path, "agt_mach", pair, at)).toBe(1);
-    // A cycle through three conversations is one run, not three pairs.
-    await recordPendingSend(path, own("wsp_c", "wsp_b"), at);
-    await recordPendingSend(path, own("wsp_a", "wsp_c"), at);
-    expect(await selfSendChain(path, "agt_mach", pair, at)).toBe(3);
-    // The owner's turn in one of them ends the run, and only its newest is kept.
-    await recordOwnerTurn(path, "wsp_c", at);
-    await recordOwnerTurn(path, "wsp_c", at);
-    expect(await selfSendChain(path, "agt_mach", pair, at)).toBe(0);
-    await recordPendingSend(path, own("wsp_b", "wsp_a"), at);
-    expect(await selfSendChain(path, "agt_mach", pair, at)).toBe(1);
-    // An hour later the run is forgotten.
-    const later = new Date(at.getTime() + 60 * 60_000 + 1);
-    expect(await selfSendChain(path, "agt_mach", pair, later)).toBe(0);
-  });
-
-  it("loses no waiting send when sends, deliveries, and owner turns write at once", async () => {
-    const directory = await mkdtemp(join(tmpdir(), "lervo-room-sends-"));
-    directories.push(directory);
-    const path = join(directory, "room-sends.json");
-    const at = new Date("2026-11-28T00:00:00.000Z");
-    const { sendId: _sendId, preparedAt: _preparedAt, ...request } = send;
-    const first = await recordPendingSend(path, request, at);
-    // Each writer reads the whole file and writes it back; overlapping, one would drop another's.
-    await Promise.all([
-      ...Array.from({ length: 8 }, (_, index) =>
-        recordPendingSend(path, { ...request, sentBy: `agt_${index}` }, at),
-      ),
-      ...Array.from({ length: 8 }, (_, index) => recordOwnerTurn(path, `wsp_${index}`, at)),
-      dropPendingSend(path, first?.sendId ?? "", at),
-    ]);
-    const waiting = await Promise.all(
-      Array.from({ length: 8 }, (_, index) => pendingSendsOf(path, `agt_${index}`, at)),
-    );
-    expect(waiting.map((sends) => sends.length)).toEqual(Array(8).fill(1));
-    expect(await pendingSendsOf(path, "agt_bora", at)).toEqual([]);
-  });
-
-  it("delivers a send to the lead's session once, at the sender's turn end, and settles it", async () => {
-    const tasks: Promise<void>[] = [];
-    const settled: string[] = [];
-    let waiting: PendingSend[] = [];
-    const link = new RoomLink(
-      () =>
-        Promise.resolve({
-          workspaceId: "wsp_main",
-          projectId: "prj_1",
-          agentId: "agt_bora",
-          team,
-          sessions: new Map([["agt_bora", "s-bora"]]),
-        }),
-      (task) => void tasks.push(task),
-      () => Promise.resolve([]),
-      undefined,
-      undefined,
-      undefined,
-      {
-        load: () => Promise.resolve(waiting),
-        settle: (sendId) => {
-          settled.push(sendId);
-          return Promise.resolve();
-        },
-      },
-    );
-    link.opened("d1", "s-bora", true);
-    await Promise.all(tasks.splice(0));
-    waiting = [send];
-    expect(link.output("d1", "s-bora", [tool]).deliveries ?? []).toEqual([]);
-    await Promise.all(tasks.splice(0));
-    const sent = link.output("d1", "s-bora", [ended]);
-    expect(sent.deliveries).toMatchObject([
-      { workspaceId: "wsp_mach", agentId: "agt_mach", sessionId: "s-mach" },
-    ]);
-    // The time the sender sent it, not the time it goes out.
-    expect(sent.deliveries?.[0]?.text).toContain("[Lervo room] Sent 2026-11-28 00:00:00Z. ");
-    expect(sent.deliveries?.[0]?.text).toContain(
-      "[Lervo room] From Bora (Product Owner):\nReview step 1, then start step 2.",
-    );
-    expect(sent.deliveries?.[0]?.text).toContain(
-      "Bora sent you this work from another conversation",
-    );
-    expect(sent.events.at(-1)).toMatchObject({
-      content: {
-        code: "work_sent",
-        parameters: { title: "Port the verifier", workspace: "wsp_mach" },
-      },
-    });
-    await Promise.all(tasks.splice(0));
-    expect(settled).toEqual(["snd_1"]);
-    // A later turn never sends it again.
-    expect(link.output("d1", "s-bora", [ended]).deliveries ?? []).toEqual([]);
-  });
-
   it("notes a turn the owner typed, not one a delivery carried, for the send backstop", async () => {
     const tasks: Promise<void>[] = [];
     const spoke: string[] = [];
@@ -225,8 +34,11 @@ describe("work an agent sends to a teammate's conversation", () => {
       undefined,
       undefined,
       {
-        load: () => Promise.resolve([]),
-        settle: () => Promise.resolve(),
+        take: () => Promise.resolve({ offers: [], lines: [], nextMs: null }),
+        carried: () => Promise.resolve(),
+        written: () => Promise.resolve(),
+        repeated: () => Promise.resolve(),
+        told: () => Promise.resolve(),
         ownerSpoke: (workspaceId) => {
           spoke.push(workspaceId);
           return Promise.resolve();
@@ -341,61 +153,80 @@ describe("work an agent sends to a teammate's conversation", () => {
     expect(named).toMatchObject({ content: { origin: { workspaceId: "wsp_plan" } } });
   });
 
-  it("frames work a lead sent from its other conversation as its own", async () => {
-    const tasks: Promise<void>[] = [];
-    const own: PendingSend = {
-      ...send,
-      agentId: "agt_bora",
+  const offer: SendOffer = {
+    deliveryId: `dsn_${"a".repeat(24)}`,
+    workspaceId: "wsp_mach",
+    agentId: "agt_mach",
+    sessions: ["s-mach"],
+    text: "",
+    members: [`snd_${"a".repeat(24)}`],
+    from: "Bora",
+    source: "wsp_main",
+  };
+  const message = (from?: PendingSend["from"]): SendMessage => ({
+    send: {
+      sendId: `snd_${"a".repeat(24)}`,
+      workspaceId: "wsp_mach",
+      agentId: "agt_mach",
+      sessionId: "s-mach",
+      title: "Port the verifier",
       sentBy: "agt_bora",
-      from: { workspaceId: "wsp_main", title: "Rebuild plan", relation: "parent" },
-    };
-    let waiting: PendingSend[] = [];
-    const link = new RoomLink(
-      () =>
-        Promise.resolve({
-          workspaceId: "wsp_main",
-          projectId: "prj_1",
-          agentId: "agt_bora",
-          team,
-          sessions: new Map([["agt_bora", "s-bora"]]),
-        }),
-      (task) => void tasks.push(task),
-      () => Promise.resolve([]),
-      undefined,
-      undefined,
-      undefined,
-      { load: () => Promise.resolve(waiting), settle: () => Promise.resolve() },
+      text: "Review step 1, then start step 2.",
+      preparedAt: "2026-11-28T00:00:00.000Z",
+      source: "wsp_main",
+      ...(from === undefined ? {} : { from }),
+    },
+    entry: {
+      sendId: `snd_${"a".repeat(24)}`,
+      workspaceId: "wsp_mach",
+      sentBy: "agt_bora",
+      preparedAt: "2026-11-28T00:00:00.000Z",
+      bytes: 1,
+      state: "ready",
+    },
+    from: "Bora",
+    role: "Product Owner",
+  });
+  const alone = { newer: 0, unconfirmed: false };
+
+  it("frames work a lead sent from its other conversation as its own", () => {
+    const text = deliveryText(
+      [message({ workspaceId: "wsp_main", title: "Rebuild plan", relation: "parent" })],
+      alone,
     );
-    link.opened("d1", "s-bora", true);
-    await Promise.all(tasks.splice(0));
-    waiting = [own];
-    link.output("d1", "s-bora", [tool]);
-    await Promise.all(tasks.splice(0));
-    const handed = link.output("d1", "s-bora", [ended]);
-    const text = handed.deliveries?.[0]?.text ?? "";
     expect(text).toContain('This work comes from your parent conversation "Rebuild plan"');
     expect(text).not.toContain("yourself");
     expect(text).not.toContain("mention @Bora");
     // The sending conversation's line names the target as its sub-conversation, not a sender.
-    expect(handed.events.at(-1)).toMatchObject({
-      content: { code: "work_sent", parameters: { relation: "sub", workspace: "wsp_mach" } },
+    expect(
+      sendLine(
+        {
+          sendId: `snd_${"a".repeat(24)}`,
+          code: "work_held",
+          sentBy: "agt_bora",
+          title: "Port the verifier",
+          workspaceId: "wsp_mach",
+          relation: "parent",
+          reason: "loop",
+          notBeforeMs: 5,
+        },
+        "Bora",
+      ),
+    ).toEqual({
+      code: "work_held",
+      parameters: {
+        agent: "Bora",
+        title: "Port the verifier",
+        workspace: "wsp_mach",
+        relation: "sub",
+        reason: "loop",
+        notBefore: 5,
+      },
     });
   });
 
   it("opens the lead's turn with who sent the work, and from where", () => {
-    const router = new RoomRouter(
-      () => 1,
-      () => "dlv_1",
-    );
-    router.know("s-bora", {
-      workspaceId: "wsp_main",
-      projectId: "prj_1",
-      agentId: "agt_bora",
-      team,
-      sessions: new Map([["agt_bora", "s-bora"]]),
-    });
-    const sent = router.sends("s-bora", [send]);
-    const text = sent.deliveries[0]?.text ?? "";
+    const router = new RoomRouter(() => 1);
     router.know("s-mach", {
       workspaceId: "wsp_mach",
       projectId: "prj_1",
@@ -403,7 +234,16 @@ describe("work an agent sends to a teammate's conversation", () => {
       team,
       sessions: new Map([["agt_mach", "s-mach"]]),
     });
-    const shown = router.sent("s-mach", "dlv_1", [
+    const text = deliveryText([message()], alone);
+    const [delivery] = router.sentWork.deliveries([{ ...offer, text }]);
+    expect(delivery).toEqual({
+      deliveryId: offer.deliveryId,
+      workspaceId: "wsp_mach",
+      agentId: "agt_mach",
+      sessionId: "s-mach",
+      text,
+    });
+    const shown = router.sent("s-mach", offer.deliveryId, [
       { kind: "item", content: { kind: "user_message", text }, createdAtMs: 1 },
     ]);
     expect(shown.map((event) => (event.kind === "item" ? event.content : null))).toEqual([
@@ -419,5 +259,55 @@ describe("work an agent sends to a teammate's conversation", () => {
         origin: { workspaceId: "wsp_main" },
       },
     ]);
+  });
+
+  it("reads a batch of several messages as a batch, newest first", () => {
+    const older = message();
+    const newest = { ...message(), send: { ...message().send, text: "Stop.", source: "wsp_x" } };
+    const text = deliveryText([older, newest], alone);
+    expect(readWaited(text)).toEqual([
+      { from: "Bora", message: "Stop." },
+      { from: "Bora", message: "Review step 1, then start step 2." },
+    ]);
+  });
+
+  it("says which session is busy, and which agent's turn runs", () => {
+    let now = 1;
+    const router = new RoomRouter(() => now);
+    router.know("s-mach", {
+      workspaceId: "wsp_mach",
+      projectId: "prj_1",
+      agentId: "agt_mach",
+      team,
+      sessions: new Map([["agt_mach", "s-mach"]]),
+    });
+    expect(router.sentWork.busy(["s-mach"])).toBe(false);
+    router.sent("s-mach", undefined, []);
+    expect(router.sentWork.busy(["s-other", "s-mach"])).toBe(true);
+    expect(router.sentWork.running("agt_mach", "wsp_mach")).toBe(true);
+    expect(router.sentWork.running("agt_mach", undefined)).toBe(true);
+    expect(router.sentWork.running("agt_mach", "wsp_main")).toBe(false);
+    // A turn silent for so long has ended unseen.
+    now += 20 * 60_000;
+    expect(router.sentWork.busy(["s-mach"])).toBe(false);
+    router.sent("s-mach", undefined, []);
+    router.observe("s-mach", [{ kind: "status", event: "turn_finished" }]);
+    expect(router.sentWork.busy(["s-mach"])).toBe(false);
+  });
+
+  it("gives a busy session's delivery to the session host whole", async () => {
+    const router = new RoomRouter(() => 1);
+    router.know("s-mach", {
+      workspaceId: "wsp_mach",
+      projectId: "prj_1",
+      agentId: "agt_mach",
+      team,
+      sessions: new Map([["agt_mach", "s-mach"]]),
+    });
+    router.sent("s-mach", undefined, []);
+    const text = deliveryText([message()], alone);
+    expect(router.sentWork.deliveries([{ ...offer, text }])[0]?.text).toBe(text);
+    const routed = router.observe("s-mach", [{ kind: "status", event: "turn_finished" }]);
+    expect(await Promise.all(routed.later)).toEqual([]);
   });
 });

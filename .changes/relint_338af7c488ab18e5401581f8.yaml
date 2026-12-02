@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_338af7c488ab18e5401581f8"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "A host whose own Hub sources are all removed now becomes a standalone knowledge owner, keeping its host identity and publication setting, instead of staying in Hub mode because other checkouts still name the Hub."

@@ -282,6 +282,16 @@ describe("the proposal gate", () => {
     expect(await proposalEvents(root)).toEqual([]);
     // With no origin branch to read either, HEAD is never taken for the base (pli_60389301).
     git(root, "update-ref", "-d", "refs/remotes/origin/main");
+    // Attention shows it before any commit gate or Stop runs (pli_b48b4f9e).
+    const quiet = await readKnowledgeProposalAttention(root, root, at);
+    expect(quiet.unchecked).toMatchObject({ reason: "proposal_base_ref_unresolved", count: 1 });
+    expect(knowledgeProposalAttentionItems(quiet)).toEqual([
+      expect.objectContaining({
+        kind: "knowledge_proposal_unchecked",
+        reasonCode: "proposal_base_ref_unresolved",
+        instruction: expect.stringContaining("origin names no default branch"),
+      }),
+    ]);
     const unresolved = await offer(root);
     expect(unresolved).toMatchObject({
       status: "unchecked",

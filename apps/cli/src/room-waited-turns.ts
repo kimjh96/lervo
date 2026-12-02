@@ -245,16 +245,17 @@ export class WaitedTurns {
     this.held.beginRelease(key);
     const checked = new Map<string, readonly AnchorState[]>();
     const going = () => this.held.peek(key).filter((entry) => this.goes(entry));
+    // Read before the checks, so what joins meanwhile is checked too. A conversation whose message
+    // joins after this shows its ID.
+    const titles = await titlesOf(
+      going().flatMap((entry) => heldMessage(entry)?.conversation ?? []),
+      this.ports.title,
+    );
     const failedFirst = await this.checkInto(going(), checked);
     // What joined while the first check ran is checked too; the check's cache answers repeats.
     const failedJoined = await this.checkInto(
       going().filter((item) => !checked.has(item.delivery.deliveryId)),
       checked,
-    );
-    // What joins while the titles are read still goes; a conversation read too late shows its ID.
-    const titles = await titlesOf(
-      going().flatMap((entry) => heldMessage(entry)?.conversation ?? []),
-      this.ports.title,
     );
     const held = this.held.take(key, (entry) => this.goes(entry));
     const newest = held.at(-1);

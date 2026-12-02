@@ -140,8 +140,11 @@ describe("a stopped loop's summary is never the owner's turn", () => {
       undefined,
       undefined,
       {
-        load: () => Promise.resolve([]),
-        settle: () => Promise.resolve(),
+        take: () => Promise.resolve({ offers: [], lines: [], nextMs: null }),
+        carried: () => Promise.resolve(),
+        written: () => Promise.resolve(),
+        repeated: () => Promise.resolve(),
+        told: () => Promise.resolve(),
         ownerSpoke: (workspaceId) => Promise.resolve(void spoke.push(workspaceId)),
       },
     );
