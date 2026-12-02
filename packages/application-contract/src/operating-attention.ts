@@ -7,6 +7,7 @@ import type {
   ConversationsCleanedAttentionItemV1,
   ConversationsUnrecoverableAttentionItemV1,
 } from "./conversation-cleanup-attention.js";
+import type { RoomExchangeHeldAttentionItemV1 } from "./room-exchange-attention.js";
 
 export type OperatingAttentionActionOwnerV1 =
   "agent" | "reviewer" | "user" | "unassigned" | "host resident";
@@ -233,6 +234,35 @@ export interface HeldEffectAttentionItemV1 extends OperatingAttentionItemBaseV1 
 }
 
 /**
+ * ADR-0687: stored document proposals pending in this checkout for 7 days or more, which no pull
+ * request has applied or declined (`knowledge_proposal_aged`). Lervo debt with the count and the
+ * oldest one's time, never owner work; the commit gate and `Stop` keep offering them. One item.
+ */
+export interface KnowledgeProposalAgedAttentionItemV1 extends OperatingAttentionItemBaseV1 {
+  kind: "knowledge_proposal_aged";
+  state: "lervo_debt";
+  reasonCode: "knowledge_proposal_aged";
+  count: number;
+  /** When the oldest aged proposal was stored. */
+  since: string;
+}
+
+/**
+ * ADR-0687: a proposal check at the commit gate or `Stop` that could not finish, because the
+ * launch records, the store, its writer, or Git did not answer in time. Nothing was offered and
+ * nothing passed as checked; the item stays until a later check finishes. One item.
+ */
+export interface KnowledgeProposalUncheckedAttentionItemV1 extends OperatingAttentionItemBaseV1 {
+  kind: "knowledge_proposal_unchecked";
+  state: "lervo_debt";
+  /** A closed code, such as `knowledge_store_unreadable` or `knowledge_proposal_check_timed_out`. */
+  reasonCode: string;
+  /** Checks that did not finish since the last one that did. */
+  count: number;
+  since: string;
+}
+
+/**
  * A Git index lock no Git command holds: empty, older than ten minutes, while no `git` process
  * runs. Every Lervo commit in the repository fails until it is gone, and it never clears by
  * itself. The lock belongs to the owner's repository, so Lervo never deletes it; the instruction
@@ -385,7 +415,10 @@ export type OperatingAttentionItemV1 =
   | InstructionCaptureBlockedAttentionItemV1
   | HeldEffectAttentionItemV1
   | GitIndexLockStaleAttentionItemV1
+  | KnowledgeProposalAgedAttentionItemV1
+  | KnowledgeProposalUncheckedAttentionItemV1
   | RoomRoutingUnreadableAttentionItemV1
+  | RoomExchangeHeldAttentionItemV1
   | CommitmentGateUncheckedAttentionItemV1
   | CommitmentWakeUnrecordedAttentionItemV1
   | CommitmentDeliveryFailedAttentionItemV1

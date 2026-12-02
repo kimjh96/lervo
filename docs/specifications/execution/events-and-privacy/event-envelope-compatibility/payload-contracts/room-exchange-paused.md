@@ -1,16 +1,16 @@
 # `room.exchange.paused`
 
-In [Lervo ADE rooms](../../../product-surfaces/ade-rooms.md), agent-to-agent deliveries in one conversation are bounded by ADR-0454's exchange budget and by a depth of 8. Schema 15 adds this event, which records that a bound stopped the chain. The chain stopped, and nothing was lost. Schemas 1 through 14 reject the type.
+In [Lervo ADE rooms](../../../product-surfaces/ade-rooms.md), the exchange's bounds hold agent-to-agent deliveries instead of dropping them ([the exchange's bounds](../../../product-surfaces/ade-rooms/exchange-bounds.md)). Schema 15 adds this event. Since [ADR-0697](../../../../../decisions/coordination/conversations/agent-organization/0697-hold-over-the-exchange-budget-and-stop-loops-by-evidence.md) on 2026-12-02 it records that a loop was detected in a conversation: 6 consecutive deliveries that no evidence of progress followed, or a chain deeper than 24. Before then it recorded a latched pause at the exchange budget. The loop's deliveries are held, and nothing was lost. Schemas 1 through 14 reject the type.
 
 ## Fields
 
 All five fields are required, and no other key is kept: the payload screen drops any other field before validation.
 
 - `workspaceId`: the conversation, `wsp_` and 24 hex digits.
-- `agentTurnCount`: the agent-to-agent deliveries in the current window, an integer from 0 to 1,000. A pause at the depth bound can come before the window fills.
-- `limit`: the exchange budget in force, an integer from 1 to 1,000. ADR-0454's budget is 12 turns in 10 minutes. The bound of 1,000 leaves room to raise the budget without a new schema version, and it keeps a corrupted count out of the record.
-- `openerAgentId`: the agent whose turn the owner started, which gets one more turn to summarize the exchange. It is null when the core saw no owner turn open the exchange, as after the resident restarted; then no agent gets that turn.
-- `occurredAt`: when the exchange paused.
+- `agentTurnCount`: the deliveries of the loop's streak, an integer from 0 to 1,000.
+- `limit`: the bound the loop reached, an integer from 1 to 1,000: `LOOP_STREAK`, 6, or the depth bound, 24. Before ADR-0697 it was the exchange budget in force.
+- `openerAgentId`: the first agent the loop's summary went to, the product owner or else the lead, or null when the team has neither. Before ADR-0697 it was the agent whose turn the owner started.
+- `occurredAt`: when the loop stopped.
 
 ## Envelope
 
@@ -24,6 +24,5 @@ It carries no message text or display name. Readers shipped first. [ADR-0650](..
 ## Failure meaning
 
 - The writer records the event only at schema 15 or later.
-- A pause is not a failure of the work. Whatever is left open becomes a decision for the product owner, or Lervo debt when no product owner is hired, and never waits on the owner. Each mention the pause stopped records [`room.mention.failed`](room-mention-failed.md) with `exchange_paused`.
-- An owner turn resets the budget and the depth.
+- A stopped loop is not a failure of the work. Its deliveries are held ([`room.exchange.held`](room-exchange-held.md)) until a decider or the owner resumes it ([`room.exchange.released`](room-exchange-released.md)), and nothing waits on the owner. No mention records [`room.mention.failed`](room-mention-failed.md) for it.
 - A payload outside this closed shape is refused, and the envelope refuses the type below schema 15.

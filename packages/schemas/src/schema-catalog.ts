@@ -26,7 +26,9 @@ import {
 import { terminalContextBaseDeliveredEventPayloadSchema } from "./terminal-base-delivery-event.js";
 import { terminalTurnCachedBaseObservedEventPayloadSchema } from "./terminal-unobserved-turn-event.js";
 import {
+  roomExchangeHeldEventPayloadSchema,
   roomExchangePausedEventPayloadSchema,
+  roomExchangeReleasedEventPayloadSchema,
   roomMentionDeliveredEventPayloadSchema,
   roomMentionFailedEventPayloadSchema,
   roomMentionRecordedEventPayloadSchema,
@@ -537,6 +539,8 @@ export const schemaCatalog = {
   agentCommitmentResumedEventPayload: agentCommitmentResumedEventPayloadSchema,
   agentCommitmentWokenEventPayload: agentCommitmentWokenEventPayloadSchema,
   roomMentionRedirectedEventPayload: roomMentionRedirectedEventPayloadSchema,
+  roomExchangeHeldEventPayload: roomExchangeHeldEventPayloadSchema,
+  roomExchangeReleasedEventPayload: roomExchangeReleasedEventPayloadSchema,
   assignmentLeaseWidenedEventPayload: assignmentLeaseWidenedEventPayloadSchema,
   assignmentLeaseNarrowedEventPayload: assignmentLeaseNarrowedEventPayloadSchema,
   knowledgeVersionPublishedEventPayload: knowledgeVersionPublishedEventPayloadSchema,

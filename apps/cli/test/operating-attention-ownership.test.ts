@@ -155,6 +155,24 @@ describe("attention authority at consequential effects", () => {
       attempts: 1,
       since: healthNow.toISOString(),
     },
+    knowledge_proposal_aged: {
+      ...base,
+      kind: "knowledge_proposal_aged",
+      state: "lervo_debt",
+      itemId: "knowledge_proposal_aged",
+      reasonCode: "knowledge_proposal_aged",
+      count: 2,
+      since: healthNow.toISOString(),
+    },
+    knowledge_proposal_unchecked: {
+      ...base,
+      kind: "knowledge_proposal_unchecked",
+      state: "lervo_debt",
+      itemId: "knowledge_proposal_unchecked",
+      reasonCode: "knowledge_store_unreadable",
+      count: 1,
+      since: healthNow.toISOString(),
+    },
     git_index_lock_stale: {
       ...base,
       kind: "git_index_lock_stale",
@@ -172,6 +190,19 @@ describe("attention authority at consequential effects", () => {
       path: "/home/owner/.config/lervo/room-routing.json.unreadable",
       ageSeconds: 3600,
       since: healthNow.toISOString(),
+    },
+    room_exchange_held: {
+      ...base,
+      kind: "room_exchange_held",
+      state: "lervo_debt",
+      itemId: "room_exchange_held_wsp_1",
+      workspaceId: "wsp_1",
+      waiting: 3,
+      since: healthNow.toISOString(),
+      stopped: null,
+      deciders: [],
+      noProductOwner: false,
+      resumedFromInside: [],
     },
     commitment_gate_unchecked: {
       ...base,
@@ -334,6 +365,8 @@ describe("attention authority at consequential effects", () => {
     ["git_index_lock_stale", "owner", true],
     // The file set aside is the only record of what the room lost, so only the owner removes it.
     ["room_routing_unreadable", "owner", true],
+    // Held messages go out as the window slides; none waits on the owner.
+    ["room_exchange_held", "room router", false],
     // The hosted launch records are the owner's host file; Lervo never rewrites them.
     ["commitment_gate_unchecked", "owner", true],
     // The event store and Lervo state are the owner's; the resident tries the wake again.

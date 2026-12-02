@@ -6,6 +6,7 @@ import {
   eventTypesV20,
   eventTypesV21,
   knowledgeStoreEventTypes,
+  roomExchangeHoldEventTypes,
   validateSchema,
   type EventType,
 } from "@lervo/schemas";
@@ -230,9 +231,13 @@ describe("the knowledge store (schemas 19 through 21, ADR-0687, ADR-0693)", () =
         );
   });
 
-  it("adds only ADR-0696's types at 21, so a writer moves from 20 to 21 with every type it wrote", () => {
+  it("adds only ADR-0696's and the exchange hold's types at 21, so a writer keeps every type it wrote", () => {
     expect(agentMemoryEventSchemaVersion).toBe(21);
-    expect(eventTypesV21).toEqual([...eventTypesV20, ...agentCommitmentEventTypes]);
+    expect(eventTypesV21).toEqual([
+      ...eventTypesV20,
+      ...agentCommitmentEventTypes,
+      ...roomExchangeHoldEventTypes,
+    ]);
   });
 
   it("lets a writer move from 16 to 20 directly: 20 holds every type 17 and 18 added", () => {

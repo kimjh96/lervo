@@ -37,10 +37,15 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
     `${item.reasonCode} · queued ${item.queuedCount} · since ${item.since}`,
   held_effect: (item) =>
     `${item.effect} · ${item.subject} · ${item.reasonCode} · attempts ${item.attempts} · since ${item.since}`,
+  knowledge_proposal_aged: (item) => `${item.count} unapplied · since ${item.since}`,
+  knowledge_proposal_unchecked: (item) =>
+    `${item.reasonCode} · ${item.count} unfinished · since ${item.since}`,
   git_index_lock_stale: (item) =>
     `${item.path} · empty · ${Math.floor(item.ageSeconds / 60)} minutes old · since ${item.since}`,
   commitment_gate_unchecked: (item) =>
     `${item.reason} · ${item.count} unchecked turn end${item.count === 1 ? "" : "s"} · latest ${item.since}`,
+  room_exchange_held: (item) =>
+    `${item.workspaceId} · ${item.waiting} waiting${item.stopped === null ? "" : ` · ${item.stopped} stopped`} · since ${item.since}`,
   commitment_wake_unrecorded: (item) =>
     `${item.reason} · ${item.commitmentIds.length} holder${item.commitmentIds.length === 1 ? "" : "s"} not woken · since ${item.since} · latest ${item.lastAt}`,
   commitment_delivery_failed: (item) =>

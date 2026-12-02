@@ -101,6 +101,8 @@ These events implement the rule lifecycle in [the rule lifecycle contract](rule-
 
 - **Required fields:** `projectId`, `proposalId`, `documentPathDigest`, `kind` (`freshness`, `normalization`, or `canonicalization`, which needs schema 21), `state` (`stored`, `offered`, `applied`, `declined`, or `aged`), `sessionDigest` for `offered`, `applied`, and `declined`, `commitSha` for `applied`, and `reasonCode` for `declined` (`out_of_scope`, `incorrect`, or `superseded`).
 - **Failure meaning:** none. `aged` also raises `knowledge_proposal_aged` attention.
+- **Recording:** `kind` is the latest writer the proposal holds. `offered` is recorded once per session and proposal content, and `aged` once per proposal content. `applied` and `declined` are recorded in the version that removes the proposal item. `sessionDigest` is the digest of the provider and its session ID: for `applied`, the session whose gate observed the commit. A proposal check that cannot finish records no event, because it may be the store that does not read. It raises `knowledge_proposal_unchecked` attention instead ([delivery](delivery.md#the-offer)).
+- **Privacy:** the document path appears only as its digest, and the session only as its digest. No document text is in the event.
 
 ## Intake
 
