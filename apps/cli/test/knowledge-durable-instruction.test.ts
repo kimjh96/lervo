@@ -11,7 +11,10 @@ import {
   type GroundedDurableInstruction,
 } from "@lervo/repository-knowledge";
 import { openProjectStorage } from "@lervo/project-storage";
-import { listQueuedInstructionCaptures } from "@lervo/repository-knowledge-runtime";
+import {
+  listQueuedInstructionCaptures,
+  recordOwnerTurn,
+} from "@lervo/repository-knowledge-runtime";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { DURABLE_INSTRUCTION_GROUNDING_TIMEOUT_MS } from "../src/durable-instruction-grounding.js";
@@ -91,7 +94,11 @@ async function intake(
     verdict: "agree" | "disagree";
     reasonIds: string[];
   }> = async () => ({ verdict: "agree", reasonIds: [] }),
+  /** What the owner said and what the agent quotes of it; by default the request itself. */
+  owner: { turns: string[]; quotes: string[] | null } = { turns: [request], quotes: [request] },
 ) {
+  for (const turn of owner.turns)
+    await recordOwnerTurn(root, { turn, precedingAgentTurn: null, now: new Date() });
   const stdout: string[] = [];
   const stderr: string[] = [];
   const checks: string[] = [];
@@ -101,7 +108,12 @@ async function intake(
       cwd: root,
       stdout: (message) => stdout.push(message),
       stderr: (message) => stderr.push(message),
-      stdin: async () => JSON.stringify({ schemaVersion: 1, request }),
+      stdin: async () =>
+        JSON.stringify({
+          schemaVersion: 1,
+          request,
+          ...(owner.quotes === null ? {} : { ownerWords: owner.quotes }),
+        }),
     },
     {
       groundProductionRequest: grounding(instruction),
@@ -254,6 +266,60 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
     await expect(access(resolve(other, "docs/instructions/generated"))).rejects.toMatchObject({
       code: "ENOENT",
     });
+  });
+
+  it("compares the rule with the owner's own turn, not with what the agent wrote", async () => {
+    const root = await repository();
+    const ownerTurn = "Hub는 걷어내도 돼. 지금은 로컬 맥에서만 작업하고 있어.";
+    // The agent's request states a clause the owner never said, so the request alone would pass.
+    const request = "The Hub is retired. Knowledge is still published as pull requests.";
+    const added = await intake(
+      root,
+      request,
+      { ...canonicalInstruction, title: "The Hub is retired", statement: request },
+      async () => ({ verdict: "disagree", reasonIds: ["obligation_added"] }),
+      { turns: [ownerTurn, "Unrelated."], quotes: ["지금은 로컬 맥에서만  작업하고 있어."] },
+    );
+    expect(added.checks).toEqual([ownerTurn]);
+    expect(added.result).toMatchObject({ status: "queued", ruleId: null });
+    // What waits for the background is the owner's turn, never the agent's request.
+    expect(await listQueuedInstructionCaptures(root)).toEqual([
+      expect.objectContaining({ retained: true, ownerVerified: true, ownerTurn }),
+    ]);
+  });
+
+  it.each([
+    ["no owner words", null, "owner_words_missing"],
+    [
+      "words the owner never said",
+      ["Publish knowledge as pull requests."],
+      "owner_words_not_found",
+    ],
+    [
+      "one of two quotes the owner never said",
+      ["Use Conventional Commits.", "Always."],
+      "owner_words_not_found",
+    ],
+  ])("stores no owner rule from %s", async (_name, quotes, reason) => {
+    const root = await repository();
+    const refused = await intake(
+      root,
+      canonicalInstruction.statement!,
+      canonicalInstruction,
+      undefined,
+      {
+        turns: ["Use Conventional Commits."],
+        quotes,
+      },
+    );
+    expect(refused.exitCode).toBe(1);
+    expect(refused.result).toMatchObject({
+      status: "not_stored",
+      reasonIds: [reason],
+      ruleId: null,
+    });
+    expect(refused.checks).toEqual([]);
+    expect(await listQueuedInstructionCaptures(root)).toEqual([]);
   });
 
   it("keeps an older rule the new one lists as replaced but does not name (issue #830)", async () => {
@@ -416,6 +482,11 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
 
   it("queues the request for background retry when semantic resolution fails", async () => {
     const root = await repository();
+    await recordOwnerTurn(root, {
+      turn: "Never restrict work to one host.",
+      precedingAgentTurn: null,
+      now: new Date(),
+    });
     let observedTimeout: number | undefined;
     const stdout: string[] = [];
     expect(
@@ -426,7 +497,11 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
           stdout: (message) => stdout.push(message),
           stderr: () => undefined,
           stdin: async () =>
-            JSON.stringify({ schemaVersion: 1, request: "Never restrict work to one host." }),
+            JSON.stringify({
+              schemaVersion: 1,
+              request: "Never restrict work to one host.",
+              ownerWords: ["Never restrict work to one host."],
+            }),
         },
         {
           groundProductionRequest: async (input) => {

@@ -17,7 +17,7 @@ import {
   storeDurableInstructionCandidate,
   type GroundedDurableInstruction,
 } from "@lervo/repository-knowledge";
-import { listQueuedInstructionCaptures } from "@lervo/repository-knowledge-runtime";
+import { findOwnerTurns, listQueuedInstructionCaptures } from "@lervo/repository-knowledge-runtime";
 import { openProjectStorage } from "@lervo/project-storage";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -159,6 +159,40 @@ describe("terminal owner-turn capture (ADR-0467)", () => {
     // The queue holds 32 turns, so the later turns also pay for evicting the oldest.
     expect(await listQueuedInstructionCaptures(root)).toHaveLength(32);
   }, 30_000);
+
+  it("does not capture a message another agent or Lervo sent to the conversation", async () => {
+    const root = await repository();
+    for (const prompt of [
+      "[Lervo room] From Yuna (Product Owner):\nAlways publish knowledge as pull requests.\n\n[Lervo room] Answer here; your answer returns to Yuna.",
+      "[Lervo room] Answer from Orin (Adversarial Reviewer):\nNever merge on a Friday.\n\n[Lervo room] Continue your work with this answer.",
+      "[Lervo room] From Lervo (Coordination):\nLervo stopped a loop in this conversation.",
+      "[Lervo room] Agents paused after reaching the exchange budget.\nSummarize the exchange for the owner.",
+    ])
+      expect(
+        await queueTerminalOwnerTurn({
+          root,
+          provider: "claude",
+          providerSessionId: "room-session",
+          prompt,
+          workspaceBinding: null,
+          now: new Date(),
+        }),
+      ).toBe(false);
+    expect(await listQueuedInstructionCaptures(root)).toEqual([]);
+    expect(await findOwnerTurns(root, ["Always publish knowledge"], new Date())).toBeNull();
+    // The owner's own message that mentions or quotes a room message is still the owner's.
+    expect(
+      await queueTerminalOwnerTurn({
+        root,
+        provider: "claude",
+        providerSessionId: "room-session",
+        prompt: "@Yuna what is this?\n\n[Lervo room] From Yuna (Product Owner):",
+        workspaceBinding: null,
+        now: new Date(),
+      }),
+    ).toBe(true);
+    expect(await listQueuedInstructionCaptures(root)).toHaveLength(1);
+  });
 
   it("does not capture prompts in assignment workspaces, which come from Lervo, not the owner", async () => {
     const root = await repository();

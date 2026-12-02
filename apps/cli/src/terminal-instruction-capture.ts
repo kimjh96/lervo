@@ -1,13 +1,13 @@
-import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
+import { roomDeliveredTurn, type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 import {
   requestKnowledgeResidentCycle,
   enqueueInstructionCapture,
   listQueuedInstructionCaptures,
   readPrecedingAgentTurn,
+  recordOwnerTurn,
   recordPrecedingAgentTurn,
 } from "@lervo/repository-knowledge-runtime";
 
-import { isDeliveredTurn } from "./room-envelope.js";
 import { lookUpSessionAgent } from "./session-agent.js";
 import type { TerminalWorkspaceBinding } from "./terminal-workspace-lifecycle.js";
 
@@ -15,7 +15,8 @@ import type { TerminalWorkspaceBinding } from "./terminal-workspace-lifecycle.js
  * The hook-side half of ADR-0467 owner-turn capture. It only queues the owner's prompt, with the
  * agent reply that preceded it, for the knowledge resident; it never calls a provider, never
  * classifies text, and never writes an event. Sessions bound to an assignment workspace are
- * excluded because their prompts come from Lervo or another agent, not from the owner.
+ * excluded because their prompts come from Lervo or another agent, not from the owner, and so is a
+ * message another agent or Lervo delivered to the session's conversation.
  */
 export async function queueTerminalOwnerTurn(input: {
   root: string;
@@ -25,20 +26,21 @@ export async function queueTerminalOwnerTurn(input: {
   workspaceBinding: TerminalWorkspaceBinding | null;
   now: Date;
 }): Promise<boolean> {
-  if (input.workspaceBinding !== null) return false;
+  if (input.workspaceBinding !== null || roomDeliveredTurn(input.prompt)) return false;
   const precedingAgentTurn = await readPrecedingAgentTurn({
     repositoryRoot: input.root,
     provider: input.provider,
     providerSessionId: input.providerSessionId,
     now: input.now,
   });
+  await recordOwnerTurn(input.root, {
+    turn: input.prompt,
+    precedingAgentTurn,
+    now: input.now,
+  });
   // ADR-0693: a turn typed into an agent's own session is addressed to that agent, whose reply
-  // preceded it; a correction of its own work can then become its memory rather than a rule. A
-  // turn another agent or Lervo delivered, as an envelope or the paused-exchange summary, is never
-  // the owner's, so it is never addressed to the agent as the owner's feedback.
-  const agent = isDeliveredTurn(input.prompt)
-    ? null
-    : await lookUpSessionAgent(input.provider, input.providerSessionId).catch(() => null);
+  // preceded it; a correction of its own work can then become its memory rather than a rule.
+  const agent = await lookUpSessionAgent(input.provider, input.providerSessionId).catch(() => null);
   const result = await enqueueInstructionCapture({
     repositoryRoot: input.root,
     source: "terminal_prompt",

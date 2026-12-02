@@ -15,9 +15,12 @@ import {
 
 import {
   intakeDurableInstruction,
+  refusedDurableInstruction,
   type DurableInstructionIntakeResult,
 } from "./durable-instruction-intake.js";
+import { parseOwnerWords, resolveOwnerRuleSource } from "./durable-instruction-owner-words.js";
 import { retireDurableInstruction } from "./durable-instruction-retire.js";
+import { terminalConfirmation } from "./terminal-confirmation.js";
 import type { CliIo, CliServices } from "./types.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 
@@ -25,7 +28,7 @@ async function intakeRequest(
   from: string | undefined,
   useStdin: boolean,
   io: CliIo,
-): Promise<string> {
+): Promise<{ request: string; ownerWords: string[] }> {
   if ((from === undefined) === !useStdin)
     throw new Error("Instruction intake requires exactly one of --from or --stdin.");
   const bytes = useStdin
@@ -33,19 +36,25 @@ async function intakeRequest(
     : await readFile(resolve(io.cwd, from!), "utf8");
   if (Buffer.byteLength(bytes) > 32 * 1024)
     throw new Error("The instruction intake request exceeds 32 KiB.");
-  const value = JSON.parse(bytes) as { schemaVersion?: unknown; request?: unknown };
+  const value = JSON.parse(bytes) as {
+    schemaVersion?: unknown;
+    request?: unknown;
+    ownerWords?: unknown;
+  };
   if (
     value === null ||
     typeof value !== "object" ||
     Array.isArray(value) ||
-    Object.keys(value).length !== 2 ||
+    Object.keys(value).some((key) => !["schemaVersion", "request", "ownerWords"].includes(key)) ||
     value.schemaVersion !== 1 ||
     typeof value.request !== "string" ||
     value.request.trim() === "" ||
     Buffer.byteLength(value.request) > 16 * 1024
   )
-    throw new Error("Instruction intake expects {schemaVersion:1,request:<non-empty string>}.");
-  return value.request;
+    throw new Error(
+      "Instruction intake expects {schemaVersion:1,request:<non-empty string>,ownerWords:[<sentence quoted from the owner>]}.",
+    );
+  return { request: value.request, ownerWords: parseOwnerWords(value.ownerWords) };
 }
 
 function formatCandidate(candidate: Awaited<ReturnType<typeof loadDurableInstructionCandidate>>) {
@@ -93,7 +102,10 @@ function formatIntake(
   }
   if (result.status === "queued")
     return `The owner rule waits in the private capture queue; the knowledge resident retries it until it is stored.\ncapture: ${result.captureId}\n${reasons}\n`;
-  return `Durable instruction intake: ${result.status}\n${reasons}\nNo repository instruction was stored.\n`;
+  const quote = result.reasonIds.some((reason) => reason.startsWith("owner_words_"))
+    ? "An agent records an owner rule only with the owner's own sentences: quote them word for word in ownerWords, from a message the owner wrote in this project in the last seven days.\n"
+    : "";
+  return `Durable instruction intake: ${result.status}\n${reasons}\nNo repository instruction was stored.\n${quote}`;
 }
 
 export async function runKnowledgeDurableInstruction(
@@ -122,13 +134,30 @@ export async function runKnowledgeDurableInstruction(
     // An owner rule is repository-wide: from a linked worktree it goes to the registered repository.
     const repositoryRoot = (await resolveCommandRoots(resolve(io.cwd, parsed.values.root ?? ".")))
       .evidenceRoot;
-    const result = await intakeDurableInstruction({
+    const { request, ownerWords } = await intakeRequest(
+      parsed.values.from,
+      parsed.values.stdin === true,
+      io,
+    );
+    const now = new Date();
+    const source = await resolveOwnerRuleSource({
       repositoryRoot,
-      provider: parsed.values.provider,
-      request: await intakeRequest(parsed.values.from, parsed.values.stdin === true, io),
-      now: new Date(),
-      services,
+      request,
+      ownerWords,
+      now,
+      confirm: terminalConfirmation,
     });
+    const result =
+      source.status === "refused"
+        ? refusedDurableInstruction(source.reasonId)
+        : await intakeDurableInstruction({
+            repositoryRoot,
+            provider: parsed.values.provider,
+            request,
+            owner: source.words,
+            now,
+            services,
+          });
     const held = await heldAtLimit(repositoryRoot, result);
     io.stdout(
       parsed.values.json

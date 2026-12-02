@@ -17,6 +17,7 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import { applyDurableInstructionCandidate } from "./durable-instruction-apply.js";
+import type { OwnerRuleWords } from "./durable-instruction-owner-words.js";
 import { groundDurableInstructionRequest } from "./durable-instruction-grounding.js";
 import { inspectInstructionCatalog } from "./instruction-catalog.js";
 import { collectLocalKnowledgeSources } from "./knowledge-sources.js";
@@ -34,7 +35,8 @@ export function catalogDigest(
  * stored and the resident (or the Hub convergence owner) applies it. `queued`: grounding or the
  * fidelity check could not finish, so the owner's words wait in the private capture queue and are
  * retried in the background until stored. `ignored` and `workstream`: the request states no
- * repository-long rule. `not_stored`: the background queue refused the request.
+ * repository-long rule. `not_stored`: the background queue refused the request, or it names no words
+ * the owner said.
  */
 export interface DurableInstructionIntakeResult {
   schemaVersion: 1;
@@ -68,11 +70,16 @@ const EMPTY = {
   candidate: null,
 };
 
+/** The request states no words of the owner's, so it is no owner rule. */
+export function refusedDurableInstruction(reasonId: string): DurableInstructionIntakeResult {
+  return { ...EMPTY, status: "not_stored", reasonIds: [reasonId] };
+}
+
 /** Keeps the owner's words for the background capture path, which retries until it stores them. */
 async function queueForBackground(input: {
   repositoryRoot: string;
   provider: "codex" | "claude";
-  request: string;
+  owner: OwnerRuleWords;
   now: Date;
   reasonIds: string[];
 }): Promise<DurableInstructionIntakeResult> {
@@ -80,8 +87,8 @@ async function queueForBackground(input: {
     repositoryRoot: input.repositoryRoot,
     source: "terminal_prompt",
     provider: input.provider,
-    ownerTurn: input.request,
-    precedingAgentTurn: null,
+    ownerTurn: input.owner.text,
+    precedingAgentTurn: input.owner.precedingAgentTurn,
     retained: true,
     now: input.now,
   });
@@ -95,18 +102,22 @@ async function queueForBackground(input: {
 /** Owner wording needs no model check; a restatement needs an independent agreeing check. */
 async function checkFidelity(input: {
   provider: "codex" | "claude";
-  request: string;
+  owner: OwnerRuleWords;
   instruction: GroundedDurableInstruction;
   services: IntakeServices;
 }): Promise<{ fidelity: "owner_wording" | "cross_checked" } | { reasonId: string }> {
   if (
-    durableInstructionIsOwnerWording({ ownerText: input.request, instruction: input.instruction })
+    durableInstructionIsOwnerWording({
+      ownerText: input.owner.text,
+      instruction: input.instruction,
+    })
   )
     return { fidelity: "owner_wording" };
   try {
     const verdict = await input.services.crossCheckDurableInstruction({
       provider: input.provider,
-      ownerText: input.request,
+      ownerText: input.owner.text,
+      precedingAgentTurn: input.owner.precedingAgentTurn,
       instruction: input.instruction,
     });
     return verdict.verdict === "agree"
@@ -120,12 +131,15 @@ async function checkFidelity(input: {
 /**
  * ADR-0561: an explicit owner rule is always stored and applied. Its risk, operation, conflict,
  * confidence, and scope are classification only; the one check is that the stored text matches
- * what the owner said. Nothing returns to the owner for review.
+ * what the owner said: `owner`, never the request an agent wrote. Nothing returns to the owner for
+ * review.
  */
 export async function intakeDurableInstruction(input: {
   repositoryRoot: string;
   provider: "codex" | "claude";
   request: string;
+  /** The owner's own words the rule must match. */
+  owner: OwnerRuleWords;
   now: Date;
   services: IntakeServices;
 }): Promise<DurableInstructionIntakeResult> {
@@ -178,7 +192,7 @@ export async function intakeDurableInstruction(input: {
     if (plan.status === "ungrounded") return await background(plan.reasonIds);
     const fidelity = await checkFidelity({
       provider: input.provider,
-      request: input.request,
+      owner: input.owner,
       instruction: grounding.durableInstruction,
       services: input.services,
     });

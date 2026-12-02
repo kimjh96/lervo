@@ -25,7 +25,8 @@ export {
 } from "./instruction-capture-agent-turn.js";
 
 /**
- * The only place owner-turn text rests (ADR-0467): a private, Git-ignored, short-lived queue the
+ * Where an owner turn waits for assessment (ADR-0467), beside the bounded turns intake checks quotes
+ * against (`instruction-capture-owner-turn.ts`): a private, Git-ignored, short-lived queue the
  * terminal hook and the conversation runtime write and the knowledge resident drains. Records are
  * 0600 files in 0700 directories, expire after a day, and are deleted as soon as they are
  * assessed. Events never carry this text; they carry `promptDigest` only.
@@ -61,6 +62,11 @@ export interface QueuedInstructionCapture {
    * finish. It never expires, is never evicted, and is retried with backoff until it is stored.
    */
   retained?: true;
+  /**
+   * The retained turn is the owner's own, checked when it was queued. A retained record without it
+   * holds whatever an agent submitted before that check, so it waits unassessed.
+   */
+  ownerVerified?: true;
   /** The earliest retry time of a retained record after a failed attempt. */
   nextAttemptAt?: string;
   /**
@@ -93,6 +99,7 @@ function validCapture(value: unknown): value is QueuedInstructionCapture {
     Number.isSafeInteger(item.attempts) &&
     (item.attempts ?? -1) >= 0 &&
     (item.retained === undefined || item.retained === true) &&
+    (item.ownerVerified === undefined || item.ownerVerified === true) &&
     (item.addressedAgentId === undefined ||
       (typeof item.addressedAgentId === "string" &&
         /^agt_[a-z0-9]{24}$/u.test(item.addressedAgentId))) &&
@@ -179,7 +186,7 @@ export async function enqueueInstructionCapture(input: {
     enqueuedAt: input.now.toISOString(),
     expiresAt: new Date(input.now.getTime() + CAPTURE_RETENTION_MILLISECONDS).toISOString(),
     attempts: 0,
-    ...(input.retained === true ? { retained: true as const } : {}),
+    ...(input.retained === true ? { retained: true as const, ownerVerified: true as const } : {}),
   };
   await writePrivate(input.repositoryRoot, INSTRUCTION_CAPTURE_QUEUE_ROOT, name, record);
   return { status: "queued", captureId };

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_19cd260e46ad49d055f341f2"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Owner rules come only from the owner's own words: messages between agents are no longer captured, an agent quotes the owner to record a rule and the rule is checked against that turn, and a request that names a file path is no longer refused"

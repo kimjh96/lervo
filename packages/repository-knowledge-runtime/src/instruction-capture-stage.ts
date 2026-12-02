@@ -5,6 +5,7 @@ import {
   inspectDurableInstructionCatalog,
   stableId,
   type DurableInstructionCatalogInspection,
+  roomDeliveredTurn,
 } from "@lervo/repository-knowledge";
 import { settleInstructionCapture } from "./instruction-capture-settlement.js";
 import { capturePlanItemsFromAssessment, openPlanItemsForCapture } from "./plan-ledger-capture.js";
@@ -26,6 +27,7 @@ import {
   renewQueuedInstructionCapture,
   recordInstructionCaptureAttempt,
   removeQueuedInstructionCapture,
+  type QueuedInstructionCapture,
 } from "./instruction-capture-queue.js";
 import {
   captureBudgetAvailable,
@@ -80,6 +82,23 @@ async function pendingOwnerRules(
 }
 
 /**
+ * The queued turns a cycle may assess: only what the owner wrote. A message an agent sent, queued
+ * by a release that took every prompt for the owner's, is removed. A retained request an agent
+ * submitted before its words were checked against the owner's stays, unassessed.
+ */
+async function assessableCaptures(root: string): Promise<QueuedInstructionCapture[]> {
+  const queued = await listQueuedInstructionCaptures(root);
+  for (const capture of queued)
+    if (roomDeliveredTurn(capture.ownerTurn))
+      await removeQueuedInstructionCapture(root, capture.captureId);
+  return queued.filter(
+    (capture) =>
+      !roomDeliveredTurn(capture.ownerTurn) &&
+      (capture.retained !== true || capture.ownerVerified === true),
+  );
+}
+
+/**
  * The ADR-0467 capture stage of the knowledge resident. It drains the transient owner-turn queue
  * under the hourly, daily, and per-cycle budget, assesses each turn semantically through the
  * governed provider path, and turns the result into a cross-checked rule candidate that the
@@ -106,7 +125,7 @@ export async function runInstructionCaptureCycle(
     skippedForBudget: 0,
     usageObserved: 0,
   };
-  const queue = await listQueuedInstructionCaptures(root);
+  const queue = await assessableCaptures(root);
   if (queue.length === 0 && counts.expiredCount === 0) return { status: "idle" };
   const state = await readInstructionCaptureState(root);
   state.budget = currentCaptureBudget(state, now);

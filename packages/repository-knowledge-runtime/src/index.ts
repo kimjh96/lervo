@@ -159,6 +159,7 @@ export {
   type DocumentFreshnessStatusReport,
 } from "./freshness-review.js";
 export { assertFreshnessEventsWritable } from "./freshness-events.js";
+export { findOwnerTurns, recordOwnerTurn } from "./instruction-capture-owner-turn.js";
 export {
   enqueueInstructionCapture,
   readPrecedingAgentTurn,

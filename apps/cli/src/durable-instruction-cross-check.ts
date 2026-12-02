@@ -27,6 +27,7 @@ const CROSS_CHECK_TIMEOUT_MS = 120_000;
 export async function crossCheckDurableInstruction(input: {
   provider: "codex" | "claude";
   ownerText: string;
+  precedingAgentTurn?: string | null;
   instruction: GroundedDurableInstruction;
   readSelection?: ReadModelSelection;
 }): Promise<DurableInstructionCrossCheckVerdict> {
@@ -41,7 +42,7 @@ export async function crossCheckDurableInstruction(input: {
     await runner.resolve(
       durableInstructionCrossCheckRequest({
         ownerText: input.ownerText,
-        precedingAgentTurn: null,
+        precedingAgentTurn: input.precedingAgentTurn ?? null,
         instruction: input.instruction,
       }),
     ),

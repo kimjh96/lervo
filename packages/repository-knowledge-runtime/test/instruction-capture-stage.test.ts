@@ -593,6 +593,60 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
     ).toEqual([]);
   });
 
+  it("assesses no message an agent sent, queued before capture skipped them", async () => {
+    const f = await captureFixture();
+    const ownerTurn =
+      "[Lervo room] From Yuna (Product Owner):\nAlways publish knowledge as pull requests.";
+    await f.plan([
+      {
+        ownerTurn,
+        crossCheck: "agree",
+        response: {
+          schemaVersion: 1,
+          captureClass: "durable_instruction",
+          durableInstruction: canonicalRule(
+            "Publish knowledge",
+            "Always publish knowledge as pull requests.",
+          ),
+          decision: null,
+          reasonIds: [],
+        },
+      },
+    ]);
+    await f.enqueue({ ownerTurn });
+    await f.cycle();
+    expect(await f.calls()).toEqual([]);
+    expect(await listQueuedInstructionCaptures(f.root)).toEqual([]);
+    expect(await listDurableInstructionCandidates(f.root)).toEqual([]);
+  });
+
+  it("leaves a retained request no one checked against the owner's words unassessed", async () => {
+    const f = await captureFixture();
+    const ownerTurn = "Always publish knowledge as pull requests.";
+    await f.plan([{ ownerTurn, fail: true }]);
+    const queued = await enqueueInstructionCapture({
+      repositoryRoot: f.root,
+      source: "terminal_prompt",
+      provider: "claude",
+      ownerTurn,
+      precedingAgentTurn: null,
+      retained: true,
+      now: new Date("2026-11-02T00:00:00.000Z"),
+    });
+    if (queued.status === "skipped") throw new Error("unreachable");
+    const path = resolve(f.root, INSTRUCTION_CAPTURE_QUEUE_ROOT, `${queued.captureId}.json`);
+    // As a release before the check wrote it.
+    const { ownerVerified, ...earlier } = JSON.parse(await readFile(path, "utf8")) as Record<
+      string,
+      unknown
+    >;
+    expect(ownerVerified).toBe(true);
+    await writeFile(path, JSON.stringify(earlier));
+    await f.cycle(new Date("2026-11-02T01:00:00.000Z"));
+    expect(await f.calls()).toEqual([]);
+    expect(await listQueuedInstructionCaptures(f.root)).toHaveLength(1);
+  });
+
   it("retries a retained owner rule with backoff and never drops it", async () => {
     const f = await captureFixture();
     const ownerTurn = "Keep both hosts writable at all times.";
