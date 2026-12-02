@@ -1,6 +1,13 @@
-import type { HostedDecodedEvent, HostedTranscriptItem } from "@lervo/adapter-contract";
-import { describe, expect, it } from "vitest";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
 
+import type { HostedDecodedEvent, HostedTranscriptItem } from "@lervo/adapter-contract";
+import { applyInitPlan, createInitPlan } from "@lervo/project";
+import { listQueuedInstructionCaptures } from "@lervo/repository-knowledge-runtime";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
 import { isDeliveredTurn, LEGACY_PAUSED_SUMMARY } from "../src/room-envelope.js";
 import { LOOP_STREAK } from "../src/room-exchange-budget.js";
 import { RoomLink } from "../src/room-link.js";
@@ -12,6 +19,7 @@ import {
   type RoutingState,
 } from "../src/room-routing-state.js";
 import { RoomRoutingStore, type RoutingFile } from "../src/room-routing-store.js";
+import { queueTerminalOwnerTurn } from "../src/terminal-instruction-capture.js";
 
 const team = [
   { agentId: "agt_yuna", displayName: "Yuna", roleName: "Product Owner" },
@@ -37,6 +45,12 @@ const said = (text: string): HostedDecodedEvent[] => [
 const user = (text: string): HostedDecodedEvent[] => [
   { kind: "item", content: { kind: "user_message", text }, createdAtMs: 1 },
 ];
+
+const roots: string[] = [];
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+});
 
 /** A conversation whose loop stopped, and processes that start over its routing state. */
 async function stoppedLoop() {
@@ -136,6 +150,51 @@ describe("a stopped loop's summary is never the owner's turn", () => {
     expect(spoke).toEqual([]);
     link.sent("dec_1", "s-yuna", undefined, user("Go on."));
     expect(spoke).toEqual(["wsp_1"]);
+  });
+
+  it("is never stored as the owner's words to the agent that received it", async () => {
+    const { summary } = await stoppedLoop();
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-loop-summary-"));
+    const state = await mkdtemp(resolve(tmpdir(), "lervo-loop-summary-state-"));
+    roots.push(root, state);
+    vi.stubEnv("LERVO_USER_STATE_DIRECTORY", state);
+    await applyInitPlan(await createInitPlan({ root, projectId: "prj_loopsummary0001" }));
+    // The summary reaches this agent's own session, where an owner's turn is stored as said to it.
+    const agentId = `agt_${"a".repeat(24)}`;
+    const session = "0f8a2c1e-9b7d-4e3f-8a6b-0000000000bb";
+    await recordHostedLaunch(hostedLaunchRecordsPath(process.env), {
+      schemaVersion: 1,
+      workspaceId: `wsp_${"d".repeat(24)}`,
+      sessionId: session,
+      provider: "claude",
+      projectId: "prj_loopsummary0001",
+      branch: "lervo/loop-summary",
+      conversationMode: "native",
+      argumentDigest: `sha256:${"0".repeat(64)}`,
+      settingsDigest: null,
+      mcpConfigDigest: null,
+      preparedAt: new Date().toISOString(),
+      agentId,
+    });
+    const queue = (prompt: string) =>
+      queueTerminalOwnerTurn({
+        root,
+        provider: "claude",
+        providerSessionId: session,
+        prompt,
+        workspaceBinding: null,
+        now: new Date(),
+      });
+    expect(await queue(summary.text)).toBe(true);
+    const [stored] = await listQueuedInstructionCaptures(root);
+    expect(stored).toBeDefined();
+    expect(stored?.addressedAgentId).toBeUndefined();
+
+    // The owner's own words in the same session are stored as said to the agent.
+    expect(await queue("Ask me before you merge anything.")).toBe(true);
+    const addressed = (await listQueuedInstructionCaptures(root)).map((c) => c.addressedAgentId);
+    expect(addressed).toHaveLength(2);
+    expect(addressed.filter((id) => id === agentId)).toHaveLength(1);
   });
 
   it("reads as delivered to owner-feedback capture and to transcript recovery", async () => {
