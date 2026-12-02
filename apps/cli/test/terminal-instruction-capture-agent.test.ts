@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
-import { listQueuedInstructionCaptures } from "@lervo/repository-knowledge-runtime";
+import { findOwnerTurns, listQueuedInstructionCaptures } from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { requireOwnerTerminal } from "../src/agent-memory-caller.js";
@@ -79,6 +79,14 @@ describe("owner turns addressed to an agent (ADR-0693 decision 2)", () => {
       "[Lervo room] From Orin (Adversarial Reviewer):\nYou pushed without running tests; don't.";
     expect(await queue(root, envelope)).toBe(false);
     expect(await listQueuedInstructionCaptures(root)).toEqual([]);
+    // An agent that records a rule cannot quote it as the owner's words either.
+    expect(
+      await findOwnerTurns(root, ["You pushed without running tests; don't."], new Date()),
+    ).toBeNull();
+    expect(await queue(root, "You pushed without running tests; don't.")).toBe(true);
+    expect(
+      await findOwnerTurns(root, ["You pushed without running tests; don't."], new Date()),
+    ).not.toBeNull();
   });
 
   it("never queues Lervo's paused-exchange summary", async () => {

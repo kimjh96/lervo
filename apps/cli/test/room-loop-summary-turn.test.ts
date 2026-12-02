@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 
 import type { HostedDecodedEvent, HostedTranscriptItem } from "@lervo/adapter-contract";
 import { applyInitPlan, createInitPlan } from "@lervo/project";
-import { listQueuedInstructionCaptures } from "@lervo/repository-knowledge-runtime";
+import { findOwnerTurns, listQueuedInstructionCaptures } from "@lervo/repository-knowledge-runtime";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
@@ -190,6 +190,7 @@ describe("a stopped loop's summary is never the owner's turn", () => {
       });
     expect(await queue(summary.text)).toBe(false);
     expect(await listQueuedInstructionCaptures(root)).toEqual([]);
+    expect(await findOwnerTurns(root, [summary.text], new Date())).toBeNull();
 
     // The owner's own words in the same session are stored as said to the agent.
     expect(await queue("Ask me before you merge anything.")).toBe(true);
