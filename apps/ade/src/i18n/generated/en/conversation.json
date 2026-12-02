@@ -1844,6 +1844,16 @@
       "value": "activity"
     }
   ],
+  "conversation.working.announce": [
+    {
+      "type": 0,
+      "value": "Working: "
+    },
+    {
+      "type": 1,
+      "value": "names"
+    }
+  ],
   "conversation.working.chipCount": [
     {
       "type": 1,
@@ -2020,16 +2030,6 @@
     {
       "type": 0,
       "value": "Needs you"
-    }
-  ],
-  "conversation.working.open": [
-    {
-      "type": 1,
-      "value": "shown"
-    },
-    {
-      "type": 0,
-      "value": ", show every agent"
     }
   ],
   "conversation.working.other": [

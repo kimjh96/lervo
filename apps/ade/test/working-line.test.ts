@@ -153,6 +153,18 @@ describe("the working line with many agents (option B, owner, 2026-12-02)", () =
     expect(fittedStage(widths, 624, 2)).toBe(1);
   });
 
+  it("unfolds when the window widens after a fold (Bora, #944)", () => {
+    const widths = [700, 600, 500, 400];
+    // Narrowed to 344 px, the line shows its last stage.
+    const folded = fittedStage(widths, 344, null);
+    expect(folded).toBe(3);
+    // Widened to 724 px, it steps back to the fullest stage, with 24 px to spare.
+    expect(fittedStage(widths, 724, folded)).toBe(0);
+    // Widened only to 520 px, short of 24 px to spare for the 500 px stage, it holds; at 524 it steps.
+    expect(fittedStage(widths, 520, folded)).toBe(3);
+    expect(fittedStage(widths, 524, folded)).toBe(2);
+  });
+
   it("leaves off the agents the shown team does not name", () => {
     const unnamed = agent(null, "Thinking");
     expect(read(lineShapeOf([yuna, unnamed]))).toBe("Thinking");

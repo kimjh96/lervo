@@ -62,7 +62,11 @@ export function WorkingAgents(props: {
   const background = props.background;
   return (
     <div className={styles.place}>
-      <div ref={row} className={styles.row} role="status">
+      {/* Read aloud only when who is on the line changes, never at each new activity. */}
+      <span className={styles.announce} role="status">
+        <Announcement agents={props.agents} />
+      </span>
+      <div ref={row} className={styles.row}>
         <span className={styles.dot} aria-hidden="true" />
         <span ref={own} className={styles.own}>
           {/* motion: Working status */}
@@ -129,6 +133,8 @@ function useFittedStage(key: string) {
     const shapes = measured.current;
     if (line === null || shapes === null) return;
     // The observer answers once it starts and again with each change, before the frame paints.
+    // The room is the whole row's: each laid-out stage holds the dot and the background part too,
+    // so nothing is taken off its width. The row fills the line, so widening the window grows it.
     const observer = new ResizeObserver(() => {
       const room = line.clientWidth;
       const widths = [...shapes.children].map((each) => each.getBoundingClientRect().width);
@@ -154,6 +160,24 @@ export function fittedStage(widths: readonly number[], room: number, shown: numb
   if (shown === null || first >= shown) return first;
   const roomy = widths.findIndex((width) => width + STEP_BACK_PX <= room);
   return roomy === -1 || roomy > shown ? shown : roomy;
+}
+
+/** Who is on the line, in its order, such as "Working: Yuna, Orin · Needs you, Juno". */
+function Announcement(props: { agents: readonly LineAgent[] }) {
+  const intl = useIntl();
+  const entries = orderedAgents(props.agents).map((agent) =>
+    agent.needsYou
+      ? intl.formatMessage(
+          { id: "conversation.working.agent" },
+          {
+            name: agent.name ?? "",
+            activity: intl.formatMessage({ id: "conversation.working.needsYou" }),
+          },
+        )
+      : (agent.name ?? ""),
+  );
+  const names = new Intl.ListFormat(intl.locale, { type: "unit", style: "short" }).format(entries);
+  return <FormattedMessage id="conversation.working.announce" values={{ names }} />;
 }
 
 /** One form of the line: its names, then the chip and the states it counts. */
@@ -259,23 +283,17 @@ function Chip(props: {
   onToggle: () => void;
   measuring: boolean;
 }) {
-  const intl = useIntl();
   const known = useAgentStore((store) => store.agents);
   const marks = props.chip.agents
     .slice(0, CHIP_MARKS)
     .flatMap((agent) => known.filter((candidate) => candidate.agentId === agent.agentId));
   const count = props.chip.agents.length;
-  // The chip's name starts with its visible words, so a spoken command finds it.
-  const shown = props.more
-    ? intl.formatMessage({ id: "conversation.working.chipMore" }, { count })
-    : intl.formatMessage({ id: "conversation.working.chipCount" }, { count });
   return (
     <button
       type="button"
       tabIndex={props.measuring ? -1 : undefined}
       className={styles.chip}
       aria-expanded={props.open}
-      aria-label={intl.formatMessage({ id: "conversation.working.open" }, { shown })}
       onClick={props.onToggle}
     >
       {/* motion: Working status */}

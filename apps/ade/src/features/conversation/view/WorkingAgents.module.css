@@ -31,6 +31,16 @@
   display: contents;
 }
 
+/* Read by assistive technology when who is on the line changes, never shown. */
+.announce {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+
 .dot {
   flex: none;
   width: var(--size-dot-default);
