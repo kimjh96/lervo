@@ -72,7 +72,13 @@ The commitments, the owed answers, and the records are in three stores, so one t
 3. **Write** all new records and `plan.work.adopted`, with the digests, in one event store transaction. If number and content do not match what was read, nothing is written.
 4. **Check** the digests against the sources once more. A source that changed is read again and what is missing is added.
 
-Until step 3 is written the old rules decide, and after it only records do. A stop at any point is continued from step 1. An ID comes from the old record's ID, so twice is the same. Nobody is called: records show with each agent's next turn, and in the lead's and owner's lists at once. Nothing old is deleted.
+**One authority.** The old rules end at step 1, because the new release does not contain them. From there only records decide. An old record that has not moved yet waits; nobody acts on it, so it never has two owners.
+
+**Messages during the move.** The move runs when the core starts, before it delivers anything. Messages that arrive until step 4 ends are kept on disk in the order they came. Then each owner message starts or joins a record (rule 1), and agents' messages are text. Each kept message has an ID, so a stop in the middle neither loses nor repeats one.
+
+**If the move fails,** the kept messages go out and new work goes on as records. The old records stay where they are, the owner's list says what has not moved and why, and the next start tries again.
+
+A stop at any point is continued from step 1. An ID comes from the old record's ID, so twice is the same. Nobody is called: records show with each agent's next turn, and in the lead's and owner's lists at once. Nothing old is deleted.
 
 ## Size
 
@@ -94,7 +100,7 @@ Of item 6 the checks of local Git stay. The pull request must remove more than i
 
 ## Turns started on 2026-12-02
 
-860 turns were started by a teammate's message or by Lervo between 00:00Z and 09:36Z. Every 11th, 78 in all, was read and labelled by hand.
+860 turns were started by a teammate's message or by Lervo between 00:00Z and 09:36Z. Every 11th, 78 in all, was read and labelled by hand. [The list of the 78](../../evidence/operations/started-turns-2026-12-02.md) has no labels, so that Orin can label them alone.
 
 | The turn was started by                                           | Before | After                                                                |
 | ----------------------------------------------------------------- | ------ | -------------------------------------------------------------------- |
@@ -117,8 +123,11 @@ Turns the owner started are not among the 860. Of the owner's 44 in this project
 4. **Restart and lost notices** in every state: each call is delivered once.
 5. **No GitHub.** Every test runs with a `gh` that fails the test when started, network sockets refused, and no remote. A second test reads the imports: no module of this flow or of memory reaches the forge.
 6. **No polling.** No timer while nothing changes (ADR-0602).
-7. **Moving** a copy of this Mac's stores, with a write during each step and a kill after each: number and content match, twice is the same, no turn starts.
+7. **Moving** a copy of this Mac's stores, with a write and an owner message during each step, and a kill after each: number and content match, twice is the same, no turn starts.
 8. **Several things at once.** The owner gives several pieces of work in one message and does not speak again: all are done.
 9. **A short question** uses one turn, and the count of forgotten "done" is reported.
 10. **Rule 2.** An agent that stops, a requester that stays silent, a question asked twice, and a result sent back twice with nothing new each go up, and end in the owner's list.
-11. **Settings.** A user's command on the same line, in the same group, and a comment all survive byte for byte.
+11. **Work without a commit** closes with what really ended it, the final message, and no commit or release is asked for.
+12. **Work given to oneself** closes without a call.
+13. **Nearly the same request** makes a second record; an identical one does not.
+14. **Settings.** A user's command on the same line, in the same group, and a comment all survive byte for byte.

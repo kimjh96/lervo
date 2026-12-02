@@ -62,9 +62,9 @@ It is today's plan item, made wider, in the same event store.
 
 The agent writes its message as always; the command says only what changed.
 
-- **`lervo work assign`** gives work to an agent, or to oneself. The same work asked of the same agent twice is shown as the record that exists, and no second one is made.
-- **`lervo work done`** gives the result, with a commit or without. When the requester's turn **ends normally** and it did not send the result back, the record closes. A turn that failed, was interrupted, or was cut off closes nothing. A result for the owner closes at once. `--problem` marks a result that found one, such as a review that asks for changes.
-- **`lervo work ask`** asks any agent above, directly, on the same record.
+- **`lervo work assign`** gives work to an agent, or to oneself. When the same requester gives the same agent, in the same conversation, work whose `title` and `doneWhen` match an open record letter for letter, the open record is shown and no second one is made. Anything less than identical is separate work.
+- **`lervo work done`** gives the result, with a commit or without. When the requester's turn **ends normally** and it did not send the result back, the record closes. A turn that failed, was interrupted, or was cut off closes nothing. A result for the owner closes at once. So does a result for oneself, and it calls nobody. `--problem` marks a result that found one, such as a review that asks for changes.
+- **`lervo work ask`** asks any agent above, directly, on the same record. Only this command is a question: a turn that ends after it has not stopped, so rule 2 does not give the record back to the asker.
 - **`lervo work return`** gives the answer, or sends a result back.
 - **`lervo work drop`** cancels, or puts aside. What waited for it goes on.
 
