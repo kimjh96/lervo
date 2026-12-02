@@ -4,8 +4,8 @@ import { useIntl } from "react-intl";
 
 import type { ApplicationCommands, SessionHost } from "../../../ports";
 import { useAgentStore } from "../../agents";
-import { useWorkspaceStore, visibleStatus } from "../../workspaces";
-import { activityOf } from "../model/activity";
+import { useWorkspaceStore } from "../../workspaces";
+import { activityOf, onWorkingLine } from "../model/activity";
 import { mentionablesOf } from "../model/mentionables";
 import { loadRoomAnswers } from "../model/room-answers";
 import { RoomMembers } from "../model/room-members";
@@ -137,7 +137,7 @@ export function useRoom(input: {
       workingLineOf({
         lead: lead === null ? null : { name: leadName, activity: lead },
         members: Object.values(lanes)
-          .filter((lane) => visibleStatus(statuses[lane.sessionId]) === "working")
+          .filter((lane) => onWorkingLine(statuses[lane.sessionId], activities[lane.sessionId]))
           .map((lane) => ({
             name: nameOf(lane.agentId),
             activity: activityText(intl, activityOf(lane.window, activities[lane.sessionId])),

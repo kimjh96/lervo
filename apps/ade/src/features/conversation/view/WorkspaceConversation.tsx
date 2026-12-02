@@ -1,22 +1,19 @@
 import type { ImageMark } from "@lervo/session-host-contract";
 import { useMemo, useState } from "react";
 import { useIntl } from "react-intl";
-import { useShallow } from "zustand/react/shallow";
 
 import { type PreparedImage, useApplicationCommands, useSessionHost } from "../../../ports";
 import { useHostKnows } from "../../connection";
 import { isRunning, useWorkspaceStore, visibleStatus } from "../../workspaces";
-import { activityOf } from "../model/activity";
 import { ConversationController } from "../model/controller";
 import { remember, sentImages } from "../model/images";
 import { laneOf } from "../model/questions";
 import type { ConversationSource } from "../model/source";
 import { StandInConversation } from "../model/stand-in-conversation";
-import { useConversationStore } from "../model/store";
 import { turnSummarizer } from "../model/turn-summaries";
 import { startNotices } from "./StartNotice";
 import { ConversationPane } from "./ConversationPane";
-import { activityText } from "./messages";
+import { useLeadActivity } from "./lead-activity";
 import { useRoom } from "./room";
 
 /** How far before the send a reply's item may be stamped, by the core's clock. */
@@ -70,12 +67,6 @@ export function WorkspaceConversation(props: {
   const room = useRoom({ host, commands, workspaceId, sessionId });
   const working = useWorkspaceStore(
     (store) => sessionId !== null && visibleStatus(store.statuses[sessionId]) === "working",
-  );
-  const sessionActivity = useWorkspaceStore((store) =>
-    sessionId === null ? undefined : store.activities[sessionId],
-  );
-  const activity = useConversationStore(
-    useShallow((store) => activityOf(store.window, sessionActivity)),
   );
   const starting = sessionId === null;
   // Only a session host that knows `session.interrupt`, and a core that advertises
@@ -131,11 +122,7 @@ export function WorkspaceConversation(props: {
       throw failure;
     }
   };
-  const label = activityText(
-    intl,
-    starting ? { kind: "starting" } : stopping ? { kind: "stopping" } : activity,
-  );
-  const workingLine = room.workingLine(starting || working ? label : null);
+  const workingLine = room.workingLine(useLeadActivity({ sessionId, stopping }));
   // Only a core that advertises `decoder.questions` shows choices and answers them, through a
   // session host that knows `session.answer`. A joined agent's question goes to its own session.
   const hostAnswers = useHostKnows("answers");

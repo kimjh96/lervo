@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { pieces, reply } from "../harness/streaming/reply";
 import { ConversationController } from "../src/features/conversation/model/controller";
 import { useConversationStore } from "../src/features/conversation/model/store";
-import { activityOf } from "../src/features/conversation/model/activity";
+import { activityOf, onWorkingLine } from "../src/features/conversation/model/activity";
 import { activityText } from "../src/features/conversation/view/messages";
 import { everyMessage } from "./every-message";
 import { createIntl } from "react-intl";
@@ -187,6 +187,17 @@ describe("the agent's activity", () => {
     ).toEqual({ kind: "retrying", attempt: 4, maxAttempts: 10, delayMs: 30_000 });
     // A session that only works leaves it to the items.
     expect(activityOf(writing, { state: "working" })).toEqual({ kind: "writing" });
+  });
+
+  it("shows a session on the working line while it works, or while it compacts at rest", () => {
+    // Bora, #942: with the divider gone, a compaction outside a turn showed nowhere.
+    expect(onWorkingLine("working", undefined)).toBe(true);
+    expect(onWorkingLine("idle", { state: "compacting" })).toBe(true);
+    expect(onWorkingLine("idle", undefined)).toBe(false);
+    expect(onWorkingLine("idle", { state: "retrying", attempt: 2 })).toBe(false);
+    expect(onWorkingLine("idle", { state: "waiting" })).toBe(false);
+    const intl = createIntl({ locale: "en", messages: everyMessage });
+    expect(activityText(intl, activityOf(window([]), { state: "compacting" }))).toBe("Compacting");
   });
 
   it("words each activity briefly, naming a retry's wait only once it can be read", () => {
