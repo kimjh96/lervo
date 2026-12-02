@@ -1,88 +1,82 @@
-# Work records: events, the move of old records, and verification
+# Work records: events, the move of old records, and tests
 
 Status: `planned`
 As of: 2026-12-02
 
-The contract of [ADR-0700](../../decisions/coordination/work-records/0700-keep-one-record-for-one-piece-of-work.md).
+The contract of [ADR-0700](../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md).
 
-## Events, privacy, and failure meaning
+## Events
 
-All at the next event schema version. Every event carries `itemId`, `revision`, and `occurredAt`.
+All at the next event schema version, each with `itemId`, `revision`, and `occurredAt`.
 
-| Event                        | Other fields                                             | Meaning                                     |
-| ---------------------------- | -------------------------------------------------------- | ------------------------------------------- |
-| `plan.item.assigned`         | `holder`, `requester`, `workspaceId`, `doneWhen`, `by`   | The holder was set or changed               |
-| `plan.item.moved`            | `state`, `after`, `by`                                   | The state or what it waits for changed      |
-| `plan.item.committed`        | `commits`                                                | The holder's new commits                    |
-| `plan.item.review_requested` | `reviewId`, `reviewer`, `commit`                         | A review record opened                      |
-| `plan.item.reviewed`         | `reviewId`, `reviewer`, `commit`, `verdict`              | The verdict                                 |
-| `plan.item.reported`         | `turnDigest`                                             | A result without its own evidence           |
-| `plan.item.accepted`         | `by`, `verdict` (`accepted`, `returned`)                 | The requester's answer                      |
-| `plan.item.delivered`        | `deliveryId`, `providerSessionDigest`                    | The turn reached its holder                 |
-| `room.mention.settled`       | `mentionId`, `outcome` (`answered`, `handed`, `stalled`) | A request closed                            |
-| `plan.work.adopted`          | Counts per kind, read and written                        | Old records moved; records decide from here |
+| Event                | Other fields                                                                      | Meaning                                     |
+| -------------------- | --------------------------------------------------------------------------------- | ------------------------------------------- |
+| `plan.work.assigned` | `holder`, `requester`, `parent`, `after`, `doneWhen`, `workspaceId`, `by`         | The record has a holder, or a new one       |
+| `plan.work.moved`    | `with`, `reason` (`asked`, `answered`, `returned`, `unfinished`, `cut_off`), `by` | It is the other side's move                 |
+| `plan.work.result`   | `commit`, `verdict`, `messageDigest`                                              | The holder gave a result                    |
+| `plan.work.called`   | `callId`, `providerSessionDigest`                                                 | The call reached its session                |
+| `plan.work.adopted`  | Counts by kind, read and written                                                  | Old records moved; records decide from here |
 
-`plan.item.closed` gains `file` and `item` evidence. `agent.commitment.*` events stay readable and are no longer written.
+`plan.item.closed` gains the record's result as evidence. `agent.commitment.*`, `room.mention.*`, and `room.exchange.*` stay readable and are no longer written.
 
-**Privacy.** Titles and `doneWhen` pass the sanitizer that plan titles pass today: one line, at most 240 characters, no secret and no home path. Agents are IDs. Message text stays in the transcripts.
+**Privacy.** `title` and `doneWhen` pass the sanitizer plan titles pass today. Agents are IDs. Message text stays in the transcripts and is found by its digest.
 
-**Failure meaning:**
+**Failure meaning.**
 
-- `plan_item_changed`: the record moved on since it was read. The command prints it as it is now.
-- `plan_item_cycle`: the wait would be a circle. The command prints the circle.
-- `plan_item_wait_unnamed`: a block that names no record.
-- `review_not_covering`: the landed commit is not what was approved.
-- `work_undelivered`: no session took a turn. The owner's list shows it until one does.
-- `work_unchecked`: the gate could not read the records. The turn ends, the miss is recorded, and the next turn names it.
+- `work_changed`: the record moved on since it was read; the command prints it as it is now.
+- `work_upward`: the receiver is above the caller in the chain of requests, or held this work before.
+- `work_circle`: the link would be a circle; the command prints it.
+- `work_open_children`: children are open.
+- `work_not_approved`: the commit is not the one that was approved.
+- `work_unreachable`: no session took the call yet; shown in the owner's list.
+- `work_unchecked`: the records could not be read. The turn ends, the miss is recorded, and the next turn names it. Nothing is closed on an unchecked turn.
 
-## Moving the old records
+## Reading
 
-| Old record                                  | Becomes                                                                             |
-| ------------------------------------------- | ----------------------------------------------------------------------------------- |
-| Commitment that waits on nothing            | Work, `parked`, same holder, requester the conversation's lead                      |
-| Commitment waiting for an agent's answer    | Work, `blocked` on that request                                                     |
-| Commitment waiting on a pull request or tag | Work, `parked`, with the old wait kept as text                                      |
-| Commitment half handed over                 | One work record, held by the receiver                                               |
-| Owed answer                                 | Request; it no longer expires                                                       |
-| Open or in-progress plan item               | Unchanged, with no holder, so no gate reads it                                      |
-| Closed item, its evidence                   | Unchanged                                                                           |
-| Assignment                                  | Unchanged; it says which files are being edited and nothing about who does the work |
+Lists are read through one projection, advanced from its last event and rebuilt when it does not match the store.
 
-- **All or nothing.** One transaction in the event store writes every record and then `plan.work.adopted`, which names how many of each kind it read and wrote. The counts must be equal or nothing is written.
-- **One authority at every moment.** Before that event the old gate and the old owed answers decide. After it only records do. No moment has both or neither.
-- **Old processes.** The new events need the next event schema version. It is activated only when every reader on the host supports it, so a process from 0.80.0 cannot keep writing the old way beside the new one.
-- **Running it twice** changes nothing: a record's ID comes from the old record's ID.
-- **Nothing is deleted or rewritten.** The old commitments stay in the knowledge store, readable and inert. Owed answers stay in the routing file until the event is written. If release 2 has to be taken back, they are still there.
-- **No flood of turns.** Moved work starts `parked`, and each conversation's lead gets one turn that lists it and chooses what to start. A lead that leaves the list undecided is refused at its `Stop` like any other holder: the list is one work record held by the lead.
-- **What cannot be moved**, such as an entry that does not parse or a holder that is not on the team, stops nothing else. It becomes a work record held by the lead, with the reason.
+## Moving old records
 
-## Review rules
+| Old record                                      | Becomes                                                                    |
+| ----------------------------------------------- | -------------------------------------------------------------------------- |
+| Commitment an agent recorded itself             | Record: same holder, requester the conversation's lead, with the requester |
+| Commitment the AI guessed                       | Plan item without a holder, marked as a guess                              |
+| Commitment waiting on a pull request, CI or tag | As above, with the old wait kept as text                                   |
+| Commitment half handed over                     | One record, held by the receiver                                           |
+| Owed answer                                     | Record "answer <sender>", held by the agent that owes it                   |
+| Message held by a stopped loop                  | Text, shown with its reader's next turn                                    |
+| Plan item, open or closed                       | Unchanged, without a holder                                                |
+| Assignment                                      | Unchanged; it says which files are edited, not who does the work           |
+| One that cannot be read                         | Record with the lead, naming what could not be read                        |
 
-- **Approval is for one commit.** The work finishes with a commit that contains the approved one. When later commits on the branch are not merges from the base, the record names them and the review opens again for the new commit.
-- **A merge that rewrites commits.** When the approved commit is not an ancestor, Lervo compares the patch of the approved range with the patch that landed. Equal passes. Anything else is `review_not_covering`: the review opens again, or the requester accepts the difference, which is recorded with its name.
-- **Reviewer and holder are different agents.** When the only reviewer retires, the record returns to the requester to name another.
-- **Several reviewers** are several review records. The work continues when all have answered.
+- **One write.** All records and `plan.work.adopted` are one transaction. If what was read and what would be written do not match in number and content, nothing is written. A stop halfway leaves the old state.
+- **One authority.** Before that event the old rules decide, after it only records do. The new schema version is active only when every reader on the host supports it, so 0.80.0 cannot write beside it.
+- **Twice is the same.** A record's ID comes from the old record's ID.
+- **Nobody is called.** Moved records are shown with each agent's next turn, and the lead's and the owner's lists show them at once.
+- **Nothing old is deleted.** If release 2 is taken back, the old records are still there.
 
-## What GitHub is for
+## Measurement on 2026-12-02
 
-GitHub is where code is pushed. Nothing in this decision calls it. These go away:
+860 turns were started by a teammate's message or by Lervo between 00:00Z and 09:36Z. Every 11th, 78 in all, was read and labelled by hand by the table of calls. The method judges what each message asked of the agent it woke.
 
-- waking on a pull request, its CI, its reviews, or a tag, and the once-a-minute forge poll;
-- closing a commitment because a pull request merged, and pull requests as evidence;
-- pull request state in waited messages;
-- closing a plan item by pull request number;
-- the hooks that watch an agent's forge commands;
-- `lervo agent commitment`, and the instructions that tell an agent to record a wait on a pull request.
+| The woken turn                                                       | Of 78 | Under this decision |
+| -------------------------------------------------------------------- | ----- | ------------------- |
+| Work given, result, question, sent back, or a wait that ended        | 52    | Called              |
+| Acknowledgement, copy, correction, or status                         | 17    | Not called          |
+| "Lervo stopped a loop"                                               | 5     | Gone                |
+| Lervo's retry of an unfinished check of changes, outside this design | 4     | Unchanged           |
 
-Two uses stay because they are not this flow: knowledge publication by pull request, which is an owner rule, and the sweep of finished conversations, which works without it.
+So 22 of 78 turns, 28%, would not start: about 240 of 860. The sample's error is about 10 points either way. In 9 more of the 52, the agent answered that the thing was already done; a record would have shown that to the sender, so at most 40% would not start. That second figure is a guess about behaviour, not a measurement.
 
-**The test that fails on a call.** The assign, continue, review, finish, loop, and migration tests run with a `gh` that fails the test when started and with network sockets refused. A second test reads the imports: only the publication modules and the sweep may reach the forge modules or start `gh`.
+14 of the 78 woke an agent by an `@Name` that gave no work. That is the number ADR-0700 uses for the question before a turn ends.
 
-## Verification of stage 1
+## Tests
 
-1. **Rules over random commands**: one next actor, one holder, no circle. At least 10,000 sequences, with two processes writing at once and a process killed at each write.
-2. **Today's records**: the loop that began 00:11Z is stopped. The 20 wrong stops of 2026-12-02 are not. Old turns have no record events, so the replay makes them from each turn's commits, verdicts, and closed items. What it makes is listed in the test, so it can be disputed.
-3. **A repository without GitHub**, or any remote: assign, review, return, approve, finish with and without a commit, hand over, block and continue, end to end, with the failing `gh`.
-4. **Restart**: the core and the session host are killed in each state, and each ready record is delivered once.
-5. **Moving**: a copy of this Mac's stores is moved. Counts match, running it twice is the same, a kill in the middle leaves the old state, and no more than one turn per conversation starts.
-6. **Removing a feature shows a gap**: it is written in the room first, and nothing is built in its place.
+1. **Real work.** Several agents do real work in a test conversation with the new build before any release: assign, work, review, send back, approve, land, and one that stops early.
+2. **Acknowledgements.** The 00:11Z loop is replayed: it ends at the first answer. The 20 wrong stops: nothing stops, because nothing can.
+3. **Random commands.** 10,000 sequences, two processes writing at once, one killed at every write: one holder, `with` always set, no circle, nothing goes upward, every open record reaches an agent or the owner.
+4. **Restart** in every state: each call is delivered once.
+5. **No GitHub.** Every test runs with a `gh` that fails the test when started and network sockets refused, in a repository without a remote. A second test reads the imports: only knowledge publication may reach the forge.
+6. **No polling.** The idle test of ADR-0602 holds: no timer while nothing changes.
+7. **Moving** a copy of this Mac's stores: numbers and content match, twice is the same, a kill halfway leaves the old state, no turn starts.
+8. **Size.** The pull request removes more lines than it adds.
