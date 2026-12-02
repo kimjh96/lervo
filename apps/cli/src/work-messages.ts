@@ -8,7 +8,7 @@ import type { OwnerMessage } from "./work-room.js";
 export interface OwnerMessagePorts {
   /** Absent, messages are kept in memory alone. */
   readonly arrivals?:
-    Pick<WorkArrivals, "left" | "keep" | "settled" | "unsure" | "later"> | undefined;
+    Pick<WorkArrivals, "left" | "leftUnread" | "keep" | "settled" | "unsure" | "later"> | undefined;
   newItemId(): string;
   contextOf(sessionId: string): Promise<RoomContext | null>;
   /** Records the message, once. */
@@ -97,6 +97,8 @@ export class OwnerMessages {
     for (const { itemId, sessionId } of await arrivals.left) all.set(itemId, sessionId);
     const of = new Set<string>();
     for (const [itemId, sessionId] of all) if (await this.isOf(sessionId, key)) of.add(itemId);
+    // Messages a core before this one left may be among them, unmarked.
+    if (arrivals.leftUnread) return false;
     for (const itemId of of) if (this.marks.get(itemId) !== "message") this.marks.set(itemId, what);
     if (of.size === 0) return true;
     return arrivals.later(of, what).then(

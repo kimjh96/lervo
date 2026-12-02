@@ -18,6 +18,7 @@ import {
   isHostedLaunchRecord,
 } from "./hosted-launch-records.js";
 import { keepOldRoomMessages, oldRoomMessagesPath } from "./old-room-messages.js";
+import { readHeldMessage } from "./room-held-text.js";
 import { copyOldRoom, oldRoomCopiesPath, readOldRoomCopies } from "./old-room-copies.js";
 import { roomRoutingPath } from "./old-room-state.js";
 import { unreadableArrivals, workArrivalsPath } from "./work-arrivals.js";
@@ -39,7 +40,7 @@ export function workMovePorts(environment: NodeJS.ProcessEnv = process.env): Wor
     repositories: () => listRegisteredRepositories(defaultRepositoryRegistryPath()),
     launches: () => everyLaunch(hostedLaunchRecordsPath(environment)),
     room: () => readOldRoomCopies(oldRoomCopiesPath(environment)),
-    keep: (room) => keepOldRoomMessages(oldRoomMessagesPath(environment), room),
+    keep: (room) => keepOldRoomMessages(oldRoomMessagesPath(environment), room, readHeldMessage),
     commitments: (root) => withKnowledgeStoreAt(root, readOldCommitments),
     names: async (root) =>
       new Map(
