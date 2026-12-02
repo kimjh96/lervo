@@ -3,7 +3,10 @@
 // when the window widens, an opened list stays open while an agent's activity changes, and the row
 // keeps one height. Fonts differ between machines, so no check names a width in pixels.
 //
-//   pnpm exec playwright-core install webkit
+// Without the setting below, the install also removes browsers in the shared folder that it takes
+// for unused, such as another tool's.
+//
+//   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright-core install webkit
 //   node scripts/check-layout.mjs
 /* global document, getComputedStyle, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
@@ -145,6 +148,26 @@ const checks = {
         LIST,
         { timeout: 5000 },
       );
+      await page.keyboard.press("Escape");
+      await listsBecome(page, 0);
+    }
+  },
+
+  "an opened list never runs past the line, however long its words": async (page) => {
+    const command = "pnpm --filter everything run verify ".repeat(12);
+    for (const width of [NARROW, 664, 720]) {
+      await resize(page, width);
+      await show(page, { agents: 0 });
+      await show(page, { agents: 1, background: 2, command });
+      await page.locator(PART).click();
+      await listsBecome(page, 1);
+      const past = await page.evaluate(
+        ([list, row]) =>
+          document.querySelector(list).getBoundingClientRect().right -
+          document.querySelector(row).getBoundingClientRect().right,
+        [LIST, ROW],
+      );
+      assert.ok(past <= 0.5, `at ${width} px it runs ${past} px past the line`);
       await page.keyboard.press("Escape");
       await listsBecome(page, 0);
     }

@@ -15,7 +15,7 @@
 //   node scripts/measure-streaming.mjs capture <output directory> <label>=<directory>...
 //
 // `build` builds the working tree's page into a directory, so one built from another revision
-// compares against it. It needs Playwright's WebKit: `pnpm exec playwright-core install webkit`.
+// compares against it. It needs Playwright's WebKit; `check-layout.mjs` says how to install it.
 // `LERVO_PLAYWRIGHT` names another directory of `playwright-core`.
 /* global document, requestAnimationFrame -- the functions handed to the page run in it */
 import { execFileSync } from "node:child_process";

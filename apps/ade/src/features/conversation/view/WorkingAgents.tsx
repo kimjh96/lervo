@@ -17,6 +17,7 @@ import {
   type LineGroup,
   type LineShape,
   type LineStage,
+  lineWorks,
   orderedAgents,
   pinned,
 } from "../model/working-line";
@@ -62,6 +63,7 @@ export function WorkingAgents(props: {
   // The list closes with the chip that opened it, so a later fold never opens it unasked; words not
   // measured yet never close it.
   if (open === "agents" && listCloses(fresh, stage?.form.chip != null)) setOpen(null);
+  const works = lineWorks(props.agents);
   const background = props.background;
   if (open === "background" && background === null) setOpen(null);
   const toggle = (list: "agents" | "background") => () =>
@@ -73,7 +75,8 @@ export function WorkingAgents(props: {
         <Announcement agents={props.agents} />
       </span>
       <div ref={row} className={styles.row}>
-        <span className={styles.dot} aria-hidden="true" />
+        {/* motion: Working status */}
+        {works ? <span className={styles.dot} aria-hidden="true" /> : null}
         <span ref={parts} className={styles.own}>
           {/* motion: Working status */}
           {stage === undefined ? null : (
@@ -93,7 +96,8 @@ export function WorkingAgents(props: {
         <span ref={measured} className={styles.measure} aria-hidden="true">
           {stages.map((candidate) => (
             <span key={stageKey(candidate)} className={styles.candidate}>
-              <span className={styles.dot} />
+              {/* motion: Fixed parts */}
+              {works ? <span className={styles.dot} /> : null}
               <Form form={candidate.form} open={false} onToggle={toggle("agents")} measuring />
               {/* motion: Fixed parts */}
               {background === null || candidate.background === null ? null : (
@@ -164,7 +168,13 @@ function Form(props: {
   const { form } = props;
   const lead = form.named[0];
   if (form.alone === true && lead !== undefined)
-    return <span className={lead.needsYou ? styles.waits : styles.works}>{lead.activity}</span>;
+    return (
+      <span className={lead.needsYou ? styles.waits : styles.works}>
+        {/* motion: Working status */}
+        {lead.needsYou ? <span className={styles.attention} aria-hidden="true" /> : null}
+        {lead.activity}
+      </span>
+    );
   return (
     <>
       <Named agents={form.named} />
