@@ -44,31 +44,12 @@
   color: var(--color-text-secondary);
 }
 
-/* The part's words in the working line's three forms; the line's width shows one, as it does the
-   agents' (spec-b "Forms"). The words end in an ellipsis before the row would overflow. */
+/* The last resort: where even the line's last stage does not fit, as beside the chip at a narrow
+   width, the part's words end in an ellipsis instead of being cut mid-word. */
 .label {
-  display: none;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-@container (width >= 600px) {
-  .label[data-width="full"] {
-    display: block;
-  }
-}
-
-@container (480px <= width < 600px) {
-  .label[data-width="mid"] {
-    display: block;
-  }
-}
-
-@container (width < 480px) {
-  .label[data-width="compact"] {
-    display: block;
-  }
 }
 
 .caret {
