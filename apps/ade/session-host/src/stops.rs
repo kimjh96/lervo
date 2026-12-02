@@ -48,6 +48,15 @@ impl<C: Core> Host<C> {
         self.room.turns.stop(session.as_str());
         let turn = self.room.turns.turn(session.as_str());
         let brake = handle.brake();
+        // A turn the core is still asked for has nothing in the provider: the asking ends, and the
+        // provider is never ended for it.
+        let given = turn.is_some_and(|turn| self.room.turns.given(session.as_str(), turn));
+        if turn.is_some()
+            && !given
+            && let Some(brake) = &brake
+        {
+            brake.abandon();
+        }
         match turn {
             Some(turn) => {
                 if let Some(brake) = &brake {
@@ -88,9 +97,9 @@ impl<C: Core> Host<C> {
             heard = &mut telling => Some(heard),
             () = std::future::ready(()) => None,
         };
-        let brake = brake.filter(Brake::armed).filter(|_| turn.is_some());
+        let brake = brake.filter(Brake::armed).filter(|_| given);
         // Without the bytes the session asks the core for them.
-        let ask = turn.is_some() && brake.is_none();
+        let ask = given && brake.is_none();
         if let Some(brake) = brake {
             brake.pull().await;
         }
@@ -142,6 +151,10 @@ impl Stopping {
             () = self.turns.ended(self.session.as_str(), self.turn) => return true,
             () = self.handle.ended() => return true,
             () = tokio::time::sleep_until(self.deadline) => {}
+        }
+        // The provider never had it, so there is nothing to end.
+        if !self.turns.given(self.session.as_str(), self.turn) {
+            return true;
         }
         let forced = match self.handle.brake() {
             Some(brake) => brake.force().await,

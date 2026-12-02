@@ -119,6 +119,7 @@ impl<D: StreamDecoder> Native<D> {
             id: number(&session),
             pressed_at_ms,
         };
+        let since = self.brake.asked();
         self.runs_ahead();
         // Kept beside the index first, so the message's marks name images `image.read` returns.
         if !images.is_empty() {
@@ -128,6 +129,8 @@ impl<D: StreamDecoder> Native<D> {
         let encoded = tokio::select! {
             biased;
             encoded = self.decoder.send_message(text, images, &message) => encoded,
+            // The owner pressed Stop while the core was asked; the provider has nothing to stop.
+            () = brake.abandoned(since) => Err(Failure::new(FailureCode::ApplicationTimeout)),
             _ = brake.forced() => Err(Failure::new(FailureCode::ApplicationTimeout)),
         };
         self.brake.arm(self.decoder.stop_input());
@@ -173,6 +176,7 @@ impl<D: StreamDecoder> Native<D> {
         if !written {
             return Err(NotGiven::Ended);
         }
+        self.given();
         self.stop_again().await;
         self.report_message(message, Phase::Written).await;
         Ok(())

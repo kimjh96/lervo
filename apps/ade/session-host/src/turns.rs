@@ -20,8 +20,9 @@ pub(crate) use ledger::{Entry, Phase};
 /// One per session host, shared by its native sessions and its delivery worker.
 pub(crate) struct Turns {
     path: PathBuf,
-    /// The sessions whose turn runs, and which of all turns of this host it is.
-    running: watch::Sender<BTreeMap<String, u64>>,
+    /// The sessions whose turn runs, which of all turns of this host it is, and whether the
+    /// provider has it yet: one that waits for the core counts as running for the core's sake.
+    running: watch::Sender<BTreeMap<String, (u64, bool)>>,
     started: AtomicU64,
     ledger: Mutex<Ledger>,
     /// One save at a time, so an older state never replaces a newer one.
@@ -43,27 +44,50 @@ impl Turns {
         (turns, unreadable)
     }
 
-    /// Records whether the session's turn runs.
+    /// Records whether the session's turn runs in its provider.
     pub(crate) fn runs(&self, session: &str, runs: bool) {
         self.running.send_modify(|running| {
             if runs {
-                let turn = || self.started.fetch_add(1, Ordering::Relaxed);
-                running.entry(session.to_owned()).or_insert_with(turn);
+                running
+                    .entry(session.to_owned())
+                    .or_insert_with(|| (self.next(), true))
+                    .1 = true;
             } else {
                 running.remove(session);
             }
         });
     }
 
+    /// Records that the session's turn runs while the core is asked for what starts it, before
+    /// the provider has anything.
+    pub(crate) fn runs_ahead(&self, session: &str) {
+        self.running.send_modify(|running| {
+            running
+                .entry(session.to_owned())
+                .or_insert_with(|| (self.next(), false));
+        });
+    }
+
+    fn next(&self) -> u64 {
+        self.started.fetch_add(1, Ordering::Relaxed)
+    }
+
     /// The session's turn that runs now, told from every other.
     pub(crate) fn turn(&self, session: &str) -> Option<u64> {
-        self.running.borrow().get(session).copied()
+        self.running.borrow().get(session).map(|(turn, _)| *turn)
+    }
+
+    /// Whether the provider has the session's turn `turn`.
+    pub(crate) fn given(&self, session: &str, turn: u64) -> bool {
+        self.running.borrow().get(session) == Some(&(turn, true))
     }
 
     /// Resolves once the session's turn `turn` no longer runs.
     pub(crate) async fn ended(&self, session: &str, turn: u64) {
         let mut running = self.running.subscribe();
-        let over = |running: &BTreeMap<_, _>| running.get(session) != Some(&turn);
+        let over = |running: &BTreeMap<_, (u64, bool)>| {
+            running.get(session).map(|(running, _)| *running) != Some(turn)
+        };
         // The sender lives as long as this.
         let _ = running.wait_for(over).await;
     }
@@ -236,8 +260,11 @@ mod tests {
     async fn tells_when_one_turn_ended_whatever_starts_next() {
         let directory = tempfile::tempdir().unwrap();
         let turns = open(&directory);
-        turns.runs("ses_a", true);
+        turns.runs_ahead("ses_a");
         let first = turns.turn("ses_a").unwrap();
+        assert!(!turns.given("ses_a", first), "the provider has nothing yet");
+        turns.runs("ses_a", true);
+        assert!(turns.given("ses_a", first), "the same turn");
         let waiting = Arc::clone(&turns);
         let ended = tokio::spawn(async move { waiting.ended("ses_a", first).await });
         tokio::task::yield_now().await;

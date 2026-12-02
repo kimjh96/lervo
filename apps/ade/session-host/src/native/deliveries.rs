@@ -85,6 +85,11 @@ impl<D: StreamDecoder> Native<D> {
     /// The turn counts as running before the core hears of it, so a core that asks what runs in
     /// between is told.
     pub(super) fn runs_ahead(&self) {
+        self.room.turns.runs_ahead(self.fanout.session().as_str());
+    }
+
+    /// The provider has the turn that was asked for.
+    pub(super) fn given(&self) {
         self.room.turns.runs(self.fanout.session().as_str(), true);
     }
 
@@ -151,11 +156,17 @@ impl<D: StreamDecoder> Native<D> {
             self.unwritten(delivery_id, TURN_NOT_SAVED);
             return Written::No;
         }
+        let since = self.brake.asked();
         self.runs_ahead();
         let brake = self.brake.clone();
         let turn = tokio::select! {
             biased;
             turn = self.decoder.send_delivery(&text, &delivery_id) => turn,
+            () = brake.abandoned(since) => {
+                self.runs_after_all();
+                self.unwritten(delivery_id, OWNER_STOPPED);
+                return Written::No;
+            }
             _ = brake.forced() => {
                 self.unwritten(delivery_id, OWNER_STOPPED);
                 return Written::No;
@@ -189,6 +200,7 @@ impl<D: StreamDecoder> Native<D> {
                     self.unwritten(delivery_id, SESSION_ENDED);
                     return Written::No;
                 }
+                self.given();
                 self.stop_again().await;
                 if saves {
                     turns.reached(&delivery_id, &session, Phase::Written).await;
