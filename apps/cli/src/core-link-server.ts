@@ -65,7 +65,7 @@ export class CoreLinkServer {
       this.handlers.recordTurnUsage(sessionId, accounting, usage),
     );
     this.changes = new ListChangeLink(handlers.watchListChanges, write);
-    this.work = new CoreLinkWork(handlers.workLink, (task) => this.wait(task));
+    this.work = new CoreLinkWork(handlers, (task) => this.wait(task));
     this.turns = new TurnPushLink(this.work.watchTurns(), write);
     this.rooms = coreLinkRooms(handlers, this.work, (task) => this.wait(task));
   }
@@ -296,6 +296,23 @@ export class CoreLinkServer {
     else this.wait(within(known, DECODER_ROOM_WAIT_MS).then(answer));
   }
 
+  /** The owner's answer to a question with choices. */
+  private answerQuestion(request: Request, decoder: HostedStreamDecoder): void {
+    const answers = request.answers as Record<string, string>;
+    const answered = answersQuestions(decoder)
+      ? decoder.answer(request.requestId as string, answers)
+      : null;
+    if (answered === null || answered.input.length === 0) {
+      const code = answered === null ? "questions_unsupported" : "question_not_open";
+      this.fail(request.id, { code });
+      return;
+    }
+    const session = this.decoders.sessionOf(request.decoderId as string);
+    this.work.answered(session, request.messageId as string | undefined, answers);
+    const input = Buffer.from(answered.input).toString("base64");
+    this.decoded(request.id, answered.events, { input });
+  }
+
   private decode(request: Request): void {
     const decoderId = request.decoderId as string;
     const decoder = this.decoders.use(decoderId);
@@ -320,29 +337,14 @@ export class CoreLinkServer {
         return;
       }
       const sessionId = this.decoders.sessionOf(decoderId);
-      const deliveryId = request.deliveryId as string | undefined;
-      const shown = this.rooms.sent(decoderId, sessionId, deliveryId, sent.events);
+      const ids = request as { deliveryId?: string; messageId?: string };
+      const shown = this.rooms.sent(decoderId, sessionId, ids.deliveryId, sent.events);
       const input = Buffer.from(sent.input).toString("base64");
-      const ids = { deliveryId, messageId: request.messageId as string | undefined };
       this.work.sent(sessionId, ids, text, () => this.decoded(request.id, shown, { input }));
       return;
     }
     if (request.kind === "decoder.answer") {
-      if (!answersQuestions(decoder)) {
-        this.fail(request.id, { code: "questions_unsupported" });
-        return;
-      }
-      const answered = decoder.answer(
-        request.requestId as string,
-        request.answers as Record<string, string>,
-      );
-      if (answered.input.length === 0) {
-        this.fail(request.id, { code: "question_not_open" });
-        return;
-      }
-      this.decoded(request.id, answered.events, {
-        input: Buffer.from(answered.input).toString("base64"),
-      });
+      this.answerQuestion(request, decoder);
       return;
     }
     if (request.kind === "decoder.interrupt") {

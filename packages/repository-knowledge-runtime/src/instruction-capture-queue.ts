@@ -53,6 +53,8 @@ export interface QueuedInstructionCapture {
    * a session that runs as that agent, so its preceding turn is that agent's own.
    */
   addressedAgentId?: string;
+  /** The number the app gave the owner's words; none for a turn typed in a terminal. */
+  messageId?: string;
   enqueuedAt: string;
   expiresAt: string;
   attempts: number;
@@ -96,6 +98,8 @@ function validCapture(value: unknown): value is QueuedInstructionCapture {
     (item.addressedAgentId === undefined ||
       (typeof item.addressedAgentId === "string" &&
         /^agt_[a-z0-9]{24}$/u.test(item.addressedAgentId))) &&
+    (item.messageId === undefined ||
+      (typeof item.messageId === "string" && /^msg_[a-f0-9]{24}$/u.test(item.messageId))) &&
     (item.nextAttemptAt === undefined ||
       (typeof item.nextAttemptAt === "string" &&
         Number.isFinite(Date.parse(item.nextAttemptAt)))) &&
@@ -128,6 +132,7 @@ export async function enqueueInstructionCapture(input: {
   conversation?: { conversationEventId: string; agentId: string | null } | null;
   /** The agent whose own session the owner typed the turn into, if any. */
   addressedAgentId?: string | null;
+  messageId?: string;
   /** Keep the record until it is settled (ADR-0561 explicit owner rules). */
   retained?: boolean;
   now: Date;
@@ -148,6 +153,7 @@ export async function enqueueInstructionCapture(input: {
     conversationEventId: conversation?.conversationEventId ?? null,
     // The same words typed in the owner's terminal and in an agent's session are two turns.
     ...(input.addressedAgentId == null ? {} : { addressedAgentId: input.addressedAgentId }),
+    ...(input.messageId === undefined ? {} : { messageId: input.messageId }),
   });
   const name = `${captureId}.json`;
   const directory = resolve(input.repositoryRoot, INSTRUCTION_CAPTURE_QUEUE_ROOT);
@@ -176,6 +182,7 @@ export async function enqueueInstructionCapture(input: {
     promptDigest,
     conversation,
     ...(input.addressedAgentId == null ? {} : { addressedAgentId: input.addressedAgentId }),
+    ...(input.messageId === undefined ? {} : { messageId: input.messageId }),
     enqueuedAt: input.now.toISOString(),
     expiresAt: new Date(input.now.getTime() + CAPTURE_RETENTION_MILLISECONDS).toISOString(),
     attempts: 0,

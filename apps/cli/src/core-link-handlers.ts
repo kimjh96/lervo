@@ -6,6 +6,7 @@ import type {
 } from "@lervo/adapter-contract";
 import type { ResourceAccountingDescriptor } from "@lervo/schemas";
 
+import type { OwnerWords } from "./owner-words.js";
 import type { NoticeShown, WorkLink, WorkNotice } from "./work-link.js";
 import type { HostedProviderSummary } from "./hosted-session-adapters.js";
 import type { HostedTurnUsageOutcome } from "./hosted-turn-usage-events.js";
@@ -61,6 +62,8 @@ export interface CoreLinkHandlers {
   turnChecks?: Omit<TurnCheckRetryPorts, "deliver">;
   /** The records of work and the turns they start; absent, the core starts none. */
   workLink?(notice: (sessionId: string, code: WorkNotice, shown?: NoticeShown) => void): WorkLink;
+  /** Takes what the owner said in the app, by its number, for the owner's rules. */
+  keepOwnerWords?(words: OwnerWords): Promise<void>;
   /** The agents an owner's turn goes to (Lervo ADE rooms, "Routing"). */
   routeRoom?(arguments_: Record<string, unknown>): Promise<{ agents: string[] }>;
   /** What a conversation's lead answered in other conversations (Lervo ADE rooms). */

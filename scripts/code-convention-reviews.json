@@ -18,7 +18,7 @@
     },
     {
       "path": "apps/cli/src/terminal-hook-launcher.mjs",
-      "contentHash": "sha256:5d0b5a0c2c8418ef7bd58e5f8d4202b60cce1e4125e34d7ade74d39fddeb7f0d",
+      "contentHash": "sha256:11829de82f8499f305eaa6ca6677937999eeadff15756ba3aa9883af2d1892b4",
       "responsibility": "Standalone terminal hook launcher: verify and load the runtime, delegate, or ask the context server",
       "rationale": "Repositories commit this file alone as .lervo/generated/terminal-hooks/runtime-v2.mjs and run it before any runtime exists, so it cannot import sibling modules; its verification, delegation, socket client for each served hook event, launch relay, the offer outcome it leaves the runtime, the cached-base answer it prints when the server cannot take a prompt (ADR-0645), and the claim it decides in process when no server takes it (ADR-0652) share the store checks and must ship as one file.",
       "disposition": "cohesive"

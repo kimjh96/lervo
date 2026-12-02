@@ -15,7 +15,8 @@ import type { RoomDelivery } from "./room-delivery.js";
 import { isDeliveredTurn } from "./room-envelope.js";
 import type { LastWorked } from "./room-link.js";
 import type { CoreLinkHandlers } from "./core-link-handlers.js";
-import type { NoticeShown, WorkLink, WorkNotice } from "./work-link.js";
+import type { WorkLink } from "./work-link.js";
+import { WorkNotices } from "./work-notices.js";
 
 export type WorkDue = Promise<readonly RoomDelivery[]> | null;
 
@@ -26,36 +27,30 @@ export class CoreLinkWork {
   /** Absent, this core keeps no records and starts no turns. */
   private readonly link: WorkLink | undefined;
   /** What each session's conversation is still to be shown. */
-  private readonly notices = new Map<string, { code: WorkNotice; shown?: NoticeShown }[]>();
+  private readonly notices = new WorkNotices();
 
   constructor(
-    make: CoreLinkHandlers["workLink"],
+    private readonly handlers: Pick<CoreLinkHandlers, "workLink" | "keepOwnerWords">,
     private readonly track: (task: Promise<void>) => void,
   ) {
-    this.link = make?.((sessionId, code, text) =>
-      this.notices.set(sessionId, [
-        ...(this.notices.get(sessionId) ?? []),
-        { code, ...(text === undefined ? {} : { text }) },
-      ]),
+    this.link = handlers.workLink?.((sessionId, code, shown) =>
+      this.notices.add(sessionId, code, shown),
     );
   }
 
-  /** The lines the session's conversation is still to be shown, each once. */
+  /** The lines that ride the session's answer. */
   lines(sessionId: string | undefined): HostedDecodedEvent[] {
-    if (sessionId === undefined) return [];
-    const notices = this.notices.get(sessionId) ?? [];
-    this.notices.delete(sessionId);
-    return notices.map(({ code, shown }) => ({
-      kind: "item",
-      content: { kind: "lervo_notice", code, parameters: { ...shown } },
-      createdAtMs: Date.now(),
-    }));
+    return this.notices.lines(sessionId);
   }
 
   /** How an app watches the turns the core starts by itself. */
   watchTurns(): WatchTurns | undefined {
     const { link } = this;
-    return link === undefined ? undefined : (push, sessions) => link.watch(push, sessions);
+    if (link === undefined) return undefined;
+    return (push, sessions, write) => {
+      this.notices.sendWith(write);
+      return link.watch(push, sessions);
+    };
   }
 
   /**
@@ -70,12 +65,35 @@ export class CoreLinkWork {
     give: () => void,
   ): void {
     const owner = deliveryId === undefined && !isDeliveredTurn(text);
+    this.ownerSaid(sessionId, messageId, text, null);
     const kept =
       sessionId === undefined
         ? null
         : this.link?.sent(sessionId, deliveryId, owner, text, messageId);
     if (kept === undefined || kept === null) give();
     else this.track(within(kept, KEEP_WAIT_MS).then(give));
+  }
+
+  /** The owner answered a question with choices, in the turn that asked it: no record is made. */
+  answered(
+    sessionId: string | undefined,
+    messageId: string | undefined,
+    answers: Readonly<Record<string, string>>,
+  ): void {
+    const said = Object.values(answers).join("\n");
+    this.ownerSaid(sessionId, messageId, said, Object.keys(answers).join("\n"));
+  }
+
+  /** Only what the app numbered is the owner's. */
+  private ownerSaid(
+    sessionId: string | undefined,
+    messageId: string | undefined,
+    text: string,
+    question: string | null,
+  ): void {
+    if (sessionId === undefined || messageId === undefined) return;
+    const kept = this.handlers.keepOwnerWords?.({ sessionId, messageId, text, question });
+    if (kept !== undefined) this.track(kept.catch(() => undefined));
   }
 
   /** An app that does not tell of a stop asks the provider to stop, which says the same. */

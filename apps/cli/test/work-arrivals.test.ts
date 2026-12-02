@@ -36,6 +36,8 @@ const context = {
 
 /** A host whose disk outlives its cores. */
 class Host {
+  /** What the core does before anything that arrives. */
+  first: Promise<void> | null = null;
   ledger: WorkLedger = EMPTY_WORK_LEDGER;
   /** What the provider's transcript shows. */
   readonly transcript = new Set<string>();
@@ -100,7 +102,9 @@ class Host {
       now: () => new Date(this.now).toISOString(),
       unreadable: () => undefined,
     } as WorkRoomPorts;
-    return new WorkLink(new WorkRoom(ports), async () => context, {
+    const room = new WorkRoom(ports);
+    if (this.first !== null) void room.first(() => this.first!);
+    return new WorkLink(room, async () => context, {
       now: () => (this.now += 1_000),
       schedule: () => () => undefined,
       watchRecords: async () => () => undefined,
@@ -433,5 +437,31 @@ describe("the number of a message (ADR-0700)", () => {
     expect(host.shown).toEqual(["work_message_unsure: one"]);
     expect(await host.kept()).toEqual(["one (unsure)"]);
     expect((await host.restart()).turns).toEqual([]);
+  });
+});
+
+describe("a stop pressed while repositories are raised (ADR-0700)", () => {
+  it("is kept, and holds once they are", async () => {
+    const host = await Host.make();
+    let raised = () => {};
+    host.first = new Promise<void>((settle) => (raised = settle));
+    const link = host.start();
+    const stop = link.stop("s1");
+    expect(host.stopped).toBe(false);
+    raised();
+    expect(await stop).toBe(true);
+    expect(host.stopped).toBe(true);
+  });
+
+  it("is told as not saved when a repository could not be raised, so the app keeps it", async () => {
+    const host = await Host.make();
+    host.write = "inactive";
+    const link = host.start();
+    expect(await link.stop("s1")).toBe(false);
+    expect(host.shown).toEqual(["work_inactive"]);
+    // Raised at the next start, the stop the app tells of again is saved.
+    host.write = "works";
+    expect(await host.start().stop("s1")).toBe(true);
+    expect(host.stopped).toBe(true);
   });
 });

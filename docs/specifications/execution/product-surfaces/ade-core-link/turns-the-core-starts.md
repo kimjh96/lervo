@@ -17,6 +17,8 @@ A turn for an agent used to ride the answer to something a session wrote. While 
 | `core.turns`      | core         | `deliveries`, 1 to 16, no `id`                                                                                 | Start these turns, as if a decoder's answer carried them             |
 | `turns.report`    | session host | `id`, `deliveryId`, `outcome` (`written`, `returned`, `unknown`), `sessionId` with `written`, `code` otherwise | How that turn, or that message of the owner's, went                  |
 | `decoder.send`    | session host | `messageId` beside its fields                                                                                  | The number of the owner's message                                    |
+| `decoder.answer`  | session host | `messageId` beside its fields                                                                                  | The number of the owner's answer to a question                       |
+| `core.notices`    | core         | `notices`, 1 to 16, no `id`                                                                                    | Show these lines in their conversations now                          |
 | `session.stopped` | session host | `id`, `sessionId`                                                                                              | The owner pressed stop there. Answer: `core.result` once it is saved |
 
 A delivery has the fields it already has: `deliveryId`, `workspaceId`, `agentId`, `sessionId` (null: the agent joins), and `text`.
@@ -47,8 +49,11 @@ A delivery has the fields it already has: `deliveryId`, `workspaceId`, `agentId`
    - A report may come late, also after the next turn's end. It ends no stop, and the core then judges that end as the next turn's. The session host still sends it as soon as it knows, and before what it writes next to that session when it can.
    - The same holds for a turn: a call that was recorded when it was written and is then `returned` is not taken as given any more.
    - Used only with a core that advertises `decoder.message_id`. The session host then says `messageIds: true` in `turns.watch`, and the core takes a text without a number as not the owner's. With an older app it tells the owner's words as before.
-9. **No polling.** Neither side asks again on a timer. While a core does not answer, the interface shows that messages wait.
-10. **An older session host** never asks. Its turns ride decoder answers as before, and the owner's list shows those that wait with nobody writing.
+   - The owner's answer to a question with choices (`decoder.answer`) has a number too. It goes to the turn that asked, so it makes no record.
+   - What has a number is the owner's, and is what the owner's rules are read from: the core keeps it, with the number and, for an answer, the question the owner saw. No text without a number in an app's conversation is kept for a rule, whatever it looks like. With an older app that is every text. In a terminal, where the owner types, the prompt hook keeps it as before.
+9. **A line for a conversation goes out at once.** `core.notices` carries `sessionId`, `code`, `parameters`, and `createdAtMs` for each line, to a session host that asked with `turns.watch`. Before, a line rode the answer to what a session wrote, and a stopped agent writes nothing, so "your stop could not be saved" might never show. To an older session host a line still rides an answer. Each line is sent once. A value is at most 256 UTF-16 units, cut between characters with an ellipsis, because one the link does not take ends the link.
+10. **No polling.** Neither side asks again on a timer. While a core does not answer, the interface shows that messages wait.
+11. **An older session host** never asks. Its turns ride decoder answers as before, and the owner's list shows those that wait with nobody writing.
 
 ## In the session host
 
@@ -66,6 +71,10 @@ A delivery has the fields it already has: `deliveryId`, `workspaceId`, `agentId`
 - **Reaching the core.** The session host reaches the core when it starts, with no window open, and again when the process that sends turns ends. A core that keeps ending is started again at most once a minute, each time because it ended. A core that cannot start is tried at once and after 1, 2, and 4 seconds; then it waits for the next request.
 - **A core that does not answer.** Waiting turns are tried again when a resident process first answers, or when a turn of their session finishes. A core that stays connected and silent keeps them waiting until it ends. The conversation shows `turns_waiting` once for each outage.
 - **Reports** go out in order, only to the process that sends turns. One it did not take is made again once the next process sends turns.
+
+## Programs Lervo runs behind a session
+
+A provider's hook starts programs of Lervo's that may serve other agents too. Each carries `LERVO_BACKGROUND=1` in its environment, and so does what it starts. A session host that ends a provider leaves every program with that mark, and what came from one; it goes by no name and no path. Where it cannot read a program's environment, it ends nothing there and says that something may be left. On macOS `ps -wwE` shows the environment of the owner's own programs.
 
 ## Failure meaning
 
