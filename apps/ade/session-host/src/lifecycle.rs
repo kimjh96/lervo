@@ -75,9 +75,9 @@ impl<C: Core> Host<C> {
     fn exit_report(&self, session: &Identifier) -> ExitReport {
         let core = Arc::clone(&self.core);
         let session = session.as_str().to_owned();
-        Box::new(move |exit_code, decoder| {
+        Box::new(move |exit_code, decoder, background| {
             tokio::spawn(async move {
-                core.session_exited(&session, exit_code, decoder.as_deref())
+                core.session_exited(&session, exit_code, decoder.as_deref(), background)
                     .await;
             });
         })

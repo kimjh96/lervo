@@ -9,7 +9,10 @@ use serde_json::{Value, json};
 use super::LinkDecoder;
 use crate::advertised::Ask;
 use crate::link::{LinkError, Route};
-use crate::{DECODE_DEADLINE, DECODER_DELIVERIES, DECODER_SESSION, failures};
+use crate::{
+    DECODE_DEADLINE, DECODER_DELIVERIES, DECODER_SESSION, SESSION_ACTIVITY, SESSION_BACKGROUND,
+    failures,
+};
 
 /// The answer to `decoder.open`, and how the decoder opened.
 struct Opened {
@@ -35,6 +38,11 @@ impl LinkDecoder {
         let opened = self.open_decoder().await?;
         match opened.response {
             CoreLinkResponse::DecoderDecodedResponse(_) => {
+                // The last decoder's state went with it; what it showed may no longer hold.
+                if self.opened_before {
+                    self.reset = Some(self.reset.unwrap_or(false) || self.mid_line);
+                }
+                self.opened_before = true;
                 self.open = true;
                 self.generation = opened.generation;
                 self.named = opened.named;
@@ -83,7 +91,7 @@ impl LinkDecoder {
             let answer = self
                 .core
                 .ask_along(
-                    self.opening(true, routed),
+                    self.opening(true, routed, Some(generation)),
                     DECODE_DEADLINE,
                     Route::Only(generation),
                     false,
@@ -109,7 +117,12 @@ impl LinkDecoder {
         }
         let (response, generation) = self
             .core
-            .ask_on(self.opening(false, false), DECODE_DEADLINE, None, false)
+            .ask_on(
+                self.opening(false, false, None),
+                DECODE_DEADLINE,
+                None,
+                false,
+            )
             .await?;
         Ok(Opened {
             response,
@@ -121,8 +134,10 @@ impl LinkDecoder {
     }
 
     /// The `decoder.open` request, with the session's ID when `named` and `deliveries` when
-    /// `routed`.
-    fn opening(&self, named: bool, routed: bool) -> Value {
+    /// `routed`. It asks for the background work and the turn's activity only of the process of
+    /// `generation`, when that process advertised them: another would end the link on a field it
+    /// cannot validate.
+    fn opening(&self, named: bool, routed: bool, generation: Option<u64>) -> Value {
         let mut opening = json!({
             "kind": "decoder.open",
             "decoderId": self.decoder_id,
@@ -133,6 +148,16 @@ impl LinkDecoder {
         }
         if routed {
             opening["deliveries"] = Value::from(true);
+        }
+        if let Some(generation) = generation {
+            for (name, field) in [
+                (SESSION_BACKGROUND, "background"),
+                (SESSION_ACTIVITY, "activity"),
+            ] {
+                if self.core.advertised_by(generation, name) {
+                    opening[field] = Value::from(true);
+                }
+            }
         }
         opening
     }
@@ -156,7 +181,7 @@ impl LinkDecoder {
         let answer = self
             .core
             .ask_along(
-                self.opening(true, true),
+                self.opening(true, true, Some(self.generation)),
                 DECODE_DEADLINE,
                 Route::Holder(self.generation),
                 false,

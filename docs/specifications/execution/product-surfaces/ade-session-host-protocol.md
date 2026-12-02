@@ -81,6 +81,7 @@ A session host serving from another state directory has its own lock, so the loc
   - for the native conversation, the item that is still streaming, if any. The client loads the items it missed with `conversation.range` after its last item. Clients keep items by `itemId`, so an item that arrives twice replaces itself.
 - `session.open` returns the workspace's running session, with its terminal channel, when the session runs in the requested mode or no mode is named. When it runs in the other mode, the session host stops it, waits up to 5 seconds for the provider to exit, and asks the core for a launch in the requested mode. For a provider that resumes, that launch continues the same session. Only then does it ask the core, so one provider process serves each workspace.
 - `sessions.watch` makes the session host send the latest `session.status` of every session it holds, and then each status change, to that connection until it closes. The workspace list uses it, so it shows live status without receiving any session's output.
+- `session.status` carries what the session's turn does and the work its provider left running, for a core that reports them ([ADE core link](ade-core-link.md), "Requests and responses"). `activity` is the core's turn activity: `working`, `thinking`, `waiting`, `compacting`, or `retrying` with `attempt`, and `maxAttempts` and `delayMs` when the provider names them. It shows only while the status is `working`, or as `compacting` while a compaction runs outside a turn, because a resting session's last activity stays `working`. `background` is `{ tasks }`, every task the provider reported last, each with `id`, `kind`, `description`, and `startedAtMs`, and `unconfirmed: true` once output may have been lost since that report. Each changes the status again, with a new sequence, when what it carries changes. When the decoder opens again on a resident process that knows nothing of the last one, the activity is forgotten and the work stays, unconfirmed when a partial line was lost or output failed to decode. A session that ended carries neither, and one whose core reports neither never carries them. The task descriptions are the provider's words: they go to the interface and are never written to an index or a record.
 - An ended session still answers `session.attach` and `conversation.range` for 10 minutes, keeping the last 256 KiB of its CLI output. At most 32 ended sessions are kept at once: opening a session releases the oldest beyond that. After either, `session.open` starts the session again.
 - A session the host does not hold answers `conversation.range` from the index it left, read only, with `stored: true` on the `conversation.page`. A session that left no index answers `session_not_found`. `session.attach` still fails for it, so a client opens the session before it expects items to stream ([Lervo ADE sessions](ade-sessions.md), "Reopening a conversation").
 - Consecutive deltas of one item merge into one `conversation.delta` of at most 64 KiB, so a fast stream sends few messages.
@@ -110,21 +111,21 @@ The interface never names a path or a launch descriptor. `workspace.start` and `
 
 ## Messages from the session host
 
-| Message                   | Purpose                                                                        |
-| ------------------------- | ------------------------------------------------------------------------------ |
-| `welcome`, `rejected`     | Answer `hello`.                                                                |
-| `application.result`      | Returns the result of an application command.                                  |
-| `request.failed`          | Reports that a request failed, with a code and parameters.                     |
-| `session.opened`          | Confirms a session, its conversation mode, and its terminal channel.           |
-| `image.data`              | The bytes of an image, as Base64, answering `image.read`.                      |
-| `session.sent`            | Confirms that the text of a `session.send` reached the provider.               |
-| `session.interrupted`     | Confirms that a `session.interrupt` reached the provider, or found no turn.    |
-| `session.status`          | Reports `starting`, `working`, `needs_user`, `idle`, or `ended`.               |
-| `conversation.appended`   | Appends live conversation items, or replaces an item with the same `itemId`.   |
-| `conversation.delta`      | Appends streamed text to one conversation item.                                |
-| `conversation.page`       | Answers `conversation.range`; `stored` marks a page from a stopped session.    |
-| `session.resync_required` | Tells a client that fell behind to attach again.                               |
-| `notice`                  | Reports a condition that is notice-only, such as `provider_login_unavailable`. |
+| Message                   | Purpose                                                                                                          |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `welcome`, `rejected`     | Answer `hello`.                                                                                                  |
+| `application.result`      | Returns the result of an application command.                                                                    |
+| `request.failed`          | Reports that a request failed, with a code and parameters.                                                       |
+| `session.opened`          | Confirms a session, its conversation mode, and its terminal channel.                                             |
+| `image.data`              | The bytes of an image, as Base64, answering `image.read`.                                                        |
+| `session.sent`            | Confirms that the text of a `session.send` reached the provider.                                                 |
+| `session.interrupted`     | Confirms that a `session.interrupt` reached the provider, or found no turn.                                      |
+| `session.status`          | Reports `starting`, `working`, `needs_user`, `idle`, or `ended`, with `activity` and `background` when observed. |
+| `conversation.appended`   | Appends live conversation items, or replaces an item with the same `itemId`.                                     |
+| `conversation.delta`      | Appends streamed text to one conversation item.                                                                  |
+| `conversation.page`       | Answers `conversation.range`; `stored` marks a page from a stopped session.                                      |
+| `session.resync_required` | Tells a client that fell behind to attach again.                                                                 |
+| `notice`                  | Reports a condition that is notice-only, such as `provider_login_unavailable`.                                   |
 
 A `notice` also carries two states that a `sessions.watch` connection follows: `core_outdated` ("Restarting for an outdated resident core") and `lists_changed` (below).
 

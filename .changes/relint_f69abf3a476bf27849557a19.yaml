@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_f69abf3a476bf27849557a19"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The session-host contract's session status can carry a session's turn activity and background work"

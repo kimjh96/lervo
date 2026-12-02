@@ -570,6 +570,7 @@ impl Core for FakeCore {
         session_id: &str,
         exit_code: Option<u8>,
         decoder_id: Option<&str>,
+        _background: Option<lervo_session_core::signals::BackgroundCounts>,
     ) {
         let decoder = decoder_id.unwrap_or("none");
         ENDS.lock()

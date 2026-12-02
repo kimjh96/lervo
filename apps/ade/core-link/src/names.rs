@@ -32,6 +32,12 @@ pub(crate) const DECODER_IMAGES: &str = "decoder.images";
 /// A core that advertises it shows the agents' questions with choices and answers them through
 /// `decoder.answer`, so this session host asks it to launch native sessions that ask that way.
 pub(crate) const DECODER_QUESTIONS: &str = "decoder.questions";
+/// `decoder.open`'s `background` and `session.exited`'s `backgroundTasks`: the work the provider
+/// left running, which a decoded answer then carries apart from its events.
+pub(crate) const SESSION_BACKGROUND: &str = "session.background";
+/// `decoder.open`'s `activity`: what the turn does between its items, which a decoded answer then
+/// carries apart from its events.
+pub(crate) const SESSION_ACTIVITY: &str = "session.activity";
 /// A core that advertises it reads `room.join`'s `runningSessionIds` and continues the agent's
 /// session that runs. No other core hears the argument.
 pub(crate) const ROOM_RUNNING: &str = "room.running";
