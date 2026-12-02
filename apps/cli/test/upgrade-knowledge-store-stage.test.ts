@@ -51,7 +51,12 @@ describe("the lervo upgrade knowledge-store stage", () => {
       reason: "knowledge_store_restore_pending",
     });
     // Proposals wait for the commit gate that offers them.
-    expect(await inspectKnowledgeStoreStage(root, true, { restoreReady: true })).toMatchObject({
+    expect(
+      await inspectKnowledgeStoreStage(root, true, {
+        restoreReady: true,
+        proposalOfferingReady: false,
+      }),
+    ).toMatchObject({
       disposition: "lervo_debt",
       reason: "knowledge_store_proposal_offering_pending",
     });

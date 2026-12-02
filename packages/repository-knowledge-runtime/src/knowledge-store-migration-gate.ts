@@ -20,10 +20,10 @@ export const KNOWLEDGE_STORE_RESTORE_READY = false;
 
 /**
  * Lervo offers stored proposals at the commit gate and Stop and records their outcomes (plan item
- * `pli_17d6f7f9`). Without it, proposals only pile up under store authority and every document
- * update stops with no end date, so apply waits. The pull request that adds the offer sets this.
+ * `pli_17d6f7f9`). Without it, proposals would only pile up under store authority and every
+ * document update would stop with no end date; the CLI's proposal gate now offers them.
  */
-export const KNOWLEDGE_STORE_PROPOSAL_OFFERING_READY = false;
+export const KNOWLEDGE_STORE_PROPOSAL_OFFERING_READY = true;
 
 /** The event schema convergence results need: `knowledge_path` items and `canonicalization` proposals. */
 export const KNOWLEDGE_STORE_MIGRATION_WRITER_SCHEMA = 21;

@@ -37,6 +37,9 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
     `${item.reasonCode} · queued ${item.queuedCount} · since ${item.since}`,
   held_effect: (item) =>
     `${item.effect} · ${item.subject} · ${item.reasonCode} · attempts ${item.attempts} · since ${item.since}`,
+  knowledge_proposal_aged: (item) => `${item.count} unapplied · since ${item.since}`,
+  knowledge_proposal_unchecked: (item) =>
+    `${item.reasonCode} · ${item.count} unfinished · since ${item.since}`,
   git_index_lock_stale: (item) =>
     `${item.path} · empty · ${Math.floor(item.ageSeconds / 60)} minutes old · since ${item.since}`,
   commitment_gate_unchecked: (item) =>

@@ -122,6 +122,19 @@ The owner delegated this decision to the product owner, who made it on 2026-11-3
 - A proposal left unapplied for 7 days raises `knowledge_proposal_aged` attention.
 - Each step is recorded as `knowledge.proposal.recorded`, so check 5 can count proposals offered, applied, declined, and aged.
 
+### The offer
+
+- **Who.** Only an agent session is offered proposals: the agent comes from the session's launch record (`session-agent.ts`), never from the environment alone. A session no record names an agent of is offered nothing, as a person's commit is.
+- **When.** Its order beside the other gates is fixed, as theirs is:
+  1. At a commit's `PreToolUse`, knowledge delivery and its acknowledgement gate answer first. Only a commit they let run is offered proposals, in the same answer's context.
+  2. At `Stop`, conversation reconciliation and the commitment gate answer first. Only a turn they let end is offered proposals. That `Stop` is refused once, so the agent reads the offer.
+- **What.** Each proposal pending in the checkout whose document the index changes, and that this session was not yet offered at this content. The offer merges base, staged bytes, and proposal three ways (`git merge-file`). It says whether the merge applies cleanly or conflicts, and names the commands below. `offered` is recorded once per session and proposal content, so neither gate offers it to that session again.
+- **Apply.** `lervo knowledge proposal apply <proposal-id>` merges base, the working tree, and the proposal three ways. It writes the result into the working tree and deletes the document's frozen-list line, treating a line already gone as removed. It commits nothing: the agent commits it as its own separate commit. A conflict writes nothing.
+- **Applied.** The next gate in the checkout settles a proposal whose committed bytes equal the merge `apply` wrote, or equal the proposal itself because it was applied by hand. The proposal item is removed, and `applied` is recorded with the commit that last changed the document and the session that observed it, in one version.
+- **Decline.** `lervo knowledge proposal decline <proposal-id> --reason out_of_scope|incorrect|superseded` runs from the agent's session. It removes the item and records `declined` with the reason, in one version. `lervo knowledge proposal list` shows what the store holds, and whether each proposal is pending or aged here.
+- **Aged.** After each harvest, the resident records `aged` once per proposal content left pending 7 days or more. Operating attention shows `knowledge_proposal_aged` as Lervo debt, with the count and the oldest proposal's time.
+- **Unchecked.** The check may not finish: the launch records or the store may not read, the store's writer may be too old to record, Git may fail, or the gate may pass its deadline (the hook budget before a commit, 3 seconds at `Stop`). Then nothing is offered and nothing passes as checked. The answer says so, and `knowledge_proposal_unchecked` Lervo debt stays, with its reason and count, until a later check finishes.
+
 ## Observing injection and use
 
 - `selected` and `loaded` are what Lervo chose and placed in the hook output.

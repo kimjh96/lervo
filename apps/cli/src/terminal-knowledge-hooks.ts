@@ -19,6 +19,8 @@ import {
 } from "./terminal-knowledge-delivery.js";
 import { readTerminalKnowledgeSession } from "./terminal-knowledge-session.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
+import { uncheckedProposalText } from "./knowledge-proposal-offer.js";
+import { proposalContextAtCommit, proposalGateWithin } from "./terminal-proposal-gate.js";
 import { memorySessionAgent } from "./memory-session-agent.js";
 
 /**
@@ -63,47 +65,63 @@ async function knowledgeHookAnswer(
   const reading = knowledgeReading(provider);
   if (reading === null) return "{}\n";
   const workingDirectory = input.workingDirectory ?? cwd;
-  const answer = await withinTerminalDeadline(
-    performance.now() + KNOWLEDGE_HOOK_BUDGET_MS,
-    async () => {
-      const { evidenceRoot, executionRoot } = await resolveTerminalRoots(workingDirectory);
-      // ADR-0693: the session's agent from its launch record; a served hook's environment is the
-      // context server's. Records that do not read deliver no agent's rules or memory, and say so.
-      const agent = await memorySessionAgent({
-        root: evidenceRoot,
-        provider,
-        providerSessionId: input.providerSessionId,
-        occasion: "delivery",
-        occurredAt: now.toISOString(),
-        environment,
-      });
-      const calls: TerminalKnowledgeCall[] = reading.toolCalls(
-        input.toolName,
-        input.toolInput,
-        workingDirectory,
-      );
-      return deliverTerminalKnowledge({
-        evidenceRoot,
-        executionRoot,
-        provider,
-        providerSessionId: input.providerSessionId,
-        calls: calls.length === 0 ? [{ kind: "read", paths: [] }] : calls,
-        characterLimit: KNOWLEDGE_ACTION_CHARACTERS,
-        occasion: input.toolUseId ?? now.toISOString(),
-        agentId: agent?.agentId ?? null,
-        now,
-        ...(input.transcriptPath === undefined ? {} : { transcriptPath: input.transcriptPath }),
-        session: (current) =>
-          current.preToolHookObservedAt === null
-            ? { ...current, preToolHookObservedAt: now.toISOString() }
-            : current,
-      });
-    },
-  ).catch(() => null);
-  if (answer === null || answer.decision === "none") return "{}\n";
-  return answer.decision === "deny"
-    ? reading.denyAnswer(answer.text)
-    : reading.contextAnswer(answer.text);
+  const deadline = performance.now() + KNOWLEDGE_HOOK_BUDGET_MS;
+  // Classified before the deadline starts, so a gate that cannot finish knows what it let run.
+  let calls: TerminalKnowledgeCall[] = [];
+  try {
+    calls = reading.toolCalls(input.toolName, input.toolInput, workingDirectory);
+  } catch {
+    calls = [];
+  }
+  const answer = await withinTerminalDeadline(deadline, async () => {
+    const { evidenceRoot, executionRoot } = await resolveTerminalRoots(workingDirectory);
+    // ADR-0693: the session's agent from its launch record; a served hook's environment is the
+    // context server's. Records that do not read deliver no agent's rules or memory, and say so.
+    const agent = await memorySessionAgent({
+      root: evidenceRoot,
+      provider,
+      providerSessionId: input.providerSessionId,
+      occasion: "delivery",
+      occurredAt: now.toISOString(),
+      environment,
+    });
+    return deliverTerminalKnowledge({
+      evidenceRoot,
+      executionRoot,
+      provider,
+      providerSessionId: input.providerSessionId,
+      calls: calls.length === 0 ? [{ kind: "read", paths: [] }] : calls,
+      characterLimit: KNOWLEDGE_ACTION_CHARACTERS,
+      occasion: input.toolUseId ?? now.toISOString(),
+      agentId: agent?.agentId ?? null,
+      now,
+      ...(input.transcriptPath === undefined ? {} : { transcriptPath: input.transcriptPath }),
+      session: (current) =>
+        current.preToolHookObservedAt === null
+          ? { ...current, preToolHookObservedAt: now.toISOString() }
+          : current,
+    });
+  }).catch(() => null);
+  if (answer?.decision === "deny") return reading.denyAnswer(answer.text);
+  // ADR-0687: a commit the gates above let run is offered the proposals it touches, in this order.
+  const commit = calls.some((call) => call.kind === "action" && call.action === "commit");
+  const roots = commit ? await resolveTerminalRoots(workingDirectory).catch(() => null) : null;
+  const proposals = !commit
+    ? null
+    : roots === null
+      ? uncheckedProposalText("checkout_roots_unresolved")
+      : proposalContextAtCommit(
+          await proposalGateWithin(deadline, {
+            ...roots,
+            provider,
+            providerSessionId: input.providerSessionId,
+            now,
+          }),
+        );
+  const context = [answer?.decision === "context" ? answer.text : null, proposals].filter(
+    (text): text is string => text !== null && text !== "",
+  );
+  return context.length === 0 ? "{}\n" : reading.contextAnswer(context.join("\n\n"));
 }
 
 /**

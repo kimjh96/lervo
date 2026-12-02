@@ -2,6 +2,7 @@
 // authority"): carry over what the last turn left, bring the view to its base, run convergence
 // there exactly as under repository authority, and harvest its verified results into the store.
 // The checkout's bytes are never written.
+import { recordAgedDocumentProposals } from "./knowledge-proposal-lifecycle.js";
 import { realpath, rm } from "node:fs/promises";
 import { dirname } from "node:path";
 
@@ -85,6 +86,11 @@ export async function runConvergenceInKnowledgeStoreView(
     // with the proposals as stored, and a raced group is derived again on the other writer's.
     if (result.status === "stored")
       await syncKnowledgeStoreView(storage.paths.repositoryRoot, knowledge);
+    // A proposal left unapplied for 7 days is recorded `aged` once. Attention reads the age from
+    // the store itself, so an event this turn could not record is recorded on a later one.
+    await recordAgedDocumentProposals(knowledge, storage.paths.repositoryRoot, now()).catch(
+      () => 0,
+    );
     return result;
   });
   return { status, harvest };

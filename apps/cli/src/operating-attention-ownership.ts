@@ -16,6 +16,19 @@ const HUB_CREDENTIAL_RECOVERY: Readonly<Record<string, string>> = {
 };
 
 /** Authority comes from structured state, never from words such as 'review' in an instruction. */
+/** ADR-0687: stored proposals and their gate are the knowledge store's own work, never the owner's. */
+function proposalStep(item: { kind: string; since: string }) {
+  return {
+    actor: "knowledge store",
+    waitingSince: item.since,
+    recommendation:
+      item.kind === "knowledge_proposal_aged"
+        ? "Apply or decline each proposal when a pull request next touches its document"
+        : "Let the next proposal check at the commit gate or Stop finish",
+    inspectCommand: "lervo knowledge proposal list",
+  };
+}
+
 export function attributeOperatingAttention(
   item: OperatingAttentionItemV1,
   now: Date,
@@ -90,6 +103,10 @@ export function attributeOperatingAttention(
       break;
     case "held_effect":
       ({ actor, waitingSince, recommendation, inspectCommand } = heldEffectStep(item));
+      break;
+    case "knowledge_proposal_aged":
+    case "knowledge_proposal_unchecked":
+      ({ actor, waitingSince, recommendation, inspectCommand } = proposalStep(item));
       break;
     case "git_index_lock_stale":
     case "room_routing_unreadable":
