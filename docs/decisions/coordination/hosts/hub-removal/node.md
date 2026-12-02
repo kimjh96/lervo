@@ -27,13 +27,23 @@ Four checks read it, and each would reject a Node without a Hub:
 
 **`sync` keeps its name and gets a new meaning:** the state of the local loop. No new field is needed.
 
-| State         | Meaning                                                                                              |
-| ------------- | ---------------------------------------------------------------------------------------------------- |
-| `pending`     | The loop has not finished its first pass. The Node stays `starting`                                  |
-| `ready`       | One full pass is done: the store is open, the local event watch is on, and the newest event was read |
-| `unavailable` | The loop failed                                                                                      |
+| State         | Meaning                                                                                                                                                                                                                 |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pending`     | Still starting. The Node stays `starting`                                                                                                                                                                               |
+| `ready`       | All of this is true: the store is open, the local event watch is on, the knowledge loop has started, and the newest event was read. Without knowledge work set up for the project, the knowledge loop counts as started |
+| `unavailable` | The loop failed. `failureCode` says why                                                                                                                                                                                 |
 
-Without this, the Node would report `ready` on its first write, before anything runs, and an upgrade could accept a Node that never worked. Tests: a loop that throws at start, and a loop that hangs. The upgrade must refuse both.
+| `failureCode`                 | Meaning                                          |
+| ----------------------------- | ------------------------------------------------ |
+| `local_loop_failed`           | The local loop threw an error, at start or later |
+| `knowledge_loop_start_failed` | The knowledge loop could not start               |
+
+- **Fields:** `status` and `failureCode`, as today. No message, path or output, so nothing private is written.
+- **What happens next:** the Node writes the code and exits with an error, as it does today when its loop throws. It does not retry inside the process. launchd and systemd start it again after about 5 seconds, because both restart a service that failed.
+- **A hang** writes no code. `sync` stays `pending`, and the upgrade stops waiting with `node_fleet_readiness_timeout`.
+- `hub_unavailable` is never written again. It stays readable in old files.
+
+Without this, the Node would report `ready` on its first write, before anything runs, and an upgrade could accept a Node that never worked. Tests: a loop that throws at start, a loop that hangs, and a knowledge loop that cannot start. The upgrade must refuse all three.
 
 The other three Hub parts are `disabled`.
 
@@ -42,7 +52,17 @@ The other three Hub parts are `disabled`.
 Leaving it out would break readers: 0.80.0 accepts exactly three identity fields, and calls the whole health file invalid otherwise.
 
 - The Node keeps writing it as a label. It takes the value from its entry in `node-fleet.json`, found by project ID. It never reads it from the ignored `hub` block.
-- If it finds no entry, it leaves out the whole `eventReaderIdentity`. The file stays valid in 0.80.0 and the new CLI. Both then refuse a format raise with `reader_inventory_node_identity_mismatch`.
+- If it cannot read an entry when it starts, it leaves out the whole `eventReaderIdentity`. The file stays valid in 0.80.0 and in the new CLI.
+
+What a format raise then does depends on the registry at that moment:
+
+| Registry                 | 0.80.0 and the new CLI                                                                                           |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| No entry for the project | Treat it as a project without a Node, and go on. This is how 0.80.0 already treats a Node that is not registered |
+| An entry is there now    | Refuse with `reader_inventory_node_identity_mismatch`                                                            |
+| Cannot be read           | Refuse with `reader_inventory_fleet_unavailable`                                                                 |
+
+0.80.0 checks the registry only when `hubSyncEnabled` is `true`. The new CLI always does.
 
 ## `apps/node-runtime/src`
 
