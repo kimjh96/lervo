@@ -1,12 +1,13 @@
 //! What the adapter does so a core can start turns on its own (core link, "Turns the core
 //! starts"): it asks each resident process for them, and reports what became of each.
 
-use lervo_session_core::ports::TurnOutcome;
+use lervo_session_core::ports::{CoreCall, TurnOutcome};
 use lervo_session_protocol::core_link::CoreLinkResponse;
 use serde_json::json;
 
+use crate::advertised::Ask;
 use crate::link::Route;
-use crate::names::TURNS_WATCH;
+use crate::names::{SESSION_STOPPED, TURNS_WATCH};
 use crate::{CLOSE_DEADLINE, CoreLink, DECODE_DEADLINE};
 
 /// The running sessions `turns.watch` names.
@@ -33,6 +34,12 @@ impl CoreLink {
             let calls = core.link.calls();
             let lists = calls.sending.write().await;
             let now = calls.running();
+            // Before anything else, so the process starts nothing for an agent the owner stopped.
+            for session in named(now.unsaved_stops) {
+                if core.ask_to_save_stop(&session, generation).await {
+                    calls.call(CoreCall::StopSaved(session));
+                }
+            }
             let (running, unknown) = (named(now.turns), named(now.unknown));
             let request = json!({"kind": TURNS_WATCH, "running": running, "unknown": unknown});
             let asked = core
@@ -42,6 +49,27 @@ impl CoreLink {
             let armed = matches!(asked, Ok((CoreLinkResponse::CoreResultResponse(_), _)));
             calls.answered(generation, armed);
         });
+    }
+
+    /// Tells the core of the owner's stop. False when a core that saves stops did not.
+    pub(crate) async fn tell_stop(&self, session_id: &str) -> bool {
+        if self.learn_current(CLOSE_DEADLINE, Ask::Once).await.is_err() {
+            return !self.link.calls().ever_armed();
+        }
+        match self.advertiser_of(SESSION_STOPPED) {
+            Some(generation) => self.ask_to_save_stop(session_id, generation).await,
+            None => true,
+        }
+    }
+
+    async fn ask_to_save_stop(&self, session_id: &str, generation: u64) -> bool {
+        if !self.advertised_by(generation, SESSION_STOPPED) {
+            return true;
+        }
+        let request = json!({"kind": SESSION_STOPPED, "sessionId": session_id});
+        let route = Route::Only(generation);
+        let answer = self.ask_along(request, CLOSE_DEADLINE, route, false).await;
+        matches!(answer, Ok((CoreLinkResponse::CoreResultResponse(_), _)))
     }
 
     /// Sends a report only to the process that sends turns. False when none does or it did not

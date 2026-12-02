@@ -114,6 +114,10 @@ impl<C: Core> Host<C> {
                     }
                     continue;
                 }
+                RoomWork::Call(CoreCall::StopSaved(session)) => {
+                    self.room.turns.stop_saved(&session).await;
+                    continue;
+                }
                 RoomWork::Call(CoreCall::Lost) => {
                     self.core.wake();
                     continue;
@@ -179,6 +183,7 @@ impl<C: Core> Host<C> {
         Running {
             turns: self.room.turns.running(),
             unknown,
+            unsaved_stops: self.room.turns.unsaved_stops(),
         }
     }
 

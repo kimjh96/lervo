@@ -2,7 +2,7 @@
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use lervo_session_core::ports::{Core, Decoded, Failure, FailureCode};
+use lervo_session_core::ports::{Decoded, Failure, FailureCode};
 use lervo_session_protocol::core_link::CoreLinkResponse;
 use serde_json::json;
 
@@ -11,8 +11,7 @@ use crate::link::Route;
 use crate::{DECODE_DEADLINE, DECODER_INTERRUPT, events, failures};
 
 impl LinkDecoder {
-    /// The bytes that stop the turn, asked of the process this decoder is open on. Without a turn
-    /// there are none, but a core that starts turns still hears that the owner stopped the agent.
+    /// The bytes that stop the turn, asked of the process this decoder is open on.
     pub(super) async fn stop_turn(&mut self) -> Result<(Vec<u8>, Vec<Decoded>), Failure> {
         let supported = if self.open {
             self.core.advertised_by(self.generation, DECODER_INTERRUPT)
@@ -23,10 +22,6 @@ impl LinkDecoder {
             return Err(Failure::new(FailureCode::InterruptUnsupported));
         }
         if !self.open || !self.in_turn {
-            if Core::takes_returns(&self.core) {
-                let request = json!({"kind": "decoder.interrupt", "decoderId": self.decoder_id});
-                let _ = self.decode(request, None).await;
-            }
             return Ok((Vec::new(), Vec::new()));
         }
         let request = json!({"kind": "decoder.interrupt", "decoderId": self.decoder_id});

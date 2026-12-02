@@ -45,6 +45,8 @@ pub enum CoreCall {
     Reached,
     /// The core sends turns from now on and takes reports.
     Watching,
+    /// The core saved the owner's stop of this session.
+    StopSaved(String),
     /// The process that sends turns ended, so nothing starts one until the core is reached.
     Lost,
 }
@@ -60,11 +62,14 @@ pub enum TurnOutcome {
     Unknown(String),
 }
 
-/// The sessions whose turn runs now, and those of which nobody can tell.
+/// What the core hears first of all from a session host: the sessions whose turn runs now, and
+/// those of which nobody can tell.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Running {
     pub turns: Vec<String>,
     pub unknown: Vec<String>,
+    /// The sessions the owner stopped without the core having saved it.
+    pub unsaved_stops: Vec<String>,
 }
 
 /// What tells which turns run, asked when the core starts sending turns.

@@ -125,7 +125,7 @@ impl Calls {
         self.call(CoreCall::Reached);
     }
 
-    fn call(&self, call: CoreCall) {
+    pub(crate) fn call(&self, call: CoreCall) {
         if let Some(sink) = self.sink.get() {
             sink(call);
         }

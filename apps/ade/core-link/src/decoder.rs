@@ -293,6 +293,10 @@ impl StreamDecoder for LinkDecoder {
         self.stop_turn().await
     }
 
+    async fn owner_stopped(&mut self) -> bool {
+        self.core.tell_stop(&self.session_id).await
+    }
+
     fn takes_returns(&self) -> bool {
         Core::takes_returns(&self.core)
     }

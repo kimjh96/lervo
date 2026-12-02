@@ -1519,6 +1519,10 @@
     "defaultMessage": "This work started without a Product Owner, because Lervo could not hire one ({code}).",
     "description": "A Lervo notice at the top of new work when the Product Owner the start card proposed could not be hired; {code} is the protocol code."
   },
+  "notice.stop_unsaved": {
+    "defaultMessage": "The agent is stopped. Lervo could not save that yet, and saves it when it starts again.",
+    "description": "The person pressed Stop and the core did not save it. The session host keeps the stop, so nothing starts for the agent, and tells the next core."
+  },
   "notice.turn_stopped": {
     "defaultMessage": "You stopped the agent's turn. Send a message to continue.",
     "description": "The person stopped the agent's turn; the conversation goes on."

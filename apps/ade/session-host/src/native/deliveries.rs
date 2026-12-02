@@ -3,16 +3,21 @@
 //! delivered to it, which wait for its running turn. The session tells the worker of each
 //! delivery it took and did not write, so the worker performs it when the core offers it again.
 
-use lervo_session_core::ports::{DeliveredTurn, RoomDelivery, StreamDecoder};
+use std::collections::BTreeMap;
+
+use lervo_session_core::ports::{Decoded, DeliveredTurn, RoomDelivery, StreamDecoder};
+use lervo_session_core::transcript::{Content, Input};
 use lervo_session_stream::StreamProcess;
 
-use super::{Native, Outcome};
+use super::{Native, Outcome, now_ms};
 use crate::rooms::{OWNER_STOPPED, RoomWork};
 
 /// Why a turn reached no provider, as the core hears it (core-link protocol, `delivery.returned`).
 const SESSION_ENDED: &str = "session_ended";
 const TURN_REFUSED: &str = "turn_refused";
 const TURN_NOT_SAVED: &str = "turn_not_saved";
+/// The notice that the agent is stopped and the core has not saved it yet.
+const STOP_UNSAVED: &str = "stop_unsaved";
 
 /// Whether a delivered turn reached the provider.
 pub(super) enum Written {
@@ -97,13 +102,26 @@ impl<D: StreamDecoder> Native<D> {
 
     /// The owner pressed Stop: what waited would start the agent again as soon as its turn ends,
     /// so it goes back, and so does what comes until the owner writes here. A core that takes no
-    /// turn back would lose them, so for it they stay.
+    /// turn back would lose them, so for it they stay. The core hears of the stop before the
+    /// provider does and before the owner's next words. A stop it did not save is kept and told
+    /// to the next one, and the conversation says so.
     pub(super) async fn stop_for_owner(&mut self) {
+        let session = self.fanout.session().as_str().to_owned();
+        self.room.turns.stopped(&session, true).await;
+        if self.decoder.owner_stopped().await {
+            self.room.turns.stop_saved(&session).await;
+        } else {
+            self.apply(vec![Decoded::Conversation(Input::Item {
+                content: Content::LervoNotice {
+                    code: STOP_UNSAVED.to_owned(),
+                    parameters: BTreeMap::new(),
+                },
+                created_at_ms: now_ms(),
+            })]);
+        }
         if self.decoder.takes_returns() {
             self.return_waiting(OWNER_STOPPED);
         }
-        let session = self.fanout.session().as_str();
-        self.room.turns.stopped(session, true).await;
     }
 
     /// The owner wrote here, so the agent may go on.

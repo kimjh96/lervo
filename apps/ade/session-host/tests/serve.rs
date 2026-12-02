@@ -85,6 +85,7 @@ struct LineDecoder {
     partial: Vec<u8>,
     /// What tells which turns run, as the core would ask in the middle of a request.
     running: Arc<OnceLock<RunningTurns>>,
+    deaf: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl LineDecoder {
@@ -364,8 +365,17 @@ impl StreamDecoder for LineDecoder {
         decoded
     }
 
+    /// The core saves the stop unless it is deaf, as one that cannot write.
+    async fn owner_stopped(&mut self) -> bool {
+        let told = format!("stopped:{}", self.id);
+        TOLD.lock().unwrap().push(told);
+        !self.deaf.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
     /// Stops a turn with a line the fake provider answers like any other.
     async fn interrupt(&mut self) -> Result<(Vec<u8>, Vec<Decoded>), Failure> {
+        let told = format!("interrupted:{}", self.id);
+        TOLD.lock().unwrap().push(told);
         // Long enough for a turn to reach the session behind the owner's Stop.
         if self.id == "dec_ses_call_stop" {
             tokio::time::sleep(Duration::from_millis(400)).await;
@@ -382,6 +392,7 @@ impl Core for FakeCore {
             id: format!("dec_{}", launch.session_id),
             partial: Vec::new(),
             running: Arc::clone(&self.running),
+            deaf: Arc::clone(&self.deaf),
         }
     }
 
@@ -659,6 +670,7 @@ impl Core for FakeCore {
             "wks_call_cut" => "ses_call_cut",
             "wks_call_back" => "ses_call_back",
             "wks_call_full" => "ses_call_full",
+            "wks_call_kept" => "ses_call_kept",
             _ => "ses_room_arin",
         };
         let script = if matches!(session_id, "ses_call_stop" | "ses_old_stop") {
@@ -2501,6 +2513,13 @@ async fn starts_nothing_for_an_agent_the_owner_stopped_until_the_owner_writes() 
             [format!("returned:{id}:owner_stopped")]
         );
     }
+    // The core heard of the stop before the provider was asked to stop, and saved it.
+    let dec = "dec_ses_call_stop";
+    assert_eq!(
+        told(dec),
+        [format!("stopped:{dec}"), format!("interrupted:{dec}")]
+    );
+    assert_eq!(running.get().unwrap()().unsaved_stops, Vec::<String>::new());
     // A turn that was on its way goes back too, after the stopped turn has ended.
     tokio::time::sleep(Duration::from_millis(300)).await;
     says(&calls, next("stop_3")).await;
@@ -2721,6 +2740,67 @@ async fn writes_no_turn_it_could_not_save_first() {
     let mut client = Client::connect(&layout).await;
     let items = conversation_of(&mut client, "ses_call_full").await;
     assert_eq!(items, Vec::<String>::new());
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn keeps_a_stop_the_core_did_not_save_and_says_so() {
+    let directory = tempfile::tempdir().unwrap();
+    let core = FakeCore::default();
+    let (calls, deaf) = (Arc::clone(&core.calls), Arc::clone(&core.deaf));
+    let running = Arc::clone(&core.running);
+    let (layout, stop, serving) = started_with(directory.path().join("host"), core).await;
+    let mut client = Client::connect(&layout).await;
+    let session = "ses_call_kept";
+    let unsaved = || running.get().unwrap()().unsaved_stops;
+    says(&calls, call("kept_1", "wks_call_kept", "agt_arin", None)).await;
+    conversation_with(&mut client, session, 2).await;
+    deaf.store(true, std::sync::atomic::Ordering::SeqCst);
+    // No turn runs when the owner presses Stop.
+    client
+        .send(json!({"kind": "session.interrupt", "requestId": "req_1", "sessionId": session}))
+        .await;
+    let items = conversation_with(&mut client, session, 3).await;
+    assert!(
+        items.iter().any(|item| item.contains("stop_unsaved")),
+        "{items:?}"
+    );
+    assert_eq!(unsaved(), [session]);
+    let kept = std::fs::read_to_string(&layout.turns).unwrap();
+    assert!(
+        kept.contains(r#"{"saved":false,"session":"ses_call_kept"}"#),
+        "{kept}"
+    );
+    // The next core saves it. The stop holds, and it is told no more.
+    says(&calls, CoreCall::StopSaved(session.to_owned())).await;
+    for _ in 0..100 {
+        if unsaved().is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(unsaved(), Vec::<String>::new());
+    deaf.store(false, std::sync::atomic::Ordering::SeqCst);
+    says(
+        &calls,
+        call("kept_2", "wks_call_kept", "agt_arin", Some(session)),
+    )
+    .await;
+    assert_eq!(
+        told_with("kept_2", 1).await,
+        ["returned:kept_2:owner_stopped"]
+    );
+    // A stop the owner ended by writing is never told afterwards.
+    deaf.store(true, std::sync::atomic::Ordering::SeqCst);
+    client
+        .send(json!({"kind": "session.interrupt", "requestId": "req_2", "sessionId": session}))
+        .await;
+    client
+        .send(json!({"kind": "session.send", "requestId": "req_3", "sessionId": session, "text": "carry on"}))
+        .await;
+    told_with("carry on", 1).await;
+    assert_eq!(unsaved(), Vec::<String>::new());
     stop.send(()).unwrap();
     serving.await.unwrap().unwrap();
 }

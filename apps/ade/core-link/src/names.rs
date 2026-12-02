@@ -41,6 +41,9 @@ pub(crate) const SESSION_ACTIVITY: &str = "session.activity";
 /// `turns.watch`, after which a resident process sends the turns to start on its own and takes
 /// `turns.report` about each. No other process hears either.
 pub(crate) const TURNS_WATCH: &str = "turns.watch";
+/// `session.stopped`, with which a resident process saves the owner's stop. No other process
+/// hears it; an older one takes `decoder.interrupt` for the stop.
+pub(crate) const SESSION_STOPPED: &str = "session.stopped";
 /// A core that advertises it reads `room.join`'s `runningSessionIds` and continues the agent's
 /// session that runs. No other core hears the argument.
 pub(crate) const ROOM_RUNNING: &str = "room.running";

@@ -169,8 +169,8 @@ impl<D: StreamDecoder> Native<D> {
                         self.deliver_waiting(&mut process).await;
                     }
                     Some(Command::Interrupt { request, reply }) => {
-                        let encoded = self.decoder.interrupt().await;
                         self.stop_for_owner().await;
+                        let encoded = self.decoder.interrupt().await;
                         self.write_answered(&mut process, encoded, &request, &reply, messages::interrupted).await;
                     }
                     Some(Command::Answer { request, question, answers, reply }) => {

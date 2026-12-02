@@ -229,6 +229,13 @@ pub trait StreamDecoder: Send + 'static {
         false
     }
 
+    /// Tells the core that the owner pressed Stop in this session, whether or not a turn runs.
+    /// False when the core did not save it, so it is told again. A core that keeps no stops has
+    /// nothing to save.
+    fn owner_stopped(&mut self) -> impl Future<Output = bool> + Send {
+        async { true }
+    }
+
     /// The bytes the decoder answered the provider with on its own while decoding output, such
     /// as allowing a tool; the session writes them at once. Empty when there are none.
     fn take_replies(&mut self) -> Vec<u8> {

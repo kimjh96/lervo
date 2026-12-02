@@ -3292,6 +3292,12 @@
       "value": ")."
     }
   ],
+  "notice.stop_unsaved": [
+    {
+      "type": 0,
+      "value": "The agent is stopped. Lervo could not save that yet, and saves it when it starts again."
+    }
+  ],
   "notice.turn_stopped": [
     {
       "type": 0,

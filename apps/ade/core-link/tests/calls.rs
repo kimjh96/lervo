@@ -35,6 +35,7 @@ fn calls(core: &CoreLink) -> tokio::sync::mpsc::UnboundedReceiver<CoreCall> {
         Box::new(|| Running {
             turns: vec!["ses_b".to_owned(), "ses_a".to_owned()],
             unknown: vec!["ses_terminal".to_owned()],
+            unsaved_stops: Vec::new(),
         }),
     );
     receiver
@@ -215,22 +216,54 @@ fn launch(session: &str) -> Launch {
 }
 
 #[tokio::test]
-async fn says_that_the_owner_stopped_an_agent_without_a_turn_and_stops_nothing() {
-    for (release, heard) in [("calling", 1), ("current", 0)] {
+async fn tells_the_core_of_the_owners_stop_before_the_owners_next_message() {
+    for (release, saved, heard) in [
+        ("calling", true, 1),
+        ("unsaving", false, 1),
+        ("current", true, 0),
+    ] {
         let reports = scratch(&format!("stopped-{release}"));
         let core = reporting(release, &reports);
         let mut seen = calls(&core);
         core.command("workspace.list", none()).await.unwrap();
         next_calls(&mut seen, if heard == 1 { 3 } else { 1 }).await;
+        // No turn runs, and the decoder was never opened.
         let mut decoder = core.decoder(&launch("ses_stopped"));
-        let (bytes, shown) = decoder.interrupt().await.unwrap();
-        assert!(bytes.is_empty() && shown.is_empty(), "no turn runs");
-        let told = collected(&reports, "decoder.interrupt");
+        assert_eq!(decoder.owner_stopped().await, saved, "{release}");
+        decoder.send("go on").await;
+        let told = collected(&reports, "session.stopped");
         assert_eq!(told.len(), heard, "{release}");
-        // The core learns which session it is about.
-        let opened = collected(&reports, "decoder.open");
-        assert_eq!(opened.len(), heard, "{release}");
-        assert!(opened.iter().all(|line| line.contains("ses_stopped")));
+        assert!(told.iter().all(|line| line.contains("ses_stopped")));
+        if heard == 1 {
+            let lines = std::fs::read_to_string(&reports).unwrap();
+            assert!(lines.find("session.stopped") < lines.find("decoder.send"));
+        }
+        let _ = std::fs::remove_file(&reports);
+    }
+}
+
+#[tokio::test]
+async fn tells_the_next_core_of_an_unsaved_stop_before_it_asks_for_turns() {
+    for (release, saved) in [("calling", true), ("unsaving", false)] {
+        let reports = scratch(&format!("unsaved-{release}"));
+        let core = reporting(release, &reports);
+        let (sender, mut seen) = tokio::sync::mpsc::unbounded_channel();
+        core.report_calls(
+            Box::new(move |call| {
+                let _ = sender.send(call);
+            }),
+            Box::new(|| Running {
+                unsaved_stops: vec!["ses_stopped".to_owned()],
+                ..Running::default()
+            }),
+        );
+        core.wake();
+        let seen = next_calls(&mut seen, if saved { 4 } else { 3 }).await;
+        let stop = CoreCall::StopSaved("ses_stopped".to_owned());
+        assert_eq!(seen.contains(&stop), saved, "{seen:?}");
+        let lines = std::fs::read_to_string(&reports).unwrap();
+        let (stopped, watch) = (lines.find("session.stopped"), lines.find("turns.watch"));
+        assert!(stopped.is_some() && stopped < watch, "{lines}");
         let _ = std::fs::remove_file(&reports);
     }
 }
@@ -260,7 +293,7 @@ async fn starts_no_turn_between_making_the_lists_and_sending_them() {
             std::thread::sleep(std::time::Duration::from_millis(400));
             Running {
                 turns,
-                unknown: Vec::new(),
+                ..Running::default()
             }
         }),
     );

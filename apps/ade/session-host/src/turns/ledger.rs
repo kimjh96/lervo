@@ -31,7 +31,15 @@ pub(crate) struct Entry {
 #[derive(Default)]
 pub(super) struct Ledger {
     turns: Vec<Entry>,
-    stopped: Vec<String>,
+    stopped: Vec<Stop>,
+}
+
+/// A session the owner stopped, until the owner writes there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Stop {
+    session: String,
+    /// Whether the core saved it.
+    saved: bool,
 }
 
 impl Ledger {
@@ -71,9 +79,12 @@ impl Ledger {
         if self.is_stopped(session) == stopped {
             return false;
         }
-        self.stopped.retain(|known| known != session);
+        self.stopped.retain(|stop| stop.session != session);
         if stopped {
-            self.stopped.push(session.to_owned());
+            self.stopped.push(Stop {
+                session: session.to_owned(),
+                saved: false,
+            });
             let over = self.stopped.len().saturating_sub(KEPT);
             self.stopped.drain(..over);
         }
@@ -81,7 +92,19 @@ impl Ledger {
     }
 
     pub(super) fn is_stopped(&self, session: &str) -> bool {
-        self.stopped.iter().any(|known| known == session)
+        self.stopped.iter().any(|stop| stop.session == session)
+    }
+
+    /// True when the core had not saved the stop before.
+    pub(super) fn stop_saved(&mut self, session: &str) -> bool {
+        let unsaved = |stop: &&mut Stop| stop.session == session && !stop.saved;
+        let found = self.stopped.iter_mut().find(unsaved);
+        found.map(|stop| stop.saved = true).is_some()
+    }
+
+    pub(super) fn unsaved_stops(&self) -> Vec<String> {
+        let unsaved = self.stopped.iter().filter(|stop| !stop.saved);
+        unsaved.map(|stop| stop.session.clone()).collect()
     }
 
     pub(super) fn text(&self) -> String {
@@ -93,7 +116,12 @@ impl Ledger {
                 json!({"id": entry.delivery, "session": entry.session, "written": written})
             })
             .collect();
-        json!({"turns": turns, "stopped": self.stopped}).to_string()
+        let stopped: Vec<Value> = self
+            .stopped
+            .iter()
+            .map(|stop| json!({"session": stop.session, "saved": stop.saved}))
+            .collect();
+        json!({"turns": turns, "stopped": stopped}).to_string()
     }
 
     fn parse(text: &str) -> Option<Self> {
@@ -110,7 +138,12 @@ impl Ledger {
                 },
             })
         });
-        let stopped = value.get("stopped")?.as_array()?.iter().map(named);
+        let stopped = value.get("stopped")?.as_array()?.iter().map(|stop| {
+            Some(Stop {
+                session: named(stop.get("session")?)?,
+                saved: stop.get("saved")?.as_bool()?,
+            })
+        });
         Some(Self {
             turns: turns.collect::<Option<_>>()?,
             stopped: stopped.collect::<Option<_>>()?,

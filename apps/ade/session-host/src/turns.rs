@@ -87,6 +87,18 @@ impl Turns {
         }
     }
 
+    /// Saves that the core saved the stop of the session.
+    pub(crate) async fn stop_saved(self: &Arc<Self>, session: &str) {
+        if lock(&self.ledger).stop_saved(session) {
+            self.save().await;
+        }
+    }
+
+    /// The stopped sessions whose stop the core did not save yet.
+    pub(crate) fn unsaved_stops(&self) -> Vec<String> {
+        lock(&self.ledger).unsaved_stops()
+    }
+
     pub(crate) fn is_stopped(&self, session: &str) -> bool {
         lock(&self.ledger).is_stopped(session)
     }
@@ -166,6 +178,12 @@ mod tests {
         let after = open(&directory);
         assert!(after.is_stopped("ses_a"));
         assert!(!after.is_stopped("ses_b"));
+        // The core did not save it yet. Once it did, the stop still holds.
+        assert_eq!(after.unsaved_stops(), ["ses_a"]);
+        after.stop_saved("ses_a").await;
+        let after = open(&directory);
+        assert_eq!(after.unsaved_stops(), Vec::<String>::new());
+        assert!(after.is_stopped("ses_a"));
         after.stopped("ses_a", false).await;
         assert!(!open(&directory).is_stopped("ses_a"));
     }
