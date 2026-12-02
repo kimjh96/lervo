@@ -15,6 +15,7 @@ import {
 
 import { knowledgeCleanupBranch } from "./knowledge-store-migration-cleanup-pull.js";
 import { readKnowledgeStore } from "./knowledge-store.js";
+import { knowledgeStoreViewOf } from "./knowledge-store-view-location.js";
 import { withKnowledgeStoreAt } from "./knowledge-write-route.js";
 
 const POLICY = ".lervo/knowledge/policy.yaml";
@@ -29,6 +30,9 @@ export async function lintKnowledgeAuthorityAgreement(
   repositoryRoot: string,
   now: Date = new Date(),
 ): Promise<KnowledgeLintIssue[]> {
+  // A convergence view reads as the repository at `repository` authority on purpose; its policy
+  // differs from the store only in the view's own base commit, which is never harvested.
+  if ((await knowledgeStoreViewOf(repositoryRoot)) !== null) return [];
   const { projectId } = await loadProjectManifest(repositoryRoot);
   const hasStore = await lstat(knowledgeStoreDirectory(projectId)).then(
     () => true,

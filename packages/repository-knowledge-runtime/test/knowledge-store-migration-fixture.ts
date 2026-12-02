@@ -129,14 +129,14 @@ export async function fixture(projectId = "prj_store_migration"): Promise<Fixtur
   const events = await SQLiteEventStore.open({
     path: join(directory, "events.sqlite"),
     projectId: manifest.projectId,
-    writableEventSchemaVersion: 20,
+    writableEventSchemaVersion: 21,
   });
   const artifacts = await FileSystemCas.open(join(directory, "cas"));
   const storage: KnowledgeStoreStorage = {
     manifest,
     events,
     artifacts,
-    writableEventSchemaVersion: 20,
+    writableEventSchemaVersion: 21,
     close: async () => events.close(),
   };
   closers.push(storage.close);
@@ -151,7 +151,8 @@ export async function fixture(projectId = "prj_store_migration"): Promise<Fixtur
       evidenceRoot: checkout,
       storage,
       forge,
-      convergenceProposalsStored: true,
+      restoreReady: true,
+      proposalOfferingReady: true,
       now: () => new Date("2026-12-01T00:00:00.000Z"),
     },
   };
