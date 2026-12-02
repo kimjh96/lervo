@@ -169,17 +169,18 @@ async function heldTo(root: string, notes: readonly RuleNote[]): Promise<RuleNot
 }
 
 /**
- * Whether HEAD holds bytes Lervo wrote on a branch HEAD does not contain, as a squash, rebase, or
- * cherry-pick brings them under another commit. An absence never counts, so a deleted rule is
- * always found; nor does an older note HEAD contains, which a later note of Lervo's replaced.
+ * Whether HEAD holds bytes Lervo wrote, after the note HEAD is held to, on a branch HEAD does not
+ * contain, as a squash, rebase, or cherry-pick brings them under another commit. An absence
+ * never counts, so a deleted rule is always found; nor do bytes noted before the note HEAD is
+ * held to, so turning a rule back to anything Lervo wrote earlier is found.
  */
 async function broughtFromElsewhere(
   root: string,
-  notes: readonly RuleNote[],
+  later: readonly RuleNote[],
   state: RuleState,
 ): Promise<boolean> {
   if (state === ABSENT) return false;
-  for (const note of notes)
+  for (const note of later)
     if (note.state === state && !(await containsCommit(root, note.commit))) return true;
   return false;
 }
@@ -193,7 +194,8 @@ async function changedRules(root: string, watch: Watch): Promise<ChangedOwnerRul
     const note = await heldTo(root, notes);
     const state = stateOf(head.get(path) ?? null);
     if (state === (note?.state ?? ABSENT)) continue;
-    if (await broughtFromElsewhere(root, notes, state)) continue;
+    const later = note === null ? notes : notes.slice(notes.lastIndexOf(note) + 1);
+    if (await broughtFromElsewhere(root, later, state)) continue;
     const [newest = ""] = (await git(root, ["log", "-1", "--format=%H", "HEAD", "--", path]))
       .trim()
       .split("\n");

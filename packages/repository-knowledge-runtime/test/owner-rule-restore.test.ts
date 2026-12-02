@@ -314,6 +314,35 @@ describe("owner rules changed without the owner's words (pli_516191cb part 4)", 
     expect(await readFile(resolve(r.root, korean), "utf8")).toBe("# Use Korean always.\n");
   });
 
+  // Bora: bytes from another branch count only when Lervo wrote them after this branch's note.
+  it("puts back a rule an agent set to bytes Lervo wrote elsewhere before this branch's note", async () => {
+    const r = await repository();
+    await r.restore();
+    const worktree = `${r.root}-older`;
+    roots.push(worktree);
+    r.git("worktree", "add", "-q", "-b", "older", worktree);
+    await writeFile(resolve(worktree, korean), "# Use Korean on Mondays.\n");
+    execFileSync("git", ["-C", worktree, "add", korean]);
+    execFileSync("git", [
+      "-C",
+      worktree,
+      "-c",
+      "user.name=Lervo Knowledge",
+      "-c",
+      "user.email=knowledge@lervo.invalid",
+      "commit",
+      "-q",
+      "--no-verify",
+      "-m",
+      "docs: apply an owner rule",
+    ]);
+    await noteOwnerRuleWrites(worktree, [korean]);
+    await r.commit("lervo", { [korean]: "# Use Korean always.\n" }, "docs: apply an owner rule");
+    await r.commit("agent", { [korean]: "# Use Korean on Mondays.\n" }, "fix: take an older rule");
+    expect(await r.restore()).toMatchObject({ status: "restored" });
+    expect(await readFile(resolve(r.root, korean), "utf8")).toBe("# Use Korean always.\n");
+  });
+
   it("leaves a rule whose newest change is Lervo's", async () => {
     const r = await repository();
     await r.restore();
