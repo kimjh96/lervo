@@ -23,10 +23,10 @@ import {
   io,
   repository,
   sessionOf,
-  useCommitmentFixture,
-} from "./agent-commitment-fixture.js";
+  useSessionFixture,
+} from "./agent-session-fixture.js";
 
-useCommitmentFixture();
+useSessionFixture();
 
 const execute = promisify(execFile);
 const party = (agentId: string): WorkAgent => ({
@@ -283,7 +283,7 @@ describe("lervo work (ADR-0700)", () => {
     const at = await setup();
     const record = await given(at);
     const worktree = resolve(at.root, "..", `${basename(at.root)}-own`);
-    await at.git("worktree", "add", "-q", "-b", "lervo/commitments", worktree);
+    await at.git("worktree", "add", "-q", "-b", "lervo/session-fixture", worktree);
     try {
       await at.run(at.orin, "ask");
       await at.run(at.juno, "return", record.itemId);

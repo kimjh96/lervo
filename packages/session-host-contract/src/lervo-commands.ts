@@ -4,11 +4,6 @@
 
 /** Every command path of the Lervo CLI, without the leading `lervo`. */
 export const lervoCommandIds = [
-  "agent commitment add",
-  "agent commitment done",
-  "agent commitment hand",
-  "agent commitment wait",
-  "agent commitment withdraw",
   "agent context handoff",
   "agent context inspect",
   "agent context promote",

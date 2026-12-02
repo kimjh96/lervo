@@ -6,11 +6,6 @@ import type { MessageDescriptor } from "react-intl";
  * command the contract lists, so a new command does not build until it has its sentence.
  */
 export const lervoCommandMessages: Readonly<Record<LervoCommandId, MessageDescriptor>> = {
-  "agent commitment add": { id: "lervo.command.agent.commitment.add" },
-  "agent commitment done": { id: "lervo.command.agent.commitment.done" },
-  "agent commitment hand": { id: "lervo.command.agent.commitment.hand" },
-  "agent commitment wait": { id: "lervo.command.agent.commitment.wait" },
-  "agent commitment withdraw": { id: "lervo.command.agent.commitment.withdraw" },
   "agent context handoff": { id: "lervo.command.agent.context.handoff" },
   "agent context inspect": { id: "lervo.command.agent.context.inspect" },
   "agent context promote": { id: "lervo.command.agent.context.promote" },

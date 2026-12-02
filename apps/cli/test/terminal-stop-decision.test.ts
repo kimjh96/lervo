@@ -2,30 +2,24 @@ import { describe, expect, it, vi } from "vitest";
 
 import { gateStop } from "../src/terminal-stop-decision.js";
 import {
-  caller,
   captureCommitment,
-  commitmentStateDirectory,
+  sessionStateDirectory,
   launchSession,
   memory,
   repository,
-  run,
   sessionOf,
-  useCommitmentFixture,
-} from "./agent-commitment-fixture.js";
+  useSessionFixture,
+} from "./agent-session-fixture.js";
 
-useCommitmentFixture();
+useSessionFixture();
 
 describe("a Stop (ADR-0700)", () => {
   it("ends the turn of an agent that holds open commitments, every time, and changes none", async () => {
     const { root, juno } = await repository();
-    vi.stubEnv("LERVO_USER_STATE_DIRECTORY", commitmentStateDirectory());
-    await launchSession(sessionOf(juno), juno);
+    vi.stubEnv("LERVO_USER_STATE_DIRECTORY", sessionStateDirectory());
+    await launchSession(juno);
     await captureCommitment(root, juno, "parser/merge");
-    await run(
-      root,
-      ["add", "--subject", "release/0.78", "--closes-on", "tag:v0.5.0"],
-      caller(juno),
-    );
+    await captureCommitment(root, juno, "release/0.78");
     const before = await memory(root, juno);
     const input = { providerSessionId: sessionOf(juno) };
     const roots = { evidenceRoot: root, executionRoot: root };

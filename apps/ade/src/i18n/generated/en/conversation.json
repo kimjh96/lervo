@@ -2084,36 +2084,6 @@
       "value": " other"
     }
   ],
-  "lervo.command.agent.commitment.add": [
-    {
-      "type": 0,
-      "value": "Took on a commitment"
-    }
-  ],
-  "lervo.command.agent.commitment.done": [
-    {
-      "type": 0,
-      "value": "Finished a commitment"
-    }
-  ],
-  "lervo.command.agent.commitment.hand": [
-    {
-      "type": 0,
-      "value": "Handed a commitment to another agent"
-    }
-  ],
-  "lervo.command.agent.commitment.wait": [
-    {
-      "type": 0,
-      "value": "Recorded what a commitment waits on"
-    }
-  ],
-  "lervo.command.agent.commitment.withdraw": [
-    {
-      "type": 0,
-      "value": "Withdrew a commitment captured by mistake"
-    }
-  ],
   "lervo.command.agent.context.handoff": [
     {
       "type": 0,
