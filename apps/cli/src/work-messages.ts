@@ -145,9 +145,14 @@ export class OwnerMessages {
   ): Promise<void> {
     this.told.add(itemId);
     const written = this.written.get(sessionId) ?? [];
-    const arrival =
-      written.find((item) => item.itemId === itemId) ??
-      (await this.ports.arrivals?.left)?.find((item) => item.itemId === itemId);
+    const mine = written.find((item) => item.itemId === itemId);
+    const left = (await this.ports.arrivals?.left)?.find((item) => item.itemId === itemId);
+    // A core before this one may not have written its record: its agent has it, so it is recorded
+    // now, by its number and so once, and kept until a turn ends after it, or until a later start
+    // when it cannot be.
+    if (outcome === "written" && mine === undefined && left !== undefined)
+      return this.settle(left, true);
+    const arrival = mine ?? left;
     this.written.set(
       sessionId,
       written.filter((item) => item.itemId !== itemId),
@@ -192,8 +197,10 @@ export class OwnerMessages {
     try {
       await this.settleNow(arrival, runs);
     } catch (error) {
-      if (isInactive(error)) await this.dropped(arrival);
-      else this.ports.unrecorded(arrival);
+      if (isInactive(error)) return this.dropped(arrival);
+      // It stays on disk for the next start, whatever the app says of it meanwhile.
+      this.unrecorded(arrival);
+      this.ports.unrecorded(arrival);
     }
   }
 

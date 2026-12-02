@@ -754,3 +754,112 @@ describe("a stop pressed while repositories are raised (ADR-0700)", () => {
     expect(host.stopped).toBe(true);
   });
 });
+
+describe("a message that could not be recorded and was then given (ADR-0700)", () => {
+  const number = `msg_${"a".repeat(24)}`;
+  const written: TurnReport = {
+    deliveryId: number,
+    outcome: "written",
+    sessionId: "s1",
+    code: null,
+  };
+  const itemId = `pli_${"a".repeat(24)}`;
+
+  /** A core that cannot write the record of the owner's message. */
+  async function unrecorded(host: Host): Promise<WorkLink> {
+    host.write = "fails";
+    const link = host.start();
+    await link.sent("s1", undefined, true, "please do this", number);
+    await link.settled();
+    expect(host.shown).toEqual(["work_message_unrecorded"]);
+    expect(host.records).toEqual([]);
+    return link;
+  }
+
+  it("stays on disk when the same core hears that it was given, and is recorded at the next start", async () => {
+    const host = await Host.make();
+    const first = await unrecorded(host);
+    expect(await first.reported(written)).toBe(true);
+    await turnEnds(first);
+    first.exited("s1");
+    await first.settled();
+    expect(await host.kept()).toEqual(["please do this"]);
+    host.write = "works";
+    host.transcript.add("please do this");
+    await host.restart();
+    expect([...host.ledger.messages.keys()]).toEqual([itemId]);
+    expect(await host.kept()).toEqual([]);
+  });
+
+  it.each(["before it asks for turns", "after it asks for turns"])(
+    "is recorded once when the next core hears that it was given, %s",
+    async (when) => {
+      const host = await Host.make();
+      await unrecorded(host);
+      host.write = "works";
+      const link = host.start();
+      const watch = () => link.watch(() => undefined, { running: ["s1"], unknown: [] });
+      if (when.startsWith("after")) watch();
+      expect(await link.reported(written)).toBe(true);
+      if (when.startsWith("before")) watch();
+      await link.settled();
+      expect([...host.ledger.messages.keys()]).toEqual([itemId]);
+      await turnEnds(link);
+      await link.settled();
+      expect(await host.kept()).toEqual([]);
+      await host.restart();
+      expect(host.ledger.messages.size).toBe(1);
+    },
+  );
+
+  it.each(["before it asks for turns", "after it asks for turns"])(
+    "stays on disk while its record still cannot be written, heard %s",
+    async (when) => {
+      const host = await Host.make();
+      await unrecorded(host);
+      const link = host.start();
+      const watch = () => link.watch(() => undefined, { running: ["s1"], unknown: [] });
+      if (when.startsWith("after")) watch();
+      await link.reported(written);
+      if (when.startsWith("before")) watch();
+      await turnEnds(link);
+      await link.settled();
+      expect(await host.kept()).toEqual(["please do this"]);
+      host.write = "works";
+      host.transcript.add("please do this");
+      await host.restart();
+      expect([...host.ledger.messages.keys()]).toEqual([itemId]);
+      expect(await host.kept()).toEqual([]);
+    },
+  );
+
+  it("calls nobody twice when the next core recorded it before it heard that it was given", async () => {
+    const host = await Host.make();
+    await unrecorded(host);
+    host.write = "works";
+    host.transcript.add("please do this");
+    const link = host.start();
+    link.watch(() => undefined, { running: [], unknown: [] });
+    await link.settled();
+    const calls = () => [...host.ledger.called.values()].reduce((a, b) => a + b, 0);
+    const before = calls();
+    expect(host.ledger.messages.size).toBe(1);
+    await link.reported(written);
+    await link.settled();
+    expect(calls()).toBe(before);
+    expect(host.ledger.messages.size).toBe(1);
+  });
+
+  it("keeps a stop pressed after it, when the next core records it", async () => {
+    const host = await Host.make();
+    const first = await unrecorded(host);
+    host.write = "works";
+    expect(await first.stop("s1")).toBe(true);
+    const link = host.start();
+    await link.reported(written);
+    link.watch(() => undefined, { running: [], unknown: [] });
+    await link.settled();
+    expect(host.stopped).toBe(true);
+    expect(host.records).toMatchObject([{ with: OWNER }]);
+  });
+});
