@@ -34,6 +34,7 @@ import {
   resolveAppliedCandidate,
   type AppliedDurableInstruction,
 } from "./durable-instruction-resolution.js";
+import { noteOwnerRuleWrites } from "./owner-rule-restore.js";
 
 export type { AppliedDurableInstruction } from "./durable-instruction-resolution.js";
 
@@ -114,6 +115,11 @@ async function settleAppliedCandidate(input: {
       }))
     )
       throw new InstructionCommitPendingError();
+    // The watch for rules changed without the owner's words sees these bytes as Lervo's.
+    await noteOwnerRuleWrites(input.repositoryRoot, [
+      input.candidate.targetPath,
+      ...input.replacedPaths,
+    ]);
   }
   await resolveAppliedCandidate(input);
   return commitHash;
