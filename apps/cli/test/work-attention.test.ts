@@ -13,7 +13,8 @@ import {
 import { registerRepository } from "@lervo/repository-registry";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { readWorkAttention, workAttentionItems } from "../src/work-attention.js";
+import { readWorkAttention } from "../src/work-attention.js";
+import { workAttentionItems } from "../src/work-attention-items.js";
 
 const directories: string[] = [];
 afterEach(async () => {
@@ -103,11 +104,15 @@ describe("work records in the owner's list (ADR-0700)", () => {
       ]);
       const items = workAttentionItems({ unavailableWorkRecords });
       expect(new Set(items.map((item) => item.itemId)).size).toBe(2);
+      // Lervo upgrades it itself; the owner reads why not yet, and no command.
       expect(items[0]).toMatchObject({
         kind: "work_records_unavailable",
-        requiresUserAction: true,
+        requiresUserAction: false,
+        state: "lervo_debt",
       });
-      expect(items[0]!.instruction).toContain("lervo upgrade");
+      expect(items[0]!.instruction).toContain("Lervo tries again each time it starts.");
+      expect(items[1]).toMatchObject({ requiresUserAction: true });
+      for (const { instruction } of items) expect(instruction).not.toMatch(/`|_/u);
     } finally {
       await storage.close();
     }

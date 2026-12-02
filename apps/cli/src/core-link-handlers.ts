@@ -64,6 +64,8 @@ export interface CoreLinkHandlers {
   workLink?(notice: (sessionId: string, code: WorkNotice, shown?: NoticeShown) => void): WorkLink;
   /** Takes what the owner said in the app, by its number, for the owner's rules. */
   keepOwnerWords?(words: OwnerWords): Promise<void>;
+  /** Takes out the words of a message no agent got. */
+  dropOwnerWords?(words: Pick<OwnerWords, "sessionId" | "messageId">): Promise<void>;
   /** The agents an owner's turn goes to (Lervo ADE rooms, "Routing"). */
   routeRoom?(arguments_: Record<string, unknown>): Promise<{ agents: string[] }>;
   /** What a conversation's lead answered in other conversations (Lervo ADE rooms). */

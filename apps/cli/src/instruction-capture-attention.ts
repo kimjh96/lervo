@@ -3,6 +3,7 @@ import type {
   DurableInstructionCandidateAttentionItemV1,
   InstructionCaptureBlockedAttentionItemV1,
   OperatingAttentionItemV1,
+  TerminalTextsUnreadAttentionItemV1,
 } from "@lervo/application-contract";
 import {
   listDurableInstructionCandidates,
@@ -18,9 +19,11 @@ import {
   KNOWLEDGE_WRITER_UPGRADE_PENDING,
   readInstructionApplyFailures,
   readInstructionCaptureState,
+  readUnreadTerminalTexts,
   type GeneratedInstructionCapacity,
   type HeldCapture,
   type InstructionApplyFailure,
+  type UnreadTerminalTexts,
 } from "@lervo/repository-knowledge-runtime";
 
 /** Rebuildable capture state the attention projection and compact prompt read (ADR-0467). */
@@ -35,6 +38,8 @@ export interface InstructionCaptureAttentionInput {
   applyElsewhere?: { holderLabel: string | null };
   /** Owner turns this host may not assess because it has no background-work authority. */
   authorityBlocked?: { since: string; queuedCount: number } | null;
+  /** Texts in terminals that are read for no rule (ADR-0700). */
+  terminalTexts?: UnreadTerminalTexts | null;
   /** This host's last apply failure per candidate; recorded only where candidates are applied. */
   applyFailures?: ReadonlyMap<string, InstructionApplyFailure>;
   /** The owner-rule folder's limit and count, read only when a candidate was refused as full. */
@@ -157,6 +162,22 @@ function blockedItem(blocked: {
   };
 }
 
+function terminalTextsItem(texts: UnreadTerminalTexts): TerminalTextsUnreadAttentionItemV1 {
+  const { count, since } = texts;
+  return {
+    schemaVersion: 1,
+    kind: "terminal_texts_unread",
+    itemId: "terminal_texts_unread",
+    state: "informational",
+    count,
+    since,
+    actionOwner: "host resident",
+    requiresUserAction: false,
+    blocking: false,
+    instruction: `${count} ${count === 1 ? "text" : "texts"} given to sessions in a terminal ${count === 1 ? "was" : "were"} read for no rule, because nothing proves who wrote ${count === 1 ? "it" : "them"}. Rules come from what the owner writes in the app.`,
+  };
+}
+
 /** Maps candidates, held items, and a missing delegation to the ADR-0467 attention kinds. */
 export function instructionCaptureAttentionItems(
   input: InstructionCaptureAttentionInput,
@@ -167,6 +188,7 @@ export function instructionCaptureAttentionItems(
     ...(input.authorityBlocked === undefined || input.authorityBlocked === null
       ? []
       : [blockedItem(input.authorityBlocked)]),
+    ...(input.terminalTexts == null ? [] : [terminalTextsItem(input.terminalTexts)]),
   ];
 }
 
@@ -233,12 +255,13 @@ export function instructionCaptureCompactLines(
 export async function readInstructionCaptureAttention(
   root: string,
 ): Promise<InstructionCaptureAttentionInput> {
-  const [candidates, state, applied, authority, applyFailures] = await Promise.all([
+  const [candidates, state, applied, authority, applyFailures, terminalTexts] = await Promise.all([
     listDurableInstructionCandidates(root).catch(() => []),
     readInstructionCaptureState(root).catch(() => null),
     listGeneratedDurableInstructions(root).catch(() => ({ rules: [], totalCount: 0 })),
     instructionCandidateApplyAuthority(root).catch(() => ({ status: "single_host" as const })),
     readInstructionApplyFailures(root),
+    readUnreadTerminalTexts(root, new Date()).catch(() => null),
   ]);
   const full = [...applyFailures.values()].some(
     (failure) => failure.code === INSTRUCTION_FOLDER_FULL_CODE,
@@ -254,6 +277,7 @@ export async function readInstructionCaptureAttention(
       ? { applyElsewhere: { holderLabel: authority.holderLabel } }
       : {}),
     authorityBlocked: state?.authorityBlocked ?? null,
+    terminalTexts,
     ...(applyFailures.size === 0 ? {} : { applyFailures }),
     ...(capacity === undefined ? {} : { capacity }),
   };

@@ -20,7 +20,7 @@ import { PUSHED_AT_ONCE, TurnPushLink } from "./core-link-turn-push.js";
 import { DECODER_ROOM_WAIT_MS, within } from "./core-link-wait.js";
 import { failedResponse, startedResponse } from "./core-link-responses.js";
 import type { RoomDelivery } from "./room-delivery.js";
-import { CoreLinkWork } from "./core-link-work.js";
+import { CoreLinkWork, type SentIds } from "./core-link-work.js";
 import { coreLinkRooms } from "./core-link-rooms.js";
 import { type RoomLink, roomReads } from "./room-link.js";
 import { roomTranscriptContent } from "./room-transcript-content.js";
@@ -125,6 +125,9 @@ export class CoreLinkServer {
       case "turns.report":
         this.respond(request.id, () => this.turns.answer(request));
         return;
+      case "message.read":
+        this.respond(request.id, () => this.work.message(request.messageId as string));
+        return;
       case "session.stopped":
         // The session host stopped the provider itself, so the turn's end says it was stopped.
         for (const decoder of this.decoders.ofSession(request.sessionId as string))
@@ -208,14 +211,10 @@ export class CoreLinkServer {
 
   private track(id: number, run: () => Promise<Started>): void {
     const task = run().then(
-      (started) => this.answer(started, id),
+      (started) => this.write(JSON.stringify(startedResponse(started, id))),
       (error: unknown) => this.fail(id, error),
     );
     this.wait(task);
-  }
-
-  private answer(started: Started, id: number): void {
-    this.write(JSON.stringify(startedResponse(started, id)));
   }
 
   private fail(id: number, error: unknown): void {
@@ -308,9 +307,10 @@ export class CoreLinkServer {
       return;
     }
     const session = this.decoders.sessionOf(request.decoderId as string);
-    this.work.answered(session, request.messageId as string | undefined, answers);
     const input = Buffer.from(answered.input).toString("base64");
-    this.decoded(request.id, answered.events, { input });
+    this.work.answered(session, request.messageId as string | undefined, answers, () =>
+      this.decoded(request.id, answered.events, { input }),
+    );
   }
 
   private decode(request: Request): void {
@@ -337,7 +337,7 @@ export class CoreLinkServer {
         return;
       }
       const sessionId = this.decoders.sessionOf(decoderId);
-      const ids = request as { deliveryId?: string; messageId?: string };
+      const ids = request as SentIds;
       const shown = this.rooms.sent(decoderId, sessionId, ids.deliveryId, sent.events);
       const input = Buffer.from(sent.input).toString("base64");
       this.work.sent(sessionId, ids, text, () => this.decoded(request.id, shown, { input }));

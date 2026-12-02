@@ -7,7 +7,7 @@ import { CLI_RESIDENT_LABEL } from "./cli-resident-attention.js";
 import { documentFreshnessStep } from "./document-freshness-attention.js";
 import { knowledgeProposalStep } from "./knowledge-proposal-attention.js";
 import { knowledgePublicationStep } from "./knowledge-publication-step.js";
-import { workStep } from "./work-attention.js";
+import { workStep } from "./work-attention-items.js";
 
 const ATTENTION = "lervo application attention --json";
 
@@ -77,6 +77,11 @@ export function attributeOperatingAttention(
           ? "Document the owner decision once it can be grounded as a canonical rule"
           : "Keep the rejected rule as debt until the owner states it again";
       inspectCommand = "lervo knowledge instruction capture";
+      break;
+    case "terminal_texts_unread":
+      actor = "knowledge resident";
+      waitingSince = item.since;
+      recommendation = "None: rules come from what the owner writes in the app";
       break;
     case "instruction_capture_blocked":
       actor = "knowledge resident";

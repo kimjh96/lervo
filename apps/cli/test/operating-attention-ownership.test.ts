@@ -224,6 +224,14 @@ describe("attention authority at consequential effects", () => {
       path: "/home/owner/lervo/app/.git/hooks/pre-commit",
       reason: "user_owned_hook",
     },
+    terminal_texts_unread: {
+      ...base,
+      kind: "terminal_texts_unread",
+      state: "informational",
+      itemId: "terminal_texts_unread",
+      count: 3,
+      since: healthNow.toISOString(),
+    },
     work_for_owner: {
       ...base,
       kind: "work_for_owner",
@@ -240,7 +248,7 @@ describe("attention authority at consequential effects", () => {
     work_records_unavailable: {
       ...base,
       kind: "work_records_unavailable",
-      state: "action_required",
+      state: "lervo_debt",
       itemId: "work_records_unavailable_0123456789abcdef",
       path: "/home/owner/lervo/app",
       reason: "inactive",
@@ -385,8 +393,10 @@ describe("attention authority at consequential effects", () => {
     ["conversations_cleaned", "conversation cleanup", false],
     ["conversations_unrecoverable", "conversation cleanup", false],
     ["conversation_cleanup_degraded", "owner", true],
+    ["terminal_texts_unread", "knowledge resident", false],
     ["work_for_owner", "owner", true],
-    ["work_records_unavailable", "owner", true],
+    // Lervo upgrades a repository itself.
+    ["work_records_unavailable", "room resident", false],
   ] as const)("classifies %s through structured effects", (kind, actor, requiresUserAction) => {
     expect(attributeOperatingAttention(items[kind], healthNow)).toMatchObject({
       requiresUserAction,

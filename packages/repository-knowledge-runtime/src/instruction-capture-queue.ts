@@ -226,6 +226,16 @@ export async function removeQueuedInstructionCapture(
   });
 }
 
+/** Takes out what was queued of a message its agent never got, by the message's number. */
+export async function removeCaptureOfMessage(
+  repositoryRoot: string,
+  messageId: string,
+): Promise<void> {
+  for (const capture of await listQueuedInstructionCaptures(repositoryRoot))
+    if (capture.messageId === messageId)
+      await removeQueuedInstructionCapture(repositoryRoot, capture.captureId);
+}
+
 /**
  * Records one more failed assessment attempt. The caller drops an ordinary record at its ceiling;
  * a retained record waits an exponentially growing delay, at most a day, before its next attempt.

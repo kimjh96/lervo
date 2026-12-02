@@ -77,7 +77,7 @@ export async function lastAgentMessage(
 }
 
 /** A provider may note a message a little before the core noted that it came. */
-const CLOCK_SLACK_MS = 2_000;
+const CLOCK_LEEWAY_MS = 2_000;
 
 /** Whether the session's transcript shows the owner's message. */
 export async function messageInTranscript({
@@ -94,7 +94,7 @@ export async function messageIn(
   saidAt: string,
   text: string,
 ): Promise<boolean> {
-  const since = Date.parse(saidAt) - CLOCK_SLACK_MS;
+  const since = Date.parse(saidAt) - CLOCK_LEEWAY_MS;
   let found = false;
   for await (const { content, createdAtMs } of items)
     found ||=
