@@ -7,9 +7,9 @@ These are the six events of [ADR-0696](https://github.com/kimjh96/lervo/pull/886
 
 Each event is recorded in the repository's event store with `actor.kind: system` and carries `occurredAt`. None carries message text, comment text, commitment text, or a provider session UUID: agents appear by ID, a session only as `providerSessionDigest` (the sha256 of the provider and its session ID, as room events name it), and a commitment by its ADR-0693 item ID (`memory_…`). The payload screen drops any other field before validation.
 
-## The Stop gate
+CLI 0.80.0 recorded the five `agent.commitment.*` types. Nothing records them now ([ADR-0700](../../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md)); they stay so stored events still read.
 
-These three are recorded by the gate ([agent commitments and the Stop gate](agent-commitments.md)), only after its anchor check.
+## The Stop gate
 
 ### `agent.commitment.gated`
 
@@ -19,27 +19,25 @@ These three are recorded by the gate ([agent commitments and the Stop gate](agen
 ### `agent.commitment.unfinished`
 
 - **Required fields:** `agentId`, `providerSessionDigest`, `itemIds`.
-- **Failure meaning:** the turn ended after 3 refusals while its agent still held work it could do. The lead sees a room line; delivery to the product owner is plan item `pli_ef9715d9fec1de535c9ea55b`.
+- **Failure meaning:** the turn ended after 3 refusals while its agent still held work it could do.
 
 ### `agent.commitment.gate_unchecked`
 
 - **Required fields:** `agentId`, `providerSessionDigest`, `reason`: `store_unreadable` when the store, or a memory item in it, could not be read; `gate_state_unavailable` when the gate could not read or keep its refusal count; or `launch_records_unreadable` when the hosted launch records could not be read, so no agent is known. With `launch_records_unreadable`, and only then, `agentId` is `null`: the event is the repository's, and the session appears only as its digest.
-- **Failure meaning:** the turn ended unverified, never as a pass. With an agent, the lead is notified with a room line. With `launch_records_unreadable`, no lead is known, so the operating attention report shows a `commitment_gate_unchecked` item to the owner and in the agents' health lines, and the turn's `systemMessage` tells the agent.
+- **Failure meaning:** the turn ended unverified.
 
-## Event resume and routing
-
-Event resume, the wake of a captured commitment's holder, and one session per task (ADR-0696 parts 1 to 3) record these three. Their payloads are defined here so the gate and their writers read one shape.
+## Waking and routing
 
 ### `agent.commitment.resumed`
 
-- **Required fields:** `agentId`, `itemId`, `event` (one of the six wait events), `anchor` (a pull request or a tag in the anchor check's shape, or `null` for `room_answered`), `fromAgentId` and `conversationId` (for `room_answered`; `null` otherwise), and `deliveryId`. Every key is always present, with `null` where a field does not apply.
-- **Failure meaning:** the session that held the commitment is gone, and the delivery goes to the agent's session that worked last, as any turn does. This record ends only a `room_answered` wait: when its `itemId` and `event` match the wait, it is newer than the wait's `since`, and its `fromAgentId` is the awaited agent. It never ends another wait. `ci_completed` is decided from the CI summary on the pull request's state in the anchor check (`anchorStates`), and `review_commented` from the observed reviews and comments, through the walk of the commitment's holders ([agent commitments and the Stop gate](agent-commitments.md#the-stop-gate)).
+Recorded when an event on GitHub ended a wait.
+
+- **Required fields:** `agentId`, `itemId`, `event`, `anchor`, `fromAgentId`, `conversationId`, and `deliveryId`. Every key is always present, with `null` where a field does not apply.
 
 ### `agent.commitment.woken`
 
 - **Required fields:** `agentId` (the holder), `itemId`, `contentHash` (the `sha256:` hash of the item version the wake is for), `deliveryId` (the room delivery that carries it), and `occurredAt`.
-- **Meaning:** a commitment Lervo captured from a turn after that turn's `Stop`, waiting on nothing, became its holder's next turn ([commitment waits](commitment-waits.md#a-commitment-captured-after-its-turn)). It is recorded after the delivery, once per item version: a look that finds a record for the version wakes no one.
-- **Failure meaning:** a record the event store cannot take after the delivery raises the `commitment_wake_unrecorded` attention item, which names the commitments, and is written again at each look until the store takes it. The resident never delivers that version again meanwhile; one that starts again before the record is written delivers it at most once more. A wake no session takes is retried under the same `deliveryId`; past 8 attempts it raises `commitment_delivery_failed` and is tried every 15 minutes, never dropped.
+- **Meaning:** a commitment Lervo captured from a turn became its holder's next turn.
 - **Privacy:** identifiers, a content hash, and a time; never the commitment's subject or text.
 
 ### `room.mention.redirected`

@@ -44,7 +44,7 @@ useCommitmentFixture();
 describe("a hand-off whose receiver changed between its two writes (ADR-0696)", () => {
   it("fails naming the item, and leaves the giver's commitment open", async () => {
     const { root, juno, orin } = await repository();
-    await run(root, ["add", "--subject", "work/a", "--closes-on", "pr:o/r#1"], caller(juno));
+    await run(root, ["add", "--subject", "work/a", "--closes-on", "tag:v0.1.0"], caller(juno));
     race.active = true;
     try {
       const itemId = agentMemoryItemId(juno, "work/a");

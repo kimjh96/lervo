@@ -115,7 +115,6 @@ function items(store: ProjectStorage, titles: string[], at = now) {
 const done = (reference: string, fields: Record<string, unknown>) => ({
   reference,
   state: "done",
-  pullRequest: null,
   release: null,
   supersededBy: null,
   ...fields,
@@ -126,80 +125,52 @@ function titled(store: ProjectStorage, title: string) {
 }
 
 describe("closing plan items an assessment reports finished (ADR-0563)", () => {
-  it("closes done only with evidence the exchange names and Lervo observes", async () => {
-    const { root, store, merge } = await storage();
-    const shown = items(store, [
-      "Merge the fix",
-      "Release one",
-      "Merge 999",
-      "Unnamed",
-      "Body only",
-      "Second claim",
-    ]);
+  it("closes done only with a release the exchange names and Lervo observes", async () => {
+    const { root, store } = await storage();
+    const titles = ["Release one", "Release nine", "Unnamed", "Second claim", "By pull request"];
+    const shown = items(store, titles);
     const ref = (title: string) => `p${shown.findIndex((item) => item.title === title) + 1}`;
     const result = await closePlanItemsFromAssessment({
       storage: store,
       repositoryRoot: root,
       shown,
       now,
-      exchange: ["Merged PR #351 and released v1.0.0.", "Also #999 and #35 are done."],
+      exchange: ["Merged PR #351 and released v1.0.0.", "Also v9.0.0 is done."],
       response: {
         closedPlanItems: [
-          done(ref("Merge the fix"), { pullRequest: 351 }),
           done(ref("Release one"), { release: "v1.0.0" }),
-          // Named, but no merge commit exists.
-          done(ref("Merge 999"), { pullRequest: 999 }),
-          // Merged, but the exchange never names it.
-          done(ref("Unnamed"), { pullRequest: 400 }),
-          // Named, but (#35) appears only in a commit body.
-          done(ref("Body only"), { pullRequest: 35 }),
-          // The same pull request cannot finish a second item.
-          done(ref("Second claim"), { pullRequest: 351 }),
+          // Named, but no tag exists.
+          done(ref("Release nine"), { release: "v9.0.0" }),
+          // Not named by the exchange.
+          done(ref("Unnamed"), { release: "v2.0.0" }),
+          // The same tag cannot finish a second item.
+          done(ref("Second claim"), { release: "v1.0.0" }),
+          // A merged pull request the exchange names closes nothing (ADR-0700).
+          done(ref("By pull request"), { pullRequest: 351 }),
         ],
       },
     });
-    expect(result).toEqual({ status: "closed", closedCount: 2 });
-    expect(titled(store, "Merge the fix")).toMatchObject({
-      state: "done",
-      closed: { evidence: [{ kind: "commit", ref: merge, branch: "origin/main" }] },
-    });
+    expect(result).toEqual({ status: "closed", closedCount: 1 });
     expect(titled(store, "Release one")).toMatchObject({
       state: "done",
       closed: { evidence: [{ kind: "release", ref: "v1.0.0" }] },
     });
-    for (const title of ["Merge 999", "Unnamed", "Body only", "Second claim"])
-      expect(titled(store, title).state).toBe("open");
+    for (const title of titles.slice(1)) expect(titled(store, title).state).toBe("open");
   });
 
-  it("never closes with evidence older than the item, or without an integration branch", async () => {
+  it("never closes with evidence older than the item", async () => {
     const { root, store } = await storage();
     const later = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
-    const shown = items(store, ["Later work", "Later release"], later);
+    const shown = items(store, ["Later release"], later);
     const result = await closePlanItemsFromAssessment({
       storage: store,
       repositoryRoot: root,
       shown,
       now: later,
-      exchange: ["#351 and v1.0.0 are done."],
-      response: {
-        closedPlanItems: [done("p1", { pullRequest: 351 }), done("p2", { release: "v1.0.0" })],
-      },
+      exchange: ["v1.0.0 is done."],
+      response: { closedPlanItems: [done("p1", { release: "v1.0.0" })] },
     });
     expect(result).toEqual({ status: "closed", closedCount: 0 });
-    await git(root, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD");
-    await git(root, "update-ref", "-d", "refs/remotes/origin/main");
-    const fresh = items(store, ["Fresh merge"]);
-    const reference = `p${fresh.findIndex((item) => item.title === "Fresh merge") + 1}`;
-    expect(
-      await closePlanItemsFromAssessment({
-        storage: store,
-        repositoryRoot: root,
-        shown: fresh,
-        now,
-        exchange: ["#351 merged."],
-        response: { closedPlanItems: [done(reference, { pullRequest: 351 })] },
-      }),
-    ).toEqual({ status: "closed", closedCount: 0 });
   });
 
   it("supersedes only for another shown item that stays open", async () => {
@@ -209,7 +180,6 @@ describe("closing plan items an assessment reports finished (ADR-0563)", () => {
     const supersede = (from: string, to: string) => ({
       reference: ref(from),
       state: "superseded",
-      pullRequest: null,
       release: null,
       supersededBy: ref(to),
     });
@@ -231,11 +201,10 @@ describe("closing plan items an assessment reports finished (ADR-0563)", () => {
           {
             reference: "p30",
             state: "superseded",
-            pullRequest: null,
             release: null,
             supersededBy: ref("New plan"),
           },
-          done(ref("New plan"), { pullRequest: null, release: null }),
+          done(ref("New plan"), { release: null }),
         ],
       },
     });

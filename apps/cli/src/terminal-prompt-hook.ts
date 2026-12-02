@@ -29,7 +29,6 @@ import { recordPreparedTerminalContext } from "./terminal-turn-observation.js";
 import { launchTerminalTurnSettlements } from "./terminal-turn-settlement-lease.js";
 import { promptKnowledge } from "./terminal-knowledge-hooks.js";
 import { deliverPromptMemory } from "./terminal-memory-delivery.js";
-import { beginCommitmentGateTurn } from "./commitment-gate-state.js";
 import { memorySessionAgent } from "./memory-session-agent.js";
 import type { UnmanagedTerminalCoordinates } from "./terminal-hook-contract.js";
 import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
@@ -68,7 +67,7 @@ async function promptContextWithKnowledge(input: {
     (found) => found?.agentId ?? null,
     () => null,
   );
-  const [assembled, knowledge, memory, waits] = await Promise.all([
+  const [assembled, knowledge, memory] = await Promise.all([
     prepareTerminalPromptContext({
       root: input.root,
       executionRoot: input.executionRoot,
@@ -104,20 +103,8 @@ async function promptContextWithKnowledge(input: {
         now: new Date(input.occurredAt),
       }),
     ).catch(() => null),
-    // ADR-0696: a prompt begins the turn the commitment gate counts refusals in, and carries the
-    // waits the session's last `Stop` could not check, once. Keyed by the provider session, never
-    // by an agent identity a served hook would take from the server's environment.
-    withinTerminalDeadline(input.deadlineMs, () =>
-      beginCommitmentGateTurn(input.root, input.providerSessionId),
-    )
-      .then((carry) =>
-        carry === null
-          ? null
-          : `Lervo could not check what these commitments wait on at your last turn's end:\n${carry}`,
-      )
-      .catch(() => null),
   ]);
-  const extra = [knowledge, memory, waits].filter((part): part is string => part !== null);
+  const extra = [knowledge, memory].filter((part): part is string => part !== null);
   return extra.length === 0
     ? assembled
     : {

@@ -288,7 +288,7 @@ describe("lervo agent memory record (ADR-0693)", () => {
           "--text",
           "Merge after Orin approves.",
           "--closes-on",
-          "pr:o/r#888",
+          "tag:v0.78.0",
           "--waits-on",
           `room_answered:${orin}`,
         ],

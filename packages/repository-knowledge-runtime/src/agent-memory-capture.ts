@@ -29,6 +29,7 @@ import {
 } from "./agent-memory-queue.js";
 import {
   agentMemoryAnchorOf,
+  agentMemoryCloseOf,
   agentMemoryEvidenceOf,
   originGitHubRepository,
   resolveAgentMemoryRefs,
@@ -180,15 +181,14 @@ async function entryOf(
     anchors: (await resolve(anchorable(proposal.anchors))).map(agentMemoryAnchorOf),
     closesOn:
       proposal.kind === "commitment"
-        ? (await resolve(anchorable(proposal.closesOn))).map(agentMemoryAnchorOf)
+        ? (await resolve(proposal.closesOn)).map(agentMemoryCloseOf)
         : [],
     waitsOn:
       proposal.kind === "commitment" && proposal.waitsOn !== ""
-        ? await resolveAgentMemoryWait(root, proposal.waitsOn, {
-            // The turn's start: an answer or review that arrives during the turn ends the wait.
+        ? resolveAgentMemoryWait(proposal.waitsOn, {
+            // The turn's start: an answer that arrives during the turn ends the wait.
             since: turn.startedAt,
             conversationId: turn.workspaceId,
-            repository,
           })
         : null,
     level: "agent",

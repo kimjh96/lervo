@@ -12,7 +12,7 @@ const entry = {
   kind: "result",
   subject: "knowledge-store/schema-21",
   text: "Opened the schema 21 pull request.",
-  evidence: ["pr:888"],
+  evidence: [`commit:${"a".repeat(40)}`],
   anchors: ["pr:888"],
   closesOn: [],
   waitsOn: "",
@@ -20,7 +20,7 @@ const entry = {
 const input = {
   prompt: "Implement schema 21.",
   reply: "Opened PR #888.",
-  turnEvidence: { commits: [], pullRequests: ["pr:kimjh96/lervo#888"], planItems: [], tags: [] },
+  turnEvidence: { commits: [`commit:${"a".repeat(40)}`], planItems: [], tags: [] },
   existingSubjects: [],
 };
 
@@ -51,6 +51,9 @@ describe("agent memory capture contract (ADR-0693)", () => {
       { schemaVersion: 1, entries: [{ ...entry, subject: "Upper" }] },
       { schemaVersion: 1, entries: [{ ...entry, text: "x".repeat(601) }] },
       { schemaVersion: 1, entries: [{ ...entry, evidence: ["file:README.md"] }] },
+      // A pull request neither proves nor closes anything (ADR-0700).
+      { schemaVersion: 1, entries: [{ ...entry, evidence: ["pr:888"] }] },
+      { schemaVersion: 1, entries: [{ ...entry, kind: "commitment", closesOn: ["pr:888"] }] },
       { schemaVersion: 1, entries: Array.from({ length: 5 }, () => entry) },
     ])
       expect(() => parseAgentMemoryCaptureResponse(invalid), JSON.stringify(invalid)).toThrow(

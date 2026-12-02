@@ -11,6 +11,7 @@ import {
   type AgentMemoryEntry,
   type AgentMemoryEvidence,
   type AgentMemoryKind,
+  provesResult,
 } from "@lervo/repository-knowledge";
 
 import { readKnowledgeContent, readKnowledgeStore, writeKnowledge } from "./knowledge-store.js";
@@ -32,6 +33,7 @@ export type AgentMemoryEvidenceCheck = (
 
 export type AgentMemoryErrorCode =
   | "agent_memory_invalid"
+  | "agent_memory_wait_retired"
   /** Named evidence that does not exist. */
   | "agent_memory_evidence_missing"
   /** Evidence a check could not finish; the entry waits for a check that can. */
@@ -77,9 +79,26 @@ function describe(evidence: AgentMemoryEvidence): string {
   }
 }
 
-async function checkEvidence(entry: AgentMemoryEntry, check: AgentMemoryEvidenceCheck) {
+/**
+ * Checks the entry's evidence. A pull request is text, never checked (ADR-0700), and shows no
+ * result; an entry that already stood on one is kept through a rewrite with the same evidence.
+ */
+async function checkEvidence(
+  entry: AgentMemoryEntry,
+  stored: AgentMemoryEntry | null,
+  check: AgentMemoryEvidenceCheck,
+) {
+  const checkable = entry.source.evidence.filter(({ kind }) => kind !== "pull_request");
+  const kept =
+    stored !== null &&
+    canonicalJson(stored.source.evidence) === canonicalJson(entry.source.evidence);
+  if (entry.kind === "result" && !kept && !checkable.some(provesResult))
+    throw new AgentMemoryError(
+      "agent_memory_evidence_missing",
+      "A pull request does not show a result; name a commit, a tag, or a done plan item.",
+    );
   const verdicts = await Promise.all(
-    entry.source.evidence.map(async (evidence) => ({
+    checkable.map(async (evidence) => ({
       evidence,
       ...(await check(evidence, entry.kind)),
     })),
@@ -191,8 +210,13 @@ export async function recordAgentMemory(
   const { entry } = input;
   const problem = agentMemoryEntryProblem(entry);
   if (problem !== null) throw new AgentMemoryError("agent_memory_invalid", problem);
-  await checkEvidence(entry, input.checkEvidence);
   const itemId = agentMemoryEntryItemId(entry);
+  const before = readKnowledgeStore(storage).items.get(itemId);
+  const earlier =
+    before === undefined
+      ? null
+      : parseAgentMemoryEntry(await readKnowledgeContent(storage, before.contentHash));
+  await checkEvidence(entry, earlier, input.checkEvidence);
   const ledger = readKnowledgeStore(storage);
   const current = ledger.items.get(itemId);
   if (input.expectedContentHash !== undefined && current?.contentHash !== input.expectedContentHash)

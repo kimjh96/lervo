@@ -17,8 +17,8 @@ import {
 } from "./agent-memory-store.js";
 
 /**
- * Results Lervo observes itself (ADR-0693): a commitment closes when what it named happens, a
- * merge, a done plan item, or a release tag, and becomes a `result` on the same subject with that
+ * Results Lervo observes itself (ADR-0693): a commitment closes when what it named happens, a done
+ * plan item or a release tag, never a pull request (ADR-0700), and becomes a `result` on the same subject with that
  * anchor as its evidence. Anchors are checked through the shared anchor check, and an anchor it
  * could not check closes nothing.
  */
@@ -28,10 +28,6 @@ export type AnchorCheck = (anchors: readonly Anchor[]) => Promise<AnchorState[]>
 function fulfilment(state: AnchorState): AgentMemoryEvidence | null {
   if (state.verdict === "unverified") return null;
   const { anchor, now } = state;
-  if (anchor.kind === "pull_request" && now.kind === "pull_request")
-    return now.pullRequest.state === "merged"
-      ? { kind: "pull_request", repository: anchor.repository, number: anchor.number }
-      : null;
   if (anchor.kind === "plan_item" && now.kind === "plan_item")
     return now.state === "done" ? { kind: "plan_item", itemId: now.itemId } : null;
   if (anchor.kind === "tag" && now.kind === "tag")

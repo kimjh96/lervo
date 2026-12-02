@@ -24,9 +24,6 @@ export default defineConfig({
       "@lervo/session-host-contract": fromRoot("./packages/session-host-contract/src/index.ts"),
       // A subpath alias comes before its package's, which would otherwise match it as a prefix.
       "@lervo/adapter-claude/claims": fromRoot("./packages/adapter-claude/src/hosted-claims.ts"),
-      "@lervo/adapter-claude/shell-commands": fromRoot(
-        "./packages/adapter-claude/src/shell-command-reading.ts",
-      ),
       "@lervo/adapter-claude/knowledge": fromRoot(
         "./packages/adapter-claude/src/knowledge-reading.ts",
       ),

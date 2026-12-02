@@ -9,7 +9,6 @@ import type { PlanItem, PlanLedger } from "@lervo/repository-knowledge";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { createAgentMemoryEvidenceCheck } from "../src/agent-memory-evidence.js";
-import type { Runner } from "../src/knowledge-publication-github-cli.js";
 
 const execute = promisify(execFile);
 
@@ -52,24 +51,8 @@ const ledger = {
   ]),
 } as unknown as PlanLedger;
 
-/** `gh api` answering for pull requests 1 (open), 2 (merged), and 3 (closed unmerged). */
-const gh: Runner = async (args) => {
-  const path = args[1] ?? "";
-  const answers: Record<string, string> = {
-    "repos/o/r/pulls/1": "open\tfalse\n",
-    "repos/o/r/pulls/2": "closed\ttrue\n",
-    "repos/o/r/pulls/3": "closed\tfalse\n",
-    "repos/o/r": "o/r\n",
-  };
-  const answer = answers[path];
-  if (answer !== undefined) return answer;
-  if (path.startsWith("repos/down/"))
-    throw Object.assign(new Error("gh"), { code: 1, stderr: "error connecting to api.github.com" });
-  throw Object.assign(new Error("gh"), { code: 1, stderr: "HTTP 404: Not Found" });
-};
-
 function check() {
-  return createAgentMemoryEvidenceCheck({ repositoryRoot: root, readPlanLedger: () => ledger, gh });
+  return createAgentMemoryEvidenceCheck({ repositoryRoot: root, readPlanLedger: () => ledger });
 }
 
 describe("agent memory evidence (ADR-0693)", () => {
@@ -94,7 +77,7 @@ describe("agent memory evidence (ADR-0693)", () => {
     });
   });
 
-  it("takes only a done plan item and an open or merged pull request as showing a result", async () => {
+  it("takes only a done plan item as showing a result", async () => {
     const verify = check();
     expect(await verify({ kind: "plan_item", itemId: done }, "result")).toEqual({
       verdict: "verified",
@@ -105,19 +88,14 @@ describe("agent memory evidence (ADR-0693)", () => {
     expect(await verify({ kind: "plan_item", itemId: open }, "commitment")).toEqual({
       verdict: "verified",
     });
-    const pr = (number: number) => ({ kind: "pull_request" as const, repository: "o/r", number });
-    expect(await verify(pr(1), "result")).toEqual({ verdict: "verified" });
-    expect(await verify(pr(2), "result")).toEqual({ verdict: "verified" });
-    expect(await verify(pr(3), "result")).toEqual({ verdict: "missing" });
-    expect(await verify(pr(3), "decision")).toEqual({ verdict: "verified" });
-    expect(await verify(pr(4), "result")).toEqual({ verdict: "missing" });
   });
 
-  it("says when the forge cannot answer, never that the evidence holds", async () => {
-    const verified = await check()(
-      { kind: "pull_request", repository: "down/r", number: 1 },
-      "result",
-    );
-    expect(verified).toMatchObject({ verdict: "unverified" });
+  it("checks no pull request, and asks no forge about one (ADR-0700)", async () => {
+    const pr = { kind: "pull_request" as const, repository: "o/r", number: 1 };
+    for (const kind of ["result", "decision"] as const)
+      expect(await check()(pr, kind)).toEqual({
+        verdict: "unverified",
+        reason: "pull_request_not_checked",
+      });
   });
 });

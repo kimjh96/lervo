@@ -524,7 +524,7 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
       source,
     });
     await execute("git", ["-C", f.root, "tag", "v9.9.9"]);
-    const ownerTurn = "Good: v9.9.9 is out and #4242 merged. What is left?";
+    const ownerTurn = "Good: v9.9.9 and v4.2.4 are out. What is left?";
     await f.plan([
       {
         ownerTurn,
@@ -541,15 +541,13 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
             {
               reference: "p2",
               state: "done",
-              pullRequest: null,
               release: "v9.9.9",
               supersededBy: null,
             },
             {
               reference: "p1",
               state: "done",
-              pullRequest: 4242,
-              release: null,
+              release: "v4.2.4",
               supersededBy: null,
             },
           ],
@@ -563,7 +561,7 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
       state: "done",
       closed: { evidence: [{ kind: "release", ref: "v9.9.9" }] },
     });
-    // No merge commit for #4242 exists, so the claimed item stays open.
+    // No tag v4.2.4 exists, so the claimed item stays open.
     expect(ledger.items.get(claimed.itemId)?.state).toBe("open");
   });
 

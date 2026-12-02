@@ -6,8 +6,7 @@ import type { OperatingAttentionItemBaseV1 } from "./operating-attention.js";
  * did not read, so a `Stop` captured nothing and a session start, action, or prompt delivered no
  * memory, rather than guess. `action_required` while the records still do not read, and
  * `informational` once a hook reads them again, saying what was lost, because the missed turns'
- * memory is never recovered. It clears a day after the last such hook, as the commitment gate's
- * `commitment_gate_unchecked` item does, so both appear and clear together. One item per checkout.
+ * memory is never recovered. It clears a day after the last such hook. One item per checkout.
  */
 export interface AgentMemoryUnattributedAttentionItemV1 extends OperatingAttentionItemBaseV1 {
   kind: "agent_memory_unattributed";

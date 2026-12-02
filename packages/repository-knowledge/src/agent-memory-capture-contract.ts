@@ -17,11 +17,19 @@ export const AGENT_MEMORY_CROSS_CHECK_TASK = "agent_memory_cross_check";
 /** At most this many entries come from one turn. */
 export const AGENT_MEMORY_CAPTURE_LIMIT = 4;
 
-/** `<event>:<ref>` for a commitment's wait, or empty when it waits on nothing (ADR-0696). */
-const WAIT_PATTERN =
-  "^(?:|(?:ci_completed|review_commented|pr_merged|pr_closed):pr:\\S+|tag_published:tag:\\S+|room_answered:agt_[a-f0-9]{24})$";
-const REF = { type: "string", maxLength: 200, pattern: "^(?:commit|pr|plan|tag):\\S+$" } as const;
-const REFS = { type: "array", maxItems: 8, uniqueItems: true, items: REF } as const;
+/** The agent whose answer a commitment waits on, or empty (ADR-0700). */
+const WAIT_PATTERN = "^(?:|room_answered:agt_[a-f0-9]{24})$";
+/** What an entry is about may be a pull request; what proves or closes it never is (ADR-0700). */
+const ANCHOR_REF = "^(?:pr|plan|tag):\\S+$";
+const EVIDENCE_REF = "^(?:commit|plan|tag):\\S+$";
+const CLOSE_REF = "^(?:plan|tag):\\S+$";
+const refList = <const P extends string>(pattern: P) =>
+  ({
+    type: "array",
+    maxItems: 8,
+    uniqueItems: true,
+    items: { type: "string", maxLength: 200, pattern },
+  }) as const;
 const REASON_IDS = {
   type: "array",
   maxItems: 8,
@@ -44,9 +52,9 @@ export const agentMemoryCaptureResponseSchema = providerOutputSchema({
           kind: { type: "string", enum: [...AGENT_MEMORY_KINDS] },
           subject: { type: "string", pattern: "^[a-z0-9][a-z0-9._/-]{0,79}$" },
           text: { type: "string", minLength: 1, maxLength: AGENT_MEMORY_TEXT_LIMIT },
-          evidence: REFS,
-          anchors: REFS,
-          closesOn: REFS,
+          evidence: refList(EVIDENCE_REF),
+          anchors: refList(ANCHOR_REF),
+          closesOn: refList(CLOSE_REF),
           waitsOn: { type: "string", maxLength: 200, pattern: WAIT_PATTERN },
         },
         required: ["kind", "subject", "text", "evidence", "anchors", "closesOn", "waitsOn"],
@@ -84,11 +92,11 @@ export const agentMemoryCaptureInstruction = [
   "Judge meaning in any language. Never decide by keyword, phrase, substring, regular expression, alias, or synonym list.",
   "Write an entry only for: a result the turn achieved (kind result), a decision the agent or its requester made for later work (decision), a correction the agent received about its own work (feedback), or something the agent promised to do later (commitment). Most turns produce none; then return an empty entries list.",
   "Never write progress notes, plans for this turn alone, summaries of what was read, or anything the repository or its documents already hold.",
-  "A result names evidence only from turnEvidence: a commit, a pull request, a plan item, or a tag. Without such evidence it is not a result.",
+  "A result names evidence only from turnEvidence: a commit, a plan item, or a tag. A pull request is never evidence. Without such evidence it is not a result.",
   "subject is a short lowercase topic key such as area/topic. Reuse a subject from existingSubjects when the entry is about the same topic, so it replaces the earlier entry.",
   "text states the entry in at most 600 characters, in the reply's language, with no quotes of code or logs.",
-  "anchors name the pull requests, plan items, or tags the entry is about; closesOn, for a commitment only, names what closes it, such as the pull request whose merge fulfils it. Use only references that appear in the turn, written as commit:<sha>, pr:<n>, plan:<pli_id>, or tag:<name>.",
-  "waitsOn, for a commitment only, names what it waits on before the agent can act, when the turn says so: ci_completed, review_commented, pr_merged, or pr_closed with pr:<n>; tag_published with tag:<name>; or room_answered with the awaited agent's ID, as room_answered:agt_<id>. Otherwise it is an empty string.",
+  "anchors name the pull requests, plan items, or tags the entry is about; closesOn, for a commitment only, names the plan item or tag that closes it, never a pull request. Use only references that appear in the turn, written as commit:<sha>, pr:<n>, plan:<pli_id>, or tag:<name>.",
+  "waitsOn, for a commitment only, names the agent whose answer it waits on before the agent can act, when the turn says so, as room_answered:agt_<id>. Otherwise it is an empty string. A pull request, a check, a review, or a tag is never a wait.",
   "Return exactly one raw JSON object that matches the response contract, with no Markdown or commentary.",
 ].join("\n");
 
@@ -102,7 +110,6 @@ export const agentMemoryCrossCheckInstruction = [
 /** What the turn showed, for the provider: refs only, never repository bytes. */
 export interface AgentMemoryTurnEvidence {
   commits: string[];
-  pullRequests: string[];
   planItems: string[];
   tags: string[];
 }
@@ -133,7 +140,7 @@ export interface ProposedAgentMemory {
   evidence: string[];
   anchors: string[];
   closesOn: string[];
-  /** `<event>:<ref>`, or empty when the entry waits on nothing. */
+  /** `room_answered:<agent-id>`, or empty when the entry waits on nothing. */
   waitsOn: string;
 }
 
@@ -152,15 +159,15 @@ export function agentMemoryCrossCheckRequest(
 }
 
 const SUBJECT = /^[a-z0-9][a-z0-9._/-]{0,79}$/u;
-const REF_TEXT = /^(?:commit|pr|plan|tag):\S+$/u;
 const REASON_ID = /^[a-z][a-z0-9]*(?:[._/-][a-z0-9]+)*$/u;
 const WAIT = new RegExp(WAIT_PATTERN, "u");
 
-function refs(value: unknown): string[] {
+function refs(value: unknown, pattern: string): string[] {
+  const reference = new RegExp(pattern, "u");
   if (
     !Array.isArray(value) ||
     value.length > 8 ||
-    value.some((item) => typeof item !== "string" || item.length > 200 || !REF_TEXT.test(item))
+    value.some((item) => typeof item !== "string" || item.length > 200 || !reference.test(item))
   )
     throw new TypeError("A proposed entry's references are invalid.");
   return value as string[];
@@ -197,9 +204,9 @@ export function parseAgentMemoryCaptureResponse(value: unknown): ProposedAgentMe
       kind: entry.kind as AgentMemoryKind,
       subject: entry.subject,
       text: entry.text.trim(),
-      evidence: refs(entry.evidence),
-      anchors: refs(entry.anchors),
-      closesOn: refs(entry.closesOn),
+      evidence: refs(entry.evidence, EVIDENCE_REF),
+      anchors: refs(entry.anchors, ANCHOR_REF),
+      closesOn: refs(entry.closesOn, CLOSE_REF),
       waitsOn: entry.waitsOn as string,
     };
   });

@@ -30,19 +30,10 @@ import { heldEffectAttentionItems, type HeldEffect } from "./held-effect-debt.js
 import { knowledgeProposalAttentionItems } from "./knowledge-proposal-attention.js";
 import { gitIndexLockAttentionItems } from "./git-index-lock-attention.js";
 import { agentMemoryUnattributedAttentionItems } from "./agent-memory-unattributed-attention.js";
-import { capturedWakeAttentionItems, type CapturedWakeMisses } from "./captured-wake-attention.js";
-import {
-  commitmentDeliveryAttentionItems,
-  type CommitmentDeliveryFailures,
-} from "./commitment-delivery-attention.js";
 import type { AgentMemoryUnattributed } from "./memory-session-agent.js";
 import type { RoomSendsAttentionItem } from "./room-sends-attention.js";
 import type { RoomRoutingAttention } from "./room-exchange-attention.js";
 import { roomRoutingAttentionItems } from "./room-routing-unreadable.js";
-import {
-  commitmentGateAttentionItems,
-  type UnreadableLaunchRecordsGate,
-} from "./commitment-gate-attention.js";
 import {
   foreignWorktreeAttentionItems,
   type ForeignWorktree,
@@ -257,11 +248,6 @@ export interface OperatingAttentionReportInput extends RoomRoutingAttention {
   staleGitIndexLock?: StaleGitIndexLock | null;
   /** ADR-0698: sent work that waits, has nowhere to go, or could not be read; null when unseen. */
   roomSends?: readonly RoomSendsAttentionItem[] | null;
-  /** ADR-0696: `Stop`s whose commitment gate could not read the hosted launch records. */
-  unreadableLaunchRecordsGate?: UnreadableLaunchRecordsGate | null;
-  /** ADR-0696: wakes of captured commitments' holders that wait for their record. */
-  capturedWakeMisses?: CapturedWakeMisses | null;
-  commitmentDeliveryFailures?: readonly CommitmentDeliveryFailures[] | null;
   /** Hosted workspaces whose worktree path holds what the repository does not list. */
   foreignWorktrees?: readonly ForeignWorktree[] | null;
   /** ADR-0687: Git hook paths where Lervo installed nothing, leaving the user's arrangement. */
@@ -315,9 +301,6 @@ export function createOperatingAttentionReport(
         ...roomRoutingAttentionItems(input.unreadableRoomRouting),
         ...(input.roomExchangeHeld ?? []),
         ...(input.roomSends ?? []),
-        ...commitmentGateAttentionItems(input.unreadableLaunchRecordsGate),
-        ...capturedWakeAttentionItems(input.capturedWakeMisses),
-        ...commitmentDeliveryAttentionItems(input.commitmentDeliveryFailures),
         ...foreignWorktreeAttentionItems(input.foreignWorktrees),
         ...skippedGitHookAttentionItems(input.skippedGitHooks),
         ...agentMemoryUnattributedAttentionItems(input.agentMemoryUnattributed, input.observedAt),

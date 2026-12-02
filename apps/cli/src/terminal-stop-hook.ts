@@ -26,7 +26,7 @@ import {
 } from "./terminal-workspace-lifecycle.js";
 import { launchTerminalTurnSettlements } from "./terminal-turn-settlement-lease.js";
 import { stopAnswer } from "./terminal-stop-answer.js";
-import type { CommitmentGateAnswer } from "./terminal-commitment-gate.js";
+import type { StopAnswer } from "./terminal-stop-decision.js";
 
 /**
  * Knowledge inspections own every `*_inspection_failed` code except the replica service's, which
@@ -81,8 +81,8 @@ export async function completeTerminalHookTurn({
   io: CliIo;
   /** ADR-0636: called once the turn's repository is captured; a served Stop may answer then. */
   onRepositoryCaptured?: () => void;
-  /** The reconciliation's and commitment gate's block, or an allowed end's message (ADR-0696). */
-  stop?: CommitmentGateAnswer;
+  /** The reconciliation's block, or an allowed end's message. */
+  stop?: StopAnswer;
 }): Promise<number> {
   const lifecycle = await timing.measure("lifecycle_inspection", () =>
     inspectTerminalLifecycle(root, expectation, undefined, executionRoot, onRepositoryCaptured),
