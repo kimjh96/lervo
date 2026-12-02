@@ -387,7 +387,7 @@ async function served() {
       clearTimeout(timer);
       const later = received.subarray(end + 1).toString();
       if (answer.pending === true && !later.includes("\n")) {
-        // A detached relay starts later launches.
+        process.env.LERVO_BACKGROUND = 1;
         try {
           spawn(process.execPath, [fileURLToPath(import.meta.url), relayFlag, later], {
             detached: true,

@@ -42,6 +42,8 @@ export interface OwnerMessage {
   readonly itemId: string;
   /** What the owner did there after it, when it is recorded late. */
   readonly later?: "message" | "stop";
+  /** It is recorded late, and what came after it may not be known. */
+  readonly left?: true;
 }
 
 interface Turn {
@@ -100,7 +102,7 @@ export class WorkRoom {
     context: RoomContext,
     sessionId: string,
     busy: boolean,
-    { itemId, later }: OwnerMessage,
+    { itemId, later, left }: OwnerMessage,
   ): Promise<void> {
     const root = context.repositoryRoot;
     if (root === undefined) return;
@@ -118,6 +120,7 @@ export class WorkRoom {
           now: this.ports.now(),
           retired: !context.team.some((member) => member.agentId === context.agentId),
           ...(later === undefined ? {} : { later }),
+          ...(left === undefined ? {} : { left }),
         });
       },
       await this.ports.sessionDigest(sessionId),
@@ -207,7 +210,12 @@ export class WorkRoom {
     // The owner's stop holds at once; a turn whose command still runs goes on by itself.
     if (ended.background && ended.end.kind === "normal") this.waitingEnds.set(sessionId, ended);
     else await this.judge(context, sessionId, ended);
-    return this.deliveries.due();
+    return this.dueNow();
+  }
+
+  /** The end is saved by now: calls that cannot be read go out with the next change. */
+  private dueNow(): Promise<RoomDelivery[]> {
+    return this.deliveries.due().catch(() => []);
   }
 
   /** Nothing the session's last turn started runs any more, and no new turn began. */
@@ -222,7 +230,7 @@ export class WorkRoom {
     const ended = this.waitingEnds.get(sessionId);
     if (ended === undefined || this.ports.runs(sessionId)) return [];
     await this.judge(context, sessionId, ended);
-    return this.deliveries.due();
+    return this.dueNow();
   }
 
   private async judge(
@@ -230,19 +238,21 @@ export class WorkRoom {
     sessionId: string,
     { end, text }: EndedWorkTurn,
   ): Promise<void> {
-    this.waitingEnds.delete(sessionId);
     const root = context.repositoryRoot;
-    if (root === undefined) return;
-    const turn = await this.turnOf(root, context, sessionId);
-    this.turns.delete(sessionId);
-    if (turn === null) {
+    const turn = root === undefined ? null : await this.turnOf(root, context, sessionId);
+    // Kept until it is saved, so an end that is tried again is the same turn's.
+    const over = () => {
+      this.waitingEnds.delete(sessionId);
+      this.turns.delete(sessionId);
+    };
+    if (root === undefined || turn === null) {
       if (end.kind === "stopped") await this.stoppedNow(context);
-      return;
+      return over();
     }
     const changedFiles = await this.ports.changedFiles(sessionId, turn.startedMs);
     const agent = partyOf(context);
-    if (end.kind === "normal" && text !== null && (await this.gaveResult(root, agent, turn)))
-      this.ports.note(root, agent, turn.itemId, text);
+    const noted = end.kind === "normal" && text !== null;
+    const gave = noted && (await this.gaveResult(root, agent, turn));
     await this.ports.move(root, (ledger) =>
       endWorkTurn(ledger, {
         agent,
@@ -252,6 +262,8 @@ export class WorkRoom {
         changedFiles,
       }),
     );
+    over();
+    if (gave) this.ports.note(root, agent, turn.itemId, text!);
   }
 
   /** Whether the turn's agent gave the result of the work the turn was for. */
@@ -267,14 +279,14 @@ export class WorkRoom {
   }
 
   /** The owner pressed stop while no turn ran. */
-  stopped(context: RoomContext): Promise<void> {
-    return this.inOrder(() => this.stoppedNow(context));
+  stopped(context: RoomContext, ordered = true): Promise<void> {
+    return this.inOrder(() => this.stoppedNow(context, ordered));
   }
 
-  private async stoppedNow(context: RoomContext): Promise<void> {
+  private async stoppedNow(context: RoomContext, ordered = true): Promise<void> {
     if (context.repositoryRoot === undefined) return;
     await this.ports.move(context.repositoryRoot, (ledger) =>
-      ownerStopped(ledger, partyOf(context)),
+      ownerStopped(ledger, partyOf(context), ordered),
     );
   }
 

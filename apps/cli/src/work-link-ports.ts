@@ -23,7 +23,8 @@ export interface WorkLinkRoom {
     ended: EndedWorkTurn,
   ): Promise<readonly RoomDelivery[]>;
   backgroundEnded(context: RoomContext, sessionId: string): Promise<readonly RoomDelivery[]>;
-  stopped(context: RoomContext): Promise<void>;
+  /** `ordered`: what came before the stop is marked on disk as before it. */
+  stopped(context: RoomContext, ordered: boolean): Promise<void>;
   cutOff(sessions: WatchedSessions): Promise<readonly RoomDelivery[]>;
   reported(report: TurnReport): Promise<boolean>;
   due(): Promise<readonly RoomDelivery[]>;
@@ -63,6 +64,7 @@ export type WorkNotice =
   | "work_message_unrecorded"
   | "work_message_unsure"
   | "work_call_unrecorded"
+  | "work_turn_unrecorded"
   | "work_inactive";
 
 /**

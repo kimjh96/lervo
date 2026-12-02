@@ -2,7 +2,8 @@
 // the moment it comes, with its ID and when it was written, and struck when its record is written and
 // a turn of its session ended after it. A core that stops in between looks at each at its next start:
 // none is lost, none is recorded twice, and nobody is called for words no agent got.
-import { dirname, resolve } from "node:path";
+import { readdir, rename } from "node:fs/promises";
+import { basename, dirname, resolve } from "node:path";
 
 import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-knowledge-runtime";
 
@@ -30,6 +31,14 @@ export interface WorkArrival {
 
 export function workArrivalsPath(environment: NodeJS.ProcessEnv = process.env): string {
   return resolve(dirname(hostedLaunchRecordsPath(environment)), "work-arrivals.json");
+}
+
+const UNREADABLE = ".unreadable.";
+
+/** Whether a file of kept messages that could not be read was set aside, and is still there. */
+export async function unreadableArrivals(path: string): Promise<boolean> {
+  const names = await readdir(dirname(path)).catch(() => []);
+  return names.some((name) => name.startsWith(`${basename(path)}${UNREADABLE}`));
 }
 
 const isArrival = (value: unknown): value is WorkArrival => {
@@ -67,8 +76,11 @@ export class WorkArrivals {
     if (file.status === "absent") return [];
     const arrivals =
       file.status === "read" ? (file.value as { arrivals?: unknown } | null)?.arrivals : null;
-    if (!Array.isArray(arrivals)) throw new Error("The owner's kept messages could not be read.");
-    return arrivals.filter(isArrival);
+    if (Array.isArray(arrivals)) return arrivals.filter(isArrival);
+    // Set aside, never written over: a new file keeps what comes from now on.
+    await rename(this.path, `${this.path}${UNREADABLE}${Date.now()}`);
+    this.report("work_arrivals_unreadable");
+    return [];
   }
 
   private change(next: (arrivals: WorkArrival[]) => WorkArrival[]): Promise<void> {

@@ -11,23 +11,25 @@ import { applicationCommandNames } from "./application-results.js";
 import { providerIdSchema } from "./application-workspace-results.js";
 import { codeSchema, epochMillisecondsSchema, identifierSchema } from "./primitives.js";
 import { decodedContentSchema } from "./core-link-decoded.js";
-import { sentImagesSchema } from "./image.js";
 import { watchedListNames } from "./lists-changed.js";
 import { conversationModeSchema } from "./session.js";
-import { choiceAnswersSchema } from "./choices.js";
+import {
+  decoderAnswerRequestSchema,
+  decoderSendRequestSchema,
+  textSchema,
+} from "./core-link-owner-words.js";
 import {
   backgroundCountsSchema,
   decoderDecodedResponseSchema,
 } from "./core-link-decoder-answer.js";
 import { request, requestIdSchema } from "./core-link-request.js";
 import {
+  coreNoticesMessageSchema,
   coreTurnsMessageSchema,
   sessionStoppedRequestSchema,
   turnsReportRequestSchema,
   turnsWatchRequestSchema,
 } from "./core-link-turns.js";
-
-const textSchema = { type: "string", maxLength: 262144 } as const;
 
 export const coreCommandRequestSchema = request(
   "CoreCommandRequest",
@@ -96,50 +98,12 @@ export const decoderInterruptRequestSchema = request(
   ["decoderId"],
 );
 
-/**
- * Asks the decoder for the bytes of the user's message, as `input`. `images` goes only to a core
- * that advertised `decoder.images`.
- */
-/** `msg_` and 24 hex digits, made by the app for each message of the owner\'s. */
-const messageIdSchema = { type: "string", pattern: "^msg_[a-f0-9]{24}$" } as const;
-
-export const decoderSendRequestSchema = request(
-  "DecoderSendRequest",
-  "decoder.send",
-  {
-    decoderId: identifierSchema,
-    text: textSchema,
-    images: sentImagesSchema,
-    /** The delivery this text performs, so the core shows it as its sender's (Lervo ADE rooms). */
-    deliveryId: identifierSchema,
-    /**
-     * The number of the owner's message: given to what the owner wrote in the app, and to nothing
-     * else. `turns.report` says how it went by the same number. Only for a core that advertises
-     * `decoder.message_id`.
-     */
-    messageId: messageIdSchema,
-  },
-  ["decoderId", "text"],
-);
-
 /** Provider output as Base64, because a chunk may end inside a character. */
 export const decoderOutputRequestSchema = request(
   "DecoderOutputRequest",
   "decoder.output",
   { decoderId: identifierSchema, data: { type: "string", maxLength: 1398104 } },
   ["decoderId", "data"],
-);
-
-/**
- * Encodes the person's answers to a question with choices. A core that advertises
- * `decoder.questions` shows a provider's questions with choices and answers its other requests in
- * `decoder.output`'s `input`, so the session host may launch the provider to ask through its stream.
- */
-export const decoderAnswerRequestSchema = request(
-  "DecoderAnswerRequest",
-  "decoder.answer",
-  { decoderId: identifierSchema, requestId: identifierSchema, answers: choiceAnswersSchema },
-  ["decoderId", "requestId", "answers"],
 );
 
 export const decoderCloseRequestSchema = request(
@@ -381,6 +345,7 @@ export const coreLinkResponseSchemas = [
   decoderDecodedResponseSchema,
   transcriptPageResponseSchema,
   coreChangedMessageSchema,
+  coreNoticesMessageSchema,
   coreTurnsMessageSchema,
 ] as const;
 

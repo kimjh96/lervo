@@ -36,6 +36,8 @@ export interface TurnWatch {
 export type WatchTurns = (
   push: (turns: readonly RoomDelivery[]) => void,
   sessions: WatchedSessions,
+  /** Writes another message to the app, such as lines for a conversation. */
+  write: (line: string) => void,
 ) => TurnWatch;
 
 export class TurnPushLink {
@@ -45,6 +47,8 @@ export class TurnPushLink {
   constructor(
     private readonly start: WatchTurns | undefined,
     private readonly write: (line: string) => void,
+    /** Takes a report of a message before turns are asked for. */
+    private readonly report?: (report: TurnReport) => Promise<boolean>,
   ) {}
 
   /** Answers `turns.watch` and `turns.report`. */
@@ -57,11 +61,13 @@ export class TurnPushLink {
     const { running, unknown, messageIds = false } = request as unknown as WatchedSessions;
     if (this.start === undefined)
       throw new CommandFailure("command_unsupported", "This core starts no turns by itself.");
-    this.watch ??= this.start((turns) => this.push(turns), {
-      running,
-      unknown,
-      messageIds,
-    });
+    this.watch ??= this.start(
+      (turns) => this.push(turns),
+      { running, unknown, messageIds },
+      (line) => {
+        if (!this.stopped) this.write(line);
+      },
+    );
     return {};
   }
 
@@ -75,12 +81,10 @@ export class TurnPushLink {
         "arguments_invalid",
         "A report names its session or its code, and a message's always its session.",
       );
-    const known = await this.watch?.reported({
-      deliveryId,
-      outcome,
-      sessionId: sessionId ?? null,
-      code: code ?? null,
-    });
+    const report = { deliveryId, outcome, sessionId: sessionId ?? null, code: code ?? null };
+    const known = await (this.watch === null && message
+      ? this.report?.(report)
+      : this.watch?.reported(report));
     if (known !== true) throw new CommandFailure("turn_unknown", "The core has no such turn.");
     return {};
   }

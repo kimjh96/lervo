@@ -65,6 +65,8 @@ class Host {
   /** Every session of the agents that have several. */
   readonly agentSessions = new Map<string, readonly string[]>();
   /** The first turn of a conversation an agent started, until its session opens. */
+  /** How often nothing can be written. */
+  failing = 0;
   readonly notes: string[][] = [];
   readonly openings = new Map<string, string>();
   private next = 1;
@@ -85,6 +87,10 @@ class Host {
       },
       unreadable: (root) => this.reported.add(root),
       move: async (_root, decide, digest = null) => {
+        if (this.failing > 0) {
+          this.failing -= 1;
+          throw new Error("the store cannot be written");
+        }
         const move = decide(this.ledger);
         if (!move.ok) return move;
         // As the store does: a call that was recorded names the session that took it.
@@ -689,5 +695,45 @@ describe("work in another conversation (ADR-0700)", () => {
     expect(turn).toMatchObject({ workspaceId: "wsp_new", sessionId: null });
     expect(turn!.text).toContain("Port the verifier to the new store.");
     expect(turn!.text).not.toContain("I started a conversation.");
+  });
+});
+
+describe("an end that cannot be saved (ADR-0700)", () => {
+  it("is judged as the same turn when it is tried again, and once", async () => {
+    const host = new Host();
+    await host.owner("yuna");
+    const work = host.assign("yuna", "juno", [...host.ledger.records.keys()][0]!);
+    await host.deliver(await host.end("yuna"));
+    host.failing = 1;
+    await expect(host.end("juno", "I could not finish.")).rejects.toThrow();
+    expect(host.ledger.records.get(work)).toMatchObject({ again: false });
+    await host.end("juno", "I could not finish.");
+    expect(host.ledger.records.get(work)).toMatchObject({ again: true, with: agent("juno") });
+  });
+
+  it("still accepts the results its turn was shown", async () => {
+    const host = new Host();
+    await host.owner("yuna");
+    const work = host.assign("yuna", "juno", [...host.ledger.records.keys()][0]!);
+    await host.deliver(await host.end("yuna"));
+    host.done("juno", work);
+    await host.deliver(await host.end("juno"));
+    host.failing = 1;
+    await expect(host.end("yuna", "Good.")).rejects.toThrow();
+    expect(host.ledger.records.get(work)?.state).toBe("open");
+    await host.end("yuna", "Good.");
+    expect(host.ledger.records.get(work)?.state).toBe("done");
+  });
+});
+
+describe("a stopped agent's teammates (ADR-0700)", () => {
+  it("start the work they were already given", async () => {
+    const host = new Host();
+    await host.owner("yuna");
+    host.assign("yuna", "juno", [...host.ledger.records.keys()][0]!);
+    await host.room.stopped(context("yuna"));
+    expect(await host.room.due()).toEqual([]);
+    host.running.delete(session("yuna"));
+    expect(of(await host.room.due())).toEqual(["juno"]);
   });
 });

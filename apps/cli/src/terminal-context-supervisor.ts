@@ -9,6 +9,7 @@ import {
   TERMINAL_CONTEXT_OVERRUN_EXIT_CODE,
   TERMINAL_CONTEXT_SERVER_READY,
 } from "./terminal-context-request.js";
+import { BACKGROUND_MARK } from "./background-mark.js";
 
 const HASH = /^sha256:[a-f0-9]{64}$/u;
 const FIRST_RESTART_MILLISECONDS = 200;
@@ -86,7 +87,7 @@ export function superviseTerminalContextServer(input: {
     ((runtime: TerminalContextRuntime, store: string) =>
       spawn(process.execPath, [runtime.entry, "context-server"], {
         cwd: store,
-        env: process.env,
+        env: { ...process.env, ...BACKGROUND_MARK },
         // A crash's trace reaches the host's log; the server never writes a request there. The
         // channel lets the server exit when this host dies.
         stdio: ["ignore", "ignore", "inherit", "ipc"],

@@ -55,6 +55,12 @@ export class OwnerMessages {
   /** The recorded messages of each session, until a turn of it ended after them. */
   private readonly written = new Map<string, WorkArrival[]>();
   private looked = false;
+  /** What the owner did after a message, as this process saw it: newer than what was read at start. */
+  private readonly marks = new Map<string, "message" | "stop">();
+  /** Sessions the owner wrote to: what they were shown there before is answered. */
+  private readonly answered = new Set<string>();
+  /** Messages the app told of in this process: what it says comes before any judgement. */
+  private readonly told = new Set<string>();
 
   constructor(private readonly ports: OwnerMessagePorts) {}
 
@@ -63,6 +69,8 @@ export class OwnerMessages {
     message: Omit<WorkArrival, "itemId" | "unsure" | "later">,
     itemId = this.ports.newItemId(),
   ): Promise<WorkArrival> {
+    this.told.add(itemId);
+    this.answered.add(message.sessionId);
     if (this.ports.arrivals !== undefined) this.open.set(itemId, message.sessionId);
     await this.ports.arrivals?.keep({ ...message, itemId });
     return { ...message, itemId };
@@ -75,20 +83,26 @@ export class OwnerMessages {
 
   /**
    * The owner stopped the agent `key` or wrote to it, after what came `before`: kept on disk before
-   * the stop or the message is recorded, so that none of those undoes it at a later start.
+   * the stop or the message is recorded, so that none of those undoes it at a later start. Answers
+   * whether it was kept.
    */
   async later(
     before: ReadonlyMap<string, string>,
     key: string,
     what: "message" | "stop",
-  ): Promise<void> {
+  ): Promise<boolean> {
     const { arrivals } = this.ports;
-    if (arrivals === undefined) return;
+    if (arrivals === undefined) return true;
     const all = new Map(before);
     for (const { itemId, sessionId } of await arrivals.left) all.set(itemId, sessionId);
     const of = new Set<string>();
     for (const [itemId, sessionId] of all) if (await this.isOf(sessionId, key)) of.add(itemId);
-    if (of.size > 0) await arrivals.later(of, what);
+    for (const itemId of of) if (this.marks.get(itemId) !== "message") this.marks.set(itemId, what);
+    if (of.size === 0) return true;
+    return arrivals.later(of, what).then(
+      () => true,
+      () => false,
+    );
   }
 
   private async isOf(sessionId: string, key: string): Promise<boolean> {
@@ -129,6 +143,7 @@ export class OwnerMessages {
     itemId: string,
     outcome: "written" | "returned" | "unknown",
   ): Promise<void> {
+    this.told.add(itemId);
     const written = this.written.get(sessionId) ?? [];
     const arrival =
       written.find((item) => item.itemId === itemId) ??
@@ -161,12 +176,16 @@ export class OwnerMessages {
     return written;
   }
 
-  /** What a core before this one left, once. `running`: sessions whose turn runs, or may run. */
+  /**
+   * What a core before this one left, once the app said whose turn runs, or may run: without that a
+   * working agent's message would be taken for one it never got.
+   */
   async lookAtLeft(running: readonly string[]): Promise<void> {
     if (this.looked || this.ports.arrivals === undefined) return;
     this.looked = true;
     for (const arrival of await this.ports.arrivals.left)
-      await this.settle(arrival, running.includes(arrival.sessionId));
+      if (!this.told.has(arrival.itemId))
+        await this.settle(arrival, running.includes(arrival.sessionId));
   }
 
   private async settle(arrival: WorkArrival, runs: boolean): Promise<void> {
@@ -179,13 +198,17 @@ export class OwnerMessages {
   }
 
   private async settleNow(arrival: WorkArrival, runs: boolean): Promise<void> {
-    const { sessionId, busy, itemId, later } = arrival;
+    const { sessionId, busy, itemId } = arrival;
+    const later =
+      arrival.later === "message" ? "message" : (this.marks.get(itemId) ?? arrival.later);
     const context = await this.ports.contextOf(sessionId);
     // Not an agent's conversation, or one that is gone: there is nobody to record it for.
     if (context === null) return this.dropped(arrival);
-    if (arrival.unsure === true) return this.ports.unsure(arrival);
+    if (arrival.unsure === true)
+      return this.answered.has(sessionId) ? undefined : this.ports.unsure(arrival);
     await this.ports.record(context, sessionId, busy, {
       itemId,
+      left: true,
       ...(later === undefined ? {} : { later }),
     });
     if (runs) return this.recorded(arrival);

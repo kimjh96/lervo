@@ -124,6 +124,8 @@ export interface WorkHold {
   readonly reason: "stopped" | "limited" | "gone";
   /** The reset time the provider named, for `limited` only; null when it named none. */
   readonly until: string | null;
+  /** Which of the owner's messages came before this stop could not be kept. */
+  readonly unordered?: true;
 }
 
 export type WorkLedgerEvent =
@@ -151,6 +153,7 @@ export type WorkLedgerEvent =
         readonly workspaceId: string;
         readonly reason: WorkHold["reason"] | null;
         readonly until: string | null;
+        readonly unordered?: true;
       };
     };
 
@@ -214,10 +217,13 @@ export function foldWorkLedger(
   const messages = new Map(base.messages);
   for (const event of events) {
     if (event.type === "plan.work.held") {
-      const { agentId, workspaceId, reason, until } = event.payload;
+      const { agentId, workspaceId, reason, until, unordered } = event.payload;
       const key = partyKey({ kind: "agent", agentId, workspaceId });
       if (reason === null) holds.delete(key);
-      else holds.set(key, { agentId, workspaceId, reason, until });
+      else {
+        const order = unordered === true ? { unordered } : {};
+        holds.set(key, { agentId, workspaceId, reason, until, ...order });
+      }
       continue;
     }
     if (event.type === "plan.work.called") {

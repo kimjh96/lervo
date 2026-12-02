@@ -20,6 +20,7 @@ import {
 import { keepOldRoomMessages, oldRoomMessagesPath } from "./old-room-messages.js";
 import { copyOldRoom, oldRoomCopiesPath, readOldRoomCopies } from "./old-room-copies.js";
 import { roomRoutingPath } from "./old-room-state.js";
+import { unreadableArrivals, workArrivalsPath } from "./work-arrivals.js";
 import { moveHostRecords, type UnmovedWork, type WorkMovePorts } from "./work-move.js";
 import { recordWorkMoveState, workMoveStatePath } from "./work-move-state.js";
 
@@ -69,6 +70,9 @@ export function moveOldRecordsAtStart(
         ...(copied
           ? []
           : [{ repositoryRoot: null, code: "old_room_uncopied" as const, waiting: null }]),
+        ...((await unreadableArrivals(workArrivalsPath(environment)))
+          ? [{ repositoryRoot: null, code: "work_arrivals_unreadable" as const, waiting: null }]
+          : []),
         ...unmoved,
       ];
       for (const { code } of all) report(code);

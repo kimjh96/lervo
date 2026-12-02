@@ -37,6 +37,7 @@ async function serve(
   kept: Promise<void> | null = null,
 ) {
   const did: string[] = [];
+  const kept_: object[] = [];
   const written: Record<string, unknown>[] = [];
   const left = [...outputs];
   let now = left[0];
@@ -51,11 +52,14 @@ async function serve(
     },
     takeTurnEnds: () => now?.ends ?? [],
     takeBackground: () => now?.background ?? null,
+    answer: () => ({ input: new Uint8Array([1]), events: [] }),
+    takeReplies: () => new Uint8Array(),
     interrupt: () => {
       did.push("interrupt");
       return { input: new Uint8Array(), events: [] };
     },
   } as unknown as HostedStreamDecoder;
+  let tell: (sessionId: string, code: string) => void = () => undefined;
   const work = {
     sent: (sessionId: string, deliveryId: string | undefined, owner: boolean) => {
       did.push(`sent ${sessionId} ${deliveryId ?? "-"} ${owner ? "owner" : "agent"}`);
@@ -75,7 +79,11 @@ async function serve(
       return sessionId !== "s9";
     },
     exited: (sessionId: string) => did.push(`exited ${sessionId}`),
-    watch: () => ({ reported: async () => true, stop: () => undefined }),
+    watch: () => {
+      // What cannot be saved while no session says anything.
+      setTimeout(() => tell("s2", "work_stop_unsaved"), 0);
+      return { reported: async () => true, stop: () => undefined };
+    },
   } as unknown as WorkLink;
   const handlers = {
     createDecoder: () => decoder,
@@ -95,9 +103,11 @@ async function serve(
     recordSessionExit: async () => ({}),
     recordTurnUsage: async () => "recorded",
     workLink: (notice: (sessionId: string, code: string) => void) => {
+      tell = notice;
       if (notices) notice("s1", "work_message_unrecorded");
       return work;
     },
+    keepOwnerWords: async (words: object) => void kept_.push(words),
   } as unknown as CoreLinkHandlers;
   const server = new CoreLinkServer(handlers, (line) => written.push(JSON.parse(line)));
   await server.serve(
@@ -109,7 +119,12 @@ async function serve(
       }
     })(),
   );
-  return { did, written, answers: written.filter(({ kind }) => kind === "decoder.decoded") };
+  return {
+    did,
+    written,
+    words: kept_,
+    answers: written.filter(({ kind }) => kind === "decoder.decoded"),
+  };
 }
 const output = { kind: "decoder.output", decoderId: "d1", data: base64("x") };
 
@@ -214,6 +229,33 @@ describe("the core link and work records (ADR-0700)", () => {
 
   it("answers the app that asks for turns", async () => {
     const { written } = await serve([{ kind: "turns.watch", running: [], unknown: [] }]);
-    expect(written.at(-1)).toEqual({ kind: "core.result", id: 2, result: {} });
+    expect(written.find(({ id }) => id === 2)).toEqual({ kind: "core.result", id: 2, result: {} });
+  });
+
+  it("tells a conversation at once what could not be saved, though no session says anything", async () => {
+    const { written, answers } = await serve([
+      { kind: "turns.watch", running: [], unknown: [] },
+      { kind: "core.command", command: "nothing" },
+    ]);
+    expect(written.filter(({ kind }) => kind === "core.notices")).toMatchObject([
+      { notices: [{ sessionId: "s2", code: "work_stop_unsaved", parameters: {} }] },
+    ]);
+    expect(answers).toHaveLength(1);
+  });
+
+  it("keeps what the owner wrote or chose by its number, and nothing without one", async () => {
+    const [first, second] = [`msg_${"a".repeat(24)}`, `msg_${"b".repeat(24)}`];
+    const ask = { kind: "decoder.answer", decoderId: "d1", requestId: "r1" };
+    const { words } = await serve([
+      { kind: "decoder.send", decoderId: "d1", text: "Please do this.", messageId: first },
+      { kind: "decoder.send", decoderId: "d1", text: "x", deliveryId: TURN.deliveryId },
+      { kind: "decoder.send", decoderId: "d1", text: "From an older app" },
+      { ...ask, answers: { "Keep it?": "Keep both" }, messageId: second },
+      { ...ask, answers: { "Keep it?": "No number" } },
+    ]);
+    expect(words).toEqual([
+      { sessionId: "s1", messageId: first, text: "Please do this.", question: null },
+      { sessionId: "s1", messageId: second, text: "Keep both", question: "Keep it?" },
+    ]);
   });
 });

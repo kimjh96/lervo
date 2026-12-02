@@ -80,9 +80,32 @@ describe("turns the core starts (core link, `turns.watch`)", () => {
   it("says which sessions run", () => {
     const { link, start } = pushLink(() => []);
     link.watching({ running: ["s1"], unknown: ["s2"] });
-    expect(start.mock.calls[0]!.slice(1)).toEqual([
-      { running: ["s1"], unknown: ["s2"], messageIds: false },
-    ]);
+    expect(start.mock.calls[0]![1]).toEqual({
+      running: ["s1"],
+      unknown: ["s2"],
+      messageIds: false,
+    });
+  });
+
+  it("takes a message's report before turns are asked for, and a call's only after", async () => {
+    const reports: string[] = [];
+    const link = new TurnPushLink(
+      () => ({ reported: async () => true, stop: () => undefined }),
+      () => undefined,
+      async ({ deliveryId }) => {
+        reports.push(deliveryId);
+        return true;
+      },
+    );
+    const message = `msg_${"a".repeat(24)}`;
+    const returned = { outcome: "returned", code: "session_ended", sessionId: "s1" };
+    expect(await link.reported({ deliveryId: message, ...returned })).toEqual({});
+    await expect(link.reported({ deliveryId: "wrk_1", ...returned })).rejects.toMatchObject({
+      code: "turn_unknown",
+    });
+    expect(reports).toEqual([message]);
+    link.watching({ ...NONE });
+    expect(await link.reported({ deliveryId: "wrk_1", ...returned })).toEqual({});
   });
 
   it("starts one watch however often it is asked", () => {

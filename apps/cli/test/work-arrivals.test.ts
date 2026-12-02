@@ -1,6 +1,6 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 
 import {
   EMPTY_WORK_LEDGER,
@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import type { TurnReport } from "../src/core-link-turn-push.js";
 import type { RoomContext } from "../src/room-delivery.js";
-import { ARRIVALS_KEPT, WorkArrivals } from "../src/work-arrivals.js";
+import { ARRIVALS_KEPT, unreadableArrivals, WorkArrivals } from "../src/work-arrivals.js";
 import { WorkLink } from "../src/work-link.js";
 import { beginning } from "../src/work-messages.js";
 import { messageIn } from "../src/work-room-ports.js";
@@ -38,6 +38,8 @@ const context = {
 
 /** A host whose disk outlives its cores. */
 class Host {
+  /** What the core does before anything that arrives. */
+  first: Promise<void> | null = null;
   ledger: WorkLedger = EMPTY_WORK_LEDGER;
   /** What the provider's transcript shows. */
   readonly transcript = new Set<string>();
@@ -103,9 +105,11 @@ class Host {
       now: () => new Date(this.now).toISOString(),
       unreadable: () => undefined,
     } as WorkRoomPorts;
+    const room = new WorkRoom(ports);
+    if (this.first !== null) void room.first(() => this.first!);
     const of = async (sessionId: string) =>
       sessionId === "s9" ? { ...context, agentId: "agt_other" } : context;
-    return new WorkLink(new WorkRoom(ports), of, {
+    return new WorkLink(room, of, {
       now: () => (this.now += 1_000),
       schedule: () => () => undefined,
       watchRecords: async () => () => undefined,
@@ -255,17 +259,98 @@ describe("the owner's messages when a core stops (ADR-0700)", () => {
     expect(host.records).toMatchObject([{ with: { agentId: "agt_other" }, stopped: null }]);
   });
 
-  it("says that a stop is not saved when its order cannot be kept", async () => {
+  it("saves a stop whose order cannot be kept, and no message left from before ends it", async () => {
     const host = await Host.make();
     const first = host.start();
     host.write = "fails";
-    await say(first, "one");
+    await say(first, "please do this");
     await first.settled();
     host.write = "works";
-    await rm(host.path);
-    await mkdir(host.path);
-    expect(await first.stop("s1")).toBe(false);
-    expect(host.shown).toContain("work_stop_unsaved");
+    await chmod(dirname(host.path), 0o500);
+    try {
+      expect(await first.stop("s1")).toBe(true);
+    } finally {
+      await chmod(dirname(host.path), 0o700);
+    }
+    expect(host.stopped).toBe(true);
+    host.transcript.add("please do this");
+    const { link } = await host.restart();
+    expect(host.stopped).toBe(true);
+    expect(host.records).toMatchObject([{ with: OWNER }]);
+    await say(link, "go on");
+    await link.settled();
+    expect(host.stopped).toBe(false);
+  });
+
+  it("saves a stop when the file of kept messages is broken, and keeps that file", async () => {
+    const host = await Host.make();
+    await writeFile(host.path, "{");
+    const first = host.start();
+    expect(await first.stop("s1")).toBe(true);
+    expect(host.stopped).toBe(true);
+    expect(host.reports).toContain("work_arrivals_unreadable");
+    expect(await unreadableArrivals(host.path)).toBe(true);
+    await say(first, "go on");
+    expect(await host.kept()).toEqual(["go on"]);
+    const { link } = await host.restart();
+    await link.settled();
+    expect(await unreadableArrivals(host.path)).toBe(true);
+  });
+
+  it("judges no working agent's message because another agent was stopped first", async () => {
+    const host = await Host.make();
+    const first = host.start();
+    await say(first, "work on this");
+    await first.settled();
+    const { itemId } = host.records[0]!;
+    // The next core hears of the other agent's stop, and of a call, before it hears who works.
+    const link = host.start();
+    expect(await link.stop("s9")).toBe(true);
+    void link.sent("s9", `wrk_${"a".repeat(24)}_1`, false);
+    await link.settled();
+    expect(host.shown).toEqual([]);
+    link.watch(() => undefined, { running: ["s1"], unknown: [] });
+    await link.settled();
+    expect(host.shown).toEqual([]);
+    expect(host.ledger.undelivered.size).toBe(0);
+    expect(await host.kept()).toEqual(["work on this"]);
+    // Its turn's end is judged for its record.
+    const before = host.ledger.records.get(itemId)!.revision;
+    await turnEnds(link);
+    await link.settled();
+    expect(host.ledger.records.get(itemId)!.revision).toBeGreaterThan(before);
+    expect(await host.kept()).toEqual([]);
+  });
+
+  it("keeps a stop pressed before the app said who works against a message left before it", async () => {
+    const host = await Host.make();
+    host.write = "fails";
+    const first = host.start();
+    await say(first, "please do this");
+    await first.settled();
+    host.write = "works";
+    host.transcript.add("please do this");
+    const link = host.start();
+    expect(await link.stop("s1")).toBe(true);
+    link.watch(() => undefined, { running: [], unknown: [] });
+    await link.settled();
+    expect(host.stopped).toBe(true);
+    expect(host.records).toMatchObject([{ with: OWNER }]);
+  });
+
+  it("shows no line the owner's next message answered before the app said who works", async () => {
+    const host = await Host.make();
+    host.write = "hangs";
+    await say(host.start(), "never given");
+    host.write = "works";
+    await host.restart();
+    expect(host.lines.size).toBe(1);
+    host.lines.clear();
+    const link = host.start();
+    await say(link, "never given");
+    link.watch(() => undefined, { running: ["s1"], unknown: [] });
+    await link.settled();
+    expect(host.lines.size).toBe(0);
   });
 
   it("lets a later message stand for one that has no record", async () => {
@@ -459,7 +544,7 @@ describe("the file of the owner's messages (ADR-0700)", () => {
     await link.settled();
     expect(host.records).toHaveLength(1);
     expect(host.reports).toContain("work_arrivals_unreadable");
-    expect(host.reports).toContain("work_arrivals_unwritten");
+    expect(await unreadableArrivals(host.path)).toBe(true);
   });
 });
 
@@ -587,5 +672,85 @@ describe("the number of a message (ADR-0700)", () => {
     expect(host.shown).toEqual(["work_message_unsure: one"]);
     expect(await host.kept()).toEqual(["one (unsure)"]);
     expect((await host.restart()).turns).toEqual([]);
+  });
+});
+
+describe("a number the app tells of again (ADR-0700)", () => {
+  const number = `msg_${"a".repeat(24)}`;
+  const numbered = { running: [], unknown: [], messageIds: true };
+  const says = async (link: WorkLink) => {
+    await link.sent("s1", undefined, true, "one", number);
+    await link.settled();
+  };
+  async function coreEndsAfterKeeping(write: Host["write"]) {
+    const host = await Host.make();
+    host.write = write;
+    const first = host.start();
+    first.watch(() => undefined, numbered);
+    await first.sent("s1", undefined, true, "one", number);
+    expect(await host.kept()).toEqual(["one"]);
+    host.write = "works";
+    return host;
+  }
+
+  it.each(["hangs", "writes, then the core stops"] as const)(
+    "is given anew by a core that follows one that %s, and its turn's end counts",
+    async (write) => {
+      const host = await coreEndsAfterKeeping(write);
+      const link = host.start();
+      link.watch(() => undefined, numbered);
+      await says(link);
+      expect(host.shown).toEqual([]);
+      expect(await host.kept()).toEqual(["one"]);
+      expect(host.records).toHaveLength(1);
+      await turnEnds(link);
+      await link.settled();
+      expect(host.records).toEqual([expect.objectContaining({ again: true })]);
+      expect(await host.kept()).toEqual([]);
+    },
+  );
+
+  it("is judged after what the app says of it", async () => {
+    const host = await coreEndsAfterKeeping("writes, then the core stops");
+    const link = host.start();
+    expect(
+      await link.reported({
+        deliveryId: number,
+        outcome: "returned",
+        sessionId: "s1",
+        code: "session_ended",
+      }),
+    ).toBe(true);
+    link.watch(() => undefined, numbered);
+    await link.settled();
+    expect(host.shown).toEqual([]);
+    expect(await host.kept()).toEqual([]);
+    expect(host.records.map(({ state }) => state)).toEqual(["cancelled"]);
+  });
+});
+
+describe("a stop pressed while repositories are raised (ADR-0700)", () => {
+  it("is kept, and holds once they are", async () => {
+    const host = await Host.make();
+    let raised = () => {};
+    host.first = new Promise<void>((settle) => (raised = settle));
+    const link = host.start();
+    const stop = link.stop("s1");
+    expect(host.stopped).toBe(false);
+    raised();
+    expect(await stop).toBe(true);
+    expect(host.stopped).toBe(true);
+  });
+
+  it("is told as not saved when a repository could not be raised, so the app keeps it", async () => {
+    const host = await Host.make();
+    host.write = "inactive";
+    const link = host.start();
+    expect(await link.stop("s1")).toBe(false);
+    expect(host.shown).toEqual(["work_inactive"]);
+    // Raised at the next start, the stop the app tells of again is saved.
+    host.write = "works";
+    expect(await host.start().stop("s1")).toBe(true);
+    expect(host.stopped).toBe(true);
   });
 });

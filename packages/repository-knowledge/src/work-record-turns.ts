@@ -52,6 +52,8 @@ export function ownerWrote(
     readonly now: string;
     /** What the owner did there after it, when it is recorded late. */
     readonly later?: "message" | "stop";
+    /** It is recorded late: a stop that could not be put in order is taken to be after it. */
+    readonly left?: true;
     /** The agent was retired: it is gone for good, and gets no record. */
     readonly retired?: boolean;
   },
@@ -61,12 +63,24 @@ export function ownerWrote(
   const key = partyKey(input.agent);
   const message = { id: input.itemId };
   const recorded = ledger.messages.get(input.itemId);
-  if (recorded !== undefined) return draft.move(recorded.itemId);
+  if (recorded !== undefined) {
+    const record = ledger.records.get(recorded.itemId)!;
+    // Told of again, as to a core that started meanwhile: its agent gets it now.
+    const again =
+      record.state === "open" &&
+      sameParty(record.with, input.agent) &&
+      record.revision === recorded.revision &&
+      input.later === undefined;
+    const called = ledger.called.get(record.itemId) ?? 0;
+    if (again && input.startsTurn && called < recorded.revision)
+      draft.add({ type: "plan.work.called", payload: recorded });
+    return draft.move(recorded.itemId);
+  }
   if (input.later === "message") return draft.move(input.itemId);
   // A limit with a reset time is still there; the owner's word ends every other hold.
   const hold = ledger.holds.get(key);
   if (hold?.reason === "gone" && input.retired === true) return draft.move(input.itemId);
-  const stoppedSince = input.later === "stop";
+  const stoppedSince = input.later === "stop" || (input.left === true && hold?.unordered === true);
   if (hold !== undefined && hold.until === null && !stoppedSince) {
     // What came for a stopped agent meanwhile waits for the owner too, and starts no turn now.
     if (hold.reason === "stopped") leaveToOwner(draft, input.agent);
@@ -154,14 +168,20 @@ function leaveToOwner(draft: WorkDraft, agent: WorkAgent): void {
 }
 
 /** The owner pressed stop, with or without a turn running. */
-export function ownerStopped(ledger: WorkLedger, agent: WorkAgent): WorkMove {
+export function ownerStopped(ledger: WorkLedger, agent: WorkAgent, ordered = true): WorkMove {
   const draft = new WorkDraft(ledger, OWNER);
   // An agent that is gone stays gone, and has nothing to stop.
   if (partyGone(ledger, agent)) return draft.move(agent.workspaceId);
   const { agentId, workspaceId } = agent;
   draft.add({
     type: "plan.work.held",
-    payload: { agentId, workspaceId, reason: "stopped", until: null },
+    payload: {
+      agentId,
+      workspaceId,
+      reason: "stopped",
+      until: null,
+      ...(ordered ? {} : { unordered: true as const }),
+    },
   });
   leaveToOwner(draft, agent);
   return draft.move(agent.workspaceId);

@@ -191,6 +191,8 @@ export const planWorkHeldEventPayloadSchema = {
     /** Null when the owner wrote and the hold ended. */
     reason: { enum: ["stopped", "limited", "gone", null] },
     until: { anyOf: [timestampSchema, { type: "null" }] },
+    /** Which of the owner's messages came before this stop could not be kept. */
+    unordered: { const: true },
     occurredAt: timestampSchema,
   },
   required: ["agentId", "workspaceId", "reason", "until", "occurredAt"],

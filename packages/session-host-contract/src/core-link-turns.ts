@@ -4,7 +4,12 @@
  */
 import { roomDeliverySchema } from "./core-link-decoder-answer.js";
 import { request } from "./core-link-request.js";
-import { identifierSchema } from "./primitives.js";
+import {
+  codeSchema,
+  epochMillisecondsSchema,
+  identifierSchema,
+  parametersSchema,
+} from "./primitives.js";
 
 /**
  * Asks the core to send, from now on, each turn it starts by itself: a `core.turns` message with no
@@ -67,6 +72,37 @@ export const sessionStoppedRequestSchema = request(
   { sessionId: identifierSchema },
   ["sessionId"],
 );
+
+/**
+ * Lines for conversations, for a session host that asked with `turns.watch`: each goes to its session
+ * at once, as one a decoder's answer carries. A silent session has no answer to carry it, and a
+ * stopped agent is silent.
+ */
+export const coreNoticesMessageSchema = {
+  title: "CoreNoticesMessage",
+  type: "object",
+  additionalProperties: false,
+  required: ["kind", "notices"],
+  properties: {
+    kind: { type: "string", enum: ["core.notices"] },
+    notices: {
+      type: "array",
+      minItems: 1,
+      maxItems: 16,
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["sessionId", "code", "parameters", "createdAtMs"],
+        properties: {
+          sessionId: identifierSchema,
+          code: codeSchema,
+          parameters: parametersSchema,
+          createdAtMs: epochMillisecondsSchema,
+        },
+      },
+    },
+  },
+} as const;
 
 /**
  * Turns the core starts by itself, for a session host that asked with `turns.watch`. Each is
