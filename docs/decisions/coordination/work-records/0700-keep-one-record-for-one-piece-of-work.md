@@ -164,7 +164,7 @@ One transaction moves every open commitment and owed answer, and records decide 
 - **Keeping the four places and syncing them.** Two copies that can disagree are what failed.
 - **A mention as the assignment.** Lervo cannot tell a question from a task by its words, and guessing would make records nobody agreed to. The promise in the reply is read by the capture that exists, with its independent check.
 - **A wait with a time on it** ("look again at 15:00"). It is asking on a timer under another name.
-- **Counting commands or files read as progress.** A loop can read files forever. Today's records show both a loop that did and honest reviews that did; a review now advances a record through its verdict.
+- **Counting commands or files read as progress.** A loop can read files forever. A review advances a record through its verdict.
 
 ## Consequences
 
