@@ -106,15 +106,16 @@ impl Brake {
         };
         self.ending.store(true, std::sync::atomic::Ordering::SeqCst);
         let ended = tokio::task::spawn_blocking(move || family::end(process)).await;
+        // What became of it is told before the ending is over, so the session's end, which waits
+        // only while an ending runs, never finds neither.
+        let ended = ended.ok().filter(|ended| ended.provider);
+        let provider = ended.is_some();
+        if ended.is_some() {
+            self.ended.send_replace(ended);
+        }
         self.ending
             .store(false, std::sync::atomic::Ordering::SeqCst);
-        let Ok(ended) = ended else {
-            return false;
-        };
-        if ended.provider {
-            self.ended.send_replace(Some(ended));
-        }
-        ended.provider
+        provider
     }
 
     /// Whether the provider is being ended, or was.
