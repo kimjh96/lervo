@@ -15,7 +15,7 @@ All at the next event schema version.
 | `plan.work.called`  | `itemId`, `revision`, `providerSessionDigest`, `occurredAt`                                  | A restart cannot tell which calls were delivered    |
 | `plan.work.adopted` | What was read and written, by kind, and digests of the old sources                           | Nobody can tell whether old rules or records decide |
 
-`cause` is `assigned`, `done`, `unfinished`, `returned`, `dropped`, `cut_off`, or `closed`. Closing writes `plan.item.closed` as today. `agent.commitment.*`, `room.mention.*`, and `room.exchange.*` stay readable and are no longer written.
+`cause` is `assigned`, `added` (an owner message joined it), `done`, `asked`, `answered`, `returned`, `again` (once more), `up`, `dropped`, or `closed`. Closing writes `plan.item.closed` as today. `agent.commitment.*`, `room.mention.*`, and `room.exchange.*` stay readable and are no longer written.
 
 **Privacy.** `title` and `doneWhen` pass the sanitizer plan titles pass today. Agents are IDs. Message text stays in the transcripts and is found by its digest.
 
@@ -45,9 +45,11 @@ What goes away (Haru's inventory of main, 2026-12-02):
 
 **Installed settings.** A line is removed only when the whole command equals what Lervo wrote. Anything else is left and reported, and comments stay. A session still running with the old line gets an empty answer.
 
-**Memory.** Old pull request evidence stays as text, "not checked". Staleness is judged by commits and files here. Of #975, nothing that keeps a pull request as an end condition is merged.
+**Memory.** Old pull request evidence stays as text, "not checked". Staleness is judged by commits and files here. #975 is closed; its fix for an old turn overwriting newer memory is kept.
 
-**Not collaboration, and not changed here:** knowledge publication (ends with ADR-0687), the check for a new version, release and CI scripts, and recognizing `gh pr merge` as a consequential command, which only reads the command.
+**Knowledge publication** by pull request is removed under ADR-0687.
+
+**Not collaboration, and not changed here:** the check for a new version, release and CI scripts, and recognizing `gh pr merge` as a consequential command, which only reads the command.
 
 ## Moving old records
 
@@ -94,15 +96,18 @@ Of item 6 the checks of local Git stay. The pull request must remove more than i
 
 860 turns were started by a teammate's message or by Lervo between 00:00Z and 09:36Z. Every 11th, 78 in all, was read and labelled by hand.
 
-| The turn was started by                                           | Before | After |
-| ----------------------------------------------------------------- | ------ | ----- |
-| Work given, a result, a question, sent back, or a wait that ended | 52     | 52    |
-| An acknowledgement, copy, correction, or status                   | 17     | 0     |
-| "Lervo stopped a loop"                                            | 5      | 0     |
-| Lervo's retry of a change check, outside this design              | 4      | 4     |
-| Total                                                             | 78     | 56    |
+| The turn was started by                                           | Before | After                                                                |
+| ----------------------------------------------------------------- | ------ | -------------------------------------------------------------------- |
+| Work given, a result, a question, sent back, or a wait that ended | 52     | 45 to 52: at most 7 were results that could wait for the others      |
+| An acknowledgement, copy, correction, or status                   | 17     | 0                                                                    |
+| "Lervo stopped a loop"                                            | 5      | 0                                                                    |
+| Lervo's retry of a change check, outside this design              | 4      | 4                                                                    |
+| Rule 2: the same agent once more                                  | 0      | 5 to 7: given work, ended with no result, question, or work under it |
+| Total                                                             | 78     | 54 to 63                                                             |
 
-That is 28% fewer, about 240 of 860, and about 10 points uncertain. In 9 more the agent answered that it was already done. The record would show that to the sender, so at most 40% fewer; that part is a guess. The question before a turn ends would have met 14 of 78.
+That is 19% to 31% fewer, before the sample's own error of about 10 points. Two rows are ranges because the text does not settle them. In 9 more turns the agent answered that the work was already done. The record would show that to the sender; that effect is not in the total.
+
+Turns the owner started are not among the 860. Of the owner's 44 in this project, 16 only asked what the team was doing or told it to go on. Rules 1 and 2 are for those. How often an agent will forget to say a short answer is done is not known, and is not in the total.
 
 ## Tests
 
@@ -110,7 +115,10 @@ That is 28% fewer, about 240 of 860, and about 10 points uncertain. In 9 more th
 2. **Acknowledgements.** The loop of 00:11Z ends at its first answer. The 20 wrong stops do not happen.
 3. **Random commands.** 10,000 sequences, two processes writing, one killed at every write: `with` is always one side, no circle, nothing goes upward, every open record reaches an agent or the owner, and one conversation works on each.
 4. **Restart and lost notices** in every state: each call is delivered once.
-5. **No GitHub.** Every test runs with a `gh` that fails the test when started, network sockets refused, and no remote. A second test reads the imports: only knowledge publication may reach the forge, until it goes too.
+5. **No GitHub.** Every test runs with a `gh` that fails the test when started, network sockets refused, and no remote. A second test reads the imports: no module of this flow or of memory reaches the forge.
 6. **No polling.** No timer while nothing changes (ADR-0602).
 7. **Moving** a copy of this Mac's stores, with a write during each step and a kill after each: number and content match, twice is the same, no turn starts.
-8. **Settings.** A user's command on the same line, in the same group, and a comment all survive byte for byte.
+8. **Several things at once.** The owner gives several pieces of work in one message and does not speak again: all are done.
+9. **A short question** uses one turn, and the count of forgotten "done" is reported.
+10. **Rule 2.** An agent that stops, a requester that stays silent, a question asked twice, and a result sent back twice with nothing new each go up, and end in the owner's list.
+11. **Settings.** A user's command on the same line, in the same group, and a comment all survive byte for byte.
