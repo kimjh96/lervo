@@ -107,6 +107,7 @@ export function normalizedConvergenceFailure(error: unknown): string {
     "knowledge_lifecycle_blocked",
     "knowledge_lifecycle_incomplete",
     "knowledge_lint_invalid",
+    "knowledge_lint_failed",
     "knowledge_compile_failed",
     "knowledge_compile_policy_violation",
     "normalization_selection_invalid",
@@ -162,6 +163,15 @@ export function unclassifiedFailureCause(error: unknown): {
   return { code, name };
 }
 
+/** The findings that stopped a stage, and what it waits for: those files and the list as they were. */
+function lintFailureDetail(error: unknown): Record<string, unknown> {
+  const { findings, watched } = (error ?? {}) as { findings?: unknown; watched?: unknown };
+  return {
+    findings: Array.isArray(findings) ? findings : [],
+    watched: typeof watched === "string" ? watched : null,
+  };
+}
+
 /**
  * The record a settled stage failure stores as its dependency, which the host's
  * `dependencyCurrent` reads to decide whether the stage still waits.
@@ -196,6 +206,7 @@ export function convergenceStageFailureRecord(input: {
     ...(code === "knowledge_stage_failure_unclassified"
       ? { cause: unclassifiedFailureCause(error) }
       : {}),
+    ...(code === "knowledge_lint_failed" ? lintFailureDetail(error) : {}),
     // A refused claim waits only while a holder overlaps this stage's own paths.
     ...(code === "assignment_path_conflict"
       ? { obligationId: state.obligationId, stage: input.stage }

@@ -7,6 +7,13 @@ import {
   unclassifiedFailureCause,
   VERIFICATION_FAILURE_CODES,
 } from "../src/knowledge-convergence-failure.js";
+import { KnowledgeStageLintError } from "../src/knowledge-stage-lint.js";
+
+const RULE = "docs/instructions/generated/rule_b55c6d922f40eccc7a60f1c2.md";
+const stopped = () =>
+  new KnowledgeStageLintError("Deterministic lint failed after canonical integration.", [
+    { code: "publication_missing", severity: "error", path: RULE, message: "missing" },
+  ]);
 
 it("normalizes managed verification cancellation without retrying it as a transient error", () => {
   expect(normalizedConvergenceFailure({ code: "cancelled" })).toBe("knowledge_cancelled");
@@ -149,4 +156,28 @@ it("names the refused stage on a path conflict's record, so its hold can find th
   });
   expect(outside).not.toHaveProperty("obligationId");
   expect(outside).toMatchObject({ evidenceHash: `sha256:${"3".repeat(64)}` });
+});
+
+it("makes a lint stop one of its own, which names the finding and no clock retries, which names the finding and is not tried again on a clock", () => {
+  const error = stopped();
+  expect(normalizedConvergenceFailure(error)).toBe("knowledge_lint_failed");
+  expect(convergenceRetryLimit("knowledge_lint_failed")).toBeNull();
+  const record = convergenceStageFailureRecord({
+    code: "knowledge_lint_failed",
+    error: Object.assign(error, { watched: "sha256:watched" }),
+    evaluationContract: undefined,
+    state: {
+      snapshotHash: "sha256:s",
+      obligationId: "kconv_1",
+      baseline: { delegationHash: "sha256:d" },
+    } as never,
+    stage: "canonical_integration",
+    now: new Date("2026-12-02T12:00:00.000Z"),
+  });
+  expect(record).toMatchObject({
+    code: "knowledge_lint_failed",
+    findings: [{ code: "publication_missing", path: RULE }],
+    watched: "sha256:watched",
+  });
+  expect(record).not.toHaveProperty("reevaluateAt");
 });

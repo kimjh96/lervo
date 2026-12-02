@@ -144,6 +144,11 @@ export interface KnowledgeConvergenceStatus {
     exitCode: number | null;
     durationMs: number | null;
   };
+  /**
+   * Present only for `knowledge_lint_failed`: the findings that stopped the stage, each with the
+   * repository-relative file it is about, read from private evidence. At most 20.
+   */
+  lintFailure?: { code: string; path: string }[];
   parked?: {
     count: number;
     sources: {

@@ -17,7 +17,10 @@ function duration(milliseconds: number): string {
  * Without any of them the line says none is recorded.
  */
 export function convergenceRecovery(
-  status: Pick<KnowledgeConvergenceStatus, "retry" | "recoveryCommand" | "verificationFailure"> & {
+  status: Pick<
+    KnowledgeConvergenceStatus,
+    "retry" | "recoveryCommand" | "verificationFailure" | "lintFailure"
+  > & {
     reason?: KnowledgeConvergenceStatus["reason"];
   },
 ): string {
@@ -36,6 +39,9 @@ export function convergenceRecovery(
       return `verification command ${detail} ran out of time; it reruns within 6 hours or after a source or Lervo change (lervo knowledge convergence status)`;
     return `fix verification command ${detail}; it reruns after a source or Lervo change (lervo knowledge convergence status)`;
   }
+  const lint = status.lintFailure?.[0];
+  if (lint !== undefined)
+    return `lint ${lint.code} at ${lint.path}${(status.lintFailure?.length ?? 0) > 1 ? ` and ${status.lintFailure!.length - 1} more` : ""}; it reruns when that file or the knowledge list changes (lervo knowledge refresh rebuilds the list)`;
   if (status.recoveryCommand) return `inspect ${status.recoveryCommand}`;
   return "none recorded (lervo knowledge convergence status)";
 }
