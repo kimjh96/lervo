@@ -15,88 +15,19 @@
 //   node scripts/measure-streaming.mjs capture <output directory> <label>=<directory>...
 //
 // `build` builds the working tree's page into a directory, so one built from another revision
-// compares against it. It needs Playwright's WebKit: `npx playwright install webkit`, and
-// `LERVO_PLAYWRIGHT` set to the directory of `playwright-core` when it is not installed here.
+// compares against it. It needs Playwright's WebKit: `pnpm exec playwright-core install webkit`.
+// `LERVO_PLAYWRIGHT` names another directory of `playwright-core`.
 /* global document, requestAnimationFrame -- the functions handed to the page run in it */
 import { execFileSync } from "node:child_process";
-import { createReadStream, existsSync, mkdirSync, statSync } from "node:fs";
-import { createServer } from "node:http";
-import { createRequire } from "node:module";
-import { dirname, extname, join, normalize, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+import { buildPage, serve, webkit } from "./harness-page.mjs";
+
 const FRAME_MS = 1000 / 60;
 const VIEWPORT = { width: 960, height: 720 };
 
 const sleep = (milliseconds) => new Promise((done) => setTimeout(done, milliseconds));
-
-async function build(directory) {
-  const { build: viteBuild } = await import("vite");
-  const { default: react } = await import("@vitejs/plugin-react");
-  await viteBuild({
-    root: join(root, "harness/streaming"),
-    configFile: false,
-    base: "./",
-    logLevel: "warn",
-    plugins: [react()],
-    resolve: {
-      alias: [
-        {
-          find: /^@formatjs\/icu-messageformat-parser$/u,
-          replacement: "@formatjs/icu-messageformat-parser/no-parser.js",
-        },
-      ],
-    },
-    build: { target: "safari16", outDir: resolve(directory), emptyOutDir: true },
-  });
-}
-
-const TYPES = {
-  ".html": "text/html; charset=utf-8",
-  ".js": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".json": "application/json",
-  ".woff2": "font/woff2",
-  ".svg": "image/svg+xml",
-};
-
-/** Serves a built page's directory on a free local port. */
-function serve(directory) {
-  const base = resolve(directory);
-  const server = createServer((request, response) => {
-    const path = normalize(decodeURIComponent(new URL(request.url, "http://localhost").pathname));
-    const file = join(base, path === "/" ? "index.html" : path);
-    if (!file.startsWith(base) || !existsSync(file) || !statSync(file).isFile()) {
-      response.writeHead(404).end();
-      return;
-    }
-    response.writeHead(200, {
-      "content-type": TYPES[extname(file)] ?? "application/octet-stream",
-      // An isolated page reads the clock finer than WebKit's 1 ms, which frame times need.
-      "cross-origin-opener-policy": "same-origin",
-      "cross-origin-embedder-policy": "require-corp",
-    });
-    createReadStream(file).pipe(response);
-  });
-  return new Promise((done) => {
-    server.listen(0, "127.0.0.1", () =>
-      done({ url: `http://127.0.0.1:${server.address().port}/`, close: () => server.close() }),
-    );
-  });
-}
-
-async function webkit() {
-  const require = createRequire(import.meta.url);
-  const location = process.env.LERVO_PLAYWRIGHT ?? "playwright-core";
-  try {
-    return require(location).webkit;
-  } catch {
-    throw new Error(
-      "Playwright is not installed here; set LERVO_PLAYWRIGHT to the directory of playwright-core.",
-    );
-  }
-}
 
 /** CPU seconds from `ps`'s `[[hh:]mm:]ss.cc` time. */
 function cpuSeconds(value) {
@@ -341,7 +272,7 @@ function buildsFrom(argumentsList) {
 
 const [command, ...rest] = process.argv.slice(2);
 if (command === "build" && rest[0] !== undefined) {
-  await build(rest[0]);
+  await buildPage("streaming", rest[0]);
 } else if (command === "measure") {
   const option = (name) => (rest.includes(name) ? rest[rest.indexOf(name) + 1] : undefined);
   const rounds = Number(option("--rounds") ?? 5);
