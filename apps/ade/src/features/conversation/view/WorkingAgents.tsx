@@ -170,7 +170,8 @@ function Form(props: {
             onToggle={props.onToggle}
             measuring={props.measuring === true}
           />
-          <Groups groups={form.groups} other={form.other} />
+          {/* motion: Working status */}
+          {form.groups.length === 0 ? null : <Groups groups={form.groups} other={form.other} />}
         </>
       )}
     </>
