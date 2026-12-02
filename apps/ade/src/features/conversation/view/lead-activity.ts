@@ -22,8 +22,11 @@ export interface LeadActivity {
 export function useLeadActivity(input: {
   sessionId: string | null;
   stopping: boolean;
-  /** A reply on its way: one written during a stop waits for the agent to start again. */
-  holding?: "sending" | "starting" | null;
+  /**
+   * A reply on its way: one written during a stop waits for the agent to start again, and one the
+   * card held when the app ended is asked after.
+   */
+  holding?: "sending" | "starting" | "checking" | null;
 }): LeadActivity | null {
   const { sessionId, stopping } = input;
   const holding = input.holding ?? null;
@@ -45,7 +48,9 @@ export function useLeadActivity(input: {
           ? { kind: "reopening" as const }
           : holding === "sending"
             ? { kind: "sending" as const }
-            : activity;
+            : holding === "checking"
+              ? { kind: "checking" as const }
+              : activity;
   return {
     text: activityText(intl, doing),
     group: activityGroup(intl, doing),

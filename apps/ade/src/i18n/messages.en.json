@@ -251,6 +251,10 @@
     "defaultMessage": "Starting the agent",
     "description": "The working line while a message written during a stop waits for the agent to start again and take it."
   },
+  "conversation.activity.checking": {
+    "defaultMessage": "Checking your last message",
+    "description": "The working line after the app restarts while the reply card held a message, until Lervo knows what became of it; the reply card reads only meanwhile."
+  },
   "conversation.activity.sending": {
     "defaultMessage": "Sending your message",
     "description": "The working line while the person's reply is on its way to the agent; the reply card reads only meanwhile."
@@ -464,8 +468,8 @@
     "description": "Under a reply sent while the agent worked: the agent reads it between steps of its running turn; it fades when the agent's next item arrives."
   },
   "conversation.reply.failed": {
-    "defaultMessage": "The reply did not reach the agent ({code}). It is back in the input.",
-    "description": "A reply failed; {code} is the protocol code."
+    "defaultMessage": "Your message did not reach the agent, so it is back here. Send it again.",
+    "description": "Under the reply card when a reply failed; its words are back in the card. No code shows."
   },
   "conversation.reply.label": {
     "defaultMessage": "Reply",

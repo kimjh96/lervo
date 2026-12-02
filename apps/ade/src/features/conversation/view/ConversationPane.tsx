@@ -10,7 +10,7 @@ import { type LineAgent, lineShapeOf } from "../model/working-line";
 import { WorkingAgents } from "./WorkingAgents";
 import { Presence } from "../../../ui/Presence";
 import { sentImages } from "../model/images";
-import type { MessageNumbering } from "../model/reply-sending";
+import type { MessageNumbering, ReplyOutcome } from "../model/reply-sending";
 import type { ConversationSource } from "../model/source";
 import { useConversationStore } from "../model/store";
 import { Composer } from "./Composer";
@@ -62,6 +62,8 @@ export function ConversationPane(props: {
         numbering?: MessageNumbering,
       ) => Promise<void>)
     | undefined;
+  /** Asks what became of a reply the card held when the app ended; the source's own when absent. */
+  onCheck?: ((messageId: string) => Promise<ReplyOutcome>) | undefined;
   /** Whether the session host and the core carry images in a reply. */
   acceptsImages?: boolean | undefined;
   /** The agents the reply card's `@` offers (Lervo ADE rooms). */
@@ -95,7 +97,8 @@ export function ConversationPane(props: {
   const [sends, setSends] = useState(0);
   const send =
     props.onSend ?? ((text, images, numbering) => source.send(text, sentImages(images), numbering));
-  const checkMessage = useCallback((messageId: string) => source.checkMessage(messageId), [source]);
+  const ownCheck = useCallback((messageId: string) => source.checkMessage(messageId), [source]);
+  const checkMessage = props.onCheck ?? ownCheck;
   const line = props.line;
   // A turn is open while an agent on the line works; one waiting on the owner holds no turn.
   const working = line.some((agent) => !agent.needsYou);

@@ -1,3 +1,4 @@
+import { createIntl } from "react-intl";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -5,6 +6,8 @@ import {
   numberReply,
   ReplySending,
 } from "../src/features/conversation/model/reply-sending";
+import { activityText } from "../src/features/conversation/view/messages";
+import { everyMessage } from "./every-message";
 
 /** A saved draft, as the app keeps it across restarts. */
 function drafts() {
@@ -137,5 +140,23 @@ describe("the number of a reply", () => {
     expect(kept).toEqual(["msg_first"]);
     expect(numbering?.first).toBe("msg_first");
     expect(numberReply(undefined)).toBeUndefined();
+  });
+});
+
+describe("the reply card's words (Mira's words.md, \"Reply card while a message is sent\")", () => {
+  const intl = createIntl({ locale: "en", messages: everyMessage });
+
+  it("says on the working line what the card waits for while it reads only", () => {
+    expect(activityText(intl, { kind: "sending" })).toBe("Sending your message");
+    expect(activityText(intl, { kind: "reopening" })).toBe("Starting the agent");
+    expect(activityText(intl, { kind: "checking" })).toBe("Checking your last message");
+  });
+
+  it("says that a reply came back without its code", () => {
+    const failed = intl.formatMessage(
+      { id: "conversation.reply.failed" },
+      { code: "session_ended" },
+    );
+    expect(failed).toBe("Your message did not reach the agent, so it is back here. Send it again.");
   });
 });

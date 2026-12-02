@@ -5,6 +5,12 @@
       "value": "Lervo"
     }
   ],
+  "conversation.activity.checking": [
+    {
+      "type": 0,
+      "value": "Checking your last message"
+    }
+  ],
   "conversation.activity.compacting": [
     {
       "type": 0,
@@ -785,15 +791,7 @@
   "conversation.reply.failed": [
     {
       "type": 0,
-      "value": "The reply did not reach the agent ("
-    },
-    {
-      "type": 1,
-      "value": "code"
-    },
-    {
-      "type": 0,
-      "value": "). It is back in the input."
+      "value": "Your message did not reach the agent, so it is back here. Send it again."
     }
   ],
   "conversation.reply.label": [
