@@ -381,7 +381,7 @@ describe("agent memory capture in the resident (ADR-0693)", () => {
     governed.mockImplementation(async (input) => {
       calls += 1;
       if (calls === 1) return { status: "failed" };
-      const request = (await input.request()) as {
+      const request = (await input.request()) as unknown as {
         turns: { turn: number; untrustedReply: string }[];
         proposed?: { index: number }[];
       };
