@@ -173,7 +173,7 @@ export class RoomExchange {
       if (crossing !== null) {
         const { code, workspace } = crossing.line;
         events.push(this.notice(code, { agent: agent.displayName, workspace }));
-        const crossed = crossingText(crossing, self, text);
+        const crossed = crossingText(crossing, self, text, now);
         deliveries.push(this.cross(context, crossing, agent.agentId, self, crossed, depth + 1));
         continue;
       }
@@ -191,6 +191,7 @@ export class RoomExchange {
             from: self.displayName,
             role: self.roleName,
             message: text,
+            sentAtMs: now,
             recent: recalled,
             reason: target.reason,
           }),

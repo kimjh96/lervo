@@ -50,6 +50,7 @@ export function startHandOffs(
           from: self.displayName,
           role: self.roleName,
           message: start.text,
+          sentAtMs: Date.parse(start.preparedAt),
           recent: [],
           reason: start.agentId === self.agentId ? "start" : "handed",
         }),
@@ -81,6 +82,7 @@ export function sendHandOffs(
           from: self.displayName,
           role: self.roleName,
           message: send.text,
+          sentAtMs: Date.parse(send.preparedAt),
           recent: [],
           source: workspaceId,
           ...(send.from === undefined

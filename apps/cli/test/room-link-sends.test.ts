@@ -187,6 +187,8 @@ describe("work an agent sends to a teammate's conversation", () => {
     expect(sent.deliveries).toMatchObject([
       { workspaceId: "wsp_mach", agentId: "agt_mach", sessionId: "s-mach" },
     ]);
+    // The time the sender sent it, not the time it goes out.
+    expect(sent.deliveries?.[0]?.text).toContain("[Lervo room] Sent 2026-11-28 00:00:00Z. ");
     expect(sent.deliveries?.[0]?.text).toContain(
       "[Lervo room] From Bora (Product Owner):\nReview step 1, then start step 2.",
     );

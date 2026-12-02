@@ -14,6 +14,11 @@ export interface RoomEnvelope {
   readonly from: string;
   readonly role: string;
   readonly message: string;
+  /**
+   * When the sender sent it. The text waits unchanged in the session host's queue, so the time it
+   * was sent is the only thing that tells a late message from a new one (GitHub issue 734).
+   */
+  readonly sentAtMs?: number;
   readonly recent: readonly RoomTurn[];
   /**
    * Why the turn came: a mention, the answer to the agent's own mention, or as `progress` the
@@ -89,6 +94,16 @@ export function recentWithin(turns: readonly RoomTurn[]): RoomTurn[] {
 }
 
 /**
+ * When a message was sent, and which one holds when a newer one was read first. A saved time that
+ * is no time leaves the line out: the message itself is never lost over it.
+ */
+function sentLine(envelope: RoomEnvelope): string {
+  if (envelope.sentAtMs === undefined || !Number.isFinite(envelope.sentAtMs)) return "";
+  const at = new Date(envelope.sentAtMs).toISOString();
+  return `\n\n${MARK} Sent ${at.slice(0, 10)} ${at.slice(11, 19)}Z. If you already read a newer message from ${envelope.from}, the newer one holds where they conflict.`;
+}
+
+/**
  * The text a mention delivers. Its first line names the sender, so a transcript read back shows
  * the turn as the sender's message, never the owner's; the rest recalls the conversation since the
  * agent last spoke and says how answers and mentions work.
@@ -131,7 +146,7 @@ export function envelopeText(envelope: RoomEnvelope): string {
                       : `\n\n${MARK} Answer here; your answer returns to ${envelope.from}. Mention @Name only when your work needs that agent's role or knowledge.`;
   const source =
     envelope.source === undefined ? "" : `\n\n${MARK} Sent from conversation ${envelope.source}.`;
-  return `${head}\n${envelope.message.trim()}${recalled}${guide}${source}`;
+  return `${head}\n${envelope.message.trim()}${sentLine(envelope)}${recalled}${guide}${source}`;
 }
 
 /**
