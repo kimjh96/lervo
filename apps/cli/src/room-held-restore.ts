@@ -47,6 +47,28 @@ async function readBack(
   });
 }
 
+/** Lervo's line in place of a message no transcript gave back (section 2's wording). */
+const lostLine = (from: string, atMs: number) =>
+  `Lervo restarted and could not read back ${from}'s message sent at ${minute(atMs)}Z. Ask ${from} for it if you need it.`;
+
+/**
+ * Where Lervo's line waits and why, and what it reports, without the lost message's sender
+ * fields: a later restart makes the same line again instead of reading a transcript, so the
+ * sender's real words never show under Lervo's name and its mention fails once.
+ */
+function lineHeld(held: HeldFor, holder: string, lostFrom: string, lostAtMs: number): HeldFor {
+  return {
+    sessionId: held.sessionId,
+    workspaceId: held.workspaceId,
+    agentId: held.agentId,
+    holder,
+    reason: reasonOf(held),
+    ...(held.loopId === undefined ? {} : { loopId: held.loopId }),
+    lostFrom,
+    lostAtMs,
+  };
+}
+
 /** Takes up every held delivery whose holder no longer runs; they go with the next release. */
 export async function restoreHeld(ports: RestorePorts): Promise<void> {
   const { routing, store } = ports;
@@ -57,6 +79,23 @@ export async function restoreHeld(ports: RestorePorts): Promise<void> {
     // itself, a busy session's by the hold limit.
     const old = reasonOf(held) === "busy" && ports.now() - pending.atMs >= ports.holdLimitMs;
     if (routing.holderRuns(held.holder) && !old) continue;
+    // Lervo's own held line is made again from what it reports; nothing is read or failed again.
+    if (pending.from === LERVO_SENDER) {
+      const lostFrom = held.lostFrom ?? LERVO_SENDER;
+      const lostAtMs = held.lostAtMs ?? pending.atMs;
+      const line = lervoTurn({
+        ...target(held),
+        deliveryId: pending.deliveryId,
+        sessionId: held.sessionId ?? "",
+        message: lostLine(lostFrom, lostAtMs),
+      });
+      store.adopt({
+        delivery: { ...line, sessionId: held.sessionId },
+        heldAtMs: pending.atMs,
+        held: lineHeld(held, routing.holder, lostFrom, lostAtMs),
+      });
+      continue;
+    }
     const mine = { ...held, holder: routing.holder };
     const text = await readBack(ports.readHeld, pending, held);
     if (text !== null) {
@@ -72,12 +111,12 @@ export async function restoreHeld(ports: RestorePorts): Promise<void> {
       ...target(held),
       deliveryId,
       sessionId: held.sessionId ?? "",
-      message: `Lervo restarted and could not read back ${pending.from}'s message sent at ${minute(pending.atMs)}Z. Ask ${pending.from} for it if you need it.`,
+      message: lostLine(pending.from, pending.atMs),
     });
     store.adopt({
       delivery: { ...line, sessionId: held.sessionId },
       heldAtMs: pending.atMs,
-      held: { ...mine, reason: reasonOf(held) },
+      held: lineHeld(held, routing.holder, pending.from, pending.atMs),
     });
   }
 }

@@ -93,6 +93,12 @@ export interface HeldFor {
   readonly kind?: HeldKind;
   /** The stopped loop that holds it, which only that loop's decision releases. */
   readonly loopId?: string;
+  /**
+   * For Lervo's line held in place of a message no transcript gave back: that message's sender
+   * and when it was held, from which the same line is made again after another restart.
+   */
+  readonly lostFrom?: string;
+  readonly lostAtMs?: number;
 }
 
 /** Why a held delivery waits, `busy` for an entry from before reasons. */

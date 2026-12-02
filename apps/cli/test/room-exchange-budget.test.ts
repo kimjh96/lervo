@@ -264,6 +264,37 @@ describe("the exchange budget holds instead of dropping", () => {
     );
   });
 
+  it("sends Lervo's line once, never the sender's words under it, when a later restart can read the transcript", async () => {
+    const h = host();
+    const first = await h.start();
+    await fillWindow(h, first.room, first.routing);
+    first.routing.made({ deliveryId: "wake_last", depth: 0, from: "Lervo", wake: true });
+    await h.turn(first.room, "noel", "@Haru the real words", "wake_last");
+    await first.routing.sync();
+    // The second process cannot read the transcript, so Lervo's line takes the message's place.
+    const second = await h.start(false);
+    await second.room.restoreHeld();
+    await second.routing.sync();
+    // The third can, yet the line stays Lervo's own and its mention does not fail again.
+    const third = await h.start(true);
+    await third.room.restoreHeld();
+    h.clock.now += EXCHANGE_WINDOW_MS;
+    const released = await third.room.releaseDue();
+    expect(released).toHaveLength(1);
+    expect(released[0]?.text).toContain("[Lervo room] From Lervo (Coordination):");
+    expect(released[0]?.text).toContain(
+      "Lervo restarted and could not read back Noel's message sent at",
+    );
+    expect(released[0]?.text).not.toContain("the real words");
+    expect(
+      h.recorded.filter(
+        (event) =>
+          event.type === "room.mention.failed" && event.payload.code === "held_text_unreadable",
+      ),
+    ).toHaveLength(1);
+    expect(await third.room.releaseDue()).toEqual([]);
+  });
+
   it("merges a recipient's oldest held messages into a count at the bound, and never drops one", async () => {
     const h = host();
     const { room, routing } = await h.start();

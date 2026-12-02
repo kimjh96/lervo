@@ -109,7 +109,9 @@ function isHeldFor(value: unknown): boolean {
     optional(held.fromRole) &&
     optional(held.fromSessionId) &&
     (held.kind === undefined || KINDS.includes(held.kind)) &&
-    optional(held.loopId)
+    optional(held.loopId) &&
+    optional(held.lostFrom) &&
+    (held.lostAtMs === undefined || time(held.lostAtMs))
   );
 }
 
