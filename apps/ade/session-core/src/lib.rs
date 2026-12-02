@@ -9,5 +9,6 @@ pub mod ports;
 pub mod retention;
 pub mod scrollback;
 pub mod sequence;
+pub mod signals;
 pub mod status;
 pub mod transcript;

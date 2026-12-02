@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_f792bf6bc46dc55b3290b16b"
+"package": "@lervo/ade"
+"impact": "minor"
+"summary": "The session host carries each session's turn activity and background work in its status, keeps a session with background work running, and reports the work's counts when the session exits"
