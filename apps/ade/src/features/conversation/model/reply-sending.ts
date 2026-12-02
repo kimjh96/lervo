@@ -37,6 +37,26 @@ export function numberReply(
   return numbering;
 }
 
+/** What the reply card waits for while it reads only, as the working line says it. */
+export type Holding = "sending" | "starting" | "checking";
+
+/**
+ * Asks with `check` after the reply the card held when the app ended, and holds the card as
+ * "checking" meanwhile: `hold` starts the hold and answers how to end it, which happens however the
+ * check ends.
+ */
+export async function checkHeld<T>(
+  hold: (holding: Holding) => () => void,
+  check: () => Promise<T>,
+): Promise<T> {
+  const release = hold("checking");
+  try {
+    return await check();
+  } finally {
+    release();
+  }
+}
+
 /** One reply at a time. */
 export class ReplySending {
   private busy = false;

@@ -2,6 +2,8 @@ import { createIntl } from "react-intl";
 import { describe, expect, it } from "vitest";
 
 import {
+  checkHeld,
+  type Holding,
   newMessageNumber,
   numberReply,
   ReplySending,
@@ -140,6 +142,24 @@ describe("the number of a reply", () => {
     expect(kept).toEqual(["msg_first"]);
     expect(numbering?.first).toBe("msg_first");
     expect(numberReply(undefined)).toBeUndefined();
+  });
+});
+
+describe("asking after a reply the card held when the app ended", () => {
+  it("holds the card as checking until the answer, also when no answer comes", async () => {
+    const seen: string[] = [];
+    const hold = (holding: Holding) => {
+      seen.push(holding);
+      return () => void seen.push("released");
+    };
+    let answer: (outcome: string) => void = () => undefined;
+    const asking = checkHeld(hold, () => new Promise<string>((resolve) => (answer = resolve)));
+    expect(seen).toEqual(["checking"]);
+    answer("written");
+    await expect(asking).resolves.toBe("written");
+    expect(seen).toEqual(["checking", "released"]);
+    await expect(checkHeld(hold, () => Promise.reject(new Error("gone")))).rejects.toThrow("gone");
+    expect(seen).toEqual(["checking", "released", "checking", "released"]);
   });
 });
 

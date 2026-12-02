@@ -8,7 +8,7 @@ import { isRunning, useWorkspaceStore, visibleStatus } from "../../workspaces";
 import { ConversationController } from "../model/controller";
 import { remember, sentImages } from "../model/images";
 import { laneOf } from "../model/questions";
-import type { MessageNumbering } from "../model/reply-sending";
+import { checkHeld, type Holding, type MessageNumbering } from "../model/reply-sending";
 import type { ConversationSource } from "../model/source";
 import { StandInConversation } from "../model/stand-in-conversation";
 import { turnSummarizer } from "../model/turn-summaries";
@@ -176,26 +176,16 @@ export function WorkspaceConversation(props: {
  * app ended is asked after, and any other is being sent.
  */
 function useHeldReply(source: ConversationSource) {
-  const [held, setHeld] = useState<{
-    source: ConversationSource;
-    holding: "sending" | "starting" | "checking";
-  } | null>(null);
+  const [held, setHeld] = useState<{ source: ConversationSource; holding: Holding } | null>(null);
   const hold = useCallback(
-    (holding: "sending" | "starting" | "checking") => {
+    (holding: Holding) => {
       setHeld({ source, holding });
       return () => setHeld((current) => (current?.source === source ? null : current));
     },
     [source],
   );
   const check = useCallback(
-    async (messageId: string) => {
-      const release = hold("checking");
-      try {
-        return await source.checkMessage(messageId);
-      } finally {
-        release();
-      }
-    },
+    (messageId: string) => checkHeld(hold, () => source.checkMessage(messageId)),
     [source, hold],
   );
   return { holding: held?.source === source ? held.holding : null, hold, check };
