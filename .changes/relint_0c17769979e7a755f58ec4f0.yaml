@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_0c17769979e7a755f58ec4f0"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Let Lervo read its own hosted launch records source again, so lervo knowledge lint on the Lervo repository finishes."
