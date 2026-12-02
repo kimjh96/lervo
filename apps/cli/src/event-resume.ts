@@ -377,7 +377,7 @@ export function roomResumeDelivery(
       sessions = [latest.sessionId];
     }
     const sessionId = rooms.working(workspaceId, commitment.agentId, sessions) ?? sessions.at(-1);
-    return sessionId !== undefined && rooms.fromLervo(sessionId, message, deliveryId);
+    return sessionId !== undefined && rooms.fromLervo(sessionId, message, deliveryId, true);
   };
 }
 

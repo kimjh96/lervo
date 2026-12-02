@@ -420,8 +420,12 @@
     "description": "Where the conversation will appear, while the session host attaches and loads its newest page, or starts the session again."
   },
   "conversation.paused": {
-    "defaultMessage": "Agents paused at {limit} turns in 10 minutes · Reply to start again",
-    "description": "In the working line's row while no work runs: the conversation's agents reached the exchange budget and send each other nothing until the owner replies."
+    "defaultMessage": "Agents stopped · Reply to start again",
+    "description": "In the working line's row while no work runs, from a core that names no one to decide: the conversation's agents stopped in a loop and send each other nothing until the owner replies."
+  },
+  "conversation.pausedLoop": {
+    "defaultMessage": "Agents stopped in a loop · {decider} decides, or reply to resume",
+    "description": "In the working line's row while no work runs: the conversation's agents went turns without progress, so Lervo holds their messages until the owner replies or {decider}, the agent that got the loop's summary (the product owner, or the lead), resumes the exchange."
   },
   "conversation.peer.from": {
     "defaultMessage": "From {name}",
@@ -1739,6 +1743,14 @@
     "defaultMessage": "Lervo could not deliver a mention ({code}).",
     "description": "A room line: a mention could not reach the mentioned agent; {code} is the core's code."
   },
+  "room.exchangeHeld": {
+    "defaultMessage": "{waiting, plural, one {# message} other {# messages}} waiting{reason, select, window { · held at the exchange budget, sent when it frees up} loop { · held until the loop resumes} depth { · held until the loop resumes} other {}}",
+    "description": "A room line: Lervo held an agent-to-agent message instead of sending it. {waiting} counts the messages held in the conversation; {reason} is window (the exchange budget for 10 minutes is used, and they go out once it frees up), or loop or depth (a stopped loop holds them until it resumes)."
+  },
+  "room.exchangeResumed": {
+    "defaultMessage": "{released, plural, =0 {{by} resumed the exchange} one {{by} resumed the exchange · # message released} other {{by} resumed the exchange · # messages released}}",
+    "description": "A room line: a stopped loop resumed. {by} is the agent that resumed it, or Owner for the owner's turn; {released} counts the held messages Lervo sent."
+  },
   "room.conversationStarted": {
     "defaultMessage": "{agent} started <link>{title}</link>",
     "description": "A room line: an agent started a conversation of its own for work that belongs apart; the title opens it."
@@ -1756,8 +1768,8 @@
     "description": "A room line: an agent joined the conversation because another agent mentioned it."
   },
   "room.paused": {
-    "defaultMessage": "Agents paused at {limit} turns in 10 minutes. The agent that started the exchange summarizes it; reply to start again.",
-    "description": "A room line: agent-to-agent mentions reached the exchange budget."
+    "defaultMessage": "{reason, select, loop {Loop stopped: {agents} went {turns, plural, one {# turn} other {# turns}} without progress · {waiting, plural, one {# message} other {# messages}} waiting · {decider} decides} depth {Loop stopped: {agents} reached a chain of {limit, plural, one {# turn} other {# turns}} · {waiting, plural, one {# message} other {# messages}} waiting · {decider} decides} other {Agents stopped after {turns, plural, one {# turn} other {# turns}} · Reply to start again}}",
+    "description": "A room line: agents mentioned each other in a loop, so Lervo stopped the loop's messages and held them. {reason} is loop (turns without a commit, push, pull request, commitment, or plan change) or depth (a mention chain too long); {agents} names the looping agents; {waiting} counts the messages held; {decider} got the loop's summary and decides whether it resumes. The other branch is a core that sends only {turns}."
   },
   "room.rejoinFailed": {
     "defaultMessage": "Lervo could not reopen an agent's session here ({code}).",

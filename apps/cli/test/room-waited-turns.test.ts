@@ -11,6 +11,7 @@ import {
   type RoutingState,
 } from "../src/room-routing-state.js";
 import { RoomRoutingStore, type RoutingFile } from "../src/room-routing-store.js";
+import { HELD_PER_SESSION } from "../src/room-held.js";
 import { HOLD_LIMIT_MS } from "../src/room-waited-turns.js";
 import { readWaited } from "../src/room-waited.js";
 
@@ -208,22 +209,26 @@ describe("turns that wait for a busy session (Lervo ADE rooms, #734)", () => {
     before.router.observe("s-ciel", working);
     before.router.sent("s-elio", undefined, owner("Go on."));
     expect(before.router.observe("s-elio", said("@Ciel fix the footer.")).deliveries).toEqual([]);
-    expect(before.router.lostHeld()).toEqual([]);
+    await before.router.restoreHeld();
+    expect(await before.router.releaseDue()).toEqual([]);
     await before.routing.sync();
 
     // A process that starts while the holder still runs, as in an upgrade's overlap, takes
     // nothing: the holder releases its own.
     const overlapping = await start(() => true);
-    expect(overlapping.router.lostHeld()).toEqual([]);
+    await overlapping.router.restoreHeld();
+    expect(await overlapping.router.releaseDue()).toEqual([]);
 
-    // Once the holder no longer runs, the next process finds the delivery held, without words.
+    // Once the holder no longer runs, the next process cannot read the message back without a
+    // transcript, so Lervo's line goes in its place and its mention fails.
     const after = await start(() => false);
-    const [line] = after.router.lostHeld();
+    await after.router.restoreHeld();
+    const [line] = await after.router.releaseDue();
     expect(line).toMatchObject({ agentId: "agt_ciel", sessionId: "s-ciel", workspaceId: "wsp_1" });
     expect(line?.text).toContain(
-      "Lervo restarted and could not read back Elio's message sent at 08:20:00Z, which waited for your turn to end. Ask Elio for it if you need it.",
+      "Lervo restarted and could not read back Elio's message sent at 08:20:00Z. Ask Elio for it if you need it.",
     );
-    expect(after.router.lostHeld()).toEqual([]);
+    expect(await after.router.releaseDue()).toEqual([]);
   });
 
   it("answers the request a turn received, and again with the batch of what waited", async () => {
@@ -245,6 +250,16 @@ describe("turns that wait for a busy session (Lervo ADE rooms, #734)", () => {
       ...(await Promise.all(next.later)).flatMap((item) => item.deliveries),
     ];
     expect(answers.map((item) => item.agentId)).toEqual(["agt_elio"]);
+  });
+
+  it("merges a busy session's oldest held messages into a count at its bound, never sending one early", async () => {
+    const { router, busyCiel, mention } = room();
+    busyCiel();
+    for (let index = 0; index < HELD_PER_SESSION + 2; index += 1)
+      expect(mention("s-elio", `@Ciel step ${index}.`).deliveries).toEqual([]);
+    const [batch] = await ended(router.observe("s-ciel", said("Done.")));
+    expect(batch?.text).toContain(`@Ciel step ${HELD_PER_SESSION + 1}.`);
+    expect(batch?.text).toContain("And 2 older messages from Elio were held and only counted.");
   });
 
   it("keeps a held delivery through a burst of other pending deliveries", () => {

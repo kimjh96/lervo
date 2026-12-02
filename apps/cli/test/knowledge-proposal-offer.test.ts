@@ -272,6 +272,45 @@ describe("the proposal gate", () => {
     ]);
   });
 
+  it("judges nothing landed on a checkout whose origin names no default branch", async () => {
+    const { root, proposalId } = await checkoutWithProposal();
+    await writeFile(join(root, "docs/guide.md"), PROPOSED);
+    git(root, "commit", "--quiet", "-am", "docs: normalize by hand");
+    // Without origin/HEAD the base is still origin/main, so the unpushed commit settles nothing.
+    git(root, "remote", "set-head", "origin", "--delete");
+    expect(await offer(root)).toEqual({ status: "none" });
+    expect(await proposalEvents(root)).toEqual([]);
+    // With no origin branch to read either, HEAD is never taken for the base (pli_60389301).
+    git(root, "update-ref", "-d", "refs/remotes/origin/main");
+    const unresolved = await offer(root);
+    expect(unresolved).toMatchObject({
+      status: "unchecked",
+      reason: "proposal_base_ref_unresolved",
+    });
+    expect(await proposalEvents(root)).toEqual([]);
+    expect(await documentProposals(root)).toHaveLength(1);
+    expect((await readKnowledgeProposalAttention(root, root, at)).unchecked).toMatchObject({
+      reason: "proposal_base_ref_unresolved",
+    });
+    const listed = io(root);
+    expect(await runKnowledgeProposal(["list"], listed.value)).toBe(1);
+    expect(listed.err.join("")).toContain("proposal_base_ref_unresolved: origin names no default");
+    await expect(
+      withStore(root, (storage) =>
+        recordAgedDocumentProposals(storage, root, new Date(at.getTime() + 8 * 86_400_000)),
+      ),
+    ).rejects.toMatchObject({ code: "proposal_base_ref_unresolved" });
+    // Once origin's branch is read again, the check finishes and the landed commit settles it.
+    git(root, "fetch", "--quiet", "origin");
+    expect(await offer(root)).toEqual({ status: "none" });
+    expect((await readKnowledgeProposalAttention(root, root, at)).unchecked).toBeNull();
+    const commit = land(root);
+    await offer(root);
+    expect(await proposalEvents(root)).toEqual([
+      expect.objectContaining({ proposalId, state: "applied", commitSha: commit }),
+    ]);
+  });
+
   it("records a decline with its reason from the declining agent's session", async () => {
     const { root, proposalId } = await checkoutWithProposal();
     const refused = io(root);

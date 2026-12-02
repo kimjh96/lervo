@@ -3,16 +3,31 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 import type { HostedDecodedEvent } from "@lervo/adapter-contract";
+import { SQLiteEventStore } from "@lervo/event-store-sqlite";
+import {
+  applyInitPlan,
+  createInitPlan,
+  loadProjectManifest,
+  resolveProjectPaths,
+} from "@lervo/project";
 import { openProjectStorage } from "@lervo/project-storage";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { providerSessionDigest } from "../src/hosted-session-events.js";
 import { runCli } from "../src/main.js";
-import { mentionIdOf, recordRoomEvents, type RoomEvent } from "../src/room-events.js";
+import {
+  appendRoomEvents,
+  mentionIdOf,
+  recordRoomEvents,
+  roomExchangeHoldEventSchemaVersion,
+  type RoomEvent,
+} from "../src/room-events.js";
 import { RoomRouter, type RoomContext } from "../src/room-router.js";
 
 const roots: string[] = [];
+const stores: SQLiteEventStore[] = [];
 afterEach(async () => {
+  await Promise.all(stores.splice(0).map((store) => store.close()));
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
@@ -219,6 +234,92 @@ describe("the room's records", () => {
       ]);
     } finally {
       await storage.close();
+    }
+  });
+});
+
+describe("held and released agent deliveries", () => {
+  const at = "2026-11-27T03:00:00.000Z";
+  const events: RoomEvent[] = [
+    {
+      type: "room.exchange.paused",
+      payload: {
+        workspaceId: WORKSPACE,
+        agentTurnCount: 12,
+        limit: 12,
+        openerAgentId: AGENT.elio,
+        occurredAt: at,
+      },
+    },
+    {
+      type: "room.exchange.held",
+      payload: {
+        workspaceId: WORKSPACE,
+        fromAgentId: AGENT.elio,
+        toAgentId: AGENT.ciel,
+        reason: "window",
+        waitingCount: 1,
+        coalesced: false,
+        occurredAt: at,
+      },
+    },
+    {
+      type: "room.exchange.released",
+      payload: {
+        workspaceId: WORKSPACE,
+        toAgentId: AGENT.ciel,
+        releasedCount: 1,
+        countedCount: 0,
+        trigger: "window",
+        oldestHeldMs: 600000,
+        occurredAt: at,
+      },
+    },
+  ];
+
+  /** A real store whose writer selects `writer`, which refuses any envelope above it. */
+  async function storage(writer: 15 | 16 | 17 | 18 | 19 | 20 | 21) {
+    const root = await realpath(await mkdtemp(resolve(tmpdir(), "lervo-room-hold-")));
+    roots.push(root);
+    await applyInitPlan(await createInitPlan({ root, projectId: "prj_room_hold_01" }));
+    const manifest = await loadProjectManifest(root);
+    const store = await SQLiteEventStore.open({
+      path: resolveProjectPaths(root).eventDatabase,
+      projectId: manifest.projectId,
+      writableEventSchemaVersion: writer,
+    });
+    stores.push(store);
+    return { manifest, events: store, writableEventSchemaVersion: writer };
+  }
+
+  it("records them at schema 21 once the writer selects 21", async () => {
+    expect(roomExchangeHoldEventSchemaVersion).toBe(21);
+    const writer = await storage(21);
+    expect(appendRoomEvents(writer, events)).toBe("recorded");
+    expect(appendRoomEvents(writer, events)).toBe("recorded");
+    expect(
+      writer.events.list().map(({ type, schemaVersion, payload }) => ({
+        type,
+        schemaVersion,
+        payload,
+      })),
+    ).toEqual(
+      events.map(({ type, payload }) => ({
+        type,
+        schemaVersion: type === "room.exchange.paused" ? 15 : 21,
+        payload,
+      })),
+    );
+  });
+
+  it("skips only them, and records the other room events, when the writer selects 15 to 20", async () => {
+    for (const version of [15, 16, 17, 18, 19, 20] as const) {
+      const writer = await storage(version);
+      expect(appendRoomEvents(writer, events)).toBe("recorded");
+      expect(
+        writer.events.list().map(({ type, schemaVersion }) => ({ type, schemaVersion })),
+        String(version),
+      ).toEqual([{ type: "room.exchange.paused", schemaVersion: 15 }]);
     }
   });
 });

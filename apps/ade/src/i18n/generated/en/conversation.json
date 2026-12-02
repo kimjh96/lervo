@@ -705,15 +705,21 @@
   "conversation.paused": [
     {
       "type": 0,
-      "value": "Agents paused at "
+      "value": "Agents stopped · Reply to start again"
+    }
+  ],
+  "conversation.pausedLoop": [
+    {
+      "type": 0,
+      "value": "Agents stopped in a loop · "
     },
     {
       "type": 1,
-      "value": "limit"
+      "value": "decider"
     },
     {
       "type": 0,
-      "value": " turns in 10 minutes · Reply to start again"
+      "value": " decides, or reply to resume"
     }
   ],
   "conversation.peer.from": [
@@ -3858,6 +3864,135 @@
       "value": ")."
     }
   ],
+  "room.exchangeHeld": [
+    {
+      "type": 6,
+      "value": "waiting",
+      "options": {
+        "one": {
+          "value": [
+            {
+              "type": 7
+            },
+            {
+              "type": 0,
+              "value": " message"
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 7
+            },
+            {
+              "type": 0,
+              "value": " messages"
+            }
+          ]
+        }
+      },
+      "offset": 0,
+      "pluralType": "cardinal"
+    },
+    {
+      "type": 0,
+      "value": " waiting"
+    },
+    {
+      "type": 5,
+      "value": "reason",
+      "options": {
+        "window": {
+          "value": [
+            {
+              "type": 0,
+              "value": " · held at the exchange budget, sent when it frees up"
+            }
+          ]
+        },
+        "loop": {
+          "value": [
+            {
+              "type": 0,
+              "value": " · held until the loop resumes"
+            }
+          ]
+        },
+        "depth": {
+          "value": [
+            {
+              "type": 0,
+              "value": " · held until the loop resumes"
+            }
+          ]
+        },
+        "other": {
+          "value": []
+        }
+      }
+    }
+  ],
+  "room.exchangeResumed": [
+    {
+      "type": 6,
+      "value": "released",
+      "options": {
+        "=0": {
+          "value": [
+            {
+              "type": 1,
+              "value": "by"
+            },
+            {
+              "type": 0,
+              "value": " resumed the exchange"
+            }
+          ]
+        },
+        "one": {
+          "value": [
+            {
+              "type": 1,
+              "value": "by"
+            },
+            {
+              "type": 0,
+              "value": " resumed the exchange · "
+            },
+            {
+              "type": 7
+            },
+            {
+              "type": 0,
+              "value": " message released"
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 1,
+              "value": "by"
+            },
+            {
+              "type": 0,
+              "value": " resumed the exchange · "
+            },
+            {
+              "type": 7
+            },
+            {
+              "type": 0,
+              "value": " messages released"
+            }
+          ]
+        }
+      },
+      "offset": 0,
+      "pluralType": "cardinal"
+    }
+  ],
   "room.joined": [
     {
       "type": 1,
@@ -3874,16 +4009,236 @@
   ],
   "room.paused": [
     {
-      "type": 0,
-      "value": "Agents paused at "
-    },
-    {
-      "type": 1,
-      "value": "limit"
-    },
-    {
-      "type": 0,
-      "value": " turns in 10 minutes. The agent that started the exchange summarizes it; reply to start again."
+      "type": 5,
+      "value": "reason",
+      "options": {
+        "loop": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Loop stopped: "
+            },
+            {
+              "type": 1,
+              "value": "agents"
+            },
+            {
+              "type": 0,
+              "value": " went "
+            },
+            {
+              "type": 6,
+              "value": "turns",
+              "options": {
+                "one": {
+                  "value": [
+                    {
+                      "type": 7
+                    },
+                    {
+                      "type": 0,
+                      "value": " turn"
+                    }
+                  ]
+                },
+                "other": {
+                  "value": [
+                    {
+                      "type": 7
+                    },
+                    {
+                      "type": 0,
+                      "value": " turns"
+                    }
+                  ]
+                }
+              },
+              "offset": 0,
+              "pluralType": "cardinal"
+            },
+            {
+              "type": 0,
+              "value": " without progress · "
+            },
+            {
+              "type": 6,
+              "value": "waiting",
+              "options": {
+                "one": {
+                  "value": [
+                    {
+                      "type": 7
+                    },
+                    {
+                      "type": 0,
+                      "value": " message"
+                    }
+                  ]
+                },
+                "other": {
+                  "value": [
+                    {
+                      "type": 7
+                    },
+                    {
+                      "type": 0,
+                      "value": " messages"
+                    }
+                  ]
+                }
+              },
+              "offset": 0,
+              "pluralType": "cardinal"
+            },
+            {
+              "type": 0,
+              "value": " waiting · "
+            },
+            {
+              "type": 1,
+              "value": "decider"
+            },
+            {
+              "type": 0,
+              "value": " decides"
+            }
+          ]
+        },
+        "depth": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Loop stopped: "
+            },
+            {
+              "type": 1,
+              "value": "agents"
+            },
+            {
+              "type": 0,
+              "value": " reached a chain of "
+            },
+            {
+              "type": 6,
+              "value": "limit",
+              "options": {
+                "one": {
+                  "value": [
+                    {
+                      "type": 7
+                    },
+                    {
+                      "type": 0,
+                      "value": " turn"
+                    }
+                  ]
+                },
+                "other": {
+                  "value": [
+                    {
+                      "type": 7
+                    },
+                    {
+                      "type": 0,
+                      "value": " turns"
+                    }
+                  ]
+                }
+              },
+              "offset": 0,
+              "pluralType": "cardinal"
+            },
+            {
+              "type": 0,
+              "value": " · "
+            },
+            {
+              "type": 6,
+              "value": "waiting",
+              "options": {
+                "one": {
+                  "value": [
+                    {
+                      "type": 7
+                    },
+                    {
+                      "type": 0,
+                      "value": " message"
+                    }
+                  ]
+                },
+                "other": {
+                  "value": [
+                    {
+                      "type": 7
+                    },
+                    {
+                      "type": 0,
+                      "value": " messages"
+                    }
+                  ]
+                }
+              },
+              "offset": 0,
+              "pluralType": "cardinal"
+            },
+            {
+              "type": 0,
+              "value": " waiting · "
+            },
+            {
+              "type": 1,
+              "value": "decider"
+            },
+            {
+              "type": 0,
+              "value": " decides"
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Agents stopped after "
+            },
+            {
+              "type": 6,
+              "value": "turns",
+              "options": {
+                "one": {
+                  "value": [
+                    {
+                      "type": 7
+                    },
+                    {
+                      "type": 0,
+                      "value": " turn"
+                    }
+                  ]
+                },
+                "other": {
+                  "value": [
+                    {
+                      "type": 7
+                    },
+                    {
+                      "type": 0,
+                      "value": " turns"
+                    }
+                  ]
+                }
+              },
+              "offset": 0,
+              "pluralType": "cardinal"
+            },
+            {
+              "type": 0,
+              "value": " · Reply to start again"
+            }
+          ]
+        }
+      }
     }
   ],
   "room.rejoinFailed": [

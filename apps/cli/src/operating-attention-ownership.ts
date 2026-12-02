@@ -5,7 +5,9 @@ import type {
 
 import { agentMemoryStep } from "./agent-memory-attention.js";
 import { CLI_RESIDENT_LABEL } from "./cli-resident-attention.js";
+import { documentFreshnessStep } from "./document-freshness-attention.js";
 import { knowledgeProposalStep } from "./knowledge-proposal-attention.js";
+import { exchangeHeldStep } from "./room-exchange-attention.js";
 
 const ATTENTION = "lervo application attention --json";
 
@@ -53,20 +55,17 @@ export function attributeOperatingAttention(
       break;
     // ADR-0561: freshness never waits for the owner; held work is Lervo debt with backoff.
     case "document_freshness_candidate":
-      actor = "resident freshness cycle";
-      waitingSince = item.createdAt ?? null;
-      recommendation = "Retry the cross-check and apply what it agrees";
-      inspectCommand = `lervo knowledge freshness review ${item.candidateId}`;
+    case "document_freshness_blocked":
+      ({ actor, waitingSince, recommendation, inspectCommand } = documentFreshnessStep(item));
       break;
     case "document_freshness_applied":
       actor = "resident freshness cycle";
       inspectCommand = "lervo knowledge freshness status";
       break;
-    case "document_freshness_blocked":
-      actor = "resident freshness cycle";
-      waitingSince = item.since;
-      recommendation = `Retry with backoff at ${item.retryAt}`;
-      inspectCommand = "lervo knowledge freshness status";
+    // Lervo ADE rooms, "Bounds": held messages go out as the window slides or a decider resumes
+    // the loop; none waits on the owner.
+    case "room_exchange_held":
+      ({ actor, waitingSince, recommendation } = exchangeHeldStep(item));
       break;
     // ADR-0561: instruction capture never waits for the owner; each item is Lervo debt.
     case "durable_instruction_candidate":

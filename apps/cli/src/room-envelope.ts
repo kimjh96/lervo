@@ -58,8 +58,11 @@ function ownConversation(from: RoomEnvelope["fromConversation"]): string {
 export const interruptedMessage = (from: string): string =>
   `${from}'s session ended in the middle of the turn your mention started, before it answered.`;
 
-/** The turn the agent that started a paused exchange receives, to summarize it. */
-export const PAUSED_SUMMARY = [
+/**
+ * The summary request a paused exchange sent before 2026-12-02, when the budget latched. A stopped
+ * loop's summary is now Lervo's delivered turn; transcripts from before still hold this line.
+ */
+export const LEGACY_PAUSED_SUMMARY = [
   `${MARK} Agents paused after reaching the exchange budget.`,
   "Summarize the exchange for the owner. Hand whatever is still open to the product owner as a decision; never wait on the owner.",
 ].join("\n");
@@ -69,7 +72,7 @@ export const PAUSED_SUMMARY = [
  * Lervo's own paused-exchange summary: never the owner's words.
  */
 export function isDeliveredTurn(text: string): boolean {
-  return readEnvelope(text) !== null || text.trim() === PAUSED_SUMMARY;
+  return readEnvelope(text) !== null || text.trim() === LEGACY_PAUSED_SUMMARY;
 }
 const RECENT_TURNS = 8;
 const RECENT_BYTES = 16 * 1024;

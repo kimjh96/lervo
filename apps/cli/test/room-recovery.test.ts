@@ -1,7 +1,7 @@
 import type { HostedDecodedEvent, HostedTranscriptItem } from "@lervo/adapter-contract";
 import { describe, expect, it } from "vitest";
 
-import { deliveryDigest, envelopeText, PAUSED_SUMMARY } from "../src/room-envelope.js";
+import { deliveryDigest, envelopeText, LEGACY_PAUSED_SUMMARY } from "../src/room-envelope.js";
 import { RoomLink, type RoomOutput } from "../src/room-link.js";
 import { type DeliveredTurnEnd, deliveredTurnEnd } from "../src/room-recovery.js";
 import type { RoomContext, RoomDelivery } from "../src/room-router.js";
@@ -138,7 +138,7 @@ describe("reading a delivered turn back from its transcript", () => {
   it("reads the paused exchange's summary turn by its own line", async () => {
     const end = await deliveredTurnEnd(
       transcript([
-        [user(PAUSED_SUMMARY), 10_000],
+        [user(LEGACY_PAUSED_SUMMARY), 10_000],
         [agent("Summary for the owner."), 10_500, true],
         [user(delivered), 900_000],
         [agent("Implemented with a 2 s default. @Elio please review."), 900_500, true],

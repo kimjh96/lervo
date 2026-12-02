@@ -28,7 +28,14 @@ export function coreLinkRooms(
         },
     handlers.roomRouting === undefined || handlers.readDeliveredTurn === undefined
       ? undefined
-      : { file: handlers.roomRouting, readTurn: handlers.readDeliveredTurn },
+      : {
+          file: handlers.roomRouting,
+          readTurn: handlers.readDeliveredTurn,
+          ...(handlers.readHeldMessage === undefined ? {} : { readHeld: handlers.readHeldMessage }),
+          ...(handlers.progressEvidence === undefined
+            ? {}
+            : { evidence: handlers.progressEvidence }),
+        },
     handlers.turnChecks,
     handlers.takeCommitmentNotices === undefined
       ? undefined
