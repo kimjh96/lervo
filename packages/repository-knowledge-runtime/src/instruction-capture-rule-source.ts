@@ -20,11 +20,14 @@ const RULE_SOURCE_ROOT = `${INSTRUCTION_CAPTURE_ROOT}/rule-sources`;
 const RULE_ID = /^rule_[a-f0-9]{24}$/u;
 
 /**
- * `owner_words`: the sentence is in a message the owner sent. `owner_saw_proposal`: it is in the
- * agent reply the owner answered in the app, so the owner saw it. `checked_wording`: neither; an
- * agent worded it, and the independent check agreed that the owner's words say it.
+ * `owner_words`: the sentence is in a message the owner sent in the app. `confirmed_at_terminal`:
+ * it is in a request a person confirmed at a terminal, which may be text they pasted, so it is not
+ * named the owner's words. `owner_saw_proposal`: it is in the agent reply the owner answered in the
+ * app, so the owner saw it. `checked_wording`: none of these; an agent worded it, and the
+ * independent check agreed that the owner's words say it.
  */
-export type RuleSentenceLabel = "owner_words" | "owner_saw_proposal" | "checked_wording";
+export type RuleSentenceLabel =
+  "owner_words" | "confirmed_at_terminal" | "owner_saw_proposal" | "checked_wording";
 
 /** A message of the owner's that a rule came from. */
 export interface RuleSourceMessage {
@@ -57,7 +60,11 @@ function label(
   turns: readonly RuleSourceTurn[],
 ): { label: RuleSentenceLabel; message: number | null } {
   const said = turns.findIndex((turn) => ownerSaid(turn.turn, sentence));
-  if (said >= 0) return { label: "owner_words", message: said };
+  if (said >= 0)
+    return {
+      label: turns[said]!.messageId === null ? "confirmed_at_terminal" : "owner_words",
+      message: said,
+    };
   const proposed = turns.findIndex(
     (turn) =>
       turn.sawReply &&

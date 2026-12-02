@@ -125,3 +125,17 @@ export async function findOwnerTurnByDigest(
   }
   return null;
 }
+
+/** The kept turn the app gave this number; `null` when none is kept, as after seven days. */
+export async function findOwnerTurnByMessageId(
+  root: string,
+  messageId: string,
+  now: Date,
+): Promise<OwnerTurn | null> {
+  for (const name of (await names(root)).reverse()) {
+    if (expired(name, now)) break;
+    const turn = ownerTurn(await readPrivate(resolve(root, OWNER_TURN_ROOT, name)));
+    if (turn?.messageId === messageId) return turn;
+  }
+  return null;
+}

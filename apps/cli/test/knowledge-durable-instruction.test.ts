@@ -919,6 +919,7 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
     await recordOwnerTurn(root, {
       turn: "Never restrict work to one host.",
       precedingAgentTurn: null,
+      messageId: `msg_${"9".repeat(24)}`,
       now: new Date(),
     });
     let observedTimeout: number | undefined;
@@ -958,7 +959,12 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
       candidate: null,
     });
     expect(await listQueuedInstructionCaptures(root)).toEqual([
-      expect.objectContaining({ retained: true, ownerTurn: "Never restrict work to one host." }),
+      expect.objectContaining({
+        retained: true,
+        ownerTurn: "Never restrict work to one host.",
+        // The app's number of the owner's message goes with it, for the rule's source.
+        messageIds: [`msg_${"9".repeat(24)}`],
+      }),
     ]);
   });
 });

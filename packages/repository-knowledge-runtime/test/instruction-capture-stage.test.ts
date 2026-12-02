@@ -659,6 +659,43 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
     });
   });
 
+  // promote and intake queue the owner's own messages; the rule names them as sent in the app.
+  it("names the app messages a submitted rule came from", async () => {
+    const f = await captureFixture();
+    const ownerTurn = "Keep both hosts writable.";
+    const messageId = `msg_${"e".repeat(24)}`;
+    await f.plan([
+      {
+        ownerTurn,
+        crossCheck: "agree",
+        response: {
+          schemaVersion: 1,
+          captureClass: "durable_instruction",
+          durableInstruction: canonicalRule("Keep hosts writable", ownerTurn),
+          decision: null,
+          reasonIds: [],
+        },
+      },
+    ]);
+    await enqueueInstructionCapture({
+      repositoryRoot: f.root,
+      source: "terminal_prompt",
+      provider: "claude",
+      ownerTurn,
+      precedingAgentTurn: null,
+      retained: true,
+      ownerVerified: true,
+      messageIds: [messageId],
+      now: new Date(),
+    });
+    expect(await f.cycle()).toMatchObject({ instructionCandidateCount: 1 });
+    const [candidate] = await listDurableInstructionCandidates(f.root);
+    expect(await readRuleSource(f.root, candidate!.ruleId)).toMatchObject({
+      messages: [{ messageId }],
+      sentences: [{ text: "Keep both hosts writable", label: "owner_words", message: 0 }],
+    });
+  });
+
   // Before the app numbered the owner's words, every prompt was queued: a call, a program's notice,
   // or a command's output too. None is assessed, and none is removed before it expires.
   it.each([

@@ -70,6 +70,8 @@ export interface QueuedInstructionCapture {
    * holds whatever an agent submitted before that check, so it waits unassessed.
    */
   ownerVerified?: true;
+  /** With `ownerVerified`: the app's numbers of the owner's messages the text came from. */
+  messageIds?: string[];
   /** What the agent asked to store, held visibly if the owner's words alone state no rule. */
   proposedRule?: { title: string; statement: string };
   /** Why the rule is not stored, once it is settled and only waits for room to be held. */
@@ -107,6 +109,9 @@ function validCapture(value: unknown): value is QueuedInstructionCapture {
     (item.attempts ?? -1) >= 0 &&
     (item.retained === undefined || item.retained === true) &&
     (item.ownerVerified === undefined || item.ownerVerified === true) &&
+    (item.messageIds === undefined ||
+      (Array.isArray(item.messageIds) &&
+        item.messageIds.every((id) => typeof id === "string" && /^msg_[a-f0-9]{24}$/u.test(id)))) &&
     (item.proposedRule === undefined ||
       (typeof item.proposedRule === "object" &&
         item.proposedRule !== null &&
@@ -160,6 +165,8 @@ export async function enqueueInstructionCapture(input: {
    * Without it a retained record waits unassessed and is shown as held.
    */
   ownerVerified?: boolean;
+  /** With `ownerVerified`: the app's numbers of the owner's messages `ownerTurn` holds. */
+  messageIds?: readonly string[];
   /** With `retained`, the rule the agent asked to store. */
   proposedRule?: { title: string; statement: string };
   now: Date;
@@ -231,7 +238,12 @@ export async function enqueueInstructionCapture(input: {
     attempts: 0,
     ...(input.retained === true ? { retained: true as const } : {}),
     ...(input.retained === true && input.ownerVerified === true
-      ? { ownerVerified: true as const }
+      ? {
+          ownerVerified: true as const,
+          ...(input.messageIds === undefined || input.messageIds.length === 0
+            ? {}
+            : { messageIds: [...input.messageIds] }),
+        }
       : {}),
     ...(input.retained === true && input.proposedRule !== undefined
       ? { proposedRule: input.proposedRule }

@@ -27,11 +27,12 @@ A rule the owner's words do not confirm is never dropped without a word. When th
 
 Each stored rule keeps, on this Mac only, who said each of its sentences. Intake and owner-turn capture label every sentence of the statement and exceptions when they store the candidate:
 
-- `owner_words`: the sentence is in a message the owner sent.
+- `owner_words`: the sentence is in a message the owner sent in the app.
+- `confirmed_at_terminal`: it is in a request a person confirmed at a terminal. That request may be text they pasted, so it is not named the owner's words.
 - `owner_saw_proposal`: it is in the agent reply the owner answered in the app, where the owner sees it before answering.
 - `checked_wording`: neither; an agent worded it, and the independent check agreed that the owner's words say it.
 
-The record names each message the rule came from: the app's number and when the owner said it. A rule a person confirmed at a terminal has no number. The record also keeps the owner's words behind the rule, the quotes, or the whole message when none were quoted. It is a private 0600 file, `rule-sources/<rule-id>.json` under `.lervo/state/knowledge/instruction-capture/`. It is Git-ignored, and rule files, events, and exports never carry it. `lervo knowledge rules show <rule-id>` prints it after the rule under "Who said it (kept on this Mac only)", and `--json` adds it as `source`. A rule without the file shows "Not confirmed": it stays in force, because Lervo takes back only a rule shown not to be the owner's.
+The record names each message the rule came from: the app's number and when the owner said it. A rule a person confirmed at a terminal has no number. A rule that waited in the capture queue, as `promote` and background retry queue it, keeps the numbers of the owner's messages in the queued record (`messageIds`), so its source names them too. The record also keeps the owner's words behind the rule, the quotes, or the whole message when none were quoted. It is a private 0600 file, `rule-sources/<rule-id>.json` under `.lervo/state/knowledge/instruction-capture/`. It is Git-ignored, and rule files, events, and exports never carry it. `lervo knowledge rules show <rule-id>` prints it after the rule under "Who said it (kept on this Mac only)", and `--json` adds it as `source`. A rule without the file shows "Not confirmed": it stays in force, because Lervo takes back only a rule shown not to be the owner's.
 
 ## Background retry
 

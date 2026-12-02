@@ -129,6 +129,9 @@ async function queueForBackground(input: {
     retained: true,
     // Its quotes were found in the owner's kept turns, so the text is the owner's own.
     ownerVerified: true,
+    messageIds: input.owner.turns.flatMap(({ messageId }) =>
+      messageId === null ? [] : [messageId],
+    ),
     proposedRule: input.proposed,
     now: input.now,
   });

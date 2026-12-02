@@ -13,7 +13,8 @@ import type { InstructionCaptureContext } from "./instruction-capture-assessment
 import { readStoreInstructionPlanning } from "./instruction-store-planning.js";
 import { crossCheckCapturedInstruction } from "./instruction-capture-cross-check.js";
 import { appendInstructionCaptureEvent } from "./instruction-capture-events.js";
-import { recordRuleSource } from "./instruction-capture-rule-source.js";
+import { findOwnerTurnByMessageId } from "./instruction-capture-owner-turn.js";
+import { recordRuleSource, type RuleSourceTurn } from "./instruction-capture-rule-source.js";
 import {
   recordInstructionCaptureDisagreement,
   type QueuedInstructionCapture,
@@ -172,20 +173,11 @@ async function materializeInstruction(input: {
       capture: { source: capture.source, captureId: capture.captureId },
     }),
   });
-  // A cycle assesses only the owner's words, so the turn is the message the rule came from.
   await recordRuleSource(root, {
     ruleId: candidate.ruleId,
     statement: assessment.durableInstruction.statement ?? "",
     exceptions: assessment.durableInstruction.exceptions,
-    turns: [
-      {
-        turn: capture.ownerTurn,
-        precedingAgentTurn: capture.precedingAgentTurn,
-        messageId: capture.messageId ?? null,
-        saidAt: capture.enqueuedAt,
-        sawReply: capture.messageId !== undefined,
-      },
-    ],
+    turns: await sourceTurns(root, capture, input.now),
     quotes: [],
     now: input.now,
   });
@@ -215,6 +207,38 @@ async function materializeInstruction(input: {
     occurredAt,
   });
   return "instruction_candidate";
+}
+
+/**
+ * The owner's messages a rule came from. A cycle assesses only the owner's words: a numbered
+ * message, or a submitted rule's messages, which name their numbers and are found again among the
+ * owner's kept turns. A submitted rule without numbers was confirmed by a person at a terminal.
+ */
+async function sourceTurns(
+  root: string,
+  capture: QueuedInstructionCapture,
+  now: Date,
+): Promise<RuleSourceTurn[]> {
+  const ids = capture.messageIds ?? (capture.messageId === undefined ? [] : [capture.messageId]);
+  const kept = await Promise.all(ids.map((id) => findOwnerTurnByMessageId(root, id, now)));
+  if (ids.length > 1 && kept.every((turn) => turn !== null))
+    return kept.map((turn) => ({
+      turn: turn!.turn,
+      precedingAgentTurn: turn!.precedingAgentTurn,
+      messageId: turn!.messageId!,
+      saidAt: turn!.recordedAt,
+      sawReply: true,
+    }));
+  // One message, or messages no longer kept: the queued text with the newest number.
+  return [
+    {
+      turn: capture.ownerTurn,
+      precedingAgentTurn: capture.precedingAgentTurn,
+      messageId: ids.at(-1) ?? null,
+      saidAt: kept.at(-1)?.recordedAt ?? capture.enqueuedAt,
+      sawReply: ids.length > 0,
+    },
+  ];
 }
 
 /**

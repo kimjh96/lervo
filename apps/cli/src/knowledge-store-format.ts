@@ -69,9 +69,11 @@ function formatRuleSource(source: RuleSource | null): string {
   const lines = source.sentences.map(({ text, label, message }) =>
     label === "owner_words"
       ? `- The owner's words${when(message)}: "${text}"`
-      : label === "owner_saw_proposal"
-        ? `- From the reply the owner answered${when(message)}: "${text}"`
-        : `- An agent's wording, checked against the owner's words: "${text}"`,
+      : label === "confirmed_at_terminal"
+        ? `- Confirmed by a person at a terminal${when(message)}, not sent in the app: "${text}"`
+        : label === "owner_saw_proposal"
+          ? `- From the reply the owner answered${when(message)}: "${text}"`
+          : `- An agent's wording, checked against the owner's words: "${text}"`,
   );
   const words = source.ownerWords.map((text) => `> ${text.trim().replaceAll("\n", "\n> ")}`);
   return `${heading}\n${lines.join("\n")}\nThe owner's words behind it:\n${words.join("\n")}\n`;

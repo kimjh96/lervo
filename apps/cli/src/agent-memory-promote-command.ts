@@ -158,6 +158,7 @@ export async function runAgentMemoryPromoteCommand(
       precedingAgentTurn: owner.precedingAgentTurn,
       retained: true,
       ownerVerified: true,
+      ...(owner.messageId === undefined ? {} : { messageIds: [owner.messageId] }),
       now: new Date(),
     });
     if (queued.status === "queued") await requestKnowledgeResidentCycle(roots.evidenceRoot);
