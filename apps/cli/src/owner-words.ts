@@ -1,11 +1,10 @@
 // The owner's words from the app, for the owner's rules (ADR-0467, ADR-0700). The app numbers what the
 // owner wrote or chose there and nothing else, so no text is read to tell whose it is. A text without
 // a number is kept for no rule. The words rest in the capture queue, with the number and, for an
-// answer, the question the owner saw.
+// answer, the question the owner saw, once the app says their agent got them.
 import {
   enqueueInstructionCapture,
   readPrecedingAgentTurn,
-  removeCaptureOfMessage,
   requestKnowledgeResidentCycle,
 } from "@lervo/repository-knowledge-runtime";
 import {
@@ -14,6 +13,12 @@ import {
 } from "@lervo/repository-registry";
 
 import { hostedLaunchRecordsPath, latestHostedLaunchOfSession } from "./hosted-launch-records.js";
+import {
+  forgetOwnerWords,
+  heldOwnerWordsOf,
+  heldOwnerWordsPath,
+  holdOwnerWords,
+} from "./owner-words-held.js";
 import { lookUpSessionAgent } from "./session-agent.js";
 
 export interface OwnerWords {
@@ -35,46 +40,70 @@ async function placeOf(sessionId: string) {
   return { provider: launch.provider, repositoryRoot } as const;
 }
 
-/** Keeps them; tried once more when that fails, and then it throws. */
-export async function keepOwnerWords(words: OwnerWords, now = new Date()): Promise<void> {
+/** Holds them until the app says how the message went; tried once more, and then it throws. */
+export async function keepOwnerWords(
+  words: OwnerWords,
+  now = new Date(),
+  path = heldOwnerWordsPath(),
+): Promise<void> {
+  await twice(() => hold(words, now, path));
+}
+
+/**
+ * The app said how the message went. Only words their agent got are queued for the owner's rules;
+ * the others are forgotten. Queuing is tried once more, and then it throws.
+ */
+export async function settleOwnerWords(
+  { messageId, given }: { readonly messageId: string; readonly given: boolean },
+  path = heldOwnerWordsPath(),
+): Promise<void> {
+  if (given) await twice(() => queue(messageId, path));
+  else await forgetOwnerWords(path, messageId);
+}
+
+async function twice(work: () => Promise<void>): Promise<void> {
   try {
-    await keep(words, now);
+    await work();
   } catch {
-    await keep(words, now);
+    await work();
   }
 }
 
-/** No agent got the message, and its words went back to the owner: they are no candidate. */
-export async function dropOwnerWords(
-  words: Pick<OwnerWords, "sessionId" | "messageId">,
-): Promise<void> {
-  const place = await placeOf(words.sessionId);
-  if (place !== null) await removeCaptureOfMessage(place.repositoryRoot, words.messageId);
-}
-
-async function keep(words: OwnerWords, now: Date): Promise<void> {
+async function hold(words: OwnerWords, now: Date, path: string): Promise<void> {
   const { sessionId, messageId, text, question } = words;
   const place = await placeOf(sessionId);
   if (place === null) return;
   const { provider, repositoryRoot } = place;
   const agent = await lookUpSessionAgent(provider, sessionId);
+  const precedingAgentTurn =
+    question ??
+    (await readPrecedingAgentTurn({ repositoryRoot, provider, providerSessionId: sessionId, now }));
+  await holdOwnerWords(
+    path,
+    {
+      messageId,
+      repositoryRoot,
+      provider,
+      ownerTurn: text,
+      precedingAgentTurn,
+      addressedAgentId: agent.status === "agent" ? agent.agent.agentId : null,
+      keptAt: now.toISOString(),
+    },
+    now,
+  );
+}
+
+async function queue(messageId: string, path: string): Promise<void> {
+  const words = await heldOwnerWordsOf(path, messageId);
+  if (words === null) return;
+  const { repositoryRoot, keptAt, ...capture } = words;
   const queued = await enqueueInstructionCapture({
+    ...capture,
     repositoryRoot,
     source: "terminal_prompt",
-    provider,
-    ownerTurn: text,
-    precedingAgentTurn:
-      question ??
-      (await readPrecedingAgentTurn({
-        repositoryRoot,
-        provider,
-        providerSessionId: sessionId,
-        now,
-      })),
-    addressedAgentId: agent.status === "agent" ? agent.agent.agentId : null,
-    messageId,
-    now,
+    now: new Date(keptAt),
   });
+  await forgetOwnerWords(path, messageId);
   if (queued.status === "queued")
     await requestKnowledgeResidentCycle(repositoryRoot).catch(() => undefined);
 }

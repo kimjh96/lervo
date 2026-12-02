@@ -24,7 +24,6 @@ export interface WorkAttention {
 }
 
 const REASONS: Readonly<Record<string, string>> = {
-  work_inactive: "it has not tried yet",
   event_writer_backup_failed: "its history could not be backed up first",
   event_writer_recovery_required: "an earlier upgrade was cut off in the middle",
   event_writer_coordinate_invalid: "the file that names its history's format is damaged",
@@ -32,6 +31,16 @@ const REASONS: Readonly<Record<string, string>> = {
   event_writer_distributed_activation_required: "another computer also reads its history",
   event_writer_plan_stale: "something there changed while it tried",
 };
+
+/** Says that Lervo has not tried, rather than that it could not, when nothing held it back. */
+function instructionOf(path: string, reason: "inactive" | "unreadable", code: string): string {
+  if (reason === "unreadable")
+    return `Lervo could not read the records of ${path}, so no agent is called for work there. Ask an agent to look at it.`;
+  const until = "Agents cannot give each other work there until it does.";
+  return code === "work_inactive"
+    ? `Lervo has not upgraded ${path} yet. ${until} Lervo upgrades it the next time it starts.`
+    : `Lervo could not upgrade ${path} yet: ${plainReason(code)}. ${until} Lervo tries again each time it starts.`;
+}
 
 /** The reason in plain words. */
 function plainReason(code: string): string {
@@ -92,10 +101,7 @@ export function workAttentionItems(
     actionOwner: reason === "inactive" ? ("host resident" as const) : ("user" as const),
     requiresUserAction: reason !== "inactive",
     blocking: false,
-    instruction:
-      reason === "inactive"
-        ? `Lervo could not upgrade ${path} yet: ${plainReason(code)}. Agents cannot give each other work there until it does. Lervo tries again each time it starts.`
-        : `Lervo could not read the records of ${path}, so no agent is called for work there. Ask an agent to look at it.`,
+    instruction: instructionOf(path, reason, code),
   }));
   return [...work, ...repositories, ...(input.workRecordsUnmoved ?? [])];
 }

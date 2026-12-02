@@ -12,7 +12,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { requireOwnerTerminal } from "../src/agent-memory-caller.js";
 import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
-import { dropOwnerWords, keepOwnerWords } from "../src/owner-words.js";
+import { heldOwnerWordsOf, heldOwnerWordsPath } from "../src/owner-words-held.js";
+import { keepOwnerWords, settleOwnerWords } from "../src/owner-words.js";
 import { countTerminalText } from "../src/terminal-instruction-capture.js";
 
 // ADR-0693 decision 2: which owner turns are addressed to an agent, from its launch record.
@@ -76,8 +77,10 @@ describe("the owner's words in an agent's session (ADR-0693 decision 2, ADR-0700
     await launch();
     return root;
   }
-  const words = (text: string, question: string | null = null) =>
-    keepOwnerWords({ sessionId: session, messageId: number, text, question });
+  const words = async (text: string, question: string | null = null, messageId = number) => {
+    await keepOwnerWords({ sessionId: session, messageId, text, question });
+    await settleOwnerWords({ messageId, given: true });
+  };
 
   it("are what the app numbered, and are addressed to that agent", async () => {
     const root = await registered();
@@ -115,28 +118,63 @@ describe("the owner's words in an agent's session (ADR-0693 decision 2, ADR-0700
     expect(await listQueuedInstructionCaptures(root)).toEqual([]);
   });
 
-  it("are no candidate once the app says that no agent got them", async () => {
+  it("are a candidate only once the app says their agent got them", async () => {
     const root = await registered();
-    await words("Never push without asking.");
-    await keepOwnerWords({
-      sessionId: session,
-      messageId: `msg_${"b".repeat(24)}`,
-      text: "Keep both hosts.",
-      question: null,
-    });
-    await dropOwnerWords({ sessionId: session, messageId: number });
-    const left = await listQueuedInstructionCaptures(root);
-    expect(left.map(({ ownerTurn }) => ownerTurn)).toEqual(["Keep both hosts."]);
+    const [first, second, third] = [
+      `msg_${"a".repeat(24)}`,
+      `msg_${"b".repeat(24)}`,
+      `msg_${"c".repeat(24)}`,
+    ];
+    for (const [messageId, text] of [
+      [first, "Never push without asking."],
+      [second, "Keep both hosts."],
+      [third, "Ask me first."],
+    ] as const)
+      await keepOwnerWords({ sessionId: session, messageId, text, question: null });
+    // Nothing waits in the queue for the knowledge cycle to read while nobody knows.
+    expect(await listQueuedInstructionCaptures(root)).toEqual([]);
+    await settleOwnerWords({ messageId: first, given: false });
+    await settleOwnerWords({ messageId: second, given: true });
+    await settleOwnerWords({ messageId: second, given: true });
+    const queued = await listQueuedInstructionCaptures(root);
+    expect(queued.map(({ ownerTurn }) => ownerTurn)).toEqual(["Keep both hosts."]);
+    // Settled words are held no more; the third still waits for its report.
+    for (const [messageId, held] of [
+      [first, false],
+      [second, false],
+      [third, true],
+    ] as const)
+      expect((await heldOwnerWordsOf(heldOwnerWordsPath(), messageId)) !== null).toBe(held);
+    // A message settled as given that this core never held queues nothing.
+    await settleOwnerWords({ messageId: `msg_${"d".repeat(24)}`, given: true });
+    await settleOwnerWords({ messageId: first, given: true });
+    expect(await listQueuedInstructionCaptures(root)).toHaveLength(1);
   });
 
-  it("are tried once more when they cannot be kept, and then it fails", async () => {
+  it("are tried once more when they cannot be held, and then it fails", async () => {
+    await registered();
+    const path = heldOwnerWordsPath();
+    await mkdir(path, { recursive: true });
+    await expect(words("Ask me first.")).rejects.toThrow();
+    await rm(path, { recursive: true });
+    await words("Ask me first.");
+  });
+
+  it("are tried once more when they cannot be queued, and then it fails", async () => {
     const root = await registered();
+    await keepOwnerWords({
+      sessionId: session,
+      messageId: number,
+      text: "Ask me.",
+      question: null,
+    });
     const directory = resolve(root, ".lervo/state/knowledge/instruction-capture");
     await mkdir(resolve(directory, ".."), { recursive: true });
     await writeFile(directory, "not a directory");
-    await expect(words("Ask me first.")).rejects.toThrow();
+    await expect(settleOwnerWords({ messageId: number, given: true })).rejects.toThrow();
     await rm(directory);
-    await words("Ask me first.");
+    // Still held, so the next report of the same message queues them.
+    await settleOwnerWords({ messageId: number, given: true });
     expect(await listQueuedInstructionCaptures(root)).toHaveLength(1);
   });
 

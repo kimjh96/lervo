@@ -182,7 +182,6 @@ export {
 } from "./instruction-capture-terminal.js";
 export {
   enqueueInstructionCapture,
-  removeCaptureOfMessage,
   readPrecedingAgentTurn,
   recordPrecedingAgentTurn,
   listQueuedInstructionCaptures,

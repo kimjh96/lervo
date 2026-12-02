@@ -40,7 +40,7 @@ export class CoreLinkWork {
   constructor(
     private readonly handlers: Pick<
       CoreLinkHandlers,
-      "workLink" | "keepOwnerWords" | "dropOwnerWords"
+      "workLink" | "keepOwnerWords" | "settleOwnerWords"
     >,
     private readonly track: (task: Promise<void>) => void,
   ) {
@@ -58,13 +58,22 @@ export class CoreLinkWork {
   readonly reported = (report: TurnReport): Promise<boolean> =>
     this.passReport(report, () => this.link?.reported(report) ?? Promise.resolve(false));
 
+  /**
+   * The report goes on whatever becomes of the owner's words: they become a rule candidate only
+   * when their agent got them, and a failure to queue them is shown in the conversation.
+   */
   private async passReport(
     { deliveryId: messageId, outcome, sessionId }: TurnReport,
     pass: () => Promise<boolean>,
   ): Promise<boolean> {
-    const returned = outcome === "returned" && sessionId !== null && messageId.startsWith("msg_");
-    if (returned) await this.handlers.dropOwnerWords?.({ sessionId, messageId });
-    return pass();
+    const known = await pass();
+    if (messageId.startsWith("msg_") && this.handlers.settleOwnerWords !== undefined)
+      await this.handlers
+        .settleOwnerWords({ messageId, given: outcome === "written" })
+        .catch(() => {
+          if (sessionId !== null) this.notices.add(sessionId, "owner_words_unsaved", undefined);
+        });
+    return known;
   }
 
   /** How an app watches the turns the core starts by itself. */

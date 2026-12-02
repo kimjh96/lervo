@@ -28,7 +28,7 @@ import { restoreRetiredWorkspace } from "./workspace-restore.js";
 import { workspaceRestoreEffects } from "./workspace-restore-effects.js";
 import { loadRoomContext } from "./room-context.js";
 import { roomAnswers } from "./room-answers.js";
-import { dropOwnerWords, keepOwnerWords } from "./owner-words.js";
+import { keepOwnerWords, settleOwnerWords } from "./owner-words.js";
 import { residentWorkLink } from "./work-link-resident.js";
 
 const transcripts = new WorkspaceTranscripts();
@@ -110,7 +110,7 @@ export async function serveCoreLinkOverStandardStreams(): Promise<number> {
     ...coreLinkHandlers,
     annotate: (content) => withLervoCall(content, commands),
     keepOwnerWords,
-    dropOwnerWords,
+    settleOwnerWords,
     turnChecks: residentTurnChecks(turnCheckWaitsPath()),
     workLink: (notice) =>
       residentWorkLink((message) => {
