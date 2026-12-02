@@ -17,16 +17,28 @@ import type { CliIo } from "../src/types.js";
 
 const execute = promisify(execFile);
 const roots: string[] = [];
-const configured = process.env.LERVO_USER_STATE_DIRECTORY;
+/**
+ * The variables a hook or command reads to name its agent and provider session. A test that runs
+ * inside an agent's own session would otherwise act as that agent; each test names its own.
+ */
+const SESSION_VARIABLES = [
+  "LERVO_USER_STATE_DIRECTORY",
+  "LERVO_AGENT_ID",
+  "CLAUDE_CODE_SESSION_ID",
+  "CODEX_THREAD_ID",
+] as const;
+const configured = Object.fromEntries(SESSION_VARIABLES.map((name) => [name, process.env[name]]));
 let stateDirectory = "";
 beforeEach(async () => {
   stateDirectory = await mkdtemp(resolve(tmpdir(), "lervo-knowledge-delivery-state-"));
   roots.push(stateDirectory);
+  for (const name of SESSION_VARIABLES) delete process.env[name];
   process.env.LERVO_USER_STATE_DIRECTORY = stateDirectory;
 });
 afterEach(async () => {
-  if (configured === undefined) delete process.env.LERVO_USER_STATE_DIRECTORY;
-  else process.env.LERVO_USER_STATE_DIRECTORY = configured;
+  for (const name of SESSION_VARIABLES)
+    if (configured[name] === undefined) delete process.env[name];
+    else process.env[name] = configured[name];
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
@@ -80,8 +92,11 @@ export function io(root: string, stdin = "") {
   return { value, stdout, stderr };
 }
 
-/** A committed repository with three owner rule files and its writer at event schema 20. */
-export async function repository(schema: 20 | 21 = 20): Promise<string> {
+/**
+ * A committed repository with three owner rule files and its writer at event schema 20 or 21, or,
+ * with `19`, a writer never activated past what `init` gives, so the knowledge store records nothing.
+ */
+export async function repository(schema: 19 | 20 | 21 = 20): Promise<string> {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-knowledge-delivery-"));
   roots.push(root);
   await applyInitPlan(await createInitPlan({ root, projectId: "prj_knowledgedeliv1" }));
@@ -95,6 +110,7 @@ export async function repository(schema: 20 | 21 = 20): Promise<string> {
     await writeFile(resolve(root, `docs/instructions/generated/${ruleId}.md`), text);
   await git("add", "docs", "apps");
   await git("commit", "-q", "-m", "fixture");
+  if (schema === 19) return root;
   const evidence = io(root);
   expect(await runEventContractCommand(["evidence", "--json"], evidence.value)).toBe(0);
   const plan = io(root, evidence.stdout.join(""));

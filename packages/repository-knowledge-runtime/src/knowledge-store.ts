@@ -3,7 +3,6 @@ import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   decideKnowledgeWrite,
   foldKnowledgeStore,
-  knowledgeRuleSetDigest,
   KNOWLEDGE_STORE_LEDGER_EVENT_TYPES,
   sha256,
   type KnowledgeStoreEvent,
@@ -96,14 +95,18 @@ function append(
 }
 
 /**
- * Records one store event that names no version: an observed violation, a migration phase, or a
- * merge of histories. `identity` names the occurrence without its time, so recording it again is
- * the same event.
+ * Records one store event that names no version: an observed violation, a migration phase, a
+ * merge of histories, a checked action, or an acknowledgement. `identity` names the occurrence, so
+ * recording it again is the same event.
  */
 export function recordKnowledgeStoreEvent(
   storage: KnowledgeStoreStorage,
   type:
-    "knowledge.rule.violation_observed" | "knowledge.migration.recorded" | "knowledge.store.merged",
+    | "knowledge.rule.violation_observed"
+    | "knowledge.migration.recorded"
+    | "knowledge.store.merged"
+    | "knowledge.action.checked"
+    | "knowledge.delivery.acknowledged",
   payload: Record<string, unknown>,
   identity: unknown,
 ): string {
@@ -269,42 +272,6 @@ export async function readKnowledgeContent(
       `The store has no content for ${contentHash}.`,
     );
   return storage.artifacts.get(uri);
-}
-
-/**
- * Records that a session saw a version. The acknowledgement keeps that version's rule-set digest;
- * the gate compares digests, so a later version with the same rule text holds nothing.
- */
-export function acknowledgeKnowledge(
-  storage: KnowledgeStoreStorage,
-  input: {
-    sessionDigest: string;
-    agentId: string;
-    version: number;
-    appliedRuleIds: readonly string[];
-    now?: Date;
-  },
-): { version: number; ruleSetDigest: string } {
-  requireWritable(storage);
-  const ledger = readKnowledgeStore(storage);
-  if (!Number.isInteger(input.version) || input.version < 0 || input.version > ledger.version)
-    throw new KnowledgeStoreError(
-      "knowledge_acknowledgement_invalid",
-      `Version ${input.version} does not exist; the store is at version ${ledger.version}.`,
-    );
-  // Version 0 is the empty store: no owner rules.
-  const version = ledger.versions[input.version - 1] ?? {
-    ruleSetDigest: knowledgeRuleSetDigest([]),
-  };
-  append(storage, "knowledge.delivery.acknowledged", {
-    sessionDigest: input.sessionDigest,
-    agentId: input.agentId,
-    version: input.version,
-    ruleSetDigest: version.ruleSetDigest,
-    appliedRuleIds: [...new Set(input.appliedRuleIds)].sort(),
-    occurredAt: (input.now ?? new Date()).toISOString(),
-  });
-  return { version: input.version, ruleSetDigest: version.ruleSetDigest };
 }
 
 /** One delivery to an agent session, as `knowledge.delivery.recorded` keeps it (delivery). */

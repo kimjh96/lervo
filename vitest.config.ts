@@ -19,6 +19,7 @@ export default defineConfig({
       "@lervo/node-work-admission": fromRoot("./packages/node-work-admission/src/index.ts"),
       "@lervo/request-grounding": fromRoot("./packages/request-grounding/src/index.ts"),
       "@lervo/agent-workforce": fromRoot("./packages/agent-workforce/src/index.ts"),
+      "@lervo/adapter-contract/shell": fromRoot("./packages/adapter-contract/src/shell.ts"),
       "@lervo/adapter-contract": fromRoot("./packages/adapter-contract/src/index.ts"),
       "@lervo/session-host-contract": fromRoot("./packages/session-host-contract/src/index.ts"),
       // A subpath alias comes before its package's, which would otherwise match it as a prefix.
@@ -36,6 +37,9 @@ export default defineConfig({
         "./packages/adapter-claude/src/transcript-activity.ts",
       ),
       "@lervo/adapter-claude": fromRoot("./packages/adapter-claude/src/index.ts"),
+      "@lervo/adapter-codex/knowledge": fromRoot(
+        "./packages/adapter-codex/src/knowledge-reading.ts",
+      ),
       "@lervo/adapter-codex": fromRoot("./packages/adapter-codex/src/index.ts"),
       "@lervo/cas": fromRoot("./packages/cas/src/index.ts"),
       "@lervo/capabilities": fromRoot("./packages/capabilities/src/index.ts"),

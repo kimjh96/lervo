@@ -1,0 +1,208 @@
+// The acknowledgement gate's orchestration (ADR-0687, delivery, "Enforcement points"), shared by
+// the provider pre-tool hook, Lervo's Git hooks, and the claim command: core decides, this module
+// reads what the decision needs, tells the pending change, and records the check.
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+
+import type { KnowledgeStoreStorage } from "@lervo/project-storage";
+import {
+  composeKnowledgeChange,
+  decideKnowledgeGate,
+  knowledgeGateBasis,
+  knowledgeGateBasisDigest,
+  knowledgeRuleChanges,
+  sha256,
+  type KnowledgeChangeOccasion,
+  type KnowledgeGateActor,
+  type KnowledgeGateDecision,
+  type KnowledgeRuleChange,
+} from "@lervo/repository-knowledge";
+import {
+  knowledgeStoreWritable,
+  readKnowledgeContent,
+  recordKnowledgeActionCheck,
+  type DeliverableKnowledgeRules,
+  type KnowledgeActionCheck,
+} from "@lervo/repository-knowledge-runtime";
+
+import { knowledgeVersionLine } from "./knowledge-version-line.js";
+import type { TerminalKnowledgeSession } from "./terminal-knowledge-session.js";
+
+const run = promisify(execFile);
+const STAGED_PATHS_TIMEOUT_MS = 1_000;
+const MAXIMUM_STAGED_PATHS = 256;
+
+export type KnowledgeGateAction = KnowledgeActionCheck["action"];
+export type KnowledgeVersionVerification = KnowledgeActionCheck["versionVerification"];
+
+/**
+ * Whether the version the gate compared against is the newest one. The gate reads only this host's
+ * store. There is one host, and its local writer is the authority, so what the store holds is the
+ * newest version and every check is `verified`. The schema keeps `unverified` for a future Hub
+ * (ADR-0694); a caller that passes it is still compared against the local store.
+ */
+export const LOCAL_KNOWLEDGE_VERSION_VERIFICATION: KnowledgeVersionVerification = "verified";
+
+/** A checkout as events name it: only its digest. */
+export function knowledgeCheckoutDigest(executionRoot: string): string {
+  return sha256(`checkout\0${executionRoot}`);
+}
+
+/** The digest a session is compared from, or null for one that never received rules. */
+export function sessionGateDigest(
+  rules: Pick<DeliverableKnowledgeRules, "acknowledgement">,
+  session: Pick<TerminalKnowledgeSession, "baseline">,
+): string | null {
+  return knowledgeGateBasisDigest(
+    knowledgeGateBasis({
+      acknowledgement: rules.acknowledgement,
+      baselineDeliverySetDigest: session.baseline?.deliverySetDigest ?? null,
+    }),
+  );
+}
+
+/** The paths the checkout has staged, or none when Git cannot say so quickly. */
+async function stagedPaths(executionRoot: string): Promise<string[]> {
+  try {
+    const { stdout } = await run("git", ["diff", "--cached", "--name-only", "-z"], {
+      cwd: executionRoot,
+      timeout: STAGED_PATHS_TIMEOUT_MS,
+      maxBuffer: 1024 * 1024,
+    });
+    return stdout.split("\0").filter(Boolean).slice(0, MAXIMUM_STAGED_PATHS);
+  } catch {
+    return [];
+  }
+}
+
+async function earlierTexts(
+  storage: KnowledgeStoreStorage,
+  changes: readonly KnowledgeRuleChange[],
+): Promise<Map<string, string>> {
+  const texts = new Map<string, string>();
+  for (const { earlierHash } of changes) {
+    if (texts.has(earlierHash)) continue;
+    const bytes = await readKnowledgeContent(storage, earlierHash).catch(() => null);
+    if (bytes !== null) texts.set(earlierHash, new TextDecoder().decode(bytes));
+  }
+  return texts;
+}
+
+/**
+ * The change a session has not acknowledged, told once (delivery, "Next tool call after a change"):
+ * the rules it received whose text changed or that no longer apply, with their earlier text, and
+ * the paths this turn wrote or the checkout staged in their scope. The session's delivered set
+ * takes each change it was told; it is marked told only when every change fit.
+ */
+export async function tellKnowledgeChange(input: {
+  storage: KnowledgeStoreStorage;
+  rules: DeliverableKnowledgeRules;
+  session: TerminalKnowledgeSession;
+  executionRoot: string;
+  occasion: KnowledgeChangeOccasion;
+  characterLimit: number;
+}): Promise<{ text: string; shownRuleIds: string[]; session: TerminalKnowledgeSession }> {
+  const changes = knowledgeRuleChanges(input.rules.rules, input.session, input.rules.unreadable);
+  const composed = composeKnowledgeChange({
+    header: knowledgeVersionLine(input.rules),
+    version: input.rules.version,
+    occasion: input.occasion,
+    changes,
+    earlierTexts: await earlierTexts(input.storage, changes),
+    touchedPaths: [
+      ...(input.session.writtenPaths ?? []),
+      ...(await stagedPaths(input.executionRoot)),
+    ],
+    delivered: input.session.delivered,
+    characterLimit: input.characterLimit,
+    unreadableRuleIds: input.rules.unreadable,
+  });
+  return {
+    text: composed.text,
+    shownRuleIds: composed.shownRuleIds,
+    session: {
+      ...input.session,
+      delivered: composed.delivered,
+      ...(composed.omittedRuleIds.length === 0
+        ? { changeToldDigest: input.rules.deliverySetDigest }
+        : {}),
+    },
+  };
+}
+
+/**
+ * Whether `action` runs for this session; when held, the pending change as the reason. An
+ * unmanaged actor is never held. The session's state changes only by what the reason told it.
+ */
+export async function gateKnowledgeAction(input: {
+  storage: KnowledgeStoreStorage;
+  rules: DeliverableKnowledgeRules;
+  session: TerminalKnowledgeSession;
+  actor: KnowledgeGateActor;
+  action: KnowledgeGateAction;
+  executionRoot: string;
+  characterLimit: number;
+}): Promise<{
+  decision: KnowledgeGateDecision;
+  reason: string | null;
+  /** The changes whose text the reason carries. */
+  shownRuleIds: string[];
+  session: TerminalKnowledgeSession;
+}> {
+  const decision = decideKnowledgeGate({
+    actor: input.actor,
+    basis: knowledgeGateBasis({
+      acknowledgement: input.rules.acknowledgement,
+      baselineDeliverySetDigest: input.session.baseline?.deliverySetDigest ?? null,
+    }),
+    current: {
+      deliverySetDigest: input.rules.deliverySetDigest,
+      ruleSetDigest: input.rules.ruleSetDigest,
+    },
+  });
+  if (decision.outcome === "allowed")
+    return { decision, reason: null, shownRuleIds: [], session: input.session };
+  const told = await tellKnowledgeChange({
+    ...input,
+    occasion: { kind: "held", action: input.action },
+  });
+  return { decision, reason: told.text, shownRuleIds: told.shownRuleIds, session: told.session };
+}
+
+/** Records a check where the store takes schema 20 events; elsewhere nothing records it. */
+export function recordKnowledgeGateCheck(
+  storage: KnowledgeStoreStorage,
+  check: {
+    decision: Pick<
+      KnowledgeGateDecision,
+      "outcome" | "acknowledgedRuleSetDigest" | "currentRuleSetDigest"
+    >;
+    actor: KnowledgeGateActor;
+    providerSessionId: string | null;
+    executionRoot: string;
+    action: KnowledgeGateAction;
+    enforcementPoint: KnowledgeActionCheck["enforcementPoint"];
+    versionVerification: KnowledgeVersionVerification;
+  },
+  now: Date,
+): boolean {
+  if (!knowledgeStoreWritable(storage)) return false;
+  recordKnowledgeActionCheck(
+    storage,
+    {
+      actor: check.actor,
+      ...(check.actor === "agent" && check.providerSessionId !== null
+        ? { sessionDigest: sha256(check.providerSessionId) }
+        : {}),
+      checkoutDigest: knowledgeCheckoutDigest(check.executionRoot),
+      action: check.action,
+      enforcementPoint: check.enforcementPoint,
+      acknowledgedRuleSetDigest: check.decision.acknowledgedRuleSetDigest,
+      currentRuleSetDigest: check.decision.currentRuleSetDigest,
+      outcome: check.decision.outcome,
+      versionVerification: check.versionVerification,
+    },
+    now,
+  );
+  return true;
+}

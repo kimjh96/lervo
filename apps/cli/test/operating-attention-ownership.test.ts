@@ -204,6 +204,17 @@ describe("attention authority at consequential effects", () => {
       path: "/home/owner/lervo/workspaces/app/fix-1a2b3c",
       workspaceId: "wsp_0123456789abcdef01234567",
     },
+    git_hook_skipped_user_owned: {
+      ...base,
+      actionOwner: "unassigned",
+      requiresUserAction: false,
+      kind: "git_hook_skipped_user_owned",
+      state: "observed",
+      itemId: "git_hook_skipped_user_owned_pre-commit",
+      hook: "pre-commit",
+      path: "/home/owner/lervo/app/.git/hooks/pre-commit",
+      reason: "user_owned_hook",
+    },
     cli_resident_stale: {
       ...base,
       kind: "cli_resident_stale",
@@ -308,6 +319,8 @@ describe("attention authority at consequential effects", () => {
     ["agent_memory_unattributed", "owner", true],
     // The directory may hold an agent's work, so only the owner restores or moves it.
     ["workspace_worktree_foreign", "owner", true],
+    // The user's hook stays as it is; the provider hook covers that repository, so nothing waits.
+    ["git_hook_skipped_user_owned", "repository upgrade", false],
     // The resident hosts the owner's work, so only the owner chooses when it restarts.
     ["cli_resident_stale", "owner", true],
     ["knowledge_convergence_owner", "knowledge resident", false],
