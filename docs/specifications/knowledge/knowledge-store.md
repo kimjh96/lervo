@@ -79,6 +79,8 @@ A document proposal is one `document_proposal` item per document and base, `{pat
 
 Intake plans an owner statement against the store's rules, not the files left in the checkout until its cleanup pull request merges. A rule that is not active reads as absent there, so restating it, or returning to its earlier wording, reactivates it with its event instead of reading as already covered.
 
+A write is decided on the newest version and recorded under the store's write lock, so two processes never publish the same version number and neither write is lost.
+
 A write that changes a rule's profile is decided on the profile its author read. If another write changed that profile since, the request fails as `base_superseded`, whatever its origin, and its writer decides it again on the new profile. A state change therefore never lands without its event, and no write replaces a change it never saw.
 
 Nothing parks a writer: the folder-capacity parking of owner rules is removed. A store that cannot be read leaves the route unknown, so a writer neither guesses `repository` nor writes; convergence reports `knowledge_store_unreadable`.
