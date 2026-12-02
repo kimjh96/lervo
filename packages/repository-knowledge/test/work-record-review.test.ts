@@ -29,7 +29,10 @@ describe("reviews belong to the work they review", () => {
       const work = room.given(yuna, juno, root);
       const review = room.review(juno, orin, work, work);
       room.done(orin, review, verdict === "approve" ? FIRST : null, verdict);
-      expect(room.done(juno, work, SECOND)).toMatchObject({ code: "work_not_approved" });
+      room.done(juno, work, SECOND);
+      room.calls();
+      room.end(yuna, root);
+      expect(room.record(work).state).toBe("open");
     }
   });
 
@@ -114,7 +117,7 @@ describe("the owner is always heard", () => {
     const later = room.given(yuna, juno, root, "later");
     const message = room.owner(juno);
     for (const work of [one, two, later])
-      expect(room.record(work)).toMatchObject({ with: OWNER, stopped: true });
+      expect(room.record(work)).toMatchObject({ with: OWNER, stopped: juno });
     room.done(juno, message);
     expect(room.calls()).toEqual([]);
     // Neither does an agent above.
@@ -130,7 +133,7 @@ describe("the owner is always heard", () => {
     const work = room.given(yuna, juno, root);
     room.stop(juno);
     expect(room.calls()).toEqual([]);
-    expect(room.record(work)).toMatchObject({ with: OWNER, stopped: true });
+    expect(room.record(work)).toMatchObject({ with: OWNER, stopped: juno });
   });
 
   it("leaves other limited work until the reset the provider named", () => {

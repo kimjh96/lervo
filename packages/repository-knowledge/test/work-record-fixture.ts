@@ -38,6 +38,7 @@ export const id = (n: number): string => `pli_${n.toString(16).padStart(24, "0")
 export class Room {
   ledger: WorkLedger = EMPTY_WORK_LEDGER;
   private next = 1;
+  private said = 0;
 
   apply(move: WorkMove): WorkMove {
     if (move.ok) this.ledger = foldWorkLedger(move.events, this.ledger);
@@ -78,10 +79,9 @@ export class Room {
       }),
     );
   }
-  /** A review of `reviews`, as one result among the requester's. */
-  review(by: WorkAgent, to: WorkAgent, turnItemId: string, reviews: string): string {
+  reviewMove(by: WorkAgent, to: WorkAgent, turnItemId: string, reviews: string) {
     const itemId = this.newId();
-    const move = this.apply(
+    return this.apply(
       assignWork(this.ledger, {
         itemId,
         by,
@@ -94,8 +94,12 @@ export class Room {
         now: at,
       }),
     );
+  }
+  /** A review of `reviews`, as one result among the requester's. */
+  review(by: WorkAgent, to: WorkAgent, turnItemId: string, reviews: string): string {
+    const move = this.reviewMove(by, to, turnItemId, reviews);
     if (!move.ok) throw new Error(move.code);
-    return itemId;
+    return move.itemId;
   }
   /** Takes the owner's answer in the turn the owner's message started. */
   answeredByOwner(by: WorkAgent, itemId: string, turnItemId: string) {
@@ -153,14 +157,15 @@ export class Room {
         by,
         turnItemId,
         result: { commit, branch: null, verdict, messageDigest: null },
+        now: new Date(Date.parse(at) + (this.said += 1)).toISOString(),
       }),
     );
   }
   ask(by: WorkAgent, itemId: string, to: WorkAgent | typeof OWNER) {
     return this.apply(askWork(this.ledger, { itemId, by, to }));
   }
-  send(by: WorkAgent, itemId: string) {
-    return this.apply(returnWork(this.ledger, { itemId, by }));
+  send(by: WorkAgent, itemId: string, commit: string | null = null) {
+    return this.apply(returnWork(this.ledger, { itemId, by, commit }));
   }
   drop(by: WorkAgent, itemId: string, aside = false) {
     return this.apply(dropWork(this.ledger, { itemId, by, aside }));

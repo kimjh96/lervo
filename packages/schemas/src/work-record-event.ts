@@ -93,8 +93,23 @@ const recordProperties = {
   },
   question: { type: "boolean" },
   urgent: { type: "boolean" },
-  stopped: { type: "boolean" },
+  stopped: { anyOf: [agent, { type: "null" }] },
   reviews: { anyOf: [itemId, { type: "null" }] },
+  verdicts: {
+    type: "array",
+    maxItems: 256,
+    items: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        by: agent,
+        verdict: { enum: ["approve", "problem"] },
+        commit,
+        at: timestampSchema,
+      },
+      required: ["by", "verdict", "commit", "at"],
+    },
+  },
   callRevision: { type: "integer", minimum: 0 },
   createdAt: timestampSchema,
 } as const;

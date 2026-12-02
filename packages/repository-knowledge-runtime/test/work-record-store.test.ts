@@ -108,6 +108,7 @@ const done = (itemId: string, by: WorkAgent) => ({
   by,
   turnItemId: itemId,
   result: { commit: null, branch: null, verdict: null, messageDigest: null },
+  now,
 });
 
 describe("the work record store (ADR-0700)", () => {

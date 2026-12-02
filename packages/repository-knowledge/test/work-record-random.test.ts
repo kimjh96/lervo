@@ -103,6 +103,7 @@ class Simulation {
     const to = this.pick(AGENTS);
     switch (Math.floor(this.next() * 7)) {
       case 0:
+        if (this.next() < 0.3) this.room.reviewMove(turn.agent, to, turn.itemId, target);
         this.room.assign(
           turn.agent,
           to,
