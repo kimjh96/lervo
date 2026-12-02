@@ -16,6 +16,7 @@ import styles from "./renderers.module.css";
 import { ToolLine } from "./ToolLine";
 import { MentionText, useAgentStore } from "../../agents";
 import { useWorkspaceStore } from "../../workspaces";
+import { showsNothing } from "../model/shown-items";
 
 type Renderer<Kind extends ConversationItem["kind"]> = ComponentType<{
   item: Extract<ConversationItem, { kind: Kind }>;
@@ -252,14 +253,6 @@ function AnsweredLine({ item }: { item: Extract<ConversationItem, { kind: "lervo
     </p>
   );
 }
-
-/**
- * Whether `item` shows nothing in the conversation. A compaction is the core's record, and the
- * working line says "Compacting" while it runs; as a divider it read as a message about the
- * conversation rather than part of it (owner, 2026-12-02).
- */
-export const showsNothing = (item: ConversationItem): boolean =>
-  item.kind === "lervo_notice" && item.code === "context_compacted";
 
 function LervoNotice({ item }: { item: Extract<ConversationItem, { kind: "lervo_notice" }> }) {
   if (showsNothing(item)) return null;

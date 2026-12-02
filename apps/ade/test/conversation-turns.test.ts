@@ -5,7 +5,8 @@ import { IntlProvider } from "react-intl";
 import { describe, expect, it } from "vitest";
 
 import { queuedReplies, turnEnds } from "../src/features/conversation/model/turns";
-import { ConversationItemView, showsNothing } from "../src/features/conversation/view/renderers";
+import { followedKind, showsNothing } from "../src/features/conversation/model/shown-items";
+import { ConversationItemView } from "../src/features/conversation/view/renderers";
 import { everyMessage } from "./every-message";
 
 const user = (id: string, at: number): ConversationItem => ({
@@ -101,6 +102,27 @@ describe("turns in the conversation", () => {
     expect(html).toBe("");
     expect(showsNothing(item)).toBe(true);
     expect(showsNothing(notice("n2", 2, "turn_stopped"))).toBe(false);
+  });
+
+  it("sets the room above an item by the nearest item before it that shows", () => {
+    // Mira, #942: a reply after a run of tools and a compaction kept a notice's room, close to
+    // the run, and a compaction inside a run split it in two.
+    const tool = (id: string): ConversationItem => ({
+      kind: "tool_activity",
+      itemId: id,
+      createdAtMs: 1,
+      state: "complete",
+      tool: { name: "Read", status: "succeeded", calls: 1 },
+    });
+    const items = [tool("t1"), notice("n1", 2, "context_compacted"), agent("a1", 3), tool("t2")];
+    expect(followedKind(items, 2)).toBe("tool_activity");
+    expect(followedKind([tool("t1"), notice("n1", 2, "context_compacted"), tool("t2")], 2)).toBe(
+      "tool_activity",
+    );
+    expect(followedKind(items, 3)).toBe("agent_message");
+    expect(followedKind(items, 1)).toBe("tool_activity");
+    expect(followedKind([notice("n1", 1, "context_compacted"), agent("a1", 2)], 1)).toBeUndefined();
+    expect(followedKind([notice("n2", 1, "turn_stopped"), agent("a1", 2)], 1)).toBe("lervo_notice");
   });
 
   it("frames and names a message another session sent", () => {

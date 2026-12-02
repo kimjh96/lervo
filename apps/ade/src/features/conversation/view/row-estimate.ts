@@ -1,5 +1,7 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 
+import { showsNothing } from "../model/shown-items";
+
 /**
  * A row's height before it is measured, close enough that history mounting above the reader moves
  * the view by little when its measured height corrects the estimate (ADE motion, "Following the
@@ -62,6 +64,8 @@ function textHeight(text: string, charactersPerLine: number): number {
 
 export function estimatedRowHeight(item: ConversationItem | undefined): number {
   if (item === undefined) return FALLBACK_PX;
+  // It keeps no room, so history above the reader does not move by its guess (Mira, #942).
+  if (showsNothing(item)) return 0;
   switch (item.kind) {
     case "tool_activity":
     case "lervo_notice":
