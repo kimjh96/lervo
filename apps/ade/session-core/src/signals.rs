@@ -128,10 +128,21 @@ impl Signals {
             .is_some_and(|tasks| !tasks.is_empty())
     }
 
-    /// The counts to report when the session ends; none when no report was ever observed.
+    /// The counts to report when the session ends; none when no report was ever observed, or when
+    /// the last one is unconfirmed.
     #[must_use]
     pub fn exit_counts(&self) -> Option<BackgroundCounts> {
+        if self.unconfirmed {
+            return None;
+        }
         self.background.as_deref().map(BackgroundCounts::of)
+    }
+
+    /// Whether the work it names may already have ended: output was lost since the report, and
+    /// that output may have been the report that the work ended.
+    #[must_use]
+    pub fn runs_unconfirmed(&self) -> bool {
+        self.unconfirmed && self.runs_background()
     }
 }
 
@@ -184,6 +195,9 @@ mod tests {
             signals.shown_background(),
             Some((&[task(BackgroundKind::Command)][..], true))
         );
+        assert!(signals.runs_unconfirmed());
+        // Unconfirmed counts never reach the exit report, which records what still ran.
+        assert_eq!(signals.exit_counts(), None);
         // The next report confirms it again, even with the same tasks.
         assert!(signals.background(vec![task(BackgroundKind::Command)]));
         assert_eq!(

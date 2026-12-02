@@ -1,13 +1,48 @@
 //! The protocol's form of a session's activity and background work, for `session.status` (ADE
-//! session-host protocol, "Session status").
+//! session-host protocol, "Session status"), and how long the work keeps the session running.
 
 use std::num::NonZeroU64;
+use std::time::Duration;
 
 use lervo_session_core::signals::{BackgroundKind, BackgroundTask, Signals, TurnActivity};
 use lervo_session_protocol::{
     BackgroundTask as WireTask, BackgroundTaskKind, EpochMilliseconds, SessionBackground,
     TurnActivity as WireActivity, TurnActivityVariant0State, TurnActivityVariant1State,
 };
+
+/// How long background work keeps a session from resting once its last report is unconfirmed
+/// (ADE sessions, "Idle sessions"). The output lost on the way may have been the report that the
+/// work ended, and a session kept for it forever would hold its provider's memory forever.
+pub(crate) const UNCONFIRMED_HOLD: Duration = Duration::from_secs(30 * 60);
+
+/// Whether a session's background work keeps it from resting, from its signals and from when they
+/// became unconfirmed. The clock is the caller's.
+#[derive(Debug, Default)]
+pub(crate) struct BackgroundHold {
+    unconfirmed_since: Option<tokio::time::Instant>,
+}
+
+impl BackgroundHold {
+    /// Follows `signals` after a change, at `now`.
+    pub(crate) fn follow(&mut self, signals: &Signals, now: tokio::time::Instant) {
+        if signals.runs_unconfirmed() {
+            self.unconfirmed_since.get_or_insert(now);
+        } else {
+            self.unconfirmed_since = None;
+        }
+    }
+
+    /// Whether the work keeps the session from resting at `now`: confirmed work always does, and
+    /// unconfirmed work until `UNCONFIRMED_HOLD` passed.
+    pub(crate) fn holds(&self, signals: &Signals, now: tokio::time::Instant) -> bool {
+        signals.runs_background() && self.deadline().is_none_or(|deadline| now < deadline)
+    }
+
+    /// When unconfirmed work stops keeping the session from resting, while it does.
+    pub(crate) fn deadline(&self) -> Option<tokio::time::Instant> {
+        self.unconfirmed_since.map(|since| since + UNCONFIRMED_HOLD)
+    }
+}
 
 /// The activity and the background work a status message carries: none for a session that
 /// ended, the activity only while it works or compacts, and the work once the provider reported it.
@@ -137,6 +172,43 @@ mod tests {
         let ended = status(&signals, SessionStatus::Ended(EndReason::Completed));
         assert_eq!(ended.get("activity"), None);
         assert_eq!(ended.get("background"), None);
+    }
+
+    #[test]
+    fn keeps_a_session_from_resting_for_unconfirmed_work_only_for_a_while() {
+        use super::{BackgroundHold, UNCONFIRMED_HOLD};
+        let start = tokio::time::Instant::now();
+        let mut signals = Signals::default();
+        let mut hold = BackgroundHold::default();
+        hold.follow(&signals, start);
+        assert!(!hold.holds(&signals, start));
+        signals.background(vec![BackgroundTask {
+            id: "b1".to_owned(),
+            kind: BackgroundKind::Command,
+            description: "Watch CI".to_owned(),
+            started_at_ms: 1,
+        }]);
+        hold.follow(&signals, start);
+        // Confirmed work keeps the session running for as long as it runs.
+        assert!(hold.holds(&signals, start + UNCONFIRMED_HOLD * 4));
+        assert_eq!(hold.deadline(), None);
+
+        // The line lost on the way may have said the work ended.
+        signals.reopened(true);
+        hold.follow(&signals, start);
+        assert_eq!(hold.deadline(), Some(start + UNCONFIRMED_HOLD));
+        assert!(hold.holds(&signals, start + UNCONFIRMED_HOLD / 2));
+        assert!(!hold.holds(&signals, start + UNCONFIRMED_HOLD));
+        // Another loss later does not move the limit.
+        signals.reopened(true);
+        hold.follow(&signals, start + UNCONFIRMED_HOLD / 2);
+        assert_eq!(hold.deadline(), Some(start + UNCONFIRMED_HOLD));
+
+        // The next report confirms the work again, with no limit.
+        signals.background(Vec::new());
+        hold.follow(&signals, start + UNCONFIRMED_HOLD);
+        assert_eq!(hold.deadline(), None);
+        assert!(!hold.holds(&signals, start + UNCONFIRMED_HOLD));
     }
 
     #[test]

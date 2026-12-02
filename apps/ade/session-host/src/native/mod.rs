@@ -117,18 +117,28 @@ impl<D: StreamDecoder> Native<D> {
         tokio::pin!(idle);
         let mut idle_armed = false;
         let mut idled = false;
+        // Wakes the loop when unconfirmed background work stops keeping the session from resting.
+        let unheld = tokio::time::sleep(Duration::ZERO);
+        tokio::pin!(unheld);
         loop {
             // Work the provider left running would end with it.
             let rests = !stopped
                 && !self.fanout.attended()
                 && !self.in_turn
-                && !self.fanout.runs_background()
+                && !self.fanout.holds_background()
                 && !self.fanout.needs_user()
                 && self.waiting.is_empty();
             if rests && !idle_armed {
                 idle.as_mut().reset(tokio::time::Instant::now() + IDLE_STOP);
             }
             idle_armed = rests;
+            let held_until = self
+                .fanout
+                .background_deadline()
+                .filter(|deadline| *deadline > tokio::time::Instant::now());
+            if let Some(deadline) = held_until {
+                unheld.as_mut().reset(deadline);
+            }
             tokio::select! {
                 output = process.output() => match output {
                     Ok(Some(bytes)) => {
@@ -179,6 +189,7 @@ impl<D: StreamDecoder> Native<D> {
                     kill_armed = false;
                     let _ = process.kill().await;
                 }
+                () = &mut unheld, if held_until.is_some() => {}
                 () = &mut idle, if idle_armed => {
                     // The provider ends as a stop ends it; the conversation and its index stay.
                     stopped = true;

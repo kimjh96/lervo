@@ -156,7 +156,7 @@ An agent that needs the owner to decide asks with choices the owner picks in the
 
 A provider process holds about 150 MB. Without a limit, every conversation opened since the session host started kept one: four visited conversations held five Claude Code processes and 746 MB (measured 2026-11-27).
 
-- **When a session rests.** No client shows it, no turn runs, no question waits for the person, no delivered turn waits, and its provider's last report names no background work, which would end with it. A session that rests for 10 minutes has its provider asked to end, as `session.stop` does. Its conversation and index stay.
+- **When a session rests.** No client shows it, no turn runs, no question waits for the person, no delivered turn waits, and its provider's last report names no background work, which would end with it. Work whose report is unconfirmed, because output was lost since, keeps the session for at most 30 minutes: the lost output may have been the report that the work ended, and a session kept for it forever would hold its provider's memory forever. A session that rests for 10 minutes has its provider asked to end, as `session.stop` does. Its conversation and index stay.
 - **Coming back.** The stopped session does not linger. The interface shows the conversation from its index and opens the workspace again ([Reopening a conversation](#reopening-a-conversation)). The core then resumes the provider's session, and the conversation continues where it was. A mention of an agent whose session stopped joins it again the same way (Lervo ADE rooms).
 - **What never stops.** A conversation on screen, a running turn, and a question that waits for the person.
 
