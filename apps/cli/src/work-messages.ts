@@ -34,6 +34,8 @@ export class OwnerMessages {
   /** The recorded messages of each session, until a turn of it ended after them. */
   private readonly written = new Map<string, WorkArrival[]>();
   private looked = false;
+  /** Messages the app told of in this process: what it says comes before any judgement. */
+  private readonly told = new Set<string>();
 
   constructor(private readonly ports: OwnerMessagePorts) {}
 
@@ -42,6 +44,7 @@ export class OwnerMessages {
     message: Omit<WorkArrival, "itemId" | "unsure">,
     itemId = this.ports.newItemId(),
   ): Promise<WorkArrival> {
+    this.told.add(itemId);
     await this.ports.arrivals?.keep({ ...message, itemId });
     return { ...message, itemId };
   }
@@ -64,6 +67,7 @@ export class OwnerMessages {
     itemId: string,
     outcome: "written" | "returned" | "unknown",
   ): Promise<void> {
+    this.told.add(itemId);
     const written = this.written.get(sessionId) ?? [];
     const arrival =
       written.find((item) => item.itemId === itemId) ??
@@ -99,7 +103,8 @@ export class OwnerMessages {
     if (this.looked || this.ports.arrivals === undefined) return;
     this.looked = true;
     for (const arrival of await this.ports.arrivals.left)
-      await this.settle(arrival, running.includes(arrival.sessionId));
+      if (!this.told.has(arrival.itemId))
+        await this.settle(arrival, running.includes(arrival.sessionId));
   }
 
   private async settle(arrival: WorkArrival, runs: boolean): Promise<void> {

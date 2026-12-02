@@ -178,6 +178,9 @@
           "$ref": "#/$defs/CoreChangedMessage"
         },
         {
+          "$ref": "#/$defs/CoreNoticesMessage"
+        },
+        {
           "$ref": "#/$defs/CoreTurnsMessage"
         }
       ]
@@ -2415,6 +2418,10 @@
             "minLength": 1,
             "maxLength": 4096
           }
+        },
+        "messageId": {
+          "type": "string",
+          "pattern": "^msg_[a-f0-9]{24}$"
         }
       }
     },
@@ -2757,6 +2764,52 @@
         },
         "projectId": {
           "$ref": "#/$defs/Identifier"
+        }
+      }
+    },
+    "CoreNoticesMessage": {
+      "title": "CoreNoticesMessage",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "notices"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "core.notices"
+          ]
+        },
+        "notices": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "sessionId",
+              "code",
+              "parameters",
+              "createdAtMs"
+            ],
+            "properties": {
+              "sessionId": {
+                "$ref": "#/$defs/Identifier"
+              },
+              "code": {
+                "$ref": "#/$defs/Code"
+              },
+              "parameters": {
+                "$ref": "#/$defs/Parameters"
+              },
+              "createdAtMs": {
+                "$ref": "#/$defs/EpochMilliseconds"
+              }
+            }
+          }
         }
       }
     },

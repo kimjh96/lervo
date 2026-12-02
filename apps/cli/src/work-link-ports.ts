@@ -63,6 +63,7 @@ export type WorkNotice =
   | "work_message_unrecorded"
   | "work_message_unsure"
   | "work_call_unrecorded"
+  | "work_turn_unrecorded"
   | "work_inactive";
 
 /** What a line shows: the owner's words, or why the records of a repository are not active. */

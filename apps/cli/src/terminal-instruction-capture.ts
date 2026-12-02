@@ -7,9 +7,28 @@ import {
   recordPrecedingAgentTurn,
 } from "@lervo/repository-knowledge-runtime";
 
-import { isDeliveredTurn } from "./room-envelope.js";
+import { hostedLaunchOfSession, hostedLaunchRecordsPath } from "./hosted-launch-records.js";
 import { lookUpSessionAgent } from "./session-agent.js";
 import type { TerminalWorkspaceBinding } from "./terminal-workspace-lifecycle.js";
+
+/**
+ * Whether the session's turns come from the app. What the owner writes there the core keeps by its
+ * number (`keepOwnerWords`); every other text in it is an agent's or Lervo's. A session whose launch
+ * record cannot be read may be one of those, so nothing in it counts as the owner's.
+ */
+async function saidInApp(
+  provider: TerminalIntegrationProvider,
+  providerSessionId: string,
+): Promise<boolean> {
+  const agent = await lookUpSessionAgent(provider, providerSessionId).catch(() => null);
+  if (agent === null || agent.status === "unreadable") return true;
+  const launch = await hostedLaunchOfSession(
+    hostedLaunchRecordsPath(),
+    provider,
+    providerSessionId,
+  );
+  return launch?.conversationMode === "native";
+}
 
 /**
  * The hook-side half of ADR-0467 owner-turn capture. It only queues the owner's prompt, with the
@@ -26,6 +45,7 @@ export async function queueTerminalOwnerTurn(input: {
   now: Date;
 }): Promise<boolean> {
   if (input.workspaceBinding !== null) return false;
+  if (await saidInApp(input.provider, input.providerSessionId)) return false;
   const precedingAgentTurn = await readPrecedingAgentTurn({
     repositoryRoot: input.root,
     provider: input.provider,
@@ -33,12 +53,8 @@ export async function queueTerminalOwnerTurn(input: {
     now: input.now,
   });
   // ADR-0693: a turn typed into an agent's own session is addressed to that agent, whose reply
-  // preceded it; a correction of its own work can then become its memory rather than a rule. A
-  // turn another agent or Lervo delivered, as an envelope or the paused-exchange summary, is never
-  // the owner's, so it is never addressed to the agent as the owner's feedback.
-  const agent = isDeliveredTurn(input.prompt)
-    ? null
-    : await lookUpSessionAgent(input.provider, input.providerSessionId).catch(() => null);
+  // preceded it; a correction of its own work can then become its memory rather than a rule.
+  const agent = await lookUpSessionAgent(input.provider, input.providerSessionId).catch(() => null);
   const result = await enqueueInstructionCapture({
     repositoryRoot: input.root,
     source: "terminal_prompt",

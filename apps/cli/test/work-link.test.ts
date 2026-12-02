@@ -35,11 +35,17 @@ function link(
     failing?: number;
     ownerFails?: number;
     ownerError?: Error;
+    /** How often an end cannot be saved. */
+    endFails?: number;
+    /** How often the conversation cannot be read. */
+    contextFails?: number;
   } = {},
 ) {
   const did: string[] = [];
   let failing = options.failing ?? 0;
   let ownerFails = options.ownerFails ?? 0;
+  let endFails = options.endFails ?? 0;
+  let contextFails = options.contextFails ?? 0;
   const notices: string[] = [];
   let due = options.due ?? [];
   const room: WorkLinkRoom = {
@@ -55,6 +61,10 @@ function link(
     },
     began: async (_c, sessionId, deliveryId) => void did.push(`began ${sessionId} ${deliveryId}`),
     ended: async (_c, sessionId, { end, text, background }) => {
+      if (endFails > 0) {
+        endFails -= 1;
+        throw new Error("the store cannot be written");
+      }
       did.push(
         `ended ${sessionId} ${end.kind} ${text ?? "-"} ${background ? "background" : "done"}`,
       );
@@ -83,8 +93,15 @@ function link(
     lastWorked: async () => null,
     nextReset: async () => options.resetAt ?? null,
   };
+  const readContext = async (sessionId: string) => {
+    if (contextFails > 0) {
+      contextFails -= 1;
+      throw new Error("the launch records cannot be read");
+    }
+    return context(sessionId);
+  };
   const timers: { at: number; run: () => void }[] = [];
-  const made = new WorkLink(room, async (sessionId) => context(sessionId), {
+  const made = new WorkLink(room, readContext, {
     now: () => Date.parse("2026-12-02T10:00:00.000Z"),
     schedule: (run, delayMs) => {
       const timer = { at: delayMs, run };
@@ -235,6 +252,77 @@ describe("what cannot be saved (ADR-0700)", () => {
   });
 });
 
+describe("what cannot be read or saved (ADR-0700)", () => {
+  it("tries an end once more, and then says that it was not saved", async () => {
+    const once = link({ endFails: 1 });
+    await once.end("juno", [{ kind: "normal" }], [said("x"), finished]);
+    expect(once.did).toEqual(["ended juno normal x done"]);
+    expect(once.notices).toEqual([]);
+    const twice = link({ endFails: 2 });
+    expect(await twice.end("juno", [{ kind: "normal" }], [said("x"), finished])).toEqual([]);
+    expect(twice.notices).toEqual(["juno work_turn_unrecorded"]);
+    expect(twice.made.runs("juno")).toBe(false);
+  });
+
+  it("reads a conversation once more before it gives anything up", async () => {
+    const { made, did, notices } = link({ contextFails: 1 });
+    expect(await made.stop("juno")).toBe(true);
+    expect(did).toEqual(["stopped"]);
+    expect(notices).toEqual([]);
+  });
+
+  it("holds a stop in a conversation it cannot read, and tells that it is not saved", async () => {
+    const juno = { ...turn(1), agentId: "agt_juno", sessionId: "juno" };
+    const { made, end, did, notices } = link({
+      contextFails: 2,
+      due: [juno, { ...turn(2), agentId: "agt_orin" }],
+    });
+    expect(await made.stop("juno")).toBe(false);
+    expect(did).toEqual([]);
+    expect(notices).toEqual(["juno work_stop_unsaved"]);
+    const turns = await end("orin", [{ kind: "normal" }], [finished]);
+    expect(turns.map(({ agentId }) => agentId)).toEqual(["agt_orin"]);
+    // The owner's word ends it, as any other stop.
+    made.sent("juno", undefined, true);
+    await made.settled();
+    expect(await end("orin", [{ kind: "normal" }], [finished])).toHaveLength(2);
+  });
+
+  it("holds that stop also when a message from before it is still being recorded", async () => {
+    const juno = { ...turn(1), agentId: "agt_juno", sessionId: "juno" };
+    const { made, end } = link({ contextFails: 4, due: [juno] });
+    made.sent("juno", undefined, true);
+    expect(await made.stop("juno")).toBe(false);
+    expect(await end("orin", [{ kind: "normal" }], [finished])).toEqual([]);
+  });
+
+  it("tells of a message, a call, and an end in a conversation it cannot read", async () => {
+    const message = link({ contextFails: 2 });
+    message.made.sent("juno", undefined, true);
+    await message.made.settled();
+    expect(message.notices).toEqual(["juno work_message_unrecorded"]);
+    const call = link({ contextFails: 2 });
+    call.made.sent("juno", CALL, false);
+    await call.made.settled();
+    expect(call.notices).toEqual(["juno work_call_unrecorded"]);
+    const ended = link({ contextFails: 2 });
+    await ended.end("juno", [{ kind: "normal" }], [finished]);
+    expect(ended.notices).toEqual(["juno work_turn_unrecorded"]);
+  });
+});
+
+describe("an agent that is stopped (ADR-0700)", () => {
+  it("lets what it already gave a teammate start when its turn has ended", async () => {
+    const { made, end, setDue } = link();
+    made.sent("juno", undefined, true);
+    await made.stop("juno");
+    // Until then its last words are still to come, so the teammate's turn waits for them.
+    setDue([{ ...turn(1), agentId: "agt_orin" }]);
+    const turns = await end("juno", [{ kind: "stopped" }], [finished]);
+    expect(turns.map(({ agentId }) => agentId)).toEqual(["agt_orin"]);
+  });
+});
+
 describe("turns the core starts by itself (ADR-0700)", () => {
   it("sends what is due when the app asks, and what becomes due later", async () => {
     const { made, did, change, setDue } = link({ due: [turn(1)] });
@@ -348,6 +436,32 @@ describe("messages that were not given to an agent (ADR-0700)", () => {
     expect(did.filter((each) => each === "stopped")).toHaveLength(2);
     expect(did.some((each) => each.startsWith("ended"))).toBe(false);
     expect(made.runs("juno")).toBe(false);
+  });
+
+  it("take nothing of a still later message, however late they are told of", async () => {
+    const { made, watch, did, end } = await stopped(true);
+    await end("juno", [{ kind: "normal" }], [said("b is done"), finished]);
+    made.sent("juno", undefined, true, "c", `msg_${"c".repeat(24)}`);
+    await watch.reported(returned(A));
+    await made.settled();
+    expect(made.runs("juno")).toBe(true);
+    await end("juno", [{ kind: "normal" }], [said("c is done"), finished]);
+    expect(did.filter((each) => each.startsWith("ended"))).toEqual([
+      "ended juno normal c is done done",
+    ]);
+    expect(made.runs("juno")).toBe(false);
+  });
+
+  it("count once when the app sends the same number again", async () => {
+    const { made, did, end } = link();
+    const watch = made.watch(() => undefined, NONE);
+    made.sent("juno", undefined, true, "a", A);
+    made.sent("juno", undefined, true, "a", A);
+    await watch.reported(returned(A));
+    expect(made.runs("juno")).toBe(false);
+    made.sent("juno", undefined, true, "a", A);
+    await end("juno", [{ kind: "normal" }], [said("done"), finished]);
+    expect(did.at(-1)).toBe("ended juno normal done done");
   });
 
   it("leave a turn they were to join", async () => {

@@ -23,7 +23,12 @@ export class WorkSession<End> {
   /** The owner stopped the turn that runs: its end, however late, says nothing more. */
   private stopped = false;
   /** An end that was taken for the stopped turn's, and the messages that turn was made of. */
-  private taken: { readonly of: Set<string | null>; readonly end: SessionEnd<End> } | null = null;
+  private taken: {
+    readonly of: Set<string | null>;
+    /** What was given after the stop, and whose turn that end may have been. */
+    readonly next: readonly Given[];
+    readonly end: SessionEnd<End>;
+  } | null = null;
 
   get running(): boolean {
     return this.given.length > 0;
@@ -41,6 +46,8 @@ export class WorkSession<End> {
 
   /** A message or a call is written to it. */
   gave(id: string | null): void {
+    // The same number again is the same message.
+    if (id !== null) this.given = this.given.filter((item) => item.id !== id);
     this.given.push({ id, afterStop: this.stopped });
   }
 
@@ -63,7 +70,7 @@ export class WorkSession<End> {
     this.given = stopped ? given.filter(({ afterStop }) => afterStop) : [];
     if (!stopped) return true;
     const of = new Set(given.filter(({ afterStop }) => !afterStop).map(({ id }) => id));
-    if (this.running) this.taken = { of, end };
+    if (this.running) this.taken = { of, next: this.given, end };
     return false;
   }
 
@@ -78,7 +85,8 @@ export class WorkSession<End> {
     const { taken } = this;
     if (taken?.of.delete(id) !== true || taken.of.size > 0) return null;
     this.taken = null;
-    this.given = [];
-    return taken.end;
+    this.given = this.given.filter((item) => !taken.next.includes(item));
+    // A still later message goes on with the same work, and the end of its turn speaks for both.
+    return this.running ? null : taken.end;
   }
 }
