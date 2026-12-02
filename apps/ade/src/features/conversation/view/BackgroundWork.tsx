@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 
+import { useDismiss } from "../../../ui/dismiss";
 import { ChevronDownIcon } from "../../../ui/icons";
 import { Presence } from "../../../ui/Presence";
 import { type BackgroundLine, groupedNames } from "../model/background-line";
@@ -21,6 +22,12 @@ const TICK_MS = 30_000;
 export function BackgroundWork(props: { line: BackgroundLine; afterTurns: boolean }) {
   const intl = useIntl();
   const [open, setOpen] = useState(false);
+  const place = useRef<HTMLSpanElement>(null);
+  useDismiss(
+    place,
+    open,
+    useCallback(() => setOpen(false), []),
+  );
   const { shown, more } = groupedNames(props.line.agents.map((agent) => agent.name));
   const kinds = new Intl.ListFormat(intl.locale, { type: "unit", style: "short" }).format(
     props.line.counts.map(({ kind, count }) =>
@@ -28,7 +35,7 @@ export function BackgroundWork(props: { line: BackgroundLine; afterTurns: boolea
     ),
   );
   return (
-    <span className={styles.part}>
+    <span ref={place} className={styles.part}>
       {/* motion: Working status */}
       {props.afterTurns ? (
         <span className={styles.separator} aria-hidden="true">

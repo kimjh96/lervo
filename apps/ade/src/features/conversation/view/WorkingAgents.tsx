@@ -1,6 +1,7 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 
+import { useDismiss } from "../../../ui/dismiss";
 import { ChevronDownIcon } from "../../../ui/icons";
 import { Presence } from "../../../ui/Presence";
 import { StatusRing } from "../../../ui/StatusRing";
@@ -33,9 +34,15 @@ export function WorkingAgents(props: {
   trailing?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  const place = useRef<HTMLDivElement>(null);
+  useDismiss(
+    place,
+    open,
+    useCallback(() => setOpen(false), []),
+  );
   const { shape } = props;
   return (
-    <div className={styles.place}>
+    <div ref={place} className={styles.place}>
       <div className={styles.row} role="status">
         <span className={styles.dot} aria-hidden="true" />
         {/* motion: Working status */}
