@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_c6d652b2723597d076e19d8f"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Open knowledge store migration: a restore resumes after any interruption, keeps rules stated meanwhile, and survives later edits to the files the cleanup changed; two processes writing the store at once lose neither rule"

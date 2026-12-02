@@ -9,8 +9,10 @@ import { FileSystemCas } from "@lervo/cas";
 import { SQLiteEventStore } from "@lervo/event-store-sqlite";
 import { applyInitPlan, createInitPlan, loadProjectManifest } from "@lervo/project";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
+import { sha256, type KnowledgeItemKind } from "@lervo/repository-knowledge";
 
 import type { KnowledgeStoreMigrationContext } from "../src/knowledge-store-migration-context.js";
+import { readKnowledgeStore, writeKnowledge } from "../src/knowledge-store.js";
 import type {
   KnowledgeStoreMigrationForge,
   KnowledgeStoreMigrationPullRequest,
@@ -66,13 +68,16 @@ export interface Fixture {
 export class FakeForge implements KnowledgeStoreMigrationForge {
   pulls: (KnowledgeStoreMigrationPullRequest & { head: string; base: string })[] = [];
   closed: { number: number; comment: string }[] = [];
+  /** The body of each pull request Lervo opened. */
+  bodies: string[] = [];
   async openPullRequests(head: string) {
     return this.pulls.filter((pull) => pull.head === head && pull.state === "open");
   }
   async pullRequest(head: string) {
     return this.pulls.filter((pull) => pull.head === head).at(-1) ?? null;
   }
-  async createPullRequest(input: { headBranch: string; baseBranch: string }) {
+  async createPullRequest(input: { headBranch: string; baseBranch: string; body: string }) {
+    this.bodies.push(input.body);
     const pull = {
       number: 100 + this.pulls.length,
       state: "open" as const,
@@ -167,4 +172,87 @@ export function remoteFile(remote: string, revision: string, path: string): stri
   } catch {
     return null;
   }
+}
+
+let requests = 0;
+
+/** One store write; `bytes: null` removes the item. */
+export async function storeWrite(
+  storage: KnowledgeStoreStorage,
+  origin: "owner" | "lervo",
+  changes: { itemId: string; kind: KnowledgeItemKind; bytes: Uint8Array | null }[],
+) {
+  requests += 1;
+  await writeKnowledge(storage, {
+    request: {
+      requestId: `kwr_${requests.toString(16).padStart(24, "0")}`,
+      origin,
+      baseVersion: readKnowledgeStore(storage).version,
+      afterRequestIds: [],
+      changes: changes.map((change) => ({
+        itemId: change.itemId,
+        kind: change.kind,
+        contentHash: change.bytes === null ? null : sha256(change.bytes),
+      })),
+    },
+    contents: new Map(
+      changes.flatMap((change) =>
+        change.bytes === null ? [] : [[sha256(change.bytes), change.bytes]],
+      ),
+    ),
+    writer: "local",
+  });
+}
+
+export const stated = `rule_${"c".repeat(24)}`;
+
+/** The text of an owner rule stated in the store after apply; `revision` makes each distinct. */
+export function statedText(revision: number, id = stated): Uint8Array {
+  return new TextEncoder().encode(
+    ruleText
+      .replaceAll(ruleId, id)
+      .replace("Keep replies short", `Stated later, revision ${revision}`),
+  );
+}
+
+export const statedPath = `docs/instructions/generated/${stated}.md`;
+
+export const extra = `rule_${"b".repeat(24)}`;
+export const extraPath = `docs/instructions/generated/${extra}.md`;
+
+/** Opens publication pull request #7, which adds one owner rule the base branch never had. */
+export async function publicationPullRequest({ checkout, forge }: Fixture): Promise<void> {
+  git(checkout, "checkout", "--quiet", "-b", "lervo/knowledge-outputs");
+  await write(
+    checkout,
+    extraPath,
+    ruleText.replaceAll(ruleId, extra).replace("Keep replies short", "Name the plan"),
+  );
+  git(checkout, "add", "-A");
+  git(checkout, "commit", "--quiet", "-m", "docs: apply an owner rule");
+  const head = git(checkout, "rev-parse", "HEAD").trim();
+  git(checkout, "push", "--quiet", "origin", "lervo/knowledge-outputs");
+  git(checkout, "checkout", "--quiet", "main");
+  // The publication branch's file leaves the owner's checkout with the branch switch.
+  forge.pulls.push({
+    number: 7,
+    state: "open",
+    headRevision: head,
+    mergeCommit: null,
+    url: "https://example.test/pull/7",
+    head: "lervo/knowledge-outputs",
+    base: "main",
+  });
+}
+
+/** Merges the latest pull request from `branch` into the remote base branch. */
+export function mergePull({ checkout, forge }: Fixture, branch: string): void {
+  git(checkout, "fetch", "--quiet", "origin", branch);
+  git(checkout, "merge", "--quiet", "--no-ff", "-m", `Merge ${branch}`, `origin/${branch}`);
+  const merge = git(checkout, "rev-parse", "HEAD").trim();
+  git(checkout, "push", "--quiet", "origin", "main");
+  Object.assign(forge.pulls.filter((pull) => pull.head === branch).at(-1)!, {
+    state: "merged",
+    mergeCommit: merge,
+  });
 }

@@ -19,6 +19,7 @@ import type {
   KnowledgeStoreMigrationPullRequest,
 } from "./knowledge-store-migration-forge.js";
 import {
+  KnowledgeStoreMigrationGitError,
   pushCleanupBranch,
   readBlobs,
   treeEntries,
@@ -163,7 +164,7 @@ export async function openKnowledgeCleanupPullRequest(input: {
   const existing = await input.forge.pullRequest(branch);
   if (existing !== null && existing.state !== "closed") return existing;
   const changes = await knowledgeCleanupChanges(input.repositoryRoot, input.plan);
-  await pushCleanupBranch({
+  const pushed = await pushCleanupBranch({
     repositoryRoot: input.repositoryRoot,
     remote: input.remote,
     baseRevision: input.plan.baseRevision,
@@ -177,6 +178,7 @@ export async function openKnowledgeCleanupPullRequest(input: {
     ].join("\n"),
     changes,
   });
+  if (pushed.commit === null) throw new KnowledgeStoreMigrationGitError("commit");
   return input.forge.createPullRequest({
     headBranch: branch,
     baseBranch: input.plan.baseBranch,
