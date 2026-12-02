@@ -8,7 +8,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { requireOwnerTerminal } from "../src/agent-memory-caller.js";
 import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
-import { PAUSED_SUMMARY } from "../src/room-envelope.js";
+import { envelopeText, LEGACY_PAUSED_SUMMARY } from "../src/room-envelope.js";
+import { LERVO_SENDER } from "../src/room-lervo-turn.js";
+import { loopSummaryMessage } from "../src/room-loop.js";
 import { queueTerminalOwnerTurn } from "../src/terminal-instruction-capture.js";
 
 // ADR-0693 decision 2: which owner turns are addressed to an agent, from its launch record.
@@ -83,10 +85,40 @@ describe("owner turns addressed to an agent (ADR-0693 decision 2)", () => {
   it("never addresses Lervo's paused-exchange summary", async () => {
     const root = await repository();
     await launch();
-    expect(await queue(root, PAUSED_SUMMARY)).toBe(true);
+    expect(await queue(root, LEGACY_PAUSED_SUMMARY)).toBe(true);
     const [queued] = await listQueuedInstructionCaptures(root);
     expect(queued?.addressedAgentId).toBeUndefined();
   });
+
+  it.each([true, false])(
+    "never addresses Lervo's summary of a stopped loop (no product owner: %s)",
+    async (noProductOwner) => {
+      const root = await repository();
+      await launch();
+      // As the exchange sends it: the loop's message in Lervo's own envelope.
+      const summary = envelopeText({
+        from: LERVO_SENDER,
+        role: "Coordination",
+        message: loopSummaryMessage({
+          reason: "loop",
+          agents: ["Noel", "Haru"],
+          turns: 6,
+          limit: 6,
+          sinceMs: 0,
+          anchors: ["#912"],
+          recent: [{ speaker: "Owner", text: "Ask me before you merge anything." }],
+          waiting: 1,
+          unread: [],
+          noProductOwner,
+        }),
+        recent: [],
+        reason: "lervo",
+      });
+      expect(await queue(root, summary)).toBe(true);
+      const [queued] = await listQueuedInstructionCaptures(root);
+      expect(queued?.addressedAgentId).toBeUndefined();
+    },
+  );
 
   it("addresses nothing, and lets no one act as the owner, when launch records cannot be read", async () => {
     const root = await repository();

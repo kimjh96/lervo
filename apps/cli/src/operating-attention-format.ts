@@ -44,6 +44,8 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
     `${item.path} · empty · ${Math.floor(item.ageSeconds / 60)} minutes old · since ${item.since}`,
   commitment_gate_unchecked: (item) =>
     `${item.reason} · ${item.count} unchecked turn end${item.count === 1 ? "" : "s"} · latest ${item.since}`,
+  room_exchange_held: (item) =>
+    `${item.workspaceId} · ${item.waiting} waiting${item.stopped === null ? "" : ` · ${item.stopped} stopped`} · since ${item.since}`,
   commitment_wake_unrecorded: (item) =>
     `${item.reason} · ${item.commitmentIds.length} holder${item.commitmentIds.length === 1 ? "" : "s"} not woken · since ${item.since} · latest ${item.lastAt}`,
   commitment_delivery_failed: (item) =>

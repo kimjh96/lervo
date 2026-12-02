@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import type { ConversationNote } from "../src/conversation-notes.js";
 import type { RoomEvent } from "../src/room-events.js";
-import { EXCHANGE_LIMIT, RoomRouter, type RoomContext } from "../src/room-router.js";
+import { RoomRouter, type RoomContext } from "../src/room-router.js";
 
 const team = [
   { agentId: "agt_elio", displayName: "Elio", roleName: "Product Owner" },
@@ -118,33 +118,6 @@ describe("routing between a conversation's agents", () => {
     room.sent("s-elio", answered.deliveries[0]?.deliveryId, []);
     // Elio owes Arin nothing, so telling the owner ends the exchange.
     expect(room.observe("s-elio", said("Arin says it is Canberra.")).deliveries).toEqual([]);
-  });
-
-  it("pauses at the exchange budget, asks the opener to summarize, and resumes on the owner's turn", () => {
-    const room = router();
-    room.sent("s-elio", undefined, owner("Discuss the plan."));
-    let paused: ReturnType<RoomRouter["observe"]> | undefined;
-    for (let turn = 0; turn <= EXCHANGE_LIMIT && paused === undefined; turn += 1) {
-      const [session, mention] = turn % 2 === 0 ? ["s-elio", "@Ciel"] : ["s-ciel", "@Elio"];
-      const answer = room.observe(session, said(`${mention} round ${turn}`));
-      if (
-        answer.events.some(
-          (event) => event.kind === "item" && event.content.kind === "lervo_notice",
-        )
-      )
-        paused = answer;
-      else
-        room.sent(session === "s-elio" ? "s-ciel" : "s-elio", answer.deliveries[0]?.deliveryId, []);
-    }
-    expect(paused?.events.at(-1)).toMatchObject({
-      content: { code: "room_paused", parameters: { limit: EXCHANGE_LIMIT } },
-    });
-    expect(paused?.deliveries.map((item) => item.agentId)).toEqual(["agt_elio"]);
-    expect(paused?.deliveries[0]?.text).toContain("Summarize the exchange for the owner");
-    // While paused, mentions deliver nothing; the owner's turn opens a new exchange.
-    expect(room.observe("s-ciel", said("@Elio one more")).deliveries).toEqual([]);
-    room.sent("s-elio", undefined, owner("Go on."));
-    expect(room.observe("s-elio", said("@Ciel continue")).deliveries).toHaveLength(1);
   });
 
   it("opens a conversation an agent started, which shows who started it and from where", () => {

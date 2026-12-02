@@ -23,6 +23,12 @@ export interface RoomReceipt {
   readonly mention: RoomMention;
 }
 
+/**
+ * The deepest depth a mention's record carries: schema 15 bounds it at 8, below the exchange's
+ * depth of 24 (ADR-0664), so a deeper chain records 8 instead of a record the store refuses.
+ */
+const RECORDED_DEPTH = 8;
+
 /** Where a conversation's records go, when the core resolved its repository. */
 interface RecordedConversation {
   readonly workspaceId: string;
@@ -58,7 +64,7 @@ export class RoomLedger {
           mentionId: mentionIdOf(mention.deliveryId),
           fromAgentId: mention.fromAgentId,
           toAgentId: mention.toAgentId,
-          depth: mention.depth,
+          depth: Math.min(mention.depth, RECORDED_DEPTH),
           occurredAt: this.at(),
         },
       },
@@ -113,7 +119,72 @@ export class RoomLedger {
     });
   }
 
-  /** Records an exchange the budget paused. */
+  /**
+   * Records a mention that will not be delivered: as `held_text_unreadable`, a held message whose
+   * text no transcript gave back after a restart, which Lervo's line replaced.
+   */
+  failed(mention: RoomMention, deliveryId: string, code: "held_text_unreadable"): void {
+    this.record(mention.repositoryRoot, [
+      {
+        type: "room.mention.failed",
+        payload: { mentionId: mentionIdOf(deliveryId), code, occurredAt: this.at() },
+      },
+    ]);
+  }
+
+  /** Records a delivery the exchange held instead of sending: its window was full, or a loop. */
+  held(
+    conversation: RecordedConversation,
+    hold: {
+      fromAgentId: string;
+      toAgentId: string;
+      reason: "window" | "loop" | "depth";
+      waitingCount: number;
+      coalesced: boolean;
+    },
+  ): void {
+    if (conversation.repositoryRoot === undefined) return;
+    this.record(conversation.repositoryRoot, [
+      {
+        type: "room.exchange.held",
+        payload: {
+          workspaceId: conversation.workspaceId,
+          ...hold,
+          waitingCount: Math.min(Math.max(hold.waitingCount, 1), 10_000),
+          occurredAt: this.at(),
+        },
+      },
+    ]);
+  }
+
+  /** Records held deliveries going out as one batch, or a stopped loop resuming. */
+  released(
+    conversation: RecordedConversation,
+    release: {
+      toAgentId: string | null;
+      releasedCount: number;
+      countedCount: number;
+      trigger: "window" | "owner" | "resume";
+      oldestHeldMs: number;
+    },
+  ): void {
+    if (conversation.repositoryRoot === undefined) return;
+    this.record(conversation.repositoryRoot, [
+      {
+        type: "room.exchange.released",
+        payload: {
+          workspaceId: conversation.workspaceId,
+          ...release,
+          releasedCount: Math.min(release.releasedCount, 1000),
+          countedCount: Math.min(release.countedCount, 10_000),
+          oldestHeldMs: Math.min(Math.max(release.oldestHeldMs, 0), 86_400_000),
+          occurredAt: this.at(),
+        },
+      },
+    ]);
+  }
+
+  /** Records a loop the exchange stopped in a conversation. */
   paused(
     conversation: RecordedConversation,
     pause: { agentTurnCount: number; limit: number; openerAgentId: string | null },

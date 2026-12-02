@@ -1,6 +1,6 @@
 import type { TurnSummary } from "@lervo/session-host-contract";
 import { type ReactNode, useCallback, useLayoutEffect, useState } from "react";
-import { FormattedMessage, useIntl } from "react-intl";
+import { FormattedMessage, type MessageDescriptor, useIntl } from "react-intl";
 
 import type { PreparedImage } from "../../../ports";
 import { InlineAlert } from "../../../ui/InlineAlert";
@@ -23,6 +23,10 @@ import { TurnSummariesProvider, type TurnWindow } from "./TurnSummariesProvider"
 import type { Mentionable } from "../model/mentionables";
 import type { RoomPause } from "../model/room-pause";
 
+/** The working line of a stopped loop; a core from before loops names no one to decide. */
+const pausedMessage = (pause: RoomPause): MessageDescriptor =>
+  pause.decider === null ? { id: "conversation.paused" } : { id: "conversation.pausedLoop" };
+
 /**
  * The conversation with its dock: the working line while the agent works, and the reply card.
  * Every conversation view renders through it, so a starting workspace and its session look the
@@ -34,7 +38,7 @@ export function ConversationPane(props: {
   line: readonly LineAgent[];
   /** Work the agents left running after their turns, shown quietly on the working line. */
   background?: BackgroundLine | null | undefined;
-  /** The exchange budget the agents wait at until the owner replies, while no work runs. */
+  /** The loop the agents stand stopped in until it resumes or the owner replies, while idle. */
   paused?: RoomPause | null | undefined;
   /** Where the reply card keeps its draft across reloads, when replies can be typed. */
   draftKey?: string | undefined;
@@ -127,8 +131,8 @@ export function ConversationPane(props: {
                         ) : shownPause === null ? null : (
                           <p className={styles.paused} role="status">
                             <FormattedMessage
-                              id="conversation.paused"
-                              values={{ limit: shownPause.limit }}
+                              {...pausedMessage(shownPause)}
+                              values={{ decider: shownPause.decider }}
                             />
                           </p>
                         )}

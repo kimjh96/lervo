@@ -6,7 +6,7 @@ Report weekly from ADR-0459 projections, per channel and agent:
 
 - Retrieval: hit precision at least 0.7 on conversation and supervision channels; miss rate below 0.1; stale-hit rate below 0.02.
 - Efficiency: tokens per successful outcome trend down over four weeks for one standing goal; no supervised run exceeds its reservation in flight.
-- Conversation: duplicate human-turn answers below 5 percent; exchange budget exhaustion visible every time.
+- Conversation: duplicate human-turn answers below 5 percent; every message the exchange budget holds, and every loop it stops, visible every time, and none dropped ([ADR-0697](../../decisions/coordination/conversations/agent-organization/0697-hold-over-the-exchange-budget-and-stop-loops-by-evidence.md)).
 - Knowledge: at least 90 percent of per-change jobs reach `current`; zero generated review sources.
 - Replicas: at most one attention item per divergence identity; zero silent repeats.
 - Proxy settlements: 100 percent within mandate scope, each with a recorded decision event.

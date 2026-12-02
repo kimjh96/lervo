@@ -183,3 +183,23 @@ export async function readDocumentFreshnessAttention(
 ): Promise<DocumentFreshnessAttentionInput | null> {
   return documentFreshnessAttentionSources(root, now).catch(() => null);
 }
+
+/** What held freshness work waits on: the next cross-check, or the retry its backoff names. */
+export function documentFreshnessStep(
+  item: DocumentFreshnessCandidateAttentionItemV1 | DocumentFreshnessBlockedAttentionItemV1,
+) {
+  const actor = "resident freshness cycle";
+  return item.kind === "document_freshness_candidate"
+    ? {
+        actor,
+        waitingSince: item.createdAt ?? null,
+        recommendation: "Retry the cross-check and apply what it agrees",
+        inspectCommand: `lervo knowledge freshness review ${item.candidateId}`,
+      }
+    : {
+        actor,
+        waitingSince: item.since,
+        recommendation: `Retry with backoff at ${item.retryAt}`,
+        inspectCommand: "lervo knowledge freshness status",
+      };
+}
