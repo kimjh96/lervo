@@ -40,7 +40,14 @@ The owner's words are the pass conditions.
 
 **Rule 2. Work that does not move goes one step up.** When a turn ends without a result or is cut off, the same agent gets the record once more. If that brings no new commit and no result either, the record goes to whoever asked for it. If they do not move it, it goes to whoever asked them. At the top it stays in the owner's list and calls nobody. Asking again, or sending back again, with nothing new since the last time also goes one step up. There are only so many steps, so nothing is counted.
 
-A new commit, a result, or a result from work under the record is "new". A record that waits for work under it has not stopped. Neither has a turn whose command still runs in the background. A question to the owner waits in the owner's list, and the answer goes to the worker.
+A commit of the agent's own that changes files, a result, or a result from work under the record is "new". An empty commit or a merge is not. A record that waits for work under it has not stopped. Neither has a turn whose command still runs in the background.
+
+Two things are not stopping, and nothing goes up for them:
+
+- **The owner pressed stop.** That agent starts nothing in that conversation, not even for a result it waited for, until the owner writes there again.
+- **The provider's usage limit is reached.** The record stays where it is and goes on at the reset time the provider names. When it names none, it goes on when that provider next completes a turn on this host, or when the owner writes.
+
+A question to the owner waits in the owner's list, and the answer goes to the worker.
 
 ### The record
 
@@ -90,7 +97,7 @@ Nothing is counted.
 - Every change names the revision it was made from; one made from an old copy is refused. Assigning on is one write, so there is never a moment with two workers or none.
 - A conversation with open records cannot be closed by an agent. When the owner removes one, or an agent retires, its records go to their requesters in that same write; if the requester is gone too, to the conversation's lead.
 - Records are events, so a restart loses nothing. A call's ID comes from the record and its revision, so it is delivered once. A turn cut off by a restart follows rule 2.
-- Committing the event notifies the core (ADR-0602). Each notice, and each start, looks at **all** calls not yet delivered, so a missed notice is made up by the next. There is no timer. A call no session can take waits until one starts, and the owner's list shows it.
+- Committing the event notifies the core (ADR-0602). Each notice, and each start, looks at **all** calls not yet delivered, so a missed notice is made up by the next. The only timer is the reset time of a usage limit. A call no session can take waits until one starts, and the owner's list shows it.
 
 ## The seven items
 

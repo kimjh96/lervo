@@ -15,7 +15,7 @@ All at the next event schema version.
 | `plan.work.called`  | `itemId`, `revision`, `providerSessionDigest`, `occurredAt`                                  | A restart cannot tell which calls were delivered   |
 | `plan.work.adopted` | What was read and written, by kind, and digests of the old sources                           | Nobody can tell whether the old records have moved |
 
-`cause` is `assigned`, `added` (an owner message joined it), `done`, `asked`, `answered`, `returned`, `again` (once more), `up`, `dropped`, or `closed`. Closing writes `plan.item.closed` as today. `agent.commitment.*`, `room.mention.*`, and `room.exchange.*` stay readable and are no longer written.
+`cause` is `assigned`, `added` (an owner message joined it), `done`, `asked`, `answered`, `returned`, `again` (once more), `up`, `stopped` (by the owner), `limited`, `resumed`, `dropped`, or `closed`. Closing writes `plan.item.closed` as today. `agent.commitment.*`, `room.mention.*`, and `room.exchange.*` stay readable and are no longer written.
 
 **Privacy.** `title` and `doneWhen` pass the sanitizer plan titles pass today. Agents are IDs. Message text stays in the transcripts and is found by its digest.
 
@@ -122,12 +122,14 @@ Turns the owner started are not among the 860. Of the owner's 44 in this project
 3. **Random commands.** 10,000 sequences, two processes writing, one killed at every write: `with` is always one side, no circle, nothing goes upward, every open record reaches an agent or the owner, and one conversation works on each.
 4. **Restart and lost notices** in every state: each call is delivered once.
 5. **No GitHub.** Every test runs with a `gh` that fails the test when started, network sockets refused, and no remote. A second test reads the imports: no module of this flow or of memory reaches the forge.
-6. **No polling.** No timer while nothing changes (ADR-0602).
+6. **No polling.** No timer while nothing changes (ADR-0602), except the one reset time of a usage limit.
 7. **Moving** a copy of this Mac's stores, with a write and an owner message during each step, and a kill after each: number and content match, twice is the same, no turn starts.
 8. **Several things at once.** The owner gives several pieces of work in one message and does not speak again: all are done.
 9. **A short question** uses one turn, and the count of forgotten "done" is reported.
-10. **Rule 2.** An agent that stops, a requester that stays silent, a question asked twice, and a result sent back twice with nothing new each go up, and end in the owner's list.
+10. **Rule 2.** An agent that stops, a requester that stays silent, a question asked twice, and a result sent back twice with nothing new each go up, and end in the owner's list. An empty commit and a merge change nothing in that.
 11. **Work without a commit** closes with what really ended it, the final message, and no commit or release is asked for.
 12. **Work given to oneself** closes without a call.
 13. **Nearly the same request** makes a second record; an identical one does not.
-14. **Settings.** A user's command on the same line, in the same group, and a comment all survive byte for byte.
+14. **The owner's stop.** Nothing starts for that agent in that conversation, also after a restart and when a result under it arrives, until the owner writes there.
+15. **A usage limit** in a turn, in the turn given once more, and for every agent at once: no record moves up, and each goes on once at the reset, also after a restart.
+16. **Settings.** A user's command on the same line, in the same group, and a comment all survive byte for byte.
