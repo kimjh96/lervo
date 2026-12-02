@@ -7,6 +7,7 @@ import { parseArgs } from "node:util";
 
 import type { KnowledgeGateAction } from "./knowledge-action-gate.js";
 import { checkKnowledgeAction, recordFailedOpenCheck } from "./knowledge-gate-check.js";
+import { heldOwnerRuleDeletion } from "./knowledge-rule-deletion-gate.js";
 import type { CliIo } from "./types.js";
 
 /** The exit status that holds the action; every other status lets it run. */
@@ -42,6 +43,13 @@ export async function runKnowledgeGate(
   }
   const workingDirectory = resolve(io.cwd, parsed.values.root ?? ".");
   try {
+    if (action === "commit") {
+      const deletion = await heldOwnerRuleDeletion(workingDirectory, environment);
+      if (deletion !== null) {
+        io.stderr(`${deletion}\n`);
+        return GATE_HELD_EXIT;
+      }
+    }
     const checked = await checkKnowledgeAction({
       workingDirectory,
       action,
