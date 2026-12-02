@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_3df6fc1f9f4e2a2c56666dc3"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Add the conversation sweep's retiring and retired marks to hosted launch records, kept apart from the owner's retiredAt, with the restore data a join needs."

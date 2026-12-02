@@ -9,11 +9,14 @@ import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import { knowledgeAuthority } from "@lervo/repository-knowledge";
 import {
   agedDocumentProposals,
+  DocumentProposalBaseUnresolved,
   inspectDocumentProposals,
   readKnowledgeStore,
 } from "@lervo/repository-knowledge-runtime";
 
 import { readProposalGateState, type UncheckedProposalGate } from "./knowledge-proposal-state.js";
+
+const BASE_UNRESOLVED = "proposal_base_ref_unresolved";
 
 export interface KnowledgeProposalAttentionInput {
   aged: { count: number; since: string } | null;
@@ -23,7 +26,9 @@ export interface KnowledgeProposalAttentionInput {
 /**
  * What attention reads: the checkout's aged proposals, and the unchecked gate. A store that does not
  * open or read reports no aged item here; convergence and the gate each report that store. A gate
- * state that does not read is itself an unchecked gate.
+ * state that does not read is itself an unchecked gate. A base branch `origin` does not name is
+ * reported here too, so a checkout where no commit gate or `Stop` ran still shows it
+ * (pli_b48b4f9e).
  */
 export async function readKnowledgeProposalAttention(
   evidenceRoot: string,
@@ -39,6 +44,7 @@ export async function readKnowledgeProposalAttention(
       count: 1,
     }),
   );
+  let baseUnresolved = false;
   const aged = await openKnowledgeStoreStorage(evidenceRoot)
     .then(
       async (storage) => {
@@ -50,6 +56,10 @@ export async function readKnowledgeProposalAttention(
           const { proposals } = await inspectDocumentProposals(storage, executionRoot);
           const found = agedDocumentProposals(proposals, now);
           return found.length === 0 ? null : { count: found.length, since: found[0]!.storedAt };
+        } catch (error) {
+          if (!(error instanceof DocumentProposalBaseUnresolved)) throw error;
+          baseUnresolved = true;
+          return null;
         } finally {
           await storage.close();
         }
@@ -58,7 +68,22 @@ export async function readKnowledgeProposalAttention(
     )
     // An inspection that fails reports no aged item; the gate reports the store it cannot read.
     .catch(() => null);
-  return { aged, unchecked };
+  // A gate that recorded its own miss already names it; otherwise the base is reported as observed.
+  const observed: UncheckedProposalGate | null = baseUnresolved
+    ? {
+        since: now.toISOString(),
+        lastAt: now.toISOString(),
+        reason: BASE_UNRESOLVED,
+        count: 1,
+      }
+    : null;
+  return { aged, unchecked: unchecked ?? observed };
+}
+
+function uncheckedInstruction(unchecked: UncheckedProposalGate): string {
+  if (unchecked.reason === BASE_UNRESOLVED)
+    return `Lervo debt: origin names no default branch in this checkout (${BASE_UNRESOLVED}, seen ${unchecked.since}), so no stored document proposal is offered, settled, or aged here. \`git remote set-head origin --auto\` or a fetch of origin's default branch clears it.`;
+  return `Lervo debt: ${unchecked.count} proposal check${unchecked.count === 1 ? "" : "s"} at the commit gate or Stop could not finish (${unchecked.reason}) since ${unchecked.since}; nothing was offered or passed as checked. The next check that finishes clears this.`;
 }
 
 export function knowledgeProposalAttentionItems(
@@ -93,7 +118,7 @@ export function knowledgeProposalAttentionItems(
       actionOwner: "agent",
       requiresUserAction: false,
       blocking: false,
-      instruction: `Lervo debt: ${input.unchecked.count} proposal check${input.unchecked.count === 1 ? "" : "s"} at the commit gate or Stop could not finish (${input.unchecked.reason}) since ${input.unchecked.since}; nothing was offered or passed as checked. The next check that finishes clears this.`,
+      instruction: uncheckedInstruction(input.unchecked),
     });
   return items;
 }

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_4d7eb07844b7db22570eb2f0"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Record what an agent's commitment waits on, with ADR-0696's event names, and derive whether it is actionable (ADR-0693)."

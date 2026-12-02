@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_dfcab002e288cca864660161"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Deliver agent memory to its own agent's sessions and recall it by anchor or subject; add `lervo agent memory show` and `recall` (ADR-0693)."

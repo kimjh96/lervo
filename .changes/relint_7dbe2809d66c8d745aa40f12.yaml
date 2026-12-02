@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_7dbe2809d66c8d745aa40f12"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Add the conversation sweep runner, its host-local cleanup report, three operating attention kinds for removed, kept, and degraded sweeps, and lervo workspace sweep acknowledge."

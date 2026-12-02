@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_825ced67a562578902d302d9"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Claims: refuse a git push or a detached switch onto a branch another live conversation holds, and a push that would drop commits its worktree never had; a branch check that cannot finish goes ahead with a notice and is checked at the next call."

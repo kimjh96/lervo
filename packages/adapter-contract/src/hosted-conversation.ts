@@ -178,6 +178,22 @@ export function reportsActivity(
   return typeof (decoder as Partial<HostedActivityReporting>).takeActivity === "function";
 }
 
+/**
+ * A decoder whose provider repeats each message it receives, which proves that the message reached
+ * it. A provider that repeats nothing does not implement it, and proves nothing.
+ */
+export interface HostedReceiptReporting {
+  /** The texts of the messages the provider repeated since the last call, oldest first. */
+  takeReceived(): readonly string[];
+}
+
+/** Whether `decoder`'s provider repeats the messages it receives. */
+export function reportsReceipts(
+  decoder: HostedStreamDecoder,
+): decoder is HostedStreamDecoder & HostedReceiptReporting {
+  return typeof (decoder as Partial<HostedReceiptReporting>).takeReceived === "function";
+}
+
 /** A hosted-session adapter whose provider supports the native conversation. */
 export interface HostedStreamDecoding {
   createStreamDecoder(): HostedStreamDecoder;

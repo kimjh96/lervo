@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_b491d4d5fbe648aef542f1e7"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Drop an event resume retry whose wait the holder closed or changed, so no stale line reaches the holder."

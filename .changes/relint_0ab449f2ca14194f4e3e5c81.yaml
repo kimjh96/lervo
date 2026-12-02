@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_0ab449f2ca14194f4e3e5c81"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A refused branch push names the holding session by its Lervo session label, and hosted sessions carry that label, so two sessions of one agent are told apart"
