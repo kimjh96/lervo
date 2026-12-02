@@ -12,7 +12,7 @@ This list says what to do with everything that depends on the Hub. It starts fro
 - **7 more packages only serve commands that come from the Hub.** They are 86 files and 8,957 lines. Sena's list and the first scan did not mark them for removal.
 - **The hard part is not deleting. It is the Node.** Today a Node cannot start without a Hub.
 - **Nobody removes code yet.** Orin must accept this list, and Sena must report on #921 that the Hub is stopped.
-- **lervo still uses the Hub.** argo has switched to `standalone`, but its first cycle is **not confirmed** yet. The Hub may stop only after both are detached.
+- **lervo still uses the Hub.** argo has left it and is `standalone`. Its first cycle ran, and ended with the same error as before the detach. The Hub may stop only after both are detached.
 - **Stopping the Hub waits for no release.** Sena detaches both projects by hand, with steps approved on #921.
 
 ## Files
