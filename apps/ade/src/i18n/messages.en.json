@@ -723,6 +723,10 @@
     "defaultMessage": "Recorded what a commitment waits on",
     "description": "What Lervo did when the agent ran `lervo agent commitment wait`, as a quiet line in the conversation."
   },
+  "lervo.command.agent.commitment.withdraw": {
+    "defaultMessage": "Withdrew a commitment captured by mistake",
+    "description": "What Lervo did when the agent ran `lervo agent commitment withdraw`: a commitment Lervo captured from one of its turns was not one, so the agent closed it. A quiet line in the conversation."
+  },
   "lervo.command.agent.context.handoff": {
     "defaultMessage": "Handed off an agent's context",
     "description": "What Lervo did when the agent ran `lervo agent context handoff`, as a quiet line in the conversation."
