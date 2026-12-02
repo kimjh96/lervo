@@ -231,13 +231,41 @@ describe("the knowledge store (schemas 19 through 21, ADR-0687, ADR-0693)", () =
         );
   });
 
-  it("adds only ADR-0696's and the exchange hold's types at 21, so a writer keeps every type it wrote", () => {
+  it("adds the memory effect record, ADR-0696's, and the exchange hold's types at 21, so a writer keeps every type 20 wrote", () => {
     expect(agentMemoryEventSchemaVersion).toBe(21);
     expect(eventTypesV21).toEqual([
       ...eventTypesV20,
+      "knowledge.memory.effect_recorded",
       ...agentCommitmentEventTypes,
       ...roomExchangeHoldEventTypes,
     ]);
+  });
+
+  it("records a memory entry's effect only from 21, by identifiers and outcomes alone", () => {
+    const effect = {
+      itemId: `memory_${"f".repeat(24)}`,
+      agentId,
+      sessionDigest: digest("7"),
+      workDigest: digest("8"),
+      checks: "failed",
+      corrected: true,
+      reverted: false,
+      occurredAt,
+    };
+    expect(
+      validateSchema("event", envelope("knowledge.memory.effect_recorded", 21, effect)).valid,
+    ).toBe(true);
+    expect(
+      validateSchema("event", envelope("knowledge.memory.effect_recorded", 20, effect)).valid,
+    ).toBe(false);
+    const sanitized = sanitizeEventPayload("knowledge.memory.effect_recorded", {
+      ...effect,
+      text: "Merged it.",
+    });
+    expect(sanitized.payload).toEqual(effect);
+    expect(() =>
+      sanitizeEventPayload("knowledge.memory.effect_recorded", { ...effect, checks: "flaky" }),
+    ).toThrow();
   });
 
   it("lets a writer move from 16 to 20 directly: 20 holds every type 17 and 18 added", () => {

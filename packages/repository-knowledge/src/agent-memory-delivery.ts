@@ -87,6 +87,11 @@ export function agentMemoryAnchorView(
   return views.includes("unknown") ? "unknown" : "current";
 }
 
+/** Whether evidence put the entry to rest (ADR-0693 decision 5); it is never delivered. */
+function dormant(entry: AgentMemoryEntry): boolean {
+  return (entry.dormant ?? null) !== null;
+}
+
 /**
  * Session start: subject lines only, open commitments first, then entries from the session's own
  * conversation, then the newest. They fill `share` characters, never past `characterLimit`.
@@ -104,10 +109,11 @@ export function selectAgentMemoryAtStart(input: {
    */
   checkWait?: (stored: { itemId: string; entry: AgentMemoryEntry }) => AgentMemoryWaitCheck;
 }): AgentMemorySelection {
-  if (input.entries.length === 0) return EMPTY;
+  const awake = input.entries.filter((stored) => !dormant(stored.entry));
+  if (awake.length === 0) return EMPTY;
   const checkWait = input.checkWait ?? noAgentMemoryWaitCheck;
   const checks = new Map<string, AgentMemoryWaitCheck | null>();
-  for (const stored of input.entries) {
+  for (const stored of awake) {
     const wait = stored.entry.kind === "commitment" ? (stored.entry.waitsOn ?? null) : null;
     checks.set(stored.itemId, wait === null ? null : checkWait(stored));
   }
@@ -124,7 +130,7 @@ export function selectAgentMemoryAtStart(input: {
         : input.conversationId !== null && stored.entry.workspaceId === input.conversationId
           ? 2
           : 3;
-  const ordered = [...input.entries].sort(
+  const ordered = [...awake].sort(
     (left, right) => rank(left) - rank(right) || right.version - left.version,
   );
   const limit = Math.min(input.share ?? AGENT_MEMORY_START_SHARE, input.characterLimit);
@@ -223,6 +229,7 @@ export function selectAgentMemoryForAction(input: {
 }): AgentMemorySelection {
   const chosen = input.entries.filter(
     (stored) =>
+      !dormant(stored.entry) &&
       input.delivered[stored.itemId] !== stored.contentHash &&
       scopeMatches(stored.entry, input.trigger),
   );
@@ -280,7 +287,9 @@ export function selectAgentMemoryRecall(input: {
       .filter((token) => token !== ""),
   );
   const chosen = input.entries
-    .filter((stored) => input.delivered[stored.itemId] !== stored.contentHash)
+    .filter(
+      (stored) => !dormant(stored.entry) && input.delivered[stored.itemId] !== stored.contentHash,
+    )
     .filter(
       (stored) =>
         tokens.has(stored.entry.subject) ||
@@ -316,7 +325,10 @@ export function selectAgentMemoryHandoff(input: {
   );
   const chosen = input.entries
     .filter(
-      (stored) => input.delivered[stored.itemId] === undefined && !heldAgainstCanon(stored.entry),
+      (stored) =>
+        input.delivered[stored.itemId] === undefined &&
+        !heldAgainstCanon(stored.entry) &&
+        !dormant(stored.entry),
     )
     .filter(
       (stored) =>
