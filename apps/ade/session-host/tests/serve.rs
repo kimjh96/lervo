@@ -8,8 +8,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use lervo_session_core::ports::{
-    ChangeSink, CommandOutcome, ConversationMode, Core, Decoded, Failure, FailureCode, Launch,
-    ListChange, RoomDelivery, StreamDecoder, TranscriptPage,
+    ChangeSink, CommandOutcome, ConversationMode, Core, Decoded, DeliveredTurn, Failure,
+    FailureCode, Launch, ListChange, RoomDelivery, StreamDecoder, TranscriptPage,
 };
 use lervo_session_core::status::SessionEvent;
 use lervo_session_core::transcript::{Content, Input, NoticeValue};
@@ -45,6 +45,9 @@ static RUNNING: std::sync::Mutex<Vec<(String, Vec<String>)>> = std::sync::Mutex:
 /// The delivery each turn the decoder sent as a delivery carried, so a test can tell it from the
 /// owner's typed turn, which carries none.
 static DELIVERED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// Whether the fake core answers for no `dlv_out_` delivery.
+static OUTAGE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 /// The exits that sessions reported to the fake core, by session.
 static EXITS: std::sync::Mutex<Vec<(String, Option<u8>)>> = std::sync::Mutex::new(Vec::new());
@@ -87,8 +90,31 @@ impl StreamDecoder for LineDecoder {
     }
 
     /// A delivered turn shows as its sender's message, as the core decodes it.
-    async fn send_delivery(&mut self, text: &str, delivery_id: &str) -> (Vec<u8>, Vec<Decoded>) {
-        DELIVERED.lock().unwrap().push(delivery_id.to_owned());
+    async fn send_delivery(&mut self, text: &str, delivery_id: &str) -> DeliveredTurn {
+        let asked = {
+            let mut delivered = DELIVERED.lock().unwrap();
+            delivered.push(delivery_id.to_owned());
+            delivered.iter().filter(|sent| *sent == delivery_id).count()
+        };
+        let notice = || {
+            Decoded::Conversation(Input::Item {
+                content: Content::LervoNotice {
+                    code: "core_link_unavailable".to_owned(),
+                    parameters: std::collections::BTreeMap::new(),
+                },
+                created_at_ms: 1,
+            })
+        };
+        // The core refuses these the first time, and answers for none of the others while silent.
+        if asked == 1 && matches!(delivery_id, "dlv_silent_1" | "dlv_silent_2") {
+            return DeliveredTurn::Refused(vec![notice()]);
+        }
+        if delivery_id.starts_with("dlv_stuck_")
+            || (delivery_id.starts_with("dlv_out_")
+                && OUTAGE.load(std::sync::atomic::Ordering::SeqCst))
+        {
+            return DeliveredTurn::Unanswered(vec![notice()]);
+        }
         let shown = Decoded::Conversation(Input::Item {
             content: Content::PeerMessage {
                 from: "Elio".to_owned(),
@@ -96,7 +122,7 @@ impl StreamDecoder for LineDecoder {
             },
             created_at_ms: 1,
         });
-        (format!("{text}\n").into_bytes(), vec![shown])
+        DeliveredTurn::Encoded(format!("{text}\n").into_bytes(), vec![shown])
     }
 
     async fn output(&mut self, bytes: &[u8]) -> Vec<Decoded> {
@@ -197,6 +223,43 @@ impl StreamDecoder for LineDecoder {
                     _ => decoded.extend([
                         to_arin("dlv_lost_2", "two", silent),
                         to_arin("dlv_lost_3", "three", silent),
+                    ]),
+                }
+            }
+            // Three deliveries at once, the first of which joins Arin: `out` and `stuck`.
+            if reply == "out" || reply == "stuck" || reply == "stuck-again" {
+                let room = reply.trim_end_matches("-again");
+                decoded.extend(["one", "two", "three"].map(|text| {
+                    Decoded::Delivery(RoomDelivery {
+                        delivery_id: format!("dlv_{room}_{text}"),
+                        workspace_id: format!("wks_{room}"),
+                        agent_id: "agt_arin".to_owned(),
+                        session_id: (text != "one").then(|| format!("ses_{room}_arin")),
+                        source_session_id: None,
+                        text: text.to_owned(),
+                    })
+                }));
+            }
+            // The core refuses the first and the second delivery the first time; each
+            // is then offered again.
+            if let Some(turn) = reply.strip_prefix("silent-") {
+                let to_arin = |delivery: &str, text: &str, session: Option<&str>| {
+                    Decoded::Delivery(RoomDelivery {
+                        delivery_id: delivery.to_owned(),
+                        workspace_id: "wks_silent".to_owned(),
+                        agent_id: "agt_arin".to_owned(),
+                        session_id: session.map(str::to_owned),
+                        source_session_id: None,
+                        text: text.to_owned(),
+                    })
+                };
+                let arin = Some("ses_silent_arin");
+                match turn {
+                    "1" => decoded.push(to_arin("dlv_silent_1", "one", None)),
+                    "1-again" => decoded.push(to_arin("dlv_silent_1", "one", arin)),
+                    _ => decoded.extend([
+                        to_arin("dlv_silent_2", "two", arin),
+                        to_arin("dlv_silent_3", "three", arin),
                     ]),
                 }
             }
@@ -390,6 +453,21 @@ impl Core for FakeCore {
                 ConversationMode::Native,
                 "while read line; do printf 'reply:%s\\n' \"$line\"; done",
             ),
+            "wks_silent" => (
+                "ses_silent_lead",
+                ConversationMode::Native,
+                "while read line; do printf 'reply:%s\\n' \"$line\"; done",
+            ),
+            "wks_out" => (
+                "ses_out_lead",
+                ConversationMode::Native,
+                "while read line; do printf 'reply:%s\\n' \"$line\"; done",
+            ),
+            "wks_stuck" => (
+                "ses_stuck_lead",
+                ConversationMode::Native,
+                "while read line; do printf 'reply:%s\\n' \"$line\"; done",
+            ),
             "wks_repeat" => (
                 "ses_repeat_lead",
                 ConversationMode::Native,
@@ -507,6 +585,9 @@ impl Core for FakeCore {
         let session_id = match text("workspaceId").as_str() {
             "wks_started" => "ses_started",
             "wks_opened" => "ses_opened",
+            "wks_silent" => "ses_silent_arin",
+            "wks_out" => "ses_out_arin",
+            "wks_stuck" => "ses_stuck_arin",
             "wks_repeat" => "ses_repeat_arin",
             // Arin's first session there never answers; a join after it starts another.
             "wks_lost" => {
@@ -1621,6 +1702,161 @@ async fn gives_a_delivery_again_when_its_session_ended_before_writing_it() {
         [1, 1, 1]
     );
 
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn gives_a_delivery_again_when_the_core_refused_it() {
+    let directory = tempfile::tempdir().unwrap();
+    let (layout, stop, serving) = started(directory.path().join("host")).await;
+    let mut client = Client::connect(&layout).await;
+    client
+        .send(json!({"kind": "session.open", "requestId": "req_1", "workspaceId": "wks_silent"}))
+        .await;
+    let HostMessage::SessionOpenedMessage(_) = client.next_message().await else {
+        panic!("expected session.opened")
+    };
+    let lead_says = |text: &'static str| json!({"kind": "session.send", "requestId": "req_2", "sessionId": "ses_silent_lead", "text": text});
+    let written = |items: Vec<String>| {
+        let peers = items.into_iter().filter(|item| item.starts_with("peer:"));
+        peers.collect::<Vec<_>>()
+    };
+    // The turn Arin joins with is not written, and reaches Arin when it is offered again.
+    client.send(lead_says("silent-1")).await;
+    let first = conversation_with(&mut client, "ses_silent_arin", 1).await;
+    assert_eq!(written(first), Vec::<String>::new());
+    client.send(lead_says("silent-1-again")).await;
+    let items = conversation_with(&mut client, "ses_silent_arin", 3).await;
+    assert_eq!(written(items), ["peer:Elio:one"]);
+
+    // The second is not written either. The third, which waits behind it, still goes out.
+    client.send(lead_says("silent-2")).await;
+    let items = conversation_with(&mut client, "ses_silent_arin", 6).await;
+    assert_eq!(written(items), ["peer:Elio:one", "peer:Elio:three"]);
+
+    // Offered again, the unwritten one reaches Arin and the written one is ignored.
+    client.send(lead_says("silent-2-again")).await;
+    let items = conversation_with(&mut client, "ses_silent_arin", 8).await;
+    assert_eq!(
+        written(items),
+        ["peer:Elio:one", "peer:Elio:three", "peer:Elio:two"]
+    );
+    let asked = |delivery: &str| {
+        let delivered = DELIVERED.lock().unwrap();
+        delivered.iter().filter(|sent| *sent == delivery).count()
+    };
+    assert_eq!(
+        ["dlv_silent_1", "dlv_silent_2", "dlv_silent_3"].map(asked),
+        [2, 2, 1]
+    );
+
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn keeps_waiting_deliveries_in_order_until_the_core_answers() {
+    let directory = tempfile::tempdir().unwrap();
+    let (layout, stop, serving) = started(directory.path().join("host")).await;
+    let mut client = Client::connect(&layout).await;
+    client
+        .send(json!({"kind": "session.open", "requestId": "req_1", "workspaceId": "wks_out"}))
+        .await;
+    let HostMessage::SessionOpenedMessage(_) = client.next_message().await else {
+        panic!("expected session.opened")
+    };
+    client
+        .send(json!({"kind": "session.send", "requestId": "req_2", "sessionId": "ses_out_lead", "text": "out"}))
+        .await;
+    // The core is asked again, only for the first, and the reason shows once.
+    let asked = |delivery: &str| {
+        let delivered = DELIVERED.lock().unwrap();
+        delivered.iter().filter(|sent| *sent == delivery).count()
+    };
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while asked("dlv_out_one") < 2 {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the core is asked again without another event");
+    assert_eq!(["dlv_out_two", "dlv_out_three"].map(asked), [0, 0]);
+    let during = conversation_of(&mut client, "ses_out_arin").await;
+    assert_eq!(during.len(), 1, "{during:?}");
+    assert!(during[0].contains("core_link_unavailable"), "{during:?}");
+
+    // Once the core answers, all three go out in order, each once.
+    OUTAGE.store(false, std::sync::atomic::Ordering::SeqCst);
+    let mut after = Vec::new();
+    for _ in 0..4 {
+        after = conversation_with(&mut client, "ses_out_arin", 7).await;
+        if after.len() >= 7 {
+            break;
+        }
+    }
+    assert_eq!(
+        after[1..],
+        [
+            "peer:Elio:one",
+            "agent:one",
+            "peer:Elio:two",
+            "agent:two",
+            "peer:Elio:three",
+            "agent:three"
+        ]
+    );
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stops_a_session_whose_deliveries_the_core_does_not_answer_for() {
+    let directory = tempfile::tempdir().unwrap();
+    let (layout, stop, serving) = started(directory.path().join("host")).await;
+    let mut client = Client::connect(&layout).await;
+    client
+        .send(json!({"kind": "session.open", "requestId": "req_1", "workspaceId": "wks_stuck"}))
+        .await;
+    let HostMessage::SessionOpenedMessage(_) = client.next_message().await else {
+        panic!("expected session.opened")
+    };
+    let lead_says = |text: &'static str| json!({"kind": "session.send", "requestId": "req_2", "sessionId": "ses_stuck_lead", "text": text});
+    client.send(lead_says("stuck")).await;
+    assert_eq!(
+        conversation_with(&mut client, "ses_stuck_arin", 1)
+            .await
+            .len(),
+        1
+    );
+    client
+        .send(json!({"kind": "session.stop", "requestId": "req_3", "sessionId": "ses_stuck_arin"}))
+        .await;
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !EXITS
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(session, _)| session == "ses_stuck_arin")
+        {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the session stops");
+    // Its deliveries count as not written, so an offer of one joins Arin again.
+    client.send(lead_says("stuck-again")).await;
+    let joins = || {
+        let joins = JOINS.lock().unwrap();
+        joins.iter().filter(|join| join.0 == "wks_stuck").count()
+    };
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while joins() < 2 {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the delivery is performed again");
     stop.send(()).unwrap();
     serving.await.unwrap().unwrap();
 }

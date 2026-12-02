@@ -122,6 +122,7 @@ impl<D: StreamDecoder> Prepared<D> {
             initial_delivery,
             in_turn: false,
             waiting: VecDeque::new(),
+            retry: None,
             first_turn: FirstTurn::default(),
         };
         tokio::spawn(actor.run(self.process, commands));

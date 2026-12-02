@@ -6,7 +6,7 @@
 
 use lervo_core_link::CoreLink;
 use lervo_session_core::ports::{
-    ConversationMode, Core, Decoded, FailureCode, ListChange, StreamDecoder,
+    ConversationMode, Core, Decoded, DeliveredTurn, FailureCode, ListChange, StreamDecoder,
 };
 use lervo_session_core::signals::{BackgroundCounts, BackgroundKind, BackgroundTask, TurnActivity};
 use lervo_session_core::status::SessionEvent;
@@ -42,6 +42,14 @@ fn arguments(instruction: &str) -> Map<String, Value> {
         unreachable!()
     };
     map
+}
+
+/// The bytes and what to show of a delivered turn the core answered for.
+fn encoded(turn: DeliveredTurn) -> (Vec<u8>, Vec<Decoded>) {
+    match turn {
+        DeliveredTurn::Encoded(bytes, shown) => (bytes, shown),
+        other => panic!("expected an encoded turn, got {other:?}"),
+    }
 }
 
 #[tokio::test]
@@ -942,9 +950,11 @@ async fn routes_mentions_only_through_a_process_that_advertised_deliveries() {
             .launch
             .unwrap();
         let mut decoder = core.decoder(&launch);
-        let (input, _) = decoder
-            .send_delivery("[Lervo room] From Ciel (Developer):\nhi", "dlv_1")
-            .await;
+        let (input, _) = encoded(
+            decoder
+                .send_delivery("[Lervo room] From Ciel (Developer):\nhi", "dlv_1")
+                .await,
+        );
         assert!(!input.is_empty(), "{release}: the decoder did not open");
         let opened = collected(&reports, "decoder.open");
         assert_eq!(
@@ -998,9 +1008,11 @@ async fn opens_a_decoder_routed_again_on_the_process_that_replaced_a_crashed_one
         .unwrap_err();
     assert_eq!(crashed.code, FailureCode::ApplicationUnavailable);
     let mut decoder = core.decoder(&launch);
-    let (input, _) = decoder
-        .send_delivery("[Lervo room] From Ciel (Developer):\nhi", "dlv_1")
-        .await;
+    let (input, _) = encoded(
+        decoder
+            .send_delivery("[Lervo room] From Ciel (Developer):\nhi", "dlv_1")
+            .await,
+    );
     assert!(!input.is_empty(), "the decoder did not open");
     let opened = collected(&reports, "decoder.open");
     assert_eq!(opened.len(), 1, "{opened:?}");

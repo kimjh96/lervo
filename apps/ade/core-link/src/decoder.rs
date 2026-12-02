@@ -4,7 +4,9 @@ use std::collections::BTreeMap;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use lervo_session_core::ports::{Decoded, Failure, FailureCode, SentImage, StreamDecoder};
+use lervo_session_core::ports::{
+    Decoded, DeliveredTurn, Failure, FailureCode, SentImage, StreamDecoder,
+};
 use lervo_session_core::status::SessionEvent;
 use lervo_session_protocol::core_link::CoreLinkResponse;
 use serde_json::{Value, json};
@@ -191,6 +193,18 @@ impl LinkDecoder {
     /// The bytes for the user's message or for the delivered turn of `delivery`, asked of the
     /// resident process, with what to show.
     async fn message(&mut self, request: Value, delivery: Option<&str>) -> (Vec<u8>, Vec<Decoded>) {
+        match self.encode(request, delivery).await {
+            Ok(encoded) => encoded,
+            Err(failure) => (Vec::new(), vec![answer::unavailable(&failure)]),
+        }
+    }
+
+    /// The bytes for `request` and what to show, or why there are none.
+    async fn encode(
+        &mut self,
+        request: Value,
+        delivery: Option<&str>,
+    ) -> Result<(Vec<u8>, Vec<Decoded>), Failure> {
         // Between turns the decoder holds no partial state, so one opened before its process
         // advertised `decoder.session` opens again, named, and this turn's usage is recorded.
         // Likewise a decoder opened before its process advertised `decoder.deliveries` opens
@@ -212,18 +226,12 @@ impl LinkDecoder {
                 self.track(&decoded, None, pin);
                 (decoded, input)
             });
-        match answer {
-            Ok((decoded, Some(input))) => match STANDARD.decode(input) {
-                Ok(bytes) => (bytes, decoded),
-                Err(_) => (
-                    Vec::new(),
-                    vec![answer::unavailable(&Failure::new(
-                        FailureCode::ApplicationFailed,
-                    ))],
-                ),
-            },
-            Ok((decoded, None)) => (Vec::new(), decoded),
-            Err(failure) => (Vec::new(), vec![answer::unavailable(&failure)]),
+        match answer? {
+            (decoded, Some(input)) => STANDARD
+                .decode(input)
+                .map(|bytes| (bytes, decoded))
+                .map_err(|_| Failure::new(FailureCode::ApplicationFailed)),
+            (decoded, None) => Ok((Vec::new(), decoded)),
         }
     }
 }
@@ -236,9 +244,16 @@ impl StreamDecoder for LinkDecoder {
 
     /// Only a decoder that is open routed names the delivery to its process, which the decoder
     /// decides once it is open, so a decoder that opens for this turn already counts.
-    async fn send_delivery(&mut self, text: &str, delivery_id: &str) -> (Vec<u8>, Vec<Decoded>) {
+    async fn send_delivery(&mut self, text: &str, delivery_id: &str) -> DeliveredTurn {
         let request = json!({"kind": "decoder.send", "decoderId": self.decoder_id, "text": text});
-        self.message(request, Some(delivery_id)).await
+        match self.encode(request, Some(delivery_id)).await {
+            Ok((bytes, decoded)) if bytes.is_empty() => DeliveredTurn::Refused(decoded),
+            Ok((bytes, decoded)) => DeliveredTurn::Encoded(bytes, decoded),
+            Err(failure) if failures::unanswered(&failure) => {
+                DeliveredTurn::Unanswered(vec![answer::unavailable(&failure)])
+            }
+            Err(failure) => DeliveredTurn::Refused(vec![answer::unavailable(&failure)]),
+        }
     }
 
     /// Only a resident process that advertised `decoder.images` hears images.

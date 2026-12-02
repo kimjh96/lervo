@@ -20,10 +20,12 @@ use crate::items::to_wire;
 use crate::messages;
 use crate::rooms::RoomWork;
 use crate::session::{Command, Fanout, Reply, linger, undelivered};
+use deliveries::Retry;
 use lervo_session_core::ports::{Decoded, Failure, SentImage, StreamDecoder};
 
 mod deliveries;
 mod ending;
+mod first_input;
 mod first_turn;
 mod prepare;
 mod range;
@@ -67,6 +69,8 @@ struct Native<D> {
     in_turn: bool,
     /// Delivered turns waiting for the running turn, oldest first.
     waiting: VecDeque<(String, String)>,
+    /// Set while the core does not answer for the first of them.
+    retry: Option<Retry>,
     /// Whether the run's provider finished a turn yet, which tells a start failure.
     first_turn: FirstTurn,
 }
@@ -88,24 +92,7 @@ impl<D: StreamDecoder> Native<D> {
 
     async fn run(mut self, mut process: StreamProcess, mut commands: mpsc::Receiver<Command>) {
         self.fanout.change(SessionEvent::Launched);
-        if let Some(text) = self.initial_input.take() {
-            let images = std::mem::take(&mut self.initial_images);
-            // A joining agent's first instruction is the turn delivered to it, shown as its
-            // sender's; a decoder that cannot carry images still gets the instruction.
-            let delivery = self.initial_delivery.take();
-            let encoded = match &delivery {
-                Some(delivery) => self.decoder.send_delivery(&text, delivery).await,
-                None => match self.encode(&text, &images).await {
-                    Ok(encoded) => encoded,
-                    Err(_) => self.decoder.send(&text).await,
-                },
-            };
-            if process.input(&encoded.0).await.is_ok() {
-                self.apply(encoded.1);
-            } else if let Some(delivery) = delivery {
-                self.unwritten(delivery);
-            }
-        }
+        self.send_first_input(&mut process).await;
         let mut stopped = false;
         let mut listening = true;
         // Armed once the provider is asked to end; a provider still running then is killed.
@@ -120,6 +107,9 @@ impl<D: StreamDecoder> Native<D> {
         // Wakes the loop when unconfirmed background work stops keeping the session from resting.
         let unheld = tokio::time::sleep(Duration::ZERO);
         tokio::pin!(unheld);
+        // Wakes the loop to ask the core again for a delivered turn it did not answer for.
+        let retry = tokio::time::sleep(Duration::ZERO);
+        tokio::pin!(retry);
         loop {
             // Work the provider left running would end with it.
             let rests = !stopped
@@ -138,6 +128,11 @@ impl<D: StreamDecoder> Native<D> {
                 .filter(|deadline| *deadline > tokio::time::Instant::now());
             if let Some(deadline) = held_until {
                 unheld.as_mut().reset(deadline);
+            }
+            let retries = !stopped && !self.in_turn && !self.waiting.is_empty();
+            let retry_at = self.retry.map(|retry| retry.at).filter(|_| retries);
+            if let Some(at) = retry_at {
+                retry.as_mut().reset(at);
             }
             tokio::select! {
                 output = process.output() => match output {
@@ -190,6 +185,9 @@ impl<D: StreamDecoder> Native<D> {
                     let _ = process.kill().await;
                 }
                 () = &mut unheld, if held_until.is_some() => {}
+                () = &mut retry, if retry_at.is_some() => {
+                    self.deliver_waiting(&mut process).await;
+                }
                 () = &mut idle, if idle_armed => {
                     // The provider ends as a stop ends it; the conversation and its index stay.
                     stopped = true;
