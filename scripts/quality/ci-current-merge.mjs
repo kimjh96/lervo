@@ -56,9 +56,19 @@ export function mergeExactly(head, base, run = git) {
       ],
       { env: { ...process.env, ...identity } },
     );
-  } catch {
-    run(["merge", "--abort"]);
-    throw new Error(`ci_current_merge_conflict: ${head} does not merge cleanly into ${base}`);
+  } catch (error) {
+    // Only a merge that started leaves something to abort; one that never started (an unreadable
+    // commit, a broken checkout) keeps its own error instead of the abort's.
+    try {
+      run(["merge", "--abort"]);
+    } catch {
+      throw new Error(`ci_current_merge_failed: ${head} into ${base}: ${error.message}`, {
+        cause: error,
+      });
+    }
+    throw new Error(`ci_current_merge_conflict: ${head} does not merge cleanly into ${base}`, {
+      cause: error,
+    });
   }
   return run(["rev-parse", "HEAD"]);
 }

@@ -153,7 +153,10 @@ jobs:
         run: pnpm release:completion:check --base "$BASE_SHA"
       - name: Check pull-request release completion
         if: github.event_name == 'pull_request'
-        run: pnpm release:completion:check --base "${{ github.event.pull_request.base.sha }}"
+        # The tested base, not the event's recorded base: HEAD is the merge onto it (pli_df560e6c).
+        env:
+          BASE_SHA: ${{ needs.plan.outputs.base }}
+        run: pnpm release:completion:check --base "$BASE_SHA"
       # ADR-0615: nothing else merges between a prepared release merge and its tag. A run in that
       # window fails here, so the pull request cannot merge until a run after the tag passes.
       - name: Hold merges until the prepared release is tagged
