@@ -13,6 +13,8 @@ export interface TerminalIntegrationTarget {
   action: "create" | "update" | "unchanged" | "blocked";
   beforeHash: string | null;
   afterHash: string | null;
+  /** Events with a handler that looks like Lervo's retired one but is not exactly it; left as is. */
+  left?: string[];
 }
 
 export interface TerminalIntegrationBlocker {

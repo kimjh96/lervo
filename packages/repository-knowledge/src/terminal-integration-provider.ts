@@ -177,8 +177,12 @@ export function mergeTarget(
   );
   if ("blocker" in knowledge) return blockedTarget(provider, existing, knowledge.blocker);
   output = knowledge.content;
-  // ADR-0699: Lervo records no forge calls any more, so its handler for them goes.
-  output = removeObservationHandler(output);
+  // ADR-0700: Lervo records no forge calls any more, so its handler for them goes.
+  const observation = removeObservationHandler(
+    output,
+    `${terminalHookCommand(provider)} --observe`,
+  );
+  output = observation.content;
   const afterHash = sha256(output);
   return {
     target: {
@@ -188,6 +192,7 @@ export function mergeTarget(
         existing === null ? "create" : existing.contentHash === afterHash ? "unchanged" : "update",
       beforeHash: existing?.contentHash ?? null,
       afterHash,
+      ...(observation.left.length === 0 ? {} : { left: observation.left }),
     },
     content: output,
   };
