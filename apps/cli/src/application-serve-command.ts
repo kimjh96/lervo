@@ -128,10 +128,10 @@ export async function serveCoreLinkOverStandardStreams(): Promise<number> {
     readHeldMessage,
     progressEvidence: residentProgressEvidence,
     turnChecks: residentTurnChecks(turnCheckWaitsPath()),
-    workLink: () =>
+    workLink: (notice) =>
       residentWorkLink((message) => {
         process.stderr.write(`${message}\n`);
-      }),
+      }, notice),
     // Only the resident process watches: it lives as long as its session host listens.
     watchListChanges: (report) => watchListChanges(report),
   };

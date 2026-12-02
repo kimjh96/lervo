@@ -322,6 +322,7 @@ export * from "./work-record-answers.js";
 export * from "./work-record-approval.js";
 export * from "./work-record-calls.js";
 export * from "./work-record-draft.js";
+export * from "./work-record-lines.js";
 export * from "./work-record-moves.js";
 export * from "./work-record-turns.js";
 export * from "./plan-item-capture-contract.js";

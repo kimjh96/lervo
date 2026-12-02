@@ -55,6 +55,7 @@ class Host {
   /** One of the host's repositories cannot be read. */
   broken = false;
   readonly reported = new Set<string>();
+  readonly providers = new Map<string, string>();
   private next = 1;
   room = this.start();
 
@@ -82,8 +83,11 @@ class Host {
       changedFiles: async (sessionId) => this.committed.delete(sessionId),
       lastMessage: async (sessionId) => `(read back) ${sessionId}`,
       newItemId: () => id(this.next++),
-      digest: (provider, sessionId) =>
-        `sha256:${Buffer.from(`${provider}${sessionId}`).toString("hex").padEnd(64, "0").slice(0, 64)}`,
+      sessionDigest: async (sessionId) => {
+        const provider = this.providers.get(sessionId) ?? "claude";
+        const hex = Buffer.from(`${provider}${sessionId}`).toString("hex");
+        return `sha256:${hex.padEnd(64, "0").slice(0, 64)}`;
+      },
       now: () => this.now,
     };
     return new WorkRoom(ports);
@@ -398,6 +402,37 @@ describe("a stop, from start to end (ADR-0700)", () => {
     const turns = await host.end("juno", "I go on.");
     expect(of(turns)).toEqual(["juno"]);
     expect(turns[0]!.text).toContain(work);
+  });
+});
+
+describe("agents of different providers (ADR-0700)", () => {
+  it("are each known by their own provider when the app comes back", async () => {
+    const host = new Host();
+    host.providers.set(session("juno"), "codex");
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    const work = host.assign("yuna", "juno", root);
+    await host.deliver(await host.end("yuna"));
+    host.restart();
+    expect(await host.room.cutOff({ ...NONE, running: [session("juno")] })).toEqual([]);
+    expect(host.ledger.records.get(work)).toMatchObject({ again: false });
+    host.running.clear();
+    expect(of(await host.room.cutOff(NONE))).toEqual(["juno"]);
+  });
+});
+
+describe("a result that was not read yet (ADR-0700)", () => {
+  it("is not taken for a turn that was cut off", async () => {
+    const host = new Host();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    const work = host.assign("yuna", "juno", root);
+    await host.deliver(await host.end("yuna"));
+    host.done("juno", work);
+    host.restart();
+    host.running.clear();
+    await host.room.cutOff(NONE);
+    expect(host.ledger.records.get(work)).toMatchObject({ again: false });
   });
 });
 

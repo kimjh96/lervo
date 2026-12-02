@@ -24,15 +24,31 @@ const said = (text: string): HostedDecodedEvent => ({
   createdAtMs: 1,
 });
 const finished: HostedDecodedEvent = { kind: "status", event: "turn_finished" };
+const begins: HostedDecodedEvent = { kind: "status", event: "turn_started" };
 const CALL = `wrk_${"a".repeat(24)}_1`;
 const NONE: WatchedSessions = { running: [], unknown: [] };
 
-function link(options: { due?: RoomDelivery[]; resetAt?: string | null } = {}) {
+function link(
+  options: {
+    due?: RoomDelivery[];
+    resetAt?: string | null;
+    failing?: number;
+    ownerFails?: number;
+  } = {},
+) {
   const did: string[] = [];
+  let failing = options.failing ?? 0;
+  let ownerFails = options.ownerFails ?? 0;
+  const notices: string[] = [];
   let due = options.due ?? [];
   const room: WorkLinkRoom = {
-    ownerWrote: async (_c, sessionId, busy) =>
-      void did.push(`owner ${sessionId} ${busy ? "busy" : "free"}`),
+    ownerWrote: async (_c, sessionId, busy) => {
+      did.push(`owner ${sessionId} ${busy ? "busy" : "free"}`);
+      if (ownerFails > 0) {
+        ownerFails -= 1;
+        throw new Error("the store cannot be written");
+      }
+    },
     began: async (_c, sessionId, deliveryId) => void did.push(`began ${sessionId} ${deliveryId}`),
     ended: async (_c, sessionId, { end, text, background }) => {
       did.push(
@@ -44,9 +60,15 @@ function link(options: { due?: RoomDelivery[]; resetAt?: string | null } = {}) {
       did.push(`background ${sessionId}`);
       return due;
     },
-    stopped: async (_c) => void did.push("stopped"),
+    stopped: async (_c) => {
+      did.push("stopped");
+      if (failing > 0) {
+        failing -= 1;
+        throw new Error("the store cannot be written");
+      }
+    },
     cutOff: async ({ running }) => {
-      did.push(`cutOff ${running.join(",")}`);
+      did.push(`cutOff ${running.toSorted().join(",")}`);
       return due;
     },
     reported: async ({ deliveryId }) => deliveryId === "wrk_1",
@@ -61,6 +83,7 @@ function link(options: { due?: RoomDelivery[]; resetAt?: string | null } = {}) {
       timers.push(timer);
       return () => timers.splice(timers.indexOf(timer), 1);
     },
+    notice: (sessionId, code) => notices.push(`${sessionId} ${code}`),
     watchRecords: async (changed) => {
       records = changed;
       return () => undefined;
@@ -76,6 +99,7 @@ function link(options: { due?: RoomDelivery[]; resetAt?: string | null } = {}) {
   return {
     made,
     did,
+    notices,
     timers,
     end,
     change: () => records(),
@@ -115,14 +139,38 @@ describe("a session's turns and the work room (ADR-0700)", () => {
     expect(did).toHaveLength(2);
   });
 
-  it("holds the owner's stop at once, with or without a running turn, and ends it once", async () => {
+  it("holds the owner's stop at once, and does not stop again at the turn's late end", async () => {
     const { made, end, did } = link();
     made.sent("juno", undefined, true);
-    made.interrupted("juno");
-    await made.settled();
+    await made.stop("juno");
     expect(did).toEqual(["owner juno free", "stopped"]);
+    // The owner writes the correction before the stopped turn's end arrives.
+    made.sent("juno", undefined, true);
     await end("juno", [{ kind: "stopped" }], [finished]);
-    expect(did.at(-1)).toBe("ended juno stopped - done");
+    await made.settled();
+    expect(did).toEqual(["owner juno free", "stopped", "owner juno free"]);
+    expect(made.runs("juno")).toBe(true);
+    await end("juno", [{ kind: "normal" }], [said("corrected"), finished]);
+    expect(did.at(-1)).toBe("ended juno normal corrected done");
+  });
+
+  it("takes a stopped end nobody told of for a stop, as from an older app", async () => {
+    const { end, did } = link();
+    await end("juno", [{ kind: "stopped" }], [finished]);
+    expect(did).toEqual(["ended juno stopped - done"]);
+  });
+
+  it("does not take what a session writes after its turn for a new turn", async () => {
+    const { made, end } = link();
+    made.sent("juno", undefined, true);
+    expect(made.runs("juno")).toBe(true);
+    await end("juno", [{ kind: "normal" }], [finished]);
+    await end("juno", [], [said("a background command ended")]);
+    expect(made.runs("juno")).toBe(false);
+    await end("juno", [], [{ kind: "status", event: "question_asked" }]);
+    expect(made.runs("juno")).toBe(false);
+    await end("juno", [], [begins]);
+    expect(made.runs("juno")).toBe(true);
   });
 
   it("takes a turn whose process ended for a cut off one, and a session without a turn for nothing", async () => {
@@ -132,6 +180,49 @@ describe("a session's turns and the work room (ADR-0700)", () => {
     made.exited("orin");
     await made.settled();
     expect(did).toEqual([`began juno ${CALL}`, "ended juno cut_off - done"]);
+  });
+});
+
+describe("what cannot be saved (ADR-0700)", () => {
+  it("saves a stop on the second try", async () => {
+    const { made, did, notices } = link({ failing: 1 });
+    expect(await made.stop("juno")).toBe(true);
+    expect(did).toEqual(["stopped", "stopped"]);
+    expect(notices).toEqual([]);
+  });
+
+  it("holds a stop it could not save, says so, and tries no more by itself", async () => {
+    const juno = { ...turn(1), agentId: "agt_juno" };
+    const { made, did, notices, end } = link({
+      failing: 9,
+      due: [juno, { ...turn(2), agentId: "agt_orin" }],
+    });
+    expect(await made.stop("juno")).toBe(false);
+    expect(did).toEqual(["stopped", "stopped"]);
+    expect(notices).toEqual(["juno work_stop_unsaved"]);
+    // Nothing starts for the agent meanwhile; another agent goes on.
+    const turns = await end("orin", [{ kind: "normal" }], [finished]);
+    expect(turns.map(({ agentId }) => agentId)).toEqual(["agt_orin"]);
+    expect(did.filter((each) => each === "stopped")).toHaveLength(2);
+  });
+
+  it("ends an unsaved stop when the owner writes, and tells when that message is not saved", async () => {
+    const { made, end, notices } = link({ failing: 2, due: [turn(1)] });
+    await made.stop("juno");
+    made.sent("juno", undefined, true);
+    await made.settled();
+    const turns = await end("orin", [{ kind: "normal" }], [finished]);
+    expect(turns).toHaveLength(1);
+    expect(notices).toEqual(["juno work_stop_unsaved"]);
+  });
+
+  it("tells the owner that a message has no record, and tries once more", async () => {
+    const { made, did, notices } = link({ ownerFails: 2 });
+    made.sent("juno", undefined, true);
+    await made.settled();
+    expect(did).toEqual(["owner juno free", "owner juno free"]);
+    expect(notices).toEqual(["juno work_message_unrecorded"]);
+    expect(made.runs("juno")).toBe(true);
   });
 });
 
@@ -167,6 +258,14 @@ describe("turns the core starts by itself (ADR-0700)", () => {
     await made.settled();
     expect(await end("juno", [{ kind: "normal" }], [finished])).toEqual([]);
     expect(sent).toEqual([[turn(1)], [turn(1)]]);
+  });
+
+  it("counts the turns it knows to run, besides those the app names", async () => {
+    const { made, did } = link();
+    made.sent("orin", CALL, false);
+    made.watch(() => undefined, { ...NONE, running: ["juno"] });
+    await made.settled();
+    expect(did.at(-1)).toBe("cutOff juno,orin");
   });
 
   it("waits with one timer for the reset a provider named, and with none otherwise", async () => {

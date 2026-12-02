@@ -137,6 +137,9 @@
           "$ref": "#/$defs/TurnsReportRequest"
         },
         {
+          "$ref": "#/$defs/SessionStoppedRequest"
+        },
+        {
           "$ref": "#/$defs/DecoderOpenRequest"
         },
         {
@@ -2197,6 +2200,31 @@
         "code": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]{0,63}$"
+        }
+      }
+    },
+    "SessionStoppedRequest": {
+      "title": "SessionStoppedRequest",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "id",
+        "sessionId"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "session.stopped"
+          ]
+        },
+        "id": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "sessionId": {
+          "$ref": "#/$defs/Identifier"
         }
       }
     },

@@ -42,6 +42,7 @@ function core(
   const link = new WorkLink(room, async () => ({}) as RoomContext, {
     now: () => 0,
     schedule: () => () => undefined,
+    notice: (_sessionId, code) => reports.push(code),
     watchRecords: async () => () => undefined,
     arrivals,
   });

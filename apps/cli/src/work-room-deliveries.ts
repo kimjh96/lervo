@@ -35,7 +35,8 @@ export interface WorkRoomPorts {
   /** The last message of the session's agent, from its transcript. */
   lastMessage(sessionId: string): Promise<string | null>;
   newItemId(): string;
-  digest(provider: string, sessionId: string): string;
+  /** The digest that names a session in the records, by its own provider; null when unknown. */
+  sessionDigest(sessionId: string): Promise<string | null>;
   now(): string;
 }
 

@@ -144,7 +144,10 @@ export function workRoomPorts(
       return transcript === null ? null : lastAgentMessage(transcript).catch(() => null);
     },
     newItemId: newWorkItemId,
-    digest: providerSessionDigest,
+    sessionDigest: async (sessionId) => {
+      const record = await latestHostedLaunchOfSession(hostedLaunchRecordsPath(), sessionId);
+      return record === null ? null : providerSessionDigest(record.provider, sessionId);
+    },
     now,
   };
 }

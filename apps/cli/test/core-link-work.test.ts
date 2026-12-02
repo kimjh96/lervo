@@ -32,6 +32,7 @@ async function serve(
     readonly ends?: HostedTurnEnd[];
     readonly background?: { kind: string }[] | null;
   }[] = [],
+  notices = false,
 ) {
   const did: string[] = [];
   const written: Record<string, unknown>[] = [];
@@ -62,7 +63,10 @@ async function serve(
       did.push(`output ${sessionId} ${ends.map(({ kind }) => kind).join(",")} ${tasks ?? "-"}`);
       return ends.length > 0 ? [TURN] : [];
     },
-    interrupted: (sessionId: string) => did.push(`interrupted ${sessionId}`),
+    stop: async (sessionId: string) => {
+      did.push(`stop ${sessionId}`);
+      return sessionId !== "s9";
+    },
     exited: (sessionId: string) => did.push(`exited ${sessionId}`),
     watch: () => ({ reported: async () => true, stop: () => undefined }),
   } as unknown as WorkLink;
@@ -83,7 +87,10 @@ async function serve(
     }),
     recordSessionExit: async () => ({}),
     recordTurnUsage: async () => "recorded",
-    workLink: () => work,
+    workLink: (notice: (sessionId: string, code: string) => void) => {
+      if (notices) notice("s1", "work_message_unrecorded");
+      return work;
+    },
   } as unknown as CoreLinkHandlers;
   const server = new CoreLinkServer(handlers, (line) => written.push(JSON.parse(line)));
   await server.serve(
@@ -150,7 +157,30 @@ describe("the core link and work records (ADR-0700)", () => {
       { kind: "decoder.interrupt", decoderId: "d1" },
       { kind: "session.exited", sessionId: "s1", exitCode: 0 },
     ]);
-    expect(did).toEqual(["interrupted s1", "exited s1"]);
+    expect(did).toEqual(["stop s1", "exited s1"]);
+  });
+
+  it("takes a stop once from an app that tells of it, and answers whether it was saved", async () => {
+    const { did, written } = await serve([
+      { kind: "session.stopped", sessionId: "s1" },
+      { kind: "decoder.interrupt", decoderId: "d1" },
+      { kind: "session.stopped", sessionId: "s9" },
+    ]);
+    expect(did).toEqual(["stop s1", "stop s9"]);
+    expect(written.find(({ id }) => id === 2)).toEqual({ kind: "core.result", id: 2, result: {} });
+    expect(written.find(({ id }) => id === 4)).toMatchObject({
+      kind: "core.failed",
+      code: "work_stop_unsaved",
+    });
+  });
+
+  it("shows once, in the conversation, what could not be saved", async () => {
+    const { answers } = await serve([output, output], [{ events: [] }, { events: [] }], true);
+    const lines = answers.map(({ events }) => (events as HostedDecodedEvent[]).length);
+    expect(lines.slice(1)).toEqual([1, 0]);
+    expect(answers[1]!.events).toMatchObject([
+      { kind: "item", content: { kind: "lervo_notice", code: "work_message_unrecorded" } },
+    ]);
   });
 
   it("answers the app that asks for turns", async () => {

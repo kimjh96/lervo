@@ -8,20 +8,45 @@ import {
   type HostedStreamDecoder,
 } from "@lervo/adapter-contract";
 
+import { CommandFailure } from "./command-error-output.js";
 import { type WatchTurns } from "./core-link-turn-push.js";
 import type { RoomDelivery } from "./room-delivery.js";
 import { isDeliveredTurn } from "./room-envelope.js";
 import type { RoomOutput } from "./room-link-ports.js";
-import type { WorkLink } from "./work-link.js";
+import type { CoreLinkHandlers } from "./core-link-handlers.js";
+import type { WorkLink, WorkNotice } from "./work-link.js";
 
 export type WorkDue = Promise<readonly RoomDelivery[]> | null;
 
 export class CoreLinkWork {
+  /** This app tells of each stop itself (`session.stopped`). */
+  private tells = false;
+
+  /** Absent, this core keeps no records and starts no turns. */
+  private readonly link: WorkLink | undefined;
+  /** What each session's conversation is still to be shown. */
+  private readonly notices = new Map<string, WorkNotice[]>();
+
   constructor(
-    /** Absent, this core keeps no records and starts no turns. */
-    private readonly link: WorkLink | undefined,
+    make: CoreLinkHandlers["workLink"],
     private readonly track: (task: Promise<void>) => void,
-  ) {}
+  ) {
+    this.link = make?.((sessionId, code) =>
+      this.notices.set(sessionId, [...(this.notices.get(sessionId) ?? []), code]),
+    );
+  }
+
+  /** The lines the session's conversation is still to be shown, each once. */
+  lines(sessionId: string | undefined): HostedDecodedEvent[] {
+    if (sessionId === undefined) return [];
+    const codes = this.notices.get(sessionId) ?? [];
+    this.notices.delete(sessionId);
+    return codes.map((code) => ({
+      kind: "item",
+      content: { kind: "lervo_notice", code, parameters: {} },
+      createdAtMs: Date.now(),
+    }));
+  }
 
   /** How an app watches the turns the core starts by itself. */
   watchTurns(): WatchTurns | undefined {
@@ -35,8 +60,16 @@ export class CoreLinkWork {
     this.link?.sent(sessionId, deliveryId, deliveryId === undefined && !isDeliveredTurn(text));
   }
 
+  /** An app that does not tell of a stop asks the provider to stop, which says the same. */
   interrupted(sessionId: string | undefined): void {
-    if (sessionId !== undefined) this.link?.interrupted(sessionId);
+    if (sessionId !== undefined && !this.tells) void this.link?.stop(sessionId);
+  }
+
+  /** The owner pressed stop, answered once it is saved. */
+  async stopped(sessionId: string): Promise<object> {
+    this.tells = true;
+    if (this.link === undefined || (await this.link.stop(sessionId))) return {};
+    throw new CommandFailure("work_stop_unsaved", "The stop holds, but it could not be saved.");
   }
 
   exited(sessionId: string): void {

@@ -65,7 +65,7 @@ export class CoreLinkServer {
       this.handlers.recordTurnUsage(sessionId, accounting, usage),
     );
     this.changes = new ListChangeLink(handlers.watchListChanges, write);
-    this.work = new CoreLinkWork(handlers.workLink?.(), (task) => this.wait(task));
+    this.work = new CoreLinkWork(handlers.workLink, (task) => this.wait(task));
     this.turns = new TurnPushLink(this.work.watchTurns(), write);
     this.rooms = coreLinkRooms(handlers, (task) => this.wait(task));
   }
@@ -128,6 +128,9 @@ export class CoreLinkServer {
       case "turns.watch":
       case "turns.report":
         this.respond(request.id, () => this.turns.answer(request));
+        return;
+      case "session.stopped":
+        this.respond(request.id, () => this.work.stopped(request.sessionId as string));
         return;
       case "session.exited":
         this.decoders.sessionExited(request.sessionId as string);
@@ -366,7 +369,7 @@ export class CoreLinkServer {
     const replies = answersQuestions(decoder) ? decoder.takeReplies() : new Uint8Array();
     const input = replies.length === 0 ? undefined : Buffer.from(replies).toString("base64");
     const answer = (room: RoomOutput, turns: readonly RoomDelivery[] = []) =>
-      this.decoded(request.id, room.events, {
+      this.decoded(request.id, [...this.work.lines(session), ...room.events], {
         input,
         deliveries: [...(room.deliveries ?? []), ...turns].slice(0, PUSHED_AT_ONCE),
         background,
@@ -375,10 +378,7 @@ export class CoreLinkServer {
     // The end of a delivered turn is answered once its claim is written. The session host
     // sends a decoder's next request only after this answer, so the decoder's order holds.
     if (routed.settled === undefined && due === null) answer(routed);
-    else
-      this.wait(
-        CoreLinkWork.answered(routed, output, due).then(([room, turns]) => answer(room, turns)),
-      );
+    else this.wait(CoreLinkWork.answered(routed, output, due).then((both) => answer(...both)));
     // Usage leaves the decoder after the events are answered: to the queue for a named session,
     // and held, bounded, for one the session host has not named yet.
     if (!reportsUsage(decoder)) return;
