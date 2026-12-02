@@ -16,7 +16,9 @@ import { appendInstructionCaptureEvent } from "./instruction-capture-events.js";
 import { findOwnerTurnByMessageId } from "./instruction-capture-owner-turn.js";
 import { holdOwnerRule } from "./instruction-capture-held-rule.js";
 import {
+  LATER_WORDS_CONFLICT,
   recordRuleSource,
+  rulePathsSaidAfter,
   rulesSaidLater,
   type RuleSourceTurn,
 } from "./instruction-capture-rule-source.js";
@@ -138,10 +140,7 @@ async function materializeInstruction(input: {
     .map((turn) => turn.saidAt)
     .sort()
     .at(-1)!;
-  if (
-    (await rulesSaidLater(root, [...plan.replacedPaths, ...plan.heldReplacementPaths], saidAt))
-      .length > 0
-  ) {
+  const keepLater = async (): Promise<CaptureOutcome> => {
     const { title, statement } = assessment.durableInstruction;
     const kept = await holdOwnerRule(root, {
       proposed: { title: title ?? "", statement: statement ?? "" },
@@ -149,12 +148,16 @@ async function materializeInstruction(input: {
       now: input.now,
     });
     return kept === null ? "retry" : "later_words";
-  }
+  };
+  const replaces = [...plan.replacedPaths, ...plan.heldReplacementPaths];
+  if ((await rulesSaidLater(root, replaces, saidAt)).length > 0) return keepLater();
   const check = await crossCheckCapturedInstruction({
     context: input.context,
     capture,
     instruction: assessment.durableInstruction,
     replacedPaths: plan.replacedPaths,
+    // A rule it leaves in force beside it must not be contradicted either.
+    laterPaths: await rulePathsSaidAfter(root, saidAt),
     catalogEntries: catalog.semanticCatalog.canonicalInstructions.entries,
     sourceRevision: catalog.sourceSnapshotId,
   });
@@ -162,6 +165,9 @@ async function materializeInstruction(input: {
   if (check.status === "failed") return "retry";
   if (check.status === "agree" || check.status === "disagree")
     input.state.budget.tokensToday += check.tokens;
+  // The owner's later words win; asking again would not change them.
+  if (check.status === "disagree" && check.reasonIds.includes(LATER_WORDS_CONFLICT))
+    return keepLater();
   if (check.status === "disagree" && input.capture.crossCheckDisagreement === undefined) {
     await recordInstructionCaptureDisagreement(
       input.context.storage.paths.repositoryRoot,

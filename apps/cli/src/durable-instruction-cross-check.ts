@@ -32,6 +32,7 @@ export async function crossCheckDurableInstruction(input: {
   ownerQuotes?: readonly string[];
   ownerTextOmitted?: boolean;
   replaces?: readonly ReplacedRuleText[];
+  laterRules?: readonly ReplacedRuleText[];
   instruction: GroundedDurableInstruction;
   readSelection?: ReadModelSelection;
 }): Promise<DurableInstructionCrossCheckVerdict> {
@@ -50,6 +51,7 @@ export async function crossCheckDurableInstruction(input: {
         ...(input.ownerQuotes === undefined ? {} : { ownerQuotes: input.ownerQuotes }),
         ownerTextOmitted: input.ownerTextOmitted ?? false,
         replaces: input.replaces ?? [],
+        ...(input.laterRules === undefined ? {} : { laterRules: input.laterRules }),
         instruction: input.instruction,
       }),
     ),

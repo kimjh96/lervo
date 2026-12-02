@@ -3,10 +3,14 @@
 // wording that the independent check agreed with. The owner's sentences behind a rule stay on this
 // Mac while the rule lives, in a private, Git-ignored file; events, rule files, and exports never
 // carry them. A rule with no such file has no confirmed source on this Mac.
-import { rm } from "node:fs/promises";
+import { readdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import { ownerSaid, ownerSentences } from "@lervo/repository-knowledge";
+import {
+  GENERATED_DURABLE_INSTRUCTION_DIRECTORY,
+  ownerSaid,
+  ownerSentences,
+} from "@lervo/repository-knowledge";
 
 import {
   INSTRUCTION_CAPTURE_ROOT,
@@ -18,6 +22,8 @@ import {
 // most eight quotes or the owner's messages, which capture bounds.
 const RULE_SOURCE_ROOT = `${INSTRUCTION_CAPTURE_ROOT}/rule-sources`;
 const RULE_ID = /^rule_[a-f0-9]{24}$/u;
+/** The check's reason when a rule contradicts one the owner stated after its words. */
+export const LATER_WORDS_CONFLICT = "later_owner_words_conflict";
 
 /**
  * `owner_words`: the sentence is in a message the owner sent in the app. `confirmed_at_terminal`:
@@ -155,4 +161,21 @@ export async function rulesSaidLater(
     if (said !== undefined && said > saidAt) later.push(ruleId);
   }
   return later;
+}
+
+/**
+ * The rules whose owner's words were said after `saidAt`, as paths in the rule folder: a rule from
+ * older words must not contradict them. Only rules with a source on this Mac can be compared.
+ */
+export async function rulePathsSaidAfter(root: string, saidAt: string): Promise<string[]> {
+  let names: string[];
+  try {
+    names = await readdir(resolve(root, RULE_SOURCE_ROOT));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
+  const ruleIds = names.flatMap((name) => /^(rule_[a-f0-9]{24})\.json$/u.exec(name)?.[1] ?? []);
+  const later = await rulesSaidLater(root, ruleIds, saidAt);
+  return later.map((ruleId) => `${GENERATED_DURABLE_INSTRUCTION_DIRECTORY}/${ruleId}.md`);
 }

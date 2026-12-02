@@ -197,8 +197,10 @@ export {
 } from "./instruction-capture-owner-turn.js";
 export {
   forgetRuleSource,
+  LATER_WORDS_CONFLICT,
   readRuleSource,
   recordRuleSource,
+  rulePathsSaidAfter,
   rulesSaidLater,
   type RuleSentenceLabel,
   type RuleSource,

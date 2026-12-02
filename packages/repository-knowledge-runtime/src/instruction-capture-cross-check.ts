@@ -31,10 +31,15 @@ export async function crossCheckCapturedInstruction(input: {
   instruction: GroundedDurableInstruction;
   /** The older rules storing this one deletes. */
   replacedPaths: readonly string[];
+  /** Rules the owner stated after this turn's words; the rule must not contradict them. */
+  laterPaths?: readonly string[];
   catalogEntries: ReadonlyArray<{ path: string; contentHash: string; excerpt: string }>;
   sourceRevision: string;
 }): Promise<CapturedInstructionCrossCheck> {
   const replaces = replacedRuleTexts(input.replacedPaths, input.catalogEntries);
+  const laterRules = replacedRuleTexts(input.laterPaths ?? [], input.catalogEntries).filter(
+    (rule) => rule.text !== null,
+  );
   const call = await runGovernedCaptureCall({
     context: input.context,
     call: {
@@ -52,6 +57,7 @@ export async function crossCheckCapturedInstruction(input: {
         precedingAgentTurn: input.capture.precedingAgentTurn,
         instruction: input.instruction,
         replaces,
+        laterRules,
       }),
   });
   if (call.status !== "assessed") return call;

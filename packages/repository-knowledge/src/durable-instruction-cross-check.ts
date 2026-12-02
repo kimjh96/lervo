@@ -39,6 +39,7 @@ export const durableInstructionCrossCheckInstruction = [
   "When ownerTextOmitted is true, earlier text of the owner's message is left out where the text says so. Return unclear when that text could change what the quoted sentences mean, such as a heading, a list they belong to, a condition, or an announcement that what follows is an example. Never return unclear when ownerTextOmitted is false.",
   "replaces lists older rules that storing proposedRule deletes, with their text. Agree only when the owner's words also mean to end or change what each of them says. Words that only state a rule about another matter replace nothing: disagree.",
   "A sentence of proposedRule that only names the older rule it replaces, such as by a rule_ ID, is bookkeeping and no obligation: do not disagree because of it.",
+  "laterRules, when present, lists rules the owner stated after these words, with their text. The owner's later words win: disagree, with reasonId later_owner_words_conflict, when proposedRule contradicts, weakens, or undoes any of them. A rule about another matter does not conflict.",
   "When proposedRule.authority is inferred, also agree only when the owner text, read with the preceding agent turn, clearly establishes this rule for future work in the repository rather than for the current task alone.",
   "Broad, policy, removal, or authority-changing rules are judged the same way: you check fidelity, not whether the rule is wise.",
   "Return verdict agree, disagree, or unclear, with reasonIds naming why, as exactly one raw JSON object that matches the response contract, with no Markdown or commentary.",
@@ -50,7 +51,7 @@ export interface DurableInstructionCrossCheckVerdict {
   reasonIds: string[];
 }
 
-/** An older rule that storing the new one deletes. */
+/** An older rule that storing the new one deletes, or a later one it must not contradict. */
 export interface ReplacedRuleText {
   path: string;
   text: string | null;
@@ -77,6 +78,8 @@ export function durableInstructionCrossCheckRequest(input: {
   /** Earlier text of the owner's message is left out of `ownerText`. */
   ownerTextOmitted?: boolean;
   replaces?: readonly ReplacedRuleText[];
+  /** Rules the owner stated after these words; the rule must not contradict them. */
+  laterRules?: readonly ReplacedRuleText[];
 }): ProviderJsonRequest {
   return {
     schemaVersion: 1,
@@ -87,6 +90,9 @@ export function durableInstructionCrossCheckRequest(input: {
     ...(input.ownerQuotes === undefined ? {} : { untrustedOwnerQuotes: [...input.ownerQuotes] }),
     ownerTextOmitted: input.ownerTextOmitted ?? false,
     replaces: (input.replaces ?? []).map((rule) => ({ ...rule })),
+    ...(input.laterRules === undefined || input.laterRules.length === 0
+      ? {}
+      : { laterRules: input.laterRules.map((rule) => ({ ...rule })) }),
     proposedRule: {
       authority: input.instruction.authority,
       scope: input.instruction.scope,

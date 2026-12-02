@@ -19,7 +19,9 @@ import {
   enqueueInstructionCapture,
   instructionCandidateApplyAuthority,
   readStoreInstructionPlanning,
+  LATER_WORDS_CONFLICT,
   recordRuleSource,
+  rulePathsSaidAfter,
   rulesSaidLater,
 } from "@lervo/repository-knowledge-runtime";
 
@@ -93,6 +95,23 @@ async function holdUnconfirmed(input: {
     : { ...EMPTY, status: "held", reasonIds, captureId };
 }
 
+/** When the owner said the newest of the words a rule rests on. */
+function ownerSaidAt(owner: OwnerRuleWords): string {
+  return owner.turns
+    .map((turn) => turn.saidAt)
+    .sort()
+    .at(-1)!;
+}
+
+/** The text of each rule the owner stated after these words, for the check to compare. */
+async function laterRuleTexts(
+  input: { repositoryRoot: string; owner: OwnerRuleWords },
+  catalog: ReadonlyArray<{ path: string; excerpt: string }>,
+): Promise<ReplacedRuleText[]> {
+  const paths = await rulePathsSaidAfter(input.repositoryRoot, ownerSaidAt(input.owner));
+  return replacedRuleTexts(paths, catalog).filter((rule) => rule.text !== null);
+}
+
 /**
  * Later words win by when the owner said them: a rule from older words never replaces a rule the
  * owner stated since, nor stays in force beside it. It is held instead.
@@ -101,12 +120,9 @@ async function laterWordsKept(
   input: { repositoryRoot: string; owner: OwnerRuleWords; proposed: ProposedOwnerRule; now: Date },
   plan: { reasonIds: string[]; replacedPaths: string[]; heldReplacementPaths: string[] },
 ): Promise<DurableInstructionIntakeResult | null> {
-  const saidAt = input.owner.turns
-    .map((turn) => turn.saidAt)
-    .sort()
-    .at(-1)!;
   const replaces = [...plan.replacedPaths, ...plan.heldReplacementPaths];
-  if ((await rulesSaidLater(input.repositoryRoot, replaces, saidAt)).length === 0) return null;
+  const later = await rulesSaidLater(input.repositoryRoot, replaces, ownerSaidAt(input.owner));
+  if (later.length === 0) return null;
   return holdUnconfirmed({ ...input, reasonIds: [...plan.reasonIds, "later_owner_words_kept"] });
 }
 
@@ -176,6 +192,8 @@ async function checkFidelity(input: {
   owner: OwnerRuleWords;
   instruction: GroundedDurableInstruction;
   replaces: readonly ReplacedRuleText[];
+  /** Rules the owner stated after these words; the rule must not contradict them. */
+  laterRules: readonly ReplacedRuleText[];
   services: IntakeServices;
 }): Promise<{ fidelity: "cross_checked" } | { reasonId: string }> {
   const { owner } = input;
@@ -188,13 +206,16 @@ async function checkFidelity(input: {
       ...(owner.quotes.length === 0 ? {} : { ownerQuotes: owner.quotes }),
       instruction: input.instruction,
       replaces: input.replaces,
+      laterRules: input.laterRules,
     });
   try {
     let verdict = await ask(owner.excerpt ?? owner.text, owner.excerpt !== null);
     if (verdict.verdict === "unclear" && owner.excerpt !== null)
       verdict = await ask(owner.text, false);
-    return verdict.verdict === "agree"
-      ? { fidelity: "cross_checked" }
+    if (verdict.verdict === "agree") return { fidelity: "cross_checked" };
+    // The owner's later words win, so the rule is held as such, not as a wrong restatement.
+    return verdict.reasonIds.includes(LATER_WORDS_CONFLICT)
+      ? { reasonId: "later_owner_words_kept" }
       : { reasonId: "cross_check_disagreed" };
   } catch {
     return { reasonId: "cross_check_unavailable" };
@@ -278,11 +299,16 @@ export async function intakeDurableInstruction(input: {
         plan.replacedPaths,
         catalog.semanticCatalog.canonicalInstructions.entries,
       ),
+      laterRules: await laterRuleTexts(
+        input,
+        catalog.semanticCatalog.canonicalInstructions.entries,
+      ),
       services: input.services,
     });
     if ("reasonId" in fidelity) {
       const reasonIds = [...plan.reasonIds, fidelity.reasonId];
-      return fidelity.reasonId === "cross_check_disagreed"
+      return fidelity.reasonId === "cross_check_disagreed" ||
+        fidelity.reasonId === "later_owner_words_kept"
         ? await holdUnconfirmed({ ...input, proposed, reasonIds })
         : await background(reasonIds);
     }
