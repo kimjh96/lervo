@@ -8,7 +8,7 @@ import {
 } from "@lervo/repository-registry";
 
 import { loadRoomContext } from "./room-context.js";
-import { WorkLink } from "./work-link.js";
+import { WorkLink, type WorkNotice } from "./work-link.js";
 import { WorkRoom } from "./work-room.js";
 import { workRoomPorts } from "./work-room-ports.js";
 
@@ -60,13 +60,17 @@ async function watchRecords(
   };
 }
 
-export function residentWorkLink(report: (message: string) => void): WorkLink {
+export function residentWorkLink(
+  report: (message: string) => void,
+  notice: (sessionId: string, code: WorkNotice) => void,
+): WorkLink {
   let link: WorkLink | undefined;
   const runs = (sessionId: string) => link?.runs(sessionId) === true;
   const room = new WorkRoom(workRoomPorts(runs, () => report("work_records_unreadable")));
   link = new WorkLink(room, loadRoomContext, {
     now: Date.now,
     schedule,
+    notice,
     watchRecords: (changed) => watchRecords(changed, report),
   });
   return link;

@@ -33,19 +33,35 @@ export interface WorkLinkPorts {
   schedule(run: () => void, delayMs: number): () => void;
   /** Tells when a repository's records changed, never on a timer; answers how to stop. */
   watchRecords(changed: () => void): Promise<() => void>;
+  /** Shows a line in the session's conversation. */
+  notice(sessionId: string, code: WorkNotice): void;
 }
+
+/** What could not be saved, or cannot be recorded in this repository yet. */
+export type WorkNotice =
+  "work_stop_unsaved" | "work_message_unrecorded" | "work_call_unrecorded" | "work_inactive";
 
 interface Session {
   running: boolean;
+  /** The owner stopped the turn that runs: its end, however late, says nothing more. */
+  stopped: boolean;
+  /** Something was written to the session since, so a turn runs after the stopped one. */
+  wroteSince: boolean;
   /** Commands and subagents that still run, as the provider last said. */
   tasks: number;
   readonly turn: SessionTurn;
 }
 
+/** An agent in a conversation. */
+const keyOf = ({ agentId, workspaceId }: { agentId: string; workspaceId: string }): string =>
+  `${agentId}\0${workspaceId}`;
+
 type Push = (turns: readonly RoomDelivery[]) => void;
 
 export class WorkLink {
   private readonly sessions = new Map<string, Session>();
+  /** Agents whose stop could not be saved: nothing starts for them from here. */
+  private readonly unsaved = new Set<string>();
   /** What arrives is passed on in order; each step settles before the next starts. */
   private last: Promise<unknown> = Promise.resolve();
   private push: Push | null = null;
@@ -72,6 +88,8 @@ export class WorkLink {
   private of(sessionId: string): Session {
     const known = this.sessions.get(sessionId) ?? {
       running: false,
+      stopped: false,
+      wroteSince: false,
       tasks: 0,
       turn: { depth: 0, last: null, streaming: null },
     };
@@ -79,11 +97,26 @@ export class WorkLink {
     return known;
   }
 
-  private with(sessionId: string, work: (context: RoomContext) => Promise<void>): void {
-    void this.inOrder(async () => {
+  /** Passes something on; tried once more when it could not be saved, and then shown. */
+  private with(
+    sessionId: string,
+    unsaved: WorkNotice,
+    work: (context: RoomContext) => Promise<void>,
+  ): Promise<boolean> {
+    return this.inOrder(async () => {
       const context = await this.contextOf(sessionId);
-      if (context !== null) await work(context);
-    }).catch(() => undefined);
+      if (context === null) return true;
+      for (let tries = 1; ; tries += 1)
+        try {
+          await work(context);
+          return true;
+        } catch (error) {
+          const inactive = (error as { code?: unknown }).code === "work_inactive";
+          if (!inactive && tries === 1) continue;
+          this.ports.notice(sessionId, inactive ? "work_inactive" : unsaved);
+          return false;
+        }
+    }).catch(() => false);
   }
 
   /** Whether a turn of the session runs, as this process saw it. */
@@ -94,15 +127,20 @@ export class WorkLink {
   /** A turn was written to the session: a call, or the owner's own words. */
   sent(sessionId: string, deliveryId: string | undefined, owner: boolean): void {
     const session = this.of(sessionId);
-    const busy = session.running;
-    if (owner) {
-      session.running = true;
-      this.with(sessionId, (context) => this.room.ownerWrote(context, sessionId, busy));
-      return;
-    }
-    if (deliveryId === undefined || callOf(deliveryId) === null) return;
+    if (!owner && (deliveryId === undefined || callOf(deliveryId) === null)) return;
+    // A stopped turn is over for the owner, though its end is still to come.
+    const busy = session.running && !session.stopped;
     session.running = true;
-    this.with(sessionId, (context) => this.room.began(context, sessionId, deliveryId));
+    session.wroteSince = session.stopped;
+    if (owner)
+      void this.with(sessionId, "work_message_unrecorded", async (context) => {
+        this.unsaved.delete(keyOf(context));
+        await this.room.ownerWrote(context, sessionId, busy);
+      });
+    else
+      void this.with(sessionId, "work_call_unrecorded", (context) =>
+        this.room.began(context, sessionId, deliveryId!),
+      );
   }
 
   /**
@@ -119,7 +157,8 @@ export class WorkLink {
     const had = session.tasks;
     if (tasks !== null) session.tasks = tasks;
     for (const event of events) followTurn(session.turn, event);
-    if (ends.length === 0 && events.length > 0) session.running = true;
+    if (events.some((event) => event.kind === "status" && event.event === "turn_started"))
+      session.running = true;
     const due: RoomDelivery[] = [];
     for (const end of ends) due.push(...(await this.ended(sessionId, session, end)));
     if (ends.length === 0 && had > 0 && session.tasks === 0)
@@ -137,9 +176,15 @@ export class WorkLink {
     session: Session,
     end: HostedTurnEnd | { readonly kind: "cut_off" },
   ): Promise<readonly RoomDelivery[]> {
-    session.running = false;
     const text = session.turn.last;
     session.turn.last = null;
+    if (session.stopped) {
+      session.running = session.wroteSince;
+      session.stopped = false;
+      session.wroteSince = false;
+      return Promise.resolve([]);
+    }
+    session.running = false;
     const background = session.tasks > 0;
     return this.inOrder(async () => {
       const context = await this.contextOf(sessionId);
@@ -148,9 +193,19 @@ export class WorkLink {
     });
   }
 
-  /** The owner pressed stop, whether a turn runs or not. */
-  interrupted(sessionId: string): void {
-    this.with(sessionId, (context) => this.room.stopped(context));
+  /**
+   * The owner pressed stop, whether a turn runs or not. The agent is held from now on; answers
+   * whether that was saved. An unsaved stop holds in this process until the owner writes.
+   */
+  stop(sessionId: string): Promise<boolean> {
+    const session = this.of(sessionId);
+    session.stopped = session.running;
+    session.wroteSince = false;
+    return this.with(sessionId, "work_stop_unsaved", async (context) => {
+      this.unsaved.add(keyOf(context));
+      await this.room.stopped(context);
+      this.unsaved.delete(keyOf(context));
+    });
   }
 
   /** The session's process ended; a turn it was in was cut off. */
@@ -158,7 +213,7 @@ export class WorkLink {
     const session = this.sessions.get(sessionId);
     this.sessions.delete(sessionId);
     if (session?.running !== true) return;
-    void this.ended(sessionId, { ...session, tasks: 0 }, { kind: "cut_off" })
+    void this.ended(sessionId, { ...session, stopped: false, tasks: 0 }, { kind: "cut_off" })
       .then((due) => this.given(due))
       .catch(() => undefined);
   }
@@ -168,7 +223,10 @@ export class WorkLink {
     this.push = push;
     void this.inOrder(async () => {
       for (const sessionId of sessions.running) this.of(sessionId).running = true;
-      this.give(await this.room.cutOff(sessions));
+      // The app may not have listed a turn whose answer from here is still on its way.
+      const known = [...this.sessions].flatMap(([id, { running }]) => (running ? [id] : []));
+      const running = [...new Set([...sessions.running, ...known])];
+      this.give(await this.room.cutOff({ running, unknown: sessions.unknown }));
       this.stopWatch = await this.ports.watchRecords(() => void this.look());
       await this.arm();
     }).catch(() => undefined);
@@ -204,12 +262,18 @@ export class WorkLink {
   }
 
   private give(turns: readonly RoomDelivery[]): void {
-    if (turns.length > 0) this.push?.(turns);
+    const free = this.free(turns);
+    if (free.length > 0) this.push?.(free);
+  }
+
+  /** The turns of agents whose stop is not waiting to be saved. */
+  private free(turns: readonly RoomDelivery[]): readonly RoomDelivery[] {
+    return turns.filter((turn) => !this.unsaved.has(keyOf(turn)));
   }
 
   /** What rides this answer: nothing when the app has them already. */
   private given(turns: readonly RoomDelivery[]): readonly RoomDelivery[] {
-    if (this.push === null) return turns;
+    if (this.push === null) return this.free(turns);
     this.give(turns);
     return [];
   }

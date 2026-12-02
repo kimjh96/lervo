@@ -93,7 +93,7 @@ export class WorkRoom {
           now: this.ports.now(),
         });
       },
-      this.digestOf(context, sessionId),
+      await this.ports.sessionDigest(sessionId),
     );
     if (!move.ok) return;
     const started = move.events.some(({ type }) => type === "plan.work.called");
@@ -113,7 +113,7 @@ export class WorkRoom {
     const call = callOf(deliveryId);
     const root = context.repositoryRoot;
     if (call === null || root === undefined) return;
-    await this.record(root, call, this.digestOf(context, sessionId));
+    await this.record(root, call, await this.ports.sessionDigest(sessionId));
     await this.start(root, sessionId, call.itemId);
   }
 
@@ -136,7 +136,7 @@ export class WorkRoom {
   ): Promise<Turn | null> {
     const known = this.turns.get(sessionId);
     if (known !== undefined) return known;
-    const digest = this.digestOf(context, sessionId);
+    const digest = await this.ports.sessionDigest(sessionId);
     const call = digest === null ? undefined : (await this.ports.ledger(root)).sessions.get(digest);
     // A process that did not see the turn start cannot say what it was shown: nothing is accepted.
     return call === undefined ? null : { itemId: call.itemId, shown: [], startedMs: 0 };
@@ -251,14 +251,14 @@ export class WorkRoom {
     if (record.state !== "open" || party.kind !== "agent") return;
     const called = ledger.called.get(record.itemId) ?? 0;
     if (called === 0 || called < record.callRevision) return;
-    const context = await this.ports.contextOf(party.workspaceId);
-    if (context === null) return;
-    const among = (ids: readonly string[]) =>
-      ids
-        .map((id) => this.ports.digest(context.provider ?? "", id))
-        .some((digest) => ledger.sessions.get(digest)?.itemId === record.itemId);
-    if (among(sessions.running)) return;
-    if (among(sessions.unknown)) {
+    // A result nobody was called for yet has no turn that could have been cut off.
+    if (record.result !== null && called < record.revision) return;
+    const among = async (ids: readonly string[]) => {
+      const digests = await Promise.all(ids.map((id) => this.ports.sessionDigest(id)));
+      return digests.some((digest) => ledger.sessions.get(digest ?? "")?.itemId === record.itemId);
+    };
+    if (await among(sessions.running)) return;
+    if (await among(sessions.unknown)) {
       await this.missed(root, record, "unknown");
       return;
     }
@@ -312,13 +312,7 @@ export class WorkRoom {
       const record = records.get(call.itemId);
       if (record === undefined || call.revision > record.revision) continue;
       if (report.outcome === "written") {
-        const context =
-          record.with.kind === "agent" ? await this.ports.contextOf(record.with.workspaceId) : null;
-        await this.record(
-          root,
-          call,
-          context === null ? null : this.digestOf(context, report.sessionId!),
-        );
+        await this.record(root, call, await this.ports.sessionDigest(report.sessionId!));
         return true;
       }
       await this.missed(root, call, report.outcome === "unknown" ? "unknown" : report.code!);
@@ -366,9 +360,5 @@ export class WorkRoom {
   /** Every call that may go out now, one for each agent's conversation. */
   due(): Promise<RoomDelivery[]> {
     return this.inOrder(() => this.deliveries.due());
-  }
-
-  private digestOf(context: RoomContext, sessionId: string): string | null {
-    return context.provider === undefined ? null : this.ports.digest(context.provider, sessionId);
   }
 }
