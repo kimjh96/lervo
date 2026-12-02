@@ -6,11 +6,6 @@ import type { MessageDescriptor } from "react-intl";
  * command the contract lists, so a new command does not build until it has its sentence.
  */
 export const lervoCommandMessages: Readonly<Record<LervoCommandId, MessageDescriptor>> = {
-  "agent commitment add": { id: "lervo.command.agent.commitment.add" },
-  "agent commitment done": { id: "lervo.command.agent.commitment.done" },
-  "agent commitment hand": { id: "lervo.command.agent.commitment.hand" },
-  "agent commitment wait": { id: "lervo.command.agent.commitment.wait" },
-  "agent commitment withdraw": { id: "lervo.command.agent.commitment.withdraw" },
   "agent context handoff": { id: "lervo.command.agent.context.handoff" },
   "agent context inspect": { id: "lervo.command.agent.context.inspect" },
   "agent context promote": { id: "lervo.command.agent.context.promote" },
@@ -167,6 +162,12 @@ export const lervoCommandMessages: Readonly<Record<LervoCommandId, MessageDescri
   "terminal status": { id: "lervo.command.terminal.status" },
   trace: { id: "lervo.command.trace" },
   upgrade: { id: "lervo.command.upgrade" },
+  "work ask": { id: "lervo.command.work.ask" },
+  "work assign": { id: "lervo.command.work.assign" },
+  "work done": { id: "lervo.command.work.done" },
+  "work drop": { id: "lervo.command.work.drop" },
+  "work list": { id: "lervo.command.work.list" },
+  "work return": { id: "lervo.command.work.return" },
   "workspace cleanup": { id: "lervo.command.workspace.cleanup" },
   "workspace hook": { id: "lervo.command.workspace.hook" },
   "workspace inspect": { id: "lervo.command.workspace.inspect" },

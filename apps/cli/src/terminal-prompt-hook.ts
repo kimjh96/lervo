@@ -29,6 +29,7 @@ import { recordPreparedTerminalContext } from "./terminal-turn-observation.js";
 import { launchTerminalTurnSettlements } from "./terminal-turn-settlement-lease.js";
 import { promptKnowledge } from "./terminal-knowledge-hooks.js";
 import { deliverPromptMemory } from "./terminal-memory-delivery.js";
+import { proposalContextAtPrompt } from "./terminal-proposal-gate.js";
 import { memorySessionAgent } from "./memory-session-agent.js";
 import { promptOldMessages, promptOldMessagesShown } from "./terminal-old-messages.js";
 import type { UnmanagedTerminalCoordinates } from "./terminal-hook-contract.js";
@@ -75,6 +76,7 @@ async function promptContextWithKnowledge(input: {
       workspaceBinding: input.workspaceBinding,
       timing: input.timing,
       observationId: input.observationId,
+      sessionAgent,
     }),
     agent.then((agentId) =>
       promptKnowledge({
@@ -107,7 +109,16 @@ async function promptContextWithKnowledge(input: {
       promptOldMessages(await sessionAgent, input.environment),
     ).catch(() => null),
   ]);
-  const extra = [knowledge, memory, oldMessages?.text ?? null].filter(
+  // After the rest, so a prompt whose context fails never counts as having shown a proposal.
+  const proposals = await proposalContextAtPrompt({
+    evidenceRoot: input.root,
+    executionRoot: input.executionRoot,
+    provider: input.provider,
+    providerSessionId: input.providerSessionId,
+    now: new Date(input.occurredAt),
+    deadline: input.deadlineMs,
+  });
+  const extra = [knowledge, memory, oldMessages?.text ?? null, proposals].filter(
     (part): part is string => part !== null,
   );
   return extra.length === 0

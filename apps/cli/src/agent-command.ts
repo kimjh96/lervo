@@ -17,7 +17,6 @@ import {
 
 import { agentContextUsage, runAgentContextCommand } from "./agent-context-command.js";
 import { agentMandateUsage, runAgentMandateCommand } from "./agent-mandate-command.js";
-import { agentCommitmentUsage, runAgentCommitmentCommand } from "./agent-commitment-command.js";
 import { agentMemoryUsage, runAgentMemoryCommand } from "./agent-memory-command.js";
 import { agentMemoryReadUsage, runAgentMemoryReadCommand } from "./agent-memory-read-command.js";
 import {
@@ -46,7 +45,6 @@ export const agentUsage = [
   agentMemoryUsage,
   agentMemoryReadUsage,
   agentMemoryPromoteUsage,
-  agentCommitmentUsage,
 ].join("\n");
 
 function role(value: string | undefined): string {
@@ -292,7 +290,6 @@ export async function runAgentCommand(args: string[], io: CliIo): Promise<number
   if (args[0] === "context") return runAgentContextCommand(args.slice(1), io);
   if (args[0] === "memory" && (args[1] === "promote" || args[1] === "retire"))
     return runAgentMemoryPromoteCommand(args.slice(1), io);
-  if (args[0] === "commitment") return runAgentCommitmentCommand(args.slice(1), io);
   if (args[0] === "memory")
     return ["show", "recall", "usage"].includes(args[1] ?? "")
       ? runAgentMemoryReadCommand(args.slice(1), io)

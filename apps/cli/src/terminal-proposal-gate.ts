@@ -1,10 +1,9 @@
 // Where the proposal gate runs in the terminal hooks (ADR-0687, delivery.md "Proposals for
-// repository documents"). Its order beside the other gates is fixed, as the acknowledgement and
-// commitment gates fix theirs:
+// repository documents"), in a fixed order beside what else answers there:
 //   1. Before a commit, `PreToolUse` runs knowledge delivery first, with its acknowledgement gate.
 //      Only a commit that gate lets run is offered proposals, in the same answer's context.
-//   2. At `Stop`, conversation reconciliation and the commitment gate answer first. Only a turn
-//      they let end is offered proposals, by refusing that `Stop` once per proposal and session.
+//   2. At a prompt, the turn's context is made first. The proposals no commit was offered follow it,
+//      in the time that is left. A turn's end offers none and is never refused for one (ADR-0700).
 // The gate has its own time, apart from delivery's: delivery's 3 s and the gate's 3 s both fit the
 // knowledge hook's 10 s provider timeout. A gate that runs past it is unchecked: it says so and is
 // kept as Lervo debt, and so is a tool call the provider reading could not classify.
@@ -37,7 +36,9 @@ export async function proposalGateWithin(
   },
 ): Promise<ProposalOfferAnswer> {
   try {
-    return await withinTerminalDeadline(deadline, () => offerDocumentProposals(input));
+    return await withinTerminalDeadline(deadline, () =>
+      offerDocumentProposals({ ...input, deadline }),
+    );
   } catch {
     const reason = "knowledge_proposal_check_timed_out";
     await updateProposalGateState(input.evidenceRoot, (state) =>
@@ -85,13 +86,22 @@ export async function proposalContextBeforeTool(input: {
 }
 
 /**
- * The `Stop` answer once reconciliation lets the turn end: an offer refuses this `Stop` so the agent
- * sees it; an unchecked gate lets the turn end and says so.
+ * The context a prompt adds, or null when it adds none: what a commit that staged and committed in
+ * one command was not offered. A turn's end is never refused for a proposal (ADR-0700).
  */
-export function proposalStopAnswer(answer: ProposalOfferAnswer): {
-  blockReason: string | null;
-  systemMessage: string | null;
-} {
-  if (answer.status === "offered") return { blockReason: answer.text, systemMessage: null };
-  return { blockReason: null, systemMessage: answer.status === "unchecked" ? answer.text : null };
+export async function proposalContextAtPrompt(input: {
+  evidenceRoot: string;
+  executionRoot: string;
+  provider: TerminalIntegrationProvider;
+  providerSessionId: string;
+  now: Date;
+  /** The prompt's own deadline; the gate takes at most its own time before it. */
+  deadline: number;
+}): Promise<string | null> {
+  const { deadline, ...checked } = input;
+  const answer = await proposalGateWithin(
+    Math.min(deadline, performance.now() + PROPOSAL_GATE_MS),
+    checked,
+  );
+  return answer.status === "none" ? null : answer.text;
 }

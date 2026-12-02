@@ -36,7 +36,7 @@ A commitment is the agent's open work. It names what closes it in `closesOn`, an
 
 `since` is when the wait began: when `record --waits-on` ran, or when the turn a capture read started, and nothing ends it now. Entries recorded by CLI 0.80.0 may name `ci_completed`, `review_commented`, `pr_merged`, `pr_closed` with a pull request anchor, or `tag_published` with a tag anchor. They still read, and Lervo no longer watches them ([commitment waits](commitment-waits.md#a-wait-lervo-no-longer-watches)).
 
-An agent records, finishes, waits on, and hands over its commitments during a turn with `lervo agent commitment`, and its `Stop` gate reads them at once ([agent commitments and the Stop gate](agent-commitments.md)).
+An agent does its own work with [work records](../work-records.md). Commitments are stored entries until they move there.
 
 ## Evidence
 
@@ -51,7 +51,7 @@ A result must name at least one commit, tag, or plan item. Named evidence that d
 
 ## Open commitments
 
-A commitment ends only by its result on the same subject, a newer commitment, its own `closesOn`, a hand-off, or a withdrawal of one Lervo captured by mistake. A `decision` or `feedback` entry on the subject of an open commitment is refused with `agent_memory_commitment_open`, so it never ends the commitment with nothing fulfilled. It goes on another subject. One exception is a hand-off (ADR-0696): `recordAgentMemory` with `handoff: { receiverId }` accepts a `decision` over the giver's open commitment only when the receiver already holds the same commitment on the subject, with equal text, `closesOn`, and `waitsOn` (`since` included), recorded at the decision's own `recordedAt`, the hand-off time. The receiver's commitment is written first, so the commitment is never held by no one, and a retried hand-off reuses that time. Anything else with the option, including a hand-off to oneself and a `feedback` entry, is refused with `agent_memory_handoff_unmatched`; without it, with `agent_memory_commitment_open`. The receiver's item is read at its current version, by its ID from the receiver and the subject; an item that does not parse holds nothing, and a read that fails fails the write. A hand-off to oneself is refused because it would name the giver's own item. A retry can stay refused for good: once the receiver changes or closes its commitment before the giver's `decision` is written, nothing matches any more and the giver keeps an open commitment. The Stop gate names that as `handoff_incomplete`, so it never passes silently, and the giver ends it by recording its `result` or a new commitment on the subject. The other exception is a withdrawal (ADR-0696): `recordAgentMemory` with `withdrawal: true` accepts a `decision` whose text is exactly `Withdrawn: not a commitment.` over an open commitment whose current version Lervo captured from a turn (`turn_capture`), and refuses anything else with `agent_memory_withdrawal_refused`, including a withdrawal with no open commitment on the subject. `lervo agent commitment withdraw` writes it ([commitment waits](commitment-waits.md#withdrawing-a-commitment-captured-by-mistake)).
+A commitment ends only by its result on the same subject, a newer commitment, or its own `closesOn`. A `decision` or `feedback` entry on the subject of an open commitment is refused with `agent_memory_commitment_open`, so it never ends the commitment with nothing fulfilled. It goes on another subject.
 
 ## Writing
 
