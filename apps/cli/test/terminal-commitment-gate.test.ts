@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { readFile, rm, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
 
 import { openKnowledgeStoreStorage, openProjectStorage } from "@lervo/project-storage";
 import { agentMemoryItemId, type Anchor, type AnchorState } from "@lervo/repository-knowledge";
@@ -11,7 +12,7 @@ import {
   recordPendingCommitmentGateEvents,
 } from "../src/agent-commitment-events.js";
 import { CapturedWake, type CapturedWakePorts } from "../src/captured-wake.js";
-import { residentCapturedWake } from "../src/captured-wake-resident.js";
+import { capturedWakeCheck, residentCapturedWake } from "../src/captured-wake-resident.js";
 import { beginCommitmentGateTurn, readCommitmentGateState } from "../src/commitment-gate-state.js";
 import {
   commitmentGateAttentionItems,
@@ -325,6 +326,35 @@ describe("the Stop gate on an agent's commitments (ADR-0696 part 1)", () => {
     await wake.look();
     expect(delivered).toEqual([]);
     expect(await recorded(root, "agent.commitment.woken")).toEqual([]);
+  });
+
+  it("wakes no one while the unfinished end waits in the marker, or the marker does not read", async () => {
+    const { root, juno } = await repository();
+    const session = caller(juno);
+    await captureCommitment(root, juno, "parser/merge");
+    // The event store takes no gate event, so the unfinished end waits in the marker.
+    const unavailable = ports(
+      session,
+      {},
+      {
+        recordEvent: (at, event) =>
+          recordCommitmentGateEvent(at, event, async () => "unavailable" as const),
+      },
+    );
+    for (let refusal = 1; refusal <= 4; refusal++) await stop(root, session, null, unavailable);
+    expect(await recorded(root, "agent.commitment.unfinished")).toEqual([]);
+    expect(await capturedWakeCheck(root, new Date())).toEqual({ status: "idle" });
+    // Recorded at the next gate, it still wakes no one.
+    await recordPendingCommitmentGateEvents(root);
+    expect(await recorded(root, "agent.commitment.unfinished")).toHaveLength(1);
+    expect(await capturedWakeCheck(root, new Date())).toEqual({ status: "idle" });
+    // A marker that does not read may hold such an end: the look cannot tell, and says so.
+    const marker = resolve(root, ".lervo/state/knowledge/agent-memory/gate/pending-events.json");
+    const unreadable = { status: "unreadable", reason: "records_unreadable" };
+    for (const bytes of ["{ not json", "null", "{}"]) {
+      await writeFile(marker, bytes);
+      expect(await capturedWakeCheck(root, new Date())).toEqual(unreadable);
+    }
   });
 
   it("wakes no one for a new version of an item a woken turn ended unfinished, until it leaves", async () => {
