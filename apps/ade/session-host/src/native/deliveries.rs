@@ -249,8 +249,8 @@ impl<D: StreamDecoder> Native<D> {
     }
 
     /// Shows that the provider was ended because it did not stop. True when it was.
-    pub(super) fn show_forced(&mut self) -> bool {
-        let Some(ended) = self.brake.outcome() else {
+    pub(super) async fn show_forced(&mut self) -> bool {
+        let Some(ended) = self.brake.outcome().await else {
             return false;
         };
         // Work the provider said it left running and nothing was found of may run on.
