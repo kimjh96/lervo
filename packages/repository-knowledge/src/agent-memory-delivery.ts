@@ -6,16 +6,10 @@
  * arrives marked stale with the current state beside it. Pure: callers read the store and the
  * anchors' states.
  */
-import {
-  agentMemoryCommitmentState,
-  agentMemoryWaitRetired,
-  type AgentMemoryEntry,
-  type AgentMemoryWaitCheck,
-} from "./agent-memory-entry.js";
+import { type AgentMemoryEntry } from "./agent-memory-entry.js";
 import {
   agentMemoryMark,
   heldAgainstCanon,
-  noAgentMemoryWaitCheck,
   type AgentMemoryAnchorView,
 } from "./agent-memory-marks.js";
 import { anchorKey, type Anchor } from "./anchor-check.js";
@@ -103,30 +97,16 @@ export function selectAgentMemoryAtStart(input: {
   conversationId: string | null;
   characterLimit: number;
   share?: number;
-  /**
-   * Checks what a stored commitment waits on; called only for one that waits. It gets the item,
-   * not just the wait, because whether a wait ended can depend on the commitment's own history
-   * (a hand-off, a resume). Absent, every wait is named unchecked.
-   */
-  checkWait?: (stored: { itemId: string; entry: AgentMemoryEntry }) => AgentMemoryWaitCheck;
 }): AgentMemorySelection {
   const awake = input.entries.filter((stored) => !dormant(stored.entry));
   if (awake.length === 0) return EMPTY;
-  const checkWait = input.checkWait ?? noAgentMemoryWaitCheck;
-  const checks = new Map<string, AgentMemoryWaitCheck | null>();
-  for (const stored of awake) {
-    const wait = stored.entry.kind === "commitment" ? (stored.entry.waitsOn ?? null) : null;
-    const checked = wait !== null && !agentMemoryWaitRetired(wait);
-    checks.set(stored.itemId, checked ? checkWait(stored) : null);
-  }
-  // An actionable commitment first, a waiting one next (ADR-0696), then this conversation's.
+  // A commitment that waits on nothing first, a waiting one next, then this conversation's.
   // An entry canon holds back comes first, so its agent supersedes it.
   const rank = (stored: DeliverableAgentMemory) =>
     heldAgainstCanon(stored.entry)
       ? -1
       : stored.entry.kind === "commitment"
-        ? agentMemoryCommitmentState(stored.entry, () => checks.get(stored.itemId)!) ===
-          "actionable"
+        ? (stored.entry.waitsOn ?? null) === null
           ? 0
           : 1
         : input.conversationId !== null && stored.entry.workspaceId === input.conversationId
@@ -141,7 +121,7 @@ export function selectAgentMemoryAtStart(input: {
   const omitted: AgentMemorySelection["omittedMemory"] = [];
   let used = START_HEADER.length;
   for (const stored of ordered) {
-    const line = `- ${stored.entry.kind} ${stored.entry.subject}${canonNote(stored)}${agentMemoryMark(stored.entry, input.states, checks.get(stored.itemId) ?? null)}`;
+    const line = `- ${stored.entry.kind} ${stored.entry.subject}${canonNote(stored)}${agentMemoryMark(stored.entry, input.states)}`;
     if (used + 1 + line.length > limit) {
       omitted.push({ itemId: stored.itemId, reason: "character_limit" });
       continue;
@@ -198,7 +178,7 @@ function textSelection(
     }
     // A handed-over entry's text arrives as for the agent's own (ADR-0693), saying whose it is.
     const whose = handedOver(stored, delivered) ? ` (handed over: ${stored.entry.agentId}'s)` : "";
-    const block = `- ${stored.entry.kind} ${stored.entry.subject}${whose}${canonNote(stored)}${agentMemoryMark(stored.entry, states, (stored.entry.waitsOn ?? null) === null ? null : noAgentMemoryWaitCheck())}: ${stored.entry.text}`;
+    const block = `- ${stored.entry.kind} ${stored.entry.subject}${whose}${canonNote(stored)}${agentMemoryMark(stored.entry, states)}: ${stored.entry.text}`;
     if (used + 1 + block.length > characterLimit) {
       omitted.push({ itemId: stored.itemId, reason: "character_limit" });
       continue;

@@ -42,33 +42,3 @@ export {
   type AgentMemoryCanonUnchecked,
 } from "./agent-memory-canon-state.js";
 export { agentMemoryOffered } from "./agent-memory-offers.js";
-export {
-  checkCommitmentGate,
-  type CommitmentGateCheck,
-  type CommitmentGateInput,
-  type GateCommitment,
-  type UncheckedWait,
-} from "./agent-commitment-gate.js";
-export {
-  commitmentWaitOutcome,
-  type AnswerDelivered,
-  type CommitmentWaitInput,
-  type CommitmentWaitOutcome,
-} from "./agent-commitment-wait.js";
-// Session start's wait labels, from the same wait function.
-export {
-  commitmentWaitCheck,
-  commitmentWaitChecks,
-  type CommitmentWaitCheck,
-  type CommitmentWaitChecksInput,
-} from "./commitment-wait-checks.js";
-// The wake of a captured commitment's holder (ADR-0696): which commitments wake, once per version.
-export {
-  CAPTURED_WAKE_WINDOW_MS,
-  capturedWakes,
-  wakeKey,
-  type CapturedCommitment,
-  type CapturedWakeClose,
-  type CapturedWakes,
-  type WokenCommitmentRecord,
-} from "./captured-commitment-wake.js";

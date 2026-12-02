@@ -1,13 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  agentMemoryCommitmentState,
   agentMemoryEntryProblem,
   parseAgentMemoryCaptureResponse,
   selectAgentMemoryAtStart,
   type AgentMemoryEntry,
   type AgentMemoryWait,
-  type AgentMemoryWaitCheck,
 } from "../src/index.js";
 
 const agentId = `agt_${"a".repeat(24)}`;
@@ -69,73 +67,28 @@ describe("what a commitment waits on (ADR-0693, ADR-0696)", () => {
     ).not.toBeNull();
   });
 
-  it("is actionable when it waits on nothing or its event happened, and waits when unchecked", () => {
-    const happened = { happened: true };
-    expect(agentMemoryCommitmentState(commitment(null), () => ({ happened: false }))).toBe(
-      "actionable",
-    );
-    const state = (wait: AgentMemoryWait, check: AgentMemoryWaitCheck) =>
-      agentMemoryCommitmentState(commitment(wait), () => check);
-    expect(state(answer, happened)).toBe("actionable");
-    expect(state(answer, { happened: false })).toBe("waiting");
-    expect(state(answer, { unchecked: "store_unreadable" })).toBe("waiting");
-    // A stored wait on an event Lervo no longer watches stays, whatever a check would say.
-    expect(state(ci, happened)).toBe("waiting");
-    expect(state(ci, { unchecked: "gh failed" })).toBe("waiting");
-    expect(
-      agentMemoryCommitmentState(
-        { ...commitment(null), kind: "result", closesOn: [] },
-        () => happened,
-      ),
-    ).toBe("not_commitment");
-  });
-
-  it("starts a session with actionable commitments before waiting ones, naming the wait", () => {
+  it("starts a session with commitments that wait on nothing first, naming each wait", () => {
     const entries = [
-      { entry: commitment(ci, "a/waiting"), version: 3 },
-      { entry: commitment(null, "a/actionable"), version: 1 },
-      { entry: commitment(answer, "a/answered"), version: 2 },
+      { entry: commitment(ci, "a/retired"), version: 3 },
+      { entry: commitment(null, "a/free"), version: 1 },
+      { entry: commitment(answer, "a/waiting"), version: 2 },
     ].map(({ entry, version }) => ({
       itemId: `memory_${version.toString().padStart(24, "0")}`,
       contentHash: `sha256:${version.toString().padStart(64, "0")}`,
       version,
       entry,
     }));
-    const start = (check?: (wait: AgentMemoryWait) => AgentMemoryWaitCheck) =>
-      selectAgentMemoryAtStart({
-        entries,
-        states: new Map(),
-        conversationId: null,
-        characterLimit: 2000,
-        ...(check === undefined ? {} : { checkWait: ({ entry }) => check(entry.waitsOn!) }),
-      })
-        .text.split("\n")
-        .slice(1);
-    const retired = "- commitment a/waiting (waited on ci_completed PR #888, no longer watched)";
-    expect(start(() => ({ happened: true }))).toEqual([
-      `- commitment a/answered (room_answered ${orin} happened)`,
-      "- commitment a/actionable",
-      retired,
-    ]);
-    // A wait no check could settle is named unchecked, with why, never as a plain wait.
-    expect(start(() => ({ unchecked: "store_unreadable" }))).toEqual([
-      "- commitment a/actionable",
-      retired,
-      `- commitment a/answered (waiting on room_answered ${orin}, unchecked: store_unreadable)`,
-    ]);
-    expect(start()[2]).toBe(
-      `- commitment a/answered (waiting on room_answered ${orin}, unchecked: no event check yet)`,
-    );
-    // The check gets only the items that still wait.
-    const asked: string[] = [];
-    selectAgentMemoryAtStart({
+    const { text } = selectAgentMemoryAtStart({
       entries,
       states: new Map(),
       conversationId: null,
       characterLimit: 2000,
-      checkWait: ({ itemId }) => (asked.push(itemId), { happened: false }),
     });
-    expect(asked).toEqual([entries[2]!.itemId]);
+    expect(text.split("\n").slice(1)).toEqual([
+      "- commitment a/free",
+      "- commitment a/retired (waited on ci_completed PR #888, no longer watched)",
+      `- commitment a/waiting (waiting on room_answered ${orin})`,
+    ]);
   });
 
   it("captures a commitment's wait, and refuses a wait on anything else", () => {

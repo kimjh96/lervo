@@ -18,8 +18,6 @@ import {
   selectAgentMemoryRecall,
   sha256,
   type AgentMemoryAnchorView,
-  type AgentMemoryEntry,
-  type AgentMemoryWaitCheck,
   type AgentMemorySelection,
   type DeliverableAgentMemory,
   type KnowledgeDeliveryTrigger,
@@ -38,7 +36,6 @@ import {
   recordKnowledgeDelivery,
 } from "@lervo/repository-knowledge-runtime";
 
-import { sessionWaitChecks } from "./commitment-wait-inputs.js";
 import {
   readTerminalKnowledgeSession,
   withPendingObservation,
@@ -51,8 +48,6 @@ export interface SessionMemory {
   states: Map<string, AgentMemoryAnchorView>;
   /** Item IDs a handoff gave this session; session start leaves them out. */
   handed: ReadonlySet<string>;
-  /** Session start's wait labels (ADR-0696), when they were read; absent, waits read unchecked. */
-  checkWait?: (stored: { itemId: string; entry: AgentMemoryEntry }) => AgentMemoryWaitCheck;
 }
 
 /**
@@ -66,8 +61,6 @@ export async function readSessionMemory(input: {
   agentId: string | null;
   delivered?: Readonly<Record<string, string>>;
   now: Date;
-  /** Reads session start's wait labels too, with one anchor check over what the waits name. */
-  checkWaits?: boolean;
 }): Promise<SessionMemory | null> {
   if (input.agentId === null || !agentMemoryWritable(input.storage)) return null;
   // ADR-0693 decision 8: an agent also receives the lessons its role and the repository hold.
@@ -121,20 +114,10 @@ export async function readSessionMemory(input: {
     readPlanLedger: () => ledger,
     now: input.now,
   });
-  const checkWait =
-    input.checkWaits === true
-      ? await sessionWaitChecks({
-          storage: input.storage,
-          evidenceRoot: input.evidenceRoot,
-          openProject: (root) => openProjectStorage(root),
-          entries,
-        }).catch(() => undefined)
-      : undefined;
   return {
     entries: marked,
     states,
     handed,
-    ...(checkWait === undefined ? {} : { checkWait }),
   };
 }
 
@@ -156,7 +139,6 @@ export function memoryForTrigger(
       states: memory.states,
       conversationId: input.conversationId,
       characterLimit: input.characterLimit,
-      ...(memory.checkWait === undefined ? {} : { checkWait: memory.checkWait }),
     });
   if (trigger.kind === "prompt") return null;
   return selectAgentMemoryForAction({

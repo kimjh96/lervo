@@ -216,13 +216,13 @@ describe("the proposal gate", () => {
       }),
     ]);
     // At Stop the offer refuses the turn once; a turn with nothing to offer ends as before.
-    expect(proposalStopAnswer(first, "earlier")).toEqual({
+    expect(proposalStopAnswer(first)).toEqual({
       blockReason: first.status === "offered" ? first.text : null,
       systemMessage: null,
     });
-    expect(proposalStopAnswer({ status: "none" }, "earlier")).toEqual({
+    expect(proposalStopAnswer({ status: "none" })).toEqual({
       blockReason: null,
-      systemMessage: "earlier",
+      systemMessage: null,
     });
   });
 

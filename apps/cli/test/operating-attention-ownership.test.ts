@@ -236,37 +236,6 @@ describe("attention authority at consequential effects", () => {
       noProductOwner: false,
       resumedFromInside: [],
     },
-    commitment_gate_unchecked: {
-      ...base,
-      kind: "commitment_gate_unchecked",
-      state: "action_required",
-      itemId: "commitment_gate_unchecked_launch_records_unreadable",
-      reason: "launch_records_unreadable",
-      since: healthNow.toISOString(),
-      ageSeconds: 600,
-      count: 2,
-    },
-    commitment_wake_unrecorded: {
-      ...base,
-      kind: "commitment_wake_unrecorded",
-      state: "action_required",
-      itemId: "commitment_wake_unrecorded_record_unwritable",
-      reason: "record_unwritable",
-      commitmentIds: [`memory_${"a".repeat(24)}`],
-      since: healthNow.toISOString(),
-      lastAt: healthNow.toISOString(),
-    },
-    commitment_delivery_failed: {
-      ...base,
-      kind: "commitment_delivery_failed",
-      state: "action_required",
-      itemId: "commitment_delivery_failed_captured_wake",
-      reason: "delivery_failed",
-      source: "captured_wake",
-      commitmentIds: [`memory_${"a".repeat(24)}`],
-      since: healthNow.toISOString(),
-      lastAt: healthNow.toISOString(),
-    },
     agent_memory_unattributed: {
       ...base,
       kind: "agent_memory_unattributed",
@@ -403,12 +372,6 @@ describe("attention authority at consequential effects", () => {
     ["room_sends_unreadable", "owner", true],
     // Held messages go out as the window slides; none waits on the owner.
     ["room_exchange_held", "room router", false],
-    // The hosted launch records are the owner's host file; Lervo never rewrites them.
-    ["commitment_gate_unchecked", "owner", true],
-    // The event store and Lervo state are the owner's; the resident tries the wake again.
-    ["commitment_wake_unrecorded", "owner", true],
-    // No session of the agent took its wake; only the owner can open one.
-    ["commitment_delivery_failed", "owner", true],
     // No agent is known, so only the owner can look at the launch records.
     ["agent_memory_unattributed", "owner", true],
     // The directory may hold an agent's work, so only the owner restores or moves it.

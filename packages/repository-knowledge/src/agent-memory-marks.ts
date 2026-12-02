@@ -7,7 +7,6 @@ import {
   agentMemoryWaitRetired,
   type AgentMemoryEntry,
   type AgentMemoryWait,
-  type AgentMemoryWaitCheck,
 } from "./agent-memory-entry.js";
 import { anchorKey, type Anchor } from "./anchor-check.js";
 
@@ -39,8 +38,8 @@ export function anchorLabel(anchor: Anchor): string {
 }
 
 /**
- * What a wait is on, as the `Stop` gate names it (ADR-0696): `waiting on ci_completed PR #886`,
- * or the awaited agent for `room_answered`; a retired wait says it is no longer watched.
+ * What a commitment waits on, as a memory line names it: the awaited agent, or for a wait stored
+ * before ADR-0700, what it was on and that Lervo no longer watches it.
  */
 export function agentMemoryWaitLabel(wait: AgentMemoryWait): string {
   const on = wait.anchor !== null ? anchorLabel(wait.anchor) : (wait.fromAgentId ?? "");
@@ -48,20 +47,9 @@ export function agentMemoryWaitLabel(wait: AgentMemoryWait): string {
   return `waiting on ${wait.event} ${on}`;
 }
 
-/** Until event resume checks waits (ADR-0696 part 2), session start names every wait unchecked. */
-export const noAgentMemoryWaitCheck = (): AgentMemoryWaitCheck => ({
-  unchecked: "no event check yet",
-});
-
-function waitNote(entry: AgentMemoryEntry, check: AgentMemoryWaitCheck | null): string {
+function waitNote(entry: AgentMemoryEntry): string {
   const wait = entry.waitsOn ?? null;
-  if (wait === null) return "";
-  if (agentMemoryWaitRetired(wait)) return ` (${agentMemoryWaitLabel(wait)})`;
-  if (check === null) return "";
-  const on = wait.anchor !== null ? anchorLabel(wait.anchor) : (wait.fromAgentId ?? "");
-  if ("unchecked" in check)
-    return ` (waiting on ${wait.event} ${on}, unchecked: ${check.unchecked})`;
-  return check.happened ? ` (${wait.event} ${on} happened)` : ` (waiting on ${wait.event} ${on})`;
+  return wait === null ? "" : ` (${agentMemoryWaitLabel(wait)})`;
 }
 
 /** Whether an owner rule decides differently, so the entry is held back (ADR-0693). */
@@ -86,8 +74,7 @@ function levelNote(entry: AgentMemoryEntry): string {
 export function agentMemoryMark(
   entry: AgentMemoryEntry,
   states: ReadonlyMap<string, AgentMemoryAnchorView>,
-  check: AgentMemoryWaitCheck | null,
 ) {
   const notes = staleNotes(entry, states);
-  return `${levelNote(entry)}${heldNote(entry)}${waitNote(entry, check)}${notes.length === 0 ? "" : ` (stale: ${notes.join("; ")})`}`;
+  return `${levelNote(entry)}${heldNote(entry)}${waitNote(entry)}${notes.length === 0 ? "" : ` (stale: ${notes.join("; ")})`}`;
 }

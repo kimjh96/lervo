@@ -263,29 +263,6 @@ function agentMemoryWaitProblem(entry: AgentMemoryEntry): string | null {
     : `A wait on ${wait.event} names its ${wait.event === "tag_published" ? "tag" : "pull request"}.`;
 }
 
-/**
- * What one check of a wait found: whether the awaited event happened, or why the check could not
- * finish. A check that could not finish is never read as either answer.
- */
-export type AgentMemoryWaitCheck = { happened: boolean } | { unchecked: string };
-
-/**
- * Whether an open commitment can be acted on now (ADR-0696): it waits on nothing, or the event it
- * waits on already happened. One that waits on an event Lervo no longer watches stays waiting. An unchecked wait keeps it waiting, so the gate never refuses a turn
- * on a wait it could not check; the caller keeps the check to name the wait as unchecked.
- */
-export function agentMemoryCommitmentState(
-  entry: AgentMemoryEntry,
-  check: (wait: AgentMemoryWait) => AgentMemoryWaitCheck,
-): "actionable" | "waiting" | "not_commitment" {
-  if (entry.kind !== "commitment") return "not_commitment";
-  const wait = entry.waitsOn ?? null;
-  if (wait === null) return "actionable";
-  if (agentMemoryWaitRetired(wait)) return "waiting";
-  const found = check(wait);
-  return "happened" in found && found.happened ? "actionable" : "waiting";
-}
-
 /** Whether `evidence` is of a kind that can prove a result once verified. */
 export function provesResult(evidence: AgentMemoryEvidence): boolean {
   return evidence.kind !== "file";
