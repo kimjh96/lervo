@@ -45,7 +45,7 @@ export async function createAssignmentOnce(
   const createdAt = now.toISOString();
   const assignmentId =
     input.convergence != null
-      ? convergenceAssignmentId(current.manifest.projectId, input.convergence)
+      ? convergenceAssignmentId(current.manifest.projectId, input.taskType, input.convergence)
       : input.knowledgeJob !== undefined && input.knowledgeJob !== null
         ? knowledgeJobAssignmentId(current.manifest.projectId, input.knowledgeJob)
         : input.topology !== undefined && input.topology !== null
