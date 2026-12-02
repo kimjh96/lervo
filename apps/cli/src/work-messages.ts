@@ -244,8 +244,11 @@ export class OwnerMessages {
     const { sessionId, itemId } = arrival;
     const context = await this.recordLeft(arrival);
     if (context === null) return;
-    if (arrival.unsure === true)
+    if (arrival.unsure === true) {
+      // Nobody knows whether its agent got it: as when a core before recorded it, nobody is given it.
+      await this.ports.notGiven(context, itemId);
       return this.answered.has(sessionId) ? undefined : this.ports.unsure(arrival);
+    }
     if (runs) return this.recorded(arrival);
     if (await this.ports.given(arrival).catch(() => false)) return this.dropped(arrival);
     await this.ports.notGiven(context, itemId);

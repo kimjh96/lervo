@@ -898,8 +898,12 @@ describe("a message that could not be recorded and was then given (ADR-0700)", (
   it("is recorded once, and still shown as unsure, when the next core hears nothing of it", async () => {
     const host = await Host.make();
     await unsureUnrecorded(host);
-    await host.restart();
+    const { turns } = await host.restart();
     expect([...host.ledger.messages.keys()]).toEqual([itemId]);
+    // Nobody knows whether its agent got it, so nobody is given it again: as when it was recorded.
+    expect(turns).toEqual([]);
+    expect(pendingWorkCalls(host.ledger, "2027-01-01T00:00:00.000Z")).toEqual([]);
+    expect(host.ledger.undelivered.get(itemId)).toMatchObject({ code: "unknown" });
     expect(host.shown.at(-1)).toBe("work_message_unsure: please do this");
     expect(await host.kept()).toEqual(["please do this (unsure)"]);
     const calls = [...host.ledger.called.values()].reduce((a, b) => a + b, 0);
