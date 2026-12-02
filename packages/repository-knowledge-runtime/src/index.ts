@@ -63,7 +63,6 @@ export {
 export { writeOwnerKnowledgeRule, type OwnerKnowledgeRuleWrite } from "./knowledge-owner-writes.js";
 export {
   applyKnowledgeStoreMigration,
-  KNOWLEDGE_STORE_CONVERGENCE_PROPOSALS_STORED,
   knowledgeStoreMigrationStatus,
   planKnowledgeStoreMigration,
   verifyKnowledgeStoreMigration,
@@ -72,6 +71,12 @@ export {
   type KnowledgeStoreMigrationVerifyResult,
 } from "./knowledge-store-migration.js";
 export type { KnowledgeStoreMigrationContext } from "./knowledge-store-migration-context.js";
+export { knowledgeStoreViewLocation } from "./knowledge-store-view-location.js";
+export { readKnowledgeStoreViewSkips } from "./knowledge-store-view-skips.js";
+export {
+  KNOWLEDGE_STORE_CONVERGENCE_PROPOSALS_STORED,
+  knowledgeStoreMigrationGate,
+} from "./knowledge-store-migration-gate.js";
 export {
   restoreKnowledgeStoreMigration,
   type KnowledgeStoreMigrationRestoreResult,

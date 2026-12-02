@@ -1,4 +1,5 @@
 import { commitmentNoticesPath, takeCommitmentNotices } from "./commitment-notices.js";
+import { residentEventResume } from "./event-resume-resident.js";
 import { cliCommandCatalog } from "./cli-command-catalog.js";
 import { CommandFailure } from "./command-error-output.js";
 import { dropWritesToClosedPipes } from "./core-link-pipes.js";
@@ -87,6 +88,7 @@ export const coreLinkHandlers: CoreLinkHandlers = {
   noteOwnerTurn: (workspaceId) => recordOwnerTurn(pendingSendsPath(), workspaceId),
   takeCommitmentNotices: (agentId, workspaceId) =>
     takeCommitmentNotices(commitmentNoticesPath(), agentId, workspaceId),
+  eventResume: residentEventResume(),
   recordRoomEvents,
   writeConversationNote: (note) => writeConversationNote(note),
   routeRoom: routeRoomTurn,

@@ -13,14 +13,17 @@ import { withParkedSourcesStatus } from "./convergence-parking.js";
 import { withVerificationChangesStatus } from "./verification-source-changes.js";
 import { withVerificationFailureStatus } from "./verification-failure-status.js";
 import { readMaintenanceObservation } from "./maintenance-observation.js";
+import { knowledgeStoreViewInspectionStorage } from "./knowledge-store-view-inspection.js";
 
 /**
  * Read-only debt detection: currency, normalization, and candidate inspection without a baseline
  * event, provider call, document write, or commit. Non-owner hosts run only this.
  */
 export async function inspectConvergenceDebt(
-  storage: ProjectStorage,
+  checkoutStorage: ProjectStorage,
 ): Promise<{ status: KnowledgeConvergenceStatus; baselineCurrent: boolean }> {
+  // Under store authority convergence runs in the checkout's view; its debt is read there too.
+  const storage = await knowledgeStoreViewInspectionStorage(checkoutStorage);
   try {
     await assertNoKnowledgeMaterializationTransaction({
       repositoryRoot: storage.paths.repositoryRoot,

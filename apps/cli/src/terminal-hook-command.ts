@@ -11,6 +11,7 @@ import {
   unmanagedTerminalCoordinates,
 } from "./terminal-event-coordinates.js";
 import type {
+  ParsedPostToolUseInput,
   ParsedPreToolUseInput,
   UnmanagedTerminalCoordinates,
 } from "./terminal-hook-contract.js";
@@ -44,6 +45,7 @@ import { resolveTerminalRoots } from "./terminal-roots.js";
 import { answerClaimHook, unverifiedClaimAnswer } from "./write-claims.js";
 import { answerSessionStart } from "./terminal-session-start-hook.js";
 import { answerKnowledgeHook } from "./terminal-knowledge-hooks.js";
+import { answerObservationHook } from "./forge-observation-hook.js";
 
 /**
  * Claims at first write (Lervo ADE coordination). A claim that took the scheduler lock finishes
@@ -84,6 +86,20 @@ async function answerPreToolUse(
   return 0;
 }
 
+/** A tool call's hook: its claim or rules before it, and its forge events at both ends. */
+function answerToolHook(
+  handler: "claim" | "knowledge" | "observe" | null,
+  input: ParsedPreToolUseInput | ParsedPostToolUseInput,
+  provider: TerminalIntegrationProvider,
+  io: CliIo,
+  observation: TerminalStageObservationPort,
+  startedAt: number,
+): Promise<number> {
+  return handler === "observe" || input.event === "PostToolUse"
+    ? answerObservationHook(input, provider, io)
+    : answerPreToolUse(handler, input, provider, io, observation, startedAt);
+}
+
 /**
  * What a hook that failed before answering prints: an empty answer, or for a claim handler, the
  * refusal of the write as unverified, never letting it through unchecked (ADR-0652). A knowledge
@@ -108,6 +124,7 @@ async function parseTerminalHookArguments(args: string[], io: CliIo) {
       contract: { type: "string" },
       claim: { type: "boolean" },
       knowledge: { type: "boolean" },
+      observe: { type: "boolean" },
     },
   });
   if (parsed.values.provider !== "codex" && parsed.values.provider !== "claude")
@@ -117,14 +134,20 @@ async function parseTerminalHookArguments(args: string[], io: CliIo) {
     throw new Error("Unsupported terminal integration contract.");
   if (io.stdin === undefined) throw new Error("Provider hook input is unavailable.");
   const input = parseTerminalHookIngress(await io.stdin());
-  // Only the claim and knowledge handlers answer PreToolUse, so the launcher can defer a claim
-  // unread; each handler is its own provider hook entry.
-  const handler: "claim" | "knowledge" | null =
-    parsed.values.claim === true ? "claim" : parsed.values.knowledge === true ? "knowledge" : null;
-  if (parsed.values.claim === true && parsed.values.knowledge === true)
-    throw new Error("A hook handler claims or delivers knowledge, not both.");
-  if ((handler !== null) !== (input.event === "PreToolUse"))
-    throw new Error("Only the claim and knowledge handlers answer PreToolUse.");
+  // Only the claim, knowledge, and observation handlers answer a tool call, so the launcher can
+  // defer a claim unread; each handler is its own provider hook entry. The observation handler
+  // (ADR-0696 part 2) answers both ends of a call, and it alone answers PostToolUse and
+  // PostToolUseFailure.
+  const flags = (["claim", "knowledge", "observe"] as const).filter(
+    (flag) => parsed.values[flag] === true,
+  );
+  if (flags.length > 1) throw new Error("A hook handler claims, delivers knowledge, or observes.");
+  const handler = flags[0] ?? null;
+  const toolCall = input.event === "PreToolUse" || input.event === "PostToolUse";
+  if ((handler !== null) !== toolCall)
+    throw new Error("Only the claim, knowledge, and observation handlers answer a tool call.");
+  if (input.event === "PostToolUse" && handler !== "observe")
+    throw new Error("Only the observation handler answers PostToolUse.");
   return {
     handler,
     provider,
@@ -167,8 +190,8 @@ async function executeTerminalHookCommand(
       parseTerminalHookArguments(args, io),
     );
     const { provider, contractId, input } = ingress;
-    if (input.event === "PreToolUse")
-      return answerPreToolUse(ingress.handler, input, provider, io, observation, startedAt);
+    if (input.event === "PreToolUse" || input.event === "PostToolUse")
+      return answerToolHook(ingress.handler, input, provider, io, observation, startedAt);
     if (input.event === "SessionStart") {
       await answerSessionStart(io, provider, input, startedAt);
       return 0;

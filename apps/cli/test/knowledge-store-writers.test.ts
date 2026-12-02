@@ -14,7 +14,6 @@ import {
   createDurableInstructionCandidate,
   createDurableInstructionPlan,
   durableInstructionCatalogDigest,
-  knowledgeProposalItemId,
   knowledgeRuleProfileItemId,
   knowledgeSkillItemId,
   listDurableInstructionCandidates,
@@ -40,6 +39,7 @@ import {
   runConvergenceByWriteRoute,
 } from "../../../packages/repository-knowledge-runtime/src/convergence-write-route.js";
 import { routeVerifiedFreshness } from "../../../packages/repository-knowledge-runtime/src/freshness-store-proposal.js";
+import { readDocumentProposals } from "../../../packages/repository-knowledge-runtime/src/knowledge-store-document-proposal.js";
 import {
   materializePracticeByRoute,
   retirePracticeByRoute,
@@ -626,7 +626,9 @@ describe("derived writers routed by knowledgeOwnerWriteRoute (ADR-0687, rollout 
     }
   });
 
-  it("stores a verified freshness change as a proposal and leaves the document alone", async () => {
+  it("leaves a freshness change verified in the checkout under store authority", async () => {
+    // Under store authority freshness runs in the convergence view, and harvest proposes its
+    // change; the checkout itself is never written, and no proposal comes from it.
     const root = await clone();
     await migrate(root);
     const storage = await openProjectStorage(root);
@@ -635,28 +637,15 @@ describe("derived writers routed by knowledgeOwnerWriteRoute (ADR-0687, rollout 
         candidateId: `kfresh_${"0".repeat(22)}aa`,
         documentPath: "docs/guide.md",
         state: "verified",
-        updatedAt: "2026-12-01T09:00:00.000Z",
       } as unknown as DocumentFreshnessCandidateV1;
-      const routed = await routeVerifiedFreshness(
-        { storage, now: () => new Date("2026-12-01T10:00:00.000Z") },
-        candidate,
-      );
-      expect(routed).toMatchObject({ state: "suggested" });
+      expect(
+        await routeVerifiedFreshness(
+          { storage, now: () => new Date("2026-12-01T10:00:00.000Z") },
+          candidate,
+        ),
+      ).toBe(candidate);
       await withStore(root, async (store) => {
-        expect(
-          readKnowledgeStore(store).items.get(knowledgeProposalItemId(candidate.candidateId)),
-        ).toMatchObject({ kind: "document_proposal" });
-        expect(
-          store.events
-            .list({ afterSeq: 0, limit: 500, types: ["knowledge.proposal.recorded"] })
-            .map((event) => event.payload),
-        ).toEqual([
-          expect.objectContaining({
-            kind: "freshness",
-            state: "stored",
-            documentPathDigest: sha256("docs/guide.md"),
-          }),
-        ]);
+        expect(await readDocumentProposals(store, readKnowledgeStore(store))).toEqual([]);
       });
       expect(await exists(resolve(root, "docs/guide.md"))).toBe(false);
     } finally {
@@ -664,7 +653,7 @@ describe("derived writers routed by knowledgeOwnerWriteRoute (ADR-0687, rollout 
     }
   });
 
-  it("runs convergence only on the repository route, and says why it waits otherwise", async () => {
+  it("waits on a store-authority checkout whose writer cannot store convergence results", async () => {
     const root = await clone();
     const storage = await openProjectStorage(root);
     try {
@@ -675,6 +664,7 @@ describe("derived writers routed by knowledgeOwnerWriteRoute (ADR-0687, rollout 
       };
       await runConvergenceByWriteRoute(storage, run);
       expect(runs).toBe(1);
+      // Writer 20 can write the store but not convergence results, which take schema 21.
       await migrate(root);
       await runConvergenceByWriteRoute(storage, run);
       expect(runs).toBe(1);
@@ -684,7 +674,7 @@ describe("derived writers routed by knowledgeOwnerWriteRoute (ADR-0687, rollout 
     const outstanding = { state: "retry_scheduled", reason: "x", outstanding: 2 } as never;
     expect(convergenceWaitingStatus(outstanding, { route: "store" })).toMatchObject({
       state: "waiting_authority",
-      reason: "knowledge_store_convergence_pending",
+      reason: "knowledge_writer_upgrade_pending",
       outstanding: 2,
     });
     expect(

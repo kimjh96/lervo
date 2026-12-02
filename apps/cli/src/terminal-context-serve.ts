@@ -222,8 +222,9 @@ function servedTerminalContextRun(
   warmth: TerminalContextWarmth,
 ): (request: TerminalContextRequest) => Promise<TerminalContextAnswer> {
   return async (request) => {
-    // A claim is no prompt to come: it neither warms a checkout nor keeps its base.
-    if (request.kind === "tool") return runServedTerminalHook(request);
+    // A tool call's hook is no prompt to come: it neither warms a checkout nor keeps its base.
+    if (request.kind === "tool" || request.kind === "tool_end" || request.kind === "tool_failure")
+      return runServedTerminalHook(request);
     warmth.served(request.cwd);
     const answer = await runServedTerminalHook(request);
     if (request.kind !== "prompt") return answer;
