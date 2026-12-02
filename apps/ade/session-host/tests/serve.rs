@@ -95,6 +95,8 @@ fn force_script(session: &str) -> &'static str {
     let script = match session.rsplit('_').next().unwrap_or_default() {
         // It reads nothing, so its input fills.
         "full" => format!("{note}printf 'working\\n'; sleep 30"),
+        // It answers its first turn, then reads nothing more, so the next message fills its input.
+        "deaf" => format!("{note}read line; printf 'reply:%s\\n' \"$line\"; sleep 30"),
         // It runs nothing beside itself, so its output closes the moment it is ended.
         "bare" => format!("{note}read line; printf 'working\\n'; while read line; do :; done"),
         // It ends a turn as soon as it is asked to stop, and starts the next.
@@ -3224,6 +3226,51 @@ async fn ends_a_provider_that_reads_nothing() {
     tokio::time::sleep(Duration::from_millis(300)).await;
     let took = press_stop(&mut client, &session, || !lives(processes[0])).await;
     assert!(took < Duration::from_millis(3500), "{took:?}");
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn ends_a_resting_provider_that_never_reads_the_message_stopped_on_its_way() {
+    let (session, mut client, _calls, _directory, stop, serving) = forced("deaf").await;
+    let processes = forced_processes(&session);
+    conversation_with(&mut client, &session, 2).await;
+    // More than its input holds, so the message is still on its way when the owner presses Stop.
+    client
+        .send(json!({"kind": "session.send", "requestId": "req_1", "sessionId": session, "text": "x".repeat(200_000)}))
+        .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let pressed = std::time::Instant::now();
+    client
+        .send(json!({"kind": "session.interrupt", "requestId": "req_stop", "sessionId": session}))
+        .await;
+    let mut answers = Vec::new();
+    while answers.len() < 2 {
+        match client.next_message().await {
+            HostMessage::SessionInterruptedMessage(_) => {
+                // Nothing reads what the provider does, so it is said to have stopped only once
+                // it was ended.
+                assert!(!lives(processes[0]), "stopped before the provider ended");
+                answers.push("interrupted".to_owned());
+            }
+            HostMessage::RequestFailedMessage(failed) => {
+                let code = serde_json::to_value(failed.code).unwrap();
+                answers.push(format!(
+                    "{}:{}",
+                    failed.request_id.as_str(),
+                    code.as_str().unwrap()
+                ));
+            }
+            _ => {}
+        }
+    }
+    assert!(pressed.elapsed() > Duration::from_millis(1900));
+    assert!(pressed.elapsed() < Duration::from_millis(3500));
+    // The interface gets the words back, as the agent never had them.
+    assert!(
+        answers.contains(&"req_1:session_ended".to_owned()),
+        "{answers:?}"
+    );
     stop.send(()).unwrap();
     serving.await.unwrap().unwrap();
 }

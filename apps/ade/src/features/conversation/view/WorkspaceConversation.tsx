@@ -1,5 +1,5 @@
 import type { ImageMark } from "@lervo/session-host-contract";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useIntl } from "react-intl";
 
 import { type PreparedImage, useApplicationCommands, useSessionHost } from "../../../ports";
@@ -91,14 +91,7 @@ export function WorkspaceConversation(props: {
   const takesImages = useBothKnow("images", "decoder.images");
   const readsMessages = useBothKnow("messages", "message.read");
   const { stopping, stop } = useStop(source, working);
-  // A reply waits in the reply card until the agent takes it, and the working line says that the
-  // agent starts meanwhile (Orin and Yuna, 2026-12-02).
-  const [held, setHeld] = useState<{
-    source: ConversationSource;
-    duringStop: boolean;
-  } | null>(null);
-  // One written during a stop waits for the agent to start; any other is being sent.
-  const holding = held?.source === source ? (held.duringStop ? "starting" : "sending") : null;
+  const { holding, hold, check } = useHeldReply(source);
   const send = async (
     text: string,
     images: readonly PreparedImage[],
@@ -106,7 +99,7 @@ export function WorkspaceConversation(props: {
   ) => {
     setQueuedSince(working ? Date.now() - QUEUED_SKEW_MS : null);
     setQueuedFor(source);
-    setHeld({ source, duringStop: stopping });
+    const release = hold(stopping ? "starting" : "sending");
     try {
       // The bubble draws the images it carries from the cache, without asking the session host.
       await remember(images);
@@ -114,7 +107,7 @@ export function WorkspaceConversation(props: {
       // Only a session host that knows `message.check` takes the interface's number.
       await source.send(text, sentImages(images), readsMessages ? numbering : undefined);
     } finally {
-      setHeld((current) => (current?.source === source ? null : current));
+      release();
     }
   };
   const summarize = useMemo(
@@ -163,6 +156,7 @@ export function WorkspaceConversation(props: {
       continues={firstMessage !== undefined}
       summarize={summarize}
       onSend={send}
+      onCheck={check}
       acceptsImages={takesImages}
       readsMessages={readsMessages}
       mentionables={room.mentionables}
@@ -174,6 +168,37 @@ export function WorkspaceConversation(props: {
       }
     />
   );
+}
+
+/**
+ * The reply the card holds until the agent takes it, as the working line words it (Orin and Yuna,
+ * 2026-12-02): one written during a stop waits for the agent to start, one the card held when the
+ * app ended is asked after, and any other is being sent.
+ */
+function useHeldReply(source: ConversationSource) {
+  const [held, setHeld] = useState<{
+    source: ConversationSource;
+    holding: "sending" | "starting" | "checking";
+  } | null>(null);
+  const hold = useCallback(
+    (holding: "sending" | "starting" | "checking") => {
+      setHeld({ source, holding });
+      return () => setHeld((current) => (current?.source === source ? null : current));
+    },
+    [source],
+  );
+  const check = useCallback(
+    async (messageId: string) => {
+      const release = hold("checking");
+      try {
+        return await source.checkMessage(messageId);
+      } finally {
+        release();
+      }
+    },
+    [source, hold],
+  );
+  return { holding: held?.source === source ? held.holding : null, hold, check };
 }
 
 /**
