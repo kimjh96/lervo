@@ -4,7 +4,8 @@ import { sha256Schema, timestampSchema, workforceAgentIdSchema } from "./common.
 /**
  * Schema 21: ADR-0696, agents finish what they take. The `Stop` gate records each refusal, the
  * turn that ended after three, and a gate that could not check; event resume records the event
- * that ended a wait, and routing records a mention redirected to the session holding its task.
+ * that ended a wait and the wake of a captured commitment's holder, and routing records a mention
+ * redirected to the session holding its task.
  * Each record carries identifiers, enumerated names, and times only: never message, comment, or
  * commitment text, and a session only as `providerSessionDigest`.
  */
@@ -13,6 +14,7 @@ export const agentCommitmentEventTypes = [
   "agent.commitment.unfinished",
   "agent.commitment.gate_unchecked",
   "agent.commitment.resumed",
+  "agent.commitment.woken",
   "room.mention.redirected",
 ] as const;
 
@@ -180,6 +182,27 @@ export const agentCommitmentResumedEventPayloadSchema = {
   additionalProperties: false,
 } as const;
 
+/**
+ * A commitment Lervo captured from a turn after its `Stop`, with nothing to wait on, became its
+ * holder's next turn. Recorded before the delivery, once per item version (`contentHash`).
+ */
+export const agentCommitmentWokenEventPayloadSchema = {
+  $schema: "https://json-schema.org/draft/2020-12/schema",
+  $id: "https://schemas.lervo.dev/v0/agent-commitment-woken-event-payload.schema.json",
+  type: "object",
+  properties: {
+    agentId: workforceAgentIdSchema,
+    itemId,
+    /** The item version the wake is for: a later version of the same item may wake again. */
+    contentHash: sha256Schema,
+    /** The room delivery that carries the wake to the holder's session. */
+    deliveryId: { type: "string", pattern: "^[A-Za-z0-9_-]{1,64}$" },
+    occurredAt: timestampSchema,
+  },
+  required: ["agentId", "itemId", "contentHash", "deliveryId", "occurredAt"],
+  additionalProperties: false,
+} as const;
+
 export const roomMentionRedirectedEventPayloadSchema = {
   $schema: "https://json-schema.org/draft/2020-12/schema",
   $id: "https://schemas.lervo.dev/v0/room-mention-redirected-event-payload.schema.json",
@@ -215,6 +238,9 @@ export type AgentCommitmentGateUncheckedEventPayload = FromSchema<
 >;
 export type AgentCommitmentResumedEventPayload = FromSchema<
   typeof agentCommitmentResumedEventPayloadSchema
+>;
+export type AgentCommitmentWokenEventPayload = FromSchema<
+  typeof agentCommitmentWokenEventPayloadSchema
 >;
 export type RoomMentionRedirectedEventPayload = FromSchema<
   typeof roomMentionRedirectedEventPayloadSchema

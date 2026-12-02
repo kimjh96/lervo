@@ -6,6 +6,7 @@ import { readPrivateJsonFile } from "@lervo/repository-knowledge-runtime";
 
 import { readRoutingState } from "./room-routing-read.js";
 import { reasonOf, type RoutingState } from "./room-routing-state.js";
+import { readUnreadableRouting, type UnreadableRouting } from "./room-routing-unreadable.js";
 
 const MAX_FILE_BYTES = 4 * 1024 * 1024;
 
@@ -66,4 +67,35 @@ export function roomExchangeAttentionItems(
           : `Lervo debt: a ${stop.reason === "depth" ? "chain past the depth bound" : "loop with no evidence of progress"} stopped in ${workspaceId}, and ${waiting} ${waiting === 1 ? "message waits" : "messages wait"}. ${deciders.join(", ") || "The lead"} decides in one turn and resumes it with the line \`lervo: resume exchange\`${stop.noProductOwner === true ? "; no product owner is hired, so the lead decides" : ""}. Your next turn in the conversation also resumes it.`,
     };
   });
+}
+
+/** Who releases what a room's exchange holds: the router as the window slides, or a decider. */
+export function exchangeHeldStep(item: RoomExchangeHeldAttentionItemV1) {
+  return {
+    actor: item.stopped === null ? "room router" : item.deciders.join(", ") || "lead",
+    waitingSince: item.since,
+    recommendation:
+      item.stopped === null
+        ? "Release the held messages as the exchange window slides"
+        : "Decide the stopped loop in one turn and resume it with `lervo: resume exchange`",
+  };
+}
+
+/** What the room routing file at `path` gives the attention report: files set aside, and holds. */
+export async function readRoomRoutingAttention(
+  path: string,
+  now: Date,
+  repositoryRoot: string,
+): Promise<{
+  unreadableRoomRouting: UnreadableRouting[];
+  roomExchangeHeld: RoomExchangeHeldAttentionItemV1[];
+}> {
+  const [unreadableRoomRouting, held] = await Promise.all([
+    readUnreadableRouting(path, now),
+    readHeldRouting(path, now).catch(() => null),
+  ]);
+  return {
+    unreadableRoomRouting,
+    roomExchangeHeld: roomExchangeAttentionItems(held, repositoryRoot),
+  };
 }

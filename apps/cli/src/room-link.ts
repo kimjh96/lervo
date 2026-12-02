@@ -30,7 +30,7 @@ const RECOVERED_KEPT = 256;
  * session host never receives a field it does not know.
  */
 export class RoomLink {
-  private readonly router: RoomRouter;
+  readonly router: RoomRouter;
   private readonly delivering = new Set<string>();
   /** Decoders whose session host reads a peer message's `origin` (ADR-0670). */
   private readonly peerOrigin = new Set<string>();

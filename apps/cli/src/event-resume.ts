@@ -59,6 +59,11 @@ export interface EventResumePorts {
   ): Promise<"recorded" | "inactive" | "pending" | "unavailable">;
   /** Records the events an earlier round could not, before this round decides anything. */
   recordPending(root: string): Promise<unknown>;
+  /**
+   * Keeps the owner's record of resumes past the delivery bound, removing it when `itemIds` is
+   * empty; false when it could not be written.
+   */
+  noteDeliveryFailed(root: string, itemIds: readonly string[], now: Date): Promise<boolean>;
   /** Tells the resident's log what event resume could not do; it never throws. */
   report(root: string, message: string): void;
   schedule(run: () => void, delayMs: number): () => void;
@@ -142,6 +147,8 @@ export class EventResume {
   /** Waits that ended, by item and `since`: never polled again, and delivered once. */
   private readonly ended = new Map<string, Set<string>>();
   private readonly undelivered = new Map<string, Undelivered>();
+  /** Repositories with resumes past the delivery bound on the owner's record. */
+  private readonly undeliverable = new Set<string>();
   /** Repositories whose check failed and was reported, so it is reported once. */
   private readonly broken = new Set<string>();
   private cancel: (() => void) | null = null;
@@ -279,20 +286,22 @@ export class EventResume {
       .deliver(commitment, resumeMessage(commitment), deliveryId)
       .catch(() => false);
     if (!delivered) {
+      // Past the bound the resume is not dropped: the owner's record names it, and it is tried
+      // again every 15 minutes until a session takes it.
       waiting.attempts += 1;
-      if (waiting.attempts >= DELIVERY_ATTEMPTS) {
-        this.undelivered.delete(key);
-        this.ports.report(
-          root,
-          `gave up delivering ${commitment.itemId} after ${waiting.attempts} attempts`,
-        );
-        return;
-      }
       waiting.notBefore = this.ports.now().getTime() + retryDelayMs(waiting.attempts);
-      this.ports.report(root, `could not deliver ${commitment.itemId}; trying again later`);
+      this.ports.report(
+        root,
+        waiting.attempts === DELIVERY_ATTEMPTS
+          ? `could not deliver ${commitment.itemId} after ${waiting.attempts} attempts; ` +
+              `raising delivery_failed and trying again every 15 minutes`
+          : `could not deliver ${commitment.itemId}; trying again later`,
+      );
+      if (waiting.attempts >= DELIVERY_ATTEMPTS) await this.noteDeliveries(root);
       return;
     }
     this.undelivered.delete(key);
+    await this.noteDeliveries(root);
     const payload = resumedPayload(commitment, deliveryId, this.ports.now().toISOString());
     const recorded = await this.ports.record(root, payload).catch(() => "unavailable" as const);
     if (recorded === "pending" || recorded === "unavailable")
@@ -301,17 +310,35 @@ export class EventResume {
         `agent.commitment.resumed for ${commitment.itemId} was not recorded (${recorded})`,
       );
   }
+
+  /** Keeps the owner's record of `root`'s resumes past the delivery bound, or removes it. */
+  private async noteDeliveries(root: string): Promise<void> {
+    const failed = [...this.undelivered.values()]
+      .filter((each) => each.root === root && each.attempts >= DELIVERY_ATTEMPTS)
+      .map((each) => each.commitment.itemId);
+    if (failed.length === 0 && !this.undeliverable.has(root)) return;
+    const noted = await this.ports
+      .noteDeliveryFailed(root, failed, this.ports.now())
+      .catch(() => false);
+    if (!noted) this.ports.report(root, "could not write the record of undelivered resumes");
+    if (failed.length === 0) this.undeliverable.delete(root);
+    else this.undeliverable.add(root);
+  }
 }
 
 /**
  * Delivery through the room link: to the agent's session in the commitment's conversation that
  * works now or worked last, else to its newest session anywhere, as any turn goes when the session
- * that held the work is gone (ADR-0696, "Events").
+ * that held the work is gone (ADR-0696, "Events"). A captured commitment's wake goes the same way.
  */
 export function roomResumeDelivery(
   rooms: Pick<RoomLink, "working" | "fromLervo">,
   launches: string,
-): EventResumePorts["deliver"] {
+): (
+  commitment: { readonly agentId: string; readonly workspaceId: string | null },
+  message: string,
+  deliveryId: string,
+) => Promise<boolean> {
   return async (commitment, message, deliveryId) => {
     let workspaceId = commitment.workspaceId;
     let sessions =

@@ -1442,6 +1442,12 @@
       "value": "Recorded what a commitment waits on"
     }
   ],
+  "lervo.command.agent.commitment.withdraw": [
+    {
+      "type": 0,
+      "value": "Withdrew a commitment captured by mistake"
+    }
+  ],
   "lervo.command.agent.context.handoff": [
     {
       "type": 0,

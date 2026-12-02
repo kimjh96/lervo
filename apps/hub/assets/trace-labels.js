@@ -156,6 +156,7 @@ const eventLabels = {
   "agent.commitment.unfinished": "Turn ended with work the agent could still do",
   "agent.commitment.gate_unchecked": "Turn ended without the commitment check",
   "agent.commitment.resumed": "Awaited event resumed an agent's commitment",
+  "agent.commitment.woken": "Captured commitment woke its holder",
   "conversation.repository_knowledge.resolved": "Repository knowledge job resolved",
   "work.supervision.mandate.installed": "Operating mandate installed",
   "managed.execution.reserved": "Managed execution reserved",
