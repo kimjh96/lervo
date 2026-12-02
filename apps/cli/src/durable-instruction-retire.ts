@@ -16,6 +16,7 @@ import {
   checkoutOnBaseBranch,
   commitRetiredInstruction,
   instructionCandidateApplyAuthority,
+  noteOwnerRuleWrites,
   repositoryCommittable,
 } from "@lervo/repository-knowledge-runtime";
 
@@ -136,6 +137,8 @@ export async function retireDurableInstruction(input: {
     await restore(input.repositoryRoot, path, content);
     throw new Error(`The retirement of ${input.ruleId} could not be committed; the rule is kept.`);
   }
+  // The watch for rules changed without the owner's words sees the deletion as Lervo's.
+  await noteOwnerRuleWrites(input.repositoryRoot, [path]);
   return commitHash === null
     ? { ...retired, commitHash: null, commit: "unknown" }
     : { ...retired, commitHash, commit: "committed" };

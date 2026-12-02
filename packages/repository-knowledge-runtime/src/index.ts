@@ -479,3 +479,4 @@ export {
   readDocumentProposalContent,
   type StoredDocumentProposal,
 } from "./knowledge-store-document-proposal.js";
+export { noteOwnerRuleWrites } from "./owner-rule-restore.js";

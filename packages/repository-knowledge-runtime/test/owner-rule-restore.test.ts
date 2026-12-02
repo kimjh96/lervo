@@ -40,7 +40,10 @@ vi.mock("@lervo/project", async (load) => ({
   },
 }));
 
-import { restoreOwnerRulesChangedWithoutWords } from "../src/owner-rule-restore.js";
+import {
+  noteOwnerRuleWrites,
+  restoreOwnerRulesChangedWithoutWords,
+} from "../src/owner-rule-restore.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -57,7 +60,7 @@ async function repository() {
   const git = (...args: string[]) =>
     execFileSync("git", ["-C", root, ...args], { encoding: "utf8" });
   const commit = async (
-    who: "lervo" | "agent",
+    who: "lervo" | "agent" | "spoof",
     files: Record<string, string | null>,
     message: string,
   ) => {
@@ -68,7 +71,8 @@ async function repository() {
         await writeFile(resolve(root, path), content);
         git("add", path);
       }
-    const email = who === "lervo" ? "knowledge@lervo.invalid" : "agent@example.com";
+    // Lervo notes what it writes; an agent with Lervo's address does not.
+    const email = who === "agent" ? "agent@example.com" : "knowledge@lervo.invalid";
     git(
       "-c",
       `user.name=${who}`,
@@ -80,6 +84,7 @@ async function repository() {
       "-m",
       message,
     );
+    if (who === "lervo") await noteOwnerRuleWrites(root, Object.keys(files));
   };
   git("init", "-q", "-b", "main");
   await commit("lervo", { [korean]: "# Use Korean.\n" }, "docs: apply an owner rule");
@@ -132,6 +137,14 @@ describe("owner rules changed without the owner's words (pli_516191cb part 4)", 
     expect(await r.restore()).toEqual({ status: "unchanged" });
   });
 
+  it("puts back a rule an agent changed under Lervo's e-mail address", async () => {
+    const r = await repository();
+    await r.restore();
+    await r.commit("spoof", { [korean]: "# Use English.\n" }, "docs: apply an owner rule");
+    expect(await r.restore()).toMatchObject({ status: "restored" });
+    expect(await readFile(resolve(r.root, korean), "utf8")).toBe("# Use Korean.\n");
+  });
+
   it("leaves a rule whose newest change is Lervo's", async () => {
     const r = await repository();
     await r.restore();
@@ -156,5 +169,24 @@ describe("owner rules changed off the base branch", () => {
     expect(notices).toEqual([
       expect.objectContaining({ effect: "owner_rule_changed_without_words", targets: [korean] }),
     ]);
+  });
+});
+
+describe("owner rules in the knowledge store", () => {
+  it("watches nothing once the store holds the owner rules", async () => {
+    const r = await repository();
+    await r.restore();
+    await mkdir(resolve(r.root, ".lervo/knowledge"), { recursive: true });
+    // This repository's own policy, with the store's authority the migration writes.
+    const policy = await readFile(resolve(process.cwd(), ".lervo/knowledge/policy.yaml"), "utf8");
+    await writeFile(
+      resolve(r.root, ".lervo/knowledge/policy.yaml"),
+      `${policy}knowledge:\n  authority: store\n`,
+    );
+    await r.commit("agent", { [korean]: null }, "chore: move knowledge to the store");
+    expect(await r.restore()).toEqual({ status: "store_authority" });
+    await expect(readFile(resolve(r.root, korean), "utf8")).rejects.toMatchObject({
+      code: "ENOENT",
+    });
   });
 });

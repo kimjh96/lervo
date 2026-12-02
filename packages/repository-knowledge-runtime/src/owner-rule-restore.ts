@@ -1,17 +1,21 @@
 // Owner rules changed without the owner's words, by a route the commit gate cannot hold:
 // `--no-verify`, a commit made without the hook, or one fetched from another clone. Only Lervo
-// writes a generated owner rule, after the owner's words are checked. The watch keeps each rule's
-// committed bytes as Lervo last saw them legitimately; its first run records them as they are, so
-// earlier changes stay. A rule whose committed bytes differ, and whose newest commit is not
-// Lervo's, is put back in a commit of Lervo's on the base branch, and the owner is told after the
-// fact; on another branch the owner is only told.
+// writes a generated owner rule, after the owner's words are checked, and each time it does it
+// notes the committed bytes in its watch. A committed rule whose bytes differ from the watch was
+// changed, one missing was deleted, and one the watch does not know was added, whoever the commit
+// names. The watch's first run records the rules as they are, so earlier changes stay. On the base
+// branch the rule is put back in a commit of Lervo's and the owner is told after the fact; on
+// another branch the owner is only told.
 import { execFile } from "node:child_process";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { recordEffectNotice } from "@lervo/project";
-import { GENERATED_DURABLE_INSTRUCTION_DIRECTORY } from "@lervo/repository-knowledge";
+import {
+  GENERATED_DURABLE_INSTRUCTION_DIRECTORY,
+  loadRepositoryKnowledgeAuthority,
+} from "@lervo/repository-knowledge";
 
 import { checkoutOnBaseBranch } from "./checkout-base-branch.js";
 import { commitKnowledgePaths } from "./knowledge-effect-commit.js";
@@ -24,15 +28,13 @@ import {
 const execute = promisify(execFile);
 const WATCH_FILE = "owner-rule-watch.json";
 const RULE_PATH = /^docs\/instructions\/generated\/rule_[a-f0-9]{24}\.md$/u;
-/** Lervo's own commits carry its identity; anyone can set it, which the spec lists as a limit. */
-const LERVO_AUTHOR = /@lervo\.invalid$/u;
 export const OWNER_RULE_RESTORE_COMMIT_SUBJECT =
   "docs: restore owner rules changed without the owner's words";
 const RESTORED_TRAILER = "Lervo-Owner-Rule-Restored";
 
 export interface ChangedOwnerRule {
   path: string;
-  /** The newest commit that changed it, which is not Lervo's. */
+  /** The newest commit that changed it. */
   changedBy: string;
   /** The bytes Lervo last saw; null when the rule did not exist then. */
   restoreTo: string | null;
@@ -40,6 +42,8 @@ export interface ChangedOwnerRule {
 
 export type OwnerRuleRestoreOutcome =
   | { status: "watch_started"; ruleCount: number }
+  /** The store holds the owner rules, so there are no rule files to watch. */
+  | { status: "store_authority" }
   | { status: "unchanged" }
   | { status: "noticed"; branch: string | null; rules: ChangedOwnerRule[] }
   | { status: "restored"; commit: string; rules: ChangedOwnerRule[] }
@@ -63,21 +67,6 @@ async function committedRules(root: string): Promise<Map<string, string>> {
   for (const path of listed.split("\n").filter((item) => RULE_PATH.test(item)))
     rules.set(path, await git(root, ["show", `HEAD:${path}`]));
   return rules;
-}
-
-/** A path's commits, newest first, with whether Lervo made each and when it was committed. */
-async function pathCommits(
-  root: string,
-  path: string,
-): Promise<{ sha: string; lervo: boolean; at: string }[]> {
-  const out = await git(root, ["log", "--format=%H%x1f%ae%x1f%cI", "HEAD", "--", path]);
-  return out
-    .split("\n")
-    .filter((line) => line !== "")
-    .map((line) => {
-      const [sha = "", email = "", at = ""] = line.split("\x1f");
-      return { sha, lervo: LERVO_AUTHOR.test(email), at };
-    });
 }
 
 interface Watch {
@@ -112,48 +101,38 @@ async function writeWatch(root: string, watch: Watch): Promise<void> {
   });
 }
 
-/**
- * The rules whose committed bytes differ from what the watch saw, by a commit not Lervo's. A
- * rule Lervo changed is seen again as it now is. A changed rule goes back to Lervo's newest
- * version since the watch began, or else to what the watch saw.
- */
+/** The rules whose committed bytes differ from what the watch saw, with what it saw. */
 async function changedRules(root: string, watch: Watch): Promise<ChangedOwnerRule[]> {
   const head = await committedRules(root);
-  const known = watch.rules;
-  // Commit times have whole seconds; one in the watch's first second counts as since.
-  const since = Math.floor(Date.parse(watch.startedAt) / 1000) * 1000;
-  const touched = await git(root, [
-    "log",
-    `--since=${new Date(since).toISOString()}`,
-    "--format=",
-    "--name-only",
-    "HEAD",
-    "--",
-    GENERATED_DURABLE_INSTRUCTION_DIRECTORY,
-  ]);
-  const paths = new Set([
-    ...head.keys(),
-    ...known.keys(),
-    ...touched.split("\n").filter((path) => RULE_PATH.test(path)),
-  ]);
   const changed: ChangedOwnerRule[] = [];
-  for (const path of [...paths].sort()) {
+  for (const path of [...new Set([...head.keys(), ...watch.rules.keys()])].sort()) {
     const now = head.get(path) ?? null;
-    const was = known.get(path) ?? null;
-    const commits = await pathCommits(root, path);
-    if (commits[0]?.lervo !== false) {
-      if (now === null) known.delete(path);
-      else known.set(path, now);
-      continue;
-    }
-    const lervo = commits.find((commit) => commit.lervo);
-    const restoreTo =
-      lervo !== undefined && Date.parse(lervo.at) >= since
-        ? await git(root, ["show", `${lervo.sha}:${path}`]).catch(() => null)
-        : was;
-    if (restoreTo !== now) changed.push({ path, changedBy: commits[0].sha, restoreTo });
+    const was = watch.rules.get(path) ?? null;
+    if (now === was) continue;
+    const [newest = ""] = (await git(root, ["log", "-1", "--format=%H", "HEAD", "--", path]))
+      .trim()
+      .split("\n");
+    changed.push({ path, changedBy: newest, restoreTo: was });
   }
   return changed;
+}
+
+/**
+ * Notes the committed bytes of rules Lervo just wrote, applied, or retired, so the watch sees
+ * them as Lervo's. Before the watch begins there is nothing to note: its first run records them.
+ */
+export async function noteOwnerRuleWrites(
+  repositoryRoot: string,
+  paths: readonly string[],
+): Promise<void> {
+  const watch = await readWatch(repositoryRoot);
+  if (watch === null) return;
+  for (const path of paths.filter((item) => RULE_PATH.test(item))) {
+    const content = await git(repositoryRoot, ["show", `HEAD:${path}`]).catch(() => null);
+    if (content === null) watch.rules.delete(path);
+    else watch.rules.set(path, content);
+  }
+  await writeWatch(repositoryRoot, watch);
 }
 
 async function putBack(root: string, rule: ChangedOwnerRule): Promise<void> {
@@ -178,6 +157,9 @@ export async function restoreOwnerRulesChangedWithoutWords(input: {
   now: Date;
 }): Promise<OwnerRuleRestoreOutcome> {
   const root = input.repositoryRoot;
+  // Once the store holds the owner rules, the migration removes their files on purpose.
+  if ((await loadRepositoryKnowledgeAuthority(root).catch(() => "repository")) === "store")
+    return { status: "store_authority" };
   const watch = await readWatch(root);
   if (watch === null) {
     const rules = await committedRules(root);
