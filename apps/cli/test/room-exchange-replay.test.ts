@@ -46,6 +46,10 @@ interface Turn {
   readonly to: readonly Name[];
   readonly text?: string;
   readonly ran?: readonly string[];
+  /** When the turn began (UTC); when it ended, unless a record says. */
+  readonly began?: string;
+  /** When the turn made a commit (UTC), as Lervo's records show it, before it ended. */
+  readonly committed?: string;
 }
 
 /** A recorded call in short form ("comment 921", "look 3") as the tool call it stands for. */
@@ -92,9 +96,19 @@ function output(turn: Turn): HostedDecodedEvent[] {
   ];
 }
 
-/** Today's evidence sources, which saw nothing in any of these exchanges. */
-const noEvidence: ProgressEvidence = () =>
-  Promise.resolve({ agents: new Map(), planItems: new Map(), unread: [] });
+const utc = (at: string) => Date.parse(`2026-12-02T${at}Z`);
+
+/** The commits the turns made so far, as the evidence sources show them; none in most exchanges. */
+const commitsOf =
+  (turns: readonly Turn[], now: () => number): ProgressEvidence =>
+  ({ sinceMs }) => {
+    const agents = new Map<string, number>();
+    for (const turn of turns) {
+      const at = turn.committed === undefined ? Number.NaN : utc(turn.committed);
+      if (at >= sinceMs && at <= now()) agents.set(id(turn.by), at);
+    }
+    return Promise.resolve({ agents, planItems: new Map(), unread: [] });
+  };
 
 /**
  * Replays `turns` in order until a stop, and answers the recorded time of the turn it came at, or
@@ -113,7 +127,7 @@ async function replay(turns: readonly Turn[]) {
     () => undefined,
     () => undefined,
     routing,
-    { evidence: noEvidence },
+    { evidence: commitsOf(turns, () => clock.now) },
   );
   const context = (name: Name): RoomContext => ({
     workspaceId: "wsp_1",
@@ -128,8 +142,11 @@ async function replay(turns: readonly Turn[]) {
   for (const name of NAMES) room.know(`s-${name}`, context(name));
   let anyHeld = false;
   for (const turn of turns) {
-    clock.now = Date.parse(`2026-12-02T${turn.at}Z`);
+    clock.now = utc(turn.began ?? turn.at);
     room.sent(`s-${turn.by}`, undefined, []);
+    if (turn.began !== undefined)
+      room.observe(`s-${turn.by}`, [{ kind: "status", event: "turn_started" }]);
+    clock.now = utc(turn.at);
     const routed = room.observe(`s-${turn.by}`, output(turn));
     const later = await Promise.all(routed.later);
     const events = [...routed.events, ...later.flatMap((item) => item.events)];
@@ -141,18 +158,15 @@ async function replay(turns: readonly Turn[]) {
         event.content.code === "room_paused",
     );
     if (stopped) return turn.at;
-    // The window of 48 may hold a message of a long run, whose answer then waits too.
-    const held = events.filter(
-      (event) =>
-        event.kind === "item" &&
-        event.content.kind === "lervo_notice" &&
-        event.content.code === "room_exchange_held",
-    ).length;
-    anyHeld ||= held > 0;
-    if (!anyHeld)
-      expect(deliveries.map((item) => item.agentId).sort(), `${turn.at} ${turn.by}`).toEqual(
-        turn.to.map(id).sort(),
-      );
+    const reached = deliveries.map((item) => item.agentId);
+    const to = turn.to.map(id).sort();
+    const where = `${turn.at} ${turn.by}`;
+    // The window of 48 may hold messages of a long run: each recipient is reached now, or its
+    // message waits in the routing state. A batch the window releases later comes on top.
+    const waits = routing.heldPending("wsp_1").map((item) => item.heldFor?.agentId);
+    anyHeld ||= waits.length > 0;
+    if (anyHeld) expect([...reached, ...waits], where).toEqual(expect.arrayContaining(to));
+    else expect(reached.sort(), where).toEqual(to);
     // The record already names every agent a turn reached, so no answer is owed on top of it.
     for (const to of turn.to) routing.settle("wsp_1", id(to), id(turn.by));
   }
@@ -191,6 +205,60 @@ describe("the working exchanges the loop check stopped on 2026-12-02", () => {
       expect(await replay(stop.turns.map(turnOf))).toBeNull();
     },
   );
+
+  // 0.80.0 looked for work after a message only, and an agent commits before it reports.
+  it("counts a commit a turn made before its report (stopped at 08:46:04Z)", async () => {
+    const turns: Turn[] = [
+      { at: "08:23:09", by: "yuna", to: ["haru"] },
+      { at: "08:25:43", by: "juno", to: ["orin"] },
+      { at: "08:26:00", by: "juno", to: ["orin"] },
+      {
+        began: "08:26:01",
+        committed: "08:40:00",
+        at: "08:41:41",
+        by: "juno",
+        to: ["yuna", "haru", "orin"],
+      },
+      { at: "08:42:53", by: "yuna", to: ["orin"] },
+      { at: "08:46:04", by: "orin", to: ["yuna"] },
+    ];
+    expect(await replay(turns)).toBeNull();
+  });
+
+  it("counts the commits of two agents among six (stopped at 09:05:18Z)", async () => {
+    const turns: Turn[] = [
+      { at: "08:57:17", by: "mira", to: ["bora"] },
+      { began: "08:57:18", committed: "09:00:38", at: "09:01:27", by: "eren", to: ["bora"] },
+      { at: "09:03:04", by: "bora", to: ["eren"] },
+      { at: "09:04:20", by: "haru", to: ["orin"] },
+      { at: "09:04:50", by: "haru", to: ["yuna", "orin"] },
+      {
+        began: "08:54:36",
+        committed: "09:04:22",
+        at: "09:04:53",
+        by: "juno",
+        to: ["haru", "orin", "yuna"],
+      },
+      {
+        began: "09:01:28",
+        committed: "09:04:35",
+        at: "09:05:03",
+        by: "eren",
+        to: ["yuna", "bora", "mira"],
+      },
+      { at: "09:05:18", by: "orin", to: ["yuna", "haru"] },
+    ];
+    expect(await replay(turns)).toBeNull();
+  });
+
+  it("never counts the turn that reports its own commit", async () => {
+    const turns = ring(["noel", "orin"], 7, "done.", []);
+    const [first, ...others] = turns as [Turn, ...Turn[]];
+    const report = { ...first, began: "00:59:00", committed: "00:59:30" };
+    // Six turns after the report make the loop, and the report is none of them.
+    expect(await replay([report, ...others])).toBe(others.at(-1)!.at);
+    expect(await replay(turns)).toBe(others.at(-2)!.at);
+  });
 
   it("lets one agent ask eight and hear each of them twice", async () => {
     const others = NAMES.filter((name) => name !== "yuna");
@@ -252,7 +320,12 @@ describe("ways an exchange can look busy, which the check must still stop", () =
   });
 
   it("stops a new plan item every turn", async () => {
-    expect(await every(["lervo plan add --kind finding --title later"])).not.toBeNull();
+    const turns = ring(["noel", "orin"], 30, "noted.", []).map((turn, index): Turn => ({
+      ...turn,
+      ran: [`lervo plan add --kind finding --title later-${index}`],
+    }));
+    // The 24th turn that changed nothing, at 20 seconds a turn.
+    expect(await replay(turns)).toBe("01:07:40");
   });
 
   it("stops a command that talks or that cannot have changed anything", async () => {

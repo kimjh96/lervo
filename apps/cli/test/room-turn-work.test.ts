@@ -26,11 +26,11 @@ describe("what a shell command changed", () => {
       "forge create",
     ]);
     expect(targets("gh api repos/o/r/issues/921/comments -f body=x")).toEqual(["forge 921"]);
-    expect(targets("gh run rerun 12 --failed; lervo plan done pli_1 --reason x")).toEqual([
+    expect(targets("gh run rerun 12 --failed && lervo plan done pli_1 --reason x")).toEqual([
       "forge run",
       "lervo plan pli_1",
     ]);
-    expect(targets("lervo repository release --root a; lervo upgrade --root a --apply")).toEqual([
+    expect(targets("lervo repository release --root a && lervo upgrade --root a --apply")).toEqual([
       "lervo release",
       "lervo upgrade a",
     ]);
@@ -50,6 +50,37 @@ describe("what a shell command changed", () => {
       "lervo plan add --kind finding --title later",
     ])
       expect(targets(command), command).toEqual([]);
+  });
+
+  it("takes no change from a command that may have failed or not run while the line succeeded", () => {
+    for (const command of [
+      "gh pr comment 921 --body x; echo done",
+      "gh pr comment 921 --body x\necho done",
+      "gh pr comment 921 --body x | tail -1",
+      "gh pr comment 921 --body x &",
+      "gh pr comment 921 --body x && echo sent; echo done",
+      "(gh pr comment 921 --body x); echo done",
+      "gh pr view 921 || gh pr comment 921 --body x",
+      "if true; then gh pr comment 921 --body x; fi",
+      "set -e; gh pr comment 921 --body x && echo sent; echo done",
+      "set -e; gh pr comment 921 --body x | tail -1; echo done",
+      "set -e; if false; then gh pr comment 921 --body x; fi; echo done",
+    ])
+      expect(shellCommandReport(command), command).toMatchObject({ targets: [], looked: true });
+  });
+
+  it("takes a change from a command the line's success proves", () => {
+    for (const command of [
+      "gh pr comment 921 --body x",
+      "gh pr comment 921 --body x\n",
+      "cd repo; gh pr comment 921 --body x",
+      "gh pr comment 921 --body x && echo sent",
+      "(cd repo && gh pr comment 921 --body x) && echo sent",
+      "true && gh pr comment 921 --body x",
+      "set -eu; gh pr comment 921 --body x; echo done",
+      "set -euo pipefail\ngh pr comment 921 --body x | tail -1\necho done",
+    ])
+      expect(targets(command), command).toEqual(["forge 921"]);
   });
 
   it("takes bookkeeping and talk for nothing, and a line it cannot follow for unread", () => {

@@ -7,7 +7,8 @@
  */
 import { ghApiReadsOnly } from "./gh-api-command.js";
 import { invokedWords } from "./shell-command-prefix.js";
-import { shellSimpleCommands, type ShellWord } from "./shell-simple-commands.js";
+import { provenCommands } from "./shell-proven-commands.js";
+import { shellListedCommands, type ShellWord } from "./shell-simple-commands.js";
 
 /**
  * A line's changes, by target; `looked` when it did anything but a session's bookkeeping and
@@ -81,15 +82,17 @@ function lervoTarget(words: readonly ShellWord[]): string | null {
   return null;
 }
 
-/** What `command` changed and looked at, when every call it made succeeded. */
+/**
+ * What `command` changed and looked at, when the line succeeded. A change the line's success does
+ * not prove, such as one before a `;`, is only a look.
+ */
 export function shellCommandReport(command: string): ShellCommandReport {
-  const commands = shellSimpleCommands(command);
+  const commands = shellListedCommands(command);
   if (commands === null) return { targets: [], looked: true, unread: true };
+  const proven = provenCommands(commands);
   const targets = new Set<string>();
   let looked = false;
-  // A line that ends in `|| true` succeeds whatever it did, so it shows no change.
-  let proven = true;
-  for (const words of commands) {
+  for (const [index, { words }] of commands.entries()) {
     const invoked = invokedWords(words);
     const program = invoked?.[0];
     if (invoked === null || invoked === undefined || program === undefined || program.dynamic) {
@@ -98,22 +101,19 @@ export function shellCommandReport(command: string): ShellCommandReport {
     }
     const name = program.text.slice(program.text.lastIndexOf("/") + 1);
     const after = invoked.slice(1);
-    if (name === ":" || name === "true") proven = false;
     if (IDLE.has(name)) continue;
     const harmless = after.some((word) => HARMLESS.has(word.text));
     if (name === "lervo") {
       const named = after.map((word) => word.text);
       if (LERVO_BOOKKEEPING.has(`${named[0] ?? ""} ${named[1] ?? ""}`)) continue;
       const target = harmless ? null : lervoTarget(after);
-      if (target !== null) targets.add(target);
+      if (target !== null && proven.has(index)) targets.add(target);
       else looked = true;
       continue;
     }
     const target = name === "gh" && !harmless ? ghTarget(after) : null;
-    if (target !== null) targets.add(target);
+    if (target !== null && proven.has(index)) targets.add(target);
     else looked = true;
   }
-  return proven
-    ? { targets: [...targets], looked, unread: false }
-    : { targets: [], looked: looked || targets.size > 0, unread: false };
+  return { targets: [...targets], looked, unread: false };
 }

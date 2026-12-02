@@ -14,6 +14,15 @@ export interface ShellWord {
   readonly dynamic: boolean;
 }
 
+/** What ends a simple command: an operator, a newline, or the end of the line (empty). */
+export type ShellCommandEnd = "&&" | "||" | "|" | "&" | ";" | "\n" | "";
+
+/** One simple command, and what ends it, past any `)` that closes its group. */
+export interface ShellListedCommand {
+  readonly words: ShellWord[];
+  readonly end: ShellCommandEnd;
+}
+
 /** The longest command line read; a longer one is unreadable. */
 const READ_LIMIT = 64 * 1024;
 
@@ -40,6 +49,11 @@ const REDIRECTION = /^(?:&>>|&>|>>|>\||>&|<&|<>|>|<)/u;
  * their output becomes a word, and the word is `dynamic`.
  */
 export function shellSimpleCommands(command: string): ShellWord[][] | null {
+  return shellListedCommands(command)?.map((listed) => listed.words) ?? null;
+}
+
+/** The same commands, each with what ends it, so a reader can tell which had to succeed. */
+export function shellListedCommands(command: string): ShellListedCommand[] | null {
   if (command.length > READ_LIMIT) return null;
   try {
     return readList(command, { at: 0 }, false);
@@ -50,8 +64,10 @@ export function shellSimpleCommands(command: string): ShellWord[][] | null {
 }
 
 /** Reads commands up to the end, or, when `nested`, up to the `)` that closes a substitution. */
-function readList(source: string, cursor: Cursor, nested: boolean): ShellWord[][] {
-  const commands: ShellWord[][] = [];
+function readList(source: string, cursor: Cursor, nested: boolean): ShellListedCommand[] {
+  const commands: ShellListedCommand[] = [];
+  /** Whether the last command is ended only by the `)` that closes its group, so far. */
+  let grouped = false;
   let words: ShellWord[] = [];
   let text = "";
   let dynamic = false;
@@ -68,10 +84,13 @@ function readList(source: string, cursor: Cursor, nested: boolean): ShellWord[][
     dynamic = false;
     started = false;
   };
-  const endCommand = () => {
+  const endCommand = (end: ShellCommandEnd, closesGroup = false) => {
     endWord();
     if (redirect !== null) throw new Unreadable();
-    if (words.length > 0) commands.push(words);
+    const last = commands.at(-1);
+    if (words.length > 0) commands.push({ words, end });
+    else if (grouped && last !== undefined) commands[commands.length - 1] = { ...last, end };
+    grouped = closesGroup;
     words = [];
   };
   const append = (value: string, expanded = false) => {
@@ -85,7 +104,7 @@ function readList(source: string, cursor: Cursor, nested: boolean): ShellWord[][
       endWord();
       cursor.at += 1;
     } else if (char === "\n") {
-      endCommand();
+      endCommand("\n");
       cursor.at += 1;
       skipHereDocuments(source, cursor, pending);
       pending = [];
@@ -137,15 +156,16 @@ function readList(source: string, cursor: Cursor, nested: boolean): ShellWord[][
         redirect = "target";
       }
     } else if (char === ";" || char === "&" || char === "|") {
-      endCommand();
       const next = source[cursor.at + 1];
+      const doubled = next === char && char !== ";";
+      endCommand(doubled ? (char === "&" ? "&&" : "||") : char);
       cursor.at += next === char || (char === "|" && next === "&") ? 2 : 1;
     } else if (char === "(") {
-      endCommand();
+      endCommand("");
       depth += 1;
       cursor.at += 1;
     } else if (char === ")") {
-      endCommand();
+      endCommand("", true);
       cursor.at += 1;
       if (depth > 0) depth -= 1;
       else if (nested) {
@@ -157,7 +177,7 @@ function readList(source: string, cursor: Cursor, nested: boolean): ShellWord[][
       cursor.at += 1;
     }
   }
-  endCommand();
+  endCommand("");
   if (nested || depth > 0 || pending.length > 0) throw new Unreadable();
   return commands;
 }

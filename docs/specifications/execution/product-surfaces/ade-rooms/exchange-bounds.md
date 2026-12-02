@@ -18,7 +18,7 @@ Agent-to-agent deliveries in one conversation are bounded by a sliding window of
   - A turn counts once, however many agents it reaches. An agent with fewer than 2 counted turns drops out of a group until none does, and messages lead from each of the rest to the others and back.
   - The core judges each tool call of a turn it decodes, from the whole call the provider's adapter passes:
     - **a change:** a file edit in the agent's worktree, a forge write, or a listed Lervo command (`upgrade --apply`, `host upgrade --apply`, `repository hold` and `release`, and `plan start`, `move`, `done`, `cancel`, and `supersede`);
-    - **a new look:** any other call the agent did not make within the last 30 minutes, `plan add` included;
+    - **a new look:** any other call the agent did not make within the last 30 minutes, `plan add` included, and a command that may have failed while its line succeeded, such as one before `;`;
     - **nothing:** a failed or repeated call, bookkeeping, and talk such as `workspace send`.
   - A turn with a change does not count. The turns its agent spoke before, and those it alone received, stop counting, and it drops out of a turn that reached others too. A turn with only new looks counts toward the 24 alone. Progress turns, and a turn the process did not see begin, never count.
   - One target gives an agent credit for a change once in 30 minutes, or again after a commit, push, or merge is recorded. Every commitment is one target.

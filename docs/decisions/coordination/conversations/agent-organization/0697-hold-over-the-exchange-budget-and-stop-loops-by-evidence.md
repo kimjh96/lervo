@@ -38,7 +38,7 @@ CLI 0.80.0 shipped the first rule on 2026-12-02. From 07:52:01Z to 08:27:31Z it 
 - It counted messages, so one turn that answered three agents counted three times.
 - It counted the whole conversation, so two pairs that never wrote to each other made one streak, and four agents that answered once or twice each made a loop.
 - It accepted commits, pushes, merges, tags, commitments, and named plan items only. Raising a host's record format, reviewing a pull request, and reporting what a check showed counted as nothing.
-- It looked only for work after a message. An agent commits first and reports next, so a commit at 08:40:00Z did not count for the message of 08:41:41Z, and the conversation stopped again at 08:46:04Z.
+- It looked only for work after a message. An agent commits first and reports next, so a commit at 08:40:00Z did not count for the message of 08:41:41Z, and the conversation stopped again at 08:46:04Z. The stop at 09:05:18Z had the same cause: three commits came before the reports on them.
 
 [ADR-0664](0664-keep-a-working-conversation-working.md) already decided that the backstops catch loops, not teamwork. The first rule contradicted it. This amendment restores it.
 
@@ -49,7 +49,7 @@ CLI 0.80.0 shipped the first rule on 2026-12-02. From 07:52:01Z to 08:27:31Z it 
   - **A change:** an edit to a file in the agent's own worktree; a forge write, such as opening, reviewing, or commenting on a pull request; or one of these Lervo commands: `upgrade --apply`, `host upgrade --apply`, `repository hold`, `repository release`, and `plan start`, `move`, `done`, `cancel`, and `supersede`.
   - **A new look:** any other call, unless the agent made the same call within the last 30 minutes. `plan add` is a look: it records something for later, and agents that only talk do it too.
   - **Nothing:** a failed or repeated call, bookkeeping such as a workstream update or a commitment command, and talk such as `workspace send` and `workspace start`.
-- **No change is taken from a command that cannot show one:** `--help`, `--dry-run`, a line with `|| true`, a command that still runs in the background, or text inside quotes or a here-document.
+- **No change is taken from a command that cannot show one:** `--help`, `--dry-run`, a command that still runs in the background, or text inside quotes or a here-document. The same holds for a command that may have failed, or not run, while the line succeeded: one followed by `;`, a pipe, or `||`, for example. It is then only a look. A command counts when only `&&` follows it, or when `set -e` starts the line and nothing hides its failure.
 - **A commit, push, or merge counts by its record, never by its command.** A `git push` with nothing to push succeeds too. Lervo reads the new commit in the worktree's HEAD reflog, the branch that moved, or the merge, from the turn's start on.
 - **One target gives credit once in 30 minutes,** or again after a commit, push, or merge is recorded. Every commitment an agent records is one target.
 - **A change takes turns out of the count:** the turns its agent spoke before, and those it alone received. From a turn that reached others too, only that agent drops out, so two agents cannot hide behind a third that works. A change made while a turn still runs does the same.
@@ -74,7 +74,7 @@ The first rule left them out because agents that loop can also post. They count 
 | Counting what a turn changed or looked up | It finds a new target every turn, or makes an empty edit | Used, with one credit for each target, the limit of 24 turns, and the depth of 24 |
 | Comparing what messages say               | It says the same thing in other words                    | Not used. In the loop of 00:11Z each message had its own wording                  |
 
-What still passes: a loop that finds a new target every turn, until the depth of 24 stops its chain; and a loop slower than one turn in 5 minutes, until the depth does. A shell line shows its last command's success, so a failed change followed by a command that succeeds gives its credit.
+What still passes: a loop that finds a new target every turn, until the depth of 24 stops its chain; and a loop slower than one turn in 5 minutes, until the depth does. An agent that always ends its line with `; echo done` gets no credit for that line, so its work counts as a look, and only the limit of 24 turns can stop it.
 
 ### What Lervo cannot tell
 
