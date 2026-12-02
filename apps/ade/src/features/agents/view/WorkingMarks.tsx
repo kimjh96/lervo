@@ -4,7 +4,7 @@ import { useShallow } from "zustand/react/shallow";
 import { Presence } from "../../../ui/Presence";
 import { StatusRing } from "../../../ui/StatusRing";
 import { useWorkspaceStore, type Workspace } from "../../workspaces";
-import { workingAgents } from "../model/decisions";
+import { rowWorkingAgents } from "../model/decisions";
 import { useAgentStore } from "../model/store";
 import { MarkStack } from "./MarkStack";
 import styles from "./WorkingMarks.module.css";
@@ -20,10 +20,14 @@ const SHOWN = 3;
  * marks come and go in their own place: a row whose first agent starts working opens their space
  * and fades them in, and the pin and fold beside them slide instead of jumping (owner, 2026-11-29).
  */
-export function WorkingMarks(props: { workspace: Workspace }) {
+export function WorkingMarks(props: {
+  workspace: Workspace;
+  /** The sub-conversations a fold hides, whose working agents the row shows too. */
+  folded?: readonly Workspace[];
+}) {
   const intl = useIntl();
   const working = useWorkspaceStore(
-    useShallow((store) => workingAgents(props.workspace, store.statuses)),
+    useShallow((store) => rowWorkingAgents(props.workspace, props.folded ?? [], store.statuses)),
   );
   const agents = useAgentStore((store) => store.agents);
   const shown = working

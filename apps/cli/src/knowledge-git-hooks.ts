@@ -1,0 +1,167 @@
+// Lervo's Git hooks (ADR-0687, delivery, "Lervo Git hooks"): `pre-commit` and `pre-push` in the
+// checkout's Git hooks directory, which is not repository content, run the acknowledgement gate.
+// Lervo owns only a hook file it wrote, which says so on its second line. A hook of the user's at
+// that path stays byte for byte as it is: Lervo neither installs beside it nor moves or wraps it,
+// and the checkout relies on the provider hook (owner rule `rule_9e8793dd03de606e27251917`). A
+// `core.hooksPath` Lervo did not set, such as husky's, gets nothing either.
+import { execFile } from "node:child_process";
+import { chmod, link, lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { dirname, isAbsolute, resolve } from "node:path";
+import { promisify } from "node:util";
+
+const run = promisify(execFile);
+const GIT_TIMEOUT_MS = 5_000;
+
+export const KNOWLEDGE_GIT_HOOKS = ["pre-commit", "pre-push"] as const;
+export type KnowledgeGitHookName = (typeof KNOWLEDGE_GIT_HOOKS)[number];
+
+/** The line that marks a hook file as Lervo's; Lervo replaces only a file that carries it. */
+export const KNOWLEDGE_GIT_HOOK_MARKER = "# lervo-managed: knowledge-gate";
+/** How long a hook waits for its Lervo call before it lets the action run (fail open). */
+const GATE_SECONDS = 2;
+/** `lervo knowledge gate`'s status for a held action; see `GATE_HELD_EXIT`. */
+const HELD_STATUS = 3;
+
+/**
+ * The hook's script. It runs `lervo knowledge gate` with a two-second watchdog. Status 3 holds the
+ * action; any other failure, a missing `lervo`, or the timeout lets it run and appends a line to the
+ * failed-open marker, which the next Lervo call in the checkout records.
+ */
+export function knowledgeGitHookScript(hook: KnowledgeGitHookName): string {
+  const action = hook === "pre-commit" ? "commit" : "push";
+  return `#!/bin/sh
+${KNOWLEDGE_GIT_HOOK_MARKER} v1 (${hook}). Lervo replaces this file on upgrade.
+# It holds an agent session's ${action} until the session acknowledges changed owner rules, and lets
+# every other ${action} run. Without Lervo, or after ${GATE_SECONDS} seconds, it lets the ${action} run.
+action=${action}
+lervo_failed_open() {
+  marker=$(git rev-parse --git-path lervo/failed-open 2>/dev/null) || return 0
+  mkdir -p "$(dirname "$marker")" 2>/dev/null || return 0
+  printf '%s git_hook %s\\n' "$action" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >>"$marker" 2>/dev/null
+  return 0
+}
+command -v lervo >/dev/null 2>&1 || { lervo_failed_open; exit 0; }
+# The gate writes to a file, not to Git's output, so nothing it leaves running keeps Git waiting.
+output=$(mktemp "\${TMPDIR:-/tmp}/lervo-gate.XXXXXX") || { lervo_failed_open; exit 0; }
+lervo knowledge gate --action "$action" </dev/null >"$output" 2>&1 &
+gate=$!
+( sleep ${GATE_SECONDS}; kill "$gate" 2>/dev/null ) </dev/null >/dev/null 2>&1 &
+watchdog=$!
+wait "$gate"
+status=$?
+kill "$watchdog" 2>/dev/null
+if [ "$status" -eq ${HELD_STATUS} ]; then
+  cat "$output" >&2
+  rm -f "$output"
+  exit 1
+fi
+rm -f "$output"
+[ "$status" -eq 0 ] && exit 0
+lervo_failed_open
+exit 0
+`;
+}
+
+/**
+ * What Lervo does with one hook path:
+ * - `create`: nothing is there; Lervo installs its hook.
+ * - `update`: Lervo's own earlier hook is there; Lervo replaces it.
+ * - `unchanged`: Lervo's current hook is there.
+ * - `skipped_user_owned`: a hook of the user's is there; Lervo leaves it and installs nothing.
+ */
+export interface KnowledgeGitHookTarget {
+  hook: KnowledgeGitHookName;
+  path: string;
+  action: "create" | "update" | "unchanged" | "skipped_user_owned";
+}
+
+export type KnowledgeGitHooksInspection =
+  | { state: "hooks"; directory: string; targets: KnowledgeGitHookTarget[] }
+  /** `core.hooksPath` names a directory Lervo does not own; nothing is installed there. */
+  | { state: "foreign_hooks_path"; directory: string }
+  /** Not a Git checkout, or Git could not say where its hooks are. */
+  | { state: "unavailable" };
+
+export interface KnowledgeGitHooksPorts {
+  git(checkout: string, args: readonly string[]): Promise<string | null>;
+}
+
+export const defaultKnowledgeGitHooksPorts: KnowledgeGitHooksPorts = {
+  async git(checkout, args) {
+    try {
+      const { stdout } = await run("git", [...args], { cwd: checkout, timeout: GIT_TIMEOUT_MS });
+      return stdout.trim();
+    } catch {
+      return null;
+    }
+  },
+};
+
+async function readHook(path: string): Promise<string | null> {
+  const stats = await lstat(path).catch(() => null);
+  if (stats === null) return null;
+  // A link or directory is the user's arrangement, never a file Lervo wrote.
+  if (!stats.isFile()) return "";
+  return readFile(path, "utf8");
+}
+
+/** Where the checkout's hooks are and what Lervo would do with each of its two. */
+export async function inspectKnowledgeGitHooks(
+  checkout: string,
+  ports: KnowledgeGitHooksPorts = defaultKnowledgeGitHooksPorts,
+): Promise<KnowledgeGitHooksInspection> {
+  const hooksPath = await ports.git(checkout, ["config", "--get", "core.hooksPath"]);
+  const named = await ports.git(checkout, ["rev-parse", "--git-path", "hooks"]);
+  if (named === null || named === "") return { state: "unavailable" };
+  const directory = isAbsolute(named) ? named : resolve(checkout, named);
+  if (hooksPath !== null && hooksPath !== "") return { state: "foreign_hooks_path", directory };
+  const targets: KnowledgeGitHookTarget[] = [];
+  for (const hook of KNOWLEDGE_GIT_HOOKS) {
+    const path = resolve(directory, hook);
+    const existing = await readHook(path);
+    const action =
+      existing === null
+        ? "create"
+        : !existing.split("\n", 3)[1]?.startsWith(KNOWLEDGE_GIT_HOOK_MARKER)
+          ? "skipped_user_owned"
+          : existing === knowledgeGitHookScript(hook)
+            ? "unchanged"
+            : "update";
+    targets.push({ hook, path, action });
+  }
+  return { state: "hooks", directory, targets };
+}
+
+/**
+ * Installs or replaces Lervo's own hooks the inspection named, each in one link or rename, and
+ * returns the paths written. A path that holds a file of the user's by the time it is written is
+ * left alone.
+ */
+export async function applyKnowledgeGitHooks(
+  inspection: KnowledgeGitHooksInspection,
+): Promise<string[]> {
+  if (inspection.state !== "hooks") return [];
+  const written: string[] = [];
+  for (const target of inspection.targets) {
+    if (target.action !== "create" && target.action !== "update") continue;
+    const existing = await readHook(target.path);
+    if (existing !== null && !existing.split("\n", 3)[1]?.startsWith(KNOWLEDGE_GIT_HOOK_MARKER))
+      continue;
+    await mkdir(dirname(target.path), { recursive: true });
+    const temporary = `${target.path}.lervo-${process.pid}`;
+    try {
+      await writeFile(temporary, knowledgeGitHookScript(target.hook), { mode: 0o755 });
+      await chmod(temporary, 0o755);
+      // A new hook is linked into place, which fails rather than replace a file that appeared.
+      if (existing === null) await link(temporary, target.path);
+      else await rename(temporary, target.path);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EEXIST") continue;
+      throw error;
+    } finally {
+      await rm(temporary, { force: true });
+    }
+    written.push(target.path);
+  }
+  return written;
+}

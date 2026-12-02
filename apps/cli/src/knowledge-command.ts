@@ -20,6 +20,7 @@ import { knowledgeUsage } from "./knowledge-usage.js";
 import { runKnowledgeCanonicalization } from "./knowledge-canonicalization-command.js";
 import { runKnowledgeRevert } from "./knowledge-revert-command.js";
 import { runKnowledgeWeb } from "./knowledge-web-command.js";
+import { runKnowledgeGate } from "./knowledge-gate-command.js";
 import {
   runKnowledgeAck,
   runKnowledgeRules,
@@ -43,6 +44,8 @@ const SELF_SETTLING_SUBCOMMANDS = new Set([
   "rules",
   "skills",
   "ack",
+  // A Git hook's two-second check never waits on materialization.
+  "gate",
   // ADR-0687 migration and exchange read the base branch and the store, not materialization.
   "store",
 ]);
@@ -139,6 +142,7 @@ export async function runKnowledgeCommand(
   if (subcommand === "rules") return runKnowledgeRules(args.slice(1), io);
   if (subcommand === "skills") return runKnowledgeSkills(args.slice(1), io);
   if (subcommand === "ack") return runKnowledgeAck(args.slice(1), io);
+  if (subcommand === "gate") return runKnowledgeGate(args.slice(1), io);
   if (subcommand === "store") return runKnowledgeStoreMigration(args.slice(1), io);
   io.stderr(`Specify a supported knowledge subcommand.\n${knowledgeUsage}\n`);
   return 1;

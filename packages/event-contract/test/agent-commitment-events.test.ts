@@ -29,6 +29,13 @@ const payloads = {
     deliveryId: "3f1c2b9e-1d2a-4c3b-9e8f-0a1b2c3d4e5f",
     occurredAt,
   },
+  "agent.commitment.woken": {
+    agentId,
+    itemId: itemIds[0],
+    contentHash: `sha256:${"9".repeat(64)}`,
+    deliveryId: "3f1c2b9e-1d2a-4c3b-9e8f-0a1b2c3d4e5f",
+    occurredAt,
+  },
   "room.mention.redirected": {
     mentionId: `mnt_${"f".repeat(24)}`,
     fromWorkspaceId: `wsp_${"1".repeat(24)}`,
@@ -150,6 +157,8 @@ describe("ADR-0696 commitment events (schema 21)", () => {
         { ...resumed, event: "room_answered", fromAgentId: otherAgentId },
       ],
       ["agent.commitment.resumed", { ...resumed, anchor: { kind: "file", path: "README.md" } }],
+      ["agent.commitment.woken", { ...payloads["agent.commitment.woken"], contentHash: "abc" }],
+      ["agent.commitment.woken", { ...payloads["agent.commitment.woken"], itemId: "parser/merge" }],
       [
         "room.mention.redirected",
         { ...payloads["room.mention.redirected"], toWorkspaceId: "wsp_1" },

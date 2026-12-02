@@ -22,6 +22,7 @@ mod resident;
 mod rooms;
 pub mod serve;
 mod session;
+mod signals;
 mod start_failures;
 mod stored_range;
 mod subscriber;

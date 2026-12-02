@@ -1,3 +1,4 @@
+import { readSkippedKnowledgeGitHooks } from "./knowledge-git-hook-attention.js";
 import type { OperatingAttentionReportV1 } from "@lervo/application-contract";
 import { openProjectStorage, openReadOnlyProjectStorage } from "@lervo/project-storage";
 import {
@@ -30,6 +31,8 @@ import { roomRoutingPath } from "./room-routing-store.js";
 import { readUnreadableRouting } from "./room-routing-unreadable.js";
 import { readForeignWorktrees } from "./workspace-worktree-attention.js";
 import { readCommitmentGateAttention } from "./commitment-gate-attention.js";
+import { readCapturedWakeMisses } from "./captured-wake-attention.js";
+import { readAllCommitmentDeliveryFailures } from "./commitment-delivery-attention.js";
 import {
   conversationCleanupReportPath,
   readConversationCleanupReport,
@@ -74,7 +77,10 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       cliResidents,
       unreadableRoomRouting,
       foreignWorktrees,
+      skippedGitHooks,
       unreadableLaunchRecordsGate,
+      capturedWakeMisses,
+      commitmentDeliveryFailures,
       agentMemoryUnattributed,
       conversationCleanup,
     ] = await Promise.all([
@@ -125,10 +131,13 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       observeCliResidents(),
       readUnreadableRouting(roomRoutingPath(), observedAt),
       readForeignWorktrees(input.repositoryRoot, storage.manifest.projectId),
+      readSkippedKnowledgeGitHooks(input.repositoryRoot),
       Promise.resolve().then(
         () => readCommitmentGateAttention(storage.events, observedAt),
         () => null,
       ),
+      readCapturedWakeMisses(input.repositoryRoot).catch(() => null),
+      readAllCommitmentDeliveryFailures(input.repositoryRoot).catch(() => null),
       readAgentMemoryUnattributed(input.repositoryRoot).catch(() => null),
       readConversationCleanupReport(conversationCleanupReportPath()).catch(() => null),
     ]);
@@ -181,7 +190,10 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       staleGitIndexLock: gitIndexLock,
       unreadableRoomRouting,
       unreadableLaunchRecordsGate,
+      capturedWakeMisses,
+      commitmentDeliveryFailures,
       foreignWorktrees,
+      skippedGitHooks,
       agentMemoryUnattributed,
       conversationCleanup,
       cliResidents,

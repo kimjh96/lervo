@@ -13,9 +13,9 @@ import {
   type HostedWriteTarget,
   MAX_CLAIM_REASON_CHARACTERS,
 } from "@lervo/adapter-contract";
+import { shellStatements } from "@lervo/adapter-contract/shell";
 
 import { gitBranchTargets } from "./git-branch-targets.js";
-import { shellStatements } from "./shell-statements.js";
 
 const FILE_TOOLS: Readonly<Record<string, "file_path" | "notebook_path">> = {
   Edit: "file_path",

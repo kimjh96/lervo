@@ -1,5 +1,6 @@
 // The commitment records (ADR-0696, "Events"): the `Stop` gate's refusals, a turn that ended after
-// three, a gate that could not check, and event resume's record of a wait that ended. They hold
+// three, a gate that could not check, event resume's record of a wait that ended, and the wake of
+// a captured commitment's holder. They hold
 // identifiers and times only, never commitment text or a session's UUID, and need event schema
 // 21; below it the gate is off and nothing is recorded.
 import { resolve } from "node:path";
@@ -12,6 +13,7 @@ import type {
   AgentCommitmentGateUncheckedEventPayload,
   AgentCommitmentResumedEventPayload,
   AgentCommitmentUnfinishedEventPayload,
+  AgentCommitmentWokenEventPayload,
 } from "@lervo/schemas";
 
 import { sha256 } from "./hosted-session-events.js";
@@ -31,7 +33,9 @@ export type CommitmentGateEvent =
   | {
       readonly type: "agent.commitment.resumed";
       readonly payload: AgentCommitmentResumedEventPayload;
-    };
+    }
+  /** A captured commitment's holder was woken, once per item version (ADR-0696). */
+  | { readonly type: "agent.commitment.woken"; readonly payload: AgentCommitmentWokenEventPayload };
 
 const POLICY_VERSION = sha256("lervo.agent-commitment-gate.v1");
 
@@ -45,9 +49,9 @@ export function appendCommitmentGateEvent(
   const digest = sha256(JSON.stringify([event.type, event.payload])).slice(7, 39);
   const eventId = `evt_${digest}`;
   if (storage.events.get(eventId)) return "recorded";
-  // A resumed record names no session: its run is the commitment's item.
+  // A resumed or woken record names no session: its run is the commitment's item.
   const anchor =
-    event.type === "agent.commitment.resumed"
+    event.type === "agent.commitment.resumed" || event.type === "agent.commitment.woken"
       ? `${event.payload.agentId}\0${event.payload.itemId}`
       : `${event.payload.agentId ?? "system"}\0${event.payload.providerSessionDigest}`;
   storage.events.append({
@@ -66,7 +70,7 @@ export function appendCommitmentGateEvent(
 }
 
 /** Appends `events` in one store session; a store that cannot take them answers `unavailable`. */
-async function appendAll(
+export async function appendCommitmentEvents(
   root: string,
   events: readonly CommitmentGateEvent[],
 ): Promise<"recorded" | "inactive" | "unavailable"> {
@@ -93,7 +97,7 @@ async function appendAll(
 export async function recordCommitmentGateEvent(
   root: string,
   event: CommitmentGateEvent,
-  append: typeof appendAll = appendAll,
+  append: typeof appendCommitmentEvents = appendCommitmentEvents,
 ): Promise<"recorded" | "inactive" | "pending" | "unavailable"> {
   const outcome = await append(root, [event]);
   if (outcome !== "unavailable") return outcome;
@@ -109,7 +113,8 @@ export async function recordPendingCommitmentGateEvents(root: string): Promise<v
   const path = pendingPath(root);
   await withPrivateFileLock(path, async () => {
     const pending = await readPending(root);
-    if (pending.length === 0 || (await appendAll(root, pending)) === "unavailable") return;
+    if (pending.length === 0 || (await appendCommitmentEvents(root, pending)) === "unavailable")
+      return;
     await writePrivateJsonFile(path, { schemaVersion: 1, events: [] });
   });
 }

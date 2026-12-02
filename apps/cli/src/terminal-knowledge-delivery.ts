@@ -1,15 +1,12 @@
 // Knowledge delivery through terminal hooks (ADR-0687, delivery): reads the owner rules of the
 // current authority and the session's delivered set, lets core choose what to deliver, then keeps
 // the session's state and records what was selected, loaded, and omitted.
-import { lstat, realpath, stat } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { lstat } from "node:fs/promises";
 
-import { openKnowledgeStoreStorage } from "@lervo/project-storage";
+import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
-  KNOWLEDGE_STORE_EMPTY_HOST_NOTICE,
   selectKnowledgeDelivery,
   sha256,
-  type AgentMemorySelection,
   type KnowledgeDeliveryTrigger,
   type TerminalIntegrationProvider,
 } from "@lervo/repository-knowledge";
@@ -18,134 +15,59 @@ import {
   readDeliverableKnowledgeRules,
   recordKnowledgeDelivery,
   type DeliverableKnowledgeRules,
+  type KnowledgeDeliveryRecord,
 } from "@lervo/repository-knowledge-runtime";
 
+import type { KnowledgeVersionVerification } from "./knowledge-action-gate.js";
+import type { SessionAgentLookup } from "./session-agent.js";
+import { knowledgeVersionLine } from "./knowledge-version-line.js";
+import {
+  enforceBeforeToolCall,
+  retainDeliveredRuleTexts,
+  withSessionEnforcementState,
+} from "./terminal-knowledge-enforcement.js";
 import { memoryForTrigger, readSessionMemory } from "./terminal-memory-delivery.js";
+import { trigger, type TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
+
 import {
   readTerminalKnowledgeSession,
   withPendingObservation,
   writeTerminalKnowledgeSession,
+  type PendingKnowledgeObservation,
   type TerminalKnowledgeSession,
 } from "./terminal-knowledge-session.js";
-
-/** A tool call's effect before its paths are made repository-relative. */
-export type TerminalKnowledgeCall =
-  | { kind: "session_start" }
-  | { kind: "prompt" }
-  | { kind: "read" | "write"; paths: readonly string[] }
-  | { kind: "action"; action: "commit" | "push" | "merge" | "claim" };
 
 export interface TerminalKnowledgeAnswer {
   decision: "context" | "deny" | "none";
   text: string;
 }
 
+export type { TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
+
 const NOTHING: TerminalKnowledgeAnswer = { decision: "none", text: "" };
 
-/** The path with links resolved; one that does not exist yet resolves its nearest existing parent. */
-async function realPath(path: string): Promise<string> {
-  const found = await realpath(path).catch(() => null);
-  if (found !== null) return found;
-  const parent = dirname(path);
-  return parent === path ? path : join(await realPath(parent), basename(path));
-}
-
-function inside(root: string, path: string): string | null {
-  const within = relative(root, path);
-  return within.startsWith("..") || isAbsolute(within) ? null : within;
-}
-
-/**
- * A path relative to the checkout with forward slashes, `/` after a directory, or null outside it.
- * The path is compared as given first, so a link inside the checkout that points elsewhere keeps
- * its place. Only a path outside is compared again with links resolved, as when Claude Code names
- * `/private/tmp/…` for a checkout under `/tmp`.
- */
-async function repositoryPath(executionRoot: string, path: string): Promise<string | null> {
-  const within =
-    inside(executionRoot, path) ?? inside(await realPath(executionRoot), await realPath(path));
-  if (within === null) return null;
-  // The checkout itself: only a rule for every path covers a search of all of it.
-  if (within === "") return "./";
-  const portable = within.split(sep).join("/");
-  // A link inside the checkout counts as what it points to.
-  const stats = await stat(resolve(executionRoot, within)).catch(() => null);
-  return stats?.isDirectory() === true ? `${portable}/` : portable;
-}
-
-async function trigger(
-  executionRoot: string,
-  call: TerminalKnowledgeCall,
-): Promise<KnowledgeDeliveryTrigger> {
-  if (call.kind !== "read" && call.kind !== "write") return call;
-  const paths = await Promise.all(call.paths.map((path) => repositoryPath(executionRoot, path)));
-  return {
-    kind: call.kind,
-    paths: paths.filter((path): path is string => path !== null),
-  };
-}
-
-function header(rules: DeliverableKnowledgeRules): string {
-  const line = `Lervo knowledge v${rules.version} (${rules.ruleSetDigest})`;
-  if (rules.emptyHost) return `${line}. ${KNOWLEDGE_STORE_EMPTY_HOST_NOTICE}`;
-  return rules.authority === "store"
-    ? `${line}.`
-    : `${line}; owner rules come from this repository's rule files until it moves to the store.`;
-}
-
-/**
- * Records one call's delivery: the rules it selected, loaded, and omitted, and its memory. A call
- * that chose neither is not recorded.
- */
-function recordCallDelivery(
-  storage: Parameters<typeof recordKnowledgeDelivery>[0],
-  input: {
-    sessionDigest: string;
-    agentId: string | null;
-    adapter: TerminalIntegrationProvider;
-    turnDigest: string;
-    version: number;
-    trigger: "session_start" | "prompt" | "tool_call";
-    selection: ReturnType<typeof selectKnowledgeDelivery>;
-    remembered: AgentMemorySelection | null;
-    now: Date;
-  },
-): void {
-  const { selection, remembered } = input;
-  const memoryChosen = (remembered?.selectedMemoryIds.length ?? 0) > 0;
-  if (selection.selectedRuleIds.length === 0 && !memoryChosen) return;
-  recordKnowledgeDelivery(
-    storage,
-    {
-      sessionDigest: input.sessionDigest,
-      agentId: input.agentId,
-      adapter: input.adapter,
-      turnDigest: input.turnDigest,
-      version: input.version,
-      trigger: input.trigger,
-      decision: selection.decision === "deny" ? "deny" : "context",
-      selectedRuleIds: selection.selectedRuleIds,
-      loadedRuleIds: selection.loadedRuleIds,
-      omittedRules: selection.omittedRules,
-      outputCharacters: selection.text.length + (remembered?.text.length ?? 0),
-      ...(remembered === null || !memoryChosen
-        ? {}
-        : {
-            memory: {
-              selectedMemoryIds: remembered.selectedMemoryIds,
-              loadedMemory: remembered.loadedMemory,
-              omittedMemory: remembered.omittedMemory,
-            },
-          }),
-    },
-    input.now,
-  );
+/** What the hook knows about the session's enforcement; only the pre-tool hook passes it. */
+export interface TerminalKnowledgeEnforcementInput {
+  /**
+   * What the session's launch records say of its agent: an agent's actions are checked, a session
+   * no record names is never held, and an `unreadable` one's actions run unchecked and are recorded
+   * as such.
+   */
+  agent: SessionAgentLookup;
+  versionVerification: KnowledgeVersionVerification;
+  /**
+   * Whether the hook still answers with this delivery; once its deadline passed, a check it makes
+   * is not recorded, since the action ran unchecked and is recorded as `failed_open` instead.
+   */
+  answering: () => boolean;
 }
 
 /**
  * Delivers knowledge for `calls`, in order, within `characterLimit` each, and keeps the session's
  * state. `session` adjusts the state first: it empties it after a compaction, or marks that the
- * session's pre-tool hook ran. A repository with no readable store delivers nothing; the caller's
+ * session's pre-tool hook ran. With `enforcement`, the pre-tool hook's, a consequential action the
+ * session has not acknowledged the rules for is held, and an unacknowledged change is told once
+ * before the call's own rules. A repository with no readable store delivers nothing; the caller's
  * own context still goes out.
  */
 export async function deliverTerminalKnowledge(input: {
@@ -164,6 +86,7 @@ export async function deliverTerminalKnowledge(input: {
   session?: (current: TerminalKnowledgeSession) => TerminalKnowledgeSession;
   /** The provider transcript, where the observer later checks what reached the model. */
   transcriptPath?: string;
+  enforcement?: TerminalKnowledgeEnforcementInput;
 }): Promise<TerminalKnowledgeAnswer> {
   let storage;
   try {
@@ -172,33 +95,56 @@ export async function deliverTerminalKnowledge(input: {
     return NOTHING;
   }
   try {
-    const rules = await readDeliverableKnowledgeRules(storage, input.executionRoot);
+    const rules = await readDeliverableKnowledgeRules(
+      storage,
+      input.executionRoot,
+      sha256(input.providerSessionId),
+    );
     const stored = await readTerminalKnowledgeSession(
       input.evidenceRoot,
       input.provider,
       input.providerSessionId,
     );
-    let session = input.session?.(stored) ?? stored;
-    const versionLine = header(rules);
-    // ADR-0693: an agent session also receives its own memory; a failed read delivers rules alone.
-    const memory = await readSessionMemory({
-      storage,
-      evidenceRoot: input.evidenceRoot,
-      executionRoot: input.executionRoot,
-      agentId: input.agentId,
-      delivered: session.delivered,
-      now: input.now,
-      // Only session start names each wait's state (ADR-0696); a tool call reads no forge.
-      checkWaits: input.calls.some((call) => call.kind === "session_start"),
-    }).catch(() => null);
-    const transcriptOffset =
-      input.transcriptPath === undefined
-        ? null
-        : ((await lstat(input.transcriptPath).catch(() => null))?.size ?? 0);
+    const triggers = await Promise.all(
+      input.calls.map((call) => trigger(input.executionRoot, call)),
+    );
+    let session = withSessionEnforcementState(input.session?.(stored) ?? stored, rules, triggers);
+    const record = recorder(storage, rules, input);
     const texts: string[] = [];
     let denied = false;
-    for (const call of input.calls) {
-      const callTrigger = await trigger(input.executionRoot, call);
+    // ADR-0687 enforcement first: a held action's reason is the whole answer, and a change the
+    // session has not acknowledged leads the call's own rules and memory under one version line.
+    if (input.enforcement !== undefined) {
+      const enforced = await enforceAndTell(input.enforcement, {
+        storage,
+        rules,
+        session,
+        triggers,
+        input,
+        record,
+      });
+      session = enforced.session;
+      if (enforced.text !== null) texts.push(enforced.text);
+      denied = enforced.held;
+    }
+    const versionLine = knowledgeVersionLine(rules);
+    // ADR-0693: an agent session also receives its own memory; a failed read delivers rules alone.
+    const memory = denied
+      ? null
+      : await readSessionMemory({
+          storage,
+          evidenceRoot: input.evidenceRoot,
+          executionRoot: input.executionRoot,
+          agentId: input.agentId,
+          delivered: session.delivered,
+          now: input.now,
+          // Only session start names each wait's state (ADR-0696); a tool call reads no forge.
+          checkWaits: input.calls.some((call) => call.kind === "session_start"),
+        }).catch(() => null);
+    // A held action's reason is the whole answer: the session reads the change, acknowledges, and
+    // repeats the call, which then brings the action's rules and memory.
+    for (const [index, call] of (denied ? [] : input.calls).entries()) {
+      const callTrigger = triggers[index]!;
       const selection = selectKnowledgeDelivery({
         header: versionLine,
         rules: rules.rules,
@@ -230,47 +176,30 @@ export async function deliverTerminalKnowledge(input: {
             ? selection.text
             : selection.text.slice(versionLine.length).trim();
       texts.push([ruleText, memoryText].filter((text) => text !== "").join("\n\n"));
-      const turnDigest = sha256(`${input.providerSessionId}\0${input.occasion}`);
-      // A deny reason is not context the hook adds, so only context deliveries wait to be observed.
-      const loadedMemory = (remembered?.loadedMemory ?? []).flatMap((load) => {
-        const stored = memory?.entries.find((entry) => entry.itemId === load.itemId);
-        return stored === undefined
-          ? []
-          : [{ itemId: load.itemId, contentHash: stored.contentHash, form: load.form }];
-      });
-      if (
-        transcriptOffset !== null &&
-        (selection.decision === "context" || (selection.decision === "none" && memoryText !== ""))
-      )
-        session = withPendingObservation(session, {
-          provider: input.provider,
-          providerSessionId: input.providerSessionId,
-          transcriptPath: input.transcriptPath!,
-          pending: {
-            turnDigest,
-            version: rules.version,
-            transcriptOffset,
-            rules: rules.rules
-              .filter((rule) => selection.loadedRuleIds.includes(rule.ruleId))
-              .map((rule) => ({ ruleId: rule.ruleId, contentHash: rule.contentHash })),
-            ...(loadedMemory.length === 0 ? {} : { memory: loadedMemory }),
-          },
-        });
-      if (knowledgeStoreWritable(storage))
-        recordCallDelivery(storage, {
-          sessionDigest: sha256(input.providerSessionId),
-          agentId: input.agentId,
-          adapter: input.provider,
-          turnDigest,
-          version: rules.version,
+      const memoryChosen = (remembered?.selectedMemoryIds.length ?? 0) > 0;
+      if (selection.selectedRuleIds.length > 0 || memoryChosen)
+        session = await record({
+          session,
           trigger:
             call.kind === "session_start" || call.kind === "prompt" ? call.kind : "tool_call",
-          selection,
-          remembered,
-          now: input.now,
+          decision: selection.decision === "deny" ? "deny" : "context",
+          selectedRuleIds: selection.selectedRuleIds,
+          loadedRuleIds: selection.loadedRuleIds,
+          omittedRules: selection.omittedRules,
+          outputCharacters: selection.text.length + memoryText.length,
+          observedMemory: observedMemoryOf(remembered, memory),
+          ...(remembered === null || !memoryChosen
+            ? {}
+            : {
+                memory: {
+                  selectedMemoryIds: remembered.selectedMemoryIds,
+                  loadedMemory: remembered.loadedMemory,
+                  omittedMemory: remembered.omittedMemory,
+                },
+              }),
         });
     }
-    if (session !== stored)
+    if (JSON.stringify(session) !== JSON.stringify(stored))
       await writeTerminalKnowledgeSession(
         input.evidenceRoot,
         input.provider,
@@ -285,4 +214,145 @@ export async function deliverTerminalKnowledge(input: {
   } finally {
     await storage.close();
   }
+}
+
+/** Memory that reached the model, by content hash, so it is observed as rules are (ADR-0693). */
+function observedMemoryOf(
+  remembered: { loadedMemory: readonly { itemId: string; form: "subject" | "text" }[] } | null,
+  memory: { entries: readonly { itemId: string; contentHash: string }[] } | null,
+): NonNullable<PendingKnowledgeObservation["memory"]> {
+  return (remembered?.loadedMemory ?? []).flatMap((load) => {
+    const stored = memory?.entries.find((entry) => entry.itemId === load.itemId);
+    return stored === undefined
+      ? []
+      : [{ itemId: load.itemId, contentHash: stored.contentHash, form: load.form }];
+  });
+}
+
+/**
+ * The pre-tool hook's enforcement for a delivery: holds the call's first action the session may not
+ * take yet, or tells the change it has not acknowledged, and records what it told.
+ */
+async function enforceAndTell(
+  enforcement: TerminalKnowledgeEnforcementInput,
+  context: {
+    storage: KnowledgeStoreStorage;
+    rules: DeliverableKnowledgeRules;
+    session: TerminalKnowledgeSession;
+    triggers: readonly KnowledgeDeliveryTrigger[];
+    input: {
+      providerSessionId: string;
+      executionRoot: string;
+      characterLimit: number;
+      now: Date;
+    };
+    record: (delivery: TerminalDeliveryRecord) => Promise<TerminalKnowledgeSession>;
+  },
+): Promise<{ session: TerminalKnowledgeSession; text: string | null; held: boolean }> {
+  const { input } = context;
+  const enforced = await enforceBeforeToolCall({
+    storage: context.storage,
+    rules: context.rules,
+    session: context.session,
+    triggers: context.triggers,
+    agent: enforcement.agent,
+    providerSessionId: input.providerSessionId,
+    executionRoot: input.executionRoot,
+    characterLimit: input.characterLimit,
+    versionVerification: enforcement.versionVerification,
+    answering: enforcement.answering,
+    now: input.now,
+  });
+  const told = enforced.held ?? enforced.change;
+  if (told === null) return { session: enforced.session, text: null, held: false };
+  const session = await context.record({
+    session: enforced.session,
+    trigger: enforced.held === null ? "tool_call" : "gate",
+    decision: enforced.held === null ? "context" : "deny",
+    loadedRuleIds: told.shownRuleIds,
+    selectedRuleIds: told.shownRuleIds,
+    omittedRules: [],
+    outputCharacters: told.text.length,
+  });
+  return { session, text: told.text, held: enforced.held !== null };
+}
+
+/** One delivery as `knowledge.delivery.recorded` keeps it, before its session digests are added. */
+type TerminalDeliveryRecord = Pick<
+  KnowledgeDeliveryRecord,
+  | "trigger"
+  | "decision"
+  | "selectedRuleIds"
+  | "loadedRuleIds"
+  | "omittedRules"
+  | "outputCharacters"
+  | "memory"
+> & {
+  session: TerminalKnowledgeSession;
+  /** Loaded memory with each entry's content hash, observed in the transcript as rules are. */
+  observedMemory?: NonNullable<PendingKnowledgeObservation["memory"]>;
+};
+
+/**
+ * Records one delivery that selected rules or memory, keeps each loaded rule file's text where a later change
+ * can show it, and queues a context delivery to observe. A deny reason is not context the hook
+ * adds, so only context deliveries wait to be observed.
+ */
+function recorder(
+  storage: KnowledgeStoreStorage,
+  rules: DeliverableKnowledgeRules,
+  input: {
+    provider: TerminalIntegrationProvider;
+    providerSessionId: string;
+    occasion: string;
+    agentId: string | null;
+    now: Date;
+    transcriptPath?: string;
+  },
+): (delivery: TerminalDeliveryRecord) => Promise<TerminalKnowledgeSession> {
+  const turnDigest = sha256(`${input.providerSessionId}\0${input.occasion}`);
+  const transcriptOffset =
+    input.transcriptPath === undefined
+      ? Promise.resolve(null)
+      : lstat(input.transcriptPath).then(
+          (stats) => stats.size,
+          () => 0,
+        );
+  return async ({ session, observedMemory = [], ...delivery }) => {
+    if (
+      delivery.selectedRuleIds.length === 0 &&
+      (delivery.memory?.selectedMemoryIds.length ?? 0) === 0
+    )
+      return session;
+    await retainDeliveredRuleTexts(storage, rules, delivery.loadedRuleIds).catch(() => undefined);
+    if (knowledgeStoreWritable(storage))
+      recordKnowledgeDelivery(
+        storage,
+        {
+          ...delivery,
+          sessionDigest: sha256(input.providerSessionId),
+          agentId: input.agentId,
+          adapter: input.provider,
+          turnDigest,
+          version: rules.version,
+        },
+        input.now,
+      );
+    const offset = await transcriptOffset;
+    if (offset === null || delivery.decision !== "context") return session;
+    return withPendingObservation(session, {
+      provider: input.provider,
+      providerSessionId: input.providerSessionId,
+      transcriptPath: input.transcriptPath!,
+      pending: {
+        turnDigest,
+        version: rules.version,
+        transcriptOffset: offset,
+        rules: rules.rules
+          .filter((rule) => delivery.loadedRuleIds.includes(rule.ruleId))
+          .map((rule) => ({ ruleId: rule.ruleId, contentHash: rule.contentHash })),
+        ...(observedMemory.length === 0 ? {} : { memory: observedMemory }),
+      },
+    });
+  };
 }

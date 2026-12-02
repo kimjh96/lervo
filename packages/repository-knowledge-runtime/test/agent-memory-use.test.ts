@@ -11,17 +11,20 @@ import {
   resolveProjectPaths,
 } from "@lervo/project";
 import type { ProjectStorage } from "@lervo/project-storage";
-import type { AgentMemoryEntry } from "@lervo/repository-knowledge";
+import { knowledgeRuleSetDigest, type AgentMemoryEntry } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { recordAgentMemory } from "../src/agent-memory-store.js";
 import { measureAgentMemoryUse } from "../src/agent-memory-use.js";
 import { KnowledgeStoreError } from "../src/knowledge-store.js";
+import { acknowledgeKnowledge } from "../src/knowledge-acknowledgement.js";
 import {
-  acknowledgeKnowledge,
   recordKnowledgeDelivery,
   recordKnowledgeDeliveryObservation,
 } from "../src/knowledge-store-delivery.js";
+
+/** The digest of an empty rule set, as a checkout with no rule files names it. */
+const NO_RULES = knowledgeRuleSetDigest([]);
 
 const roots: string[] = [];
 const opened: { close(): unknown }[] = [];
@@ -112,12 +115,14 @@ describe("measuring agent memory (ADR-0693)", () => {
       agentId,
       version: 1,
       appliedRuleIds: [],
+      checkoutRuleSetDigest: NO_RULES,
     });
     acknowledgeKnowledge(storage, {
       sessionDigest: session("1"),
       agentId,
       version: 1,
       appliedRuleIds: [],
+      checkoutRuleSetDigest: NO_RULES,
       appliedMemoryIds: [itemId],
     });
     recordKnowledgeDeliveryObservation(storage, {
@@ -148,6 +153,7 @@ describe("measuring agent memory (ADR-0693)", () => {
         agentId,
         version: 0,
         appliedRuleIds: [],
+        checkoutRuleSetDigest: NO_RULES,
         appliedMemoryIds: [`memory_${"a".repeat(24)}`],
       }),
     ).toThrow(KnowledgeStoreError);

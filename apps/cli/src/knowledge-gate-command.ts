@@ -1,0 +1,59 @@
+// `lervo knowledge gate`: the check Lervo's Git hooks run before a commit or push (ADR-0687,
+// delivery, "Lervo Git hooks"). It exits 0 to let the action run and `GATE_HELD_EXIT` to hold it,
+// with the pending change on stderr. Any failure lets the action run: the check is recorded as
+// `failed_open` where it can be, and otherwise a marker is left for the next Lervo call.
+import { resolve } from "node:path";
+import { parseArgs } from "node:util";
+
+import type { KnowledgeGateAction } from "./knowledge-action-gate.js";
+import { checkKnowledgeAction, recordFailedOpenCheck } from "./knowledge-gate-check.js";
+import type { CliIo } from "./types.js";
+
+/** The exit status that holds the action; every other status lets it run. */
+export const GATE_HELD_EXIT = 3;
+
+export const knowledgeGateUsage =
+  "  lervo knowledge gate --action <commit|push> [--root <path>]  (run by Lervo's Git hooks)";
+
+const ACTIONS = new Set<KnowledgeGateAction>(["commit", "push"]);
+
+export async function runKnowledgeGate(
+  args: string[],
+  io: CliIo,
+  environment: NodeJS.ProcessEnv = process.env,
+  now: Date = new Date(),
+): Promise<number> {
+  let parsed;
+  try {
+    parsed = parseArgs({
+      args,
+      strict: true,
+      allowPositionals: false,
+      options: { action: { type: "string" }, root: { type: "string" } },
+    });
+  } catch (error) {
+    io.stderr(`${(error as Error).message}\n${knowledgeGateUsage}\n`);
+    return 1;
+  }
+  const action = parsed.values.action as KnowledgeGateAction | undefined;
+  if (action === undefined || !ACTIONS.has(action)) {
+    io.stderr(`--action is commit or push.\n${knowledgeGateUsage}\n`);
+    return 1;
+  }
+  const workingDirectory = resolve(io.cwd, parsed.values.root ?? ".");
+  try {
+    const checked = await checkKnowledgeAction({
+      workingDirectory,
+      action,
+      enforcementPoint: "git_hook",
+      environment,
+      now,
+    });
+    if (checked.outcome !== "held") return 0;
+    io.stderr(`${checked.reason}\n`);
+    return GATE_HELD_EXIT;
+  } catch {
+    await recordFailedOpenCheck(workingDirectory, action, "git_hook", now);
+    return 0;
+  }
+}
