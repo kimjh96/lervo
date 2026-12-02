@@ -3,11 +3,12 @@ import { useState } from "react";
 
 import styles from "./StatusRing.module.css";
 
-export type RingTone = "working" | "attention";
+export type RingTone = "working" | "background" | "attention";
 
 /**
- * A thin ring around an agent's mark: blue and breathing while the agent works, amber and still
- * while it needs the person (ADE motion, "Working status" and "Needs-you status"). The ring fades
+ * A thin ring around an agent's mark: blue and breathing while the agent works, blue and still at
+ * the breath's faintest while only work it left runs in the background, and amber and still while
+ * it needs the person (ADE motion, "Working status" and "Needs-you status"). The ring fades
  * in and out in its last color, and carries the status as text for assistive technology.
  */
 export function StatusRing(props: {

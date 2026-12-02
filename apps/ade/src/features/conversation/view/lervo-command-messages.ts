@@ -79,6 +79,7 @@ export const lervoCommandMessages: Readonly<Record<LervoCommandId, MessageDescri
   "knowledge freshness status": { id: "lervo.command.knowledge.freshness.status" },
   "knowledge instruction bridge": { id: "lervo.command.knowledge.instruction.bridge" },
   "knowledge gate": { id: "lervo.command.knowledge.gate" },
+  "knowledge proposal": { id: "lervo.command.knowledge.proposal" },
   "knowledge instruction capture": { id: "lervo.command.knowledge.instruction.capture" },
   "knowledge instruction intake": { id: "lervo.command.knowledge.instruction.intake" },
   "knowledge instruction retire": { id: "lervo.command.knowledge.instruction.retire" },

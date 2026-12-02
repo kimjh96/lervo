@@ -409,3 +409,57 @@ describe("selecting a workspace", () => {
     unsubscribe();
   });
 });
+
+describe("what a session's turn does", () => {
+  let unbind: () => void = () => undefined;
+  afterEach(() => unbind());
+
+  it("keeps the activity a status carries, and drops it with a status that carries none", async () => {
+    const host = await connected({
+      "workspace.list": { workspaces: [workspace("a", "web", "2026-11-23T01:00:00Z")] },
+      "repository.list": { repositories: [{ projectId: "prj_1", name: "web" }] },
+    });
+    unbind = bindWorkspaces({
+      client: host.client,
+      commands: host.commands,
+      lists: keptLists(),
+      notifier: { notify: () => undefined },
+      text: (kind, title) => ({ title, body: kind }),
+      isFocused: () => true,
+    });
+    await flush();
+    const status = (sequence: number, extra: object = {}): HostMessage =>
+      ({
+        kind: "session.status",
+        sessionId: "ses_a",
+        sequence,
+        status: "working",
+        ...extra,
+      }) as HostMessage;
+    const activities = () => useWorkspaceStore.getState().activities;
+
+    host.emit(status(1, { activity: { state: "retrying", attempt: 2, maxAttempts: 10 } }));
+    expect(activities()).toEqual({ ses_a: { state: "retrying", attempt: 2, maxAttempts: 10 } });
+    // The same activity again changes nothing, so nothing that reads it renders again.
+    const kept = activities();
+    host.emit(status(2, { activity: { state: "retrying", attempt: 2, maxAttempts: 10 } }));
+    expect(activities()).toBe(kept);
+
+    // A resting session's status carries none, and its last activity never shows.
+    host.emit({ ...status(3), status: "idle" } as HostMessage);
+    expect(activities()).toEqual({});
+    const empty = activities();
+    const backgrounds = () => useWorkspaceStore.getState().backgrounds;
+    const tasks = [{ id: "b1", kind: "command", description: "Watch CI", startedAtMs: 1 }];
+    host.emit({ ...status(5), status: "idle", background: { tasks } } as HostMessage);
+    expect(backgrounds()).toEqual({ ses_a: { tasks } });
+    // An empty list means the work ended, and a status without one means the session carries none.
+    host.emit({ ...status(6), status: "idle", background: { tasks: [] } } as HostMessage);
+    expect(backgrounds()).toEqual({});
+    host.emit({ ...status(7), status: "idle", background: { tasks } } as HostMessage);
+    host.emit({ ...status(8), status: "ended" } as HostMessage);
+    expect(backgrounds()).toEqual({});
+    host.emit({ ...status(4), status: "idle" } as HostMessage);
+    expect(activities()).toBe(empty);
+  });
+});

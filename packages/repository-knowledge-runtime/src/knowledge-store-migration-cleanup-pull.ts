@@ -6,7 +6,9 @@ import { loadDocumentManifests } from "@lervo/project";
 import {
   knowledgeFormatFrozenPaths,
   rewriteKnowledgeLinks,
+  sha256,
   withKnowledgeFrozenList,
+  type KnowledgeFrozenListEntry,
   withPolicyKnowledgeAuthority,
   type KnowledgeLinkTarget,
   type KnowledgeStoreMigrationPlan,
@@ -52,6 +54,31 @@ function movedTargets(plan: KnowledgeStoreMigrationPlan): Map<string, KnowledgeL
 }
 
 /** The cleanup commit's changes, read from the plan's base revision. */
+/**
+ * Each frozen path with the hash of the bytes the cleanup leaves it: its rewritten text, or its
+ * bytes at the base. The cleanup is the list's snapshot, so its own link rewrites are what stays
+ * frozen. A path the base tree lacks is not listed, because it would fail the check as stale.
+ */
+async function frozenListEntries(
+  repositoryRoot: string,
+  baseRevision: string,
+  frozen: readonly string[],
+  written: ReadonlyMap<string, string>,
+): Promise<KnowledgeFrozenListEntry[]> {
+  const entries =
+    frozen.length === 0 ? [] : await treeEntries(repositoryRoot, baseRevision, frozen);
+  const blobs = await readBlobs(
+    repositoryRoot,
+    entries.map((entry) => entry.blob),
+  );
+  const onBase = new Map(entries.map((entry) => [entry.path, blobs.get(entry.blob)!]));
+  return frozen.flatMap((path) => {
+    const rewritten = written.get(path);
+    const bytes = rewritten === undefined ? onBase.get(path) : Buffer.from(rewritten);
+    return bytes === undefined ? [] : [{ path, contentHash: sha256(bytes) }];
+  });
+}
+
 export async function knowledgeCleanupChanges(
   repositoryRoot: string,
   plan: KnowledgeStoreMigrationPlan,
@@ -88,14 +115,15 @@ export async function knowledgeCleanupChanges(
   }).filter((path) => !removed.has(path));
   const write = new Map<string, string>();
   write.set(POLICY, withPolicyKnowledgeAuthority(decode(read(POLICY)), "store"));
-  write.set(PRETTIER_IGNORE, withKnowledgeFrozenList(decode(read(PRETTIER_IGNORE)), frozen));
   for (const document of documents) {
     if (removed.has(document)) continue;
     const before = decode(read(document));
     const after = rewriteKnowledgeLinks(document, before, targets);
     if (after !== before) write.set(document, after);
   }
-  return { remove, write, frozenPathCount: frozen.length };
+  const listed = await frozenListEntries(repositoryRoot, plan.baseRevision, frozen, write);
+  write.set(PRETTIER_IGNORE, withKnowledgeFrozenList(decode(read(PRETTIER_IGNORE)), listed));
+  return { remove, write, frozenPathCount: listed.length };
 }
 
 function cleanupBody(plan: KnowledgeStoreMigrationPlan, frozenPathCount: number): string {

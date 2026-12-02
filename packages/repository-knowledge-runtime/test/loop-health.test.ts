@@ -45,6 +45,20 @@ vi.mock("../src/retention-only-slice.js", () => ({
   runRetentionOnlySlice: vi.fn(async () => ({ kind: "off_base" as const })),
 }));
 
+// No real presence socket either. Every health write first waits for the presence token, which
+// resolves only once a real socket listens. That wait runs in real time while fake timers run
+// ahead: under host load a write was still waiting when a test checked it or called `stop()`
+// (pli_7332cccc). No test here reads the token, the socket or its release, and held-presence has
+// its own tests, so the token is given at once.
+vi.mock("../src/held-presence.js", async (original) => ({
+  ...(await original<typeof import("../src/held-presence.js")>()),
+  heldRepositoryPresence: vi.fn(() => ({
+    presence: {},
+    token: async () => "presence-fixture",
+    release: async () => undefined,
+  })),
+}));
+
 /** `lervo repository hold` or `release` wrote the host hold store: every watch on it notifies. */
 function holdStoreChanged() {
   const watches = fileWatches.filter((watch) => watch.paths.includes(defaultRepositoryHoldPath()));

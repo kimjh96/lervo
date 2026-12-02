@@ -11,4 +11,4 @@ export { type RetireStep, retireWorkspace } from "./retire";
 export { finishedSubConversations, useClosesFinishedSubConversations } from "./finished";
 export { type NestedRow, nearestListedAncestor, nestedRows, revealedRows } from "./nesting";
 export { useWorkspaceStore } from "./store";
-export type { Repository, Workspace } from "./types";
+export type { Repository, SessionActivity, SessionBackground, Workspace } from "./types";

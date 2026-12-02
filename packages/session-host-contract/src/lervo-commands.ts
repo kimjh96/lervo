@@ -84,6 +84,7 @@ export const lervoCommandIds = [
   "knowledge lint",
   "knowledge materialize",
   "knowledge normalize",
+  "knowledge proposal",
   "knowledge query",
   "knowledge refresh",
   "knowledge revert",

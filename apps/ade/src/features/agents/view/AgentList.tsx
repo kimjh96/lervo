@@ -26,7 +26,7 @@ function AgentRow(props: { agent: AgentSummary; leaving: boolean }) {
   const intl = useIntl();
   const { agent } = props;
   const activity = useWorkspaceStore((store) =>
-    agentActivity(agent.agentId, store.workspaces, store.statuses),
+    agentActivity(agent.agentId, store.workspaces, store.statuses, store.backgrounds),
   );
   const arrived = useAgentStore((store) => store.arrived.has(agent.agentId));
   const open = useAgentStore((store) => store.profile === agent.agentId);
@@ -48,8 +48,16 @@ function AgentRow(props: { agent: AgentSummary; leaving: boolean }) {
         onClick={() => openProfile(agent.agentId)}
         leading={
           <StatusRing
-            tone={activity === null ? null : activity === "working" ? "working" : "attention"}
-            label={activity === null ? null : intl.formatMessage(statusMessages[activity])}
+            tone={activity === null ? null : activity === "needsYou" ? "attention" : activity}
+            label={
+              activity === null
+                ? null
+                : intl.formatMessage(
+                    activity === "background"
+                      ? { id: "agents.status.inBackground" }
+                      : statusMessages[activity],
+                  )
+            }
           >
             <AgentMark agent={agent} size="sm" />
           </StatusRing>

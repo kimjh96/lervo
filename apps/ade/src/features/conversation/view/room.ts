@@ -1,11 +1,9 @@
 // The conversation's agents beyond its lead, as the conversation view uses them (Lervo ADE rooms).
 import { useEffect, useMemo, useRef } from "react";
-import { useIntl } from "react-intl";
 
 import type { ApplicationCommands, SessionHost } from "../../../ports";
 import { useAgentStore } from "../../agents";
-import { useWorkspaceStore, visibleStatus } from "../../workspaces";
-import { activityOf } from "../model/activity";
+import { useWorkspaceStore } from "../../workspaces";
 import { mentionablesOf } from "../model/mentionables";
 import { loadRoomAnswers } from "../model/room-answers";
 import { RoomMembers } from "../model/room-members";
@@ -13,8 +11,6 @@ import { roomPause } from "../model/room-pause";
 import { routeTurn } from "../model/room-routing";
 import { useRoomStore } from "../model/room-store";
 import { useConversationStore } from "../model/store";
-import { workingLineOf } from "../model/working-line";
-import { activityMessages } from "./messages";
 
 /**
  * A conversation's room: it follows each joined agent's session, refreshes the list when an agent
@@ -29,7 +25,6 @@ export function useRoom(input: {
   sessionId: string | null;
 }) {
   const { host, commands, workspaceId, sessionId } = input;
-  const intl = useIntl();
   const coreRooms = useWorkspaceStore(
     (store) => store.advertisedCommands?.includes("room.route") === true,
   );
@@ -38,7 +33,6 @@ export function useRoom(input: {
   );
   const leadAgentId = workspace?.agentId ?? null;
   const lanes = useRoomStore((store) => store.members);
-  const statuses = useWorkspaceStore((store) => store.statuses);
   const agents = useAgentStore((store) => store.agents);
 
   const participants = workspace?.participants;
@@ -116,8 +110,6 @@ export function useRoom(input: {
       current = false;
     };
   }, [commands, workspaceId, answering, leadName, agentNames, leadStatus]);
-  const named = (name: string, activity: string) =>
-    intl.formatMessage({ id: "conversation.working.agent" }, { name, activity });
 
   return {
     mentionables,
@@ -127,27 +119,5 @@ export function useRoom(input: {
       workspaceId === null || sessionId === null || !coreRooms || leadAgentId === null
         ? Promise.resolve(false)
         : routeTurn({ host, commands, room: room.current, workspaceId, leadAgentId, text }),
-    /**
-     * The working line: the lead's activity as before, or, while joined agents work too, each
-     * working agent and what it does on the one line, so the conversation never moves. An agent
-     * the shown team does not name stays off it; the team lists again to name it.
-     */
-    workingLine: (lead: string | null): string | null =>
-      workingLineOf({
-        lead: lead === null ? null : { name: leadName, activity: lead },
-        members: Object.values(lanes)
-          .filter((lane) => visibleStatus(statuses[lane.sessionId]) === "working")
-          .map((lane) => {
-            const doing = activityOf(lane.window);
-            const activity = intl.formatMessage(
-              activityMessages[doing.kind],
-              doing.kind === "tool" ? { name: doing.name } : {},
-            );
-            return { name: nameOf(lane.agentId), activity };
-          }),
-        named,
-        list: (entries) =>
-          new Intl.ListFormat(intl.locale, { type: "unit", style: "short" }).format(entries),
-      }),
   };
 }

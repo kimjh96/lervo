@@ -243,13 +243,41 @@
     "defaultMessage": "Stopping",
     "description": "The working line after the person stopped the agent's turn, until the turn ends."
   },
+  "conversation.activity.compacting": {
+    "defaultMessage": "Compacting",
+    "description": "The working line while the provider compacts the agent's conversation, before the next step or outside a turn. The agent's name, when shown, already says whose."
+  },
+  "conversation.activity.retrying": {
+    "defaultMessage": "{max, select, none {Retrying ({attempt})} other {Retrying ({attempt}/{max})}}",
+    "description": "The working line while the provider retries a failed request to the model: the attempt, and the most attempts when the provider says, such as \"Retrying (2/10)\". {max} is \"none\" when the provider does not say."
+  },
+  "conversation.activity.retryingWait": {
+    "defaultMessage": "{max, select, none {Retrying ({attempt}, {seconds} s)} other {Retrying ({attempt}/{max}, {seconds} s)}}",
+    "description": "The working line while the provider waits 10 seconds or more before retrying a failed request, such as \"Retrying (4/10, 30 s)\". The wait is the provider's; it does not count down."
+  },
+  "conversation.activity.retryingGroup": {
+    "defaultMessage": "Retrying",
+    "description": "The state of agents retrying a request, as the working line counts them, such as \"1 Retrying\"."
+  },
   "conversation.activity.thinking": {
     "defaultMessage": "Thinking",
-    "description": "The working line while the agent works between replies and tools."
+    "description": "The working line while the agent thinks, as the provider reports a thinking block."
+  },
+  "conversation.activity.waiting": {
+    "defaultMessage": "Waiting",
+    "description": "The working line while the provider waits for the model's reply to start. The agent's name, when shown, already says whose."
+  },
+  "conversation.activity.working": {
+    "defaultMessage": "Working",
+    "description": "The working line while the turn runs and nothing more specific is observed between replies and tools."
   },
   "conversation.activity.writing": {
     "defaultMessage": "Writing a reply",
     "description": "The working line while the agent streams a reply."
+  },
+  "conversation.activity.writingGroup": {
+    "defaultMessage": "Writing",
+    "description": "The state of agents streaming a reply, as the working line counts them, such as \"2 Writing\"."
   },
   "conversation.files.detail": {
     "defaultMessage": "{folder}{kind, select, none {} other { · {kind}}}",
@@ -683,6 +711,82 @@
     "defaultMessage": "{name} · {activity}",
     "description": "One working agent on the working line of a conversation with several agents, such as Arin · Thinking."
   },
+  "conversation.working.more": {
+    "defaultMessage": "{shown}, and {more} more",
+    "description": "The working line past three working agents: the first two, such as \"Kian · Read is running, Haru · Thinking\", and how many more agents work."
+  },
+  "conversation.working.needsYou": {
+    "defaultMessage": "Needs you",
+    "description": "On the working line, an agent that waits on the owner's answer, as its amber ring in the sidebar says."
+  },
+  "conversation.working.comma": {
+    "defaultMessage": ",",
+    "description": "The comma after each named agent on the working line but the last."
+  },
+  "conversation.working.group": {
+    "defaultMessage": "{count} {state}",
+    "description": "How many of the agents folded into the working line's chip are in one state, such as \"2 Writing\"; {count} shows stronger."
+  },
+  "conversation.working.other": {
+    "defaultMessage": "{count} other",
+    "description": "How many of the folded agents are in the states the narrow working line leaves out."
+  },
+  "conversation.working.chipCount": {
+    "defaultMessage": "{count}",
+    "description": "The chip that holds the agents the working line does not name: how many, before their states."
+  },
+  "conversation.working.chipMore": {
+    "defaultMessage": "{count} more",
+    "description": "The chip that holds the agents the working line does not name, when the line is too narrow to count their states."
+  },
+  "conversation.working.open": {
+    "defaultMessage": "{shown}{needs, plural, =0 {} other {, # needs you}}, show every agent",
+    "description": "Accessible name of the working line's chip, which opens the list of every agent; {shown} is its visible words, such as \"6\" or \"6 more\", and {needs} is how many in it wait on the owner."
+  },
+  "conversation.working.announce": {
+    "defaultMessage": "Working: {names}",
+    "description": "Read aloud by assistive technology when who is on the working line changes, never at each new activity; {names} lists them in a fixed order, such as \"Juno, Orin · Needs you, Yuna\"."
+  },
+  "conversation.working.listHeading": {
+    "defaultMessage": "{working, plural, one {# working} other {# working}}{needs, plural, =0 {} other { · # needs you}}",
+    "description": "The heading of the opened list of agents on the working line: how many work, and how many wait on the owner."
+  },
+  "conversation.working.elapsed": {
+    "defaultMessage": "{shape, select, under {<1m} m {{minutes}m} h {{hours}h} other {{hours}h {minutes}m}}",
+    "description": "How long an agent's turn has run, in the opened list of agents on the working line, to the minute: <1m, 12m, or 1h 5m."
+  },
+  "conversation.background.line": {
+    "defaultMessage": "{names} · In background: {kinds}",
+    "description": "The quiet part of the working line while work an agent left runs on after its turn, such as \"Haru In background: 1 command, 1 subagent\". It reads as a button that opens the list of that work."
+  },
+  "conversation.background.lineShort": {
+    "defaultMessage": "{names} · In background",
+    "description": "The quiet background part of a working line too narrow for the kinds of work, such as \"Haru, Iris In background\"."
+  },
+  "conversation.background.count": {
+    "defaultMessage": "{count} in background",
+    "description": "The quiet background part of a narrow working line: how many agents have work in the background, such as \"2 in background\"."
+  },
+  "conversation.background.kind": {
+    "defaultMessage": "{kind, select, command {{count, plural, one {# command} other {# commands}}} subagent {{count, plural, one {# subagent} other {# subagents}}} monitor {{count, plural, one {# monitor} other {# monitors}}} other {{count, plural, one {# other task} other {# other tasks}}}}",
+    "description": "How many background tasks of one kind run, such as \"1 command\" or \"2 subagents\"."
+  },
+  "conversation.background.kindName": {
+    "defaultMessage": "{kind, select, command {Command} subagent {Subagent} monitor {Monitor} other {Other}}",
+    "description": "The kind of one background task in the opened list."
+  },
+  "conversation.background.unconfirmed": {
+    "defaultMessage": "May have ended",
+    "description": "Under an agent in the opened background list when output was lost since its provider last reported its work, so some of it may already have ended."
+  },
+  "conversation.background.elapsed": {
+    "defaultMessage": "{shape, select, under {<1m} m {{minutes}m} h {{hours}h} other {{hours}h {minutes}m}}",
+    "description": "How long one background task has run, in the opened list, to the minute: <1m, 12m, or 1h 5m."
+  },
+  "conversation.background.separator": {
+    "defaultMessage": "·",
+    "description": "The dot between the turns on the working line and the work left in the background."
+  },
   "images.viewer.close": {
     "defaultMessage": "Close",
     "description": "The accessible name of the button that closes the full-size image view; Escape does the same."
@@ -1026,6 +1130,10 @@
   "lervo.command.knowledge.gate": {
     "defaultMessage": "Checked the owner's rules before a commit or push",
     "description": "What Lervo did when its Git hook ran `lervo knowledge gate` before a commit or push, as a quiet line in the conversation."
+  },
+  "lervo.command.knowledge.proposal": {
+    "defaultMessage": "Worked on a stored document proposal",
+    "description": "What Lervo did when the agent ran `lervo knowledge proposal` to list, apply, or decline a stored document proposal, as a quiet line in the conversation."
   },
   "lervo.command.knowledge.query": {
     "defaultMessage": "{hasSubject, select, yes {Searched for “{subject}”} other {Searched the repository's knowledge}}",
@@ -1382,10 +1490,6 @@
   "lervo.command.workstream.update": {
     "defaultMessage": "Updated the workstream",
     "description": "What Lervo did when the agent ran `lervo workstream update`, as a quiet line in the conversation."
-  },
-  "notice.context_compacted": {
-    "defaultMessage": "{trigger, select, manual {You compacted the context} other {Context compacted}}",
-    "description": "A divider where the agent's conversation was compacted to fit its context: by the person with /compact (manual), or by the provider on its own."
   },
   "notice.conversation_item_invalid": {
     "defaultMessage": "A message from the agent could not be shown.",
@@ -2062,6 +2166,14 @@
   "agents.working": {
     "defaultMessage": "{count, plural, one {{names} is working} other {{names} are working}}",
     "description": "Accessible name of the working agents' marks at the end of a conversation's row; names lists them, count is how many."
+  },
+  "agents.inBackground": {
+    "defaultMessage": "{count, plural, one {{names} has work in the background} other {{names} have work in the background}}",
+    "description": "Accessible name of the marks at the end of a conversation's row when no turn runs but work the agents left still runs in the background; names lists them, count is how many."
+  },
+  "agents.status.inBackground": {
+    "defaultMessage": "In background",
+    "description": "Status text for assistive technology on an agent's mark in the sidebar: its turn ended, but a command, subagent, or monitor it started still runs."
   },
   "lervo.command.workspace.done": {
     "defaultMessage": "Finished this sub-conversation",

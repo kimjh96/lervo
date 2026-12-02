@@ -16,6 +16,7 @@ import styles from "./renderers.module.css";
 import { ToolLine } from "./ToolLine";
 import { MentionText, useAgentStore } from "../../agents";
 import { useWorkspaceStore } from "../../workspaces";
+import { showsNothing } from "../model/shown-items";
 
 type Renderer<Kind extends ConversationItem["kind"]> = ComponentType<{
   item: Extract<ConversationItem, { kind: Kind }>;
@@ -132,21 +133,6 @@ const noticeMessages: Readonly<Record<string, MessageDescriptor>> = {
   provider_turn_failed: { id: "notice.provider_turn_failed" },
   turn_stopped: { id: "notice.turn_stopped" },
 };
-
-/**
- * Where the provider compacted the conversation: a thin divider, not a notice line, because the
- * conversation above it is what the agent no longer holds word for word.
- */
-function CompactionDivider({ manual }: { manual: boolean }) {
-  return (
-    <p className={styles.divider} role="separator">
-      <FormattedMessage
-        id="notice.context_compacted"
-        values={{ trigger: manual ? "manual" : "auto" }}
-      />
-    </p>
-  );
-}
 
 /**
  * What a conversation's room did (Lervo ADE rooms, "The ADE"): a quiet line without a mark or a
@@ -269,8 +255,7 @@ function AnsweredLine({ item }: { item: Extract<ConversationItem, { kind: "lervo
 }
 
 function LervoNotice({ item }: { item: Extract<ConversationItem, { kind: "lervo_notice" }> }) {
-  if (item.code === "context_compacted")
-    return <CompactionDivider manual={item.parameters.trigger === "manual"} />;
+  if (showsNothing(item)) return null;
   if (Object.hasOwn(startedMessages, item.code)) return <StartedLine item={item} />;
   if (item.code === "room_answered_elsewhere") return <AnsweredLine item={item} />;
   if (isClaimLine(item.code)) return <ClaimLine item={item} />;

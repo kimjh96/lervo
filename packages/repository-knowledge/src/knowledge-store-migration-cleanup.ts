@@ -5,8 +5,22 @@ import { posix } from "node:path";
 
 import { parse } from "yaml";
 
-export const KNOWLEDGE_FROZEN_LIST_BEGIN = "# lervo:begin knowledge-format-frozen schema=1";
+/**
+ * Schema 2 may record each path's content hash on a comment line directly above it. A path whose
+ * current bytes still hash to it stays frozen when it changes, such as a document a proposal
+ * rewrote, so Prettier never reformats bytes Lervo reviewed. A path with no hash behaves as in
+ * schema 1: a change to it must delete its line. Schema 1 is read; schema 2 is written.
+ */
+export const KNOWLEDGE_FROZEN_LIST_BEGIN = "# lervo:begin knowledge-format-frozen schema=2";
+const FROZEN_LIST_BEGIN_SCHEMA_1 = "# lervo:begin knowledge-format-frozen schema=1";
 export const KNOWLEDGE_FROZEN_LIST_END = "# lervo:end knowledge-format-frozen";
+const FROZEN_LIST_HASH = /^# (sha256:[a-f0-9]{64})$/u;
+
+/** One listed path, with the content hash schema 2 recorded for it, or `null`. */
+export interface KnowledgeFrozenListEntry {
+  path: string;
+  contentHash: string | null;
+}
 
 function repositoryPath(path: unknown): path is string {
   return (
@@ -54,34 +68,81 @@ export function normalizationRecordPaths(text: string): string[] {
   );
 }
 
-/** The paths the frozen-list block of `.prettierignore` lists, or `null` when it has none. */
-export function knowledgeFrozenListPaths(prettierignore: string): string[] | null {
-  const lines = prettierignore.split("\n");
-  const begin = lines.indexOf(KNOWLEDGE_FROZEN_LIST_BEGIN);
+function blockBounds(lines: readonly string[]): { begin: number; end: number } | null {
+  const begin = lines.findIndex(
+    (line) => line === KNOWLEDGE_FROZEN_LIST_BEGIN || line === FROZEN_LIST_BEGIN_SCHEMA_1,
+  );
   const end = lines.indexOf(KNOWLEDGE_FROZEN_LIST_END);
-  if (begin < 0 || end < begin) return null;
-  return lines
-    .slice(begin + 1, end)
-    .filter((line) => line !== "" && !line.startsWith("#"))
-    .map((line) => line.replace(/^\//u, ""));
+  return begin < 0 || end < begin ? null : { begin, end };
 }
 
-/** `.prettierignore` with its frozen-list block replaced, or appended when it has none. */
-export function withKnowledgeFrozenList(prettierignore: string, paths: readonly string[]): string {
+/** The entries the frozen-list block lists, in either schema, or `null` when it has none. */
+export function knowledgeFrozenListEntries(
+  prettierignore: string,
+): KnowledgeFrozenListEntry[] | null {
+  const lines = prettierignore.split("\n");
+  const bounds = blockBounds(lines);
+  if (bounds === null) return null;
+  const entries: KnowledgeFrozenListEntry[] = [];
+  let hash: string | null = null;
+  for (const line of lines.slice(bounds.begin + 1, bounds.end)) {
+    const recorded = FROZEN_LIST_HASH.exec(line);
+    if (recorded !== null) hash = recorded[1]!;
+    else if (line !== "" && !line.startsWith("#")) {
+      entries.push({ path: line.replace(/^\//u, ""), contentHash: hash });
+      hash = null;
+    } else hash = null;
+  }
+  return entries;
+}
+
+/** The paths the frozen-list block of `.prettierignore` lists, or `null` when it has none. */
+export function knowledgeFrozenListPaths(prettierignore: string): string[] | null {
+  return knowledgeFrozenListEntries(prettierignore)?.map((entry) => entry.path) ?? null;
+}
+
+/**
+ * `.prettierignore` with its frozen-list block replaced in schema 2, or appended when it has none.
+ * A plain path records no hash.
+ */
+export function withKnowledgeFrozenList(
+  prettierignore: string,
+  entries: readonly (string | KnowledgeFrozenListEntry)[],
+): string {
   const block = [
     KNOWLEDGE_FROZEN_LIST_BEGIN,
-    "# Lervo-managed. A pull request that changes a listed path deletes its line; the list only shrinks.",
-    ...paths.map((path) => `/${path}`),
+    "# Lervo-managed. A change to a listed path deletes its line, unless its hash line above names the new bytes; the list only shrinks.",
+    ...entries.flatMap((entry) => {
+      const { path, contentHash } =
+        typeof entry === "string" ? { path: entry, contentHash: null } : entry;
+      return contentHash === null ? [`/${path}`] : [`# ${contentHash}`, `/${path}`];
+    }),
     KNOWLEDGE_FROZEN_LIST_END,
   ];
   const lines = prettierignore.split("\n");
-  const begin = lines.indexOf(KNOWLEDGE_FROZEN_LIST_BEGIN);
-  const end = lines.indexOf(KNOWLEDGE_FROZEN_LIST_END);
-  if (begin >= 0 && end > begin)
-    return [...lines.slice(0, begin), ...block, ...lines.slice(end + 1)].join("\n");
+  const bounds = blockBounds(lines);
+  if (bounds !== null)
+    return [...lines.slice(0, bounds.begin), ...block, ...lines.slice(bounds.end + 1)].join("\n");
   const base =
     prettierignore === "" || prettierignore.endsWith("\n") ? prettierignore : `${prettierignore}\n`;
   return `${base}${base === "" ? "" : "\n"}${block.join("\n")}\n`;
+}
+
+/**
+ * `.prettierignore` with `path`'s hash set to `contentHash`, so the path stays frozen with its new
+ * bytes; written in schema 2. `null` when no block lists the path: nothing to keep frozen.
+ */
+export function withKnowledgeFrozenListHash(
+  prettierignore: string,
+  path: string,
+  contentHash: string,
+): string | null {
+  const entries = knowledgeFrozenListEntries(prettierignore);
+  if (entries === null || !entries.some((entry) => entry.path === path)) return null;
+  return withKnowledgeFrozenList(
+    prettierignore,
+    entries.map((entry) => (entry.path === path ? { path, contentHash } : entry)),
+  );
 }
 
 export type RepositoryKnowledgeAuthority = "repository" | "store";

@@ -1,22 +1,20 @@
 import type { ImageMark } from "@lervo/session-host-contract";
 import { useMemo, useState } from "react";
 import { useIntl } from "react-intl";
-import { useShallow } from "zustand/react/shallow";
 
 import { type PreparedImage, useApplicationCommands, useSessionHost } from "../../../ports";
 import { useHostKnows } from "../../connection";
 import { isRunning, useWorkspaceStore, visibleStatus } from "../../workspaces";
-import { activityOf } from "../model/activity";
 import { ConversationController } from "../model/controller";
 import { remember, sentImages } from "../model/images";
 import { laneOf } from "../model/questions";
 import type { ConversationSource } from "../model/source";
 import { StandInConversation } from "../model/stand-in-conversation";
-import { useConversationStore } from "../model/store";
 import { turnSummarizer } from "../model/turn-summaries";
 import { startNotices } from "./StartNotice";
 import { ConversationPane } from "./ConversationPane";
-import { activityMessages } from "./messages";
+import { useConversationLine } from "./conversation-line";
+import { useLeadActivity } from "./lead-activity";
 import { useRoom } from "./room";
 
 /** How far before the send a reply's item may be stamped, by the core's clock. */
@@ -71,7 +69,6 @@ export function WorkspaceConversation(props: {
   const working = useWorkspaceStore(
     (store) => sessionId !== null && visibleStatus(store.statuses[sessionId]) === "working",
   );
-  const activity = useConversationStore(useShallow((store) => activityOf(store.window)));
   const starting = sessionId === null;
   // Only a session host that knows `session.interrupt`, and a core that advertises
   // `decoder.interrupt`, can stop a turn.
@@ -126,15 +123,16 @@ export function WorkspaceConversation(props: {
       throw failure;
     }
   };
-  const label = intl.formatMessage(
-    starting
-      ? activityMessages.starting
-      : stopping
-        ? activityMessages.stopping
-        : activityMessages[activity.kind],
-    !stopping && activity.kind === "tool" ? { name: activity.name } : {},
-  );
-  const workingLine = room.workingLine(starting || working ? label : null);
+  const lead = useLeadActivity({ sessionId, stopping });
+  const people = useConversationLine({
+    sessionId,
+    leadAgentId: useWorkspaceStore(
+      (store) =>
+        store.workspaces.find((candidate) => candidate.workspaceId === workspaceId)?.agentId ??
+        null,
+    ),
+  });
+  const line = people.lineAgents(lead);
   // Only a core that advertises `decoder.questions` shows choices and answers them, through a
   // session host that knows `session.answer`. A joined agent's question goes to its own session.
   const hostAnswers = useHostKnows("answers");
@@ -158,7 +156,8 @@ export function WorkspaceConversation(props: {
   return (
     <ConversationPane
       source={source}
-      working={workingLine}
+      line={line}
+      background={people.background}
       paused={room.pause}
       draftKey={workspaceId === null ? undefined : `reply:${workspaceId}`}
       waiting={starting ? intl.formatMessage({ id: "conversation.reply.starting" }) : undefined}

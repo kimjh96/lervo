@@ -1,6 +1,12 @@
 import { create } from "zustand";
 
-import type { Repository, SessionStatus, Workspace } from "./types";
+import type {
+  Repository,
+  SessionActivity,
+  SessionBackground,
+  SessionStatus,
+  Workspace,
+} from "./types";
 
 interface WorkspaceStore {
   readonly repositories: readonly Repository[];
@@ -28,6 +34,10 @@ interface WorkspaceStore {
   readonly advertisedCommands: readonly string[] | null;
   /** Live status by session ID, from the session host's watch. */
   readonly statuses: Readonly<Record<string, SessionStatus>>;
+  /** What each session's turn does, by session ID, while its latest status carries it. */
+  readonly activities: Readonly<Record<string, SessionActivity>>;
+  /** The work each session's provider left running, by session ID, while it runs any. */
+  readonly backgrounds: Readonly<Record<string, SessionBackground>>;
   readonly selected: string | null;
   /** Counts "New work" requests, so the start screen focuses its input on each one. */
   readonly newWorkRequests: number;
@@ -54,6 +64,8 @@ export const useWorkspaceStore = create<WorkspaceStore>((set) => ({
     }),
   advertisedCommands: null,
   statuses: {},
+  activities: {},
+  backgrounds: {},
   selected: null,
   newWorkRequests: 0,
   // Selecting what is already selected changes nothing, so nothing re-renders or moves.
