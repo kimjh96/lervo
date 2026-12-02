@@ -55,6 +55,8 @@ function effects(state: {
   states?: WorktreeState[];
   /** Whether Git refuses to remove the worktree. */
   removeFails?: boolean;
+  /** Whether ending the conversation's claims fails. */
+  releaseFails?: boolean;
   /** Whether handing the work on fails. */
   leaveFails?: boolean;
 }) {
@@ -99,6 +101,10 @@ function effects(state: {
           throw Object.assign(new Error("pending"), { code: "workspace_integration_pending" });
       },
       worktreeOf: async () => state.conversationWorktree ?? null,
+      holds: async (_root, conversationId) => async () => {
+        if (state.releaseFails === true) throw new Error("the store does not write");
+        changes.push(`released ${conversationId}`);
+      },
       retire: async (_root, conversationId) => void changes.push(`conversation ${conversationId}`),
     },
     closing: {
@@ -298,9 +304,30 @@ describe("closing a finished conversation (ADR-0700)", () => {
   it("closes and leaves the worktree when something in it may be the only copy", async () => {
     const { port, changes, reports } = effects({ finished: true, states: [leave, leave] });
     expect(await close(port)).toMatchObject({ worktree: "kept", branch: "kept" });
-    // Nothing of it goes: not the worktree, its branch, or its coordination.
-    expect(changes).toEqual(["settings session-a,session-b", "retired wsp_a"]);
+    // Nothing of it goes, neither the worktree, its branch, nor its records; only its claims end.
+    expect(changes).toEqual(["released wsp_a", "settings session-a,session-b", "retired wsp_a"]);
     expect(reports).toEqual(["left ignored_files", "not open", "handed on wsp_a"]);
+  });
+
+  it.each(["hidden_changes", "not_checked"] as const)(
+    "keeps the claims of a worktree left for %s, which may hold an uncommitted change",
+    async (reason) => {
+      const left: WorktreeState = { kind: "leave", reason };
+      const { port, changes } = effects({ finished: true, states: [left, left] });
+      expect(await close(port)).toMatchObject({ worktree: "kept" });
+      expect(changes).not.toContain("released wsp_a");
+    },
+  );
+
+  it("stays open when its claims cannot be ended", async () => {
+    const { port, changes, reports } = effects({
+      finished: true,
+      states: [leave, leave],
+      releaseFails: true,
+    });
+    await expect(close(port)).rejects.toThrow("the store does not write");
+    expect(changes).toEqual([]);
+    expect(reports).toEqual(["open not_removed"]);
   });
 
   it("leaves only the worktree that holds it", async () => {

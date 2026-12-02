@@ -144,7 +144,9 @@ export async function claimConversationChunk(
         leaseMs: CONVERSATION_LEASE_MS,
       });
       const event = leaseClaimedEvent(regenerated.assignment);
-      if (!(await commit(target.path, before, regenerated.assignment, event, input)))
+      if (
+        !(await commitConversationLease(target.path, before, regenerated.assignment, event, input))
+      )
         return { ...unchangedOutcome(assignment, []), status: "deferred" };
       assignment = regenerated.assignment;
       before = serialized(assignment);
@@ -165,7 +167,7 @@ export async function claimConversationChunk(
         fail("assignment_invalid", "The narrowed conversation assignment is invalid.");
       // A failed narrowing event restores the bytes; the lease keeps its entries until next time.
       const event = leaseNarrowedEvent(assignment, narrowed.assignment);
-      if (await commit(target.path, before, narrowed.assignment, event, input)) {
+      if (await commitConversationLease(target.path, before, narrowed.assignment, event, input)) {
         assignment = narrowed.assignment;
         before = serialized(assignment);
         releasedPaths = narrowed.releasedPaths;
@@ -218,7 +220,13 @@ async function widenOrRenew(
     if (plan.refusals.length !== 0) return { ...unchanged, status: "refused" };
     const renewed = renewedAssignment(assignment, input.now);
     if (renewed === null) return { ...unchanged, status: "covered" };
-    const committed = await commit(path, before, renewed, leaseRenewedEvent(renewed), input);
+    const committed = await commitConversationLease(
+      path,
+      before,
+      renewed,
+      leaseRenewedEvent(renewed),
+      input,
+    );
     return committed
       ? { ...unchanged, assignment: renewed, status: "covered", leaseRenewed: true }
       : { ...unchanged, status: "deferred" };
@@ -234,7 +242,7 @@ async function widenOrRenew(
     fail("assignment_invalid", "The widened conversation assignment is invalid.");
   const cause = input.mode === "request" ? "claim" : "reconcile";
   const event = leaseWidenedEvent(assignment, next, cause);
-  return (await commit(path, before, next, event, input))
+  return (await commitConversationLease(path, before, next, event, input))
     ? { ...unchanged, status: "widened", assignment: next, addedPaths: plan.claimedPaths }
     : { ...unchanged, status: "deferred" };
 }
@@ -263,12 +271,12 @@ function serialized(assignment: WorkforceAssignment): string {
  * Writes the next record and records its event; a failed event restores the previous bytes, so the
  * transition never commits without it. Returns whether it committed.
  */
-async function commit(
+export async function commitConversationLease(
   path: string,
   before: string,
   next: WorkforceAssignment,
   event: ConversationLeaseEvent,
-  input: ConversationClaimChunk,
+  input: Pick<ConversationClaimChunk, "recordEvent">,
 ): Promise<boolean> {
   await atomicWrite(path, serialized(next));
   try {

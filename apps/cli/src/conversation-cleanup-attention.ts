@@ -83,7 +83,9 @@ function unrecoverableItems(
       blocking: false,
       instruction: entry.closed
         ? `"${entry.title}" is finished and closed. Lervo left ${entry.path} because ` +
-          `${KEPT_REASON_TEXT[entry.reason]}. Remove it yourself when you no longer need it.`
+          `${KEPT_REASON_TEXT[entry.reason]}. Remove it yourself when you no longer need it. ` +
+          "Others may push to its branch, but Git opens a branch in one folder at a time: start " +
+          "with `git switch --detach <branch>` and push with `git push origin HEAD:<branch>`."
         : `"${entry.title}" is finished, but it stays open because ` +
           `${KEPT_REASON_TEXT[entry.reason]} (${entry.path}).`,
     }));

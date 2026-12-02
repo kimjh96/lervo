@@ -159,6 +159,7 @@ async function setup() {
     conversation: {
       assertRetirable: async () => undefined,
       worktreeOf: async () => null,
+      holds: async () => async () => undefined,
       retire: async () => undefined,
     },
     closing: conversationClosingEffects(environment),
@@ -228,7 +229,7 @@ const KILLED = `
     deleteBranch: nothing,
     removeSessionSettings: nothing,
     markRetired: nothing,
-    conversation: { assertRetirable: nothing, worktreeOf: async () => null, retire: nothing },
+    conversation: { assertRetirable: nothing, worktreeOf: async () => null, holds: async () => nothing, retire: nothing },
     closing: conversationClosingEffects(),
   }, { finished: true });
 `;

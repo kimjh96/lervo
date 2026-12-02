@@ -28,7 +28,15 @@ Only two things are certain: what Git on this host holds, and a directory the to
 - **Stays open:** `uncommitted_changes`, `operation_in_progress` (a rebase, merge, cherry-pick, revert, or bisect), `in_use` (a program runs in it), `waits_for_integration`, or `not_checked` when Git cannot be read.
 - **Is left:** `hidden_changes` (a file that differs although a flag of the index hides it), `reflog_only_commits` (a commit no branch holds), `worktree_refs`, `ignored_files`, `not_checked` (submodules, or a check that did not finish), or `not_removed` when Git refuses.
 
-A left worktree keeps its branch, and its coordination until it is gone. A `lervo/…` branch of a removed one is deleted only when the default branch holds it.
+A left worktree keeps its files, its branch, and its coordination records until it is gone, but it holds nobody up:
+
+- **Its files.** Closing empties its file claims when nothing in it is uncommitted. They stay for `hidden_changes`, `not_checked`, and `not_removed`, where an uncommitted change could not be ruled out.
+- **Its branch.** A closed conversation holds no branch, whatever the reason its worktree was left. Git opens a branch in one worktree at a time, so whoever takes it up starts with `git switch --detach <branch>` and pushes with `git push origin HEAD:<branch>`. The left worktree does not change.
+- **Opened again.** Its session claims a file again before it writes it, and is told who holds it meanwhile. It holds its branch again too.
+
+A conversation that claims a file while it is being closed stays open, its claims untouched. When the claims cannot be emptied, it stays open. A close that died before the end is tried again.
+
+A `lervo/…` branch of a removed one is deleted only when the default branch holds it.
 
 ## How it closes
 

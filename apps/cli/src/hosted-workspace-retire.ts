@@ -192,15 +192,23 @@ async function closeConversation(
   }
 }
 
+/** Why a worktree is left although nothing in it is uncommitted, so nothing keeps its files claimed. */
+const NOTHING_UNCOMMITTED: ReadonlySet<ConversationKeptReasonV1> = new Set([
+  "reflog_only_commits",
+  "worktree_refs",
+  "ignored_files",
+]);
+
 /**
  * A worktree of a closing conversation, looked at once more: removed, recorded before it goes, or
- * left and listed, because something in it may be the only copy.
+ * left and listed, because something in it may be the only copy. One that is left holds no file any
+ * more when nothing in it is uncommitted, so no other agent waits for a conversation that is closed.
  */
 async function removeOrLeave(
   effects: WorkspaceRetireEffects,
   root: string,
   closing: Closing,
-  worktree: string,
+  { workspaceId, worktree }: { workspaceId: string; worktree: string },
 ): Promise<"removed" | "kept"> {
   const { title, launch } = closing;
   const leave = async (reason: ConversationKeptReasonV1) => {
@@ -209,9 +217,13 @@ async function removeOrLeave(
   };
   // Work or a file may have come in since the first look.
   await effects.closing.assertFinished(root, launch);
+  const endHolds = await effects.conversation.holds(root, workspaceId);
   const state = await effects.closing.state(worktree);
   assertNotOpen(closing, worktree, state);
-  if (state.kind === "leave") return leave(state.reason);
+  if (state.kind === "leave") {
+    if (NOTHING_UNCOMMITTED.has(state.reason)) await endHolds();
+    return leave(state.reason);
+  }
   const recorded = await effects.closing.closing(launch, { root, title, worktree });
   try {
     await effects.removeWorktree(root, worktree, false);
@@ -308,10 +320,11 @@ async function removeWorkspace(
     if (closing === null) {
       await effects.removeWorktree(root, worktree, keptChanges !== undefined);
       outcome = "removed";
-    } else outcome = await removeOrLeave(effects, root, closing, worktree);
+    } else outcome = await removeOrLeave(effects, root, closing, { workspaceId, worktree });
   }
   let branch: WorkspaceRetireResult["branch"] = outcome === "kept" ? "kept" : "absent";
-  // A worktree that was left keeps its branch, and its coordination until it is gone.
+  // A worktree that was left keeps its branch, and its records until it is gone. Others may push to
+  // that branch, because a closed conversation holds none.
   if (outcome !== "kept") {
     await effects.conversation.retire(root, workspaceId);
     if (await effects.branchExists(root, launch.branch)) {

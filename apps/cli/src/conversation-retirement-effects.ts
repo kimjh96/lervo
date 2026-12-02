@@ -14,13 +14,20 @@ import {
   assertConversationRetirable,
   hasConversationWorkspaceRecords,
   listConversationWorkspaceGenerations,
+  readConversationLeases,
+  releaseConversationLeases,
   retireConversation,
   type AgentWorkspace,
+  type ConversationLeaseReading,
 } from "@lervo/agent-workforce";
 import { openProjectStorage } from "@lervo/project-storage";
 
 import { CommandFailure } from "./command-error-output.js";
 import { conversationCheckoutRemoval } from "./conversation-checkout-removal.js";
+import {
+  conversationLeaseEventRecorder,
+  conversationLeaseEventsWritable,
+} from "./conversation-lease-events.js";
 import { runGit } from "./workspace-base-git.js";
 import { recordWorkforceEvent } from "./workforce-events.js";
 import { unbindRetiredConversations } from "./workstream-conversation-scope.js";
@@ -35,6 +42,12 @@ export interface ConversationRetirementEffects {
    * after a branch switch or a detached `HEAD`.
    */
   worktreeOf(root: string, conversationId: string): Promise<string | null>;
+  /**
+   * Reads what the conversation's lease holds, before its worktree is looked at, and returns what
+   * ends that hold when it closes while the worktree stays. Ending refuses with `workspace_in_use`
+   * when the conversation claimed since. Its records stay until the worktree is gone.
+   */
+  holds(root: string, conversationId: string): Promise<() => Promise<void>>;
   /**
    * Releases the conversation's lease and removes its records once its worktree is gone. A
    * checkout that is still on disk or still registered refuses with `workspace_worktree_unresolved`.
@@ -74,6 +87,35 @@ async function registeredWorktrees(root: string): Promise<Set<string>> {
   return new Set(await Promise.all(paths.map((path) => realpath(path).catch(() => path))));
 }
 
+async function release(
+  repositoryRoot: string,
+  conversationId: string,
+  readings: readonly ConversationLeaseReading[],
+): Promise<void> {
+  if (readings.length === 0) return;
+  const storage = await openProjectStorage(repositoryRoot);
+  try {
+    // Below the schema of lease events no claim is refused either.
+    if (!conversationLeaseEventsWritable(storage)) return;
+    await releaseConversationLeases({
+      repositoryRoot,
+      readings,
+      now: new Date(),
+      recordEvent: conversationLeaseEventRecorder(storage),
+    });
+  } catch (error) {
+    if (error instanceof AgentWorkforceError && error.code === "assignment_lease_conflict")
+      throw new CommandFailure(
+        "workspace_in_use",
+        "The conversation claimed a file while it was being closed, so it stays open.",
+        { workspaceId: conversationId },
+      );
+    throw error;
+  } finally {
+    await storage.close();
+  }
+}
+
 export function conversationRetirementEffects(): ConversationRetirementEffects {
   return {
     async assertRetirable(root, conversationId) {
@@ -88,6 +130,11 @@ export function conversationRetirementEffects(): ConversationRetirementEffects {
       if (path === undefined) return null;
       const real = await realpath(path).catch(() => null);
       return real !== null && (await registeredWorktrees(root)).has(real) ? real : null;
+    },
+    async holds(root, conversationId) {
+      if (!(await hasConversationWorkspaceRecords(root, conversationId))) return async () => {};
+      const readings = await readConversationLeases(root, conversationId);
+      return () => release(root, conversationId, readings);
     },
     async retire(root, conversationId) {
       if (!(await hasConversationWorkspaceRecords(root, conversationId))) return;
