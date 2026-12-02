@@ -103,6 +103,14 @@ impl<C: Core> Host<C> {
                     ));
                 });
             }
+            ClientMessage::MessageCheckMessage(check) => {
+                let turns = Arc::clone(&self.room.turns);
+                tokio::spawn(async move {
+                    let id = check.message_id.to_string();
+                    let outcome = turns.message_outcome(&id).await;
+                    reply.send(messages::message_checked(&check.request_id, &id, outcome));
+                });
+            }
             ClientMessage::MessageReadMessage(read) => {
                 let host = Arc::clone(self);
                 tokio::spawn(async move {
@@ -150,6 +158,7 @@ impl<C: Core> Host<C> {
                             data: image.data.to_string(),
                         })
                         .collect(),
+                    message_id: send.message_id.map(|number| number.to_string()),
                     reply: Reply::new(output),
                 };
                 self.request(&send.session_id, &send.request_id, command, &reply)
@@ -266,6 +275,7 @@ impl<C: Core> Host<C> {
             request,
             text,
             images: Vec::new(),
+            message_id: None,
             reply,
         };
         self.send(&session, command).await;

@@ -66,6 +66,8 @@ pub(crate) enum Command {
         text: String,
         /// The images the message carries, as the protocol checked them.
         images: Vec<SentImage>,
+        /// The number the interface gave it, if it gave one.
+        message_id: Option<String>,
         reply: Reply,
     },
     /// The owner pressed Stop: what waits goes back. The provider was asked to stop already,

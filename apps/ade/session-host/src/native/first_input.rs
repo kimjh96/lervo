@@ -33,11 +33,13 @@ impl<D: StreamDecoder> Native<D> {
             }
             FirstInput::Owner => {
                 let pressed = super::now_ms();
-                let mut given = self.give_message(process, &text, &images, pressed).await;
+                let mut given = self
+                    .give_message(process, &text, &images, pressed, None)
+                    .await;
                 if let Err(NotGiven::Refused(failure)) = &given
                     && failure.code == FailureCode::ImagesUnsupported
                 {
-                    given = self.give_message(process, &text, &[], pressed).await;
+                    given = self.give_message(process, &text, &[], pressed, None).await;
                 }
                 if given.is_err() {
                     self.show_not_given(text);

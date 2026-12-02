@@ -52,6 +52,8 @@ pub(super) struct HeldMessage {
     pub(super) pressed_at_ms: u64,
     pub(super) text: String,
     pub(super) images: Vec<SentImage>,
+    /// The number the interface gave it.
+    pub(super) message_id: Option<String>,
     pub(super) reply: Reply,
 }
 
@@ -83,7 +85,7 @@ impl<D: StreamDecoder> Native<D> {
             };
             let pressed = held.pressed_at_ms;
             let given = self
-                .give_message(process, &held.text, &held.images, pressed)
+                .give_message(process, &held.text, &held.images, pressed, held.message_id)
                 .await;
             held.reply.send(match given {
                 Ok(()) => messages::sent(&held.request, self.fanout.session()),
@@ -108,6 +110,7 @@ impl<D: StreamDecoder> Native<D> {
         text: &str,
         images: &[SentImage],
         pressed_at_ms: u64,
+        message_id: Option<String>,
     ) -> Result<(), NotGiven> {
         let session = self.fanout.session().as_str().to_owned();
         let after_stop = || NotGiven::Refused(Failure::new(FailureCode::ApplicationTimeout));
@@ -116,9 +119,14 @@ impl<D: StreamDecoder> Native<D> {
             return Err(after_stop());
         }
         let message = OwnerMessage {
-            id: number(&session),
+            id: message_id.unwrap_or_else(|| number(&session)),
             pressed_at_ms,
         };
+        // The interface may ask after it from here, as after a restart.
+        if self.decoder.takes_returns() {
+            let turns = &self.room.turns;
+            turns.reached(&message.id, &session, Phase::Asking).await;
+        }
         let since = self.brake.asked();
         self.runs_ahead();
         // Kept beside the index first, so the message's marks name images `image.read` returns.

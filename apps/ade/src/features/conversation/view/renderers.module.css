@@ -46,6 +46,7 @@
 
 .notice {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: var(--space-10);
 }
@@ -56,7 +57,10 @@
   flex: none;
 }
 
+/* It takes the rest of the line from no width at all, so it never wraps under its source; what
+   else the line holds may still wrap in a narrow window. */
 .sentence {
+  flex: 1 1 0;
   min-width: 0;
   overflow-wrap: anywhere;
 }

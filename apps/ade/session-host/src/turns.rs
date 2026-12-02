@@ -15,7 +15,7 @@ mod kept_notices;
 mod ledger;
 
 use ledger::Ledger;
-pub(crate) use ledger::{Entry, Phase};
+pub(crate) use ledger::{Entry, MessageOutcome, Phase};
 
 /// One per session host, shared by its native sessions and its delivery worker.
 pub(crate) struct Turns {
@@ -24,6 +24,8 @@ pub(crate) struct Turns {
     /// provider has it yet: one that waits for the core counts as running for the core's sake.
     running: watch::Sender<BTreeMap<String, (u64, bool)>>,
     started: AtomicU64,
+    /// Counts each change of how far a turn or message came.
+    changed: watch::Sender<u64>,
     ledger: Mutex<Ledger>,
     /// One save at a time, so an older state never replaces a newer one.
     saving: tokio::sync::Mutex<()>,
@@ -38,6 +40,7 @@ impl Turns {
             path,
             running: watch::Sender::default(),
             started: AtomicU64::new(0),
+            changed: watch::Sender::new(0),
             ledger: Mutex::new(ledger),
             saving: tokio::sync::Mutex::new(()),
         };
@@ -101,7 +104,23 @@ impl Turns {
     /// phase before it on disk.
     pub(crate) async fn reached(self: &Arc<Self>, id: &str, session: &str, phase: Phase) -> bool {
         lock(&self.ledger).put(id, session, phase);
+        self.changed.send_modify(|count| *count += 1);
         self.save().await
+    }
+
+    /// What became of a message of the owner's, once this session host is not giving it any more.
+    pub(crate) async fn message_outcome(&self, id: &str) -> MessageOutcome {
+        let mut changed = self.changed.subscribe();
+        loop {
+            let outcome = lock(&self.ledger).message_outcome(id);
+            if outcome != MessageOutcome::Pending {
+                return outcome;
+            }
+            // The sender lives as long as this.
+            if changed.changed().await.is_err() {
+                return outcome;
+            }
+        }
     }
 
     /// Forgets the turn or message: the core heard what became of it, or it reached no provider.
@@ -184,7 +203,7 @@ mod tests {
 
     use std::sync::Arc;
 
-    use super::{Phase, Turns};
+    use super::{MessageOutcome, Phase, Turns};
 
     fn open(directory: &tempfile::TempDir) -> Arc<Turns> {
         let (turns, unreadable) = Turns::open(directory.path().join("turns.json"));
@@ -245,6 +264,38 @@ mod tests {
         assert!(after.go_on("ses_a"));
         assert!(after.save().await);
         assert!(!open(&directory).is_stopped("ses_a"));
+    }
+
+    #[tokio::test]
+    async fn tells_after_a_restart_what_became_of_each_message() {
+        let directory = tempfile::tempdir().unwrap();
+        let before = open(&directory);
+        for (id, phase) in [
+            ("msg_a", Phase::Written),
+            ("msg_b", Phase::Returned),
+            ("msg_c", Phase::Writing),
+        ] {
+            assert!(before.reached(id, "ses_a", phase).await);
+        }
+        // The core heard of the first two; what became of them is kept all the same.
+        before.settle("msg_a").await;
+        before.settle("msg_b").await;
+        let after = open(&directory);
+        let outcomes = [
+            after.message_outcome("msg_a").await,
+            after.message_outcome("msg_b").await,
+            after.message_outcome("msg_c").await,
+            after.message_outcome("msg_d").await,
+        ];
+        assert_eq!(
+            outcomes,
+            [
+                MessageOutcome::Written,
+                MessageOutcome::Returned,
+                MessageOutcome::Unknown,
+                MessageOutcome::Absent
+            ]
+        );
     }
 
     #[tokio::test]

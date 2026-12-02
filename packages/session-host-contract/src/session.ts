@@ -1,3 +1,4 @@
+import { messageIdSchema } from "./core-link-owner-words.js";
 import type { FromSchema } from "json-schema-to-ts";
 
 import {
@@ -81,6 +82,12 @@ export const sessionSendMessageSchema = {
     sessionId: identifierSchema,
     text: { type: "string", maxLength: 262144 },
     images: sentImagesSchema,
+    /**
+     * The number the interface gave the message, which it keeps with the reply card's words until
+     * the agent has them, and asks after with `message.check`. Without one the session host makes
+     * one. Only for a session host from 0.19.0 on.
+     */
+    messageId: messageIdSchema,
   },
 } as const;
 

@@ -85,6 +85,10 @@ export function WorkspaceConversation(props: {
     setQueuedSince(null);
     setQueuedFor(source);
   }
+  // Only a core that advertises `decoder.images` carries images, and only one that advertises
+  // `message.read` keeps the whole of a message, each through a session host that knows it.
+  const takesImages = useBothKnow("images", "decoder.images");
+  const readsMessages = useBothKnow("messages", "message.read");
   const { stopping, stop } = useStop(source, working);
   // A reply waits in the reply card until the agent takes it, and the working line says that the
   // agent starts meanwhile (Orin and Yuna, 2026-12-02).
@@ -94,7 +98,11 @@ export function WorkspaceConversation(props: {
   } | null>(null);
   // One written during a stop waits for the agent to start; any other is being sent.
   const holding = held?.source === source ? (held.duringStop ? "starting" : "sending") : null;
-  const send = async (text: string, images: readonly PreparedImage[]) => {
+  const send = async (
+    text: string,
+    images: readonly PreparedImage[],
+    numbered?: (messageId: string) => void,
+  ) => {
     setQueuedSince(working ? Date.now() - QUEUED_SKEW_MS : null);
     setQueuedFor(source);
     setHeld({ source, duringStop: stopping });
@@ -102,15 +110,12 @@ export function WorkspaceConversation(props: {
       // The bubble draws the images it carries from the cache, without asking the session host.
       await remember(images);
       if (await room.route(text)) return;
-      await source.send(text, sentImages(images));
+      // Only a session host that knows `message.check` takes the interface's number.
+      await source.send(text, sentImages(images), readsMessages ? numbered : undefined);
     } finally {
       setHeld((current) => (current?.source === source ? null : current));
     }
   };
-  // Only a core that advertises `decoder.images` carries images, and only one that advertises
-  // `message.read` keeps the whole of a message, each through a session host that knows it.
-  const takesImages = useBothKnow("images", "decoder.images");
-  const readsMessages = useBothKnow("messages", "message.read");
   const summarize = useMemo(
     () =>
       workspaceId === null || sessionId === null || !coreSummarizes

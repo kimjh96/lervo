@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { ReplySending } from "../src/features/conversation/model/reply-sending";
+import { newMessageNumber, ReplySending } from "../src/features/conversation/model/reply-sending";
 
 /** A saved draft, as the app keeps it across restarts. */
 function drafts() {
@@ -73,5 +73,52 @@ describe("a reply being sent", () => {
     expect(failures).toHaveLength(1);
     expect(busy).toEqual([true, false]);
     expect(replies.sending).toBe(false);
+  });
+});
+
+describe("a reply the card held when the app ended", () => {
+  it("leaves the card once the agent has it, and never goes out twice", async () => {
+    let sent = 0;
+    let answer: (outcome: "written") => void = () => undefined;
+    const replies = new ReplySending(() => undefined);
+    const card: string[] = ["go on"];
+    replies.resume(
+      () => new Promise((resolve) => (answer = resolve)),
+      (outcome) => {
+        if (outcome === "written") card.push("");
+      },
+    );
+    // The card reads only while the session host is asked: pressing send does nothing.
+    expect(
+      replies.send(
+        async () => void (sent += 1),
+        () => undefined,
+        () => undefined,
+      ),
+    ).toBe(false);
+    answer("written");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(card.at(-1)).toBe("");
+    expect(sent).toBe(0);
+    expect(replies.sending).toBe(false);
+  });
+
+  it("says nothing is known when nothing answers", async () => {
+    const heard: string[] = [];
+    const replies = new ReplySending(() => undefined);
+    replies.resume(
+      () => Promise.reject(new Error("session_host_gone")),
+      (outcome) => heard.push(outcome),
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(heard).toEqual(["unknown"]);
+  });
+});
+
+describe("a message's number", () => {
+  it("is msg_ and 24 hex digits", () => {
+    expect(newMessageNumber((bytes) => bytes.fill(171))).toBe(`msg_${"ab".repeat(12)}`);
   });
 });

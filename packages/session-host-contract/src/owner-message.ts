@@ -19,6 +19,41 @@ export const messageReadMessageSchema = {
   },
 } as const;
 
+/**
+ * Asks what became of a message the interface sent with `messageId`, as after a restart while the
+ * reply card still held its words. The session host answers with `message.checked` once it knows:
+ * a message it is still giving its agent is answered when that ends.
+ */
+export const messageCheckMessageSchema = {
+  title: "MessageCheckMessage",
+  type: "object",
+  additionalProperties: false,
+  required: ["kind", "requestId", "messageId"],
+  properties: {
+    kind: { type: "string", enum: ["message.check"] },
+    requestId: identifierSchema,
+    messageId: messageIdSchema,
+  },
+} as const;
+
+/**
+ * What became of a message, answering `message.check`. `written`: its agent has it. `returned`: it
+ * reached no agent. `unknown`: the session host was cut off while it gave it. `absent`: the session
+ * host never had it, or forgot it long ago.
+ */
+export const messageCheckedMessageSchema = {
+  title: "MessageCheckedMessage",
+  type: "object",
+  additionalProperties: false,
+  required: ["kind", "requestId", "messageId", "outcome"],
+  properties: {
+    kind: { type: "string", enum: ["message.checked"] },
+    requestId: identifierSchema,
+    messageId: messageIdSchema,
+    outcome: { type: "string", enum: ["written", "returned", "unknown", "absent"] },
+  },
+} as const;
+
 /** The whole of a message of the owner's, answering `message.read`. */
 export const messageTextMessageSchema = {
   title: "MessageTextMessage",
