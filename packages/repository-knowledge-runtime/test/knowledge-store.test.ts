@@ -11,7 +11,11 @@ import {
   resolveProjectPaths,
 } from "@lervo/project";
 import type { KnowledgeStoreStorage, ProjectStorage } from "@lervo/project-storage";
-import { sha256, type KnowledgeWriteRequest } from "@lervo/repository-knowledge";
+import {
+  knowledgeManifestDigest,
+  sha256,
+  type KnowledgeWriteRequest,
+} from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -321,5 +325,79 @@ describe("knowledge store over project storage (ADR-0687)", () => {
         writer: "local",
       }),
     ).toMatchObject({ outcome: "publish", version: 1 });
+  });
+
+  it("keeps both rules when another process publishes between this write's read and its record", async () => {
+    const storage = await project();
+    const other = await SQLiteEventStore.open({
+      path: storage.paths.eventDatabase,
+      projectId: storage.manifest.projectId,
+      writableEventSchemaVersion: 20,
+    });
+    const ours = rule("Ours.");
+    const theirs = rule("Theirs.");
+    const theirRule = `rule_${"d".repeat(24)}`;
+    const racing = new Proxy(storage.events, {
+      get(target, name) {
+        const value = Reflect.get(target, name) as unknown;
+        if (typeof value !== "function") return value;
+        if (name !== "transact") return value.bind(target) as unknown;
+        return (work: never) => {
+          // The other process holds its content already, so its whole write lands here, between
+          // what this write read and the lock it takes.
+          theirPublish();
+          return (value as (work: never) => unknown).call(target, work);
+        };
+      },
+    });
+    let published = false;
+    const theirPublish = () => {
+      if (published) return;
+      published = true;
+      const items = [{ itemId: theirRule, kind: "owner_rule" as const, ...theirs }];
+      const digest = knowledgeManifestDigest(items);
+      other.append({
+        eventId: "evt_theirversion0001",
+        projectId: storage.manifest.projectId,
+        runId: "run_theirversion0001",
+        sessionId: "ses_theirversion0001",
+        type: "knowledge.version.published",
+        schemaVersion: 20,
+        occurredAt: "2026-12-01T07:00:00.000Z",
+        actor: { kind: "system" },
+        policyVersion: sha256("lervo.knowledge-store.v1"),
+        payload: {
+          projectId: storage.manifest.projectId,
+          version: 1,
+          manifestDigest: digest,
+          baseVersion: 0,
+          requestId: requestId("d"),
+          writer: "local",
+          ruleSetDigest: digest,
+          itemChanges: [
+            {
+              itemId: theirRule,
+              kind: "owner_rule",
+              change: "added",
+              contentHash: theirs.contentHash,
+            },
+          ],
+          occurredAt: "2026-12-01T07:00:00.000Z",
+        },
+      });
+    };
+    const decision = await writeKnowledge(
+      { ...storage, events: racing },
+      {
+        request: ownerWrite(requestId("a"), 0, ours.contentHash),
+        contents: new Map([[ours.contentHash, ours.bytes]]),
+        writer: "local",
+      },
+    );
+    other.close();
+    expect(decision).toMatchObject({ outcome: "publish", version: 2 });
+    expect([...readKnowledgeStore(storage).items.keys()].sort()).toEqual(
+      [ruleId, theirRule].sort(),
+    );
   });
 });

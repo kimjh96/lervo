@@ -1,12 +1,11 @@
 import { lstat, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { knowledgeStoreDirectory, type KnowledgeStoreStorage } from "@lervo/project-storage";
+import { knowledgeStoreDirectory } from "@lervo/project-storage";
 import {
   knowledgeRuleProfile,
   knowledgeSkillItemId,
   sha256,
-  type KnowledgeItemKind,
   type KnowledgeStoreMigrationPlan,
 } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it } from "vitest";
@@ -19,101 +18,25 @@ import { restoreKnowledgeStoreMigration } from "../src/knowledge-store-migration
 import { applyKnowledgeStoreMigration } from "../src/knowledge-store-migration.js";
 import { readKnowledgeStore, writeKnowledge } from "../src/knowledge-store.js";
 import {
+  extraPath,
   fixture,
   git,
+  mergePull,
+  publicationPullRequest,
   remoteFile,
   removeKnowledgeStoreMigrationFixtures,
   ruleId,
   rulePath,
   ruleText,
+  stated,
+  statedPath,
+  statedText,
+  storeWrite,
   write,
   type Fixture,
 } from "./knowledge-store-migration-fixture.js";
 
 afterEach(removeKnowledgeStoreMigrationFixtures);
-
-let requests = 0;
-
-/** One store write; `bytes: null` removes the item. */
-async function storeWrite(
-  storage: KnowledgeStoreStorage,
-  origin: "owner" | "lervo",
-  changes: { itemId: string; kind: KnowledgeItemKind; bytes: Uint8Array | null }[],
-) {
-  requests += 1;
-  await writeKnowledge(storage, {
-    request: {
-      requestId: `kwr_${requests.toString(16).padStart(24, "0")}`,
-      origin,
-      baseVersion: readKnowledgeStore(storage).version,
-      afterRequestIds: [],
-      changes: changes.map((change) => ({
-        itemId: change.itemId,
-        kind: change.kind,
-        contentHash: change.bytes === null ? null : sha256(change.bytes),
-      })),
-    },
-    contents: new Map(
-      changes.flatMap((change) =>
-        change.bytes === null ? [] : [[sha256(change.bytes), change.bytes]],
-      ),
-    ),
-    writer: "local",
-  });
-}
-
-const stated = `rule_${"c".repeat(24)}`;
-
-/** The text of an owner rule stated in the store after apply; `revision` makes each distinct. */
-function statedText(revision: number, id = stated): Uint8Array {
-  return new TextEncoder().encode(
-    ruleText
-      .replaceAll(ruleId, id)
-      .replace("Keep replies short", `Stated later, revision ${revision}`),
-  );
-}
-
-const statedPath = `docs/instructions/generated/${stated}.md`;
-
-const extra = `rule_${"b".repeat(24)}`;
-const extraPath = `docs/instructions/generated/${extra}.md`;
-
-/** Opens publication pull request #7, which adds one owner rule the base branch never had. */
-async function publicationPullRequest({ checkout, forge }: Fixture): Promise<void> {
-  git(checkout, "checkout", "--quiet", "-b", "lervo/knowledge-outputs");
-  await write(
-    checkout,
-    extraPath,
-    ruleText.replaceAll(ruleId, extra).replace("Keep replies short", "Name the plan"),
-  );
-  git(checkout, "add", "-A");
-  git(checkout, "commit", "--quiet", "-m", "docs: apply an owner rule");
-  const head = git(checkout, "rev-parse", "HEAD").trim();
-  git(checkout, "push", "--quiet", "origin", "lervo/knowledge-outputs");
-  git(checkout, "checkout", "--quiet", "main");
-  // The publication branch's file leaves the owner's checkout with the branch switch.
-  forge.pulls.push({
-    number: 7,
-    state: "open",
-    headRevision: head,
-    mergeCommit: null,
-    url: "https://example.test/pull/7",
-    head: "lervo/knowledge-outputs",
-    base: "main",
-  });
-}
-
-/** Merges the latest pull request from `branch` into the remote base branch. */
-function mergePull({ checkout, forge }: Fixture, branch: string): void {
-  git(checkout, "fetch", "--quiet", "origin", branch);
-  git(checkout, "merge", "--quiet", "--no-ff", "-m", `Merge ${branch}`, `origin/${branch}`);
-  const merge = git(checkout, "rev-parse", "HEAD").trim();
-  git(checkout, "push", "--quiet", "origin", "main");
-  Object.assign(forge.pulls.filter((pull) => pull.head === branch).at(-1)!, {
-    state: "merged",
-    mergeCommit: merge,
-  });
-}
 
 /** Merges the plan's cleanup pull request into the remote base branch. */
 function mergeCleanup(setup: Fixture, planId: string): void {

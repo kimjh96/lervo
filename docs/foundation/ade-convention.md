@@ -98,7 +98,7 @@ Cloud hosting is not built now. The foundation must let a remote session host ar
 The ADE ships in English only. Every surface is still built for more languages.
 
 - **Message catalogs.** All interface text comes from ICU MessageFormat catalogs keyed by feature. `en` is the only catalog. Lint rejects string literals in JSX and in user-facing Rust messages. One source catalog compiles into a start catalog and one catalog for each lazily loaded view, as [performance](ade-convention/performance.md) describes under "Size".
-- **Codes across boundaries.** The session host and the Lervo core send stable codes with parameters, such as `workspace_start_failed` with `stage`. Only the UI turns them into text.
+- **Codes across boundaries.** The session host and the Lervo core send stable codes with parameters, such as `workspace_start_failed` with `stage`. Only the UI turns them into text. A conversation notice may also carry a sentence, which the UI shows only for a code it does not know ([protocol](../specifications/execution/product-surfaces/ade-session-host-protocol.md), "A notice's sentence").
 - **Platform formatting.** Dates, numbers, relative times, and plurals use the `Intl` APIs. Code never concatenates translated fragments.
 - **Layout.** Styles use logical properties, such as `margin-inline-start`, so a right-to-left language needs no restyling. Labels tolerate longer text.
 - **Locale choice.** The UI picks a locale from the OS, falls back to `en`, and stores the choice in settings.

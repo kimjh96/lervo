@@ -1,7 +1,8 @@
 // The owner's words that wait until the app says their agent got them (ADR-0700). Only then are they
 // queued for the owner's rules: words no agent got are never queued, so nothing has to be taken out
 // while the knowledge cycle reads the queue. Words given up unqueued, past seven days or 64 held, are
-// counted for the owner's list. The app may say how a message went before its words are held, as
+// counted for the owner's list, and so are words of a message of which nobody knows whether its
+// agent got it. The app may say how a message went before its words are held, as
 // when holding them outlasts the app's wait: that word is kept by the number, and the words follow it
 // once they are held.
 import { dirname, resolve } from "node:path";
@@ -39,10 +40,13 @@ interface Dropped extends DroppedOwnerWords {
   readonly lastAt: string;
 }
 
+/** How the app says a message went (`turns.report`). */
+export type ReportOutcome = "written" | "returned" | "unknown";
+
 /** What the app said of a message whose words were not held yet. */
 interface Settled {
   readonly messageId: string;
-  readonly given: boolean;
+  readonly outcome: ReportOutcome;
   readonly at: string;
 }
 /** Holding outlasts the app's wait by moments; a word older than this finds nothing to settle. */
@@ -101,45 +105,54 @@ function counted(
 
 /**
  * Holds them until the app says how the message went; the oldest go past the bound, counted. Answers
- * what the app said already, if it did: given, and the caller queues them; not given, and they are
- * not held at all.
+ * what the app said already, if it did: `written`, and the caller queues them; `returned`, and they
+ * are not held; `unknown`, and they are not held but counted, as nobody knows whether they taught.
  */
 export async function holdOwnerWords(
   path: string,
   words: HeldOwnerWords,
   now: Date,
-): Promise<boolean | null> {
+): Promise<ReportOutcome | null> {
   const since = now.getTime() - HELD_FOR_MS;
   return change(path, (file) => {
     const said = file.settled.find(({ messageId }) => messageId === words.messageId);
     const settled = file.settled.filter((word) => word !== said);
-    if (said?.given === false) return [{ ...file, settled }, false] as const;
+    if (said?.outcome === "returned") return [{ ...file, settled }, said.outcome] as const;
+    if (said?.outcome === "unknown")
+      return [{ ...file, settled, dropped: counted(file.dropped, [words], now) }, said.outcome];
     const others = file.held.filter(({ messageId }) => messageId !== words.messageId);
     const fresh = others.filter(({ keptAt }) => Date.parse(keptAt) >= since);
     const held = [...fresh, words].slice(-MAX_HELD);
     const gone = others.filter((other) => !held.includes(other));
-    return [{ held, dropped: counted(file.dropped, gone, now), settled }, said?.given ?? null];
+    return [{ held, dropped: counted(file.dropped, gone, now), settled }, said?.outcome ?? null];
   });
 }
 
 /**
- * The app said how a message went. True when its words are held, for the caller to queue or forget;
- * otherwise the word is kept by the number for the words that are still to be held.
+ * The app said how a message went. True when its words are held and their agent got them, for the
+ * caller to queue; words it did not get are forgotten, and words nobody knows of are counted. Before
+ * the words are held, the word is kept by the number for them.
  */
 export async function settleHeldOwnerWords(
   path: string,
   messageId: string,
-  given: boolean,
+  outcome: ReportOutcome,
   now: Date,
 ): Promise<boolean> {
   return change(path, (file) => {
-    if (file.held.some((words) => words.messageId === messageId)) return [file, true] as const;
+    const words = file.held.find((held) => held.messageId === messageId);
+    if (words !== undefined) {
+      if (outcome === "written") return [file, true] as const;
+      const held = file.held.filter((other) => other !== words);
+      const dropped = outcome === "unknown" ? counted(file.dropped, [words], now) : file.dropped;
+      return [{ ...file, held, dropped }, false] as const;
+    }
     const since = now.getTime() - SETTLED_FOR_MS;
     const settled = [
       ...file.settled.filter(
         (word) => word.messageId !== messageId && Date.parse(word.at) >= since,
       ),
-      { messageId, given, at: now.toISOString() },
+      { messageId, outcome, at: now.toISOString() },
     ].slice(-MAX_SETTLED);
     return [{ ...file, settled }, false] as const;
   });

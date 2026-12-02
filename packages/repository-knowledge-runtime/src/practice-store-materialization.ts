@@ -15,6 +15,7 @@ import {
 import { assertNotKnowledgeStoreView } from "./knowledge-store-view-location.js";
 import type { InstructionCaptureContext } from "./instruction-capture-assessment.js";
 import {
+  KnowledgeStoreError,
   readKnowledgeStore,
   recordKnowledgeWriteFailure,
   writeKnowledge,
@@ -47,6 +48,16 @@ async function repositorySkillTaken(
     return true;
   }
   return !state.generated.some((skill) => skill.path === path && skill.versionHash === hash);
+}
+
+/**
+ * A restore recorded between the route and the write: the repository holds the knowledge again, so
+ * the caller writes the skill file there instead of a store item no reader would see.
+ */
+function leftTheStore(error: unknown): "repository" {
+  if (error instanceof KnowledgeStoreError && error.code === "knowledge_write_raced")
+    return "repository";
+  throw error;
 }
 
 /**
@@ -93,7 +104,8 @@ export async function materializePracticeByRoute(
         contents: new Map([[contentHash, bytes]]),
         writer: "local",
         now: context.now(),
-      });
+        whileStoreAuthority: true,
+      }).catch(leftTheStore);
     },
   );
   if (decision === "repository") return false;
@@ -139,7 +151,9 @@ export async function retirePracticeByRoute(
         contents: new Map(),
         writer: "local",
         now: context.now(),
-      });
+        whileStoreAuthority: true,
+      }).catch(leftTheStore);
+      if (decision === "repository") return false;
       if (decision.outcome === "rejected") throw new Error("target_changed");
     }
     return true;

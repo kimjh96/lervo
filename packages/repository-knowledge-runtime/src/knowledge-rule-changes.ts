@@ -255,6 +255,7 @@ async function attemptKnowledgeRuleChange(
     contents: new Map([[contentHash, bytes]]),
     writer: "local",
     now,
+    whileStoreAuthority: true,
     withVersion: (version) => [ruleChangeEvent(storage, ruleId, version, current, next, request)],
   });
   if (written.outcome === "rejected" && written.failureCode === "base_superseded")

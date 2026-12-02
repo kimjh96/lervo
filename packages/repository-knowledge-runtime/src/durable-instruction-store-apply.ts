@@ -75,6 +75,8 @@ export async function applyDurableInstructionByRoute(input: {
     ruleId: candidate.ruleId,
     text: rule.content,
     supersedes: plan.replacedPaths.map((path) => generatedRuleIdOf(path)!),
+    // A restore recorded since the route was read: the candidate stays queued for its rule file.
+    whileStoreAuthority: true,
     now: input.now,
   });
   return {

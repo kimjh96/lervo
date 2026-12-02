@@ -110,7 +110,10 @@ export const toolActivityItemSchema = {
   },
 } as const;
 
-/** A Lervo notice is a code with parameters; the interface renders it from its catalog. */
+/**
+ * A Lervo notice is a code with parameters; the interface renders it from its catalog, or, for a
+ * code it does not know, from the parameter `sentence` (`notice-sentence.ts`).
+ */
 export const lervoNoticeItemSchema = {
   title: "LervoNoticeItem",
   type: "object",

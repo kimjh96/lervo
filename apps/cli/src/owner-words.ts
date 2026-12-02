@@ -19,6 +19,7 @@ import {
   heldOwnerWordsPath,
   holdOwnerWords,
   settleHeldOwnerWords,
+  type ReportOutcome,
 } from "./owner-words-held.js";
 import { lookUpSessionAgent } from "./session-agent.js";
 
@@ -47,26 +48,26 @@ export async function keepOwnerWords(
   now = new Date(),
   path = heldOwnerWordsPath(),
 ): Promise<void> {
-  let given: boolean | null = null;
+  let said: ReportOutcome | null = null;
   await twice(async () => {
-    given = await hold(words, now, path);
+    said = await hold(words, now, path);
   });
   // The app said already that their agent got them, while they were being held.
-  if (given === true) await twice(() => queue(words.messageId, path));
+  if (said === "written") await twice(() => queue(words.messageId, path));
 }
 
 /**
  * The app said how the message went. Only words their agent got are queued for the owner's rules;
- * the others are forgotten. Queuing is tried once more, and then it throws.
+ * the others are not, and those of which nobody knows are counted for the owner's list. Queuing is
+ * tried once more, and then it throws.
  */
 export async function settleOwnerWords(
-  { messageId, given }: { readonly messageId: string; readonly given: boolean },
+  { messageId, outcome }: { readonly messageId: string; readonly outcome: ReportOutcome },
   path = heldOwnerWordsPath(),
   now = new Date(),
 ): Promise<void> {
-  if (!(await settleHeldOwnerWords(path, messageId, given, now))) return;
-  if (given) await twice(() => queue(messageId, path));
-  else await forgetOwnerWords(path, messageId);
+  if (await settleHeldOwnerWords(path, messageId, outcome, now))
+    await twice(() => queue(messageId, path));
 }
 
 async function twice(work: () => Promise<void>): Promise<void> {
@@ -77,7 +78,7 @@ async function twice(work: () => Promise<void>): Promise<void> {
   }
 }
 
-async function hold(words: OwnerWords, now: Date, path: string): Promise<boolean | null> {
+async function hold(words: OwnerWords, now: Date, path: string): Promise<ReportOutcome | null> {
   const { sessionId, messageId, text, question } = words;
   const place = await placeOf(sessionId);
   if (place === null) return null;

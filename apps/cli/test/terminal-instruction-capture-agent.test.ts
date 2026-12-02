@@ -87,7 +87,7 @@ describe("the owner's words in an agent's session (ADR-0693 decision 2, ADR-0700
   }
   const words = async (text: string, question: string | null = null, messageId = number) => {
     await keepOwnerWords({ sessionId: session, messageId, text, question });
-    await settleOwnerWords({ messageId, given: true });
+    await settleOwnerWords({ messageId, outcome: "written" });
   };
 
   it("are what the app numbered, and are addressed to that agent", async () => {
@@ -141,9 +141,9 @@ describe("the owner's words in an agent's session (ADR-0693 decision 2, ADR-0700
       await keepOwnerWords({ sessionId: session, messageId, text, question: null });
     // Nothing waits in the queue for the knowledge cycle to read while nobody knows.
     expect(await listQueuedInstructionCaptures(root)).toEqual([]);
-    await settleOwnerWords({ messageId: first, given: false });
-    await settleOwnerWords({ messageId: second, given: true });
-    await settleOwnerWords({ messageId: second, given: true });
+    await settleOwnerWords({ messageId: first, outcome: "returned" });
+    await settleOwnerWords({ messageId: second, outcome: "written" });
+    await settleOwnerWords({ messageId: second, outcome: "written" });
     const queued = await listQueuedInstructionCaptures(root);
     expect(queued.map(({ ownerTurn }) => ownerTurn)).toEqual(["Keep both hosts."]);
     // Settled words are held no more; the third still waits for its report.
@@ -154,16 +154,16 @@ describe("the owner's words in an agent's session (ADR-0693 decision 2, ADR-0700
     ] as const)
       expect((await heldOwnerWordsOf(heldOwnerWordsPath(), messageId)) !== null).toBe(held);
     // A message settled as given that this core never held queues nothing.
-    await settleOwnerWords({ messageId: `msg_${"d".repeat(24)}`, given: true });
-    await settleOwnerWords({ messageId: first, given: true });
+    await settleOwnerWords({ messageId: `msg_${"d".repeat(24)}`, outcome: "written" });
+    await settleOwnerWords({ messageId: first, outcome: "written" });
     expect(await listQueuedInstructionCaptures(root)).toHaveLength(1);
   });
 
   it("follow what the app said before they were held, as when holding outlasts its wait", async () => {
     const root = await registered();
     const [given, returned] = [`msg_${"a".repeat(24)}`, `msg_${"b".repeat(24)}`];
-    await settleOwnerWords({ messageId: given, given: true });
-    await settleOwnerWords({ messageId: returned, given: false });
+    await settleOwnerWords({ messageId: given, outcome: "written" });
+    await settleOwnerWords({ messageId: returned, outcome: "returned" });
     for (const [messageId, text] of [
       [given, "Never push without asking."],
       [returned, "Keep both hosts."],
@@ -177,6 +177,19 @@ describe("the owner's words in an agent's session (ADR-0693 decision 2, ADR-0700
     // The app's word is used once: the same number told again waits for a report of its own.
     await keepOwnerWords({ sessionId: session, messageId: given, text: "Again.", question: null });
     expect(await heldOwnerWordsOf(heldOwnerWordsPath(), given)).not.toBeNull();
+  });
+
+  it("of which nobody knows whether their agent got them are counted, before or after held", async () => {
+    const root = await registered();
+    const [after, before] = [`msg_${"a".repeat(24)}`, `msg_${"b".repeat(24)}`];
+    await keepOwnerWords({ sessionId: session, messageId: after, text: "One.", question: null });
+    await settleOwnerWords({ messageId: after, outcome: "unknown" });
+    await settleOwnerWords({ messageId: before, outcome: "unknown" });
+    await keepOwnerWords({ sessionId: session, messageId: before, text: "Two.", question: null });
+    expect(await listQueuedInstructionCaptures(root)).toEqual([]);
+    for (const messageId of [after, before])
+      expect(await heldOwnerWordsOf(heldOwnerWordsPath(), messageId)).toBeNull();
+    expect((await readDroppedOwnerWords(root, new Date()))?.count).toBe(2);
   });
 
   it("are counted for the owner's list when they are given up unqueued", async () => {
@@ -213,7 +226,7 @@ describe("the owner's words in an agent's session (ADR-0693 decision 2, ADR-0700
       }),
     ]);
     // Settled words are no loss, and a day after the last loss the line leaves.
-    await settleOwnerWords({ messageId: `msg_${"41".repeat(12)}`, given: false }, path);
+    await settleOwnerWords({ messageId: `msg_${"41".repeat(12)}`, outcome: "returned" }, path);
     expect((await readDroppedOwnerWords(root, now, path))?.count).toBe(3);
     const later = new Date(now.getTime() + 25 * 60 * 60_000);
     expect(await readDroppedOwnerWords(root, later, path)).toBeNull();
@@ -239,10 +252,10 @@ describe("the owner's words in an agent's session (ADR-0693 decision 2, ADR-0700
     const directory = resolve(root, ".lervo/state/knowledge/instruction-capture");
     await mkdir(resolve(directory, ".."), { recursive: true });
     await writeFile(directory, "not a directory");
-    await expect(settleOwnerWords({ messageId: number, given: true })).rejects.toThrow();
+    await expect(settleOwnerWords({ messageId: number, outcome: "written" })).rejects.toThrow();
     await rm(directory);
     // Still held, so the next report of the same message queues them.
-    await settleOwnerWords({ messageId: number, given: true });
+    await settleOwnerWords({ messageId: number, outcome: "written" });
     expect(await listQueuedInstructionCaptures(root)).toHaveLength(1);
   });
 

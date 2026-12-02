@@ -180,6 +180,8 @@ while IFS= read -r line; do
       esac
       case "$line" in
         *YXNrCg==*) printf '{"kind":"decoder.decoded","id":%s,"events":[{"kind":"item","content":{"kind":"question","text":"Which color?","choices":{"requestId":"req_1","questions":[{"question":"Which color?","header":"Color","multiSelect":false,"options":[{"label":"Red","description":""},{"label":"Blue","description":""}]}]}},"createdAtMs":3},{"kind":"status","event":"question_asked"}],"input":"YWxsb3cK"}\n' "$id"; continue ;;
+        *c2VudGVuY2UK*) printf '{"kind":"decoder.decoded","id":%s,"events":[{"kind":"item","content":{"kind":"lervo_notice","code":"room_from_a_newer_core","parameters":{"waiting":3,"sentence":"3 messages wait for Sena."}},"createdAtMs":6}]}\n' "$id"; continue ;;
+        *YmVzaWRlCg==*) printf '{"kind":"decoder.decoded","id":%s,"events":[{"kind":"item","content":{"kind":"lervo_notice","code":"room_from_a_newer_core","parameters":{},"sentence":"3 messages wait for Sena."},"createdAtMs":6}]}\n' "$id"; continue ;;
         *d29yawo=*) printf '{"kind":"decoder.decoded","id":%s,"events":[],"background":{"tasks":[{"id":"b1","kind":"command","description":"pnpm test --watch","startedAtMs":7}]},"activity":{"state":"retrying","attempt":4,"maxAttempts":10,"delayMs":30000}}\n' "$id"; continue ;;
         *ZmluaXNoCg==*) printf '{"kind":"decoder.decoded","id":%s,"events":[{"kind":"status","event":"turn_finished"}]}\n' "$id"; continue ;;
         *bWVudGlvbgo=*)

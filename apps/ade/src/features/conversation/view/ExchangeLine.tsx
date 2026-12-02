@@ -6,8 +6,16 @@ import styles from "./renderers.module.css";
 type Notice = Extract<ConversationItem, { kind: "lervo_notice" }>;
 type Parameters = Notice["parameters"];
 
-/** The room lines of the agents' exchange: a stopped loop, the messages held, and the resume. */
-const EXCHANGE_CODES = new Set(["room_paused", "room_exchange_held", "room_exchange_resumed"]);
+/**
+ * The room lines of the agents' exchange: a stopped loop, the messages held, a save that
+ * failed, and the resume.
+ */
+const EXCHANGE_CODES = new Set([
+  "room_paused",
+  "room_exchange_held",
+  "room_exchange_unsaved",
+  "room_exchange_resumed",
+]);
 
 /** Whether the item is a room line of the agents' exchange (Lervo ADE rooms, "Bounds"). */
 export function isExchangeLine(item: Notice): boolean {
@@ -62,6 +70,8 @@ export function ExchangeLine({ item }: { item: Notice }) {
         <PausedText parameters={parameters} />
       ) : item.code === "room_exchange_held" ? (
         <HeldText parameters={parameters} />
+      ) : item.code === "room_exchange_unsaved" ? (
+        <FormattedMessage id="room.exchangeUnsaved" />
       ) : (
         <ResumedText parameters={parameters} />
       )}

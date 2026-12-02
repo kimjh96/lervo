@@ -42,6 +42,12 @@ describe("the room lines of the agents' exchange", () => {
     );
   });
 
+  it.each([1, 3])("says that saving failed the same way with %d waiting", (waiting) => {
+    expect(words("room_exchange_unsaved", { waiting })).toBe(
+      "Saving failed · Some waiting messages may be lost if Lervo stops before the next save",
+    );
+  });
+
   it("reads a core's line from before loops as agents that stopped, without the budget", () => {
     expect(words("room_paused", { turns: 48, limit: 48 })).toBe(
       "Agents stopped after 48 turns · Reply to start again",
