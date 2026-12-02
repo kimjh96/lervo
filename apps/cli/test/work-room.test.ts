@@ -96,7 +96,7 @@ class Host {
     return move;
   }
   async owner(to: Name): Promise<void> {
-    await this.room.ownerWrote(context(to), session(to));
+    await this.room.ownerWrote(context(to), session(to), this.running.has(session(to)));
     this.running.add(session(to));
   }
   assign(by: Name, to: Name, turnItemId: string, title = "work"): string {
@@ -398,6 +398,26 @@ describe("a stop, from start to end (ADR-0700)", () => {
     const turns = await host.end("juno", "I go on.");
     expect(of(turns)).toEqual(["juno"]);
     expect(turns[0]!.text).toContain(work);
+  });
+});
+
+describe("a usage limit (ADR-0700)", () => {
+  it("names the earliest reset that is still to come, and none after it", async () => {
+    const host = new Host();
+    expect(await host.room.nextReset()).toBeNull();
+    const until = "2026-12-02T13:00:00.000Z";
+    await host.owner("yuna");
+    host.running.delete(session("yuna"));
+    await host.room.ended(context("yuna"), session("yuna"), {
+      end: { kind: "limited", until },
+      text: null,
+      background: false,
+    });
+    expect(await host.room.due()).toEqual([]);
+    expect(await host.room.nextReset()).toBe(until);
+    host.now = until;
+    expect(await host.room.nextReset()).toBeNull();
+    expect(of(await host.room.due())).toEqual(["yuna"]);
   });
 });
 

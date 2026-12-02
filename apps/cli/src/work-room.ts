@@ -69,16 +69,23 @@ export class WorkRoom {
     return done;
   }
 
-  /** The owner wrote to the agent of a session: the record of it, and the turn it starts. */
-  ownerWrote(context: RoomContext, sessionId: string): Promise<void> {
-    return this.inOrder(() => this.ownerWroteNow(context, sessionId));
+  /**
+   * The owner wrote to the agent of a session: the record of it, and the turn it starts. `busy`: a
+   * turn of the session was running.
+   */
+  ownerWrote(context: RoomContext, sessionId: string, busy: boolean): Promise<void> {
+    return this.inOrder(() => this.ownerWroteNow(context, sessionId, busy));
   }
 
-  private async ownerWroteNow(context: RoomContext, sessionId: string): Promise<void> {
+  private async ownerWroteNow(
+    context: RoomContext,
+    sessionId: string,
+    busy: boolean,
+  ): Promise<void> {
     const root = context.repositoryRoot;
     if (root === undefined) return;
     const agent = partyOf(context);
-    const running = this.ports.runs(sessionId) ? await this.turnOf(root, context, sessionId) : null;
+    const running = busy ? await this.turnOf(root, context, sessionId) : null;
     const move = await this.ports.move(
       root,
       (ledger) => {
@@ -347,6 +354,18 @@ export class WorkRoom {
       }),
       digest,
     );
+  }
+
+  /** The earliest reset time of a usage limit that holds an agent and is still to come. */
+  nextReset(): Promise<string | null> {
+    return this.inOrder(async () => {
+      const resets: string[] = [];
+      for await (const [, { holds }] of readable(this.ports))
+        for (const { reason, until } of holds.values())
+          if (reason === "limited" && until !== null && until > this.ports.now())
+            resets.push(until);
+      return resets.toSorted()[0] ?? null;
+    });
   }
 
   /** Every call that may go out now, one for each agent's conversation. */
