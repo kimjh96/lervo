@@ -3,6 +3,7 @@ import type {
   DurableInstructionCandidateAttentionItemV1,
   InstructionCaptureBlockedAttentionItemV1,
   OperatingAttentionItemV1,
+  OwnerWordsDroppedAttentionItemV1,
   TerminalTextsUnreadAttentionItemV1,
 } from "@lervo/application-contract";
 import {
@@ -26,6 +27,8 @@ import {
   type UnreadTerminalTexts,
 } from "@lervo/repository-knowledge-runtime";
 
+import { readDroppedOwnerWords, type DroppedOwnerWords } from "./owner-words-held.js";
+
 /** Rebuildable capture state the attention projection and compact prompt read (ADR-0467). */
 export interface InstructionCaptureAttentionInput {
   candidates: readonly DurableInstructionCandidateInspection[];
@@ -40,6 +43,8 @@ export interface InstructionCaptureAttentionInput {
   authorityBlocked?: { since: string; queuedCount: number } | null;
   /** Texts in terminals that are read for no rule (ADR-0700). */
   terminalTexts?: UnreadTerminalTexts | null;
+  /** The owner's words given up before the app said their agent got them (ADR-0700). */
+  droppedWords?: DroppedOwnerWords | null;
   /** This host's last apply failure per candidate; recorded only where candidates are applied. */
   applyFailures?: ReadonlyMap<string, InstructionApplyFailure>;
   /** The owner-rule folder's limit and count, read only when a candidate was refused as full. */
@@ -162,6 +167,22 @@ function blockedItem(blocked: {
   };
 }
 
+function droppedWordsItem({ count, since }: DroppedOwnerWords): OwnerWordsDroppedAttentionItemV1 {
+  const one = count === 1;
+  return {
+    schemaVersion: 1,
+    kind: "owner_words_dropped",
+    itemId: "owner_words_dropped",
+    state: "informational",
+    count,
+    since,
+    actionOwner: "host resident",
+    requiresUserAction: false,
+    blocking: false,
+    instruction: `${count} of your messages ${one ? "was" : "were"} not used to learn your rules, because Lervo could not tell whether the agent got ${one ? "it" : "them"}. If one of them set a rule that still holds, say it again.`,
+  };
+}
+
 function terminalTextsItem(texts: UnreadTerminalTexts): TerminalTextsUnreadAttentionItemV1 {
   const { count, since } = texts;
   return {
@@ -189,6 +210,7 @@ export function instructionCaptureAttentionItems(
       ? []
       : [blockedItem(input.authorityBlocked)]),
     ...(input.terminalTexts == null ? [] : [terminalTextsItem(input.terminalTexts)]),
+    ...(input.droppedWords == null ? [] : [droppedWordsItem(input.droppedWords)]),
   ];
 }
 
@@ -255,14 +277,17 @@ export function instructionCaptureCompactLines(
 export async function readInstructionCaptureAttention(
   root: string,
 ): Promise<InstructionCaptureAttentionInput> {
-  const [candidates, state, applied, authority, applyFailures, terminalTexts] = await Promise.all([
-    listDurableInstructionCandidates(root).catch(() => []),
-    readInstructionCaptureState(root).catch(() => null),
-    listGeneratedDurableInstructions(root).catch(() => ({ rules: [], totalCount: 0 })),
-    instructionCandidateApplyAuthority(root).catch(() => ({ status: "single_host" as const })),
-    readInstructionApplyFailures(root),
-    readUnreadTerminalTexts(root, new Date()).catch(() => null),
-  ]);
+  const now = new Date();
+  const [candidates, state, applied, authority, applyFailures, terminalTexts, droppedWords] =
+    await Promise.all([
+      listDurableInstructionCandidates(root).catch(() => []),
+      readInstructionCaptureState(root).catch(() => null),
+      listGeneratedDurableInstructions(root).catch(() => ({ rules: [], totalCount: 0 })),
+      instructionCandidateApplyAuthority(root).catch(() => ({ status: "single_host" as const })),
+      readInstructionApplyFailures(root),
+      readUnreadTerminalTexts(root, now).catch(() => null),
+      readDroppedOwnerWords(root, now).catch(() => null),
+    ]);
   const full = [...applyFailures.values()].some(
     (failure) => failure.code === INSTRUCTION_FOLDER_FULL_CODE,
   );
@@ -278,6 +303,7 @@ export async function readInstructionCaptureAttention(
       : {}),
     authorityBlocked: state?.authorityBlocked ?? null,
     terminalTexts,
+    droppedWords,
     ...(applyFailures.size === 0 ? {} : { applyFailures }),
     ...(capacity === undefined ? {} : { capacity }),
   };

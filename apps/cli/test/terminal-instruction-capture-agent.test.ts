@@ -12,7 +12,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { requireOwnerTerminal } from "../src/agent-memory-caller.js";
 import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
-import { heldOwnerWordsOf, heldOwnerWordsPath } from "../src/owner-words-held.js";
+import {
+  heldOwnerWordsOf,
+  heldOwnerWordsPath,
+  readDroppedOwnerWords,
+} from "../src/owner-words-held.js";
+import {
+  instructionCaptureAttentionItems,
+  readInstructionCaptureAttention,
+} from "../src/instruction-capture-attention.js";
 import { keepOwnerWords, settleOwnerWords } from "../src/owner-words.js";
 import { countTerminalText } from "../src/terminal-instruction-capture.js";
 
@@ -149,6 +157,66 @@ describe("the owner's words in an agent's session (ADR-0693 decision 2, ADR-0700
     await settleOwnerWords({ messageId: `msg_${"d".repeat(24)}`, given: true });
     await settleOwnerWords({ messageId: first, given: true });
     expect(await listQueuedInstructionCaptures(root)).toHaveLength(1);
+  });
+
+  it("follow what the app said before they were held, as when holding outlasts its wait", async () => {
+    const root = await registered();
+    const [given, returned] = [`msg_${"a".repeat(24)}`, `msg_${"b".repeat(24)}`];
+    await settleOwnerWords({ messageId: given, given: true });
+    await settleOwnerWords({ messageId: returned, given: false });
+    for (const [messageId, text] of [
+      [given, "Never push without asking."],
+      [returned, "Keep both hosts."],
+    ] as const)
+      await keepOwnerWords({ sessionId: session, messageId, text, question: null });
+    const queued = await listQueuedInstructionCaptures(root);
+    expect(queued.map(({ ownerTurn }) => ownerTurn)).toEqual(["Never push without asking."]);
+    // Neither waits to be given up later.
+    for (const messageId of [given, returned])
+      expect(await heldOwnerWordsOf(heldOwnerWordsPath(), messageId)).toBeNull();
+    // The app's word is used once: the same number told again waits for a report of its own.
+    await keepOwnerWords({ sessionId: session, messageId: given, text: "Again.", question: null });
+    expect(await heldOwnerWordsOf(heldOwnerWordsPath(), given)).not.toBeNull();
+  });
+
+  it("are counted for the owner's list when they are given up unqueued", async () => {
+    const root = await registered();
+    const path = heldOwnerWordsPath();
+    const hold = (letter: string, at: Date) =>
+      keepOwnerWords(
+        {
+          sessionId: session,
+          messageId: `msg_${letter.repeat(24)}`,
+          text: "A rule.",
+          question: null,
+        },
+        at,
+        path,
+      );
+    const now = new Date();
+    await hold("a", new Date(now.getTime() - 8 * 24 * 60 * 60_000));
+    expect(await readDroppedOwnerWords(root, now, path)).toBeNull();
+    // Past seven days the first goes; past 64 held, the oldest go.
+    for (let at = 0; at < 66; at += 1)
+      await hold(at.toString(16).padStart(2, "0").repeat(12), new Date(now.getTime() + at));
+    const dropped = await readDroppedOwnerWords(root, now, path);
+    expect(dropped).toEqual({ count: 3, since: expect.any(String) });
+    const items = instructionCaptureAttentionItems({
+      ...(await readInstructionCaptureAttention(root)),
+    }).filter(({ kind }) => kind === "owner_words_dropped");
+    expect(items).toEqual([
+      expect.objectContaining({
+        count: 3,
+        requiresUserAction: false,
+        instruction:
+          "3 of your messages were not used to learn your rules, because Lervo could not tell whether the agent got them. If one of them set a rule that still holds, say it again.",
+      }),
+    ]);
+    // Settled words are no loss, and a day after the last loss the line leaves.
+    await settleOwnerWords({ messageId: `msg_${"41".repeat(12)}`, given: false }, path);
+    expect((await readDroppedOwnerWords(root, now, path))?.count).toBe(3);
+    const later = new Date(now.getTime() + 25 * 60 * 60_000);
+    expect(await readDroppedOwnerWords(root, later, path)).toBeNull();
   });
 
   it("are tried once more when they cannot be held, and then it fails", async () => {

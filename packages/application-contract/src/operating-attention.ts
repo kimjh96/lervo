@@ -198,6 +198,18 @@ export interface CapturedDecisionAttentionItemV1 extends OperatingAttentionItemB
  * Texts given to sessions in a terminal, of which nothing proves that the owner wrote them (ADR-0700).
  * None is read for a rule; only their number is kept. It leaves a day after the last one.
  */
+/**
+ * The owner's words that waited for the app to say whether their agent got them, and were given up
+ * past seven days or 64 held, so they became no rule candidate (ADR-0700). It leaves a day after the
+ * last one.
+ */
+export interface OwnerWordsDroppedAttentionItemV1 extends OperatingAttentionItemBaseV1 {
+  kind: "owner_words_dropped";
+  state: "informational";
+  count: number;
+  since: string;
+}
+
 export interface TerminalTextsUnreadAttentionItemV1 extends OperatingAttentionItemBaseV1 {
   kind: "terminal_texts_unread";
   state: "informational";
@@ -409,6 +421,7 @@ export type OperatingAttentionItemV1 =
   | CapturedDecisionAttentionItemV1
   | InstructionCaptureBlockedAttentionItemV1
   | TerminalTextsUnreadAttentionItemV1
+  | OwnerWordsDroppedAttentionItemV1
   | HeldEffectAttentionItemV1
   | GitIndexLockStaleAttentionItemV1
   | KnowledgeProposalAgedAttentionItemV1

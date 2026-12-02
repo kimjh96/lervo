@@ -290,6 +290,31 @@ describe("the owner's messages when a core stops (ADR-0700)", () => {
     expect(host.stopped).toBe(false);
   });
 
+  it("leaves a file it could not read for a moment where it is, and reads it later", async () => {
+    const host = await Host.make();
+    host.write = "fails";
+    await say(host.start(), "please do this");
+    expect(await host.kept()).toEqual(["please do this"]);
+    host.write = "works";
+    await chmod(host.path, 0o000);
+    try {
+      const link = host.start();
+      expect(await link.stop("s1")).toBe(true);
+      await link.settled();
+    } finally {
+      await chmod(host.path, 0o600);
+    }
+    expect(await unreadableArrivals(host.path)).toBe(false);
+    expect(host.reports).toContain("work_arrivals_unread");
+    expect(host.reports).not.toContain("work_arrivals_unreadable");
+    expect(await host.kept()).toEqual(["please do this"]);
+    // The next start reads it, and its stop still holds against it.
+    host.transcript.add("please do this");
+    await host.restart();
+    expect(host.records).toHaveLength(1);
+    expect(host.stopped).toBe(true);
+  });
+
   it("saves a stop when the file of kept messages is broken, and keeps that file", async () => {
     const host = await Host.make();
     await writeFile(host.path, "{");
@@ -898,8 +923,12 @@ describe("a message that could not be recorded and was then given (ADR-0700)", (
   it("is recorded once, and still shown as unsure, when the next core hears nothing of it", async () => {
     const host = await Host.make();
     await unsureUnrecorded(host);
-    await host.restart();
+    const { turns } = await host.restart();
     expect([...host.ledger.messages.keys()]).toEqual([itemId]);
+    // Nobody knows whether its agent got it, so nobody is given it again: as when it was recorded.
+    expect(turns).toEqual([]);
+    expect(pendingWorkCalls(host.ledger, "2027-01-01T00:00:00.000Z")).toEqual([]);
+    expect(host.ledger.undelivered.get(itemId)).toMatchObject({ code: "unknown" });
     expect(host.shown.at(-1)).toBe("work_message_unsure: please do this");
     expect(await host.kept()).toEqual(["please do this (unsure)"]);
     const calls = [...host.ledger.called.values()].reduce((a, b) => a + b, 0);

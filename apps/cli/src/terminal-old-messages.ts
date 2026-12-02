@@ -7,7 +7,6 @@ import {
   oldRoomMessagesShown,
   type ShownOldMessages,
 } from "./old-room-messages.js";
-import { readHeldMessage } from "./room-held-text.js";
 import type { SessionAgent } from "./session-agent.js";
 
 export async function promptOldMessages(
@@ -16,11 +15,10 @@ export async function promptOldMessages(
 ): Promise<ShownOldMessages | null> {
   if (session === null || session.conversationId === null) return null;
   try {
-    return await oldRoomMessagesFor(
-      oldRoomMessagesPath(environment),
-      { workspaceId: session.conversationId, agentId: session.agentId },
-      readHeldMessage,
-    );
+    return await oldRoomMessagesFor(oldRoomMessagesPath(environment), {
+      workspaceId: session.conversationId,
+      agentId: session.agentId,
+    });
   } catch (error) {
     if (!(error instanceof OldRoomMessagesUnreadableError)) throw error;
     return { ids: [], text: `${error.message} (${error.code})` };

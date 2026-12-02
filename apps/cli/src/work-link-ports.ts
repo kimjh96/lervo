@@ -51,7 +51,7 @@ export interface WorkLinkPorts {
   /** Keeps the owner's messages until they are with their agent; absent, in memory alone. */
   readonly arrivals?: Pick<
     WorkArrivals,
-    "left" | "keep" | "settled" | "unsure" | "later" | "textOf"
+    "left" | "leftUnread" | "keep" | "settled" | "unsure" | "later" | "textOf"
   >;
   newItemId(): string;
   /** Whether the session's transcript shows the message. */
