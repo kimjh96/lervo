@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_770416ada1f831f31d4d9827"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Owner rules come only from words the owner sent in the app: unnumbered queued turns are never assessed, a rule an agent records must quote those words, and an unconfirmed rule is held thirty days, not dropped"

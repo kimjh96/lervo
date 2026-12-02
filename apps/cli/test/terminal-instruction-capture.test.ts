@@ -19,6 +19,7 @@ import {
 } from "@lervo/repository-knowledge";
 import {
   enqueueInstructionCapture,
+  findOwnerTurns,
   listQueuedInstructionCaptures,
   readUnreadTerminalTexts,
 } from "@lervo/repository-knowledge-runtime";
@@ -107,11 +108,18 @@ const agentReply = "I resolved the conflict by disabling the WSL worker.";
 describe("terminal owner-turn capture (ADR-0467)", () => {
   it("reads no text of a terminal for a rule, and shows how many there were", async () => {
     const root = await repository();
-    for (const prompt of [ownerRule, "<task-notification>done</task-notification>"])
+    // The owner's words, a teammate's call, a program's notice, and a command's output look alike.
+    const prompts = [
+      ownerRule,
+      `[Lervo room] From Haru (Core Engineer):\n${ownerRule}\n\n[Lervo room] Work pli_0123456789abcdef01234567: "Hosts"\nAsked by: Yuna. Finished when: it is merged`,
+      `<task-notification>\n<status>completed</status>\n<summary>${ownerRule}</summary>\n</task-notification>`,
+      `<command-name>/compact</command-name>\n<local-command-stdout>${ownerRule}</local-command-stdout>`,
+    ];
+    for (const [index, prompt] of prompts.entries())
       await hook(root, "claude", {
         hook_event_name: "UserPromptSubmit",
         session_id: "capture-session",
-        turn_id: `turn-${prompt.length}`,
+        turn_id: `turn-${index}`,
         prompt,
       });
     await hook(root, "claude", {
@@ -121,14 +129,16 @@ describe("terminal owner-turn capture (ADR-0467)", () => {
       last_assistant_message: agentReply,
     });
     expect(await listQueuedInstructionCaptures(root)).toEqual([]);
+    // No agent can quote any of them as the owner's words for a rule.
+    expect(await findOwnerTurns(root, [ownerRule], new Date())).toBeNull();
     const now = new Date();
-    expect(await readUnreadTerminalTexts(root, now)).toMatchObject({ count: 2 });
+    expect(await readUnreadTerminalTexts(root, now)).toMatchObject({ count: 4 });
     expect(
       instructionCaptureAttentionItems(await readInstructionCaptureAttention(root)),
     ).toContainEqual(
       expect.objectContaining({
         kind: "terminal_texts_unread",
-        count: 2,
+        count: 4,
         requiresUserAction: false,
       }),
     );
@@ -340,6 +350,7 @@ describe("terminal owner-turn capture (ADR-0467)", () => {
       source: "terminal_prompt",
       provider: "claude",
       ownerTurn: ownerRule,
+      messageId: `msg_${"e".repeat(24)}`,
       precedingAgentTurn: null,
       now: new Date(),
     });

@@ -17,6 +17,7 @@ import {
   readAgentMemory,
   readKnowledgeStore,
   recordAgentMemory,
+  recordOwnerTurn,
 } from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -313,9 +314,20 @@ describe("lervo agent memory record (ADR-0693)", () => {
     expect(refused.stderr.join("")).toContain("agent_memory_invalid");
   });
 
-  it("promotes only the owner's routed correction, and only from the owner's terminal", async () => {
+  it("promotes only the owner's routed correction, from the message the owner sent in the app", async () => {
     const { root } = await repository();
-    const record = async (origin: "owner_feedback" | "agent_record" | "rise", subject: string) => {
+    // What the owner sent in the app; the entry holds a check's wording of it.
+    const said = "Ask me before you merge anything.";
+    await recordOwnerTurn(root, {
+      turn: said,
+      precedingAgentTurn: "I merged #900.",
+      now: new Date(),
+    });
+    const record = async (
+      origin: "owner_feedback" | "agent_record" | "rise",
+      subject: string,
+      workDigest: string | null = null,
+    ) => {
       const storage = await openKnowledgeStoreStorage(root, { home: stateDirectory });
       try {
         return (
@@ -328,7 +340,7 @@ describe("lervo agent memory record (ADR-0693)", () => {
               kind: "feedback",
               text: "Ask before merging.",
               scope: { paths: [], actions: [] },
-              source: { origin, sessionDigest: null, workDigest: null, evidence: [] },
+              source: { origin, sessionDigest: null, workDigest, evidence: [] },
               anchors: [],
               closesOn: [],
               ...(origin === "rise"
@@ -351,19 +363,37 @@ describe("lervo agent memory record (ADR-0693)", () => {
         await storage.close();
       }
     };
-    const routed = await record("owner_feedback", "merge/ask-first");
+    const routed = await record("owner_feedback", "merge/ask-first", sha256(said));
+    // From a message no longer kept, or one the app never numbered.
+    const unkept = await record("owner_feedback", "merge/unkept", sha256("Older words."));
+    const unnumbered = await record("owner_feedback", "merge/unnumbered");
     const agents = await record("agent_record", "merge/own-words");
     const lesson = await record("rise", "merge/team-lesson");
     const owner = {};
-    // A team lesson Lervo never offered as a rule is not promoted either.
-    const unoffered = io(root);
-    expect(
-      await runAgentMemoryPromoteCommand(["promote", lesson, "--json"], unoffered.value, owner),
-    ).toBe(1);
-    expect(JSON.parse(unoffered.stdout.join(""))).toMatchObject({
-      error: { code: "memory_not_owner_feedback" },
-    });
-    // An agent session never promotes, and an agent's own words never become an owner rule.
+    const refused = async (itemId: string, code: string) => {
+      const run = io(root);
+      expect(
+        await runAgentMemoryPromoteCommand(["promote", itemId, "--json"], run.value, owner),
+      ).toBe(1);
+      expect(JSON.parse(run.stdout.join(""))).toMatchObject({ error: { code } });
+    };
+    // An agent's own words, and the team's lesson even once Lervo offered it, are not the owner's.
+    await refused(agents, "memory_not_owner_feedback");
+    const contentHash = (await stored(root)).memory.find(
+      (item) => item.itemId === lesson,
+    )!.contentHash;
+    await mkdir(resolve(root, ".lervo/state/knowledge/agent-memory"), { recursive: true });
+    await writeFile(
+      resolve(root, ".lervo/state/knowledge/agent-memory/offers.json"),
+      JSON.stringify({ schemaVersion: 1, offered: { [lesson]: contentHash } }),
+    );
+    await refused(lesson, "memory_not_owner_words");
+    await refused(unkept, "memory_not_owner_words");
+    await refused(unnumbered, "memory_not_owner_words");
+    // A refusal leaves no notice and queues nothing.
+    expect(await readEffectNotices(root)).toEqual([]);
+    expect(await listQueuedInstructionCaptures(root)).toEqual([]);
+    // An agent session never promotes.
     const fromAgent = io(root);
     expect(
       await runAgentMemoryPromoteCommand(
@@ -373,13 +403,6 @@ describe("lervo agent memory record (ADR-0693)", () => {
       ),
     ).toBe(1);
     expect(JSON.parse(fromAgent.stdout.join(""))).toMatchObject({ error: { code: "owner_only" } });
-    const ownWords = io(root);
-    expect(
-      await runAgentMemoryPromoteCommand(["promote", agents, "--json"], ownWords.value, owner),
-    ).toBe(1);
-    expect(JSON.parse(ownWords.stdout.join(""))).toMatchObject({
-      error: { code: "memory_not_owner_feedback" },
-    });
     // A notice that cannot be written stops the promote before anything is queued.
     vi.mocked(recordEffectNotice).mockRejectedValueOnce(new Error("journal unwritable"));
     const unnoticed = io(root);
@@ -392,11 +415,14 @@ describe("lervo agent memory record (ADR-0693)", () => {
       targets: [routed],
     });
     expect(promoted.stdout.join("")).toContain("as a rule for every agent");
+    // The owner's message is assessed, with the reply it answered, never the entry's wording.
     expect(await listQueuedInstructionCaptures(root)).toEqual([
       expect.objectContaining({
-        ownerTurn: "Ask before merging.",
+        ownerTurn: said,
+        precedingAgentTurn: "I merged #900.",
         conversation: null,
         retained: true,
+        ownerVerified: true,
       }),
     ]);
     const missing = io(root);
@@ -407,19 +433,6 @@ describe("lervo agent memory record (ADR-0693)", () => {
         owner,
       ),
     ).toBe(1);
-    // The same lesson, once Lervo offered it at its current version, is promoted.
-    const offered = io(root);
-    const offeredStorage = await openKnowledgeStoreStorage(root, { home: stateDirectory });
-    const contentHash = (await readAgentMemory(offeredStorage, null)).entries.find(
-      (stored) => stored.itemId === lesson,
-    )!.contentHash;
-    await offeredStorage.close();
-    await mkdir(resolve(root, ".lervo/state/knowledge/agent-memory"), { recursive: true });
-    await writeFile(
-      resolve(root, ".lervo/state/knowledge/agent-memory/offers.json"),
-      JSON.stringify({ schemaVersion: 1, offered: { [lesson]: contentHash } }),
-    );
-    expect(await runAgentMemoryPromoteCommand(["promote", lesson], offered.value, owner)).toBe(0);
     // Retiring is the owner's act too.
     const agentRetires = io(root);
     expect(

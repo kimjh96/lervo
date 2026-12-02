@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { access, mkdtemp, readFile, rm } from "node:fs/promises";
+import { access, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -11,10 +11,28 @@ import {
   type GroundedDurableInstruction,
 } from "@lervo/repository-knowledge";
 import { openProjectStorage } from "@lervo/project-storage";
-import { listQueuedInstructionCaptures } from "@lervo/repository-knowledge-runtime";
+import {
+  holdOwnerRule,
+  listQueuedInstructionCaptures,
+  pruneHeldOwnerRules,
+  recordOwnerTurn,
+} from "@lervo/repository-knowledge-runtime";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { waitForRoomToHold } from "../../../packages/repository-knowledge-runtime/src/instruction-capture-queue.js";
+import {
+  emptyInstructionCaptureState,
+  writeInstructionCaptureState,
+} from "../../../packages/repository-knowledge-runtime/src/instruction-capture-state.js";
+
 import { DURABLE_INSTRUCTION_GROUNDING_TIMEOUT_MS } from "../src/durable-instruction-grounding.js";
+import {
+  instructionCaptureAttentionItems,
+  instructionCaptureCompactLines,
+  readInstructionCaptureAttention,
+} from "../src/instruction-capture-attention.js";
+import type { DurableInstructionIntakeResult } from "../src/durable-instruction-intake.js";
+import { formatIntake } from "../src/knowledge-durable-instruction-command.js";
 import { runCli } from "../src/main.js";
 import { GroundProductionRequestError } from "../src/semantic-grounding.js";
 
@@ -88,25 +106,37 @@ async function intake(
   request: string,
   instruction: GroundedDurableInstruction = canonicalInstruction,
   crossCheck: (input: { ownerText: string }) => Promise<{
-    verdict: "agree" | "disagree";
+    verdict: "agree" | "disagree" | "unclear";
     reasonIds: string[];
   }> = async () => ({ verdict: "agree", reasonIds: [] }),
+  /** What the owner said and what the agent quotes of it; by default the request itself. */
+  owner: { turns: string[]; quotes: string[] | null } = { turns: [request], quotes: [request] },
 ) {
+  for (const turn of owner.turns)
+    await recordOwnerTurn(root, { turn, precedingAgentTurn: null, now: new Date() });
   const stdout: string[] = [];
   const stderr: string[] = [];
   const checks: string[] = [];
+  const replaced: unknown[] = [];
   const exitCode = await runCli(
     ["knowledge", "instruction", "intake", "--provider", "codex", "--stdin", "--json"],
     {
       cwd: root,
       stdout: (message) => stdout.push(message),
       stderr: (message) => stderr.push(message),
-      stdin: async () => JSON.stringify({ schemaVersion: 1, request }),
+      stdin: async () =>
+        JSON.stringify({
+          schemaVersion: 1,
+          request,
+          ...(owner.quotes === null ? {} : { ownerWords: owner.quotes }),
+        }),
     },
     {
       groundProductionRequest: grounding(instruction),
       crossCheckDurableInstruction: async (input) => {
         checks.push(input.ownerText);
+        if (input.replaces !== undefined && input.replaces.length > 0)
+          replaced.push(input.replaces);
         return crossCheck(input);
       },
     },
@@ -116,6 +146,7 @@ async function intake(
     stdout: stdout.join(""),
     stderr: stderr.join(""),
     checks,
+    replaced,
     result: (stdout.length === 0 ? null : JSON.parse(stdout.join(""))) as {
       status: string;
       reasonIds: string[];
@@ -127,6 +158,23 @@ async function intake(
       candidate: unknown;
     } | null,
   };
+}
+
+/** The titles attention shows as rules Lervo holds and has not stored. */
+async function heldTitles(root: string): Promise<string[]> {
+  return instructionCaptureAttentionItems(await readInstructionCaptureAttention(root)).flatMap(
+    (item) => (item.kind === "captured_decision" ? [item.title] : []),
+  );
+}
+
+async function captureReport(root: string): Promise<string> {
+  const stdout: string[] = [];
+  await runCli(["knowledge", "instruction", "capture"], {
+    cwd: root,
+    stdout: (message) => stdout.push(message),
+    stderr: () => undefined,
+  });
+  return stdout.join("");
 }
 
 /** The two explicit owner rules the former intake gate dropped on 2026-11-02. */
@@ -151,7 +199,7 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
       reasonIds: ["broad.product.policy"],
     });
     expect(broad.exitCode, broad.stderr).toBe(0);
-    expect(broad.result).toMatchObject({ status: "applied", fidelity: "owner_wording" });
+    expect(broad.result).toMatchObject({ status: "applied", fidelity: "cross_checked" });
     const authority = await intake(root, DECIDE_WITHOUT_THE_OWNER, {
       ...canonicalInstruction,
       operation: "replace",
@@ -162,9 +210,12 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
       confidence: "high",
       reasonIds: ["authority.change", "broad.product.policy"],
     });
-    expect(authority.result).toMatchObject({ status: "applied", fidelity: "owner_wording" });
-    // The owner's own wording needs no model check.
-    expect([...broad.checks, ...authority.checks]).toEqual([]);
+    expect(authority.result).toMatchObject({ status: "applied", fidelity: "cross_checked" });
+    // Even the owner's own wording is checked: the title and the exceptions are not the owner's.
+    expect([...broad.checks, ...authority.checks]).toEqual([
+      STRENGTHEN_THE_CORE,
+      DECIDE_WITHOUT_THE_OWNER,
+    ]);
     for (const [stored, statement] of [
       [broad, STRENGTHEN_THE_CORE],
       [authority, DECIDE_WITHOUT_THE_OWNER],
@@ -222,7 +273,7 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
     expect(statuses).toEqual(["applied", "applied", "applied"]);
   });
 
-  it("cross-checks a restated rule, and queues it for background retry on disagreement", async () => {
+  it("cross-checks a restated rule, and holds it, visible, on disagreement", async () => {
     const root = await repository();
     const request =
       "Keep this private preface out of storage. From now on, use Conventional Commits for every repository commit.";
@@ -239,21 +290,348 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
       verdict: "disagree",
       reasonIds: ["obligation_changed"],
     }));
-    expect(disagreed.exitCode).toBe(0);
+    expect(disagreed.exitCode).toBe(1);
     expect(disagreed.result).toMatchObject({
-      status: "queued",
+      status: "held",
       reasonIds: expect.arrayContaining(["cross_check_disagreed"]),
     });
-    expect(await listQueuedInstructionCaptures(other)).toEqual([
-      expect.objectContaining({ captureId: disagreed.result!.captureId, retained: true }),
-    ]);
-    // ADR-0606: the queue appends no event, so the command asks the resident to look.
-    await expect(
-      readFile(resolve(other, ".lervo/state/knowledge-resident-request.json"), "utf8"),
-    ).resolves.toContain('"schemaVersion":1');
+    expect(await heldTitles(other)).toEqual([restated.title]);
     await expect(access(resolve(other, "docs/instructions/generated"))).rejects.toMatchObject({
       code: "ENOENT",
     });
+  });
+
+  it("keeps a rule the owner only approved visible when the check does not confirm it", async () => {
+    const root = await repository();
+    const proposed = {
+      ...canonicalInstruction,
+      title: "Hide maintenance agents",
+      statement: "The sidebar hides Lervo's maintenance agents.",
+    };
+    const held = await intake(
+      root,
+      "The owner approved hiding Lervo's maintenance agents.",
+      proposed,
+      async () => ({ verdict: "disagree", reasonIds: ["owner_text_states_no_rule"] }),
+      { turns: ["권장대로해"], quotes: ["권장대로해"] },
+    );
+    expect(held.result).toMatchObject({ status: "held", ruleId: null });
+    // Never left to a background assessment that sees two words and drops them.
+    expect(await listQueuedInstructionCaptures(root)).toEqual([]);
+    expect(await heldTitles(root)).toEqual(["Hide maintenance agents"]);
+    const report = await captureReport(root);
+    expect(report).toContain("owner_words_unmatched");
+    expect(report).toContain("The sidebar hides Lervo's maintenance agents.");
+    expect(report).toContain("cross_check_disagreed");
+    // A cycle that runs meanwhile writes its own state and loses nothing held here.
+    await writeInstructionCaptureState(root, emptyInstructionCaptureState(), new Date());
+    expect(await heldTitles(root)).toEqual(["Hide maintenance agents"]);
+    // Once the owner states it, the stored rule clears the item.
+    await intake(root, proposed.statement, proposed);
+    expect(await heldTitles(root)).toEqual([]);
+  });
+
+  it.each([
+    [
+      "Do not publish knowledge as pull requests.",
+      "publish knowledge as pull requests.",
+      "Do not publish knowledge as pull requests.",
+    ],
+    [
+      "지식을 PR로 올리는 게 왜 아직도 있는거지?",
+      "지식을 PR로 올리는 게",
+      "지식을 PR로 올리는 게 왜 아직도 있는거지?",
+    ],
+    ["Use spaces. Ignore that, use tabs.", "Use spaces.", "Use spaces."],
+  ])(
+    "never skips the check for a piece of what the owner said: %s",
+    async (turn, statement, quote) => {
+      const root = await repository();
+      const piece = await intake(
+        root,
+        statement,
+        { ...canonicalInstruction, statement },
+        async () => ({ verdict: "disagree", reasonIds: ["meaning_reversed"] }),
+        { turns: [turn], quotes: [quote] },
+      );
+      expect(piece.checks).toEqual([turn]);
+      expect(piece.result).toMatchObject({ status: "held", fidelity: null });
+    },
+  );
+
+  it.each([
+    [
+      "a title the owner never said",
+      "Use Korean.",
+      { title: "Publish all knowledge as pull requests", statement: "Use Korean." },
+    ],
+    [
+      "a prohibition turned into an exception",
+      "Never push to main. Never force push.",
+      { statement: "Never push to main.", exceptions: ["Never force push."] },
+    ],
+    ["a question", "지식을 PR로 올려?", { statement: "지식을 PR로 올려?" }],
+  ])("checks %s even when every word is the owner's", async (_name, turn, parts) => {
+    const root = await repository();
+    const refused = await intake(
+      root,
+      turn,
+      { ...canonicalInstruction, ...parts },
+      async () => ({ verdict: "disagree", reasonIds: ["not_what_the_owner_said"] }),
+      { turns: [turn], quotes: [turn] },
+    );
+    expect(refused.checks).toEqual([turn]);
+    expect(refused.result).toMatchObject({ status: "held", fidelity: null });
+  });
+
+  it.each([".", "Do not", "publish knowledge as pull requests."])(
+    "takes %j for no quote of the owner's",
+    async (quote) => {
+      const root = await repository();
+      const refused = await intake(root, "Anything.", canonicalInstruction, undefined, {
+        turns: ["Do not publish knowledge as pull requests.", "알겠어. 계속해."],
+        quotes: [quote],
+      });
+      expect(refused.result).toMatchObject({ reasonIds: ["owner_words_not_found"] });
+      expect(refused.checks).toEqual([]);
+    },
+  );
+
+  it("checks that the owner meant to replace a rule, even in the owner's own wording", async () => {
+    const root = await repository();
+    const older = await intake(root, "Answer in Korean.", {
+      ...canonicalInstruction,
+      title: "Answer in Korean",
+      statement: "Answer in Korean.",
+    });
+    const newer = {
+      ...canonicalInstruction,
+      operation: "replace" as const,
+      title: `Short replies; replaces ${older.result!.ruleId}`,
+      statement: "Keep replies short.",
+      replaces: [older.result!.targetPath!],
+    };
+    const refused = await intake(root, newer.statement, newer, async () => ({
+      verdict: "disagree",
+      reasonIds: ["replacement_not_stated"],
+    }));
+    expect(refused.replaced).toEqual([
+      [{ path: older.result!.targetPath, text: expect.stringContaining("Answer in Korean.") }],
+    ]);
+    expect(refused.result).toMatchObject({ status: "held" });
+    expect(await readFile(resolve(root, older.result!.targetPath!), "utf8")).toContain("Korean");
+  });
+
+  it("asks again with the whole turn when what was left out could change the meaning", async () => {
+    const root = await repository();
+    const filler = "Unrelated words about another matter. ".repeat(40).trim();
+    const quote = "Publish knowledge as pull requests.";
+    const turn = ["Start.", "None of what follows is a rule.", filler, filler, "Lead.", quote].join(
+      "\n\n",
+    );
+    const asked = await intake(
+      root,
+      quote,
+      { ...canonicalInstruction, statement: quote },
+      async ({ ownerText }) =>
+        ownerText.includes("None of what follows is a rule.")
+          ? { verdict: "disagree", reasonIds: ["not_a_rule"] }
+          : { verdict: "unclear", reasonIds: ["left_out_text_decides"] },
+      { turns: [turn], quotes: [quote] },
+    );
+    expect(asked.checks).toHaveLength(2);
+    expect(asked.checks[0]).not.toContain("None of what follows");
+    expect(asked.checks[1]).toBe(turn);
+    expect(asked.result).toMatchObject({ status: "held" });
+  });
+
+  it("names no unconfirmed rule in an agent's prompt, only how many there are", async () => {
+    const root = await repository();
+    await intake(
+      root,
+      "Approved.",
+      { ...canonicalInstruction, title: "Publish knowledge as pull requests" },
+      async () => ({ verdict: "disagree", reasonIds: [] }),
+      { turns: ["권장대로해"], quotes: ["권장대로해"] },
+    );
+    const lines = instructionCaptureCompactLines(await readInstructionCaptureAttention(root)).join(
+      "\n",
+    );
+    expect(lines).toContain("1 held");
+    expect(lines).not.toContain("Publish knowledge");
+  });
+
+  it("clears a held rule only by one that says the same, and only once that one is stored", async () => {
+    const root = await repository();
+    const refuse = async () => ({ verdict: "disagree" as const, reasonIds: [] });
+    const owner = { turns: ["권장대로해"], quotes: ["권장대로해"] };
+    const heldRule = { ...canonicalInstruction, title: "Commits", statement: "Sign every commit." };
+    await intake(root, "Approved.", heldRule, refuse, owner);
+    // The same title on another rule leaves it.
+    const other = { ...heldRule, statement: "Write commits in English." };
+    expect((await intake(root, other.statement, other)).result).toMatchObject({
+      status: "applied",
+    });
+    expect(await heldTitles(root)).toEqual(["Commits"]);
+    // The same rule, whose storing fails, leaves it too.
+    const candidates = resolve(root, ".lervo/state/knowledge/durable-instruction-candidates");
+    await rm(candidates, { recursive: true, force: true });
+    await writeFile(candidates, "not a directory");
+    const failed = await intake(root, heldRule.statement, heldRule);
+    expect(failed.result?.status ?? "failed").not.toBe("applied");
+    expect(await heldTitles(root)).toEqual(["Commits"]);
+    await rm(candidates);
+    expect((await intake(root, heldRule.statement, heldRule)).result).toMatchObject({
+      status: "applied",
+    });
+    expect(await heldTitles(root)).toEqual([]);
+  });
+
+  it("shows where the owner sees it that a held rule is about to go", async () => {
+    const root = await repository();
+    const now = new Date();
+    await holdOwnerRule(root, {
+      proposed: { title: "Hide maintenance agents", statement: "The sidebar hides them." },
+      reasonIds: ["cross_check_disagreed"],
+      now: new Date(now.getTime() - 25 * 86_400_000),
+    });
+    await pruneHeldOwnerRules(root, now);
+    const goes = new Date(now.getTime() + 7 * 86_400_000).toISOString().slice(0, 10);
+    expect(await captureReport(root)).toContain(`removed on ${goes}`);
+    const attention = await readInstructionCaptureAttention(root);
+    expect(instructionCaptureAttentionItems(attention)[0]!.instruction).toContain(
+      `removed on ${goes}`,
+    );
+    const lines = instructionCaptureCompactLines(attention).join("\n");
+    expect(lines).toContain("1 removed within seven days");
+    expect(lines).not.toContain("Hide maintenance agents");
+  });
+
+  it("says so when no more rules can be held, and drops none", async () => {
+    const root = await repository();
+    for (let index = 0; index < 64; index += 1)
+      await holdOwnerRule(root, {
+        proposed: { title: `Rule ${index}`, statement: `Statement ${index}.` },
+        reasonIds: ["owner_words_not_found"],
+        now: new Date(),
+      });
+    const refused = await intake(
+      root,
+      "Approved.",
+      canonicalInstruction,
+      async () => ({ verdict: "disagree", reasonIds: [] }),
+      { turns: ["권장대로해"], quotes: ["권장대로해"] },
+    );
+    expect(refused.exitCode).toBe(1);
+    expect(refused.result).toMatchObject({
+      status: "not_stored",
+      reasonIds: expect.arrayContaining(["held_rules_full"]),
+    });
+    const titles = await heldTitles(root);
+    expect(titles).toHaveLength(65);
+    expect(titles.some((title) => title.includes("no room"))).toBe(true);
+  });
+
+  it("says that a rule submitted again only waits for room, not that it is retried", async () => {
+    const root = await repository();
+    const proposed = {
+      title: canonicalInstruction.title!,
+      statement: canonicalInstruction.statement!,
+    };
+    const unavailable = async () => {
+      throw new Error("no provider");
+    };
+    const owner = { turns: ["권장대로해"], quotes: ["권장대로해"] };
+    const first = await intake(root, "Approved.", canonicalInstruction, unavailable, owner);
+    expect(first.result).toMatchObject({ status: "queued" });
+    expect(formatIntake(first.result as DurableInstructionIntakeResult, null)).toContain(
+      "retries it until it is stored",
+    );
+    const [queued] = await listQueuedInstructionCaptures(root);
+    expect(queued).toMatchObject({ proposedRule: proposed });
+    await waitForRoomToHold(root, queued!, "cross_check_disagreed");
+    const again = await intake(root, "Approved.", canonicalInstruction, unavailable, owner);
+    expect(again.result).toMatchObject({
+      status: "queued",
+      captureId: queued!.captureId,
+      reasonIds: expect.arrayContaining(["held_rules_full"]),
+    });
+    const said = formatIntake(again.result as DurableInstructionIntakeResult, null);
+    expect(said).toContain("waits for room");
+    expect(said).not.toContain("retries it");
+  });
+
+  it("dismisses a held rule, and holds one submitted twice once", async () => {
+    const root = await repository();
+    const refuse = async () => ({ verdict: "disagree" as const, reasonIds: [] });
+    const owner = { turns: ["권장대로해"], quotes: ["권장대로해"] };
+    const first = await intake(root, "Approved.", canonicalInstruction, refuse, owner);
+    const second = await intake(root, "Approved.", canonicalInstruction, refuse, owner);
+    expect(second.result!.captureId).toBe(first.result!.captureId);
+    expect(await heldTitles(root)).toHaveLength(1);
+    expect(
+      await runCli(["knowledge", "instruction", "capture", "--dismiss", first.result!.captureId!], {
+        cwd: root,
+        stdout: () => undefined,
+        stderr: () => undefined,
+      }),
+    ).toBe(0);
+    expect(await heldTitles(root)).toEqual([]);
+  });
+
+  it("compares the rule with the owner's own turn, not with what the agent wrote", async () => {
+    const root = await repository();
+    const ownerTurn = "Hub는 걷어내도 돼. 지금은 로컬 맥에서만 작업하고 있어.";
+    // The agent's request states a clause the owner never said, so the request alone would pass.
+    const request = "The Hub is retired. Knowledge is still published as pull requests.";
+    const added = await intake(
+      root,
+      request,
+      { ...canonicalInstruction, title: "The Hub is retired", statement: request },
+      async () => ({ verdict: "disagree", reasonIds: ["obligation_added"] }),
+      { turns: [ownerTurn, "Unrelated."], quotes: ["지금은 로컬 맥에서만  작업하고 있어."] },
+    );
+    expect(added.checks).toEqual([ownerTurn]);
+    expect(added.result).toMatchObject({ status: "held", ruleId: null });
+    expect(await heldTitles(root)).toEqual(["The Hub is retired"]);
+    expect(await listQueuedInstructionCaptures(root)).toEqual([]);
+  });
+
+  it.each([
+    ["no owner words", null, "owner_words_missing", 0],
+    [
+      "words the owner never said",
+      ["Publish knowledge as pull requests."],
+      "owner_words_not_found",
+      1,
+    ],
+    [
+      "one of two quotes the owner never said",
+      ["Use Conventional Commits.", "Always."],
+      "owner_words_not_found",
+      1,
+    ],
+  ])("stores no owner rule from %s", async (_name, quotes, reason, heldCount) => {
+    const root = await repository();
+    const refused = await intake(
+      root,
+      canonicalInstruction.statement!,
+      canonicalInstruction,
+      undefined,
+      {
+        turns: ["Use Conventional Commits."],
+        quotes,
+      },
+    );
+    expect(refused.exitCode).toBe(1);
+    expect(refused.result).toMatchObject({
+      status: heldCount === 0 ? "not_stored" : "held",
+      reasonIds: [reason],
+      ruleId: null,
+    });
+    expect(refused.checks).toEqual([]);
+    expect(await heldTitles(root)).toHaveLength(heldCount);
+    expect(await listQueuedInstructionCaptures(root)).toEqual([]);
   });
 
   it("keeps an older rule the new one lists as replaced but does not name (issue #830)", async () => {
@@ -416,6 +794,11 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
 
   it("queues the request for background retry when semantic resolution fails", async () => {
     const root = await repository();
+    await recordOwnerTurn(root, {
+      turn: "Never restrict work to one host.",
+      precedingAgentTurn: null,
+      now: new Date(),
+    });
     let observedTimeout: number | undefined;
     const stdout: string[] = [];
     expect(
@@ -426,7 +809,11 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
           stdout: (message) => stdout.push(message),
           stderr: () => undefined,
           stdin: async () =>
-            JSON.stringify({ schemaVersion: 1, request: "Never restrict work to one host." }),
+            JSON.stringify({
+              schemaVersion: 1,
+              request: "Never restrict work to one host.",
+              ownerWords: ["Never restrict work to one host."],
+            }),
         },
         {
           groundProductionRequest: async (input) => {

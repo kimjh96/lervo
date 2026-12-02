@@ -13,7 +13,7 @@ The same assessment also returns `planItems`: the work the exchange leaves open,
 
 ## Cross-check before storage
 
-The assessment call writes a normalized rule. When its statement and exceptions are not the owner's own words, a second governed no-capability call checks it in a fresh session (`durable_instruction_cross_check`, usage stage `instruction_cross_check`). The check sees the owner turn, the preceding agent turn, and the proposed rule, never repository files. For a rule the owner stated (`authority: explicit_user`), it checks fidelity. For an inferred rule, it also checks that the turn establishes the rule for future work.
+The assessment call writes a normalized rule. A second governed no-capability call checks it in a fresh session (`durable_instruction_cross_check`, usage stage `instruction_cross_check`). The check sees the owner turn, the preceding agent turn, and the proposed rule, never repository files. For a rule the owner stated (`authority: explicit_user`), it checks fidelity. For an inferred rule, it also checks that the turn establishes the rule for future work.
 
 - `agree`: the candidate is stored and applied in the next owner cycle.
 - `disagree`: nothing is stored. A held `cross_check_disagreement` entry records the rejection as Lervo debt.
@@ -28,7 +28,7 @@ Non-owner hosts assess local turns and exchange candidates, but never apply them
 
 ## Held items are Lervo debt
 
-`decision` entries (owner decisions Lervo has not documented yet) and `cross_check_disagreement` entries project as `captured_decision` attention with state `lervo_debt`, `heldKind`, and `requiresUserAction: false`. `rule_needs_clarification` is no longer written; older state that holds it projects as `cross_check_disagreement`. `lervo knowledge instruction capture --dismiss <capture-id>` clears an item.
+`decision` entries (owner decisions Lervo has not documented yet), `cross_check_disagreement` entries, and `owner_words_unmatched` entries ([rules an agent submitted](../execution/events-and-privacy/knowledge-and-terminal-integration/durable-instruction-intake.md#held-rules) that the owner's words did not confirm, shown with `heldKind: cross_check_disagreement`) project as `captured_decision` attention with state `lervo_debt`, `heldKind`, and `requiresUserAction: false`. `rule_needs_clarification` is no longer written; older state that holds it projects as `cross_check_disagreement`. `lervo knowledge instruction capture --dismiss <capture-id>` clears an item.
 
 ## Contract
 
