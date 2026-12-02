@@ -30,12 +30,10 @@ import { readWakeChannelAttention } from "./wake-channel-attention.js";
 import { observeCliResidents } from "./cli-resident-inspection.js";
 import { roomRoutingPath } from "./room-routing-store.js";
 import { readRoomRoutingAttention } from "./room-exchange-attention.js";
+import { readWorkAttention } from "./work-attention.js";
 import { readRoomSendsAttention } from "./room-sends-attention.js";
 import { roomSendsDirectory } from "./room-sends.js";
 import { readForeignWorktrees } from "./workspace-worktree-attention.js";
-import { readCommitmentGateAttention } from "./commitment-gate-attention.js";
-import { readCapturedWakeMisses } from "./captured-wake-attention.js";
-import { readAllCommitmentDeliveryFailures } from "./commitment-delivery-attention.js";
 import {
   conversationCleanupReportPath,
   readConversationCleanupReport,
@@ -112,12 +110,10 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       roomSends,
       foreignWorktrees,
       skippedGitHooks,
-      unreadableLaunchRecordsGate,
-      capturedWakeMisses,
-      commitmentDeliveryFailures,
       agentMemoryUnattributed,
       conversationCleanup,
       knowledgeProposals,
+      work,
     ] = await Promise.all([
       input.cachedSourcesOnly
         ? readHealthWorkstream(storage)
@@ -148,17 +144,12 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       readRoomSendsAttention(roomSendsDirectory(), observedAt).catch(() => null),
       readForeignWorktrees(input.repositoryRoot, storage.manifest.projectId),
       readSkippedKnowledgeGitHooks(input.repositoryRoot),
-      Promise.resolve().then(
-        () => readCommitmentGateAttention(storage.events, observedAt),
-        () => null,
-      ),
-      readCapturedWakeMisses(input.repositoryRoot).catch(() => null),
-      readAllCommitmentDeliveryFailures(input.repositoryRoot).catch(() => null),
       readAgentMemoryUnattributed(input.repositoryRoot).catch(() => null),
       readConversationCleanupReport(conversationCleanupReportPath()).catch(() => null),
       readKnowledgeProposalAttention(input.repositoryRoot, checkoutRoot, observedAt).catch(
         () => null,
       ),
+      readWorkAttention(storage, observedAt),
     ]);
     const workstream = workstreamObservation.snapshot;
     const workstreamFreshness =
@@ -209,10 +200,8 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       knowledgeProposals,
       staleGitIndexLock: gitIndexLock,
       ...roomRouting,
+      ...work,
       roomSends,
-      unreadableLaunchRecordsGate,
-      capturedWakeMisses,
-      commitmentDeliveryFailures,
       foreignWorktrees,
       skippedGitHooks,
       agentMemoryUnattributed,

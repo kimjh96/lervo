@@ -1,3 +1,4 @@
+import { workRecordEventSchemaVersion } from "@lervo/event-contract";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   AGENT_MEMORY_WITHDRAWN_TEXT,
@@ -11,6 +12,7 @@ import {
   type AgentMemoryEntry,
   type AgentMemoryEvidence,
   type AgentMemoryKind,
+  provesResult,
 } from "@lervo/repository-knowledge";
 
 import { readKnowledgeContent, readKnowledgeStore, writeKnowledge } from "./knowledge-store.js";
@@ -32,6 +34,9 @@ export type AgentMemoryEvidenceCheck = (
 
 export type AgentMemoryErrorCode =
   | "agent_memory_invalid"
+  | "agent_memory_wait_retired"
+  /** Work records say who does what now (ADR-0700); an old commitment moves, and none is added. */
+  | "agent_memory_commitment_retired"
   /** Named evidence that does not exist. */
   | "agent_memory_evidence_missing"
   /** Evidence a check could not finish; the entry waits for a check that can. */
@@ -77,9 +82,26 @@ function describe(evidence: AgentMemoryEvidence): string {
   }
 }
 
-async function checkEvidence(entry: AgentMemoryEntry, check: AgentMemoryEvidenceCheck) {
+/**
+ * Checks the entry's evidence. A pull request is text, never checked (ADR-0700), and shows no
+ * result; an entry that already stood on one is kept through a rewrite with the same evidence.
+ */
+async function checkEvidence(
+  entry: AgentMemoryEntry,
+  stored: AgentMemoryEntry | null,
+  check: AgentMemoryEvidenceCheck,
+) {
+  const checkable = entry.source.evidence.filter(({ kind }) => kind !== "pull_request");
+  const kept =
+    stored !== null &&
+    canonicalJson(stored.source.evidence) === canonicalJson(entry.source.evidence);
+  if (entry.kind === "result" && !kept && !checkable.some(provesResult))
+    throw new AgentMemoryError(
+      "agent_memory_evidence_missing",
+      "A pull request does not show a result; name a commit, a tag, or a done plan item.",
+    );
   const verdicts = await Promise.all(
-    entry.source.evidence.map(async (evidence) => ({
+    checkable.map(async (evidence) => ({
       evidence,
       ...(await check(evidence, entry.kind)),
     })),
@@ -110,6 +132,16 @@ function sameEntry(stored: AgentMemoryEntry, entry: AgentMemoryEntry, keepsHold:
     delete right.heldAgainstCanon;
   }
   return canonicalJson(left) === canonicalJson(right);
+}
+
+/** From here every process refuses to write a commitment (ADR-0700, "Moving old records"). */
+function workRecordsWritten(storage: KnowledgeStoreStorage): boolean {
+  return (storage.writableEventSchemaVersion ?? 1) >= workRecordEventSchemaVersion;
+}
+
+/** What Lervo read out of a turn never ends a commitment: that is the agent's own word. */
+function readFromTurn(entry: AgentMemoryEntry): boolean {
+  return entry.source.origin === "turn_capture" || entry.source.origin === "observed";
 }
 
 /** A `decision` that ends the giver's open commitment by handing it to another agent (ADR-0696). */
@@ -191,8 +223,18 @@ export async function recordAgentMemory(
   const { entry } = input;
   const problem = agentMemoryEntryProblem(entry);
   if (problem !== null) throw new AgentMemoryError("agent_memory_invalid", problem);
-  await checkEvidence(entry, input.checkEvidence);
+  if (entry.kind === "commitment" && workRecordsWritten(storage))
+    throw new AgentMemoryError(
+      "agent_memory_commitment_retired",
+      "A commitment is a work record now; nothing was recorded.",
+    );
   const itemId = agentMemoryEntryItemId(entry);
+  const before = readKnowledgeStore(storage).items.get(itemId);
+  const earlier =
+    before === undefined
+      ? null
+      : parseAgentMemoryEntry(await readKnowledgeContent(storage, before.contentHash));
+  await checkEvidence(entry, earlier, input.checkEvidence);
   const ledger = readKnowledgeStore(storage);
   const current = ledger.items.get(itemId);
   if (input.expectedContentHash !== undefined && current?.contentHash !== input.expectedContentHash)
@@ -219,7 +261,7 @@ export async function recordAgentMemory(
       stored !== null &&
       stored.kind === "commitment" &&
       (stored.dormant ?? null) === null &&
-      (entry.kind === "decision" || entry.kind === "feedback")
+      (entry.kind === "decision" || entry.kind === "feedback" || readFromTurn(entry))
     ) {
       if (input.handoff === undefined)
         throw new AgentMemoryError(

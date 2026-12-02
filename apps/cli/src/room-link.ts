@@ -2,7 +2,6 @@
 import type { HostedDecodedEvent } from "@lervo/adapter-contract";
 
 import { ClaimLines } from "./claim-lines.js";
-import { takenLines, type TakeCommitmentNotices } from "./room-commitment-lines.js";
 import type { ConversationNote } from "./conversation-notes.js";
 import type { RoomEvent } from "./room-events.js";
 import type { RoomKept, RoomOutput } from "./room-link-ports.js";
@@ -61,10 +60,6 @@ export class RoomLink {
     /** Absent, the room keeps nothing across a restart, as before. */
     kept?: RoomKept,
     checks?: Omit<TurnCheckRetryPorts, "deliver">,
-    /** The `Stop` gate's lines for a finished turn (ADR-0696); absent, none are shown. */
-    private readonly commitmentNotices?: TakeCommitmentNotices,
-    /** Told each time a session's turn ends, as event resume is (ADR-0696 part 2). */
-    private readonly turnEnded?: (sessionId: string) => void,
   ) {
     this.checks =
       checks === undefined
@@ -312,7 +307,7 @@ export class RoomLink {
       if (turnEnded(events)) this.track(this.look(undefined, null));
       return { events };
     }
-    const { later, lines, ...routed } = this.routed(sessionId, events);
+    const { later, ...routed } = this.routed(sessionId, events);
     const carried = (more: readonly RoomOutput[]): RoomOutput => ({
       events: [
         ...(this.sends?.late(sessionId) ?? []),
@@ -324,10 +319,10 @@ export class RoomLink {
         ...more.flatMap((item) => item.deliveries ?? []),
       ]),
     });
-    if (later.length === 0 && lines === null) return carried([]);
+    if (later.length === 0) return carried([]);
     // A claim another process held stays open when that process ended: the turn is read back.
-    const settled = Promise.all([...later, ...(lines === null ? [] : [lines])]).then((more) => {
-      if (later.length > 0) this.track(this.look(sessionId, "finished"));
+    const settled = Promise.all(later).then((more) => {
+      this.track(this.look(sessionId, "finished"));
       return carried(more);
     });
     return { events: routed.events, settled };
@@ -340,10 +335,8 @@ export class RoomLink {
     events: readonly HostedDecodedEvent[];
     deliveries: RoomDelivery[];
     later: Promise<RoomOutput>[];
-    /** The `Stop` gate's lines a finished turn shows, read off the decoder's path. */
-    lines: Promise<RoomOutput> | null;
   } {
-    const observed = { ...this.router.observe(sessionId, events), lines: null };
+    const observed = this.router.observe(sessionId, events);
     const agentId = this.router.agentOf(sessionId);
     // The lines of the claims Lervo stopped or deferred follow the calls they concern.
     const routed = {
@@ -354,7 +347,6 @@ export class RoomLink {
     };
     const ended = turnEnded(events);
     if (ended && this.checks !== undefined) this.track(this.checks.ended(sessionId));
-    if (ended) this.turnEnded?.(sessionId);
     // A turn that ended before its conversation loaded waits for it, so the load is tried again.
     // A delivered turn that ended without a message this process followed is read back.
     if (ended && this.router.hasLate(sessionId)) void this.refresh(sessionId);
@@ -371,16 +363,7 @@ export class RoomLink {
       events: [...routed.events, ...started.events],
       deliveries: [...routed.deliveries, ...started.deliveries],
       later: sent === undefined ? routed.later : [...routed.later, sent],
-      lines: this.gateLines(sessionId, agentId),
     };
-  }
-
-  /** The `Stop` gate's notices for the session's agent here, as room lines; never rejects. */
-  private gateLines(sessionId: string, agentId: string): Promise<RoomOutput> | null {
-    const take = this.commitmentNotices;
-    if (take === undefined) return null;
-    const agent = this.router.nameOf(sessionId, agentId) ?? agentId;
-    return takenLines(take(agentId, this.router.conversationOf(sessionId)), agent, this.router);
   }
 }
 

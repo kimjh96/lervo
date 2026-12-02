@@ -12,6 +12,7 @@ describe("two owners never hold one record (ADR-0700)", () => {
     const change = (worker: typeof orin): WorkChange => ({
       record: { ...copy, revision: copy.revision + 1, worker, with: worker },
       cause: "assigned",
+      by: yuna,
     });
     const ledger = foldWorkLedger(
       [
@@ -31,6 +32,7 @@ describe("two owners never hold one record (ADR-0700)", () => {
     const late: WorkChange = {
       record: { ...ended, revision: ended.revision + 1, state: "open", with: juno, worker: juno },
       cause: "handed",
+      by: yuna,
     };
     const ledger = foldWorkLedger([{ type: "plan.work.changed", payload: late }], room.ledger);
     expect(ledger.records.get(root)).toEqual(ended);
@@ -189,7 +191,7 @@ describe("no work disappears (ADR-0700)", () => {
     expect(room.calls()).toEqual([`yuna:${root}`]);
     room.end(yuna, root);
     expect(room.record(one).state).toBe("done");
-    expect(room.record(root)).toMatchObject({ with: yuna, again: false, problem: false });
+    expect(room.record(root)).toMatchObject({ with: yuna, again: false, urgent: false });
     room.done(haru, two);
     expect(room.calls()).toEqual([`yuna:${root}`]);
   });
@@ -294,11 +296,18 @@ describe("questions and reviews (ADR-0700)", () => {
     const room = new Room();
     const root = room.owner(yuna);
     const work = room.given(yuna, juno, root);
-    const review = room.given(juno, orin, work);
+    const review = room.review(juno, orin, work, work);
     room.done(orin, review, first, "approve");
     room.end(juno, work, { changedFiles: true });
-    expect(room.done(juno, work, second)).toMatchObject({ code: "work_not_approved" });
-    expect(room.done(juno, work, first).ok).toBe(true);
+    room.done(juno, work, second);
+    room.calls();
+    room.end(yuna, root);
+    expect(room.record(work).state).toBe("open");
+    room.send(yuna, work);
+    room.done(juno, work, first);
+    room.calls();
+    room.end(yuna, root);
+    expect(room.record(work).state).toBe("done");
   });
 
   it("sends work back and forth between two workers at most once with nothing new", () => {
@@ -325,15 +334,17 @@ describe("the owner's stop and usage limits (ADR-0700)", () => {
   it("starts nothing for a stopped agent in that conversation until the owner writes there", () => {
     const { room, root, work } = stopped();
     room.end(juno, work, { ending: { kind: "stopped" } });
-    expect(room.record(work)).toMatchObject({ with: juno, again: false });
+    expect(room.record(work)).toMatchObject({ with: OWNER, stopped: juno });
     expect(room.calls()).toEqual([]);
     room.given(yuna, juno, root, "later");
     expect(room.calls()).toEqual([]);
     const elsewhere = agent("juno", "wsp_other");
     const other = room.given(yuna, elsewhere, root, "elsewhere");
     expect(room.calls()).toEqual([`juno:${other}`]);
-    room.owner(juno);
-    expect(room.calls()).toContain(`juno:${work}`);
+    const message = room.owner(juno);
+    expect(room.calls()).toEqual([]);
+    room.answeredByOwner(juno, work, message);
+    expect(room.calls()).toEqual([`juno:${work}`]);
   });
 
   it("keeps the stop when a result under the stopped work arrives", () => {

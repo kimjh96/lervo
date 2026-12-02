@@ -45,11 +45,17 @@ export class TurnPushLink {
     private readonly write: (line: string) => void,
   ) {}
 
+  /** Answers `turns.watch` and `turns.report`. */
+  async answer(request: Readonly<Record<string, unknown>>): Promise<object> {
+    return request.kind === "turns.watch" ? this.watching(request) : this.reported(request);
+  }
+
   /** Answers `turns.watch`; the turns that already wait may be written before the answer. */
-  watching(sessions: WatchedSessions): object {
+  watching(request: Readonly<Record<string, unknown>>): object {
+    const { running, unknown } = request as unknown as WatchedSessions;
     if (this.start === undefined)
       throw new CommandFailure("command_unsupported", "This core starts no turns by itself.");
-    this.watch ??= this.start((turns) => this.push(turns), sessions);
+    this.watch ??= this.start((turns) => this.push(turns), { running, unknown });
     return {};
   }
 

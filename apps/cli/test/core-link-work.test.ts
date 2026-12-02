@@ -1,0 +1,190 @@
+import type {
+  HostedDecodedEvent,
+  HostedStreamDecoder,
+  HostedTurnEnd,
+} from "@lervo/adapter-contract";
+import { describe, expect, it } from "vitest";
+
+import { type CoreLinkHandlers, CoreLinkServer } from "../src/core-link-server.js";
+import type { RoomDelivery } from "../src/room-delivery.js";
+import type { WorkLink } from "../src/work-link.js";
+
+const TURN: RoomDelivery = {
+  deliveryId: `wrk_${"a".repeat(24)}_1`,
+  workspaceId: "wsp_room",
+  agentId: "agt_juno",
+  sessionId: null,
+  text: "work",
+};
+const base64 = (text: string) => Buffer.from(text).toString("base64");
+const finished: HostedDecodedEvent = { kind: "status", event: "turn_finished" };
+const says = (text: string): HostedDecodedEvent => ({
+  kind: "item",
+  content: { kind: "agent_message", text } as never,
+  createdAtMs: 1,
+});
+
+/** A server with a decoder the test scripts and a work link that writes down what it hears. */
+async function serve(
+  requests: readonly Record<string, unknown>[],
+  outputs: {
+    readonly events: HostedDecodedEvent[];
+    readonly ends?: HostedTurnEnd[];
+    readonly background?: { kind: string }[] | null;
+  }[] = [],
+  notices = false,
+) {
+  const did: string[] = [];
+  const written: Record<string, unknown>[] = [];
+  const left = [...outputs];
+  let now = left[0];
+  const decoder = {
+    send: (text: string) => ({
+      input: new Uint8Array(),
+      events: [{ kind: "item", content: { kind: "user_message", text }, createdAtMs: 1 }],
+    }),
+    output: () => {
+      now = left.shift();
+      return now?.events ?? [];
+    },
+    takeTurnEnds: () => now?.ends ?? [],
+    takeBackground: () => now?.background ?? null,
+    interrupt: () => ({ input: new Uint8Array(), events: [] }),
+  } as unknown as HostedStreamDecoder;
+  const work = {
+    sent: (sessionId: string, deliveryId: string | undefined, owner: boolean) =>
+      did.push(`sent ${sessionId} ${deliveryId ?? "-"} ${owner ? "owner" : "agent"}`),
+    output: async (
+      sessionId: string,
+      _events: unknown,
+      ends: HostedTurnEnd[],
+      tasks: number | null,
+    ) => {
+      did.push(`output ${sessionId} ${ends.map(({ kind }) => kind).join(",")} ${tasks ?? "-"}`);
+      return ends.length > 0 ? [TURN] : [];
+    },
+    stop: async (sessionId: string) => {
+      did.push(`stop ${sessionId}`);
+      return sessionId !== "s9";
+    },
+    exited: (sessionId: string) => did.push(`exited ${sessionId}`),
+    watch: () => ({ reported: async () => true, stop: () => undefined }),
+  } as unknown as WorkLink;
+  const handlers = {
+    createDecoder: () => decoder,
+    loadRoomContext: async () => ({
+      workspaceId: "wsp_room",
+      projectId: "prj_one",
+      agentId: "agt_yuna",
+      team: [
+        { agentId: "agt_yuna", displayName: "Yuna", roleName: "Owner" },
+        { agentId: "agt_juno", displayName: "Juno", roleName: "Engineer" },
+      ],
+      sessions: new Map([
+        ["agt_yuna", "s1"],
+        ["agt_juno", "s2"],
+      ]),
+    }),
+    recordSessionExit: async () => ({}),
+    recordTurnUsage: async () => "recorded",
+    workLink: (notice: (sessionId: string, code: string) => void) => {
+      if (notices) notice("s1", "work_message_unrecorded");
+      return work;
+    },
+  } as unknown as CoreLinkHandlers;
+  const server = new CoreLinkServer(handlers, (line) => written.push(JSON.parse(line)));
+  await server.serve(
+    (async function* () {
+      yield `${JSON.stringify({ kind: "decoder.open", id: 1, decoderId: "d1", provider: "claude", sessionId: "s1", deliveries: true })}\n`;
+      for (const [at, request] of requests.entries()) {
+        await new Promise((settle) => setTimeout(settle, 5));
+        yield `${JSON.stringify({ id: at + 2, ...request })}\n`;
+      }
+    })(),
+  );
+  return { did, written, answers: written.filter(({ kind }) => kind === "decoder.decoded") };
+}
+const output = { kind: "decoder.output", decoderId: "d1", data: base64("x") };
+
+describe("the core link and work records (ADR-0700)", () => {
+  it("tells the owner's words from a call and from an older delivered turn", async () => {
+    const { did } = await serve([
+      { kind: "decoder.send", decoderId: "d1", text: "Please do this." },
+      { kind: "decoder.send", decoderId: "d1", text: "x", deliveryId: TURN.deliveryId },
+      { kind: "decoder.send", decoderId: "d1", text: "[Lervo room] From Juno (Engineer):\nhello" },
+    ]);
+    expect(did).toEqual(["sent s1 - owner", `sent s1 ${TURN.deliveryId} agent`, "sent s1 - agent"]);
+  });
+
+  it("passes on how a turn ended, and answers with the turns that are due", async () => {
+    const { did, answers } = await serve(
+      [output, output],
+      [
+        { events: [says("working")] },
+        { events: [says("done"), finished], ends: [{ kind: "normal" }] },
+      ],
+    );
+    expect(did).toEqual(["output s1  -", "output s1 normal -"]);
+    expect(answers.at(-1)!.deliveries).toEqual([TURN]);
+    expect(answers.at(-2)!.deliveries ?? []).toEqual([]);
+  });
+
+  it("calls nobody for a name in an agent's text", async () => {
+    const { answers } = await serve(
+      [output],
+      [{ events: [says("@Juno thanks, nothing to do."), finished] }],
+    );
+    expect(answers.at(-1)!.deliveries ?? []).toEqual([]);
+  });
+
+  it("counts the commands and subagents that still run, not a watch", async () => {
+    const { did } = await serve(
+      [output, output, output],
+      [
+        {
+          events: [],
+          background: [{ kind: "command" }, { kind: "subagent" }, { kind: "monitor" }],
+        },
+        { events: [], background: [{ kind: "monitor" }] },
+        { events: [], background: null },
+      ],
+    );
+    expect(did).toEqual(["output s1  2", "output s1  0", "output s1  -"]);
+  });
+
+  it("passes on the owner's stop, and a process that ended", async () => {
+    const { did } = await serve([
+      { kind: "decoder.interrupt", decoderId: "d1" },
+      { kind: "session.exited", sessionId: "s1", exitCode: 0 },
+    ]);
+    expect(did).toEqual(["stop s1", "exited s1"]);
+  });
+
+  it("takes a stop once from an app that tells of it, and answers whether it was saved", async () => {
+    const { did, written } = await serve([
+      { kind: "session.stopped", sessionId: "s1" },
+      { kind: "decoder.interrupt", decoderId: "d1" },
+      { kind: "session.stopped", sessionId: "s9" },
+    ]);
+    expect(did).toEqual(["stop s1", "stop s9"]);
+    expect(written.find(({ id }) => id === 2)).toEqual({ kind: "core.result", id: 2, result: {} });
+    expect(written.find(({ id }) => id === 4)).toMatchObject({
+      kind: "core.failed",
+      code: "work_stop_unsaved",
+    });
+  });
+
+  it("shows once, in the conversation, what could not be saved", async () => {
+    const { answers } = await serve([output, output], [{ events: [] }, { events: [] }], true);
+    const lines = answers.map(({ events }) => (events as HostedDecodedEvent[]).length);
+    expect(lines.slice(1)).toEqual([1, 0]);
+    expect(answers[1]!.events).toMatchObject([
+      { kind: "item", content: { kind: "lervo_notice", code: "work_message_unrecorded" } },
+    ]);
+  });
+
+  it("answers the app that asks for turns", async () => {
+    const { written } = await serve([{ kind: "turns.watch", running: [], unknown: [] }]);
+    expect(written.at(-1)).toEqual({ kind: "core.result", id: 2, result: {} });
+  });
+});

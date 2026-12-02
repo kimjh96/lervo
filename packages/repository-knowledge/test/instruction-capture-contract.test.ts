@@ -256,7 +256,6 @@ describe("instruction capture assessment contract (ADR-0467)", () => {
     const close = (fields: Record<string, unknown>) => ({
       reference: "p1",
       state: "done",
-      pullRequest: null,
       release: null,
       supersededBy: null,
       ...fields,
@@ -265,29 +264,22 @@ describe("instruction capture assessment contract (ADR-0467)", () => {
       parseInstructionCaptureAssessment({
         ...valid,
         closedPlanItems: [
-          close({ pullRequest: 351 }),
-          close({ reference: "p2", release: "v0.43.1" }),
+          close({ release: "v0.43.1" }),
           close({ reference: "p3" }),
-          close({ reference: "p4", pullRequest: 0 }),
           close({ reference: "p5", release: "../v1" }),
           close({ reference: "p6", state: "superseded", supersededBy: "p2" }),
           close({ reference: "p7", state: "superseded", supersededBy: "p7" }),
-          close({ reference: "p33", pullRequest: 1 }),
-          close({ pullRequest: 352 }),
-          { ...close({ reference: "p8", pullRequest: 1 }), commit: "abc" },
-          close({ reference: "p9", pullRequest: 2, release: "v1.0.0" }),
+          close({ reference: "p33", release: "v1.0.0" }),
+          close({ release: "v0.44.0" }),
+          { ...close({ reference: "p8", release: "v1.0.0" }), commit: "abc" },
+          // A pull request is no evidence, beside a release or alone (ADR-0700).
+          { ...close({ reference: "p9", release: "v1.0.0" }), pullRequest: 2 },
+          { ...close({ reference: "p10" }), pullRequest: 351 },
         ],
       }).closedPlanItems,
     ).toEqual([
-      { reference: "p1", state: "done", pullRequest: 351, release: null, supersededBy: null },
-      { reference: "p2", state: "done", pullRequest: null, release: "v0.43.1", supersededBy: null },
-      {
-        reference: "p6",
-        state: "superseded",
-        pullRequest: null,
-        release: null,
-        supersededBy: "p2",
-      },
+      { reference: "p1", state: "done", release: "v0.43.1", supersededBy: null },
+      { reference: "p6", state: "superseded", release: null, supersededBy: "p2" },
     ]);
     expect(
       parseInstructionCaptureAssessment({ ...valid, closedPlanItems: { all: true } }),

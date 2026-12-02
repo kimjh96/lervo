@@ -4,6 +4,8 @@ import {
   agentMemoryCaptureRequest,
   agentMemoryCrossCheckInstruction,
   agentMemoryCrossCheckRequest,
+  agentMemoryItemId,
+  agentMemorySaidAt,
   parseAgentMemoryCaptureResponse,
   parseAgentMemoryCrossCheckResponse,
   parseAgentMemoryRef,
@@ -32,7 +34,6 @@ import {
   agentMemoryEvidenceOf,
   originGitHubRepository,
   resolveAgentMemoryRefs,
-  resolveAgentMemoryWait,
 } from "./agent-memory-refs.js";
 import {
   AgentMemoryError,
@@ -53,7 +54,7 @@ import { readPlanLedger } from "./plan-ledger-store.js";
  * transcript: plan items it closed become results without a provider; then one governed call
  * proposes entries and a second, independent call checks them against the same turn. Only an
  * entry the check agrees with, whose evidence Lervo verifies, is written. A turn that produced
- * none writes nothing. Then commitments whose `closesOn` fired become results.
+ * none writes nothing.
  */
 export const AGENT_MEMORY_CAPTURE_STAGE = "agent_memory_capture";
 export const AGENT_MEMORY_CROSS_CHECK_STAGE = "agent_memory_cross_check";
@@ -66,8 +67,9 @@ export type AgentMemoryCycleResult =
   | {
       status: "completed";
       captured: number;
+      /** Proposals not written because the agent's own entry says something later. */
+      older: number;
       observed: number;
-      closed: number;
       held: number;
       abandoned: number;
       /** Entries a check against the owner rules held back or released this cycle. */
@@ -86,7 +88,7 @@ interface CycleTools {
 }
 
 type TurnOutcome =
-  | { status: "settled"; captured: number; observed: number }
+  | { status: "settled"; captured: number; older: number; observed: number }
   | { status: "unreadable" }
   | { status: "held"; reason: AgentMemoryHoldReason; stopCycle: boolean };
 
@@ -178,47 +180,63 @@ async function entryOf(
       evidence: (await resolve(proposal.evidence)).map(agentMemoryEvidenceOf),
     },
     anchors: (await resolve(anchorable(proposal.anchors))).map(agentMemoryAnchorOf),
-    closesOn:
-      proposal.kind === "commitment"
-        ? (await resolve(anchorable(proposal.closesOn))).map(agentMemoryAnchorOf)
-        : [],
-    waitsOn:
-      proposal.kind === "commitment" && proposal.waitsOn !== ""
-        ? await resolveAgentMemoryWait(root, proposal.waitsOn, {
-            // The turn's start: an answer or review that arrives during the turn ends the wait.
-            since: turn.startedAt,
-            conversationId: turn.workspaceId,
-            repository,
-          })
-        : null,
+    closesOn: [],
     level: "agent",
+    turnEndedAt: turn.enqueuedAt,
     recordedAt: now.toISOString(),
   };
 }
 
-/** Writes the agreed proposals; an unverifiable one holds the turn, a refused one is dropped. */
+/** Whether the agent's own entry on the subject says something later than `turn` did. */
+async function saidLater(
+  tools: CycleTools,
+  turn: QueuedAgentMemoryTurn,
+  subject: string,
+): Promise<boolean> {
+  // By item, because a lesson that rose from the agent's entry names the same agent and subject.
+  const itemId = agentMemoryItemId(turn.agentId, subject);
+  const { entries } = await readAgentMemory(tools.store, turn.agentId);
+  const current = entries.find((stored) => stored.itemId === itemId);
+  return current !== undefined && agentMemorySaidAt(current.entry) > Date.parse(turn.enqueuedAt);
+}
+
+/** What came of a turn's agreed proposals; what was left out is counted, never dropped silently. */
+interface RecordedProposals {
+  captured: number;
+  /** Not written: the agent's own entry on the subject says something later. */
+  older: number;
+  unverified: boolean;
+}
+
+/**
+ * Writes the agreed proposals; an unverifiable one holds the turn, a refused one is dropped. One on
+ * a subject whose entry is newer than the turn is not written: a turn can wait long.
+ */
 async function recordAgreed(
   root: string,
   tools: CycleTools,
   turn: QueuedAgentMemoryTurn,
   agreed: readonly ProposedAgentMemory[],
   now: Date,
-): Promise<{ captured: number; unverified: boolean }> {
-  let captured = 0;
-  let unverified = false;
+): Promise<RecordedProposals> {
+  const result: RecordedProposals = { captured: 0, older: 0, unverified: false };
   for (const proposal of agreed) {
+    if (await saidLater(tools, turn, proposal.subject)) {
+      result.older += 1;
+      continue;
+    }
     try {
       const recorded = await recordAgentMemory(tools.store, {
         entry: await entryOf(root, tools, turn, proposal, now),
         checkEvidence: tools.checkEvidence,
       });
-      if (recorded.outcome === "recorded") captured += 1;
+      if (recorded.outcome === "recorded") result.captured += 1;
     } catch (error) {
       if (!(error instanceof AgentMemoryError)) throw error;
-      if (error.code === "agent_memory_evidence_unverified") unverified = true;
+      if (error.code === "agent_memory_evidence_unverified") result.unverified = true;
     }
   }
-  return { captured, unverified };
+  return result;
 }
 
 async function observeClosedPlanItems(
@@ -263,11 +281,14 @@ async function captureTurn(
   const observed = await observeClosedPlanItems(tools, turn, read, now);
   // ADR-0693 decisions 4 and 5: what followed for the entries that reached the turn, and the
   // results its reverts undid, once the turn's own entries are written.
-  const settled = async (captured: number, agreed: readonly ProposedAgentMemory[]) => {
+  const settled = async (
+    { captured, older }: Pick<RecordedProposals, "captured" | "older">,
+    agreed: readonly ProposedAgentMemory[],
+  ) => {
     await settleTurnEffects({ store: tools.store, turn, read, agreed, root, now });
-    return { status: "settled" as const, captured, observed };
+    return { status: "settled" as const, captured, older, observed };
   };
-  if (read.reply.trim() === "") return settled(0, []);
+  if (read.reply.trim() === "") return settled({ captured: 0, older: 0 }, []);
   const existing = (await readAgentMemory(tools.store, turn.agentId)).entries;
   const input: AgentMemoryCaptureInput = {
     prompt: read.prompt,
@@ -278,17 +299,17 @@ async function captureTurn(
   const proposed = await propose(context, turn, input);
   if (!Array.isArray(proposed))
     return { status: "held", reason: proposed.held, stopCycle: proposed.stopCycle };
-  if (proposed.length === 0) return settled(0, []);
+  if (proposed.length === 0) return settled({ captured: 0, older: 0 }, []);
   const agreed = await crossCheck(context, turn, input, proposed);
   if (!Array.isArray(agreed))
     return { status: "held", reason: agreed.held, stopCycle: agreed.stopCycle };
   const recorded = await recordAgreed(root, tools, turn, agreed, now);
   if (recorded.unverified)
     return { status: "held", reason: "evidence_unverified", stopCycle: false };
-  return settled(recorded.captured, agreed);
+  return settled(recorded, agreed);
 }
 
-/** One resident cycle of agent memory capture and commitment closure. */
+/** One resident cycle of agent memory capture. */
 export async function runAgentMemoryCycle(
   context: InstructionCaptureContext,
   options: { openStore?: (root: string) => Promise<KnowledgeStoreStorage> } = {},
@@ -310,8 +331,8 @@ export async function runAgentMemoryCycle(
     };
     const result = {
       captured: 0,
+      older: 0,
       observed: 0,
-      closed: 0,
       held: 0,
       abandoned: 0,
       heldAgainstCanon: 0,
@@ -343,6 +364,7 @@ export async function runAgentMemoryCycle(
       if (outcome.status === "unreadable") result.unreadable += 1;
       else {
         result.captured += outcome.captured;
+        result.older += outcome.older;
         result.observed += outcome.observed;
       }
     }
@@ -352,20 +374,13 @@ export async function runAgentMemoryCycle(
       result.heldAgainstCanon = canon.held;
       result.releasedByCanon = canon.released;
     }
-    result.closed = await checkAgentMemoryAnchors({
-      root,
-      store,
-      readPlanLedger: readLedger,
-      checkEvidence: tools.checkEvidence,
-      now,
-    });
+    await checkAgentMemoryAnchors({ root, store, readPlanLedger: readLedger, now });
     // ADR-0693 decision 8: team levels and growth, every 6 hours, unless the provider deferred.
     if (!deferred)
       result.rose = (await riseAgentMemory(context, store).catch(() => ({ rose: 0 }))).rose;
     const idle =
       turns.length === 0 &&
       expired === 0 &&
-      result.closed === 0 &&
       result.rose === 0 &&
       result.heldAgainstCanon + result.releasedByCanon === 0;
     return idle ? { status: "idle" } : { status: "completed", ...result };

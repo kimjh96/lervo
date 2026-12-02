@@ -9,6 +9,8 @@ import {
   type HostedStreamDecoder,
   type HostedTurnInterrupting,
   type HostedTurnActivity,
+  type HostedTurnEnd,
+  type HostedTurnEndReporting,
   type HostedTurnUsage,
   type HostedUsageReporting,
   imageMark,
@@ -68,6 +70,7 @@ export class ClaudeHostedStreamDecoder
     HostedQuestionAnswering,
     HostedBackgroundReporting,
     HostedActivityReporting,
+    HostedTurnEndReporting,
     HostedReceiptReporting
 {
   private readonly decoder = new TextDecoder();
@@ -328,10 +331,12 @@ export class ClaudeHostedStreamDecoder
     // just before it arrived may show as stopped.
     const reason = text(line.terminal_reason);
     const stopped = reason === undefined ? this.interrupting : reason.startsWith("aborted_");
+    const failed = line.subtype !== "success" || line.is_error === true;
     this.interrupting = false;
+    this.signals.turnEnds.ended(stopped, failed);
     if (stopped)
       events.push(this.item({ kind: "lervo_notice", code: "turn_stopped", parameters: {} }));
-    else if (line.subtype !== "success" || line.is_error === true)
+    else if (failed)
       events.push(
         this.item({
           kind: "lervo_notice",
@@ -395,6 +400,10 @@ export class ClaudeHostedStreamDecoder
 
   takeActivity(): HostedTurnActivity | null {
     return this.signals.activity.take();
+  }
+
+  takeTurnEnds(): readonly HostedTurnEnd[] {
+    return this.signals.turnEnds.take();
   }
 
   takeUsage(): HostedTurnUsage[] {

@@ -20,6 +20,7 @@ import { readPlanLedger } from "./plan-ledger-store.js";
 export const WORK_LEDGER_EVENT_TYPES = [
   "plan.work.changed",
   "plan.work.called",
+  "plan.work.undelivered",
   "plan.work.held",
 ] as const;
 const PAGE = 500;
@@ -35,37 +36,52 @@ export class WorkRecordsInactiveError extends Error {
   }
 }
 
-/** The ledger as it was last read from one store, and the event it was read up to. */
-interface Read {
-  readonly ledger: WorkLedger;
-  readonly seq: number;
-}
-const reads = new WeakMap<object, Read>();
+/** The ledger as it was last read, and the event it was read up to; a caller keeps it. */
+export class WorkLedgerRead {
+  private ledger: WorkLedger = EMPTY_WORK_LEDGER;
+  private seq = 0;
 
-/** Reads what is new since the last read from this store, or all of it the first time. */
-export function readWorkLedger(storage: Pick<ProjectStorage, "events">): WorkLedger {
-  let read: Read = reads.get(storage.events) ?? { ledger: EMPTY_WORK_LEDGER, seq: 0 };
-  for (;;) {
-    const page = storage.events.list({
-      afterSeq: read.seq,
-      limit: PAGE,
-      types: WORK_LEDGER_EVENT_TYPES,
-    });
-    if (page.length > 0)
-      read = {
-        ledger: foldWorkLedger(
-          page.map(({ type, payload }) => ({ type, payload }) as unknown as WorkLedgerEvent),
-          read.ledger,
-        ),
-        seq: page.at(-1)!.seq,
-      };
-    if (page.length < PAGE) break;
+  /** Reads what is new, or all of it when the store is not the one that was read before. */
+  of(storage: Pick<ProjectStorage, "events">): WorkLedger {
+    const head = storage.events.latest()?.seq ?? 0;
+    if (head < this.seq) {
+      this.ledger = EMPTY_WORK_LEDGER;
+      this.seq = 0;
+    }
+    for (;;) {
+      const page = storage.events.list({
+        afterSeq: this.seq,
+        limit: PAGE,
+        types: WORK_LEDGER_EVENT_TYPES,
+      });
+      if (page.length === 0) return this.ledger;
+      this.ledger = foldWorkLedger(
+        page.map(({ type, payload }) => ({ type, payload }) as unknown as WorkLedgerEvent),
+        this.ledger,
+      );
+      this.seq = page.at(-1)!.seq;
+      if (page.length < PAGE) return this.ledger;
+    }
   }
-  reads.set(storage.events, read);
-  return read.ledger;
 }
 
-function drafted(
+const reads = new WeakMap<object, WorkLedgerRead>();
+
+/** The ledger of this store. */
+export function readWorkLedger(
+  storage: Pick<ProjectStorage, "events">,
+  read: WorkLedgerRead = readOf(storage),
+): WorkLedger {
+  return read.of(storage);
+}
+
+function readOf(storage: Pick<ProjectStorage, "events">): WorkLedgerRead {
+  const known = reads.get(storage.events) ?? new WorkLedgerRead();
+  reads.set(storage.events, known);
+  return known;
+}
+
+export function workEventDraft(
   storage: ProjectStorage,
   type: EventDraftV22["type"],
   payload: Record<string, unknown>,
@@ -86,7 +102,7 @@ function drafted(
 }
 
 /** A record is a plan item too: the item opens with its first change and closes with its last. */
-function planItemEvents(
+export function workPlanItemEvents(
   storage: ProjectStorage,
   record: WorkRecord,
   changeEventId: string,
@@ -95,7 +111,7 @@ function planItemEvents(
   const events: EventDraftV22[] = [];
   if (record.revision === 1 && !readPlanLedger(storage).items.has(record.itemId))
     events.push(
-      drafted(storage, "plan.item.captured", {
+      workEventDraft(storage, "plan.item.captured", {
         itemId: record.itemId,
         parentId: record.parentId,
         kind: "plan",
@@ -112,7 +128,7 @@ function planItemEvents(
     );
   if (record.state === "done" || record.state === "cancelled")
     events.push(
-      drafted(storage, "plan.item.closed", {
+      workEventDraft(storage, "plan.item.closed", {
         itemId: record.itemId,
         state: record.state,
         reason: record.state === "done" ? "The work was finished." : "The work was dropped.",
@@ -129,22 +145,26 @@ function planItemEvents(
 export function moveWork(
   storage: ProjectStorage,
   decide: (ledger: WorkLedger) => WorkMove,
-  input: { readonly now: string; readonly providerSessionDigest?: string | null },
+  input: {
+    readonly now: string;
+    readonly providerSessionDigest?: string | null;
+    readonly read?: WorkLedgerRead;
+  },
 ): WorkMove {
   if ((storage.writableEventSchemaVersion ?? 1) < workRecordEventSchemaVersion)
     throw new WorkRecordsInactiveError();
   return storage.events.transact((transaction) => {
-    const move = decide(readWorkLedger(storage));
+    const move = decide(readWorkLedger(storage, input.read ?? readOf(storage)));
     if (!move.ok) return move;
     for (const { type, payload } of move.events) {
       const called =
         type === "plan.work.called"
           ? { providerSessionDigest: input.providerSessionDigest ?? null }
           : {};
-      const draft = drafted(storage, type, { ...payload, ...called, occurredAt: input.now });
+      const draft = workEventDraft(storage, type, { ...payload, ...called, occurredAt: input.now });
       transaction.append(draft);
       if (type !== "plan.work.changed") continue;
-      for (const event of planItemEvents(storage, payload.record, draft.eventId, input.now))
+      for (const event of workPlanItemEvents(storage, payload.record, draft.eventId, input.now))
         transaction.append(event);
     }
     return move;

@@ -1,0 +1,242 @@
+import { describe, expect, it } from "vitest";
+
+import { OWNER } from "../src/work-record.js";
+import { agent, haru, juno, orin, Room, yuna } from "./work-record-fixture.js";
+
+const [X, Y, Z] = ["a".repeat(40), "b".repeat(40), "c".repeat(40)];
+
+describe("the way the team reviews, from start to end (ADR-0700)", () => {
+  it("goes from a result through a problem and a fix to an approved close", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const work = room.given(yuna, haru, root);
+    room.end(yuna, root);
+    expect(room.calls()).toEqual([`haru:${work}`]);
+
+    // Haru gives commit X, and Yuna asks Orin to review it.
+    expect(room.done(haru, work, X).ok).toBe(true);
+    room.end(haru, work, { changedFiles: true });
+    expect(room.calls()).toEqual([`yuna:${root}`]);
+    const review = room.review(yuna, orin, root, work);
+    room.end(yuna, root);
+    expect(room.record(work).state).toBe("open");
+    expect(room.calls()).toEqual([`orin:${review}`]);
+
+    // Orin finds a problem, and Yuna sends the work back.
+    expect(room.done(orin, review, X, "problem").ok).toBe(true);
+    room.end(orin, review);
+    expect(room.calls()).toEqual([`yuna:${root}`]);
+    expect(room.send(yuna, work).ok).toBe(true);
+    room.end(yuna, root);
+    expect(room.record(review).state).toBe("done");
+    expect(room.calls()).toEqual([`haru:${work}`]);
+
+    // Haru gives the fix Y. It is not closed before it is approved.
+    expect(room.done(haru, work, Y).ok).toBe(true);
+    room.end(haru, work, { changedFiles: true });
+    expect(room.calls()).toEqual([`yuna:${root}`]);
+    const again = room.review(yuna, orin, root, work);
+    room.end(yuna, root);
+    expect(room.record(work).state).toBe("open");
+    expect(room.calls()).toEqual([`orin:${again}`]);
+
+    // Orin approves Y, and everything closes.
+    expect(room.done(orin, again, Y, "approve").ok).toBe(true);
+    room.end(orin, again);
+    expect(room.calls()).toEqual([`yuna:${root}`]);
+    expect(room.done(yuna, root).ok).toBe(true);
+    room.end(yuna, root);
+    for (const itemId of [root, work, review, again])
+      expect(room.record(itemId).state).toBe("done");
+    expect(room.calls()).toEqual([]);
+  });
+
+  it("does the same when the worker asks for its own review", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const work = room.given(yuna, haru, root);
+    const review = room.review(haru, orin, work, work);
+    room.done(orin, review, X, "problem");
+    room.send(haru, review, Y);
+    room.done(orin, review, Y, "approve");
+    expect(room.done(haru, work, Y).ok).toBe(true);
+    room.calls();
+    room.end(yuna, root);
+    expect(room.record(work).state).toBe("done");
+  });
+
+  it("never closes work before its result is approved, by silence or by its requester's end", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const work = room.given(yuna, haru, root);
+    const review = room.review(yuna, orin, root, work);
+    room.done(orin, review, X, "problem");
+    room.done(haru, work, Y);
+    room.end(yuna, root);
+    expect(room.record(work).state).toBe("open");
+    expect(room.done(yuna, root)).toMatchObject({ code: "work_not_approved", involves: [work] });
+  });
+
+  it("does not close work while a review of it is open, whoever asked for that review", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const work = room.given(yuna, haru, root);
+    const other = room.given(yuna, juno, root);
+    room.review(juno, orin, other, work);
+    room.done(haru, work, X);
+    room.calls();
+    room.end(yuna, root);
+    expect(room.record(work).state).toBe("open");
+  });
+});
+
+describe("a review asked for elsewhere (ADR-0700)", () => {
+  it("is waited for, and its approval calls the requester of the work", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const work = room.given(yuna, haru, root);
+    room.end(yuna, root);
+    room.calls();
+    room.done(haru, work, X);
+    expect(room.calls()).toEqual([`yuna:${root}`]);
+    const elsewhere = room.owner(juno);
+    const review = room.review(juno, orin, elsewhere, work);
+    room.end(yuna, root);
+    expect(room.record(root)).toMatchObject({ with: yuna, again: false });
+    expect(room.calls()).toEqual([`orin:${review}`]);
+    room.done(orin, review, X, "approve");
+    expect(room.calls()).toContain(`yuna:${root}`);
+    room.end(yuna, root);
+    expect(room.record(work).state).toBe("done");
+  });
+});
+
+describe("a problem stays until its reviewer approves (ADR-0700)", () => {
+  const found = () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const work = room.given(yuna, haru, root);
+    const review = room.review(haru, orin, work, work);
+    room.done(orin, review, X, "problem");
+    const closes = (commit: string) => {
+      expect(room.done(haru, work, commit).ok).toBe(true);
+      room.calls();
+      room.end(yuna, root);
+      return room.record(work).state;
+    };
+    return { room, root, work, review, closes };
+  };
+
+  it("also when the worker drops the review, puts it aside, or sends it back and drops it", () => {
+    for (const way of ["drop", "aside", "send"] as const) {
+      const { room, review, closes } = found();
+      if (way === "send") room.send(haru, review, Y);
+      room.drop(haru, review, way === "aside");
+      expect(closes(X)).toBe("open");
+    }
+  });
+
+  it("also when the worker hands the review to another agent, or asks another one", () => {
+    const handed = found();
+    handed.room.send(haru, handed.review, Y);
+    handed.room.hand(haru, handed.review, juno);
+    handed.room.done(juno, handed.review, Y, "approve");
+    expect(handed.closes(Y)).toBe("open");
+    const other = found();
+    const second = other.room.review(haru, juno, other.work, other.work);
+    other.room.done(juno, second, Y, "approve");
+    expect(other.closes(Y)).toBe("open");
+  });
+
+  it("until a reviewer that is gone is followed by another's approval of that commit", () => {
+    const { room, work, closes } = found();
+    room.gone(orin, yuna);
+    const second = room.review(haru, juno, work, work);
+    room.done(juno, second, Z, "approve");
+    expect(closes(Y)).toBe("open");
+    const next = found();
+    next.room.gone(orin, yuna);
+    const good = next.room.review(haru, juno, next.work, next.work);
+    next.room.done(juno, good, Y, "approve");
+    expect(next.closes(Y)).toBe("done");
+  });
+
+  it("and only an open record is reviewed, never by the agent that did it", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const work = room.given(yuna, haru, root);
+    expect(room.reviewMove(yuna, orin, root, "pli_ffffffffffffffffffffffff")).toMatchObject({
+      code: "work_unknown",
+    });
+    expect(room.reviewMove(yuna, haru, root, work)).toMatchObject({ code: "work_own_review" });
+    const review = room.review(yuna, orin, root, work);
+    expect(room.hand(yuna, review, haru)).toMatchObject({ code: "work_own_review" });
+    room.drop(yuna, work);
+    expect(room.reviewMove(yuna, orin, root, work)).toMatchObject({ code: "work_ended" });
+  });
+});
+
+describe("a stop is the owner's alone to end (ADR-0700)", () => {
+  it("is not got round by handing the stopped work to another agent", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const work = room.given(yuna, juno, root);
+    room.stop(juno);
+    expect(room.hand(yuna, work, haru)).toMatchObject({ code: "work_stopped" });
+    expect(room.calls()).toEqual([]);
+    expect(room.drop(yuna, work).ok).toBe(true);
+  });
+
+  it("gives back a teammate's question, and work that had come up, to the agent that was stopped", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const work = room.given(yuna, juno, root);
+    const asked = room.given(juno, haru, work, "asked");
+    const stuck = room.given(juno, orin, work, "stuck");
+    room.end(yuna, root);
+    room.end(juno, work);
+    room.calls();
+    room.ask(haru, asked, juno);
+    room.end(orin, stuck);
+    room.calls();
+    room.end(orin, stuck);
+    expect(room.record(stuck).with).toEqual(juno);
+    room.stop(juno);
+    const message = room.owner(juno);
+    for (const itemId of [asked, stuck]) {
+      expect(room.answeredByOwner(juno, itemId, message).ok).toBe(true);
+      expect(room.record(itemId)).toMatchObject({ with: juno, stopped: null });
+    }
+    expect(room.record(asked).question).toBe(true);
+    expect(room.calls()).toEqual([`juno:${asked}`, `juno:${stuck}`]);
+    expect(room.send(juno, asked).ok).toBe(true);
+    expect(room.record(asked).with).toEqual(haru);
+  });
+
+  it("lets the owner's word to the worker itself take its own work up", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const work = room.given(yuna, juno, root);
+    const asked = room.given(juno, haru, work);
+    room.ask(haru, asked, juno);
+    room.stop(juno);
+    const message = room.owner(haru);
+    expect(room.answeredByOwner(haru, asked, message).ok).toBe(true);
+    expect(room.record(asked).with).toEqual(haru);
+  });
+
+  it("is not replaced by a usage limit", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const work = room.given(yuna, juno, root);
+    room.end(yuna, root);
+    room.calls();
+    room.stop(juno);
+    const until = "2026-12-02T13:00:00.000Z";
+    room.end(juno, work, { ending: { kind: "limited", until } });
+    room.given(yuna, juno, root, "later");
+    expect(room.calls(until)).toEqual([]);
+    expect(room.record(work)).toMatchObject({ with: OWNER });
+    expect(agent("juno")).toEqual(juno);
+  });
+});

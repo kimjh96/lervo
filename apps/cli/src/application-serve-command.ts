@@ -1,6 +1,3 @@
-import { commitmentNoticesPath, takeCommitmentNotices } from "./commitment-notices.js";
-import { residentCapturedWake } from "./captured-wake-resident.js";
-import { residentEventResume } from "./event-resume-resident.js";
 import { cliCommandCatalog } from "./cli-command-catalog.js";
 import { CommandFailure } from "./command-error-output.js";
 import { dropWritesToClosedPipes } from "./core-link-pipes.js";
@@ -41,6 +38,7 @@ import { roomRoutingFile, roomRoutingPath } from "./room-routing-store.js";
 import { residentProgressEvidence } from "./room-progress-sources.js";
 import { readHeldMessage } from "./room-held-text.js";
 import { readDeliveredTurn } from "./room-turn-transcript.js";
+import { residentWorkLink } from "./work-link-resident.js";
 
 const transcripts = new WorkspaceTranscripts();
 
@@ -84,10 +82,6 @@ export const coreLinkHandlers: CoreLinkHandlers = {
   loadRoomContext,
   pendingStarts: (agentId) => pendingStartsOf(pendingStartsPath(), agentId),
   roomSends: new SendDesk(roomSendsDirectory(), findSendRecipient()),
-  takeCommitmentNotices: (agentId, workspaceId) =>
-    takeCommitmentNotices(commitmentNoticesPath(), agentId, workspaceId),
-  eventResume: residentEventResume(),
-  capturedWake: residentCapturedWake(residentEventResume()),
   recordRoomEvents,
   writeConversationNote: (note) => writeConversationNote(note),
   routeRoom: routeRoomTurn,
@@ -134,6 +128,10 @@ export async function serveCoreLinkOverStandardStreams(): Promise<number> {
     readHeldMessage,
     progressEvidence: residentProgressEvidence,
     turnChecks: residentTurnChecks(turnCheckWaitsPath()),
+    workLink: (notice) =>
+      residentWorkLink((message) => {
+        process.stderr.write(`${message}\n`);
+      }, notice),
     // Only the resident process watches: it lives as long as its session host listens.
     watchListChanges: (report) => watchListChanges(report),
   };

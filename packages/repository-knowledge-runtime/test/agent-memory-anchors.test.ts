@@ -27,6 +27,7 @@ afterEach(async () => {
 
 const now = new Date("2026-12-01T12:00:00.000Z");
 const pr: Anchor = { kind: "pull_request", repository: "o/r", number: 888, commit: "aaaaaaa" };
+const tag: Anchor = { kind: "tag", name: "v0.78.0", commit: "aaaaaaa" };
 const plan: Anchor = { kind: "plan_item", itemId: `pli_${"c".repeat(24)}` };
 
 function stored(anchors: Anchor[], kind: AgentMemoryEntry["kind"] = "decision"): StoredAgentMemory {
@@ -53,27 +54,17 @@ function stored(anchors: Anchor[], kind: AgentMemoryEntry["kind"] = "decision"):
 
 const moved: AnchorState = {
   verdict: "moved",
-  anchor: pr,
-  now: {
-    kind: "pull_request",
-    pullRequest: { state: "open", head: "b".repeat(40), commitOnBranch: true },
-  },
+  anchor: tag,
+  now: { kind: "tag", commit: "b".repeat(40) },
   checkedAtMs: now.getTime(),
 };
 
 describe("agent memory anchors (ADR-0693)", () => {
   it("shows a moved or closed anchor as stale with its current state, and an unchecked one unknown", () => {
-    expect(anchorView(moved)).toEqual({ state: "stale", note: `head now ${"b".repeat(9)}` });
-    expect(
-      anchorView({
-        ...moved,
-        verdict: "closed",
-        now: {
-          kind: "pull_request",
-          pullRequest: { state: "merged", head: "b".repeat(40), commitOnBranch: null },
-        },
-      }),
-    ).toEqual({ state: "stale", note: "merged" });
+    expect(anchorView(moved)).toEqual({ state: "stale", note: `now ${"b".repeat(9)}` });
+    expect(anchorView({ ...moved, verdict: "closed", now: { kind: "tag", commit: null } })).toEqual(
+      { state: "stale", note: "deleted" },
+    );
     expect(
       anchorView({ verdict: "unverified", anchor: pr, reason: "timeout", checkedAtMs: 0 }),
     ).toEqual({
@@ -82,12 +73,11 @@ describe("agent memory anchors (ADR-0693)", () => {
     });
   });
 
-  it("checks commitments' closes first, and only pull requests and tags in the resident", () => {
+  it("checks only tags in the resident, and nothing that would end a commitment", () => {
     const file: Anchor = { kind: "file", path: "a.ts", sha256: `sha256:${"0".repeat(64)}` };
-    expect(residentAnchors([stored([pr, file, plan]), stored([plan], "commitment")])).toEqual([
-      plan,
-      pr,
-    ]);
+    expect(
+      residentAnchors([stored([tag, pr, file, plan]), stored([plan, pr], "commitment")]),
+    ).toEqual([tag]);
   });
 
   it("reads files and plan items fresh, and the resident's answer for 30 minutes", async () => {
@@ -105,7 +95,7 @@ describe("agent memory anchors (ADR-0693)", () => {
     const states = (at: Date) =>
       agentMemoryAnchorStates({
         root,
-        entries: [stored([same, changed, gone, plan, pr])],
+        entries: [stored([same, changed, gone, plan, tag, pr])],
         readPlanLedger: () => ledger,
         now: at,
       });
@@ -114,8 +104,10 @@ describe("agent memory anchors (ADR-0693)", () => {
     expect(fresh.get(anchorKey(changed))).toEqual({ state: "stale", note: "changed" });
     expect(fresh.get(anchorKey(gone))).toEqual({ state: "stale", note: "deleted" });
     expect(fresh.get(anchorKey(plan))).toEqual({ state: "stale", note: "done" });
-    expect(fresh.get(anchorKey(pr))?.state).toBe("stale");
+    expect(fresh.get(anchorKey(tag))?.state).toBe("stale");
+    // A pull request is never checked.
+    expect(fresh.get(anchorKey(pr))).toEqual({ state: "unknown", note: null });
     const later = await states(new Date(now.getTime() + 31 * 60_000));
-    expect(later.get(anchorKey(pr))).toEqual({ state: "unknown", note: null });
+    expect(later.get(anchorKey(tag))).toEqual({ state: "unknown", note: null });
   });
 });

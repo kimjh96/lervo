@@ -1,7 +1,4 @@
 import type { AgentMemoryUnattributedAttentionItemV1 } from "./agent-memory-attention.js";
-import type { CommitmentGateUncheckedAttentionItemV1 } from "./commitment-gate-attention.js";
-import type { CommitmentDeliveryFailedAttentionItemV1 } from "./commitment-delivery-attention.js";
-import type { CommitmentWakeUnrecordedAttentionItemV1 } from "./commitment-wake-attention.js";
 import type {
   ConversationCleanupDegradedAttentionItemV1,
   ConversationsCleanedAttentionItemV1,
@@ -13,6 +10,10 @@ import type {
   RoomSendUndeliverableAttentionItemV1,
 } from "./room-sends-attention.js";
 import type { RoomExchangeHeldAttentionItemV1 } from "./room-exchange-attention.js";
+import type {
+  WorkForOwnerAttentionItemV1,
+  WorkRecordsUnavailableAttentionItemV1,
+} from "./work-attention.js";
 
 export type OperatingAttentionActionOwnerV1 =
   "agent" | "reviewer" | "user" | "unassigned" | "host resident";
@@ -301,6 +302,20 @@ export interface RoomRoutingUnreadableAttentionItemV1 extends OperatingAttention
 }
 
 /**
+ * Old commitments, owed answers, or held messages that have not become work records (ADR-0700). They
+ * stay where they are and nobody acts on them; each start of the core tries again. One item per
+ * reason and repository.
+ */
+export interface WorkRecordsUnmovedAttentionItemV1 extends OperatingAttentionItemBaseV1 {
+  kind: "work_records_unmoved";
+  state: "lervo_debt";
+  code: string;
+  /** How many wait, when that is known. */
+  waiting: number | null;
+  since: string;
+}
+
+/**
  * A directory that stands where a hosted conversation's worktree was made, and that the
  * repository does not list as a worktree (Lervo ADE rooms, "A session's worktree"). Turns and
  * joins that need the worktree fail with `workspace_worktree_foreign` while it stands, and Lervo
@@ -423,13 +438,11 @@ export type OperatingAttentionItemV1 =
   | KnowledgeProposalAgedAttentionItemV1
   | KnowledgeProposalUncheckedAttentionItemV1
   | RoomRoutingUnreadableAttentionItemV1
+  | WorkRecordsUnmovedAttentionItemV1
   | RoomSendsHeldAttentionItemV1
   | RoomSendsUnreadableAttentionItemV1
   | RoomSendUndeliverableAttentionItemV1
   | RoomExchangeHeldAttentionItemV1
-  | CommitmentGateUncheckedAttentionItemV1
-  | CommitmentWakeUnrecordedAttentionItemV1
-  | CommitmentDeliveryFailedAttentionItemV1
   | AgentMemoryUnattributedAttentionItemV1
   | WorkspaceWorktreeForeignAttentionItemV1
   | GitHookSkippedUserOwnedAttentionItemV1
@@ -439,7 +452,9 @@ export type OperatingAttentionItemV1 =
   | KnowledgeConvergenceContinuityAttentionItemV1
   | ConversationsCleanedAttentionItemV1
   | ConversationsUnrecoverableAttentionItemV1
-  | ConversationCleanupDegradedAttentionItemV1;
+  | ConversationCleanupDegradedAttentionItemV1
+  | WorkForOwnerAttentionItemV1
+  | WorkRecordsUnavailableAttentionItemV1;
 
 export interface OperatingAttentionReportV1 {
   schemaVersion: 1;

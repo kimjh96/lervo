@@ -44,15 +44,14 @@ The owner-turn assessment that already reads each owner turn and the preceding a
 By 2026-11-23 the Lervo ledger held 59 open items, many of them finished: merges and releases from earlier sessions. Nothing closed an item except `lervo plan close`, so every turn's plan lines showed stale work, and a Stop check over them would block every turn. The owner-turn assessment therefore also returns `closedPlanItems`, in the same call.
 
 - **What it reports.** A shown item the exchange finished (`done`) or replaced with another shown item (`superseded`), by its `p<n>` reference.
-- **Evidence by name.** A `done` close names the merged pull request number or the release tag that finished the work. The assessment never writes a commit hash (ADR-0608).
-- **Grounded in the exchange.** A close is permanent, so the evidence must appear in the owner turn or the preceding agent turn itself: a pull request as `#N`, `PR N` or `/pull/N`, a release as its exact tag. A number or tag the provider supplies on its own never closes an item.
+- **Evidence by name.** A `done` close names the release tag that finished the work, never a pull request ([ADR-0700](../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md)). The assessment never writes a commit hash (ADR-0608).
+- **Grounded in the exchange.** A close is permanent, so the evidence must appear in the owner turn or the preceding agent turn itself, as its exact tag. A tag the provider supplies on its own never closes an item.
 - **Lervo verifies.**
-  - A pull request number resolves to its merge commit on the integration branch (`origin/HEAD`, else `origin/main` or `origin/master`), by the subject alone that GitHub writes for a merge or a squash merge, in the latest 2,000 first-parent commits. That commit is recorded as `commit` evidence. Without an integration branch, no pull request resolves.
   - A release must be a tag of this repository.
   - Evidence may predate its item by at most a day, the time a named turn can wait in the queue. Older evidence belongs to other work.
 - **Supersede.** The replacement must be another shown item that stays open after the response, so two items never replace each other and the work never disappears.
   - Anything Lervo cannot observe leaves the item open. A statement in the conversation never closes an item.
-- **Bounds.** At most eight closes per turn, one per reference, and one item per pull request or tag. A malformed close, or one naming both a pull request and a tag, is dropped alone. A value that is not a list marks the parsed assessment `closedPlanItemsFailure: invalid`, closes nothing, and never fails rule capture.
+- **Bounds.** At most eight closes per turn, one per reference, and one item per tag. A malformed close, or one naming a pull request, is dropped alone. A value that is not a list marks the parsed assessment `closedPlanItemsFailure: invalid`, closes nothing, and never fails rule capture.
 - **Once per turn.** Closes come from the settling attempt only, like captured items.
 
 ## Items and states

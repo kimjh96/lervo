@@ -1,4 +1,3 @@
-import type { AnchorState } from "@lervo/repository-knowledge";
 import { describe, expect, it } from "vitest";
 
 import { readEnvelope } from "../src/room-envelope.js";
@@ -201,41 +200,15 @@ describe("a waited batch", () => {
 });
 
 describe("what a batch says of its anchors", () => {
-  const open = (head: string, commitOnBranch: boolean | null) => ({
-    kind: "pull_request" as const,
-    pullRequest: { state: "open" as const, head, commitOnBranch },
-  });
-
-  it("names a commit as named, never as the head it was", () => {
-    const moved: AnchorState = {
-      verdict: "moved",
-      anchor: { ...pr865, commit: "e8fb9354a" },
-      now: open("ca2f5721c000", false),
-      checkedAtMs: AT,
-    };
-    expect(anchorMark(moved)).toBe(
-      "names commit e8fb9354a, which is not the head of PR #865 and is no longer on its branch.",
-    );
-    expect(stateLine(moved)).toBe("PR #865: open, head ca2f5721c.");
-  });
-
-  it("words merged pull requests, plan items, tags, files, and unchecked anchors", () => {
-    const merged: AnchorState = {
-      verdict: "closed",
-      anchor: pr865,
-      now: {
-        kind: "pull_request",
-        pullRequest: {
-          state: "merged",
-          head: "2b077161b000",
-          mergeCommit: "bf06749bd000",
-          commitOnBranch: null,
-        },
-      },
-      checkedAtMs: AT,
-    };
-    expect(anchorMark(merged)).toBe("PR #865 is merged.");
-    expect(stateLine(merged)).toBe("PR #865: merged at 2b077161b, merge commit bf06749bd.");
+  it("says where a tag, a plan item, or a file is now, and what was not checked", () => {
+    expect(
+      anchorMark({
+        verdict: "unverified",
+        anchor: pr865,
+        reason: "forge_not_asked",
+        checkedAtMs: AT,
+      }),
+    ).toBe("PR #865 was not checked: Lervo does not ask GitHub.");
     expect(
       anchorMark({
         verdict: "moved",

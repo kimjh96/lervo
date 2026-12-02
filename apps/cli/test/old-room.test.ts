@@ -1,0 +1,196 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+
+import { afterEach, describe, expect, it } from "vitest";
+
+import { OldRoomUnreadableError, readOldRoom, type HeldOldMessage } from "../src/old-room.js";
+import {
+  keepOldRoomMessages,
+  oldRoomMessagesFor,
+  oldRoomMessagesPath,
+  oldRoomMessagesShown,
+} from "../src/old-room-messages.js";
+import { RoomRouter } from "../src/room-router.js";
+import { EMPTY_ROUTING_STATE } from "../src/room-routing-state.js";
+import { RoomRoutingStore } from "../src/room-routing-store.js";
+import { promptOldMessages, promptOldMessagesShown } from "../src/terminal-old-messages.js";
+
+const roots: string[] = [];
+afterEach(async () => {
+  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+});
+
+async function directory(): Promise<string> {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-old-room-"));
+  roots.push(root);
+  return root;
+}
+
+const reader = { workspaceId: "wsp_a", agentId: "agt_reader" };
+const held = (id: string, sentAtMs: number, more: Partial<HeldOldMessage["heldFor"]> = {}) =>
+  ({
+    deliveryId: id,
+    depth: 1,
+    from: "Orin",
+    atMs: sentAtMs + 5,
+    sentAtMs,
+    heldFor: {
+      sessionId: "session-reader",
+      holder: "1:a",
+      reason: "loop",
+      digest: `digest-${id}`,
+      fromRole: "Adversarial Reviewer",
+      fromSessionId: "session-orin",
+      ...reader,
+      ...more,
+    },
+  }) as HeldOldMessage;
+const keep = (path: string, messages: HeldOldMessage[]) =>
+  keepOldRoomMessages(path, { held: messages, counted: [] });
+const said = async (_session: string, digest: string) => `words of ${digest}`;
+
+describe("what the old room rules left (ADR-0700)", () => {
+  it("reads owed answers of any age, and names what is malformed", async () => {
+    const path = resolve(await directory(), "room-routing.json");
+    const owed = { workspaceId: "wsp_a", agentId: "agt_1", waiting: "agt_2", atMs: 1 };
+    await writeFile(
+      path,
+      JSON.stringify({
+        owed: [{ ...owed, told: true }, { workspaceId: "wsp_b", agentId: 7 }, "x"],
+        deliveries: [
+          held("one", 10),
+          { deliveryId: "sent", depth: 0, from: "Juno", atMs: 3 },
+          { deliveryId: "broken", heldFor: { workspaceId: "wsp_c" } },
+        ],
+        counted: [{ workspaceId: "wsp_d" }],
+      }),
+    );
+    const room = await readOldRoom(path);
+    expect(room.owed).toEqual([owed]);
+    expect(room.held.map(({ deliveryId }) => deliveryId)).toEqual(["one"]);
+    expect(room.malformed.map(({ workspaceId }) => workspaceId)).toEqual([
+      "wsp_b",
+      null,
+      "wsp_c",
+      "wsp_d",
+    ]);
+  });
+
+  it("never reads a damaged file as one that owes nothing", async () => {
+    const path = resolve(await directory(), "room-routing.json");
+    expect(await readOldRoom(path)).toEqual({ owed: [], malformed: [], held: [], counted: [] });
+    await writeFile(path, "{");
+    await expect(readOldRoom(path)).rejects.toBeInstanceOf(OldRoomUnreadableError);
+    await writeFile(path, "[]");
+    await expect(readOldRoom(path)).rejects.toBeInstanceOf(OldRoomUnreadableError);
+  });
+});
+
+describe("messages that were held (ADR-0700)", () => {
+  it("shows each once, in the order it was sent, to its reader alone", async () => {
+    const path = resolve(await directory(), "old.json");
+    expect(await keep(path, [held("b", 200), held("a", 100)])).toBe(2);
+    expect(await keep(path, [held("b", 200), held("c", 300)])).toBe(1);
+    expect(await oldRoomMessagesFor(path, { ...reader, agentId: "agt_x" }, said)).toBeNull();
+
+    const shown = (await oldRoomMessagesFor(path, reader, said))!;
+    expect(shown.ids).toEqual(["a", "b", "c"]);
+    expect(shown.text).toContain("From Orin (Adversarial Reviewer), sent 1970-01-01 00:00Z:");
+    expect(shown.text.indexOf("digest-a")).toBeLessThan(shown.text.indexOf("digest-b"));
+    // A turn that could not be prepared shows them again.
+    expect((await oldRoomMessagesFor(path, reader, said))!.ids).toEqual(["a", "b", "c"]);
+
+    await oldRoomMessagesShown(path, shown.ids, "2026-12-02T00:00:00.000Z");
+    expect(await oldRoomMessagesFor(path, reader, said)).toBeNull();
+    // The next start finds the old entry still in the routing state, and does not repeat it.
+    expect(await keep(path, [held("a", 100)])).toBe(0);
+    expect(await oldRoomMessagesFor(path, reader, said)).toBeNull();
+  });
+
+  it("says that a message cannot be read back instead of leaving it out", async () => {
+    const path = resolve(await directory(), "old.json");
+    await keep(path, [held("a", 100), held("b", 200, { lostFrom: "Juno" })]);
+    const shown = await oldRoomMessagesFor(path, reader, async () => null);
+    expect(shown!.ids).toEqual(["a", "b"]);
+    expect(shown!.text).toContain("Ask Orin for it");
+    expect(shown!.text).toContain("Ask Juno for it");
+  });
+
+  it("keeps a turn short: the rest comes with the turns after it", async () => {
+    const path = resolve(await directory(), "old.json");
+    const long = async () => "가".repeat(5_000);
+    await keep(
+      path,
+      ["a", "b", "c", "d"].map((id, index) => held(id, 100 * index)),
+    );
+    const first = (await oldRoomMessagesFor(path, reader, long))!;
+    expect(first.ids).toEqual(["a"]);
+    expect(first.text).toContain("3 more come with your next turns.");
+    await oldRoomMessagesShown(path, first.ids, "2026-12-02T00:00:00.000Z");
+    expect((await oldRoomMessagesFor(path, reader, long))!.ids).toEqual(["b"]);
+    const cut = (await oldRoomMessagesFor(path, reader, async () => "가".repeat(9_000)))!;
+    expect(cut.ids).toEqual(["b"]);
+    expect(cut.text).toContain("The rest is cut.");
+  });
+
+  it("says how many were only counted", async () => {
+    const path = resolve(await directory(), "old.json");
+    const counted = [{ ...reader, count: 3, senders: ["Orin", "Juno"], oldestAtMs: 1 }];
+    await keepOldRoomMessages(path, { held: [], counted });
+    expect(await keepOldRoomMessages(path, { held: [], counted })).toBe(0);
+    const shown = (await oldRoomMessagesFor(path, reader, said))!;
+    expect(shown.text).toContain("3 more from Orin, Juno");
+  });
+
+  it("does not add to or show from a file it cannot read", async () => {
+    const path = resolve(await directory(), "old.json");
+    await writeFile(path, "{");
+    await expect(keep(path, [held("a", 1)])).rejects.toThrow();
+    await expect(oldRoomMessagesFor(path, reader, said)).rejects.toThrow();
+  });
+});
+
+describe("a room with work records (ADR-0700)", () => {
+  const routing = (...deliveries: HeldOldMessage[]) =>
+    new RoomRoutingStore(
+      () => 10,
+      { update: async () => ({ ...EMPTY_ROUTING_STATE, deliveries }) },
+      () => undefined,
+      () => false,
+    );
+  const router = async (quiet: boolean) => {
+    const store = routing(held("a", 1));
+    await store.sync();
+    const made = new RoomRouter(() => 25 * 60_000, undefined, undefined, undefined, store, {
+      readHeld: said,
+    });
+    if (quiet) made.textCallsNobody();
+    await made.restoreHeld();
+    return made.releaseDue();
+  };
+
+  it("starts no turn with a message the old rules held", async () => {
+    expect((await router(false)).length).toBeGreaterThan(0);
+    expect(await router(true)).toEqual([]);
+  });
+
+  it("shows them in the prompt of their reader's session, and says when it cannot", async () => {
+    const config = await directory();
+    const environment = { LERVO_USER_STATE_DIRECTORY: config };
+    const path = oldRoomMessagesPath(environment);
+    expect(path.startsWith(config)).toBe(true);
+    const session = { agentId: reader.agentId, conversationId: reader.workspaceId };
+    expect(await promptOldMessages(session, environment)).toBeNull();
+    await keep(path, [held("a", 1)]);
+    expect(await promptOldMessages(null, environment)).toBeNull();
+    const shown = (await promptOldMessages(session, environment))!;
+    expect(shown.text).toContain("From Orin");
+    await promptOldMessagesShown(shown, "2026-12-02T00:00:00.000Z", environment);
+    expect(await promptOldMessages(session, environment)).toBeNull();
+    await writeFile(path, "{");
+    const broken = (await promptOldMessages(session, environment))!;
+    expect(broken.text).toContain("old_messages_unreadable");
+    await promptOldMessagesShown(broken, "2026-12-02T00:00:00.000Z", environment);
+  });
+});

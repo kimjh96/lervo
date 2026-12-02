@@ -38,16 +38,18 @@ The owner's words are the pass conditions.
 
 **Rule 1. The owner's message starts a record.** It goes straight to the agent, as today, and that agent is its worker. No AI decides that, and the agent cannot forget to write it down. While that record is open, the owner's further messages in that conversation are added to it. It closes when the agent says it is done, and never because a turn ended. A short answer says so in the same turn.
 
-**Rule 2. Work that does not move goes one step up.** When a turn ends without a result or is cut off, the same agent gets the record once more. If that brings no new commit and no result either, the record goes to whoever asked for it. If they do not move it, it goes to whoever asked them. At the top it stays in the owner's list and calls nobody. Asking again, sending back again, or handing over again with nothing new since the last time also goes one step up. For sending back, only a new commit is new: otherwise a result and its return could go on forever. There are only so many steps, so nothing is counted.
+**One message of the owner starts one turn.** That turn shows everything of that agent that waits for the owner. The agent takes up again, with `return`, only the records the message answers. The others stay in the owner's list.
+
+**Rule 2. Work that does not move goes one step up.** When a turn ends without a result or is cut off, the same agent gets the record once more. If that brings no new commit and no result either, the record goes to whoever asked for it. If they do not move it, it goes to whoever asked them. What it carries, a result or a question, goes with it, and each of them may send it back to the worker once. At the top it stays in the owner's list and calls nobody. Asking again, sending back again, or handing over again with nothing new since the last time also goes one step up. For sending back, only a new commit is new: otherwise a result and its return could go on forever. There are only so many steps, so nothing is counted.
 
 A commit of the agent's own that changes files, a result, or a result from work under the record is "new". An empty commit or a merge is not. A record that waits for work under it has not stopped. Neither has a turn whose command still runs in the background.
 
 Two things are not stopping, and nothing goes up for them:
 
-- **The owner pressed stop.** That agent starts nothing in that conversation, not even for a result it waited for, until the owner writes there again.
+- **The owner pressed stop,** with or without a turn running. That agent starts nothing in that conversation, and its commands start nothing, until the owner writes there again. Everything that was its move, and what came for it meanwhile, then waits in the owner's list. A message about something else starts none of it, and no other agent can, not even by taking the work over. The owner's word to the stopped agent lets it take up what was its move, also a teammate's question. Only that word ends a stop; a usage limit does not replace it.
 - **The provider's usage limit is reached.** The record stays where it is and is started once, at the reset time the provider names. When it names none, the record is not started; the owner's list shows why, and it goes on when the owner writes. Nothing asks whether the limit has ended.
 
-A question to the owner waits in the owner's list, and the answer goes to the worker.
+A question to the owner waits in the owner's list.
 
 ### The record
 
@@ -77,7 +79,7 @@ The agent writes its message as always; the command says only what changed.
 
 Lervo never refuses the end of a turn because work is left. The overlap check alone may refuse it: when two conversations really changed the same file, or when the check could not finish.
 
-**Reviewed work** is done with exactly the approved commit. Landing it is a separate record.
+**Reviewed work** may give any result, such as a fix. It closes only when no review of it is open and every reviewer's last word approves exactly its commit. A reviewer's problem stays until that reviewer approves, also when the review is sent back, handed on, or dropped. A review ends only with a verdict. Another reviewer may speak only for one that is gone. While a review is open, the result waits with its requester, who is called when the last review has ended, or at once for a problem. A review names an open record, never of the reviewer's own work. Landing it is a separate record.
 
 **Checks outside Lervo.** Nothing waits for them. An agent ends its work before the check, having run what it can here. A check that fails later is new work.
 
@@ -86,7 +88,7 @@ Lervo never refuses the end of a turn because work is left. The overlap check al
 ### Why talk cannot loop
 
 1. Text calls nobody. Agreeing, thanking, and "nothing to do" end there.
-2. An agent cannot assign new work to anyone above it: the requester of its record, that requester's requester, and so on. It can ask them. Assignments only go down, and cannot come back around.
+2. Work is assigned only in a turn for a record, so it is known who is above. An agent cannot assign new work to anyone above it: the requester of its record, that requester's requester, and so on. It can ask them. Assignments only go down, and cannot come back around.
 3. A question and its answer, or a result and its return, end by rule 2.
 4. Records cannot wait for each other in a circle. A command that would make one is refused and shows it. The check is in the write itself.
 
@@ -94,6 +96,7 @@ Nothing is counted.
 
 ### Nothing lost, never two owners
 
+- An agent that is gone is called for nothing and given nothing, until the owner writes to it.
 - Every change names the revision it was made from; one made from an old copy is refused. Assigning on is one write, so there is never a moment with two workers or none.
 - A conversation with open records cannot be closed by an agent. When the owner removes one, or an agent retires, its records go to their requesters in that same write; if the requester is gone too, to the conversation's lead.
 - Records are events, so a restart loses nothing. A call's ID comes from the record and its revision, so it is delivered once. A turn cut off by a restart follows rule 2.

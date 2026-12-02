@@ -1,6 +1,9 @@
 import {
+  openReviews,
   partyKey,
   sameParty,
+  shownWithParent,
+  shownWithReviewed,
   waitingFor,
   type WorkAgent,
   type WorkHold,
@@ -18,30 +21,24 @@ export interface WorkCall {
 
 export function holdInForce(hold: WorkHold | undefined, now: string): boolean {
   if (hold === undefined) return false;
-  // The owner's stop, and a limit with no named reset, end only when the owner writes.
+  // A stop, a limit with no named reset, and a party that is gone end only when the owner writes.
   return hold.until === null || Date.parse(now) < Date.parse(hold.until);
-}
-
-/** Whether the requester sees this result with the record it assigned the work under. */
-function shownWithParent(ledger: WorkLedger, record: WorkRecord): boolean {
-  const parent = record.parentId === null ? undefined : ledger.records.get(record.parentId);
-  return (
-    parent?.state === "open" &&
-    parent.result === null &&
-    sameParty(parent.worker, record.with) &&
-    sameParty(parent.with, record.with)
-  );
 }
 
 function callable(ledger: WorkLedger, record: WorkRecord): boolean {
   if (record.state !== "open" || record.with.kind !== "agent") return false;
+  const missed = ledger.undelivered.get(record.itemId);
+  if (missed?.final === true && missed.revision === record.revision) return false;
   if (record.result !== null)
     return (
-      !shownWithParent(ledger, record) && record.revision > (ledger.called.get(record.itemId) ?? 0)
+      !shownWithParent(ledger, record) &&
+      !shownWithReviewed(ledger, record) &&
+      record.revision > (ledger.called.get(record.itemId) ?? 0) &&
+      (record.urgent || openReviews(ledger, record.itemId).length === 0)
     );
   if (record.callRevision <= (ledger.called.get(record.itemId) ?? 0)) return false;
   // Only its worker waits for what is under it; whoever it went up to decides now.
-  if (!sameParty(record.with, record.worker) || record.problem) return true;
+  if (!sameParty(record.with, record.worker) || record.urgent) return true;
   return waitingFor(ledger, record).length === 0;
 }
 

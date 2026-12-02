@@ -7,6 +7,7 @@ import { sha256Schema, timestampSchema } from "./common.js";
 export const workRecordEventTypes = [
   "plan.work.changed",
   "plan.work.called",
+  "plan.work.undelivered",
   "plan.work.held",
   "plan.work.adopted",
 ] as const;
@@ -36,6 +37,9 @@ const party = {
     },
   ],
 } as const;
+
+/** A chain of requests is short; a longer list could only be a mistake. */
+const parties = { type: "array", maxItems: 64, items: party } as const;
 
 const result = {
   anyOf: [
@@ -74,21 +78,38 @@ const recordProperties = {
   state: { enum: ["open", "done", "cancelled", "aside"] },
   result,
   again: { type: "boolean" },
-  asked: { type: "boolean" },
-  handed: { type: "boolean" },
+  askedOf: parties,
+  handedBy: parties,
   sentBack: {
     anyOf: [
       {
         type: "object",
         additionalProperties: false,
-        properties: { commit },
-        required: ["commit"],
+        properties: { commit, by: parties },
+        required: ["commit", "by"],
       },
       { type: "null" },
     ],
   },
   question: { type: "boolean" },
-  problem: { type: "boolean" },
+  urgent: { type: "boolean" },
+  stopped: { anyOf: [agent, { type: "null" }] },
+  reviews: { anyOf: [itemId, { type: "null" }] },
+  verdicts: {
+    type: "array",
+    maxItems: 256,
+    items: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        by: agent,
+        verdict: { enum: ["approve", "problem"] },
+        commit,
+        at: timestampSchema,
+      },
+      required: ["by", "verdict", "commit", "at"],
+    },
+  },
   callRevision: { type: "integer", minimum: 0 },
   createdAt: timestampSchema,
 } as const;
@@ -123,9 +144,10 @@ export const planWorkChangedEventPayloadSchema = {
         "closed",
       ],
     },
+    by: party,
     occurredAt: timestampSchema,
   },
-  required: ["record", "cause", "occurredAt"],
+  required: ["record", "cause", "by", "occurredAt"],
 } as const;
 
 export const planWorkCalledEventPayloadSchema = {
@@ -134,11 +156,23 @@ export const planWorkCalledEventPayloadSchema = {
   properties: {
     itemId,
     revision,
-    /** sha256 of the provider session id, or null for a call the owner's own message made. */
+    /** sha256 of the provider session id, or null when the session is not known. */
     providerSessionDigest: { anyOf: [sha256Schema, { type: "null" }] },
     occurredAt: timestampSchema,
   },
   required: ["itemId", "revision", "providerSessionDigest", "occurredAt"],
+} as const;
+
+export const planWorkUndeliveredEventPayloadSchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    itemId,
+    revision,
+    code: { type: "string", pattern: "^[a-z][a-z0-9_]{0,63}$" },
+    occurredAt: timestampSchema,
+  },
+  required: ["itemId", "revision", "code", "occurredAt"],
 } as const;
 
 export const planWorkHeldEventPayloadSchema = {
@@ -148,7 +182,7 @@ export const planWorkHeldEventPayloadSchema = {
     agentId,
     workspaceId,
     /** Null when the owner wrote and the hold ended. */
-    reason: { enum: ["stopped", "limited", null] },
+    reason: { enum: ["stopped", "limited", "gone", null] },
     until: { anyOf: [timestampSchema, { type: "null" }] },
     occurredAt: timestampSchema,
   },

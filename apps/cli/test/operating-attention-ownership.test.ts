@@ -1,5 +1,6 @@
 import type { OperatingAttentionItemV1 } from "@lervo/application-contract";
 import { describe, expect, it } from "vitest";
+import { formatOperatingAttention } from "../src/operating-attention-format.js";
 import { attributeOperatingAttention } from "../src/operating-attention-ownership.js";
 import { healthNow } from "./repository-health-fixture.js";
 
@@ -191,6 +192,15 @@ describe("attention authority at consequential effects", () => {
       ageSeconds: 3600,
       since: healthNow.toISOString(),
     },
+    work_records_unmoved: {
+      ...base,
+      kind: "work_records_unmoved",
+      state: "lervo_debt",
+      itemId: "work_records_unmoved_work_move_failed",
+      code: "work_move_failed",
+      waiting: 2,
+      since: healthNow.toISOString(),
+    },
     room_sends_held: {
       ...base,
       kind: "room_sends_held",
@@ -236,37 +246,6 @@ describe("attention authority at consequential effects", () => {
       noProductOwner: false,
       resumedFromInside: [],
     },
-    commitment_gate_unchecked: {
-      ...base,
-      kind: "commitment_gate_unchecked",
-      state: "action_required",
-      itemId: "commitment_gate_unchecked_launch_records_unreadable",
-      reason: "launch_records_unreadable",
-      since: healthNow.toISOString(),
-      ageSeconds: 600,
-      count: 2,
-    },
-    commitment_wake_unrecorded: {
-      ...base,
-      kind: "commitment_wake_unrecorded",
-      state: "action_required",
-      itemId: "commitment_wake_unrecorded_record_unwritable",
-      reason: "record_unwritable",
-      commitmentIds: [`memory_${"a".repeat(24)}`],
-      since: healthNow.toISOString(),
-      lastAt: healthNow.toISOString(),
-    },
-    commitment_delivery_failed: {
-      ...base,
-      kind: "commitment_delivery_failed",
-      state: "action_required",
-      itemId: "commitment_delivery_failed_captured_wake",
-      reason: "delivery_failed",
-      source: "captured_wake",
-      commitmentIds: [`memory_${"a".repeat(24)}`],
-      since: healthNow.toISOString(),
-      lastAt: healthNow.toISOString(),
-    },
     agent_memory_unattributed: {
       ...base,
       kind: "agent_memory_unattributed",
@@ -298,6 +277,28 @@ describe("attention authority at consequential effects", () => {
       hook: "pre-commit",
       path: "/home/owner/lervo/app/.git/hooks/pre-commit",
       reason: "user_owned_hook",
+    },
+    work_for_owner: {
+      ...base,
+      kind: "work_for_owner",
+      state: "action_required",
+      itemId: "work_for_owner_pli_0123456789abcdef01234567",
+      workItemId: "pli_0123456789abcdef01234567",
+      title: "Fix the stop",
+      reason: "question",
+      code: null,
+      agentId: "agt_juno",
+      workspaceId: "wsp_room",
+      since: healthNow.toISOString(),
+    },
+    work_records_unavailable: {
+      ...base,
+      kind: "work_records_unavailable",
+      state: "action_required",
+      itemId: "work_records_unavailable_0123456789abcdef",
+      path: "/home/owner/lervo/app",
+      reason: "inactive",
+      code: "work_inactive",
     },
     cli_resident_stale: {
       ...base,
@@ -379,6 +380,35 @@ describe("attention authority at consequential effects", () => {
     },
   } satisfies Record<OperatingAttentionItemV1["kind"], OperatingAttentionItemV1>;
 
+  it.each(Object.values(items))("describes a $kind item in the report", (item) => {
+    const report = formatOperatingAttention({
+      schemaVersion: 1,
+      kind: "operating_attention.report",
+      projectId: "prj_test",
+      workstream: null,
+      observedAt: healthNow.toISOString(),
+      reportDigest: `sha256:${"d".repeat(64)}`,
+      status: "current",
+      coverage: {
+        workstream: "missing",
+        canonicalization: "complete",
+        knowledgeLifecycle: "complete",
+      },
+      summary: {
+        totalCount: 1,
+        truncatedCount: 0,
+        blockingCount: 0,
+        userActionCount: 0,
+        staleCount: 0,
+      },
+      items: [item],
+      limitations: [],
+    });
+    const line = report.split("\n").find((each) => each.startsWith(`  ${item.kind} `));
+    expect(line).toMatch(/ · owner [^·]+ · \S/u);
+    expect(line).not.toContain("undefined");
+  });
+
   it.each([
     ["workstream_approval", "working agent", false],
     ["workstream_decision", "principal proxy", false],
@@ -401,14 +431,10 @@ describe("attention authority at consequential effects", () => {
     ["room_sends_held", "room resident", false],
     ["room_send_undeliverable", "room resident", false],
     ["room_sends_unreadable", "owner", true],
+    // Each start of the core moves what has not moved yet.
+    ["work_records_unmoved", "room resident", false],
     // Held messages go out as the window slides; none waits on the owner.
     ["room_exchange_held", "room router", false],
-    // The hosted launch records are the owner's host file; Lervo never rewrites them.
-    ["commitment_gate_unchecked", "owner", true],
-    // The event store and Lervo state are the owner's; the resident tries the wake again.
-    ["commitment_wake_unrecorded", "owner", true],
-    // No session of the agent took its wake; only the owner can open one.
-    ["commitment_delivery_failed", "owner", true],
     // No agent is known, so only the owner can look at the launch records.
     ["agent_memory_unattributed", "owner", true],
     // The directory may hold an agent's work, so only the owner restores or moves it.
@@ -424,6 +450,8 @@ describe("attention authority at consequential effects", () => {
     ["conversations_cleaned", "conversation sweep", false],
     ["conversations_unrecoverable", "conversation sweep", false],
     ["conversation_cleanup_degraded", "conversation sweep", false],
+    ["work_for_owner", "owner", true],
+    ["work_records_unavailable", "owner", true],
   ] as const)("classifies %s through structured effects", (kind, actor, requiresUserAction) => {
     expect(attributeOperatingAttention(items[kind], healthNow)).toMatchObject({
       requiresUserAction,

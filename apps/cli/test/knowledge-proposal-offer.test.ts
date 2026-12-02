@@ -216,13 +216,13 @@ describe("the proposal gate", () => {
       }),
     ]);
     // At Stop the offer refuses the turn once; a turn with nothing to offer ends as before.
-    expect(proposalStopAnswer(first, "earlier")).toEqual({
+    expect(proposalStopAnswer(first)).toEqual({
       blockReason: first.status === "offered" ? first.text : null,
       systemMessage: null,
     });
-    expect(proposalStopAnswer({ status: "none" }, "earlier")).toEqual({
+    expect(proposalStopAnswer({ status: "none" })).toEqual({
       blockReason: null,
-      systemMessage: "earlier",
+      systemMessage: null,
     });
   });
 
@@ -394,7 +394,7 @@ describe("the proposal gate", () => {
     expect(unreadable).toMatchObject({ status: "unchecked", reason: "knowledge_store_unreadable" });
     expect(unreadable.status === "unchecked" && unreadable.text).toContain("could not check");
     // At Stop an unchecked gate lets the turn end and says so.
-    expect(proposalStopAnswer(unreadable, null)).toEqual({
+    expect(proposalStopAnswer(unreadable)).toEqual({
       blockReason: null,
       systemMessage: unreadable.status === "unchecked" ? unreadable.text : null,
     });
@@ -502,7 +502,7 @@ describe("the proposal gate", () => {
       },
     });
     const stop = await gateStop(
-      { providerSessionId: SESSION, providerTurnId: null },
+      { providerSessionId: SESSION },
       "claude",
       { evidenceRoot: root, executionRoot: root },
       null,

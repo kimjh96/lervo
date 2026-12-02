@@ -50,6 +50,7 @@ export class RoomRouter {
   private readonly closings: TurnClosing;
   /** What a busy session's turn holds back, given to it as one turn when that turn ends. */
   private readonly waited: WaitedTurns;
+  private heldIsText = false;
   /** What sent work asks of the room (ADR-0698). */
   readonly sentWork: SendRouting;
 
@@ -82,6 +83,12 @@ export class RoomRouter {
     this.waited = new WaitedTurns(now, newId, routing, this.activity, this.exchange, this.closings);
   }
 
+  /** Work records decide who is called ({@link RoomExchange.textCallsNobody}). */
+  textCallsNobody(): void {
+    this.exchange.textCallsNobody();
+    this.heldIsText = true;
+  }
+
   /** How a waited batch checks the anchors its messages name (Lervo ADE rooms). */
   checkAnchorsWith(check: CheckWaitedAnchors): void {
     this.waited.checkAnchorsWith(check);
@@ -94,6 +101,8 @@ export class RoomRouter {
 
   /** Takes up what a process that ended held, its text read back or Lervo's line in its place. */
   restoreHeld(): Promise<void> {
+    // With work records a held message calls nobody: its reader's next turn shows it.
+    if (this.heldIsText) return Promise.resolve();
     return this.waited.restore();
   }
 
