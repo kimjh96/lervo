@@ -11,10 +11,23 @@ import {
   readHostedConversationProfiles,
 } from "./hosted-conversation-profiles.js";
 import {
+  type HostedLaunchRecord,
   hostedLaunchRecordsPath,
   hostedWorkspaceIds,
-  projectSubConversations,
+  isConversationLead,
+  readHostedLaunchRecords,
 } from "./hosted-launch-records.js";
+
+/** The open sub-conversations of a project: those an agent's conversation started (ADR-0666). */
+async function projectSubConversations(path: string, projectId: string): Promise<string[]> {
+  const leads = new Map<string, HostedLaunchRecord>();
+  for (const record of await readHostedLaunchRecords(path))
+    if (record.projectId === projectId && isConversationLead(record, record.workspaceId))
+      leads.set(record.workspaceId, record);
+  return [...leads.values()]
+    .filter((record) => record.parent !== undefined && record.retiredAt === undefined)
+    .map((record) => record.workspaceId);
+}
 
 /**
  * Notes which sub-conversations of a project are finished now. It looks at all of them, so a note

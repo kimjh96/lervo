@@ -1,3 +1,7 @@
+import { execFileSync } from "node:child_process";
+import { mkdir, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+
 import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
 import {
   askWork,
@@ -10,7 +14,7 @@ import { capturePlanItem, moveWork } from "@lervo/repository-knowledge-runtime";
 import { describe, expect, it } from "vitest";
 
 import { prepareTerminalPromptContext } from "../src/terminal-prompt-context.js";
-import { terminalWorkContextLines } from "../src/terminal-work-context.js";
+import { terminalWorkContext } from "../src/terminal-work-context.js";
 import { CONVERSATION, repository, useSessionFixture } from "./agent-session-fixture.js";
 
 useSessionFixture();
@@ -38,6 +42,12 @@ function backlog(storage: ProjectStorage): void {
         transcriptOffset: null,
       },
     });
+}
+
+/** Everything a turn is shown of the work, in its order. */
+function terminalWorkContextLines(...input: Parameters<typeof terminalWorkContext>): string[] {
+  const { headline, lines } = terminalWorkContext(...input);
+  return headline === null ? [...lines] : [headline, ...lines];
 }
 
 const session = (agentId: string, conversationId: string | null = CONVERSATION) => ({
@@ -98,12 +108,69 @@ describe("the work a turn is shown (ADR-0700)", () => {
         `- ${itemId} "Choose a name": it asks the owner`,
       ];
       const owner = terminalWorkContextLines(storage, session(juno), "Call it Parser.");
+      expect(owner[0]).toBe("Lervo work: 1 is yours, 1 waits for the owner (`lervo work list`).");
       expect(owner.slice(-2)).toEqual(waiting);
-      for (const prompt of ["[Lervo room] From Orin (Reviewer):\nDone.", undefined])
+      const room = "[Lervo room] From Orin (Reviewer):\nDone.\n\n[Lervo room] Answer here.";
+      for (const prompt of [room, undefined])
         expect(terminalWorkContextLines(storage, session(juno), prompt).join("\n")).not.toContain(
           itemId,
         );
       expect(terminalWorkContextLines(storage, session(orin), "Call it Parser.")).toEqual([]);
+    });
+  });
+
+  it("always says how much there is, also when nothing else fits", async () => {
+    const { root, juno } = await repository(22);
+    await opened(root, (storage) => wrote(storage, juno, 0));
+    const context = async (prompt: string) =>
+      (
+        await prepareTerminalPromptContext({
+          root,
+          provider: "claude",
+          prompt,
+          observationId: "tobs_workcontext",
+          workspaceBinding: null,
+          timing: {
+            measure: async (_id, run) => run(),
+            measureChild: async (_id, _parent, run) => run(),
+            finalize: () => null,
+          },
+          sessionAgent: Promise.resolve(session(juno)),
+        })
+      ).additionalContext;
+    // Every file the prompt names takes space before the work's own lines.
+    const paths = Array.from(
+      { length: 40 },
+      (_, index) =>
+        `docs/decisions/area/${String(index).padStart(4, "0")}-${"long-name-".repeat(8)}.md`,
+    );
+    await mkdir(resolve(root, "docs/decisions/area"), { recursive: true });
+    for (const path of paths) await writeFile(resolve(root, path), "# Decision\n");
+    const who = ["-c", "user.name=T", "-c", "user.email=t@lervo.invalid"];
+    execFileSync("git", ["-C", root, "add", "."]);
+    execFileSync("git", ["-C", root, ...who, "commit", "-q", "-m", "docs"]);
+    const numbers = paths.map((_, index) => `ADR-${String(index).padStart(4, "0")}`).join(" ");
+    const crowded = await context(`Look at ${paths.join(" ")} ${numbers}`);
+    expect(crowded).toContain("Lervo work: 1 is yours (`lervo work list`).");
+  });
+
+  it("takes the owner's words from a prompt that starts with a pasted room message", async () => {
+    const { root, juno } = await repository(22);
+    await opened(root, (storage) => {
+      wrote(storage, juno, 0);
+      const now = new Date().toISOString();
+      const by: WorkAgent = { kind: "agent", agentId: juno, workspaceId: CONVERSATION };
+      moveWork(
+        storage,
+        (ledger) => askWork(ledger, { itemId: `pli_${"0".repeat(24)}`, by, to: OWNER }),
+        { now },
+      );
+      const delivered =
+        "[Lervo room] From Orin (Reviewer):\nDone.\n\n[Lervo room] Answer here; your answer returns.";
+      const { headline } = terminalWorkContext(storage, session(juno), delivered);
+      expect(headline).toBeNull();
+      const pasted = terminalWorkContext(storage, session(juno), `${delivered}\n\nUse this one.`);
+      expect(pasted.headline).toBe("Lervo work: 1 waits for the owner (`lervo work list`).");
     });
   });
 

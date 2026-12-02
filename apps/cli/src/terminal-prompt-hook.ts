@@ -113,12 +113,13 @@ async function promptContextWithKnowledge(input: {
     now: new Date(input.occurredAt),
     deadline: input.deadlineMs,
   });
-  const extra = [knowledge, memory, proposals].filter((part): part is string => part !== null);
+  const extra = [knowledge, memory, proposals.text].filter((part): part is string => part !== null);
   return extra.length === 0
     ? assembled
     : {
         ...assembled,
         additionalContext: [assembled.additionalContext, ...extra].join("\n\n"),
+        proposalsShown: () => proposals.shown(),
       };
 }
 
@@ -190,6 +191,8 @@ export async function prepareAndRecordTerminalPrompt({
       ? prepared
       : { ...prepared, additionalContext: `${prepared.additionalContext}\n${bootstrapNotice}` };
   deliver?.(context.additionalContext);
+  // A served prompt is shown now; any other only once every step below has succeeded.
+  if (deliver !== undefined) await context.proposalsShown?.();
   const observationEventId = newTerminalIdentifier("evt");
   const observationStorage = await timing.measure("event_commit", () => openProjectStorage(root));
   try {
@@ -255,6 +258,7 @@ export async function prepareAndRecordTerminalPrompt({
   // ADR-0548 and ADR-0549: in its own process, only a context that every step above prepared
   // successfully is the one the provider receives, so delivery is recorded last. A served prompt
   // already delivered it (ADR-0636). A failure loses only these observations.
+  if (deliver === undefined) await context.proposalsShown?.();
   await recordOwnerTurnStopAppearance(root, context, occurredAt).catch(() => undefined);
   const governance = context.governance;
   if (governance !== undefined && context.additionalContext.includes(governance.line))

@@ -1,6 +1,5 @@
 import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
-import { parseArgs } from "node:util";
 
 import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
 import {
@@ -18,7 +17,6 @@ import {
   type WorkMove,
   type WorkParty,
   type WorkRecord,
-  type WorkVerdict,
 } from "@lervo/repository-knowledge";
 import {
   earlierResultCommits,
@@ -31,65 +29,36 @@ import { noteFinishedConversations } from "./conversation-finished.js";
 import { CommandFailure, writeCommandError } from "./command-error-output.js";
 import type { CliIo } from "./types.js";
 import { callerOfWork, type WorkCaller } from "./work-caller.js";
+import {
+  AGENT_ID,
+  checkWorkArguments,
+  ITEM_ID,
+  lineOf,
+  parseWorkArguments,
+  verdictOf,
+  WORKSPACE_ID,
+  workUsage,
+  WorkUsageError,
+  type WorkAction,
+  type WorkValues,
+} from "./work-command-arguments.js";
 import { ownWorkText, refusalText } from "./work-command-text.js";
 import { bringsNewWork, commitNamed, committedSince } from "./work-commits.js";
 import { ownWork } from "./work-own-records.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import { teamAgents } from "./workspace-participants.js";
 
-export const workUsage = [
-  "  lervo work list [--root <path>] [--json]",
-  "  lervo work assign --to <agent-id> --title <text> --done-when <text> [--after <item-id>]... [--reviews <item-id>] [--in <workspace-id>] [--root <path>] [--json]",
-  "  lervo work assign <item-id> --to <agent-id> [--in <workspace-id>] [--root <path>] [--json]   (hands the work over)",
-  "  lervo work done [<item-id>] [--commit <sha> [--branch <name>]] [--approve | --problem] [--root <path>] [--json]",
-  "  lervo work ask [<item-id>] [--to <agent-id|owner>] [--root <path>] [--json]",
-  "  lervo work return <item-id> [--root <path>] [--json]",
-  "  lervo work drop <item-id> [--aside] [--root <path>] [--json]",
-  "    The caller is the session's agent, never a flag. Without <item-id>, done and ask mean the work this turn is for.",
-].join("\n");
-
-const ITEM_ID = /^pli_[a-f0-9]{24}$/u;
-const AGENT_ID = /^agt_[a-f0-9]{24}$/u;
-const WORKSPACE_ID = /^wsp_[a-f0-9]{24}$/u;
-/** The longest `--title` and `--done-when` an event holds. */
-const MAXIMUM_LINE = 240;
 /** How often a change starts over because the record changed while Git was asked. */
 const ATTEMPTS = 5;
 
-class WorkUsageError extends Error {}
 /** The record is no longer as it was when Git was asked about it. */
 class WorkChangedMeanwhile extends Error {}
-
-function parse(args: string[]) {
-  return parseArgs({
-    args,
-    strict: true,
-    allowPositionals: true,
-    options: {
-      to: { type: "string" },
-      in: { type: "string" },
-      title: { type: "string" },
-      "done-when": { type: "string" },
-      after: { type: "string", multiple: true },
-      reviews: { type: "string" },
-      commit: { type: "string" },
-      branch: { type: "string" },
-      approve: { type: "boolean" },
-      problem: { type: "boolean" },
-      aside: { type: "boolean" },
-      root: { type: "string" },
-      json: { type: "boolean" },
-    },
-  });
-}
-type Values = ReturnType<typeof parse>["values"];
-type Option = Exclude<keyof Values, "root" | "json">;
 
 interface Context {
   readonly storage: ProjectStorage;
   readonly repositoryRoot: string;
   readonly caller: WorkCaller;
-  readonly values: Values;
+  readonly values: WorkValues;
   readonly item: string | undefined;
   readonly now: Date;
   readonly executedBy: string | null;
@@ -107,13 +76,6 @@ function itemOf(context: Context, ledger: WorkLedger): string {
   if (item === null)
     throw new WorkUsageError("This turn is for no work; name the work with <item-id>.");
   return item;
-}
-
-function lineOf(value: string | undefined, option: string): string {
-  const text = value?.trim() ?? "";
-  if (text === "" || text.length > MAXIMUM_LINE || /[\r\n]/u.test(text))
-    throw new WorkUsageError(`${option} is one line of 1 to ${MAXIMUM_LINE} characters.`);
-  return text;
 }
 
 /** The agent and the conversation `--to` and `--in` name; the conversation is the caller's own. */
@@ -205,12 +167,6 @@ async function resultCommit(context: Context): Promise<string | null> {
   return found;
 }
 
-function verdictOf(values: Values): WorkVerdict | null {
-  if (values.approve === true && values.problem === true)
-    throw new WorkUsageError("Give one of --approve and --problem.");
-  return values.approve === true ? "approve" : values.problem === true ? "problem" : null;
-}
-
 const done: Action = async (context, ledger) => {
   const itemId = itemOf(context, ledger);
   const verdict = verdictOf(context.values);
@@ -296,31 +252,15 @@ const drop: Action = async (context) => {
     });
 };
 
-const ACTIONS = { assign, done, ask, return: giveBack, drop } as const;
-type ActionName = keyof typeof ACTIONS;
-
-const OPTIONS: Readonly<Record<ActionName | "list", readonly Option[]>> = {
-  list: [],
-  assign: ["to", "in", "title", "done-when", "after", "reviews"],
-  done: ["commit", "branch", "approve", "problem"],
-  ask: ["to"],
-  return: [],
-  drop: ["aside"],
+const ACTIONS: Readonly<Record<WorkAction, Action>> = {
+  assign,
+  done,
+  ask,
+  return: giveBack,
+  drop,
 };
 
-function checkArguments(action: string | undefined, positionals: string[], values: Values): void {
-  if (action === undefined || !Object.hasOwn(OPTIONS, action))
-    throw new WorkUsageError("Specify a work action: list, assign, done, ask, return, or drop.");
-  if (positionals.length > (action === "list" ? 1 : 2))
-    throw new WorkUsageError(`${action} takes ${action === "list" ? "no" : "one"} <item-id>.`);
-  if (positionals[1] !== undefined && !ITEM_ID.test(positionals[1]))
-    throw new WorkUsageError(`"${positionals[1]}" is not the ID of work.`);
-  const allowed: readonly string[] = [...OPTIONS[action as ActionName], "root", "json"];
-  const other = Object.keys(values).find((name) => !allowed.includes(name));
-  if (other !== undefined) throw new WorkUsageError(`${action} takes no --${other}.`);
-}
-
-async function change(context: Context, action: ActionName): Promise<WorkMove> {
+async function change(context: Context, action: WorkAction): Promise<WorkMove> {
   for (let attempt = 1; ; attempt += 1) {
     const decide = await ACTIONS[action](context, readWorkLedger(context.storage));
     try {
@@ -339,7 +279,7 @@ async function change(context: Context, action: ActionName): Promise<WorkMove> {
   }
 }
 
-const SAID: Readonly<Record<ActionName, string>> = {
+const SAID: Readonly<Record<WorkAction, string>> = {
   assign: "Assigned",
   done: "Recorded the result of",
   ask: "Asked about",
@@ -355,9 +295,9 @@ export async function runWorkCommand(
 ): Promise<number> {
   const json = args.includes("--json");
   try {
-    const { values, positionals } = parse(args);
+    const { values, positionals } = parseWorkArguments(args);
     const [action, item] = positionals;
-    checkArguments(action, positionals, values);
+    checkWorkArguments(action, positionals, values);
     const roots = await resolveCommandRoots(resolve(io.cwd, values.root ?? "."));
     const caller = await callerOfWork(environment, roots);
     const storage = await openProjectStorage(roots.evidenceRoot);
@@ -380,7 +320,7 @@ export async function runWorkCommand(
         );
         return 0;
       }
-      const move = await change(context, action as ActionName);
+      const move = await change(context, action as WorkAction);
       if (!move.ok)
         throw new CommandFailure(move.code, refusalText(move.code, move.involves), {
           itemId: move.itemId,
@@ -397,7 +337,7 @@ export async function runWorkCommand(
           ? `${JSON.stringify({ schemaVersion: 1, action, changed: move.events.length > 0, record }, null, 2)}\n`
           : move.events.length === 0
             ? `${record.itemId} "${record.title}" is already open; no second one was made.\n`
-            : `${SAID[action as ActionName]} ${record.itemId} "${record.title}".\n`,
+            : `${SAID[action as WorkAction]} ${record.itemId} "${record.title}".\n`,
       );
       return 0;
     } finally {

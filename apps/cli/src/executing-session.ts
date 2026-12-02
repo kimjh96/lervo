@@ -3,7 +3,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
-import { hostedLaunchSessionProviders } from "./hosted-launch-records.js";
+import { readHostedLaunchRecords } from "./hosted-launch-records.js";
 
 const execute = promisify(execFile);
 /** How many processes above a command are looked at: shells and a provider, with room. */
@@ -15,7 +15,12 @@ export async function executingSession(
   recordsPath: string,
   processId: number,
 ): Promise<{ provider: string; sessionId: string } | null> {
-  const sessions = await hostedLaunchSessionProviders(recordsPath);
+  const sessions = new Map(
+    (await readHostedLaunchRecords(recordsPath)).map(({ sessionId, provider }) => [
+      sessionId,
+      provider,
+    ]),
+  );
   for (let pid = processId, seen = 0; pid > 1 && seen < MAXIMUM_ANCESTORS; seen += 1) {
     const { stdout } = await execute("ps", ["-ww", "-o", "ppid=,args=", "-p", String(pid)], {
       encoding: "utf8",

@@ -1,0 +1,86 @@
+// The arguments of `lervo work` (ADR-0700): what each action takes, and the usage it answers with.
+import { parseArgs } from "node:util";
+
+import type { WorkVerdict } from "@lervo/repository-knowledge";
+
+export const workUsage = [
+  "  lervo work list [--root <path>] [--json]",
+  "  lervo work assign --to <agent-id> --title <text> --done-when <text> [--after <item-id>]... [--reviews <item-id>] [--in <workspace-id>] [--root <path>] [--json]",
+  "  lervo work assign <item-id> --to <agent-id> [--in <workspace-id>] [--root <path>] [--json]   (hands the work over)",
+  "  lervo work done [<item-id>] [--commit <sha> [--branch <name>]] [--approve | --problem] [--root <path>] [--json]",
+  "  lervo work ask [<item-id>] [--to <agent-id|owner>] [--root <path>] [--json]",
+  "  lervo work return <item-id> [--root <path>] [--json]",
+  "  lervo work drop <item-id> [--aside] [--root <path>] [--json]",
+  "    The caller is the session's agent, never a flag. Without <item-id>, done and ask mean the work this turn is for.",
+].join("\n");
+
+export const ITEM_ID = /^pli_[a-f0-9]{24}$/u;
+export const AGENT_ID = /^agt_[a-f0-9]{24}$/u;
+export const WORKSPACE_ID = /^wsp_[a-f0-9]{24}$/u;
+/** The longest `--title` and `--done-when` an event holds. */
+const MAXIMUM_LINE = 240;
+export class WorkUsageError extends Error {}
+export function parseWorkArguments(args: string[]) {
+  return parseArgs({
+    args,
+    strict: true,
+    allowPositionals: true,
+    options: {
+      to: { type: "string" },
+      in: { type: "string" },
+      title: { type: "string" },
+      "done-when": { type: "string" },
+      after: { type: "string", multiple: true },
+      reviews: { type: "string" },
+      commit: { type: "string" },
+      branch: { type: "string" },
+      approve: { type: "boolean" },
+      problem: { type: "boolean" },
+      aside: { type: "boolean" },
+      root: { type: "string" },
+      json: { type: "boolean" },
+    },
+  });
+}
+export type WorkValues = ReturnType<typeof parseWorkArguments>["values"];
+type Option = Exclude<keyof WorkValues, "root" | "json">;
+
+export type WorkAction = "assign" | "done" | "ask" | "return" | "drop";
+
+const OPTIONS: Readonly<Record<WorkAction | "list", readonly Option[]>> = {
+  list: [],
+  assign: ["to", "in", "title", "done-when", "after", "reviews"],
+  done: ["commit", "branch", "approve", "problem"],
+  ask: ["to"],
+  return: [],
+  drop: ["aside"],
+};
+
+export function checkWorkArguments(
+  action: string | undefined,
+  positionals: string[],
+  values: WorkValues,
+): void {
+  if (action === undefined || !Object.hasOwn(OPTIONS, action))
+    throw new WorkUsageError("Specify a work action: list, assign, done, ask, return, or drop.");
+  if (positionals.length > (action === "list" ? 1 : 2))
+    throw new WorkUsageError(`${action} takes ${action === "list" ? "no" : "one"} <item-id>.`);
+  if (positionals[1] !== undefined && !ITEM_ID.test(positionals[1]))
+    throw new WorkUsageError(`"${positionals[1]}" is not the ID of work.`);
+  const allowed: readonly string[] = [...OPTIONS[action as WorkAction], "root", "json"];
+  const other = Object.keys(values).find((name) => !allowed.includes(name));
+  if (other !== undefined) throw new WorkUsageError(`${action} takes no --${other}.`);
+}
+
+export function lineOf(value: string | undefined, option: string): string {
+  const text = value?.trim() ?? "";
+  if (text === "" || text.length > MAXIMUM_LINE || /[\r\n]/u.test(text))
+    throw new WorkUsageError(`${option} is one line of 1 to ${MAXIMUM_LINE} characters.`);
+  return text;
+}
+
+export function verdictOf(values: WorkValues): WorkVerdict | null {
+  if (values.approve === true && values.problem === true)
+    throw new WorkUsageError("Give one of --approve and --problem.");
+  return values.approve === true ? "approve" : values.problem === true ? "problem" : null;
+}

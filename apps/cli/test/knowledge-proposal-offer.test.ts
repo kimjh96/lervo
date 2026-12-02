@@ -2,7 +2,7 @@
 // (ADR-0687, delivery.md "Proposals for repository documents"): offered once per session, applied
 // with its commit, declined with a reason, aged after 7 days, and never passed when unchecked.
 import { execFileSync } from "node:child_process";
-import { readFile, rm, writeFile, mkdtemp } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -155,8 +155,8 @@ async function proposalEvents(root: string) {
   );
 }
 
-function offer(root: string, now = at, ports = defaultProposalOfferPorts()) {
-  return offerDocumentProposals({
+async function offer(root: string, now = at, ports = defaultProposalOfferPorts()) {
+  const answer = await offerDocumentProposals({
     evidenceRoot: root,
     executionRoot: root,
     provider: "claude",
@@ -164,6 +164,8 @@ function offer(root: string, now = at, ports = defaultProposalOfferPorts()) {
     now,
     ports,
   });
+  if (answer.status === "offered") await answer.shown();
+  return answer;
 }
 
 function io(root: string) {
@@ -432,8 +434,8 @@ describe("the proposal gate", () => {
     expect(await atPrompt(root)).toBeNull();
   });
 
-  const atPrompt = (root: string, deadline = performance.now() + 60_000) =>
-    proposalContextAtPrompt({
+  const atPrompt = async (root: string, deadline = performance.now() + 60_000, shown = true) => {
+    const offer = await proposalContextAtPrompt({
       evidenceRoot: root,
       executionRoot: root,
       provider: "claude",
@@ -441,6 +443,49 @@ describe("the proposal gate", () => {
       now: at,
       deadline,
     });
+    if (shown) await offer.shown();
+    return offer.text;
+  };
+
+  it("counts a proposal as shown only once it was, so a step that fails in between loses none", async () => {
+    const { root, proposalId } = await checkoutWithProposal();
+    await writeFile(join(root, "docs/guide.md"), STAGED);
+    git(root, "add", "docs/guide.md");
+    for (let failed = 0; failed < 2; failed += 1)
+      expect(await atPrompt(root, undefined, false)).toContain(proposalId);
+    expect(await proposalEvents(root)).toEqual([]);
+    expect(await atPrompt(root)).toContain(proposalId);
+    expect(await atPrompt(root)).toBeNull();
+    expect(await proposalEvents(root)).toEqual([
+      expect.objectContaining({ proposalId, state: "offered" }),
+    ]);
+  });
+
+  it("does not count one whose prompt failed after its context was made", async () => {
+    const { root, proposalId } = await checkoutWithProposal();
+    await rm(join(root, ".lervo/knowledge/source-lineage/ab"), { recursive: true });
+    await writeFile(join(root, "docs/guide.md"), STAGED);
+    git(root, "add", "docs/guide.md");
+    const prompt = async () => {
+      const { value, out } = io(root);
+      const stdin = { hook_event_name: "UserPromptSubmit", session_id: SESSION, prompt: "Go on." };
+      await runCli(["terminal", "hook", "--provider", "claude", "--contract", "2"], {
+        ...value,
+        stdin: async () => JSON.stringify(stdin),
+      });
+      return out.join("");
+    };
+    // The receipt that is written after the context was made cannot be.
+    const receipts = join(root, ".lervo/state/terminal-integration");
+    await rm(receipts, { recursive: true, force: true });
+    await mkdir(join(root, ".lervo/state"), { recursive: true });
+    await writeFile(receipts, "not a directory");
+    const failed = await prompt();
+    expect(failed).not.toContain(proposalId);
+    expect(await proposalEvents(root)).toEqual([]);
+    await rm(receipts);
+    expect(await prompt()).toContain(proposalId);
+  });
 
   it("shows a proposal no commit was offered at the session's next prompt, once", async () => {
     const { root, proposalId } = await checkoutWithProposal();
@@ -480,6 +525,7 @@ describe("the proposal gate", () => {
     // A prompt whose context could not be made shows nothing, so it does not count as an offer.
     const degraded = await hook("UserPromptSubmit");
     expect(degraded).toContain("Lervo context degraded");
+    expect(degraded).toContain("lervo work list");
     expect(degraded).not.toContain(proposalId);
     expect(await proposalEvents(root)).toEqual([]);
     await rm(join(root, ".lervo/knowledge/source-lineage/ab"), { recursive: true });
@@ -495,8 +541,6 @@ describe("the proposal gate", () => {
     git(root, "add", "docs/guide.md");
     for (const deadline of [performance.now() - 1, performance.now() + 1]) {
       expect(await atPrompt(root, deadline)).toContain("knowledge_proposal_check_timed_out");
-      // What ran on after the answer records no offer nobody was shown.
-      await new Promise((done) => setTimeout(done, 1500));
       expect(await proposalEvents(root)).toEqual([]);
     }
     expect(await atPrompt(root)).toContain(proposalId);

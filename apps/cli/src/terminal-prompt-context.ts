@@ -22,6 +22,8 @@ export interface PreparedTerminalDocument {
 }
 
 export interface PreparedTerminalPromptContext {
+  /** Records the proposals the context shows; called once it was really shown. */
+  proposalsShown?: () => Promise<void>;
   preparationQuality: ContextPreparationReport;
   quality?: ContextQualityPreparationResult;
   additionalContext: string;

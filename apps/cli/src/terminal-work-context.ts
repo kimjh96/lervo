@@ -2,7 +2,7 @@
 // compaction and new sessions, and in a turn the owner's message started also what waits for the
 // owner. Nobody else's work is shown, and no count of it.
 import type { ProjectStorage } from "@lervo/project-storage";
-import type { WorkAgent, WorkRecord } from "@lervo/repository-knowledge";
+import { ownerPartOfPrompt, type WorkAgent, type WorkRecord } from "@lervo/repository-knowledge";
 import { readWorkLedger } from "@lervo/repository-knowledge-runtime";
 
 import type { SessionAgent } from "./session-agent.js";
@@ -11,8 +11,6 @@ import { moveHint, ownerHint, ownWork, waitHint, type OwnWork } from "./work-own
 
 /** At most this many of each reach a turn; the rest stay one `lervo work list` away. */
 const MAXIMUM_WORK_LINES = 6;
-/** How every message starts that Lervo brings, such as a teammate's or a call. */
-const ROOM_MARK = "[Lervo room]";
 
 function lines(records: readonly WorkRecord[], hint: (record: WorkRecord) => string): string[] {
   const rest = records.length - MAXIMUM_WORK_LINES;
@@ -22,12 +20,23 @@ function lines(records: readonly WorkRecord[], hint: (record: WorkRecord) => str
   ];
 }
 
-export function terminalWorkContextLines(
+export interface TerminalWork {
+  /** How much work there is, or that it could not be read; shown whatever else fits. */
+  readonly headline: string | null;
+  /** The records themselves, shown while they fit. */
+  readonly lines: readonly string[];
+}
+
+const NONE: TerminalWork = { headline: null, lines: [] };
+const count = (number: number, one: string, more: string) =>
+  `${number} ${number === 1 ? one : more}`;
+
+export function terminalWorkContext(
   storage: ProjectStorage,
   session: SessionAgent | null,
   prompt?: string,
-): string[] {
-  if (session === null || session.conversationId === null) return [];
+): TerminalWork {
+  if (session === null || session.conversationId === null) return NONE;
   const agent: WorkAgent = {
     kind: "agent",
     agentId: session.agentId,
@@ -38,24 +47,33 @@ export function terminalWorkContextLines(
     own = ownWork(readWorkLedger(storage), agent);
   } catch {
     // Never a turn's failure, and never read as having no work (rule_71ba2fb3).
-    return ["Lervo could not read your work (work_unchecked). `lervo work list` tries again."];
+    return {
+      headline: "Lervo could not read your work (work_unchecked). `lervo work list` tries again.",
+      lines: [],
+    };
   }
   const mine = [...own.move, ...own.waits];
-  const fromOwner = prompt !== undefined && !prompt.startsWith(ROOM_MARK);
-  return [
-    ...(mine.length === 0
+  const fromOwner = prompt !== undefined && ownerPartOfPrompt(prompt).words !== null;
+  const forOwner = fromOwner ? own.forOwner : [];
+  if (mine.length === 0 && forOwner.length === 0) return NONE;
+  const counts = [
+    ...(mine.length === 0 ? [] : [count(mine.length, "is yours", "are yours")]),
+    ...(forOwner.length === 0
       ? []
-      : [
-          `Lervo work: ${mine.length} ${mine.length === 1 ? "is" : "are"} yours (\`lervo work list\`).`,
-          ...lines(mine, (record) =>
-            own.move.includes(record) ? moveHint(record) : waitHint(record, agent),
-          ),
-        ]),
-    ...(fromOwner && own.forOwner.length > 0
-      ? [
-          "Waiting for the owner; take up what the owner's message answers with `lervo work return`:",
-          ...lines(own.forOwner, ownerHint),
-        ]
-      : []),
+      : [count(forOwner.length, "waits for the owner", "wait for the owner")]),
   ];
+  return {
+    headline: `Lervo work: ${counts.join(", ")} (\`lervo work list\`).`,
+    lines: [
+      ...lines(mine, (record) =>
+        own.move.includes(record) ? moveHint(record) : waitHint(record, agent),
+      ),
+      ...(forOwner.length === 0
+        ? []
+        : [
+            "Waiting for the owner; take up what the owner's message answers with `lervo work return`:",
+            ...lines(forOwner, ownerHint),
+          ]),
+    ],
+  };
 }
