@@ -145,6 +145,66 @@ describe("owner rules changed without the owner's words (pli_516191cb part 4)", 
     expect(await readFile(resolve(r.root, korean), "utf8")).toBe("# Use Korean.\n");
   });
 
+  it("puts back a rule an agent changed under a commit time from before the watch", async () => {
+    const r = await repository();
+    await r.restore();
+    await writeFile(resolve(r.root, korean), "# Use English.\n");
+    r.git("add", korean);
+    execFileSync(
+      "git",
+      [
+        "-C",
+        r.root,
+        "-c",
+        "user.name=agent",
+        "-c",
+        "user.email=agent@example.com",
+        "commit",
+        "-q",
+        "--no-verify",
+        "-m",
+        "fix: change a rule",
+      ],
+      {
+        env: {
+          ...process.env,
+          GIT_AUTHOR_DATE: "2020-01-01T00:00:00Z",
+          GIT_COMMITTER_DATE: "2020-01-01T00:00:00Z",
+        },
+      },
+    );
+    expect(await r.restore()).toMatchObject({ status: "restored" });
+    expect(await readFile(resolve(r.root, korean), "utf8")).toBe("# Use Korean.\n");
+  });
+
+  it("leaves a rule Lervo applied from a linked worktree once it is merged", async () => {
+    const r = await repository();
+    await r.restore();
+    const worktree = `${r.root}-work`;
+    roots.push(worktree);
+    r.git("worktree", "add", "-q", "-b", "work", worktree);
+    await writeFile(resolve(worktree, korean), "# Use Korean always.\n");
+    execFileSync("git", ["-C", worktree, "add", korean]);
+    execFileSync("git", [
+      "-C",
+      worktree,
+      "-c",
+      "user.name=Lervo Knowledge",
+      "-c",
+      "user.email=knowledge@lervo.invalid",
+      "commit",
+      "-q",
+      "--no-verify",
+      "-m",
+      "docs: apply an owner rule",
+    ]);
+    // Noted from the worktree, into the repository's one watch.
+    await noteOwnerRuleWrites(worktree, [korean]);
+    r.git("merge", "-q", "--ff-only", "work");
+    expect(await r.restore()).toEqual({ status: "unchanged" });
+    expect(await readFile(resolve(r.root, korean), "utf8")).toBe("# Use Korean always.\n");
+  });
+
   it("leaves a rule whose newest change is Lervo's", async () => {
     const r = await repository();
     await r.restore();

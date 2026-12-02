@@ -8,7 +8,7 @@
 // another branch the owner is only told.
 import { execFile } from "node:child_process";
 import { mkdir, rm, writeFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { recordEffectNotice } from "@lervo/project";
@@ -74,7 +74,19 @@ interface Watch {
   rules: Map<string, string>;
 }
 
-async function readWatch(root: string): Promise<Watch | null> {
+/**
+ * The checkout that holds the repository's one watch: the main checkout, which every linked
+ * worktree shares a Git directory with, so a rule noted from any of them is noted for all.
+ */
+async function watchRoot(root: string): Promise<string> {
+  const common = await git(root, ["rev-parse", "--path-format=absolute", "--git-common-dir"])
+    .then((out) => out.trim())
+    .catch(() => "");
+  return basename(common) === ".git" ? dirname(common) : root;
+}
+
+async function readWatch(checkout: string): Promise<Watch | null> {
+  const root = await watchRoot(checkout);
   const watch = (await readPrivate(resolve(root, INSTRUCTION_CAPTURE_ROOT, WATCH_FILE))) as {
     startedAt?: unknown;
     rules?: unknown;
@@ -91,8 +103,8 @@ async function readWatch(root: string): Promise<Watch | null> {
   return { startedAt: watch.startedAt, rules: new Map(rules) };
 }
 
-async function writeWatch(root: string, watch: Watch): Promise<void> {
-  await writePrivate(root, INSTRUCTION_CAPTURE_ROOT, WATCH_FILE, {
+async function writeWatch(checkout: string, watch: Watch): Promise<void> {
+  await writePrivate(await watchRoot(checkout), INSTRUCTION_CAPTURE_ROOT, WATCH_FILE, {
     schemaVersion: 2,
     startedAt: watch.startedAt,
     rules: Object.fromEntries(
