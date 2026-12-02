@@ -103,7 +103,8 @@ export async function restoreHeld(ports: RestorePorts): Promise<void> {
       store.adopt({ delivery, heldAtMs: pending.atMs, held: mine });
       continue;
     }
-    ports.unreadable?.(pending, held);
+    // Only a sender's message, which carries its digest, has a mention that fails here.
+    if (held.digest !== undefined) ports.unreadable?.(pending, held);
     routing.take(pending.deliveryId);
     const deliveryId = ports.newId();
     routing.made({ deliveryId, depth: 0, from: LERVO_SENDER });

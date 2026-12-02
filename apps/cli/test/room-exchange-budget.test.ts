@@ -286,6 +286,12 @@ describe("the exchange budget holds instead of dropping", () => {
       "Lervo restarted and could not read back Noel's message sent at",
     );
     expect(released[0]?.text).not.toContain("the real words");
+    // No Lervo envelope anywhere carries the sender's words.
+    for (const delivery of released)
+      expect(
+        delivery.text.startsWith("[Lervo room] From Lervo (") &&
+          delivery.text.includes("the real words"),
+      ).toBe(false);
     expect(
       h.recorded.filter(
         (event) =>
