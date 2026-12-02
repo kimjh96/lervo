@@ -164,10 +164,10 @@ A Lervo notice carries a code, and the interface renders it from its message cat
 The CLI and the ADE release apart, so a core can send a code the interface does not know. A notice can therefore also carry a sentence, as its parameter `sentence`.
 
 - **When it shows.** Only for a code the catalog does not hold. A known code always reads from the catalog, whatever the sentence says. Without a sentence the interface can show, the notice reads as the interface's own plain sentence. Either one opens to the code ([patterns](ade-design-patterns.md), "Notifications and notices").
-- **What it holds.** One line of plain English text of at most 256 characters, counted as Unicode code points. It names what happened and what continues, as the catalog would. The interface shows it as text: no markup, no links, and no ICU arguments. It shows none that is empty or holds a line break, a control character, or a mark that reorders text.
+- **What it holds.** One line of plain English text of at most 256 characters, counted as Unicode code points. It names what happened and what continues, as the catalog would, in 160 characters or fewer where it can. It names a person or uses they. The interface shows it as text: no markup, no links, and no ICU arguments. It shows none that is empty or holds a line break, a control character, or a mark that reorders text.
 - **Why a parameter.** A notice's properties are closed, so a session host from before a new property refuses the whole message and lets the core go. Its parameters are open names, and every session host and interface since 0.18.0 carries this one unchanged and keeps it in the conversation index. A session host therefore needs no update, and an older interface ignores the sentence and shows what it showed before.
 - **Privacy.** It holds what the notice's other parameters may hold, such as an agent's name or a count, and never a message's text or a path. The diagnostics log does not record it.
-- **Failure meaning.** A core that sends more than 256 characters breaks the protocol: the session host refuses the response and lets that core go, as for any invalid message. The core therefore cuts a sentence to fit before it sends it.
+- **Failure meaning.** A core that sends more than 256 characters breaks the protocol: the session host refuses the response and lets that core go, as for any invalid message. The core therefore cuts a sentence to fit before it sends it, between words, with an ellipsis that counts toward the 256.
 
 ### Tool detail
 

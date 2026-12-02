@@ -3993,6 +3993,10 @@
   ],
   "room.exchangeUnsaved": [
     {
+      "type": 0,
+      "value": "Saving failed · "
+    },
+    {
       "type": 6,
       "value": "waiting",
       "options": {
@@ -4003,7 +4007,7 @@
             },
             {
               "type": 0,
-              "value": " held message"
+              "value": " waiting message"
             }
           ]
         },
@@ -4014,7 +4018,7 @@
             },
             {
               "type": 0,
-              "value": " held messages"
+              "value": " waiting messages"
             }
           ]
         }
@@ -4024,7 +4028,7 @@
     },
     {
       "type": 0,
-      "value": " not saved yet · Lost if Lervo stops first"
+      "value": " may be lost if Lervo stops before the next save"
     }
   ],
   "room.joined": [

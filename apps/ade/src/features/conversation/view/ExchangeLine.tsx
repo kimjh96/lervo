@@ -7,8 +7,8 @@ type Notice = Extract<ConversationItem, { kind: "lervo_notice" }>;
 type Parameters = Notice["parameters"];
 
 /**
- * The room lines of the agents' exchange: a stopped loop, the messages held, those not saved yet,
- * and the resume.
+ * The room lines of the agents' exchange: a stopped loop, the messages held, a save that
+ * failed, and the resume.
  */
 const EXCHANGE_CODES = new Set([
   "room_paused",
@@ -52,7 +52,7 @@ function HeldText({ parameters }: { parameters: Parameters }) {
   return <FormattedMessage id="room.exchangeHeld" values={values} />;
 }
 
-/** The messages held that the core could not write down, so a core that stops loses them. */
+/** The core could not write down what it holds; `waiting` counts every message it holds. */
 function UnsavedText({ parameters }: { parameters: Parameters }) {
   const values = { waiting: count(parameters.waiting) };
   return <FormattedMessage id="room.exchangeUnsaved" values={values} />;
