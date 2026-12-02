@@ -18,7 +18,6 @@ import {
   checkCommitmentGate,
   createAgentMemoryEvidenceCheck,
   createAnchorProbes,
-  readAgentMemory,
   readPlanLedger,
   type CommitmentGateCheck,
   type GateCommitment,
@@ -42,7 +41,7 @@ import {
   type CommitmentNotice,
 } from "./commitment-notices.js";
 import {
-  commitmentWaitInputs,
+  answersDelivered,
   WAIT_ANCHOR_CALL_MS,
   WAIT_ANCHOR_PROBE_MS,
 } from "./commitment-wait-inputs.js";
@@ -95,11 +94,6 @@ export function defaultCommitmentGatePorts(
     openProject: (root) => openProjectStorage(root),
     check: async (storage, project, input) => {
       const readLedger = () => readPlanLedger(project);
-      const agents = await readAgentMemory(storage, null).then(
-        ({ entries }) => entries.map(({ entry }) => entry.agentId),
-        () => [],
-      );
-      const inputs = await commitmentWaitInputs({ project, agents, now: input.now, environment });
       return checkCommitmentGate({
         storage,
         agentId: input.agentId,
@@ -115,8 +109,7 @@ export function defaultCommitmentGatePorts(
           repositoryRoot: input.executionRoot,
           readPlanLedger: readLedger,
         }),
-        // ADR-0696 part 2: the resumed records, observed comments, and unrecorded agents.
-        ...inputs,
+        answers: answersDelivered(project),
         now: input.now,
       });
     },
@@ -133,7 +126,7 @@ export function defaultCommitmentGatePorts(
 const ENDINGS = [
   "Finish each one, or record why it cannot finish now:",
   "- lervo agent commitment done <item> --evidence <ref>",
-  "- lervo agent commitment wait <item> --on <event> --anchor <ref>, or --on room_answered --from <agent-id>",
+  "- lervo agent commitment wait <item> --on room_answered --from <agent-id>",
   "- lervo agent commitment hand <item> --to <agent-id>",
   "- lervo agent commitment withdraw <item>, only when Lervo captured it from a turn that took on no such work",
   "Acknowledging a commitment, restating it, or saying it will be done later does not end the turn.",

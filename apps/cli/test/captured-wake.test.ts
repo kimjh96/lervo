@@ -18,7 +18,7 @@ import {
   readCapturedWakeMisses,
 } from "../src/captured-wake-attention.js";
 import { WOKEN_RECORDS, wokenIn } from "../src/captured-wake-resident.js";
-import { DELIVERY_ATTEMPTS } from "../src/event-resume.js";
+import { DELIVERY_ATTEMPTS } from "../src/commitment-delivery.js";
 
 const ROOT = "/repository";
 const commitment: CapturedCommitment = {

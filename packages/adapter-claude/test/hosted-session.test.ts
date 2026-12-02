@@ -193,46 +193,6 @@ describe("Claude Code hosted sessions", () => {
     ]);
   });
 
-  it("writes the observation handler only at the events the plan names", () => {
-    const launch = (observeEvents?: ("PreToolUse" | "PostToolUse" | "PostToolUseFailure")[]) =>
-      adapter.prepareLaunch({
-        sessionId,
-        mode: "native",
-        workingDirectory: "/work/repo",
-        start: { kind: "resume" },
-        hooks: {
-          settingsPath: "/state/hosted-settings/session.json",
-          command: "lervo workspace hook --provider claude",
-          terminal: {
-            command: "lervo terminal hook --provider claude --contract 2",
-            observeCommand: "lervo terminal hook --provider claude --contract 2 --observe",
-            events: [{ name: "PostToolUse", matcher: "Bash|.*[Gg]it[Hh]ub.*" }],
-            ...(observeEvents === undefined ? {} : { observeEvents }),
-          },
-        },
-      });
-    const events = (observeEvents?: ("PreToolUse" | "PostToolUse" | "PostToolUseFailure")[]) =>
-      Object.keys(
-        (
-          JSON.parse(launch(observeEvents).settingsFile?.content ?? "{}") as {
-            hooks: Record<string, unknown>;
-          }
-        ).hooks,
-      );
-    expect(events()).toEqual([
-      "SessionStart",
-      "SessionEnd",
-      "PreToolUse",
-      "PostToolUse",
-      "PostToolUseFailure",
-    ]);
-    expect(events(["PostToolUseFailure"])).toEqual([
-      "SessionStart",
-      "SessionEnd",
-      "PostToolUseFailure",
-    ]);
-  });
-
   it("resumes the CLI conversation without permission overrides", () => {
     const launch = adapter.prepareLaunch({
       sessionId,

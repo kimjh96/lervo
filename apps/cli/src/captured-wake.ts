@@ -1,9 +1,8 @@
 // The wake of a captured commitment's holder (ADR-0696, "What the gate sees"). Capture runs in the
 // knowledge resident after a turn's `Stop`, so a commitment it finds with nothing to wait on reached
 // no gate. The core-link resident looks when a turn ends and whenever the capture queue changes;
-// each such commitment whose holder has no turn running becomes the holder's next turn, through
-// event resume's delivery, once per item version. The wake is delivered first and recorded after,
-// as event resume does: a lost wake is the stall this prevents, and a repeated one is a turn the
+// each such commitment whose holder has no turn running becomes the holder's next turn, once per
+// item version. The wake is delivered first and recorded after: a lost wake is the stall this prevents, and a repeated one is a turn the
 // gate makes harmless. A delivery no session takes is tried again under the same ID and, past the
 // bound, raises the owner's `commitment_delivery_failed` item while it keeps being tried. A record
 // the store cannot take raises `commitment_wake_unrecorded` and is written again; this process
@@ -16,7 +15,7 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 import type { AgentCommitmentWokenEventPayload } from "@lervo/schemas";
 
-import { DELIVERY_ATTEMPTS, retryDelayMs, roomResumeDelivery } from "./event-resume.js";
+import { DELIVERY_ATTEMPTS, retryDelayMs, roomCommitmentDelivery } from "./commitment-delivery.js";
 import { HOSTED_LAUNCH_FILE_BYTES, isHostedLaunchRecord } from "./hosted-launch-records.js";
 import type { SessionActivity } from "./room-activity.js";
 import type { RoomLink } from "./room-link.js";
@@ -351,8 +350,8 @@ async function sessionsOfAgent(launches: string, agentId: string): Promise<strin
 }
 
 /**
- * The wake over `rooms`, or none when the resident was given no ports for it. It delivers as event
- * resume does, and a holder runs a turn when any of its sessions does, as the room saw them.
+ * The wake over `rooms`, or none when the resident was given no ports for it. A
+ * holder runs a turn when any of its sessions does, as the room saw them.
  */
 export function capturedWakeOver(
   rooms: Pick<RoomLink, "working" | "fromLervo"> & {
@@ -365,7 +364,7 @@ export function capturedWakeOver(
   const { launches, ...rest } = ports;
   const wake = new CapturedWake({
     ...rest,
-    deliver: roomResumeDelivery(rooms, launches),
+    deliver: roomCommitmentDelivery(rooms, launches),
     running: async (agentId) =>
       rooms.router.activity.running(await sessionsOfAgent(launches, agentId)) !== null,
   });

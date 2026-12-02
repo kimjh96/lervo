@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_ba22b8151b1811ba5448ce1c"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Lervo no longer asks GitHub to wake an agent or to close its commitment: the minute poll, the 10-minute and turn-end checks, the GitHub waits, and the hook around shell calls are gone. A commitment waits for a teammate's answer."

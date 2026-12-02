@@ -3,10 +3,11 @@
  * canon holds it back, what a commitment waits on and whether that was checked, and which of its
  * anchors moved. Pure text; delivery decides which lines go out.
  */
-import type {
-  AgentMemoryEntry,
-  AgentMemoryWait,
-  AgentMemoryWaitCheck,
+import {
+  agentMemoryWaitRetired,
+  type AgentMemoryEntry,
+  type AgentMemoryWait,
+  type AgentMemoryWaitCheck,
 } from "./agent-memory-entry.js";
 import { anchorKey, type Anchor } from "./anchor-check.js";
 
@@ -39,10 +40,11 @@ export function anchorLabel(anchor: Anchor): string {
 
 /**
  * What a wait is on, as the `Stop` gate names it (ADR-0696): `waiting on ci_completed PR #886`,
- * or the awaited agent for `room_answered`.
+ * or the awaited agent for `room_answered`; a retired wait says it is no longer watched.
  */
 export function agentMemoryWaitLabel(wait: AgentMemoryWait): string {
   const on = wait.anchor !== null ? anchorLabel(wait.anchor) : (wait.fromAgentId ?? "");
+  if (agentMemoryWaitRetired(wait)) return `waited on ${wait.event} ${on}, no longer watched`;
   return `waiting on ${wait.event} ${on}`;
 }
 
@@ -53,7 +55,9 @@ export const noAgentMemoryWaitCheck = (): AgentMemoryWaitCheck => ({
 
 function waitNote(entry: AgentMemoryEntry, check: AgentMemoryWaitCheck | null): string {
   const wait = entry.waitsOn ?? null;
-  if (wait === null || check === null) return "";
+  if (wait === null) return "";
+  if (agentMemoryWaitRetired(wait)) return ` (${agentMemoryWaitLabel(wait)})`;
+  if (check === null) return "";
   const on = wait.anchor !== null ? anchorLabel(wait.anchor) : (wait.fromAgentId ?? "");
   if ("unchecked" in check)
     return ` (waiting on ${wait.event} ${on}, unchecked: ${check.unchecked})`;

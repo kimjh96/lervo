@@ -63,7 +63,7 @@ export class RoomLink {
     checks?: Omit<TurnCheckRetryPorts, "deliver">,
     /** The `Stop` gate's lines for a finished turn (ADR-0696); absent, none are shown. */
     private readonly commitmentNotices?: TakeCommitmentNotices,
-    /** Told each time a session's turn ends, as event resume is (ADR-0696 part 2). */
+    /** Told each time a session's turn ends, for the captured-commitment wake (ADR-0696). */
     private readonly turnEnded?: (sessionId: string) => void,
   ) {
     this.checks =

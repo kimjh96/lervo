@@ -55,8 +55,8 @@ export interface CapturedWakeClose {
  * any version until a later version leaves the actionable state: done, waited, handed, withdrawn,
  * or no longer a commitment. A holder whose turn ran meets it at that turn's `Stop`, and a woken
  * turn whose reply restates the work, captured again as a new version, does not wake it again. A commitment the
- * agent recorded itself was in front of its own `Stop` gate, and one with a wait is event
- * resume's (a forge event) or the room router's (an answer). With `close`, a commitment whose own
+ * agent recorded itself was in front of its own `Stop` gate, and one that waits on an answer is the
+ * room router's. With `close`, a commitment whose own
  * close already holds, such as a merge that landed, becomes a result first, as at the gate, so its
  * holder is not woken for done work; a close that could not be checked closes nothing.
  */

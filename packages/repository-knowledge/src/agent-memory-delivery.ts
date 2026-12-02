@@ -8,6 +8,7 @@
  */
 import {
   agentMemoryCommitmentState,
+  agentMemoryWaitRetired,
   type AgentMemoryEntry,
   type AgentMemoryWaitCheck,
 } from "./agent-memory-entry.js";
@@ -115,7 +116,8 @@ export function selectAgentMemoryAtStart(input: {
   const checks = new Map<string, AgentMemoryWaitCheck | null>();
   for (const stored of awake) {
     const wait = stored.entry.kind === "commitment" ? (stored.entry.waitsOn ?? null) : null;
-    checks.set(stored.itemId, wait === null ? null : checkWait(stored));
+    const checked = wait !== null && !agentMemoryWaitRetired(wait);
+    checks.set(stored.itemId, checked ? checkWait(stored) : null);
   }
   // An actionable commitment first, a waiting one next (ADR-0696), then this conversation's.
   // An entry canon holds back comes first, so its agent supersedes it.

@@ -126,10 +126,8 @@ export async function readSessionMemory(input: {
       ? await sessionWaitChecks({
           storage: input.storage,
           evidenceRoot: input.evidenceRoot,
-          executionRoot: input.executionRoot,
           openProject: (root) => openProjectStorage(root),
           entries,
-          now: input.now,
         }).catch(() => undefined)
       : undefined;
   return {

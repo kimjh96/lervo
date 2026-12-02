@@ -23,8 +23,7 @@ export function anchorName(state: AnchorState): string {
 
 const UNVERIFIED: Record<UnverifiedReason, string> = {
   timeout: "the check did not finish in time",
-  forge_unreachable: "GitHub did not answer",
-  forge_unavailable: "Lervo cannot reach GitHub here",
+  forge_not_asked: "Lervo does not ask GitHub",
   ambiguous: "its prefix matches more than one plan item",
   not_found: "nothing by that name was found",
   over_limit: "the batch names more anchors than one check reads",

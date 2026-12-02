@@ -35,8 +35,8 @@ export interface ParsedPreToolUseInput {
 }
 
 /**
- * A provider `PostToolUse` or `PostToolUseFailure` from the observation handler (ADR-0696 part
- * 2): a tool call that ended, read only for the forge events its shell command made.
+ * A provider `PostToolUse` or `PostToolUseFailure` from the retired observation handler
+ * (ADR-0699): a tool call that ended, answered with nothing.
  */
 export interface ParsedPostToolUseInput {
   event: "PostToolUse";

@@ -1,5 +1,4 @@
 import type { CapturedWakePorts } from "./captured-wake.js";
-import type { EventResumePorts } from "./event-resume.js";
 import type { CommitmentNotice } from "./commitment-notices.js";
 import type {
   HostedDecodedContent,
@@ -84,8 +83,6 @@ export interface CoreLinkHandlers {
     agentId: string,
     workspaceId: string | null,
   ): Promise<readonly CommitmentNotice[]>;
-  /** Event resume's ports but delivery, which the room link gives (ADR-0696 part 2). */
-  eventResume?: Omit<EventResumePorts, "deliver"> & { readonly launches: string };
   /** The captured-commitment wake's ports but delivery and turn state, from the room link. */
   capturedWake?: Omit<CapturedWakePorts, "deliver" | "running"> & { readonly launches: string };
   /** Keeps a room's records in its repository (schema 15); it never throws. */

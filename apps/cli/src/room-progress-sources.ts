@@ -1,8 +1,8 @@
 // Where the resident reads a loop's evidence of progress (Lervo ADE rooms, "Bounds"): each streak
-// agent's worktree for a commit or a push, the forge observations for a merge or a published tag,
-// the knowledge store for a commitment recorded or kept, and the plan for a change to an item the
-// streak named. A source that cannot be read shows nothing and is named, so the loop's summary
-// says what was not checked; a review or a comment alone is never progress.
+// agent's worktree for a commit or a push, the knowledge store for a commitment recorded or kept, and
+// the plan for a change to an item the streak named. Nothing is read from GitHub (ADR-0699). A
+// source that cannot be read shows nothing and is named, so the loop's summary says what was not
+// checked.
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
@@ -13,7 +13,6 @@ import {
   resolveRegisteredRepository,
 } from "@lervo/repository-registry";
 
-import { forgeObservationsPath, readForgeObservations } from "./forge-observations-file.js";
 import { hostedLaunchRecordsPath, latestHostedLaunchOfSession } from "./hosted-launch-records.js";
 import type { ProgressEvidence, ProgressFound, ProgressQuery } from "./room-progress-evidence.js";
 import { worktreeOfRecord } from "./workspace-worktree.js";
@@ -22,8 +21,6 @@ const execute = promisify(execFile);
 const GIT_TIMEOUT_MS = 2_000;
 const PLAN_PAGE = 500;
 const PLAN_TYPES = ["plan.item.captured", "plan.item.updated", "plan.item.closed"];
-/** What a merge or a published tag counts as; a review or comment does not. */
-const FORGE_PROGRESS = new Set(["pr_merged", "tag_published"]);
 /** What a recorded commitment or its result is; a lesson or a note is not. */
 const MEMORY_PROGRESS = new Set(["commitment", "result"]);
 
@@ -103,19 +100,6 @@ async function fromWorktrees(query: ProgressQuery, latest: Latest): Promise<bool
   return (await Promise.all(reads)).every(Boolean);
 }
 
-async function fromForge(query: ProgressQuery, latest: Latest): Promise<boolean> {
-  const log = await readForgeObservations(forgeObservationsPath()).catch(() => null);
-  if (log === null) return false;
-  const agents = new Set(query.agents.map((agent) => agent.agentId));
-  for (const observation of log.observations) {
-    if (!FORGE_PROGRESS.has(observation.event) || observation.agentId === null) continue;
-    const at = Date.parse(observation.endedAt ?? observation.occurredAt);
-    if (agents.has(observation.agentId) && at >= query.sinceMs)
-      seen(latest, observation.agentId, at);
-  }
-  return true;
-}
-
 async function fromCommitments(root: string, query: ProgressQuery, latest: Latest) {
   const storage = await openKnowledgeStoreStorage(root);
   try {
@@ -160,9 +144,8 @@ export const residentProgressEvidence: ProgressEvidence = async (query) => {
   const unread: string[] = [];
   const root = query.repositoryRoot;
   // Every source at once, so the check's time bound is spent on the slowest, not their sum.
-  const [worktrees, forge, commitments, plan] = await Promise.all([
+  const [worktrees, commitments, plan] = await Promise.all([
     fromWorktrees(query, agents),
-    fromForge(query, agents),
     root === undefined
       ? Promise.resolve(false)
       : fromCommitments(root, query, agents).then(
@@ -177,7 +160,6 @@ export const residentProgressEvidence: ProgressEvidence = async (query) => {
         ),
   ]);
   if (!worktrees) unread.push("a worktree's commits and pushes");
-  if (!forge) unread.push("the forge observations");
   if (root === undefined) unread.push("the commitments and plan items (no repository)");
   else {
     if (!commitments) unread.push("the commitments");

@@ -18,9 +18,11 @@ import {
   commitmentGateAttentionItems,
   readCommitmentGateAttention,
 } from "../src/commitment-gate-attention.js";
+import { answersDelivered } from "../src/commitment-wait-inputs.js";
 import { commitmentNoticesPath, takeCommitmentNotices } from "../src/commitment-notices.js";
 import { HOSTED_LAUNCH_FILE_BYTES, hostedLaunchRecordsPath } from "../src/hosted-launch-records.js";
 import { providerSessionDigest } from "../src/hosted-session-events.js";
+import { recordRoomEvents } from "../src/room-events.js";
 import type { ParsedTerminalHookInput } from "../src/terminal-hook-contract.js";
 import { parseTerminalHookIngress } from "../src/terminal-hook-input.js";
 import {
@@ -56,7 +58,7 @@ function ports(
     const number = anchor.kind === "pull_request" ? anchor.number : 0;
     const value = forge[number] ?? "open";
     if (value === "unverified")
-      return { verdict: "unverified", anchor, reason: "forge_unreachable", checkedAtMs: 0 };
+      return { verdict: "unverified", anchor, reason: "forge_not_asked", checkedAtMs: 0 };
     return {
       verdict: value === "open" ? "current" : "closed",
       anchor,
@@ -69,13 +71,13 @@ function ports(
   };
   return {
     ...real,
-    check: (storage, _project, input) =>
+    check: (storage, project, input) =>
       checkCommitmentGate({
         storage,
         agentId: input.agentId,
         checkAnchors: async (anchors) => anchors.map(state),
         checkEvidence: async () => ({ verdict: "verified" }),
-        resumed: [],
+        answers: answersDelivered(project),
         now: input.now,
       }),
     ...overrides,
@@ -134,14 +136,12 @@ function wakePorts(
   delivered: { itemId: string; deliveryId: string }[],
 ): CapturedWakePorts {
   return {
-    ...residentCapturedWake({
-      launches: `${root}/launches.json`,
-      repositories: async () => [root],
-      repositoryOf: async () => root,
-      report: () => undefined,
-      schedule: () => () => undefined,
-      newId: () => randomUUID(),
-    }),
+    ...residentCapturedWake(),
+    repositories: async () => [root],
+    repositoryOf: async () => root,
+    report: () => undefined,
+    schedule: () => () => undefined,
+    newId: () => randomUUID(),
     watchQueue: () => () => undefined,
     running: async () => false,
     deliver: async (commitment, _message, deliveryId) => {
@@ -196,24 +196,83 @@ describe("the Stop gate on an agent's commitments (ADR-0696 part 1)", () => {
     expect((await stop(root, session)).blockReason).toContain("(1 of 3)");
   });
 
-  it("lets a turn end while its commitment waits on an event that has not happened", async () => {
-    const { root, juno } = await repository();
+  it("lets a turn end while its commitment waits on a teammate's answer", async () => {
+    const { root, juno, orin } = await repository();
     const session = caller(juno);
     await add(root, session, "merge/886", 886);
-    expect(
-      (
-        await run(
-          root,
-          ["wait", "merge/886", "--on", "pr_merged", "--anchor", "pr:o/r#886"],
-          session,
-        )
-      ).code,
-    ).toBe(0);
+    const waited = await run(
+      root,
+      ["wait", "merge/886", "--on", "room_answered", "--from", orin],
+      session,
+    );
+    expect(waited.code).toBe(0);
     expect(await stop(root, session, null, ports(session, { 886: "open" }))).toEqual({
       blockReason: null,
       systemMessage: null,
     });
     expect(await recorded(root, "agent.commitment.gated")).toEqual([]);
+  });
+
+  it("refuses the turn once the awaited teammate's answer reached the holder", async () => {
+    const { root, juno, orin } = await repository();
+    const session = caller(juno);
+    await add(root, session, "merge/886", 886);
+    const wait = ["wait", "merge/886", "--on", "room_answered", "--from", orin];
+    expect((await run(root, wait, session)).code).toBe(0);
+    const message = async (fromAgentId: string, digit: string) => {
+      const mentionId = `mnt_${digit.repeat(24)}`;
+      const occurredAt = new Date(Date.now() + 1_000).toISOString();
+      const outcome = await recordRoomEvents(root, [
+        {
+          type: "room.mention.recorded",
+          payload: {
+            workspaceId: CONVERSATION,
+            mentionId,
+            fromAgentId,
+            toAgentId: juno,
+            depth: 1,
+            occurredAt,
+          },
+        },
+        {
+          type: "room.mention.delivered",
+          payload: {
+            mentionId,
+            providerSessionDigest: providerSessionDigest("claude", sessionOf(juno)),
+            occurredAt,
+          },
+        },
+      ]);
+      expect(outcome).toBe("recorded");
+    };
+    // Another teammate's message leaves the wait; the awaited one's ends it.
+    await message(`agt_${"f".repeat(24)}`, "1");
+    expect((await stop(root, session)).blockReason).toBeNull();
+    await message(orin, "2");
+    expect((await stop(root, session)).blockReason).toContain("merge/886");
+  });
+
+  // ADR-0699: a wait CLI 0.80.0 stored on GitHub stays for ADR-0700 to move.
+  it("keeps a stored GitHub wait, wakes no one for it, and refuses no turn over it", async () => {
+    const { root, juno } = await repository();
+    const session = caller(juno);
+    await captureCommitment(root, juno, "merge/886", {
+      waitsOn: {
+        event: "pr_merged",
+        anchor: { kind: "pull_request", repository: "o/r", number: 886 },
+        fromAgentId: null,
+        conversationId: null,
+        since: "2026-12-01T00:00:00.000Z",
+      },
+    });
+    const before = await memory(root, juno);
+    const delivered: { itemId: string; deliveryId: string }[] = [];
+    const wake = new CapturedWake(wakePorts(root, delivered));
+    await wake.start();
+    await wake.look();
+    expect(delivered).toEqual([]);
+    expect(await stop(root, session)).toEqual({ blockReason: null, systemMessage: null });
+    expect(await memory(root, juno)).toEqual(before);
   });
 
   it("refuses before done, wait, and hand in the same turn, and lets the turn end after each", async () => {
@@ -394,22 +453,26 @@ describe("the Stop gate on an agent's commitments (ADR-0696 part 1)", () => {
   });
 
   it("names every unchecked wait at each allowed Stop and carries them to the next prompt", async () => {
-    const { root, juno } = await repository();
+    const { root, juno, orin } = await repository();
     const session = caller(juno);
-    for (const [subject, pr] of [
-      ["merge/1", 11],
-      ["merge/2", 12],
-    ] as const) {
-      await add(root, session, subject, pr);
-      await run(root, ["wait", subject, "--on", "pr_merged", "--anchor", `pr:o/r#${pr}`], session);
+    for (const subject of ["merge/1", "merge/2"]) {
+      // `hand` copied the wait, and its second write failed: two agents hold one commitment.
+      const waitsOn = {
+        event: "room_answered",
+        anchor: null,
+        fromAgentId: `agt_${"f".repeat(24)}`,
+        conversationId: CONVERSATION,
+        since: "2026-12-01T10:00:00.000Z",
+      } as const;
+      await captureCommitment(root, juno, subject, { waitsOn });
+      await captureCommitment(root, orin, subject, { waitsOn });
     }
-    const forge = ports(session, { 11: "unverified", 12: "unverified" });
     for (let turn = 0; turn < 2; turn++) {
-      const answer = await stop(root, session, null, forge);
+      const answer = await stop(root, session);
       expect(answer.blockReason).toBeNull();
       expect(answer.systemMessage).toContain("merge/1");
       expect(answer.systemMessage).toContain("merge/2");
-      expect(answer.systemMessage).toContain("forge_unreachable");
+      expect(answer.systemMessage).toContain("handoff_incomplete");
     }
     const carried = await beginCommitmentGateTurn(root, sessionOf(juno));
     expect(carried).toContain("merge/1");

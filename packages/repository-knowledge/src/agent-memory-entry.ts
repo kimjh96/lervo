@@ -33,8 +33,9 @@ export type AgentMemoryEvidence =
   | { kind: "file"; path: string; sha256: string };
 
 /**
- * The events a commitment can wait on (ADR-0696, "The event a commitment waits on is the agent's
- * next turn"). The names are ADR-0696's, so the gate and event resume read the same values.
+ * Every event a stored commitment's wait may name. Only `room_answered` is still taken: Lervo no
+ * longer watches pull requests, checks, reviews, or tags to wake an agent (ADR-0699). The others
+ * stay readable, so a wait recorded before that is found and settled, never lost.
  */
 export const AGENT_MEMORY_WAIT_EVENTS = [
   "ci_completed",
@@ -47,18 +48,11 @@ export const AGENT_MEMORY_WAIT_EVENTS = [
 export type AgentMemoryWaitEvent = (typeof AGENT_MEMORY_WAIT_EVENTS)[number];
 
 /**
- * What an open commitment waits on: an event and the anchor it happens on, such as `ci_completed`
- * on a pull request and its head. `room_answered` names the agent whose answer is awaited, and the
- * conversation, instead of an anchor. `since` is when the wait began: when the agent recorded it,
- * or when the turn it was captured from started. Only `review_commented` and `room_answered` are
- * events, so only one strictly after `since` ends the wait, never a holder's own comment while it
- * held the commitment. The rest are states and end it once they hold, whenever
- * that happened (ADR-0696): `ci_completed` once the pull request's current head, or the anchor's
- * `commit` when it names one, has at least one check and every check finished, so neither a run
- * on an older head nor a head with no checks yet ends it; `pr_merged`, `pr_closed` (closed
- * without merging), and `tag_published` once the pull request or tag is so.
- * A hand-off not finished leaves the wait unchecked as `handoff_incomplete`; the full rules are in
- * the commitment-waits specification.
+ * What an open commitment waits on. `room_answered` names the agent whose answer is awaited, and
+ * the conversation, and no anchor; only an answer strictly after `since` ends it. `since` is when
+ * the wait began: when the agent recorded it, or when the turn it was captured from started. A
+ * hand-off not finished leaves the wait unchecked as `handoff_incomplete`. Any other event is a
+ * retired wait (`agentMemoryWaitRetired`) and names the pull request or tag it was on.
  */
 export interface AgentMemoryWait {
   event: AgentMemoryWaitEvent;
@@ -69,6 +63,13 @@ export interface AgentMemoryWait {
   conversationId: string | null;
   since: string;
 }
+
+/**
+ * Whether the wait is on an event Lervo no longer watches (ADR-0699). It stays stored, and nothing
+ * ends it, wakes its holder, or refuses a turn over it; ADR-0700 moves it to a work record.
+ */
+export const agentMemoryWaitRetired = (wait: AgentMemoryWait): boolean =>
+  wait.event !== "room_answered";
 
 export type AgentMemoryLevel = "agent" | "role" | "repository";
 
@@ -270,7 +271,7 @@ export type AgentMemoryWaitCheck = { happened: boolean } | { unchecked: string }
 
 /**
  * Whether an open commitment can be acted on now (ADR-0696): it waits on nothing, or the event it
- * waits on already happened. An unchecked wait keeps it waiting, so the gate never refuses a turn
+ * waits on already happened. One that waits on an event Lervo no longer watches stays waiting. An unchecked wait keeps it waiting, so the gate never refuses a turn
  * on a wait it could not check; the caller keeps the check to name the wait as unchecked.
  */
 export function agentMemoryCommitmentState(
@@ -280,6 +281,7 @@ export function agentMemoryCommitmentState(
   if (entry.kind !== "commitment") return "not_commitment";
   const wait = entry.waitsOn ?? null;
   if (wait === null) return "actionable";
+  if (agentMemoryWaitRetired(wait)) return "waiting";
   const found = check(wait);
   return "happened" in found && found.happened ? "actionable" : "waiting";
 }
