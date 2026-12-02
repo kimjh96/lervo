@@ -107,3 +107,16 @@ export function workingAgents(
     .filter((agentId): agentId is string => agentId !== undefined);
   return [...new Set(working)];
 }
+
+/**
+ * The agents a conversation's row shows working: its own, then those of the sub-conversations a
+ * fold hides, each once. A folded parent keeps showing the work under it, so folding never makes a
+ * working conversation look idle (owner, 2026-11-29 and 2026-12-02).
+ */
+export function rowWorkingAgents(
+  workspace: Workspace,
+  folded: readonly Workspace[],
+  statuses: Readonly<Record<string, Parameters<typeof visibleStatus>[0]>>,
+): string[] {
+  return [...new Set([workspace, ...folded].flatMap((shown) => workingAgents(shown, statuses)))];
+}

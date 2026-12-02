@@ -75,4 +75,43 @@ describe("motion of the row's and the header's marks", () => {
     // between; only a mark with nothing staying after it is whole.
     expect(css).toContain(".mark:has(~ .mark:not([data-leaving]))");
   });
+
+  it("gives a folded parent's row its own work and the work its fold hides (owner, 2026-12-02)", async () => {
+    // Server rendering reads only the stores' initial state, so the wiring is checked here and the
+    // agents a row shows are checked through `rowWorkingAgents` in the agents tests.
+    const read = (path: string) => readFile(new URL(path, import.meta.url), "utf8");
+    const list = await read("../src/features/workspaces/view/WorkspaceList.tsx");
+    // The signs render folded or not, with the sub-conversations the fold hides.
+    expect(list).toContain("props.signs?.(workspace, folded ? props.subs : [])");
+    expect(list).not.toContain("folded ? null : props.signs");
+    const frame = await read("../src/app/Frame.tsx");
+    expect(frame).toContain("<WorkingMarks workspace={workspace} folded={folded} />");
+    const marks = await read("../src/features/agents/view/WorkingMarks.tsx");
+    expect(marks).toContain(
+      "rowWorkingAgents(props.workspace, props.folded ?? [], store.statuses)",
+    );
+    // With no statuses, a folded row still shows nothing.
+    expect(render(createElement(WorkingMarks, { workspace: row, folded: [row] }))).toBe("");
+  });
+
+  it("keeps every conversation row one height, working or not, top-level or under a parent", async () => {
+    const source = await readFile(
+      new URL("../src/features/workspaces/view/WorkspaceList.tsx", import.meta.url),
+      "utf8",
+    );
+    // The marks keep their own place directly in the signs' flex group: wrapped in another place's
+    // block layer they sat on a line box, which WebKit made 19.2 px against the label's 18.9 px.
+    expect(source).not.toMatch(/<Presence[^>]*>\s*\{[^}]*props\.signs/u);
+    const css = (
+      await readFile(
+        new URL("../src/features/workspaces/view/WorkspaceList.module.css", import.meta.url),
+        "utf8",
+      )
+    ).replace(/\/\*[\s\S]*?\*\//gu, "");
+    // A sub-conversation's smaller type keeps the list's line, so its row is as tall as any other.
+    const sub = /li\[data-depth="1"\] button\s*\{([^}]*)\}/u.exec(css)?.[1] ?? "";
+    expect(sub).toContain(
+      "line-height: calc(var(--type-list-size) * var(--type-list-line-height));",
+    );
+  });
 });

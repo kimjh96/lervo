@@ -159,7 +159,7 @@ export function Frame() {
         <WorkspaceList
           projectId={project?.projectId ?? null}
           beforeRows={<AgentList projectId={project?.projectId ?? null} />}
-          rowSigns={(workspace) => <WorkingMarks workspace={workspace} />}
+          rowSigns={(workspace, folded) => <WorkingMarks workspace={workspace} folded={folded} />}
           conversationsHeading={agentsManaged && agentsShown}
         />
         {/* The notices sit under the list, which scrolls above their border and never behind it. */}

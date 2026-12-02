@@ -125,9 +125,11 @@ li[data-depth="1"]::before {
   content: "";
 }
 
+/* One type step smaller, on the list's own line, so a sub-conversation's row is as tall as any
+   other (ADE craft rules, 23): the note's taller line made it 36.8 px against 34.9 px. */
 li[data-depth="1"] button {
   font-size: var(--type-note-size);
-  line-height: var(--type-note-line-height);
+  line-height: calc(var(--type-list-size) * var(--type-list-line-height));
 }
 
 /* The fold of a conversation with sub-conversations: the tool line's caret, quiet, which turns to
