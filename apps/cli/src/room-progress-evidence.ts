@@ -1,7 +1,7 @@
 // The evidence of progress a conversation's loop detection reads (Lervo ADE rooms, "Bounds"): what
 // the streak's agents did since it began, from records Lervo did not write for the loop. A message
 // that says work happened is no evidence; a commit, a push, a merge, a commitment, or a plan item
-// that changed is.
+// that changed is. What a turn's own calls changed is judged apart, as the turn runs.
 import type { ProgressSeen } from "./room-exchange-budget.js";
 
 /** What the check asks: the streak's agents and their sessions here, and since when. */

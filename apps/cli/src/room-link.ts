@@ -132,17 +132,21 @@ export class RoomLink {
     sessionId: string,
     message: string,
     deliveryId: string = crypto.randomUUID(),
-    /** An event the agent waited on: the turn starts its conversation's streak again. */
-    wake = false,
+    /**
+     * What woke the agent: an event it waited on starts its conversation's streak again. Talk, such
+     * as a comment or the agent's own promise, goes on from the agent's depth and keeps the streak,
+     * since agents make it by talking.
+     */
+    wake?: "event" | "talk",
   ): boolean {
     const workspaceId = this.router.conversationOf(sessionId);
     const agentId = this.router.agentOf(sessionId);
     if (workspaceId === null || agentId === null) return false;
     this.routing.made({
       deliveryId,
-      depth: 0,
+      depth: wake === "talk" ? this.router.depthOf(sessionId) : 0,
       from: LERVO_SENDER,
-      ...(wake ? { wake: true as const } : {}),
+      ...(wake === "event" ? { wake: true as const } : {}),
     });
     this.keep([lervoTurn({ deliveryId, workspaceId, agentId, sessionId, message })]);
     return true;

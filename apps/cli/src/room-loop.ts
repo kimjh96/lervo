@@ -55,6 +55,8 @@ export interface LoopSummary {
   readonly agents: readonly string[];
   readonly turns: number;
   readonly limit: number;
+  /** Some of the turns looked something up, and none changed anything. */
+  readonly looked: boolean;
   readonly sinceMs: number;
   readonly anchors: readonly string[];
   readonly recent: readonly RoomTurn[];
@@ -77,8 +79,8 @@ export function loopSummaryMessage(summary: LoopSummary): string {
   const agents = summary.agents.join(", ");
   const why =
     summary.reason === "depth"
-      ? `${agents} reached a chain of ${summary.limit} turns since the last owner turn, event, or resume.`
-      : `${agents} exchanged ${summary.turns} messages since ${time(summary.sinceMs)} with no evidence of progress: no commit, push, pull request created or merged, commitment change, or change to a plan item they named.`;
+      ? `${agents} reached a chain of ${summary.limit} turns since the last owner turn, event, resume, or finished work.`
+      : `${agents} wrote back and forth in ${summary.turns} turns since ${time(summary.sinceMs)} that changed nothing${summary.looked ? "" : " and looked nothing new up"}: no commit, push, merge, pull request or comment, state-changing Lervo command, or file edit in their own work.`;
   const unread =
     summary.unread.length === 0
       ? []

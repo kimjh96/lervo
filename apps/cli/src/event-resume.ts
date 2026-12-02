@@ -349,6 +349,13 @@ export class EventResume {
   }
 }
 
+const TALK: ReadonlySet<string> = new Set(["review_commented", "room_answered"]);
+
+/** Whether talk ended the wait: a comment, an answer, or a captured promise, which waits on nothing. */
+export function wokenByTalk(commitment: { readonly wait?: { readonly event: string } }): boolean {
+  return commitment.wait === undefined || TALK.has(commitment.wait.event);
+}
+
 /**
  * Delivery through the room link: to the agent's session in the commitment's conversation that
  * works now or worked last, else to its newest session anywhere, as any turn goes when the session
@@ -358,7 +365,11 @@ export function roomResumeDelivery(
   rooms: Pick<RoomLink, "working" | "fromLervo">,
   launches: string,
 ): (
-  commitment: { readonly agentId: string; readonly workspaceId: string | null },
+  commitment: {
+    readonly agentId: string;
+    readonly workspaceId: string | null;
+    readonly wait?: { readonly event: string };
+  },
   message: string,
   deliveryId: string,
 ) => Promise<boolean> {
@@ -377,7 +388,8 @@ export function roomResumeDelivery(
       sessions = [latest.sessionId];
     }
     const sessionId = rooms.working(workspaceId, commitment.agentId, sessions) ?? sessions.at(-1);
-    return sessionId !== undefined && rooms.fromLervo(sessionId, message, deliveryId, true);
+    const wake = wokenByTalk(commitment) ? "talk" : "event";
+    return sessionId !== undefined && rooms.fromLervo(sessionId, message, deliveryId, wake);
   };
 }
 

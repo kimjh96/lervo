@@ -17,7 +17,7 @@ import { RoomRoutingStore } from "./room-routing-store.js";
 import { NOTHING, TurnClosing } from "./room-turn-closing.js";
 import { SendRouting } from "./room-send-routing.js";
 import type { PendingStart } from "./room-starts.js";
-import { endTurn, followTurn, resumedTurn, type SessionTurn } from "./room-turn.js";
+import { endTurn, followTurn, newWork, resumedTurn, type SessionTurn } from "./room-turn.js";
 import type { CheckWaitedAnchors } from "./room-waited-batch.js";
 import { WaitedTurns } from "./room-waited-turns.js";
 
@@ -105,6 +105,12 @@ export class RoomRouter {
   /** The conversation a session takes part in, as its room knows it. */
   conversationOf(sessionId: string): string | null {
     return this.contexts.get(sessionId)?.workspaceId ?? null;
+  }
+
+  /** The depth of the session's agent's last turn here, which a wake by talk goes on from. */
+  depthOf(sessionId: string): number {
+    const context = this.contexts.get(sessionId);
+    return context === undefined ? 0 : this.exchange.depthOf(context);
   }
 
   /** The agent of a session whose conversation the core loaded, or null. */
@@ -203,6 +209,7 @@ export class RoomRouter {
       receipt,
       ...(delivery?.progress === true ? { progress: true as const } : {}),
       ...(delivery?.wake === true ? { wake: true as const } : {}),
+      work: running?.work ?? newWork(this.now()),
       ...(started === undefined ? {} : { delivery: started }),
       ...(members === undefined ? {} : { members }),
       ...(senders === undefined ? {} : { senders }),
@@ -286,7 +293,9 @@ export class RoomRouter {
     const routed: Routed & { later: Promise<Routed>[] } = { events: [], deliveries: [], later: [] };
     for (const event of events) {
       routed.events.push(event);
-      followTurn(turn, event);
+      followTurn(turn, event, this.now());
+      if (context !== undefined && turn.work !== undefined)
+        this.exchange.worked(context, turn.work);
       if (event.kind !== "status" || event.event !== "turn_finished") continue;
       const ended = endTurn(turn);
       // The session that just ended a turn is the agent's session that worked last.

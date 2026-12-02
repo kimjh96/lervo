@@ -12,7 +12,12 @@ import {
   type RoutingState,
 } from "../src/room-routing-state.js";
 import { RoomRoutingStore } from "../src/room-routing-store.js";
-import { type ReplayName as Name, STOPS_2026_12_02 } from "./room-exchange-stops-fixture.js";
+import {
+  NOTHING_LEFT_2026_12_02,
+  type ReplayName as Name,
+  STOPS_2026_12_02,
+  type StopTurn,
+} from "./room-exchange-stops-fixture.js";
 
 const ROLES = {
   yuna: "Product Owner",
@@ -144,29 +149,7 @@ async function replay(turns: readonly Turn[]) {
   return null;
 }
 
-/** 00:11:42Z to 00:13:26Z: three agents told each other that nothing was left to do. */
-const NOTHING_LEFT: readonly Turn[] = (
-  [
-    ["00:11:42", "orin", "haru"],
-    ["00:11:47", "orin", "haru"],
-    ["00:12:04", "bora", "haru"],
-    ["00:12:07", "haru", "orin"],
-    ["00:12:23", "haru", "bora"],
-    ["00:12:26", "bora", "haru"],
-    ["00:12:30", "haru", "bora"],
-    ["00:12:36", "bora", "haru"],
-    ["00:12:47", "haru", "orin"],
-    ["00:12:52", "orin", "haru"],
-    ["00:13:26", "orin", "haru"],
-  ] as const
-).map(([at, by, to]) => ({
-  at,
-  by,
-  to: [to],
-  text: `@${display(to)} confirmed; nothing is left for me on #928.`,
-  // The one turn of the loop that recorded something: a plan item for later.
-  ran: at === "00:12:23" ? ["lervo plan add --kind finding --title later"] : [],
-}));
+const turnOf = ([at, by, to, ran]: StopTurn): Turn => ({ at, by, to, ran });
 
 /** `count` turns, each agent of `names` in turn writing to the next, one every `seconds`. */
 function ring(names: readonly Name[], count: number, said: string, ran: string[], seconds = 20) {
@@ -183,18 +166,23 @@ function ring(names: readonly Name[], count: number, said: string, ran: string[]
   });
 }
 
+/** The one stop of another conversation. */
+const ELSEWHERE = new Set(["08:21:48"]);
+
 describe("the working exchanges the loop check stopped on 2026-12-02", () => {
-  // The rule in ADR-0697 is not built yet, so each replay still stops. The change that builds it
-  // turns `it.fails` into `it`.
-  it.fails.each(STOPS_2026_12_02.map((stop) => [stop.stoppedAt, stop] as const))(
+  it("goes on through all of them in one run", async () => {
+    const run = STOPS_2026_12_02.filter((stop) => !ELSEWHERE.has(stop.stoppedAt));
+    expect(await replay(run.flatMap((stop) => stop.turns.map(turnOf)))).toBeNull();
+  });
+
+  it.each(STOPS_2026_12_02.map((stop) => [stop.stoppedAt, stop] as const))(
     "goes on (stopped at %sZ)",
     async (_at, stop) => {
-      const turns = stop.turns.map(([at, by, to, ran]): Turn => ({ at, by, to, ran }));
-      expect(await replay(turns)).toBeNull();
+      expect(await replay(stop.turns.map(turnOf))).toBeNull();
     },
   );
 
-  it.fails("lets one agent ask eight and hear each of them twice", async () => {
+  it("lets one agent ask eight and hear each of them twice", async () => {
     const others = NAMES.filter((name) => name !== "yuna");
     const asked: Turn = { at: "03:00:00", by: "yuna", to: others };
     const answered = others.map((by, index): Turn => ({
@@ -210,7 +198,15 @@ describe("the working exchanges the loop check stopped on 2026-12-02", () => {
     expect(await replay([asked, ...answered, ...again])).toBeNull();
   });
 
-  it.fails("lets five agents answer once or twice each", async () => {
+  it("lets one agent ask three others in turn, each answering once", async () => {
+    const turns = (["noel", "orin", "haru"] as const).flatMap((name, index): Turn[] => [
+      { at: `04:0${index}:10`, by: "yuna", to: [name] },
+      { at: `04:0${index}:20`, by: name, to: ["yuna"] },
+    ]);
+    expect(await replay(turns)).toBeNull();
+  });
+
+  it("lets five agents answer once or twice each", async () => {
     const said: readonly (readonly [Name, readonly Name[]])[] = [
       ["yuna", ["noel", "orin"]],
       ["noel", ["yuna"]],
@@ -232,6 +228,15 @@ describe("ways an exchange can look busy, which the check must still stop", () =
     expect(await every(["comment 928"], 120)).not.toBeNull();
   });
 
+  it("stops two agents that also mention a third, which works", async () => {
+    const noted = ring(["noel", "orin"], 14, "noted. @Yuna too.", []);
+    const turns = noted.flatMap((turn, index): Turn[] => [
+      { ...turn, to: [...turn.to, "yuna"] },
+      { at: turn.at, by: "yuna", to: ["sena"], ran: [`comment ${index + 1}`] },
+    ]);
+    expect(await replay(turns)).not.toBeNull();
+  });
+
   it("stops a push with nothing to push every turn", async () => {
     expect(await every(["git push origin HEAD", "comment 928"])).not.toBeNull();
   });
@@ -247,7 +252,7 @@ describe("ways an exchange can look busy, which the check must still stop", () =
   });
 
   it("stops a new look every turn", async () => {
-    const turns = ring(["noel", "orin"], 24, "noted.", []);
+    const turns = ring(["noel", "orin"], 26, "noted.", []);
     const looked = turns.map((turn, index): Turn => ({ ...turn, ran: [`look ${index}`] }));
     expect(await replay(looked)).not.toBeNull();
   });
@@ -256,8 +261,8 @@ describe("ways an exchange can look busy, which the check must still stop", () =
 describe("the loops the check must still stop", () => {
   const question = "which of the two should merge first, #904 or #905?";
 
-  it("stops three agents that only tell each other that nothing is left", async () => {
-    expect(await replay(NOTHING_LEFT)).not.toBeNull();
+  it("stops three agents that only tell each other that nothing is left (00:11Z to 00:13Z)", async () => {
+    expect(await replay(NOTHING_LEFT_2026_12_02.map(turnOf))).toBe("00:12:36");
   });
 
   it("stops three agents that only acknowledge one another in turn", async () => {

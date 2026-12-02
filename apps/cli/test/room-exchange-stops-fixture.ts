@@ -352,3 +352,27 @@ export const STOPS_2026_12_02: readonly RecordedStop[] = [
     ],
   },
 ];
+
+/** The exchange of three agents that told each other that nothing was left, every turn of it. */
+export const NOTHING_LEFT_2026_12_02: readonly StopTurn[] = [
+  ["00:11:34", "bora", ["haru"], ["look 1 before", "look 2 before", "comment 928"]],
+  ["00:11:38", "yuna", ["haru"], ["look 3 before", "look 4 before"]],
+  ["00:11:39", "orin", ["haru"], ["look 5 before", "comment 928"]],
+  ["00:11:40", "haru", ["orin"], ["comment 928"]],
+  ["00:11:42", "orin", ["haru"], []],
+  ["00:11:47", "orin", ["haru"], []],
+  ["00:12:00", "haru", ["bora", "orin"], ["look 6 before", "look 7 before", "look 8 before"]],
+  ["00:12:04", "bora", ["haru"], []],
+  ["00:12:07", "haru", ["orin"], []],
+  ["00:12:23", "haru", ["bora"], ["lervo plan add"]],
+  ["00:12:26", "bora", ["haru"], []],
+  ["00:12:30", "haru", ["bora", "yuna"], []],
+  ["00:12:34", "yuna", ["haru"], []],
+  ["00:12:35", "haru", ["orin"], []],
+  ["00:12:36", "bora", ["haru"], []],
+  ["00:12:43", "haru", ["orin"], ["look 9 before"]],
+  ["00:12:47", "haru", ["orin"], []],
+  ["00:12:48", "orin", ["haru"], ["look 10 before", "look 11 before"]],
+  ["00:12:52", "orin", ["haru"], []],
+  ["00:13:00", "haru", ["bora", "orin"], []],
+];

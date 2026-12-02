@@ -13,14 +13,14 @@ const MAX_HITS = 10;
 const MAX_HIT_TITLE_CHARACTERS = 120;
 const MAX_HIT_PATH_CHARACTERS = 240;
 
-/** `content` without what its adapter passed to the core alone: a call's shell output and ID. */
+/** `content` without what its adapter passed to the core alone: a call's output, ID, and input. */
 export function withoutShellOutput(content: HostedDecodedContent): HostedDecodedContent {
   if (
     content.kind !== "tool_activity" ||
-    (content.output === undefined && content.toolUseId === undefined)
+    (content.output === undefined && content.toolUseId === undefined && content.call === undefined)
   )
     return content;
-  const { output: _output, toolUseId: _toolUseId, ...line } = content;
+  const { output: _output, toolUseId: _toolUseId, call: _call, ...line } = content;
   return line;
 }
 

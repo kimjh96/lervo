@@ -4,6 +4,29 @@ import type { HostedDecodedContent, HostedDecodedEvent } from "@lervo/adapter-co
 
 import type { RoomReceipt } from "./room-ledger.js";
 import type { DeliveredTurn } from "./room-routing-state.js";
+import { callReport, type CallReport, type TurnWork } from "./room-turn-work.js";
+
+/** A finished call of a turn, not judged yet: what it did, and when. */
+export interface TurnCall {
+  readonly report: CallReport;
+  readonly atMs: number;
+}
+
+/** What a turn did as this process saw it, from its start. */
+export interface TurnSeen {
+  readonly beganMs: number;
+  /** Calls that wait to be judged: the conversation of a session may load after they end. */
+  calls: TurnCall[];
+  /** Calls whose command could not be followed. */
+  unread: number;
+  /** A call whose provider does not say what it acted on. */
+  unseen: boolean;
+  /** What the calls judged so far did. */
+  did: TurnWork;
+}
+
+/** Calls of one turn kept until they are judged; past it the newest are kept. */
+const CALLS_KEPT = 256;
 
 export interface SessionTurn {
   depth: number;
@@ -29,6 +52,8 @@ export interface SessionTurn {
   senders?: readonly string[];
   /** An event the agent waited on woke the turn (ADR-0696), which starts its chain again. */
   wake?: true;
+  /** What the turn did; absent for a turn this process did not see begin. */
+  work?: TurnSeen;
 }
 
 /** A turn that ended with a message, which the router routes once. */
@@ -51,6 +76,8 @@ export interface EndedTurn {
   readonly wake?: true;
   /** The session that spoke the turn, whose transcript holds its message. */
   readonly sessionId?: string;
+  /** What the turn did; absent for a turn this process did not see begin, which never counts. */
+  readonly work?: TurnSeen;
 }
 
 export const receiptOf = (turn: DeliveredTurn): RoomReceipt => ({
@@ -75,8 +102,31 @@ export function resumedTurn(open: DeliveredTurn | undefined): SessionTurn {
   };
 }
 
-/** Follows the agent's messages through one decoded event. */
-export function followTurn(turn: SessionTurn, event: HostedDecodedEvent): void {
+export const newWork = (beganMs: number): TurnSeen => ({
+  beganMs,
+  calls: [],
+  unread: 0,
+  unseen: false,
+  did: "nothing",
+});
+
+/** Keeps what a decoded item shows the turn did. */
+function followCall(turn: SessionTurn, content: HostedDecodedContent, atMs: number): void {
+  const report = turn.work === undefined ? null : callReport(content);
+  if (report === null || turn.work === undefined) return;
+  if (report === "unseen") {
+    turn.work.unseen = true;
+    return;
+  }
+  if (report.unread) turn.work.unread += 1;
+  turn.work.calls = [...turn.work.calls, { report, atMs }].slice(-CALLS_KEPT);
+}
+
+/** Follows the agent's messages, and what its calls did, through one decoded event. */
+export function followTurn(turn: SessionTurn, event: HostedDecodedEvent, atMs: number): void {
+  if (event.kind === "status" && event.event === "turn_started" && turn.last === null)
+    turn.work ??= newWork(atMs);
+  if (event.kind === "item") followCall(turn, event.content, atMs);
   const agentText = (content: HostedDecodedContent) =>
     content.kind === "agent_message" ? content.text : null;
   if (event.kind === "item") turn.last = agentText(event.content) ?? turn.last;
@@ -105,10 +155,12 @@ export function endTurn(turn: SessionTurn): EndedTurn | null {
   const seen = turn.senders === undefined ? {} : { seen: new Set(turn.senders) };
   const wake = turn.wake === true ? { wake: true as const } : {};
   delete turn.wake;
+  const work = turn.work === undefined ? {} : { work: turn.work };
+  delete turn.work;
   delete turn.delivery;
   delete turn.members;
   delete turn.senders;
   return text === null
     ? null
-    : { depth: turn.depth, receipt, text, ...progress, ...started, ...seen, ...wake };
+    : { depth: turn.depth, receipt, text, ...progress, ...started, ...seen, ...wake, ...work };
 }

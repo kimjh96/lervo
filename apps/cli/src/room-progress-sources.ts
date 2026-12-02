@@ -2,7 +2,7 @@
 // agent's worktree for a commit or a push, the forge observations for a merge or a published tag,
 // the knowledge store for a commitment recorded or kept, and the plan for a change to an item the
 // streak named. A source that cannot be read shows nothing and is named, so the loop's summary
-// says what was not checked; a review or a comment alone is never progress.
+// says what was not checked. Reviews and comments count by the calls that made them, not here.
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
@@ -156,16 +156,17 @@ async function fromPlan(root: string, query: ProgressQuery, items: Latest): Prom
 /** The resident's evidence of progress, from every source it can read. */
 export const residentProgressEvidence: ProgressEvidence = async (query) => {
   const agents: Latest = new Map();
+  const commitments: Latest = new Map();
   const planItems: Latest = new Map();
   const unread: string[] = [];
   const root = query.repositoryRoot;
   // Every source at once, so the check's time bound is spent on the slowest, not their sum.
-  const [worktrees, forge, commitments, plan] = await Promise.all([
+  const [worktrees, forge, memory, plan] = await Promise.all([
     fromWorktrees(query, agents),
     fromForge(query, agents),
     root === undefined
       ? Promise.resolve(false)
-      : fromCommitments(root, query, agents).then(
+      : fromCommitments(root, query, commitments).then(
           () => true,
           () => false,
         ),
@@ -180,9 +181,9 @@ export const residentProgressEvidence: ProgressEvidence = async (query) => {
   if (!forge) unread.push("the forge observations");
   if (root === undefined) unread.push("the commitments and plan items (no repository)");
   else {
-    if (!commitments) unread.push("the commitments");
+    if (!memory) unread.push("the commitments");
     if (!plan) unread.push("the plan items");
   }
-  const found: ProgressFound = { agents, planItems, unread };
+  const found: ProgressFound = { agents, commitments, planItems, unread };
   return found;
 };
