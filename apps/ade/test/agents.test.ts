@@ -5,6 +5,7 @@ import { hireAgent } from "../src/features/agents/model/controller";
 import { showProjectAgents } from "../src/features/agents/model/listing";
 import {
   agentActivity,
+  rowWorkingAgents,
   workingAgents,
   chosenParticipants,
   defaultParticipants,
@@ -194,5 +195,32 @@ describe("the agents working in a conversation (2026-11-29)", () => {
       typeof workingAgents
     >[1];
     expect(workingAgents(workspace, statuses)).toEqual(["agt_lead", "agt_iris"]);
+  });
+
+  it("keeps a folded parent's work and the work under it on its row (owner, 2026-12-02)", () => {
+    const conversation = (workspaceId: string, sessions: [string, string][]) =>
+      ({
+        workspaceId,
+        agentId: sessions[0]![0],
+        sessionId: sessions[0]![1],
+        sessions: sessions.map(([agentId, sessionId]) => ({ agentId, sessionId, access: "write" })),
+      }) as unknown as Parameters<typeof workingAgents>[0];
+    const parent = conversation("wsp_main", [["agt_yuna", "s1"]]);
+    const sub = conversation("wsp_sub", [
+      ["agt_eren", "s2"],
+      ["agt_yuna", "s3"],
+    ]);
+    const statuses = { s1: "working", s2: "working", s3: "working" } as unknown as Parameters<
+      typeof workingAgents
+    >[1];
+    // Folded: the parent's own agent first, then those under it, each once.
+    expect(rowWorkingAgents(parent, [sub], statuses)).toEqual(["agt_yuna", "agt_eren"]);
+    // Unfolded: the sub-conversation's own row shows its work, so the parent shows only its own.
+    expect(rowWorkingAgents(parent, [], statuses)).toEqual(["agt_yuna"]);
+    // Only the main conversation works: folding its sub-conversations keeps its ring.
+    const idleSub = { s1: "working", s2: "idle", s3: "idle" } as unknown as Parameters<
+      typeof workingAgents
+    >[1];
+    expect(rowWorkingAgents(parent, [sub], idleSub)).toEqual(["agt_yuna"]);
   });
 });
