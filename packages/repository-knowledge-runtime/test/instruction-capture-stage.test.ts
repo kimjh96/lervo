@@ -682,18 +682,73 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
       now: new Date("2026-11-02T00:00:00.000Z"),
     });
     await f.cycle(new Date("2026-11-02T00:10:00.000Z"));
-    const [waiting] = await listQueuedInstructionCaptures(f.root);
-    expect(waiting).toMatchObject({ retained: true, nextAttemptAt: expect.any(String) });
-    expect((await readHeldCaptures(f.root)).map((entry) => entry.title)).toContainEqual(
-      expect.stringContaining("no room"),
-    );
-    // Once one is cleared, the rule that waited is held.
+    expect(await listQueuedInstructionCaptures(f.root)).toMatchObject([{ retained: true }]);
+    const titles = (await readHeldCaptures(f.root)).map((entry) => entry.title);
+    expect(titles).toContainEqual(expect.stringContaining("no room"));
+    expect(titles).toContain("Hide maintenance agents");
+    // It is settled already: while it waits, no cycle asks a model again, and none is started for it.
+    const calls = (await f.calls()).length;
+    for (const at of ["2026-11-02T00:30", "2026-11-03T00:00", "2026-11-05T00:00"])
+      await f.cycle(new Date(`${at}:00.000Z`));
+    expect(await f.calls()).toHaveLength(calls);
+    expect(await listAssessableInstructionCaptures(f.root)).toEqual([]);
+    expect(await listQueuedInstructionCaptures(f.root)).toHaveLength(1);
+    // Once one is cleared, the rule that waited is held, still without a model.
     await dismissHeldCapture(f.root, held[0]!, new Date());
-    await f.cycle(new Date("2026-11-04T00:00:00.000Z"));
+    await f.cycle(new Date("2026-11-05T01:00:00.000Z"));
+    expect(await f.calls()).toHaveLength(calls);
     expect(await listQueuedInstructionCaptures(f.root)).toEqual([]);
     expect((await readHeldCaptures(f.root)).map((entry) => entry.title)).toContain(
       "Hide maintenance agents",
     );
+  });
+
+  it("holds a rule that waited as soon as there is room, and dismisses one that waits", async () => {
+    const f = await captureFixture();
+    const held: string[] = [];
+    for (let index = 0; index < 64; index += 1)
+      held.push(
+        (await holdOwnerRule(f.root, {
+          proposed: { title: `Rule ${index}`, statement: `Statement ${index}.` },
+          reasonIds: ["owner_words_not_found"],
+          now: new Date("2026-11-01T00:00:00.000Z"),
+        }))!,
+      );
+    const response = {
+      schemaVersion: 1,
+      captureClass: "none",
+      durableInstruction: none,
+      decision: null,
+      reasonIds: [],
+    };
+    await f.plan([
+      { ownerTurn: "권장대로해", response },
+      { ownerTurn: "진행해", response },
+    ]);
+    const ids: string[] = [];
+    for (const ownerTurn of ["권장대로해", "진행해"]) {
+      const queued = await enqueueInstructionCapture({
+        repositoryRoot: f.root,
+        source: "terminal_prompt",
+        provider: "claude",
+        ownerTurn,
+        precedingAgentTurn: null,
+        retained: true,
+        proposedRule: { title: `Waits: ${ownerTurn}`, statement: "Proposed." },
+        now: new Date("2026-11-02T00:00:00.000Z"),
+      });
+      if (queued.status === "skipped") throw new Error("unreachable");
+      ids.push(queued.captureId);
+    }
+    await f.cycle(new Date("2026-11-02T00:10:00.000Z"));
+    expect(await listQueuedInstructionCaptures(f.root)).toHaveLength(2);
+    expect(await dismissHeldCapture(f.root, ids[1]!, new Date())).toBe(true);
+    // No cycle has to run for the other to take the room a dismissal leaves.
+    await dismissHeldCapture(f.root, held[0]!, new Date());
+    expect(await listQueuedInstructionCaptures(f.root)).toEqual([]);
+    const titles = (await readHeldCaptures(f.root)).map((entry) => entry.title);
+    expect(titles).toContain("Waits: 권장대로해");
+    expect(titles).not.toContain("Waits: 진행해");
   });
 
   it("keeps a submitted rule apart from the same words captured and assessed before", async () => {

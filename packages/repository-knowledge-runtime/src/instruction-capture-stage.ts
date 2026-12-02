@@ -7,7 +7,7 @@ import {
   stableId,
   type DurableInstructionCatalogInspection,
 } from "@lervo/repository-knowledge";
-import { holdOwnerRule, pruneHeldOwnerRules } from "./instruction-capture-held-rule.js";
+import { holdSettledRule, pruneHeldOwnerRules } from "./instruction-capture-held-rule.js";
 import { settleInstructionCapture } from "./instruction-capture-settlement.js";
 import { capturePlanItemsFromAssessment, openPlanItemsForCapture } from "./plan-ledger-capture.js";
 import { closePlanItemsFromAssessment } from "./plan-ledger-closure.js";
@@ -111,18 +111,8 @@ async function removeSettledCapture(
       : outcome === "ignored" || outcome === "personal_preference"
         ? "owner_words_state_no_rule"
         : null;
-  if (reasonId !== null && capture.retained === true && capture.proposedRule !== undefined) {
-    const held = await holdOwnerRule(root, {
-      proposed: capture.proposedRule,
-      reasonIds: [reasonId],
-      now,
-    });
-    // No room to hold it: it waits in the queue, with backoff, until there is.
-    if (held === null) {
-      await recordInstructionCaptureAttempt(root, capture, now);
-      return;
-    }
-  }
+  if (reasonId !== null && capture.retained === true)
+    return holdSettledRule(root, capture, reasonId, now);
   await removeQueuedInstructionCapture(root, capture.captureId);
 }
 

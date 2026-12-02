@@ -70,6 +70,8 @@ export interface QueuedInstructionCapture {
   ownerVerified?: true;
   /** What the agent asked to store, held visibly if the owner's words alone state no rule. */
   proposedRule?: { title: string; statement: string };
+  /** Why the rule is not stored, once it is settled and only waits for room to be held. */
+  waitsForRoom?: string;
   /** The earliest retry time of a retained record after a failed attempt. */
   nextAttemptAt?: string;
   /**
@@ -108,6 +110,7 @@ function validCapture(value: unknown): value is QueuedInstructionCapture {
         item.proposedRule !== null &&
         typeof item.proposedRule.title === "string" &&
         typeof item.proposedRule.statement === "string")) &&
+    (item.waitsForRoom === undefined || typeof item.waitsForRoom === "string") &&
     (item.addressedAgentId === undefined ||
       (typeof item.addressedAgentId === "string" &&
         /^agt_[a-z0-9]{24}$/u.test(item.addressedAgentId))) &&
@@ -235,13 +238,27 @@ export async function listQueuedInstructionCaptures(
 /**
  * Whether a cycle may assess a queued turn: only what the owner wrote. A message an agent sent was
  * queued by a release that took every prompt for the owner's. A retained request without
- * `ownerVerified` was submitted before its words were checked against the owner's.
+ * `ownerVerified` was submitted before its words were checked against the owner's. One that waits for
+ * room to be held was assessed already.
  */
 function assessable(capture: QueuedInstructionCapture): boolean {
   return (
     !ownerPartOfPrompt(capture.ownerTurn).delivered &&
+    capture.waitsForRoom === undefined &&
     (capture.retained !== true || capture.ownerVerified === true)
   );
+}
+
+/** Keeps a settled rule in the queue until there is room to hold it; no model is asked again. */
+export async function waitForRoomToHold(
+  root: string,
+  capture: QueuedInstructionCapture,
+  reasonId: string,
+): Promise<void> {
+  await writePrivate(root, INSTRUCTION_CAPTURE_QUEUE_ROOT, `${capture.captureId}.json`, {
+    ...capture,
+    waitsForRoom: reasonId,
+  });
 }
 
 /** The queued turns a cycle may assess; what asks for a cycle counts only these. */

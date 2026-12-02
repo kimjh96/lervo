@@ -15,6 +15,7 @@ import {
 import {
   listQueuedInstructionCaptures,
   removeQueuedInstructionCapture,
+  waitForRoomToHold,
   type QueuedInstructionCapture,
 } from "./instruction-capture-queue.js";
 import {
@@ -129,6 +130,34 @@ export async function holdOwnerRule(
 }
 
 /**
+ * Holds a submitted rule that settled without being stored and takes it off the queue; without room
+ * it waits there, shown as held, until there is.
+ */
+export async function holdSettledRule(
+  root: string,
+  capture: QueuedInstructionCapture,
+  reasonId: string,
+  now: Date,
+): Promise<void> {
+  if (capture.proposedRule !== undefined) {
+    const held = await holdOwnerRule(root, {
+      proposed: capture.proposedRule,
+      reasonIds: [reasonId],
+      now,
+    });
+    if (held === null) return waitForRoomToHold(root, capture, reasonId);
+  }
+  await removeQueuedInstructionCapture(root, capture.captureId);
+}
+
+/** Holds the rules that wait, oldest first, as far as there is room. */
+async function holdWaitingRules(root: string, now: Date): Promise<void> {
+  for (const capture of await listQueuedInstructionCaptures(root))
+    if (capture.waitsForRoom !== undefined)
+      await holdSettledRule(root, capture, capture.waitsForRoom, now);
+}
+
+/**
  * Removes rules held for 30 days, and never one the list has not shown as leaving for seven days: a
  * host that ran nothing for a month marks a rule first and removes it a week later.
  */
@@ -152,6 +181,7 @@ export async function pruneHeldOwnerRules(root: string, now: Date): Promise<void
       ).toISOString(),
     } satisfies HeldCapture);
   }
+  await holdWaitingRules(root, now);
 }
 
 /** Clears the held item a stored rule answers: the one with its title and its text. */
@@ -181,8 +211,10 @@ function fullNotice(rules: readonly HeldCapture[]): HeldCapture[] {
   ];
 }
 
-const uncheckedRequest = (capture: QueuedInstructionCapture): boolean =>
-  capture.retained === true && capture.ownerVerified !== true;
+/** A queued request no cycle assesses: unchecked, or settled and waiting for room to be held. */
+const shownAsHeld = (capture: QueuedInstructionCapture): boolean =>
+  (capture.retained === true && capture.ownerVerified !== true) ||
+  capture.waitsForRoom !== undefined;
 
 /**
  * Everything capture holds and has not stored, oldest first: what cycles hold, unconfirmed rules,
@@ -201,16 +233,25 @@ export async function readHeldCaptures(root: string): Promise<HeldCapture[]> {
     ...rules,
     ...fullNotice(rules),
     ...uncaptured,
-    ...queued.filter(uncheckedRequest).map((capture): HeldCapture => ({
+    ...queued.filter(shownAsHeld).map((capture): HeldCapture => ({
       captureId: capture.captureId,
       kind: "owner_words_unmatched",
       source: capture.source,
-      title: `A rule an agent submitted on ${capture.enqueuedAt.slice(0, 10)}, before owner words were checked`,
-      statement: boundedHead(capture.ownerTurn, MAXIMUM_STATEMENT_BYTES),
+      title:
+        capture.waitsForRoom !== undefined && capture.proposedRule !== undefined
+          ? capture.proposedRule.title
+          : `A rule an agent submitted on ${capture.enqueuedAt.slice(0, 10)}, before owner words were checked`,
+      statement: boundedHead(
+        capture.proposedRule?.statement ?? capture.ownerTurn,
+        MAXIMUM_STATEMENT_BYTES,
+      ),
       subjectKey: null,
       summaryHash: capture.promptDigest,
       capturedAt: capture.enqueuedAt,
-      reasonIds: ["submitted_before_owner_words_check"],
+      reasonIds:
+        capture.waitsForRoom === undefined
+          ? ["submitted_before_owner_words_check"]
+          : [capture.waitsForRoom, "held_rules_full"],
     })),
   ].sort((left, right) => left.capturedAt.localeCompare(right.capturedAt));
 }
@@ -223,12 +264,13 @@ export async function dismissHeldCapture(
 ): Promise<boolean> {
   if ((await heldRules(root)).some((entry) => entry.captureId === captureId)) {
     await rm(resolve(root, HELD_ROOT, `${captureId}.json`), { force: true });
+    await holdWaitingRules(root, now);
     return true;
   }
   if (await removeUncapturedOwnerTurn(root, captureId)) return true;
   if (
     (await listQueuedInstructionCaptures(root)).some(
-      (capture) => capture.captureId === captureId && uncheckedRequest(capture),
+      (capture) => capture.captureId === captureId && shownAsHeld(capture),
     )
   ) {
     await removeQueuedInstructionCapture(root, captureId);
