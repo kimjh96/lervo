@@ -8,7 +8,6 @@ import type {
   OperatingAttentionItemV1,
   OperatingAttentionReportV1,
   RepositoryReplicaDivergenceAttentionItemV1,
-  RoomExchangeHeldAttentionItemV1,
 } from "@lervo/application-contract";
 import {
   canonicalizationCandidateHeld,
@@ -37,7 +36,8 @@ import {
   type CommitmentDeliveryFailures,
 } from "./commitment-delivery-attention.js";
 import type { AgentMemoryUnattributed } from "./memory-session-agent.js";
-import { roomRoutingAttentionItems, type UnreadableRouting } from "./room-routing-unreadable.js";
+import type { RoomRoutingAttention } from "./room-exchange-attention.js";
+import { roomRoutingAttentionItems } from "./room-routing-unreadable.js";
 import {
   commitmentGateAttentionItems,
   type UnreadableLaunchRecordsGate,
@@ -227,7 +227,7 @@ function lifecycleAttentionItems(lifecycle: {
 }
 
 /** The sources one operating attention report projects; each optional source adds its items. */
-export interface OperatingAttentionReportInput {
+export interface OperatingAttentionReportInput extends RoomRoutingAttention {
   projectId: string;
   workstream: WorkstreamSnapshot | null;
   /** Freshness of the current workstream; null only when no workstream exists. */
@@ -254,10 +254,6 @@ export interface OperatingAttentionReportInput {
   knowledgeProposals?: Parameters<typeof knowledgeProposalAttentionItems>[0];
   /** A Git index lock no Git command holds; every Lervo commit fails until the owner removes it. */
   staleGitIndexLock?: StaleGitIndexLock | null;
-  /** The room routing state files the resident core could not read and set aside. */
-  unreadableRoomRouting?: readonly UnreadableRouting[] | null;
-  /** Conversations whose agents' messages the exchange holds (Lervo ADE rooms, "Bounds"). */
-  roomExchangeHeld?: readonly RoomExchangeHeldAttentionItemV1[] | null;
   /** ADR-0696: `Stop`s whose commitment gate could not read the hosted launch records. */
   unreadableLaunchRecordsGate?: UnreadableLaunchRecordsGate | null;
   /** ADR-0696: wakes of captured commitments' holders that wait for their record. */

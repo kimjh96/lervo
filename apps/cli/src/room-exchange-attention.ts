@@ -97,15 +97,20 @@ export function exchangeHeldStep(item: RoomExchangeHeldAttentionItemV1) {
   };
 }
 
+/** What the room routing file gives the attention report. */
+export interface RoomRoutingAttention {
+  /** The room routing state files the resident core could not read and set aside. */
+  unreadableRoomRouting?: readonly UnreadableRouting[] | null;
+  /** Conversations whose agents' messages the exchange holds (Lervo ADE rooms, "Bounds"). */
+  roomExchangeHeld?: readonly RoomExchangeHeldAttentionItemV1[] | null;
+}
+
 /** What the room routing file at `path` gives the attention report: files set aside, and holds. */
 export async function readRoomRoutingAttention(
   path: string,
   now: Date,
   repositoryRoot: string,
-): Promise<{
-  unreadableRoomRouting: UnreadableRouting[];
-  roomExchangeHeld: RoomExchangeHeldAttentionItemV1[];
-}> {
+): Promise<RoomRoutingAttention> {
   const [unreadableRoomRouting, held] = await Promise.all([
     readUnreadableRouting(path, now),
     readHeldRouting(path, now).catch(() => null),
