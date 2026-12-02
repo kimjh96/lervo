@@ -3,7 +3,10 @@
 // when the window widens, an opened list stays open while an agent's activity changes, and the row
 // keeps one height. Fonts differ between machines, so no check names a width in pixels.
 //
-//   pnpm exec playwright-core install webkit
+// Without the setting below, the install also removes browsers in the shared folder that it takes
+// for unused, such as another tool's.
+//
+//   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright-core install webkit
 //   node scripts/check-layout.mjs
 /* global document, getComputedStyle, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
@@ -111,6 +114,63 @@ const checks = {
     await resize(page, NARROW);
     assert.equal(await page.locator(CHIP).getAttribute("aria-expanded"), "false");
     assert.equal(await lists(page), 0);
+  },
+
+  "each opened list can be seen, whole and in front": async (page) => {
+    for (const [button, agents, background] of [
+      [CHIP, 8, 2],
+      [PART, 8, 2],
+      [PART, 0, 2],
+      [PART, 1, 3],
+    ]) {
+      await resize(page, WIDE);
+      await show(page, { agents: 0 });
+      await show(page, { agents, background });
+      await page.locator(button).click();
+      await listsBecome(page, 1);
+      // Past the opening motion, the list's own pixels are on top at its corners and center.
+      await page.waitForFunction(
+        (selector) => {
+          const list = document.querySelector(selector);
+          const box = list.getBoundingClientRect();
+          const inset = 12;
+          const points = [
+            [box.left + box.width / 2, box.top + box.height / 2],
+            [box.left + inset, box.top + inset],
+            [box.right - inset, box.bottom - inset],
+          ];
+          return (
+            box.width > 0 &&
+            box.height > 0 &&
+            points.every(([x, y]) => list.contains(document.elementFromPoint(x, y)))
+          );
+        },
+        LIST,
+        { timeout: 5000 },
+      );
+      await page.keyboard.press("Escape");
+      await listsBecome(page, 0);
+    }
+  },
+
+  "an opened list never runs past the line, however long its words": async (page) => {
+    const command = "pnpm --filter everything run verify ".repeat(12);
+    for (const width of [NARROW, 664, 720]) {
+      await resize(page, width);
+      await show(page, { agents: 0 });
+      await show(page, { agents: 1, background: 2, command });
+      await page.locator(PART).click();
+      await listsBecome(page, 1);
+      const past = await page.evaluate(
+        ([list, row]) =>
+          document.querySelector(list).getBoundingClientRect().right -
+          document.querySelector(row).getBoundingClientRect().right,
+        [LIST, ROW],
+      );
+      assert.ok(past <= 0.5, `at ${width} px it runs ${past} px past the line`);
+      await page.keyboard.press("Escape");
+      await listsBecome(page, 0);
+    }
   },
 
   "one list is open at a time": async (page) => {
