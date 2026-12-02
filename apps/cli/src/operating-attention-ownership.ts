@@ -59,12 +59,7 @@ export function attributeOperatingAttention(
     // Lervo ADE rooms, "Bounds": held messages go out as the window slides or a decider resumes
     // the loop; none waits on the owner.
     case "room_exchange_held":
-      actor = item.stopped === null ? "room router" : item.deciders.join(", ") || "lead";
-      waitingSince = item.since;
-      recommendation =
-        item.stopped === null
-          ? "Release the held messages as the exchange window slides"
-          : "Decide the stopped loop in one turn and resume it with `lervo: resume exchange`";
+      ({ actor, waitingSince, recommendation } = exchangeHeldStep(item));
       break;
     case "document_freshness_applied":
       actor = "resident freshness cycle";
@@ -278,6 +273,18 @@ function heldEffectStep(item: Extract<OperatingAttentionItemV1, { kind: "held_ef
         : `Retry ${item.subject} once its plan or provider changes`,
     inspectCommand:
       item.effect === "capability_install" ? "lervo capability list" : "lervo upgrade",
+  };
+}
+
+/** Who releases what a room's exchange holds: the router as the window slides, or a decider. */
+function exchangeHeldStep(item: Extract<OperatingAttentionItemV1, { kind: "room_exchange_held" }>) {
+  return {
+    actor: item.stopped === null ? "room router" : item.deciders.join(", ") || "lead",
+    waitingSince: item.since,
+    recommendation:
+      item.stopped === null
+        ? "Release the held messages as the exchange window slides"
+        : "Decide the stopped loop in one turn and resume it with `lervo: resume exchange`",
   };
 }
 
