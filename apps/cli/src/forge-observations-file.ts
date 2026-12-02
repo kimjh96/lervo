@@ -76,49 +76,61 @@ interface MarkerFile {
 }
 
 /**
- * The markers left beside the log: none when there are none, and null when one cannot be read, as
- * an unreadable log is.
+ * The markers left beside the log, and whether any could not be read: an unreadable marker, or a
+ * directory that does not list, makes the log unreadable to readers, while a write still folds the
+ * markers that do read.
  */
-async function readMarkerFiles(path: string, now: Date): Promise<MarkerFile[] | null> {
+async function readMarkerFiles(
+  path: string,
+  now: Date,
+): Promise<{ markers: MarkerFile[]; unreadable: boolean }> {
   const directory = forgeObservationMarkersDirectory(path);
   let names: string[];
   try {
     names = await readdir(directory);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
-    return null;
+    const absent = (error as NodeJS.ErrnoException).code === "ENOENT";
+    return { markers: [], unreadable: !absent };
   }
   const markers: MarkerFile[] = [];
+  let unreadable = false;
   for (const name of names.filter((entry) => entry.endsWith(".json") && !entry.startsWith("."))) {
     const file = resolve(directory, name);
     const read = await readPrivateJsonFile(file, MAX_MARKER_BYTES);
-    // One cleared between the listing and the read was recorded after all.
+    // Gone between the listing and the read: its handler or a write had already put its record
+    // or window in the log, which a reader reads after the markers.
     if (read.status === "absent") continue;
     const marker = read.status === "read" ? parseForgeObservationMarker(read.value) : null;
-    if (marker === null) return null;
+    if (marker === null) {
+      unreadable = true;
+      continue;
+    }
     const expired = now.getTime() - Date.parse(marker.occurredAt) > FORGE_OBSERVATION_AGE_MS;
     markers.push({ file, marker, expired });
   }
-  return markers;
-}
-
-/** The markers still within the log's 7 days; null when one cannot be read. */
-async function readMarkers(path: string, now: Date): Promise<MarkerFile[] | null> {
-  const markers = await readMarkerFiles(path, now);
-  return markers === null ? null : markers.filter(({ expired }) => !expired);
+  return { markers, unreadable };
 }
 
 /**
  * The kept log, with each marker a handler left as an unknown session's window: no records when
  * the file does not exist yet, and null when the file or a marker cannot be read or holds a record
  * that is not one, which leaves review waits unchecked.
+ *
+ * The markers are read first and the log after them. Every writer writes the log before it
+ * removes a marker, so a marker gone by the time it is listed has its record or window in the log
+ * read next; reading both at once could see neither. `afterMarkers` runs between the two reads,
+ * for tests.
  */
 export async function readForgeObservations(
   path: string,
   now = new Date(),
+  afterMarkers: () => Promise<void> = async () => undefined,
 ): Promise<ForgeObservationLog | null> {
-  const [log, markers] = await Promise.all([readStoredObservations(path), readMarkers(path, now)]);
-  if (log === null || markers === null) return null;
+  const read = await readMarkerFiles(path, now);
+  await afterMarkers();
+  const log = await readStoredObservations(path);
+  if (log === null || read.unreadable) return null;
+  const markers = read.markers.filter(({ expired }) => !expired);
   if (markers.length === 0) return log;
   return {
     ...log,
@@ -170,7 +182,8 @@ function updateForgeObservations(
       ...EMPTY_FORGE_OBSERVATION_LOG,
       hookEvictedThrough: now.toISOString(),
     };
-    const abandoned = ((await readMarkerFiles(path, now)) ?? []).filter(
+    // A marker that does not read stays for a person to remove; the others still fold.
+    const abandoned = (await readMarkerFiles(path, now)).markers.filter(
       ({ marker }) => now.getTime() - Date.parse(marker.occurredAt) > MARKER_ABANDONED_MS,
     );
     const windows = abandoned

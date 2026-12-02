@@ -228,4 +228,66 @@ describe("the forge observation file", () => {
     });
     expect(await readForgeObservations(path, now)).toBeNull();
   });
+
+  it("never misses a marker cleared while it is read: the record is in the log read next", async () => {
+    const path = await file();
+    const pullRequest = { repository: "kimjh96/lervo", number: 908 };
+    const comment: ForgeObservation = {
+      ...review(null, "2026-12-01T10:05:00.000Z"),
+      source: "poll",
+      forgeId: "PRR_holder",
+      ownAccount: true,
+    };
+    await recordForgeObservations(path, [comment], now);
+    const marker = await leaveForgeObservationMarker(path, {
+      occurredAt: "2026-12-01T10:04:00.000Z",
+      phase: "start",
+    });
+    // Between the reader's two reads, the holder's handler records its call and clears the marker.
+    const log = await readForgeObservations(path, now, async () => {
+      await recordForgeObservations(path, [review(juno, "2026-12-01T10:04:00.000Z")], now);
+      await clearForgeObservationMarker(marker);
+    });
+    if (log === null) throw new Error("unreadable");
+    // The comment is never someone else's: the record names its agent, beside the marker's window.
+    expect(reviewCommentsOn(log, pullRequest)).not.toContainEqual(
+      expect.objectContaining({ sharedAccount: true }),
+    );
+    // A marker folded into the log by another write between the reads is not lost either.
+    const folded = await file();
+    await recordForgeObservations(folded, [comment], now);
+    await leaveForgeObservationMarker(folded, {
+      occurredAt: "2026-12-01T10:04:00.000Z",
+      phase: "start",
+    });
+    // A write folds the abandoned marker into the log and removes its file.
+    const foldedLog = await readForgeObservations(folded, now, () =>
+      keepForgeHookRecordsAfter(folded, null, now),
+    );
+    expect(await readdir(forgeObservationMarkersDirectory(folded))).toEqual([]);
+    if (foldedLog === null) throw new Error("unreadable");
+    expect(reviewCommentsOn(foldedLog, pullRequest)).toEqual([
+      { at: "2026-12-01T10:05:00.000Z", authorAgentId: null, unattributed: true },
+    ]);
+  });
+
+  it("folds the markers that read when one does not, and leaves the bad one", async () => {
+    const path = await file();
+    const directory = forgeObservationMarkersDirectory(path);
+    await leaveForgeObservationMarker(path, {
+      occurredAt: "2026-12-01T10:00:00.000Z",
+      phase: "start",
+    });
+    await writeFile(join(directory, "1-bad.json"), JSON.stringify({ phase: "start" }), {
+      mode: 0o600,
+    });
+    await keepForgeHookRecordsAfter(path, null, now);
+    const stored = JSON.parse(await readFile(path, "utf8")) as {
+      observations: ForgeObservation[];
+    };
+    expect(stored.observations).toHaveLength(1);
+    expect(await readdir(directory)).toEqual(["1-bad.json"]);
+    // Readers still see the log as unreadable while the bad marker is there.
+    expect(await readForgeObservations(path, now)).toBeNull();
+  });
 });
