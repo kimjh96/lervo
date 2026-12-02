@@ -25,7 +25,7 @@ useCommitmentFixture();
 describe("lervo agent commitment (ADR-0696 part 1)", () => {
   it("takes the caller from the session's agent, refusing --agent and an unidentified session", async () => {
     const { root, juno, orin } = await repository();
-    const add = ["add", "--subject", "release/0.78", "--closes-on", "pr:o/r#5"];
+    const add = ["add", "--subject", "release/0.78", "--closes-on", "tag:v0.5.0"];
     const flagged = await run(root, [...add, "--agent", orin], caller(juno));
     expect(flagged).toMatchObject({ code: 1, output: { error: { code: "agent_not_caller" } } });
     const same = await run(root, [...add, "--agent", juno], caller(juno));
@@ -65,7 +65,7 @@ describe("lervo agent commitment (ADR-0696 part 1)", () => {
   it("finds a Codex agent started inside another provider's Claude session", async () => {
     const { root, juno, orin } = await repository();
     const thread = await launchSession(juno, "codex");
-    const add = ["add", "--subject", "release/0.78", "--closes-on", "pr:o/r#5"];
+    const add = ["add", "--subject", "release/0.78", "--closes-on", "tag:v0.5.0"];
     // The Codex session inherits the outer Claude session's variable; both sessions are looked up.
     for (const outer of ["owner-terminal-session", sessionOf(orin)]) {
       const inside = { ...caller(juno), CLAUDE_CODE_SESSION_ID: outer, CODEX_THREAD_ID: thread };
@@ -79,7 +79,7 @@ describe("lervo agent commitment (ADR-0696 part 1)", () => {
     const { root, commit, juno, orin } = await repository();
     const added = await run(
       root,
-      ["add", "--subject", "release/0.78", "--closes-on", "pr:o/r#5"],
+      ["add", "--subject", "release/0.78", "--closes-on", "tag:v0.5.0"],
       caller(juno),
     );
     expect(added.code).toBe(0);
@@ -89,7 +89,7 @@ describe("lervo agent commitment (ADR-0696 part 1)", () => {
       {
         kind: "commitment",
         text: "release/0.78",
-        closesOn: [{ kind: "pull_request", repository: "o/r", number: 5 }],
+        closesOn: [{ kind: "tag", name: "v0.5.0" }],
         waitsOn: null,
         workspaceId: `wsp_${"d".repeat(24)}`,
       },
@@ -117,9 +117,25 @@ describe("lervo agent commitment (ADR-0696 part 1)", () => {
     ]);
   });
 
+  it("takes no pull request as what closes or proves a commitment (ADR-0700)", async () => {
+    const { root, juno } = await repository();
+    const refused = { code: 1, output: { error: { code: "agent_memory_invalid" } } };
+    const byPull = ["add", "--subject", "work/a", "--closes-on", "pr:o/r#5"];
+    expect(await run(root, byPull, caller(juno))).toMatchObject(refused);
+    expect(await memory(root, juno)).toEqual([]);
+    await run(root, ["add", "--subject", "work/a", "--closes-on", "tag:v0.5.0"], caller(juno));
+    const done = ["done", "work/a", "--evidence", "pr:o/r#5"];
+    expect(await run(root, done, caller(juno))).toMatchObject(refused);
+    expect(await memory(root, juno)).toMatchObject([{ kind: "commitment" }]);
+  });
+
   it("hands a commitment over with its wait, since included, and ends the giver's", async () => {
     const { root, juno, orin } = await repository();
-    await run(root, ["add", "--subject", "review/886", "--closes-on", "pr:o/r#886"], caller(juno));
+    await run(
+      root,
+      ["add", "--subject", "review/886", "--closes-on", "tag:v0.886.0"],
+      caller(juno),
+    );
     await run(root, ["wait", "review/886", "--on", "room_answered", "--from", orin], caller(juno));
     const [held] = await memory(root, juno);
     const handed = await run(root, ["hand", "review/886", "--to", orin], caller(juno));
@@ -153,7 +169,7 @@ describe("lervo agent commitment (ADR-0696 part 1)", () => {
       output: { error: { code: "commitment_not_held", itemId: missingId } },
     });
     expect(JSON.stringify(missing.output)).toContain(`${missingId} is not an open commitment`);
-    await run(root, ["add", "--subject", "work/a", "--closes-on", "pr:o/r#1"], caller(juno));
+    await run(root, ["add", "--subject", "work/a", "--closes-on", "tag:v0.1.0"], caller(juno));
     const stranger = await run(
       root,
       ["hand", "work/a", "--to", `agt_${"f".repeat(24)}`],
@@ -166,7 +182,7 @@ describe("lervo agent commitment (ADR-0696 part 1)", () => {
     const below = await repository(20);
     const unavailable = await run(
       below.root,
-      ["add", "--subject", "work/a", "--closes-on", "pr:o/r#1"],
+      ["add", "--subject", "work/a", "--closes-on", "tag:v0.1.0"],
       caller(below.juno),
     );
     expect(unavailable).toMatchObject({
@@ -177,7 +193,7 @@ describe("lervo agent commitment (ADR-0696 part 1)", () => {
 
   it("waits on an answer with --from only, and refuses a wait on GitHub (ADR-0699)", async () => {
     const { root, juno, orin } = await repository();
-    await run(root, ["add", "--subject", "work/a", "--closes-on", "pr:o/r#1"], caller(juno));
+    await run(root, ["add", "--subject", "work/a", "--closes-on", "tag:v0.1.0"], caller(juno));
     for (const args of [
       ["--on", "pr_merged", "--anchor", "pr:o/r#1"],
       ["--on", "ci_completed", "--anchor", "pr:o/r#1"],
@@ -209,7 +225,7 @@ describe("lervo agent commitment (ADR-0696 part 1)", () => {
 
   it("reuses the receiver's hand-off time when hand runs again after its second write failed", async () => {
     const { root, juno, orin } = await repository();
-    await run(root, ["add", "--subject", "work/a", "--closes-on", "pr:o/r#1"], caller(juno));
+    await run(root, ["add", "--subject", "work/a", "--closes-on", "tag:v0.1.0"], caller(juno));
     const [held] = await memory(root, juno);
     // The receiver's write landed an hour ago; the giver's decision did not.
     const handedAt = "2026-12-01T09:00:00.000Z";
@@ -236,7 +252,7 @@ describe("lervo agent commitment (ADR-0696 part 1)", () => {
   it("refuses, naming the launch records, when they do not read", async () => {
     const { root, juno } = await repository();
     await writeFile(hostedLaunchRecordsPath(caller(juno)), "{ not json", { mode: 0o600 });
-    const add = ["add", "--subject", "work/a", "--closes-on", "pr:o/r#1"];
+    const add = ["add", "--subject", "work/a", "--closes-on", "tag:v0.1.0"];
     expect(await run(root, add, caller(juno))).toMatchObject({
       code: 1,
       output: { error: { code: "launch_records_unreadable" } },
@@ -246,7 +262,7 @@ describe("lervo agent commitment (ADR-0696 part 1)", () => {
 
   it("refuses a retry once the receiver changed its commitment, writing nothing", async () => {
     const { root, juno, orin } = await repository();
-    await run(root, ["add", "--subject", "work/a", "--closes-on", "pr:o/r#1"], caller(juno));
+    await run(root, ["add", "--subject", "work/a", "--closes-on", "tag:v0.1.0"], caller(juno));
     const [held] = await memory(root, juno);
     // The giver's decision failed after the receiver's write; then the receiver changed it.
     const storage = await openKnowledgeStoreStorage(root, { home: commitmentStateDirectory() });
@@ -269,7 +285,7 @@ describe("lervo agent commitment (ADR-0696 part 1)", () => {
   it("withdraws only a commitment Lervo captured, as a decision, and refuses the agent's own", async () => {
     const { root, juno, orin } = await repository();
     await captureCommitment(root, juno, "parser/merge");
-    await run(root, ["add", "--subject", "parser/own", "--closes-on", "pr:o/r#1"], caller(juno));
+    await run(root, ["add", "--subject", "parser/own", "--closes-on", "tag:v0.1.0"], caller(juno));
     // The agent's own word is not withdrawn: it ends by done, wait, or hand.
     const own = await run(root, ["withdraw", "parser/own"], caller(juno));
     expect(own).toMatchObject({

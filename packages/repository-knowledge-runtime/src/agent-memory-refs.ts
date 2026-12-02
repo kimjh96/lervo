@@ -74,10 +74,22 @@ export async function resolveAgentMemoryRefs(
   return resolved;
 }
 
-/** The evidence a resolved reference is; a pull request's named commit is an anchor's, not evidence. */
+/** The evidence a resolved reference is. A pull request is none (ADR-0700). */
 export function agentMemoryEvidenceOf(ref: ResolvedAgentMemoryRef): AgentMemoryEvidence {
   if (ref.kind !== "pull_request") return ref;
-  return { kind: "pull_request", repository: ref.repository, number: ref.number };
+  throw new AgentMemoryError(
+    "agent_memory_invalid",
+    "A pull request is not evidence; name a commit, a tag, a file, or a done plan item.",
+  );
+}
+
+/** What closes a commitment: a plan item or a tag, never a pull request (ADR-0700). */
+export function agentMemoryCloseOf(ref: ResolvedAgentMemoryRef): Anchor {
+  if (ref.kind === "plan_item" || ref.kind === "tag") return agentMemoryAnchorOf(ref);
+  throw new AgentMemoryError(
+    "agent_memory_invalid",
+    "A commitment closes on a plan item or a tag.",
+  );
 }
 
 /** The anchor a resolved reference is; a commit is evidence only. */
@@ -86,7 +98,7 @@ export function agentMemoryAnchorOf(ref: ResolvedAgentMemoryRef): Anchor {
     case "commit":
       throw new AgentMemoryError(
         "agent_memory_invalid",
-        "A commit is evidence, not an anchor; anchor its pull request or tag.",
+        "A commit is evidence, not an anchor; anchor its plan item or tag.",
       );
     case "pull_request":
       return {
@@ -104,7 +116,7 @@ export function agentMemoryAnchorOf(ref: ResolvedAgentMemoryRef): Anchor {
 }
 
 /**
- * `room_answered:<agent-id>` as a commitment's wait that begins at `since` (ADR-0699). A wait on a
+ * `room_answered:<agent-id>` as a commitment's wait that begins at `since` (ADR-0700). A wait on a
  * pull request, its checks, a review, or a tag is refused (`agent_memory_wait_retired`): Lervo does
  * not watch GitHub to wake an agent. Anything else it cannot read is `agent_memory_invalid`.
  */

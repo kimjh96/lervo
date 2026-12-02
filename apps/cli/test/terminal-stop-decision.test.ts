@@ -21,7 +21,11 @@ describe("a Stop (ADR-0700)", () => {
     vi.stubEnv("LERVO_USER_STATE_DIRECTORY", commitmentStateDirectory());
     await launchSession(sessionOf(juno), juno);
     await captureCommitment(root, juno, "parser/merge");
-    await run(root, ["add", "--subject", "release/0.78", "--closes-on", "pr:o/r#5"], caller(juno));
+    await run(
+      root,
+      ["add", "--subject", "release/0.78", "--closes-on", "tag:v0.5.0"],
+      caller(juno),
+    );
     const before = await memory(root, juno);
     const input = { providerSessionId: sessionOf(juno), providerTurnId: null };
     const roots = { evidenceRoot: root, executionRoot: root };

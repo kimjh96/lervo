@@ -130,7 +130,7 @@ async function agentRepository() {
     "--anchor",
     "pr:o/r#888",
     "--closes-on",
-    "pr:o/r#888",
+    "tag:v0.78.0",
   ]);
   return root;
 }

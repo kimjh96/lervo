@@ -14,6 +14,7 @@ import {
 import {
   AgentMemoryError,
   agentMemoryAnchorOf,
+  agentMemoryCloseOf,
   agentMemoryEvidenceOf,
   createAgentMemoryEvidenceCheck,
   readPlanLedger,
@@ -111,7 +112,7 @@ async function entryOf(
       evidence: (await resolveAll(values.evidence)).map(agentMemoryEvidenceOf),
     },
     anchors: (await resolveAll(values.anchor)).map(agentMemoryAnchorOf),
-    closesOn: (await resolveAll(values["closes-on"])).map(agentMemoryAnchorOf),
+    closesOn: (await resolveAll(values["closes-on"])).map(agentMemoryCloseOf),
     waitsOn:
       values["waits-on"] === undefined
         ? null

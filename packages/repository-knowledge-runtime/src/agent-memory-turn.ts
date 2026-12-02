@@ -202,11 +202,6 @@ export async function readAgentMemoryTurn(input: {
     reverts: history.reverts,
     evidence: {
       commits: history.commits.map((sha) => `commit:${sha}`),
-      pullRequests: anchors.flatMap((anchor) =>
-        anchor.kind === "pull_request" && anchor.bare !== true && input.repository !== null
-          ? [`pr:${anchor.repository}#${anchor.number}`]
-          : [],
-      ),
       planItems: [...named].map((itemId) => `plan:${itemId}`),
       tags: anchors.flatMap((anchor) => (anchor.kind === "tag" ? [`tag:${anchor.name}`] : [])),
     },

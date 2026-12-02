@@ -16,6 +16,7 @@ export {
 } from "./agent-memory-evidence.js";
 export {
   agentMemoryAnchorOf,
+  agentMemoryCloseOf,
   agentMemoryEvidenceOf,
   originGitHubRepository,
   resolveAgentMemoryRefs,

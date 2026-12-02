@@ -98,7 +98,7 @@ describe("what a commitment waits on (ADR-0693, ADR-0696)", () => {
       text: "Merge once Orin approves.",
       evidence: [],
       anchors: ["pr:888"],
-      closesOn: ["pr:888"],
+      closesOn: ["tag:v0.78.0"],
       waitsOn: `room_answered:${orin}`,
     };
     expect(

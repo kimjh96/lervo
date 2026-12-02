@@ -13,6 +13,7 @@ import {
 import {
   AgentMemoryError,
   agentMemoryAnchorOf,
+  agentMemoryCloseOf,
   agentMemoryEvidenceOf,
   agentMemoryWritable,
   createAgentMemoryEvidenceCheck,
@@ -167,7 +168,7 @@ async function add(context: CommitmentContext) {
   const entry = addedCommitment(context.caller, {
     subject,
     text: (values.text ?? subject).trim(),
-    closesOn: (await resolveAll(values["closes-on"])).map(agentMemoryAnchorOf),
+    closesOn: (await resolveAll(values["closes-on"])).map(agentMemoryCloseOf),
     anchors: (await resolveAll(values.anchor)).map(agentMemoryAnchorOf),
     now: context.now,
   });

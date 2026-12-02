@@ -29,6 +29,7 @@ import {
 } from "./agent-memory-queue.js";
 import {
   agentMemoryAnchorOf,
+  agentMemoryCloseOf,
   agentMemoryEvidenceOf,
   originGitHubRepository,
   resolveAgentMemoryRefs,
@@ -180,7 +181,7 @@ async function entryOf(
     anchors: (await resolve(anchorable(proposal.anchors))).map(agentMemoryAnchorOf),
     closesOn:
       proposal.kind === "commitment"
-        ? (await resolve(anchorable(proposal.closesOn))).map(agentMemoryAnchorOf)
+        ? (await resolve(proposal.closesOn)).map(agentMemoryCloseOf)
         : [],
     waitsOn:
       proposal.kind === "commitment" && proposal.waitsOn !== ""

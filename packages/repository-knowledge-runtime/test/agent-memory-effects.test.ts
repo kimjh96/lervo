@@ -99,7 +99,7 @@ function read(overrides: Partial<AgentMemoryTurnRead> = {}): AgentMemoryTurnRead
   return {
     prompt: "Fix the parser.",
     reply: "Reverted it.",
-    evidence: { commits: [], pullRequests: [], planItems: [], tags: [] },
+    evidence: { commits: [], planItems: [], tags: [] },
     closedPlanItems: [],
     checks: "failed",
     reverts: [{ revert, reverted: commit }],
