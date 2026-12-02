@@ -11,6 +11,14 @@ pub(crate) const DELAYS: [Duration; 3] = [
     Duration::from_secs(4),
 ];
 
+/// The waits of one that starts with a try at once.
+pub(crate) const WAKE_DELAYS: [Duration; 4] = [
+    Duration::ZERO,
+    Duration::from_secs(1),
+    Duration::from_secs(2),
+    Duration::from_secs(4),
+];
+
 /// How long after a revival that reached the core the next one may start. Reaching the core
 /// makes the interface load its lists, and a core that those loads end would otherwise be
 /// started again by each failure it causes.
@@ -20,6 +28,9 @@ const REST: Duration = Duration::from_secs(60);
 #[derive(Default)]
 pub(crate) struct Reviving {
     running: bool,
+    /// Whether the one that runs is the session host's start, which is the first wake.
+    starting: bool,
+    woken: bool,
     reached: Option<Instant>,
 }
 
@@ -36,10 +47,25 @@ impl Reviving {
         true
     }
 
-    /// Records how the revival ended: whether the core answered.
+    /// How long to wait before starting a core that ended: none unless the last success is
+    /// recent. `None` while a revival runs, which starts it too.
+    pub(crate) fn begin_after(&mut self, now: Instant) -> Option<Duration> {
+        if self.running {
+            return None;
+        }
+        self.running = true;
+        self.starting = !self.woken;
+        self.woken = true;
+        let since = |at| REST.saturating_sub(now.saturating_duration_since(at));
+        Some(self.reached.map_or(Duration::ZERO, since))
+    }
+
+    /// Records how the revival ended: whether the core answered. The session host's own start
+    /// is no revival, so a core that ends soon after it is started again at once.
     pub(crate) fn end(&mut self, reached: bool, now: Instant) {
         self.running = false;
-        if reached {
+        let starting = std::mem::take(&mut self.starting);
+        if reached && !starting {
             self.reached = Some(now);
         }
     }
@@ -47,7 +73,7 @@ impl Reviving {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
 
     use super::{REST, Reviving};
 
@@ -68,5 +94,18 @@ mod tests {
             "a core that its own loads end is not started in a loop"
         );
         assert!(reviving.begin(start + REST));
+    }
+
+    #[test]
+    fn starts_a_core_again_at_once_and_then_once_a_minute() {
+        let start = Instant::now();
+        let mut reviving = Reviving::default();
+        assert_eq!(reviving.begin_after(start), Some(Duration::ZERO));
+        assert_eq!(reviving.begin_after(start), None, "one at a time");
+        reviving.end(true, start);
+        // The core ends right after the session host's start, and again after that.
+        assert_eq!(reviving.begin_after(start), Some(Duration::ZERO));
+        reviving.end(true, start);
+        assert_eq!(reviving.begin_after(start + REST / 4), Some(REST * 3 / 4));
     }
 }

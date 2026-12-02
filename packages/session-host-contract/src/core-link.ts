@@ -1,9 +1,9 @@
 /**
  * The core link: messages between the session host and the resident Lervo application process,
  * which the session host runs as its child and reaches over the child's standard streams, one
- * JSON message per line. The session host asks; the core answers each request by its `id`. The
- * one message that answers no request is `core.changed`, which a core sends only after
- * `changes.watch`.
+ * JSON message per line. The session host asks; the core answers each request by its `id`. Two
+ * messages answer no request: `core.changed`, which a core sends only after `changes.watch`, and
+ * `core.deliveries`, which it sends only after `deliveries.watch`.
  */
 import type { FromSchema } from "json-schema-to-ts";
 
@@ -19,24 +19,16 @@ import {
   backgroundCountsSchema,
   decoderDecodedResponseSchema,
 } from "./core-link-decoder-answer.js";
+import { request, requestIdSchema } from "./core-link-request.js";
+import {
+  coreDeliveriesMessageSchema,
+  deliveriesWatchRequestSchema,
+  deliveryReturnedRequestSchema,
+  deliveryWrittenRequestSchema,
+  sessionStoppedRequestSchema,
+} from "./core-link-turns.js";
 
-const requestIdSchema = { type: "integer", minimum: 1 } as const;
 const textSchema = { type: "string", maxLength: 262144 } as const;
-
-function request<
-  const Title extends string,
-  const Kind extends string,
-  const Properties extends Record<string, unknown>,
-  const Required extends readonly string[],
->(title: Title, kind: Kind, properties: Properties, required: Required) {
-  return {
-    title,
-    type: "object",
-    additionalProperties: false,
-    required: ["kind", "id", ...required],
-    properties: { kind: { type: "string", enum: [kind] }, id: requestIdSchema, ...properties },
-  } as const;
-}
 
 export const coreCommandRequestSchema = request(
   "CoreCommandRequest",
@@ -234,6 +226,10 @@ export const coreLinkRequestSchemas = [
   transcriptReadRequestSchema,
   sessionExitedRequestSchema,
   changesWatchRequestSchema,
+  deliveriesWatchRequestSchema,
+  deliveryWrittenRequestSchema,
+  deliveryReturnedRequestSchema,
+  sessionStoppedRequestSchema,
   decoderOpenRequestSchema,
   decoderSendRequestSchema,
   decoderInterruptRequestSchema,
@@ -366,6 +362,7 @@ export const coreLinkResponseSchemas = [
   decoderDecodedResponseSchema,
   transcriptPageResponseSchema,
   coreChangedMessageSchema,
+  coreDeliveriesMessageSchema,
 ] as const;
 
 export const coreLinkResponseSchema = {

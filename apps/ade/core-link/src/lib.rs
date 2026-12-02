@@ -8,6 +8,7 @@
 //! the turns it holds.
 
 mod advertised;
+mod calls;
 mod changes;
 mod decoder;
 mod events;
@@ -21,6 +22,7 @@ mod program;
 mod reviving;
 mod session_exit;
 mod sinks;
+mod turns;
 mod watching;
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -28,8 +30,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lervo_session_core::ports::{
-    ChangeSink, CommandOutcome, ConversationMode, Core, CoreErrors, CoreReport, CoreReports,
-    Failure, FailureCode, Launch, RUNNING_SESSIONS, TranscriptPage,
+    CallSink, ChangeSink, CommandOutcome, ConversationMode, Core, CoreErrors, CoreReport,
+    CoreReports, Failure, FailureCode, Launch, RUNNING_SESSIONS, TranscriptPage,
 };
 use lervo_session_core::signals::BackgroundCounts;
 use lervo_session_protocol::codec::CodecError;
@@ -191,7 +193,8 @@ fn outcome(response: CoreLinkResponse) -> Result<CommandOutcome, Failure> {
         )),
         CoreLinkResponse::DecoderDecodedResponse(_)
         | CoreLinkResponse::TranscriptPageResponse(_)
-        | CoreLinkResponse::CoreChangedMessage(_) => {
+        | CoreLinkResponse::CoreChangedMessage(_)
+        | CoreLinkResponse::CoreDeliveriesMessage(_) => {
             Err(Failure::new(FailureCode::ApplicationFailed))
         }
     }
@@ -319,6 +322,22 @@ impl Core for CoreLink {
         self.link.changes().listen(sink);
     }
 
+    fn report_calls(&self, sink: CallSink) {
+        self.link.calls().listen(sink);
+    }
+
+    fn wake(&self) {
+        self.start_again();
+    }
+
+    async fn delivery_written(&self, delivery_id: &str, session_id: &str) {
+        self.report_written(delivery_id, session_id).await;
+    }
+
+    async fn delivery_returned(&self, delivery_id: &str, code: &str) {
+        self.report_returned(delivery_id, code).await;
+    }
+
     fn report_to(&self, reports: CoreReports) {
         self.sinks.report_to(reports);
     }
@@ -366,7 +385,8 @@ impl Core for CoreLink {
             }
             CoreLinkResponse::CoreResultResponse(_)
             | CoreLinkResponse::DecoderDecodedResponse(_)
-            | CoreLinkResponse::CoreChangedMessage(_) => {
+            | CoreLinkResponse::CoreChangedMessage(_)
+            | CoreLinkResponse::CoreDeliveriesMessage(_) => {
                 Err(Failure::new(FailureCode::ApplicationFailed))
             }
         }

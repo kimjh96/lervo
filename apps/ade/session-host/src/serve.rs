@@ -18,6 +18,7 @@ use crate::diagnostics::{Diagnostics, Field, LOG_FILE_BYTES};
 use crate::host::Host;
 use crate::reports;
 use crate::resident;
+use crate::rooms::RoomWork;
 use lervo_session_core::ports::Core;
 use lervo_session_transport::paths::Layout;
 
@@ -91,6 +92,13 @@ pub async fn run<C: Core>(
     let watch = host.watch.clone();
     host.core
         .report_changes(Box::new(move |change| watch.lists(change)));
+    // Likewise for the turns it sends, and then the core is reached, so work goes on after a
+    // restart with no window open.
+    let deliveries = host.deliveries.clone();
+    host.core.report_calls(Box::new(move |call| {
+        let _ = deliveries.send(RoomWork::Call(call));
+    }));
+    host.core.wake();
     if let Some(delivered) = host.take_deliveries() {
         tokio::spawn(Arc::clone(&host).deliver_all(delivered));
     }

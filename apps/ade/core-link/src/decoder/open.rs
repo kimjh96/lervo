@@ -55,7 +55,8 @@ impl LinkDecoder {
             }
             CoreLinkResponse::CoreResultResponse(_)
             | CoreLinkResponse::TranscriptPageResponse(_)
-            | CoreLinkResponse::CoreChangedMessage(_) => {
+            | CoreLinkResponse::CoreChangedMessage(_)
+            | CoreLinkResponse::CoreDeliveriesMessage(_) => {
                 Err(Failure::new(FailureCode::ApplicationFailed))
             }
         }

@@ -113,6 +113,8 @@ pub(crate) enum Command {
         delivery_id: String,
         text: String,
     },
+    /// The core answers, so the turns it did not answer for may be tried again.
+    CoreReached,
     /// Shows a line of what the conversation's room did, such as a delivery that failed.
     Notice {
         code: String,

@@ -1,0 +1,51 @@
+//! Turns delivered to an agent's session: what another agent's turn, or the core itself, starts
+//! (Lervo ADE rooms, "The core link and the session host").
+
+use crate::ports::Decoded;
+
+/// `room.join`'s argument that names the sessions the session host runs. The core knows which
+/// sessions an agent has in a conversation, and only the session host knows which of them run, so
+/// with it the core continues the agent's running session instead of starting a second one
+/// beside it (Lervo ADE rooms, "The core link and the session host").
+pub const RUNNING_SESSIONS: &str = "runningSessionIds";
+
+/// A turn for another agent of the conversation (Lervo ADE rooms, "The core link and the session
+/// host"). The session host gives it to the agent's session, joining the agent first through
+/// `room.join` when it has none, and after the session's running turn.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RoomDelivery {
+    pub delivery_id: String,
+    pub workspace_id: String,
+    pub agent_id: String,
+    /// The agent's session in the conversation; none when the agent joins with this turn.
+    pub session_id: Option<String>,
+    /// The session whose turn set the delivery off, which shows a delivery that failed.
+    pub source_session_id: Option<String>,
+    pub text: String,
+}
+
+/// What a decoder answered for a delivered turn.
+#[derive(Clone, Debug)]
+pub enum DeliveredTurn {
+    /// The bytes to write, with what to show once they are written.
+    Encoded(Vec<u8>, Vec<Decoded>),
+    /// The core could not be reached or did not answer in time, so the same turn may succeed
+    /// later. What to show says why.
+    Unanswered(Vec<Decoded>),
+    /// The core answered and gave nothing to write; asking again would answer the same.
+    Refused(Vec<Decoded>),
+}
+
+/// What a core says about delivered turns without being asked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CoreCall {
+    /// A turn to start now (ADR-0700). It names no source session.
+    Deliver(RoomDelivery),
+    /// The core answers: a process started, so a turn it did not answer for may succeed now.
+    Reached,
+    /// The process that sends turns ended, so nothing starts one until the core is reached.
+    Lost,
+}
+
+/// Where a core sends its calls. It is called from the core's own task, so it must not block.
+pub type CallSink = Box<dyn Fn(CoreCall) + Send + Sync>;

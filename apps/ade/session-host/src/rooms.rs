@@ -2,11 +2,11 @@
 //! host"): a native session's mention reaches the mentioned agent's session, which joins the
 //! conversation first when it has none.
 
-use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use lervo_session_core::ports::{
-    CommandOutcome, ConversationMode, Core, Launch, RUNNING_SESSIONS, RoomDelivery,
+    CommandOutcome, ConversationMode, Core, CoreCall, Launch, RUNNING_SESSIONS, RoomDelivery,
 };
 use lervo_session_core::transcript::NoticeValue;
 use lervo_session_protocol::{HostMessage, Identifier};
@@ -20,8 +20,12 @@ use crate::messages;
 use crate::native::Outcome;
 use crate::session::{Command, SessionHandle};
 
+mod performed;
+mod reports;
 mod starts;
 
+use performed::Performed;
+use reports::{Reports, TurnReport};
 use starts::{StartFailure, Starts};
 
 /// The room line's `stage` for an agent whose session failed at start.
@@ -30,53 +34,23 @@ const STAGE_START: &str = "start";
 /// Running sessions a `room.join` names, the newest first.
 const NAMED_RUNNING_SESSIONS: usize = 256;
 
-/// Performed deliveries the worker remembers, the oldest forgotten first.
-const REMEMBERED_DELIVERIES: usize = 1024;
-
-/// What a native session sends the delivery worker.
+/// What a native session, or the core itself, sends the delivery worker.
 pub(crate) enum RoomWork {
     /// A turn one of the session's mentions set off, for another agent's session.
     Deliver(RoomDelivery),
-    /// A delivery the session took and did not write to its provider, by `deliveryId`: the
-    /// session ended first, or the write failed. The worker forgets it, so it is performed when
-    /// it is offered again.
-    Unwritten(String),
+    /// What the core says without being asked, such as a turn to start while no session writes.
+    Call(CoreCall),
+    /// A delivery whose turn the session wrote to its provider.
+    Written {
+        delivery_id: String,
+        session: String,
+    },
+    /// A delivery the session took and did not write to its provider, and why: the owner stopped
+    /// it, the session ended first, or the write failed. The worker forgets it, so it is
+    /// performed when it is offered again.
+    Unwritten { delivery_id: String, code: String },
     /// How the first finished turn of a session's run went, by session.
     FirstTurn { session: String, outcome: Outcome },
-}
-
-/// The deliveries a session took, by `deliveryId`. The core cannot always tell whether the
-/// session host read a delivery, so it may offer one again; the agent still gets the turn once.
-/// A delivery no session took, or one its session reports as unwritten, is not remembered. The
-/// memory lasts as long as the session host runs.
-#[derive(Default)]
-struct Performed {
-    order: VecDeque<String>,
-    known: HashSet<String>,
-}
-
-impl Performed {
-    fn contains(&self, delivery_id: &str) -> bool {
-        self.known.contains(delivery_id)
-    }
-
-    fn remember(&mut self, delivery_id: &str) {
-        if !self.known.insert(delivery_id.to_owned()) {
-            return;
-        }
-        self.order.push_back(delivery_id.to_owned());
-        if self.order.len() > REMEMBERED_DELIVERIES
-            && let Some(oldest) = self.order.pop_front()
-        {
-            self.known.remove(&oldest);
-        }
-    }
-
-    fn forget(&mut self, delivery_id: &str) {
-        if self.known.remove(delivery_id) {
-            self.order.retain(|known| known != delivery_id);
-        }
-    }
 }
 
 /// Gives the delivered turn to the session. False when the session cannot take it: its actor is
@@ -100,11 +74,31 @@ impl<C: Core> Host<C> {
     ) {
         let mut performed = Performed::default();
         let mut starts = Starts::default();
+        let reports = Reports::new(Arc::clone(&self.core));
         while let Some(work) = delivered.recv().await {
             let delivery = match work {
-                RoomWork::Deliver(delivery) => delivery,
-                RoomWork::Unwritten(delivery_id) => {
+                RoomWork::Deliver(delivery) | RoomWork::Call(CoreCall::Deliver(delivery)) => {
+                    delivery
+                }
+                RoomWork::Call(CoreCall::Reached) => {
+                    self.core_reached().await;
+                    continue;
+                }
+                RoomWork::Call(CoreCall::Lost) => {
+                    self.core.wake();
+                    continue;
+                }
+                RoomWork::Written {
+                    delivery_id,
+                    session,
+                } => {
+                    performed.wrote(&delivery_id, &session);
+                    reports.send(TurnReport::Written(delivery_id, session));
+                    continue;
+                }
+                RoomWork::Unwritten { delivery_id, code } => {
                     performed.forget(&delivery_id);
+                    reports.send(TurnReport::Returned(delivery_id, code));
                     continue;
                 }
                 RoomWork::FirstTurn { session, outcome } => {
@@ -117,6 +111,11 @@ impl<C: Core> Host<C> {
                     "room.delivery_repeated",
                     &[("delivery", Field::Code(&delivery.delivery_id))],
                 );
+                // The core that offers it again did not hear that it was written.
+                if let Some(session) = performed.writer(&delivery.delivery_id) {
+                    let session = session.to_owned();
+                    reports.send(TurnReport::Written(delivery.delivery_id, session));
+                }
                 continue;
             }
             match self.deliver(&delivery).await {
@@ -124,8 +123,26 @@ impl<C: Core> Host<C> {
                     performed.remember(&delivery.delivery_id);
                     starts.took(&session, &delivery);
                 }
-                Err(code) => self.report_failed(&delivery, code).await,
+                Err(code) => {
+                    self.report_failed(&delivery, code.clone()).await;
+                    reports.send(TurnReport::Returned(delivery.delivery_id, code));
+                }
             }
+        }
+    }
+
+    /// Tells every running session that the core answers.
+    async fn core_reached(&self) {
+        let running: Vec<SessionHandle> = {
+            let registry = self.registry();
+            let sessions = registry.sessions.values();
+            sessions
+                .filter(|handle| handle.is_running())
+                .cloned()
+                .collect()
+        };
+        for handle in running {
+            handle.send(Command::CoreReached).await;
         }
     }
 
@@ -336,36 +353,5 @@ impl<C: Core> Host<C> {
                 parameters,
             })
             .await;
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{Performed, REMEMBERED_DELIVERIES};
-
-    #[test]
-    fn remembers_a_bounded_number_of_deliveries_and_forgets_the_oldest() {
-        let mut performed = Performed::default();
-        for number in 0..=REMEMBERED_DELIVERIES {
-            performed.remember(&format!("dlv_{number}"));
-            performed.remember(&format!("dlv_{number}"));
-        }
-        assert!(!performed.contains("dlv_0"));
-        assert!(performed.contains("dlv_1"));
-        assert!(performed.contains(&format!("dlv_{REMEMBERED_DELIVERIES}")));
-        assert_eq!(performed.order.len(), REMEMBERED_DELIVERIES);
-        assert_eq!(performed.known.len(), REMEMBERED_DELIVERIES);
-    }
-
-    #[test]
-    fn forgets_a_delivery_its_session_did_not_write() {
-        let mut performed = Performed::default();
-        performed.remember("dlv_written");
-        performed.remember("dlv_waiting");
-        performed.forget("dlv_waiting");
-        performed.forget("dlv_unknown");
-        assert!(performed.contains("dlv_written"));
-        assert!(!performed.contains("dlv_waiting"));
-        assert_eq!(performed.order, ["dlv_written"]);
     }
 }

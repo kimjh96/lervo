@@ -14,12 +14,13 @@ use serde_json::{Value, json};
 mod answer;
 mod close;
 mod open;
+mod stop;
 
 use crate::advertised::Ask;
 use crate::link::{LinkError, Pin, Route};
 use crate::{
-    CoreLink, DECODE_DEADLINE, DECODER_DELIVERIES, DECODER_IMAGES, DECODER_INTERRUPT,
-    DECODER_QUESTIONS, DECODER_SESSION, OUTPUT_CHUNK_BYTES, events, failures,
+    CoreLink, DECODE_DEADLINE, DECODER_DELIVERIES, DECODER_IMAGES, DECODER_QUESTIONS,
+    DECODER_SESSION, OUTPUT_CHUNK_BYTES, failures,
 };
 
 /// One native session's decoder in the resident process. It opens there on first use and again
@@ -180,7 +181,8 @@ impl LinkDecoder {
                 }
                 CoreLinkResponse::CoreResultResponse(_)
                 | CoreLinkResponse::TranscriptPageResponse(_)
-                | CoreLinkResponse::CoreChangedMessage(_) => {
+                | CoreLinkResponse::CoreChangedMessage(_)
+                | CoreLinkResponse::CoreDeliveriesMessage(_) => {
                     return Err(Failure::new(FailureCode::ApplicationFailed));
                 }
             }
@@ -250,6 +252,10 @@ impl StreamDecoder for LinkDecoder {
             Ok((bytes, decoded)) if bytes.is_empty() => DeliveredTurn::Refused(decoded),
             Ok((bytes, decoded)) => DeliveredTurn::Encoded(bytes, decoded),
             Err(failure) if failures::unanswered(&failure) => {
+                // Nothing else may ask an unreachable core while this session waits for it.
+                if failures::unreachable(&failure) {
+                    self.core.start_again();
+                }
                 DeliveredTurn::Unanswered(vec![answer::unavailable(&failure)])
             }
             Err(failure) => DeliveredTurn::Refused(vec![answer::unavailable(&failure)]),
@@ -282,52 +288,18 @@ impl StreamDecoder for LinkDecoder {
     /// that process advertised `decoder.interrupt`. A decoder never opened has run no turn, so
     /// there is nothing to stop. During a turn this decoder holds its process, which knows it
     /// even when a newer one became current.
+    ///
+    /// The core also hears that the owner stopped the agent, with or without a turn to stop. The
+    /// answer waits for that, at most `CLOSE_DEADLINE`, so the owner's next message, which lets
+    /// the agent go on, reaches the core after it.
     async fn interrupt(&mut self) -> Result<(Vec<u8>, Vec<Decoded>), Failure> {
-        let supported = if self.open {
-            self.core.advertised_by(self.generation, DECODER_INTERRUPT)
-        } else {
-            self.core.advertiser_of(DECODER_INTERRUPT).is_some()
-        };
-        if !supported {
-            return Err(Failure::new(FailureCode::InterruptUnsupported));
-        }
-        if !self.open || !self.in_turn {
-            return Ok((Vec::new(), Vec::new()));
-        }
-        let request = json!({"kind": "decoder.interrupt", "decoderId": self.decoder_id});
-        let pin = self.core.link.pin(self.generation);
-        let (response, _) = self
-            .core
-            .ask_along(
-                request,
-                DECODE_DEADLINE,
-                Route::Holder(self.generation),
-                false,
-            )
-            .await
-            .map_err(|error| failures::from_link(&error))?;
-        match response {
-            CoreLinkResponse::DecoderDecodedResponse(response) => {
-                let decoded: Vec<Decoded> =
-                    response.events.into_iter().map(events::decoded).collect();
-                self.track(&decoded, None, pin);
-                let bytes = match response.input {
-                    Some(input) => STANDARD
-                        .decode(input.to_string())
-                        .map_err(|_| Failure::new(FailureCode::ApplicationFailed))?,
-                    None => Vec::new(),
-                };
-                Ok((bytes, decoded))
-            }
-            CoreLinkResponse::CoreFailedResponse(response) => {
-                Err(failures::from_core(&response.code, None))
-            }
-            CoreLinkResponse::CoreResultResponse(_)
-            | CoreLinkResponse::TranscriptPageResponse(_)
-            | CoreLinkResponse::CoreChangedMessage(_) => {
-                Err(Failure::new(FailureCode::ApplicationFailed))
-            }
-        }
+        let stopped = self.stop_turn().await;
+        self.core.owner_stopped(&self.session_id).await;
+        stopped
+    }
+
+    fn takes_returns(&self) -> bool {
+        self.core.takes_returns()
     }
 
     /// Asks the resident process that decoded the question for the bytes that answer it, when

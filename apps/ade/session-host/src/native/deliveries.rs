@@ -3,46 +3,39 @@
 //! delivered to it, which wait for its running turn. The session tells the worker of each
 //! delivery it took and did not write, so the worker performs it when the core offers it again.
 
-use std::time::Duration;
-
 use lervo_session_core::ports::{DeliveredTurn, RoomDelivery, StreamDecoder};
 use lervo_session_stream::StreamProcess;
-use tokio::time::Instant;
 
 use super::{Native, Outcome};
 use crate::rooms::RoomWork;
 
-/// How long the session waits before it asks an unanswering core again, at first and at most.
-const FIRST_RETRY: Duration = Duration::from_secs(2);
-const LONGEST_RETRY: Duration = Duration::from_secs(60);
-
-/// When to ask a core that did not answer for a delivered turn again.
-#[derive(Clone, Copy, Debug)]
-pub(super) struct Retry {
-    pub(super) at: Instant,
-    wait: Duration,
-}
-
-impl Retry {
-    /// Twice the last wait, up to the longest.
-    fn after(last: Option<Self>) -> Self {
-        let wait = last.map_or(FIRST_RETRY, |last| (last.wait * 2).min(LONGEST_RETRY));
-        Self {
-            at: Instant::now() + wait,
-            wait,
-        }
-    }
-
-    fn due(self) -> bool {
-        Instant::now() >= self.at
-    }
-}
+/// Why a turn reached no provider, as the core hears it (core-link protocol, `delivery.returned`).
+const OWNER_STOPPED: &str = "owner_stopped";
+const SESSION_ENDED: &str = "session_ended";
+const TURN_REFUSED: &str = "turn_refused";
 
 /// Whether a delivered turn reached the provider.
-#[derive(PartialEq, Eq)]
 pub(super) enum Written {
     Yes,
     No,
+    /// It waits, first in line, until the core answers.
+    Waits,
+}
+
+/// The core that did not answer for the first waiting turn.
+#[derive(Default)]
+pub(super) struct Outage {
+    /// The reason is already shown.
+    shown: bool,
+    /// Nothing says yet that the core answers again.
+    silent: bool,
+}
+
+impl Outage {
+    /// The core answers again, as far as anyone can tell, so the waiting turns may be tried.
+    pub(super) fn over(&mut self) {
+        self.silent = false;
+    }
 }
 
 impl<D: StreamDecoder> Native<D> {
@@ -54,16 +47,42 @@ impl<D: StreamDecoder> Native<D> {
 
     /// Gives the session the oldest delivered turn once no turn runs. One at a time: the turn it
     /// starts holds the rest until it finishes. While the core does not answer, all of them wait,
-    /// in order, and the session asks again later.
+    /// in order, until something says that it does: a resident process that starts, or a turn
+    /// that finishes. Nothing asks meanwhile.
     pub(super) async fn deliver_waiting(&mut self, process: &mut StreamProcess) {
-        while !self.in_turn && !self.retry.is_some_and(|retry| !retry.due()) {
+        while !self.in_turn && !self.outage.silent {
             let Some((delivery_id, text)) = self.waiting.pop_front() else {
                 return;
             };
-            if self.deliver_turn(process, delivery_id, text).await == Written::Yes {
+            if let Written::Yes = self.deliver_turn(process, delivery_id, text).await {
                 // The turn counts as running from now, so a second delivery waits for it.
                 self.in_turn = true;
             }
+        }
+    }
+
+    /// Takes a turn delivered to this session. While the owner stopped the agent, it goes back.
+    pub(super) async fn take_delivery(
+        &mut self,
+        process: &mut StreamProcess,
+        delivery_id: String,
+        text: String,
+    ) {
+        if self.owner_stopped {
+            self.unwritten(delivery_id, OWNER_STOPPED);
+            return;
+        }
+        self.waiting.push_back((delivery_id, text));
+        self.deliver_waiting(process).await;
+    }
+
+    /// The owner pressed Stop: what waited would start the agent again as soon as its turn ends,
+    /// so it goes back, and so does what comes until the owner writes here. A core that takes no
+    /// turn back would lose them, so for it they stay.
+    pub(super) fn stop_for_owner(&mut self) {
+        if self.decoder.takes_returns() {
+            self.owner_stopped = true;
+            self.return_waiting(OWNER_STOPPED);
         }
     }
 
@@ -78,27 +97,31 @@ impl<D: StreamDecoder> Native<D> {
     ) -> Written {
         match self.decoder.send_delivery(&text, &delivery_id).await {
             DeliveredTurn::Encoded(bytes, decoded) => {
-                self.retry = None;
+                self.outage = Outage::default();
                 if process.input(&bytes).await.is_err() {
-                    self.unwritten(delivery_id);
+                    self.unwritten(delivery_id, SESSION_ENDED);
                     return Written::No;
                 }
                 self.apply(decoded);
+                self.written(delivery_id);
                 Written::Yes
             }
             DeliveredTurn::Unanswered(shown) => {
                 // The reason shows once for each outage, not at every try.
-                if self.retry.is_none() {
+                if !self.outage.shown {
                     self.apply(shown);
                 }
-                self.retry = Some(Retry::after(self.retry));
+                self.outage = Outage {
+                    shown: true,
+                    silent: true,
+                };
                 self.waiting.push_front((delivery_id, text));
-                Written::No
+                Written::Waits
             }
             DeliveredTurn::Refused(shown) => {
-                self.retry = None;
+                self.outage = Outage::default();
                 self.apply(shown);
-                self.unwritten(delivery_id);
+                self.unwritten(delivery_id, TURN_REFUSED);
                 Written::No
             }
         }
@@ -115,18 +138,39 @@ impl<D: StreamDecoder> Native<D> {
             .send(RoomWork::FirstTurn { session, outcome });
     }
 
-    /// Tells the delivery worker that this session took the delivery and did not write it, so
-    /// the worker performs it when the core offers it again.
-    pub(super) fn unwritten(&self, delivery_id: String) {
+    /// Tells the delivery worker that this session took the delivery and did not write it, and
+    /// why, so the worker performs it when the core offers it again.
+    fn unwritten(&self, delivery_id: String, code: &str) {
+        let code = code.to_owned();
         // The worker outlives every session; a host shutting down drops the note.
-        let _ = self.deliveries.send(RoomWork::Unwritten(delivery_id));
+        let _ = self
+            .deliveries
+            .send(RoomWork::Unwritten { delivery_id, code });
+    }
+
+    /// Tells the delivery worker that the provider has the turn.
+    fn written(&self, delivery_id: String) {
+        let session = self.fanout.session().as_str().to_owned();
+        let _ = self.deliveries.send(RoomWork::Written {
+            delivery_id,
+            session,
+        });
+    }
+
+    fn return_waiting(&mut self, code: &str) {
+        for (delivery_id, _) in std::mem::take(&mut self.waiting) {
+            self.unwritten(delivery_id, code);
+        }
     }
 
     /// Reports the turns that waited for a running turn when the session ended: they reach no
     /// provider now.
     pub(super) fn drop_waiting(&mut self) {
-        for (delivery_id, _) in std::mem::take(&mut self.waiting) {
-            self.unwritten(delivery_id);
-        }
+        self.return_waiting(SESSION_ENDED);
+    }
+
+    /// A delivery to an ended session is lost with it; the next offer joins the agent again.
+    pub(super) fn too_late(&self, delivery_id: String) {
+        self.unwritten(delivery_id, SESSION_ENDED);
     }
 }

@@ -1,0 +1,6 @@
+{
+  "kind": "delivery.returned",
+  "id": 17,
+  "deliveryId": "call_pli_1_4",
+  "code": "owner_stopped"
+}

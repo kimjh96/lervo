@@ -12,7 +12,7 @@ use lervo_session_store::{StoreError, retention};
 use lervo_session_stream::{StreamCommand, StreamError, StreamProcess};
 use tokio::sync::mpsc;
 
-use super::{ExitReport, FirstTurn, Native};
+use super::{ExitReport, FirstTurn, Native, Outage};
 use crate::index::Index;
 use crate::rebuild;
 use crate::rooms::RoomWork;
@@ -122,7 +122,8 @@ impl<D: StreamDecoder> Prepared<D> {
             initial_delivery,
             in_turn: false,
             waiting: VecDeque::new(),
-            retry: None,
+            outage: Outage::default(),
+            owner_stopped: false,
             first_turn: FirstTurn::default(),
         };
         tokio::spawn(actor.run(self.process, commands));

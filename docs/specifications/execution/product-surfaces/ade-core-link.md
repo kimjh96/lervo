@@ -28,7 +28,7 @@ This specification defines the core link: the protocol between the ADE session h
 
 ## Requests and responses
 
-Every request carries a positive integer `id`, and the resident process answers each request exactly once with that `id`. One message answers no request and carries no `id`: `core.changed`, which the resident process sends only after `changes.watch` ("List changes").
+Every request carries a positive integer `id`, and the resident process answers each request exactly once with that `id`. Two messages answer no request and carry no `id`: `core.changed`, which the resident process sends only after `changes.watch` ("List changes"), and `core.deliveries`, which it sends only after `deliveries.watch` ("Turns the core starts").
 
 | Request             | Purpose                                                                     | Answer                                                               |
 | ------------------- | --------------------------------------------------------------------------- | -------------------------------------------------------------------- |
@@ -43,6 +43,10 @@ Every request carries a positive integer `id`, and the resident process answers 
 | `transcript.read`   | Reads a page of the provider's own transcript of a workspace's session.     | `transcript.page` with items and `complete`, or `core.failed`        |
 | `session.exited`    | Reports that a hosted session's process ended, with its exit code.          | `core.result` with `status`, or `core.failed`                        |
 | `changes.watch`     | Asks for a `core.changed` message whenever a list changes outside the link. | `core.result` once every source is watched, or `core.failed`         |
+| `deliveries.watch`  | Asks for a `core.deliveries` message whenever a turn is to start.           | `core.result`, or `core.failed`                                      |
+| `delivery.written`  | Reports that a delivered turn reached its provider, in `sessionId`.         | `core.result`                                                        |
+| `delivery.returned` | Reports that a delivered turn reached no provider, with a `code`.           | `core.result`                                                        |
+| `session.stopped`   | Reports that the owner pressed Stop in a session, with or without a turn.   | `core.result`                                                        |
 
 - `workspace.list` answers `{workspaces, commands}`. `workspaces` are the host's workspaces with a hosted launch whose worktree still exists, at most 100: the pinned ones first, the latest pinned on top, then latest activity first: when the conversation began, or when an agent last joined it. The bound counts in that order, so it never drops a pinned conversation. Reopening a conversation, or resuming a joined agent's session, keeps its place, so opening a conversation never moves it; each launch record keeps that time as `listedAt`. Each holds:
   - `workspaceId`, `projectId`, `repositoryName`, `branch`, and `title`: the title the owner gave the conversation, else its workstream title, or null;
@@ -119,6 +123,20 @@ The interface shows lists that the CLI, another session, or Lervo itself changes
 - **When the watch starts and ends.** The session host reports every list as changed once a process answers `changes.watch`, and when a process that watched for at least 60 s ends. The watch ends with the process, which stops it when its input closes. A process that ends sooner is not reported, so nothing is watched until the next `workspace.list` reaches a new process and the session host asks it to watch.
 - **One process is heard.** After a CLI upgrade, the process that drains may still watch beside the one that replaced it ("Transport"). The session host passes on only the reports of the process it asked last, so one change is not reported twice, and the end of a draining process reports nothing.
 - **An unreachable core.** When an application command fails because the resident process could not be reached, the session host asks for `workspace.list` again by itself after 1, 2, and 4 seconds, until one answers. The session host then reports every list itself, whether or not the answering process watches, so a `changes.watch` that fails cannot leave the failed list on screen; the interface folds the repeated reports into one more load. One such revival runs at a time, and none starts within 60 s of one that reached the core.
+
+## Turns the core starts
+
+Other deliveries travel in the answer to a decoder request, so none goes out while no session writes. With `deliveries.watch` the core sends a turn by itself (ADR-0700). Nothing asks at an interval.
+
+- **Asking.** The session host sends `deliveries.watch` once to each resident process whose `workspace.list` named it. The process first sends every turn that was never reported as written, and later each turn when it is to start. A process that cannot fails the request alone with `command_unsupported`. Only the process asked last is heard.
+- **`core.deliveries`** carries 1 to 16 turns, as a decoded answer does. The session host gives each to its agent's session, which joins the conversation first when it does not run.
+- **Once.** A turn is performed once by its `deliveryId`. One that arrives again after it was written is only reported as written again.
+- **Reports.** Every delivered turn ends in one report, in order: `delivery.written`, or `delivery.returned` with `owner_stopped`, `session_ended`, `turn_refused`, or the code of a join that failed. A returned turn is performed when it is offered again. The core offers it once more at most and then shows it to the owner, so an agent that fails at start is not started without end.
+- **The owner's stop.** `session.stopped` goes out at every Stop, before the answer to the interface, so the owner's next message reaches the core after it. Turns that wait for the stopped one go back as `owner_stopped`, and so does every turn that arrives, until the owner writes in that session. For a core that did not advertise `deliveries.watch` they stay, because it would lose them.
+- **After a restart.** The session host reaches the core when it starts, with no window open, and again when the process that sends turns ends. A core that keeps ending is started again at most once a minute, each time because it ended. A core that cannot start is tried at once and after 1, 2, and 4 seconds; then it waits for the next request.
+- **An older side.** An older session host never asks, so the core sends it nothing and delivers as before. An older core is never asked and hears no report.
+- **Failure meaning.** A report the process never took needs no repeat: the next process sends the turn again. A core that is connected and does not answer keeps the turns waiting until it ends or a turn finishes.
+- **Privacy.** The reports carry IDs and a code, never text.
 
 ## Concurrency and bounds
 

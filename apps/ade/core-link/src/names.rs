@@ -38,6 +38,10 @@ pub(crate) const SESSION_BACKGROUND: &str = "session.background";
 /// `decoder.open`'s `activity`: what the turn does between its items, which a decoded answer then
 /// carries apart from its events.
 pub(crate) const SESSION_ACTIVITY: &str = "session.activity";
+/// `deliveries.watch`, after which a resident process sends the turns to start on its own, and
+/// the reports of what became of them: `delivery.written`, `delivery.returned`, and
+/// `session.stopped`. No other process hears any of them.
+pub(crate) const DELIVERIES_WATCH: &str = "deliveries.watch";
 /// A core that advertises it reads `room.join`'s `runningSessionIds` and continues the agent's
 /// session that runs. No other core hears the argument.
 pub(crate) const ROOM_RUNNING: &str = "room.running";

@@ -20,7 +20,7 @@ use crate::items::to_wire;
 use crate::messages;
 use crate::rooms::RoomWork;
 use crate::session::{Command, Fanout, Reply, linger, undelivered};
-use deliveries::Retry;
+use deliveries::Outage;
 use lervo_session_core::ports::{Decoded, Failure, SentImage, StreamDecoder};
 
 mod deliveries;
@@ -69,8 +69,10 @@ struct Native<D> {
     in_turn: bool,
     /// Delivered turns waiting for the running turn, oldest first.
     waiting: VecDeque<(String, String)>,
-    /// Set while the core does not answer for the first of them.
-    retry: Option<Retry>,
+    /// What is known of a core that did not answer for the first of them.
+    outage: Outage,
+    /// The owner pressed Stop and has written nothing here since.
+    owner_stopped: bool,
     /// Whether the run's provider finished a turn yet, which tells a start failure.
     first_turn: FirstTurn,
 }
@@ -107,9 +109,6 @@ impl<D: StreamDecoder> Native<D> {
         // Wakes the loop when unconfirmed background work stops keeping the session from resting.
         let unheld = tokio::time::sleep(Duration::ZERO);
         tokio::pin!(unheld);
-        // Wakes the loop to ask the core again for a delivered turn it did not answer for.
-        let retry = tokio::time::sleep(Duration::ZERO);
-        tokio::pin!(retry);
         loop {
             // Work the provider left running would end with it.
             let rests = !stopped
@@ -128,11 +127,6 @@ impl<D: StreamDecoder> Native<D> {
                 .filter(|deadline| *deadline > tokio::time::Instant::now());
             if let Some(deadline) = held_until {
                 unheld.as_mut().reset(deadline);
-            }
-            let retries = !stopped && !self.in_turn && !self.waiting.is_empty();
-            let retry_at = self.retry.map(|retry| retry.at).filter(|_| retries);
-            if let Some(at) = retry_at {
-                retry.as_mut().reset(at);
             }
             tokio::select! {
                 output = process.output() => match output {
@@ -159,18 +153,24 @@ impl<D: StreamDecoder> Native<D> {
                             reply.send(messages::failed(&request, RequestFailedMessageCode::MessageEmpty));
                             continue;
                         }
+                        self.owner_stopped = false;
                         let encoded = self.encode(&text, &images).await;
                         self.write_answered(&mut process, encoded, &request, &reply, messages::sent).await;
                     }
                     Some(Command::Deliver { delivery_id, text }) => {
-                        self.waiting.push_back((delivery_id, text));
+                        self.take_delivery(&mut process, delivery_id, text).await;
+                    }
+                    Some(Command::CoreReached) => {
+                        self.outage.over();
                         self.deliver_waiting(&mut process).await;
                     }
                     Some(Command::Interrupt { request, reply }) => {
                         let encoded = self.decoder.interrupt().await;
+                        self.stop_for_owner();
                         self.write_answered(&mut process, encoded, &request, &reply, messages::interrupted).await;
                     }
                     Some(Command::Answer { request, question, answers, reply }) => {
+                        self.owner_stopped = false;
                         let encoded = self.decoder.answer(&question, &answers).await;
                         self.write_answered(&mut process, encoded, &request, &reply, messages::sent).await;
                     }
@@ -185,9 +185,6 @@ impl<D: StreamDecoder> Native<D> {
                     let _ = process.kill().await;
                 }
                 () = &mut unheld, if held_until.is_some() => {}
-                () = &mut retry, if retry_at.is_some() => {
-                    self.deliver_waiting(&mut process).await;
-                }
                 () = &mut idle, if idle_armed => {
                     // The provider ends as a stop ends it; the conversation and its index stay.
                     stopped = true;
@@ -238,7 +235,7 @@ impl<D: StreamDecoder> Native<D> {
         // A delivery still queued when the actor ends reaches no session.
         undelivered(&mut commands)
             .into_iter()
-            .for_each(|delivery| self.unwritten(delivery));
+            .for_each(|delivery| self.too_late(delivery));
     }
 
     fn command(&mut self, command: Command) {
@@ -273,10 +270,12 @@ impl<D: StreamDecoder> Native<D> {
                     created_at_ms: now_ms(),
                 })])
             }
-            // A delivery to an ended session is lost with it; the conversation's next mention
-            // joins the agent again.
-            Command::Deliver { delivery_id, .. } => self.unwritten(delivery_id),
-            Command::Input(_) | Command::Resize { .. } | Command::Stop | Command::Release => {}
+            Command::Deliver { delivery_id, .. } => self.too_late(delivery_id),
+            Command::Input(_)
+            | Command::Resize { .. }
+            | Command::Stop
+            | Command::CoreReached
+            | Command::Release => {}
         }
     }
 
@@ -320,7 +319,10 @@ impl<D: StreamDecoder> Native<D> {
                     self.flush(&mut pending);
                     match event {
                         SessionEvent::TurnStarted => self.in_turn = true,
-                        SessionEvent::TurnFinished => self.in_turn = false,
+                        SessionEvent::TurnFinished => {
+                            self.in_turn = false;
+                            self.outage.over();
+                        }
                         _ => {}
                     }
                     self.fanout.change(event);

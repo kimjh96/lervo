@@ -131,6 +131,18 @@
           "$ref": "#/$defs/ChangesWatchRequest"
         },
         {
+          "$ref": "#/$defs/DeliveriesWatchRequest"
+        },
+        {
+          "$ref": "#/$defs/DeliveryWrittenRequest"
+        },
+        {
+          "$ref": "#/$defs/DeliveryReturnedRequest"
+        },
+        {
+          "$ref": "#/$defs/SessionStoppedRequest"
+        },
+        {
           "$ref": "#/$defs/DecoderOpenRequest"
         },
         {
@@ -167,6 +179,9 @@
         },
         {
           "$ref": "#/$defs/CoreChangedMessage"
+        },
+        {
+          "$ref": "#/$defs/CoreDeliveriesMessage"
         }
       ]
     },
@@ -2111,6 +2126,110 @@
         }
       }
     },
+    "DeliveriesWatchRequest": {
+      "title": "DeliveriesWatchRequest",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "id"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "deliveries.watch"
+          ]
+        },
+        "id": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "DeliveryWrittenRequest": {
+      "title": "DeliveryWrittenRequest",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "id",
+        "deliveryId",
+        "sessionId"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "delivery.written"
+          ]
+        },
+        "id": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "deliveryId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "sessionId": {
+          "$ref": "#/$defs/Identifier"
+        }
+      }
+    },
+    "DeliveryReturnedRequest": {
+      "title": "DeliveryReturnedRequest",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "id",
+        "deliveryId",
+        "code"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "delivery.returned"
+          ]
+        },
+        "id": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "deliveryId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "code": {
+          "$ref": "#/$defs/Code"
+        }
+      }
+    },
+    "SessionStoppedRequest": {
+      "title": "SessionStoppedRequest",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "id",
+        "sessionId"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "session.stopped"
+          ]
+        },
+        "id": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "sessionId": {
+          "$ref": "#/$defs/Identifier"
+        }
+      }
+    },
     "DecoderOpenRequest": {
       "title": "DecoderOpenRequest",
       "type": "object",
@@ -2626,6 +2745,66 @@
         },
         "projectId": {
           "$ref": "#/$defs/Identifier"
+        }
+      }
+    },
+    "CoreDeliveriesMessage": {
+      "title": "CoreDeliveriesMessage",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "deliveries"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "core.deliveries"
+          ]
+        },
+        "deliveries": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "title": "RoomDelivery",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "deliveryId",
+              "workspaceId",
+              "agentId",
+              "sessionId",
+              "text"
+            ],
+            "properties": {
+              "deliveryId": {
+                "$ref": "#/$defs/Identifier"
+              },
+              "workspaceId": {
+                "$ref": "#/$defs/Identifier"
+              },
+              "agentId": {
+                "$ref": "#/$defs/Identifier"
+              },
+              "sessionId": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Identifier"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 65536
+              }
+            }
+          }
         }
       }
     },

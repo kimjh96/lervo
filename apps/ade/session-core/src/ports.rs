@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use std::future::Future;
 use std::path::PathBuf;
 
+pub use crate::deliveries::{CallSink, CoreCall, DeliveredTurn, RUNNING_SESSIONS, RoomDelivery};
 use crate::signals::{BackgroundCounts, BackgroundTask, TurnActivity};
 use crate::status::SessionEvent;
 use crate::transcript::Input;
@@ -157,45 +158,12 @@ pub enum Decoded {
     Reset { lost: bool },
 }
 
-/// `room.join`'s argument that names the sessions the session host runs. The core knows which
-/// sessions an agent has in a conversation, and only the session host knows which of them run, so
-/// with it the core continues the agent's running session instead of starting a second one
-/// beside it (Lervo ADE rooms, "The core link and the session host").
-pub const RUNNING_SESSIONS: &str = "runningSessionIds";
-
-/// A turn for another agent of the conversation (Lervo ADE rooms, "The core link and the session
-/// host"). The session host gives it to the agent's session, joining the agent first through
-/// `room.join` when it has none, and after the session's running turn.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RoomDelivery {
-    pub delivery_id: String,
-    pub workspace_id: String,
-    pub agent_id: String,
-    /// The agent's session in the conversation; none when the agent joins with this turn.
-    pub session_id: Option<String>,
-    /// The session whose turn set the delivery off, which shows a delivery that failed.
-    pub source_session_id: Option<String>,
-    pub text: String,
-}
-
 /// An image the user sent with a message: its media type and its bytes as Base64, as the
 /// protocol checked them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SentImage {
     pub media_type: String,
     pub data: String,
-}
-
-/// What a decoder answered for a delivered turn.
-#[derive(Clone, Debug)]
-pub enum DeliveredTurn {
-    /// The bytes to write, with what to show once they are written.
-    Encoded(Vec<u8>, Vec<Decoded>),
-    /// The core could not be reached or did not answer in time, so the same turn may succeed
-    /// later. What to show says why.
-    Unanswered(Vec<Decoded>),
-    /// The core answered and gave nothing to write; asking again would answer the same.
-    Refused(Vec<Decoded>),
 }
 
 /// Translates between the session host and one provider's structured stream. Provider formats
@@ -250,6 +218,12 @@ pub trait StreamDecoder: Send + 'static {
         _answers: &BTreeMap<String, String>,
     ) -> impl Future<Output = Result<(Vec<u8>, Vec<Decoded>), Failure>> + Send {
         std::future::ready(Err(Failure::new(FailureCode::QuestionNotOpen)))
+    }
+
+    /// Whether the core takes back a delivered turn that reached no provider. One that does not
+    /// would lose it.
+    fn takes_returns(&self) -> bool {
+        false
     }
 
     /// The bytes the decoder answered the provider with on its own while decoding output, such
@@ -350,6 +324,33 @@ pub trait Core: Send + Sync + 'static {
     /// list once whenever the core starts or stops watching, since a change in between went
     /// unseen. A core that watches nothing never calls it.
     fn report_changes(&self, _sink: ChangeSink) {}
+
+    /// Takes the place to send the turns that start while no session writes. A core that sends
+    /// none never calls it.
+    fn report_calls(&self, _sink: CallSink) {}
+
+    /// Reaches the core without a request to make, so work it holds starts again after a restart
+    /// even while no window is open.
+    fn wake(&self) {}
+
+    /// Reports that a delivered turn reached its provider, in `session_id`.
+    fn delivery_written(
+        &self,
+        _delivery_id: &str,
+        _session_id: &str,
+    ) -> impl Future<Output = ()> + Send {
+        async {}
+    }
+
+    /// Reports that a delivered turn reached no provider, and why. A core that takes no turn
+    /// back ignores it.
+    fn delivery_returned(
+        &self,
+        _delivery_id: &str,
+        _code: &str,
+    ) -> impl Future<Output = ()> + Send {
+        async {}
+    }
 }
 
 /// The core is not connected.
