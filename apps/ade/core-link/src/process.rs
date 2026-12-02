@@ -237,6 +237,11 @@ async fn read(
                 unasked.calls.heard(generation, deliveries.collect());
                 continue;
             }
+            CoreLinkResponse::CoreNoticesMessage(message) => {
+                let notices = message.notices.into_iter().map(events::notice);
+                unasked.calls.said(notices.collect());
+                continue;
+            }
             CoreLinkResponse::CoreResultResponse(ref response) => response.id.get(),
             CoreLinkResponse::CoreFailedResponse(ref response) => response.id.get(),
             CoreLinkResponse::DecoderDecodedResponse(ref response) => response.id.get(),

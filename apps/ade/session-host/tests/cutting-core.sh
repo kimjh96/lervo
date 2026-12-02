@@ -4,7 +4,8 @@
 # every request, `mode` says how it behaves, and the provider it launches appends each line it
 # reads to `provider.log`.
 # "joining" never answers a `room.join`, and "slow" never a `decoder.send`. "silent" never answers a `turns.report`. "full" gives the
-# provider more than its pipe holds, and the provider reads nothing. Anything else answers at once.
+# provider more than its pipe holds, and the provider reads nothing. "knows" sends the turn until
+# it was reported as written. Anything else answers at once.
 directory=$(dirname "$0")
 mode=$(cat "$directory/mode")
 turn='{"deliveryId":"wrk_cut_1","workspaceId":"wsp_1","agentId":"agt_arin","sessionId":null,"text":"Review the fix."}'
@@ -22,6 +23,8 @@ while IFS= read -r line; do
       esac ;;
     turns.watch)
       printf '{"kind":"core.result","id":%s,"result":{}}\n' "$id"
+      # One that knows a turn was written gives it out no more.
+      if [ "$mode" = knows ] && grep -q '"outcome":"written"' "$directory/core.log"; then continue; fi
       printf '{"kind":"core.turns","deliveries":[%s]}\n' "$turn" ;;
     turns.report)
       [ "$mode" = silent ] || printf '{"kind":"core.result","id":%s,"result":{}}\n' "$id" ;;

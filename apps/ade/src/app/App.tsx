@@ -4,6 +4,7 @@ import { createIntl, RawIntlProvider } from "react-intl";
 import {
   bindAppUpdate,
   bindConnection,
+  bindCoreReach,
   bindHostUpdate,
   bindPlannedHostRestart,
 } from "../features/connection";
@@ -48,6 +49,7 @@ export function App(props: { adapters: Adapters; notifier: Notifier }) {
     const unbind = [
       bindConnection(host),
       bindHostUpdate(replacement, host),
+      bindCoreReach(host),
       bindPlannedHostRestart(application, replacement),
       // A newer bundle is installed while the window is open, so the check repeats while seen.
       bindAppUpdate(application, (check) => whileSeen(check, appUpdateCheckMs)),

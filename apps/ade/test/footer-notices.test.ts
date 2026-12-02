@@ -19,6 +19,7 @@ const quiet: NoticeSources = {
   update: { kind: "none" },
   appUpdate: { kind: "none" },
   knowledgeEmpty: false,
+  coreUnreachable: false,
 };
 const { knowledgeEmpty: _, ...connected } = quiet;
 
@@ -59,6 +60,16 @@ describe("the sidebar footer's notices", () => {
 
   it("shows nothing while connected with nothing pending", () => {
     expect(footerLine(footerNotices(quiet))).toBeNull();
+  });
+
+  it("says that Lervo could not start while the app runs and its core does not", () => {
+    expect(footerNotices({ ...quiet, coreUnreachable: true })).toEqual([
+      { kind: "startFailed", code: "core_unavailable" },
+    ]);
+    // A session host that cannot be reached says it once.
+    expect(footerNotices({ ...quiet, state: "unavailable", coreUnreachable: true })).toEqual([
+      { kind: "startFailed", code: "session_host_unavailable" },
+    ]);
   });
 
   it("orders the notices that count by urgency, and lists one wait after them", () => {

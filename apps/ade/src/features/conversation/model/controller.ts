@@ -38,6 +38,9 @@ export interface SessionTarget {
 /** The windows of conversations closed recently, shared by every controller. */
 const recentWindows = new RecentWindows();
 
+/** A reply that failed so reached no provider: the session it was for had ended. */
+const NOT_TAKEN: ReadonlySet<string> = new Set(["session_ended", "session_not_found"]);
+
 /**
  * Shows one workspace's native conversation. It attaches to the session, loads the newest page,
  * and applies live items and frame-bound deltas. When the session is not running, it shows the
@@ -79,6 +82,7 @@ export class ConversationController implements ConversationSource {
         first === undefined
           ? (this.recent.get(this.target.sessionId) ?? emptyWindow)
           : standInWindow(first, Date.now(), this.target.firstImages),
+      sending: [],
       loadingEarlier: false,
       loadingLater: false,
       arrived: new Set(),
@@ -106,14 +110,27 @@ export class ConversationController implements ConversationSource {
       .catch(() => undefined);
   }
 
-  /** Sends a reply; it resolves once the provider received it and rejects with the failure. */
+  /**
+   * Sends a reply; it resolves once the provider received it and rejects with the failure. A
+   * session that ended did not take it, such as one that was ended because it did not stop: it
+   * opens again, and the reply goes out once.
+   */
   async send(text: string, images: readonly SentImage[] = []): Promise<void> {
-    await this.client.request({
-      kind: "session.send",
-      sessionId: this.sessionId,
-      text,
-      ...(images.length === 0 ? {} : { images: [...images] }),
-    });
+    const reply = () =>
+      this.client.request({
+        kind: "session.send",
+        sessionId: this.sessionId,
+        text,
+        ...(images.length === 0 ? {} : { images: [...images] }),
+      });
+    try {
+      await reply();
+    } catch (failure) {
+      if (!(failure instanceof RequestFailure) || !NOT_TAKEN.has(failure.code)) throw failure;
+      await this.openSession();
+      await this.attachAndLoad();
+      await reply();
+    }
   }
 
   async readImage(imageId: string): Promise<string> {

@@ -831,15 +831,7 @@
   "conversation.stop.failed": [
     {
       "type": 0,
-      "value": "The agent did not stop ("
-    },
-    {
-      "type": 1,
-      "value": "code"
-    },
-    {
-      "type": 0,
-      "value": "). It keeps working."
+      "value": "The agent did not stop and may still be working. Press Stop again."
     }
   ],
   "conversation.tool.added": [
@@ -3244,6 +3236,12 @@
       "value": "Lervo could not read the agent's output for a moment. The agent keeps working."
     }
   ],
+  "notice.message_not_given": [
+    {
+      "type": 0,
+      "value": "The agent did not get this message. Send it again."
+    }
+  ],
   "notice.provider_turn_failed": [
     {
       "type": 0,
@@ -3289,13 +3287,25 @@
   "notice.stop_unkept": [
     {
       "type": 0,
-      "value": "The agent is stopped, but that could not be saved. If you restart the app, check that it is still stopped."
+      "value": "Lervo could not save your stop. If Lervo restarts, this agent may start again."
     }
   ],
   "notice.stop_unsaved": [
     {
       "type": 0,
-      "value": "The agent is stopped. Lervo does not answer now and saves that when it does. You don't need to do anything."
+      "value": "Lervo could not save your stop yet and tries again when it reconnects. No new work starts for this agent until you send a message."
+    }
+  ],
+  "notice.stopped_with_work": [
+    {
+      "type": 0,
+      "value": "You stopped the agent. Its background work ended too. Send a message to continue."
+    }
+  ],
+  "notice.stopped_work_left": [
+    {
+      "type": 0,
+      "value": "The agent stopped, but its background work may still be running."
     }
   ],
   "notice.turn_stopped": [
@@ -3307,7 +3317,7 @@
   "notice.turns_waiting": [
     {
       "type": 0,
-      "value": "Lervo does not answer. Messages for this agent wait here and go out when it does."
+      "value": "Messages to this agent wait until Lervo responds."
     }
   ],
   "notice.unknown": [
@@ -3329,25 +3339,75 @@
   "notice.work_call_unrecorded": [
     {
       "type": 0,
-      "value": "The agent started, but Lervo could not record that. If it does the same work twice, stop it."
+      "value": "The agent started its work, but Lervo could not record that. If it does the same work twice, stop it."
     }
   ],
-  "notice.work_inactive": [
+  "notice.work_inactive.failed": [
+    {
+      "type": 5,
+      "value": "reason",
+      "options": {
+        "event_writer_backup_failed": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Lervo could not upgrade this repository: its backup failed."
+            }
+          ]
+        },
+        "event_writer_distributed_activation_required": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Lervo could not upgrade this repository: another computer also uses it."
+            }
+          ]
+        },
+        "event_writer_recovery_required": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Lervo could not upgrade this repository: an earlier upgrade did not finish."
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Lervo could not upgrade this repository."
+            }
+          ]
+        }
+      }
+    },
     {
       "type": 0,
-      "value": "Agents can't hand work to each other in this project until Lervo is upgraded here. Ask an agent to run lervo upgrade."
+      "value": " Agents cannot hand work to each other here yet."
+    }
+  ],
+  "notice.work_inactive.upgrading": [
+    {
+      "type": 0,
+      "value": "Lervo is upgrading this repository. Agents can hand work to each other when it finishes."
     }
   ],
   "notice.work_message_unrecorded": [
     {
       "type": 0,
-      "value": "The agent got your message, but Lervo could not record the work. If the agent stops early, write to it again."
+      "value": "The agent got your message, but Lervo could not record it. If waiting work does not continue, send another message."
+    }
+  ],
+  "notice.work_message_unsure": [
+    {
+      "type": 0,
+      "value": "Lervo does not know if the agent got this message. Send it again if the agent has not acted on it."
     }
   ],
   "notice.work_stop_unsaved": [
     {
       "type": 0,
-      "value": "The agent is stopped. Lervo could not save that yet and will try again. You don't need to do anything."
+      "value": "Lervo could not save your stop yet and tries again when it reconnects. No new work starts for this agent until you send a message."
     }
   ],
   "notice.workspace_base.base_unresolved": [

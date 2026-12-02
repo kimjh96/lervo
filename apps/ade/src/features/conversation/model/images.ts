@@ -1,4 +1,4 @@
-import type { SentImage } from "@lervo/session-host-contract";
+import type { ImageMark, SentImage } from "@lervo/session-host-contract";
 
 import type { PreparedImage } from "../../../ports";
 
@@ -61,6 +61,18 @@ export class ImageCache {
 
 /** The interface's image cache: about a hundred sent images. */
 export const imageCache = new ImageCache(24 * 1024 * 1024);
+
+/** What a conversation keeps of images just sent, whose bytes `remember` put in the cache. */
+export const imageMarks = (
+  images: readonly PreparedImage[],
+  imageIds: readonly string[],
+): ImageMark[] =>
+  images.map(({ mediaType, width, height }, index) => ({
+    mediaType,
+    width,
+    height,
+    ...(imageIds[index] === undefined ? {} : { imageId: imageIds[index] }),
+  }));
 
 /**
  * Puts images the user is sending into the cache under their identity, so the message's bubble

@@ -3,7 +3,9 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
-use lervo_session_core::ports::{CallSink, CoreCall, RoomDelivery, Running, RunningTurns};
+use lervo_session_core::ports::{
+    CallSink, ConversationNotice, CoreCall, RoomDelivery, Running, RunningTurns,
+};
 
 use crate::changes::Changes;
 
@@ -23,8 +25,8 @@ pub(crate) struct Calls {
     /// What tells which turns run, set with the sink.
     running: OnceLock<RunningTurns>,
     watched: Mutex<Watched>,
-    /// Held to read while a message for a provider is asked of the core, and to write while the
-    /// lists of running turns are made and sent. The core handles what arrives in order, so a
+    /// Held to read while a message for a provider is queued for the core, and to write while the
+    /// lists of running turns are made and queued, never while an answer is awaited. The core handles what arrives in order, so a
     /// turn it heard of before the lists and that they leave out would look cut off.
     pub(crate) sending: tokio::sync::RwLock<()>,
 }
@@ -100,6 +102,14 @@ impl Calls {
             for delivery in deliveries {
                 self.call(CoreCall::Deliver(delivery));
             }
+        }
+    }
+
+    /// Passes on the lines a process says, also one that drains: each is said once, so nothing else
+    /// would show it.
+    pub(crate) fn said(&self, notices: Vec<ConversationNotice>) {
+        for notice in notices {
+            self.call(CoreCall::Notice(notice));
         }
     }
 

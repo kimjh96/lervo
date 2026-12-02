@@ -6,7 +6,6 @@ use std::num::NonZeroU64;
 use std::sync::Arc;
 use std::time::Duration;
 
-use lervo_session_core::paging::Direction;
 use lervo_session_core::sequence::SequenceCounter;
 use lervo_session_core::signals::{BackgroundCounts, Signals};
 
@@ -17,10 +16,8 @@ use tokio::sync::{mpsc, watch};
 
 use crate::messages;
 use crate::native::Brake;
-use crate::subscriber::{Output, Subscriber, encoded};
-use lervo_session_core::ports::{ConversationMode, SentImage};
-use lervo_session_core::transcript::NoticeValue;
-use std::collections::BTreeMap;
+use crate::subscriber::{Subscriber, encoded};
+use lervo_session_core::ports::ConversationMode;
 
 /// How long an ended session still answers attaches and ranges before its actor exits. After
 /// that, `session.open` starts the session again.
@@ -29,101 +26,12 @@ pub(crate) const ENDED_RETENTION: Duration = Duration::from_secs(10 * 60);
 pub(crate) const MAX_RETAINED_ENDED: usize = 32;
 const COMMAND_QUEUE: usize = 64;
 
+mod command;
+
+pub(crate) use command::{Command, Range, Reply};
+
 /// Where a session reports each status change for connections that watch every session.
 pub(crate) type StatusSink = crate::watch::WatchSender;
-
-/// Where a request's answer goes: the requesting connection, within its reply budget.
-pub(crate) struct Reply {
-    output: Output,
-    /// The application command the request ran, when it was one.
-    command: Option<String>,
-}
-
-impl Reply {
-    pub(crate) fn new(output: &Output) -> Self {
-        Self {
-            output: output.clone(),
-            command: None,
-        }
-    }
-
-    /// The same reply for the application command `command`, whose name a failure is recorded
-    /// with: the diagnostics log then says which command failed.
-    pub(crate) fn of_command(mut self, command: &str) -> Self {
-        self.command = Some(command.to_owned());
-        self
-    }
-
-    /// Queues the answer. A connection that is gone or too far behind has closed, and its client
-    /// fails the request when it reconnects.
-    pub(crate) fn send(&self, message: HostMessage) {
-        let _ = self.output.send_for(self.command.as_deref(), &message);
-    }
-}
-
-/// A request for a page of conversation items.
-pub(crate) struct Range {
-    pub request: Identifier,
-    pub anchor: Option<String>,
-    pub direction: Direction,
-    pub limit: u64,
-    pub reply: Reply,
-}
-
-/// Commands a session accepts. Each actor answers the commands its conversation mode supports.
-pub(crate) enum Command {
-    Attach {
-        after_sequence: u64,
-        subscriber: Subscriber,
-    },
-    Detach {
-        connection: u64,
-    },
-    Input(Vec<u8>),
-    Resize {
-        columns: u16,
-        rows: u16,
-    },
-    Send {
-        request: Identifier,
-        text: String,
-        /// The images the message carries, as the protocol checked them.
-        images: Vec<SentImage>,
-        reply: Reply,
-    },
-    /// The owner pressed Stop, and the provider was asked to stop already: what waits goes back.
-    OwnerStopped,
-    /// Stops the native conversation's running turn through the core and keeps the session.
-    Interrupt {
-        request: Identifier,
-        reply: Reply,
-    },
-    /// Answers the agent's question with choices (Lervo ADE sessions, "Questions").
-    Answer {
-        request: Identifier,
-        /// The question's `choices.requestId`.
-        question: String,
-        answers: BTreeMap<String, String>,
-        reply: Reply,
-    },
-    Range(Range),
-    Stop,
-    /// Ends an ended session's retention early, so its actor exits and its memory returns.
-    Release,
-    /// Gives the session a turn another agent's mention delivered, after its running turn
-    /// (Lervo ADE rooms).
-    Deliver {
-        delivery_id: String,
-        text: String,
-    },
-    /// The core answers, so the turns it did not answer for may be tried again.
-    CoreReached,
-    /// Shows a line of what the conversation's room did, such as a delivery that failed.
-    Notice {
-        code: String,
-        parameters: BTreeMap<String, NoticeValue>,
-    },
-}
 
 /// A handle that sends commands to a session's actor.
 #[derive(Clone)]
@@ -162,9 +70,9 @@ impl SessionHandle {
         self
     }
 
-    /// The way a stop takes to the provider without the actor, once the core gave what it needs.
+    /// The way a stop takes to a native session's provider.
     pub(crate) fn brake(&self) -> Option<Brake> {
-        self.brake.clone().filter(Brake::armed)
+        self.brake.clone()
     }
 
     /// Sends a command. Returns `false` once the actor is gone.

@@ -1,9 +1,11 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 
 import { motion } from "../../../design/generated/motion";
-import { useApplication, useHostReplacement } from "../../../ports";
+import { useApplication, useApplicationCommands, useHostReplacement } from "../../../ports";
 import { Presence } from "../../../ui/Presence";
+import { retryCore } from "../model/core";
 import {
+  CORE_FAILED_CODE,
   counts,
   type FooterLine,
   footerLine,
@@ -33,12 +35,15 @@ export function FooterNotices(props: {
   const state = useConnectionStore((store) => store.state);
   const update = useConnectionStore((store) => store.update);
   const appUpdate = useConnectionStore((store) => store.appUpdate);
+  const coreUnreachable = useConnectionStore((store) => store.coreUnreachable);
+  const commands = useApplicationCommands();
   const application = useApplication();
   const replacement = useHostReplacement();
   const line = useAfterWait(
     useMemo(
-      () => footerLine(footerNotices({ state, update, appUpdate, knowledgeEmpty })),
-      [state, update, appUpdate, knowledgeEmpty],
+      () =>
+        footerLine(footerNotices({ state, update, appUpdate, knowledgeEmpty, coreUnreachable })),
+      [state, update, appUpdate, knowledgeEmpty, coreUnreachable],
     ),
   );
   useSettledRestart(update.kind === "restarted");
@@ -50,7 +55,8 @@ export function FooterNotices(props: {
   const open = openable && openFor === top.kind;
   const toggle = openable ? () => setOpenFor(open ? null : top.kind) : undefined;
   const act = (notice: Notice) => {
-    if (notice.kind === "startFailed") replacement.reconnect();
+    if (notice.kind === "startFailed" && notice.code === CORE_FAILED_CODE) retryCore(commands);
+    else if (notice.kind === "startFailed") replacement.reconnect();
     else void restartForUpdates(application, replacement);
   };
   return (

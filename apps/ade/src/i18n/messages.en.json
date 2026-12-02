@@ -219,6 +219,10 @@
     "defaultMessage": "Lervo could not start",
     "description": "Sidebar footer notice, beside Try again: the shell could not start or reach the session host. When it doesn't fit beside +N and Try again, Try again moves to a second row; never an ellipsis."
   },
+  "connection.notice.startFailed.core": {
+    "defaultMessage": "Work that waits for Lervo does not start until this works.",
+    "description": "The opened detail under \"Lervo could not start\" when the app runs and Lervo's core could not be started."
+  },
   "connection.notice.startFailed.detail": {
     "defaultMessage": "The session host did not start ({code}).",
     "description": "The opened detail under \"Lervo could not start\"; code names why."
@@ -480,8 +484,8 @@
     "description": "The reply card's button while the agent works, and its accessible name: stops the agent's turn and keeps the conversation."
   },
   "conversation.stop.failed": {
-    "defaultMessage": "The agent did not stop ({code}). It keeps working.",
-    "description": "Stopping the agent's turn failed; {code} is the protocol code."
+    "defaultMessage": "The agent did not stop and may still be working. Press Stop again.",
+    "description": "Stopping the agent's turn failed."
   },
   "conversation.tool.added": {
     "defaultMessage": "+{count}",
@@ -1507,6 +1511,10 @@
     "defaultMessage": "Lervo could not read the agent's output for a moment. The agent keeps working.",
     "description": "The resident Lervo process was unreachable while decoding."
   },
+  "notice.message_not_given": {
+    "defaultMessage": "The agent did not get this message. Send it again.",
+    "description": "The first message of a conversation reached no agent: the person pressed Stop, or the core gave no answer. The message shows above this line."
+  },
   "notice.provider_turn_failed": {
     "defaultMessage": "The agent's turn ended without finishing ({subtype}).",
     "description": "Claude Code's result did not succeed."
@@ -1520,19 +1528,27 @@
     "description": "A Lervo notice at the top of new work when the Product Owner the start card proposed could not be hired; {code} is the protocol code."
   },
   "notice.stop_unkept": {
-    "defaultMessage": "The agent is stopped, but that could not be saved. If you restart the app, check that it is still stopped.",
+    "defaultMessage": "Lervo could not save your stop. If Lervo restarts, this agent may start again.",
     "description": "The person pressed Stop, and neither the app nor Lervo could save it."
   },
   "notice.stop_unsaved": {
-    "defaultMessage": "The agent is stopped. Lervo does not answer now and saves that when it does. You don't need to do anything.",
+    "defaultMessage": "Lervo could not save your stop yet and tries again when it reconnects. No new work starts for this agent until you send a message.",
     "description": "The person pressed Stop while the core gave no answer. The session host keeps the stop and tells the core when it answers."
+  },
+  "notice.stopped_with_work": {
+    "defaultMessage": "You stopped the agent. Its background work ended too. Send a message to continue.",
+    "description": "The agent did not stop in two seconds, so the app ended its program with the commands it had started."
+  },
+  "notice.stopped_work_left": {
+    "defaultMessage": "The agent stopped, but its background work may still be running.",
+    "description": "The app ended the agent's program, and some of what it started still runs or may."
   },
   "notice.turn_stopped": {
     "defaultMessage": "You stopped the agent's turn. Send a message to continue.",
     "description": "The person stopped the agent's turn; the conversation goes on."
   },
   "notice.turns_waiting": {
-    "defaultMessage": "Lervo does not answer. Messages for this agent wait here and go out when it does.",
+    "defaultMessage": "Messages to this agent wait until Lervo responds.",
     "description": "Messages to the agent wait in the session host because the core does not answer."
   },
   "notice.unknown": {
@@ -1544,19 +1560,27 @@
     "description": "The opened detail under a notice the interface does not know; code is the notice's protocol code, in the mono face."
   },
   "notice.work_call_unrecorded": {
-    "defaultMessage": "The agent started, but Lervo could not record that. If it does the same work twice, stop it.",
+    "defaultMessage": "The agent started its work, but Lervo could not record that. If it does the same work twice, stop it.",
     "description": "The core started an agent's turn and could not record it."
   },
-  "notice.work_inactive": {
-    "defaultMessage": "Agents can't hand work to each other in this project until Lervo is upgraded here. Ask an agent to run lervo upgrade.",
-    "description": "The project's event history is not upgraded, so it has no work records."
+  "notice.work_inactive.failed": {
+    "defaultMessage": "{reason, select, event_writer_backup_failed {Lervo could not upgrade this repository: its backup failed.} event_writer_distributed_activation_required {Lervo could not upgrade this repository: another computer also uses it.} event_writer_recovery_required {Lervo could not upgrade this repository: an earlier upgrade did not finish.} other {Lervo could not upgrade this repository.}} Agents cannot hand work to each other here yet.",
+    "description": "The project's event history could not be upgraded, so it has no work records; reason is the core's code for what held it back, and a code without words here shows no reason."
+  },
+  "notice.work_inactive.upgrading": {
+    "defaultMessage": "Lervo is upgrading this repository. Agents can hand work to each other when it finishes.",
+    "description": "The project's event history is being upgraded, so it has no work records yet."
   },
   "notice.work_message_unrecorded": {
-    "defaultMessage": "The agent got your message, but Lervo could not record the work. If the agent stops early, write to it again.",
+    "defaultMessage": "The agent got your message, but Lervo could not record it. If waiting work does not continue, send another message.",
     "description": "The owner's message reached the agent and the core could not make a work record of it."
   },
+  "notice.work_message_unsure": {
+    "defaultMessage": "Lervo does not know if the agent got this message. Send it again if the agent has not acted on it.",
+    "description": "The app was cut off while it gave the person's message to the agent. The line shows how the message starts and opens to all of it; Lervo never sends it again by itself."
+  },
   "notice.work_stop_unsaved": {
-    "defaultMessage": "The agent is stopped. Lervo could not save that yet and will try again. You don't need to do anything.",
+    "defaultMessage": "Lervo could not save your stop yet and tries again when it reconnects. No new work starts for this agent until you send a message.",
     "description": "The core holds the stopped agent and could not save the stop. The app tells the next core again."
   },
   "notice.workspace_base.base_unresolved": {

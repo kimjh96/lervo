@@ -4,22 +4,29 @@
 //! delivery it took and did not write, so the worker performs it when the core offers it again.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
-use lervo_session_core::ports::{
-    Decoded, DeliveredTurn, Failure, FailureCode, RoomDelivery, SentImage, StreamDecoder,
-};
+use lervo_session_core::ports::{Decoded, DeliveredTurn, RoomDelivery, StreamDecoder};
 use lervo_session_core::transcript::{Content, Input};
 use lervo_session_stream::StreamProcess;
 
 use super::{Native, Outcome, now_ms};
 use crate::rooms::{OWNER_STOPPED, RoomWork};
+use crate::turns::Phase;
 
 /// Why a turn reached no provider, as the core hears it (core-link protocol, `delivery.returned`).
 const SESSION_ENDED: &str = "session_ended";
 const TURN_REFUSED: &str = "turn_refused";
 const TURN_NOT_SAVED: &str = "turn_not_saved";
+/// The notices of a provider that was ended: with nothing else, with what it started, and with some
+/// of that left.
+const TURN_STOPPED: &str = "turn_stopped";
+const STOPPED_WITH_WORK: &str = "stopped_with_work";
+const STOPPED_WORK_LEFT: &str = "stopped_work_left";
 /// The notice that turns wait here because the core does not answer.
 const TURNS_WAITING: &str = "turns_waiting";
+/// What takes that notice back; it shows nothing itself.
+const TURNS_WAITING_OVER: &str = "turns_waiting_over";
 
 /// Whether a delivered turn reached the provider.
 pub(super) enum Written {
@@ -117,26 +124,6 @@ impl<D: StreamDecoder> Native<D> {
         }
     }
 
-    /// What to write for the owner's message, unless the owner pressed Stop after it: it would
-    /// start the agent behind the stop. The interface keeps its text.
-    pub(super) async fn encode_unless_stopped(
-        &mut self,
-        text: &str,
-        images: &[SentImage],
-    ) -> Result<(Vec<u8>, Vec<Decoded>), Failure> {
-        let after_stop = || Err(Failure::new(FailureCode::ApplicationTimeout));
-        let session = self.fanout.session().as_str().to_owned();
-        if self.room.turns.is_stopped(&session) {
-            return after_stop();
-        }
-        let encoded = self.encode(text, images).await;
-        if encoded.is_ok() && self.room.turns.is_stopped(&session) {
-            self.runs_after_all();
-            return after_stop();
-        }
-        encoded
-    }
-
     /// The owner pressed Stop while bytes went to the provider, and the stop may have been first.
     pub(super) async fn stop_again(&mut self) {
         let session = self.fanout.session().as_str();
@@ -159,30 +146,52 @@ impl<D: StreamDecoder> Native<D> {
         // link, "Turns the core starts").
         let session = self.fanout.session().as_str().to_owned();
         let saves = self.decoder.takes_returns();
-        if saves && !self.room.turns.begin(&delivery_id, &session).await {
+        let turns = Arc::clone(&self.room.turns);
+        if saves && !turns.reached(&delivery_id, &session, Phase::Asking).await {
             self.unwritten(delivery_id, TURN_NOT_SAVED);
             return Written::No;
         }
         self.runs_ahead();
-        let turn = self.decoder.send_delivery(&text, &delivery_id).await;
+        let brake = self.brake.clone();
+        let turn = tokio::select! {
+            biased;
+            turn = self.decoder.send_delivery(&text, &delivery_id) => turn,
+            _ = brake.forced() => {
+                self.unwritten(delivery_id, OWNER_STOPPED);
+                return Written::No;
+            }
+        };
+        self.brake.arm(self.decoder.stop_input());
         if !matches!(turn, DeliveredTurn::Encoded(..)) {
             self.runs_after_all();
         }
         match turn {
             DeliveredTurn::Encoded(bytes, decoded) => {
-                self.outage = Outage::default();
-                if self.stopped() {
+                self.core_answered();
+                if self.stopped() || (saves && self.stopping()) {
                     self.runs_after_all();
                     self.unwritten(delivery_id, OWNER_STOPPED);
                     return Written::No;
                 }
-                if process.input(&bytes).await.is_err() {
+                // From here nobody can tell whether the provider has it, until it is written.
+                if saves && !turns.reached(&delivery_id, &session, Phase::Writing).await {
+                    self.runs_after_all();
+                    self.unwritten(delivery_id, TURN_NOT_SAVED);
+                    return Written::No;
+                }
+                let written = tokio::select! {
+                    biased;
+                    written = process.input(&bytes) => written.is_ok(),
+                    _ = brake.forced() => false,
+                };
+                if !written {
+                    self.runs_after_all();
                     self.unwritten(delivery_id, SESSION_ENDED);
                     return Written::No;
                 }
                 self.stop_again().await;
                 if saves {
-                    self.room.turns.wrote(&delivery_id, &session).await;
+                    turns.reached(&delivery_id, &session, Phase::Written).await;
                 }
                 self.apply(decoded);
                 self.written(delivery_id, session);
@@ -190,7 +199,7 @@ impl<D: StreamDecoder> Native<D> {
             }
             DeliveredTurn::Unanswered(_) => {
                 // It reached no provider, and it waits here in order.
-                self.room.turns.settle(&delivery_id).await;
+                turns.settle(&delivery_id).await;
                 if !self.outage.shown {
                     self.notice(TURNS_WAITING);
                 }
@@ -202,7 +211,7 @@ impl<D: StreamDecoder> Native<D> {
                 Written::Waits
             }
             DeliveredTurn::Refused(shown) => {
-                self.outage = Outage::default();
+                self.core_answered();
                 self.apply(shown);
                 self.unwritten(delivery_id, TURN_REFUSED);
                 Written::No
@@ -210,7 +219,14 @@ impl<D: StreamDecoder> Native<D> {
         }
     }
 
-    fn notice(&mut self, code: &str) {
+    /// The core answered, or nothing waits for it any more: the line that said so goes.
+    pub(super) fn core_answered(&mut self) {
+        if std::mem::take(&mut self.outage).shown {
+            self.notice(TURNS_WAITING_OVER);
+        }
+    }
+
+    pub(super) fn notice(&mut self, code: &str) {
         self.apply(vec![Decoded::Conversation(Input::Item {
             content: Content::LervoNotice {
                 code: code.to_owned(),
@@ -218,6 +234,23 @@ impl<D: StreamDecoder> Native<D> {
             },
             created_at_ms: now_ms(),
         })]);
+    }
+
+    /// Shows that the provider was ended because it did not stop. True when it was.
+    pub(super) fn show_forced(&mut self) -> bool {
+        let Some(ended) = self.brake.outcome() else {
+            return false;
+        };
+        // Work the provider said it left running and nothing was found of may run on.
+        let unseen = !ended.work && self.fanout.holds_background();
+        self.notice(if ended.left || unseen {
+            STOPPED_WORK_LEFT
+        } else if ended.work {
+            STOPPED_WITH_WORK
+        } else {
+            TURN_STOPPED
+        });
+        true
     }
 
     /// Tells the delivery worker how the run's first finished turn went, so that a session
@@ -252,6 +285,7 @@ impl<D: StreamDecoder> Native<D> {
     }
 
     fn return_waiting(&mut self, code: &str) {
+        self.core_answered();
         for (delivery_id, _) in std::mem::take(&mut self.waiting) {
             self.unwritten(delivery_id, code);
         }
