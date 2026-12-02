@@ -703,6 +703,38 @@
     "defaultMessage": "{name} · {activity}",
     "description": "One working agent on the working line of a conversation with several agents, such as Arin · Thinking."
   },
+  "conversation.working.more": {
+    "defaultMessage": "{shown}, and {more} more",
+    "description": "The working line past three working agents: the first two, such as \"Kian · Read is running, Haru · Thinking\", and how many more agents work."
+  },
+  "conversation.background.line": {
+    "defaultMessage": "{names} In background: {kinds}",
+    "description": "The quiet part of the working line while work an agent left runs on after its turn, such as \"Haru In background: 1 command, 1 subagent\". It reads as a button that opens the list of that work."
+  },
+  "conversation.background.kind": {
+    "defaultMessage": "{kind, select, command {{count, plural, one {# command} other {# commands}}} subagent {{count, plural, one {# subagent} other {# subagents}}} monitor {{count, plural, one {# monitor} other {# monitors}}} other {{count, plural, one {# other task} other {# other tasks}}}}",
+    "description": "How many background tasks of one kind run, such as \"1 command\" or \"2 subagents\"."
+  },
+  "conversation.background.kindName": {
+    "defaultMessage": "{kind, select, command {Command} subagent {Subagent} monitor {Monitor} other {Other}}",
+    "description": "The kind of one background task in the opened list."
+  },
+  "conversation.background.unconfirmed": {
+    "defaultMessage": "May have ended",
+    "description": "Under an agent in the opened background list when output was lost since its provider last reported its work, so some of it may already have ended."
+  },
+  "conversation.background.elapsed": {
+    "defaultMessage": "{shape, select, h {{hours}h} hm {{hours}h {minutes}m} m {{minutes}m} ms {{minutes}m {seconds}s} other {{seconds}s}}",
+    "description": "How long one background task has run, in the opened list, as in 45s, 12m, or 1h 4m."
+  },
+  "conversation.background.open": {
+    "defaultMessage": "Show work in the background",
+    "description": "Accessible name of the quiet part of the working line, which opens the list of work the agents left running."
+  },
+  "conversation.background.separator": {
+    "defaultMessage": "·",
+    "description": "The dot between the turns on the working line and the work left in the background."
+  },
   "images.viewer.close": {
     "defaultMessage": "Close",
     "description": "The accessible name of the button that closes the full-size image view; Escape does the same."
@@ -2070,6 +2102,14 @@
   "agents.working": {
     "defaultMessage": "{count, plural, one {{names} is working} other {{names} are working}}",
     "description": "Accessible name of the working agents' marks at the end of a conversation's row; names lists them, count is how many."
+  },
+  "agents.inBackground": {
+    "defaultMessage": "{count, plural, one {{names} has work in the background} other {{names} have work in the background}}",
+    "description": "Accessible name of the marks at the end of a conversation's row when no turn runs but work the agents left still runs in the background; names lists them, count is how many."
+  },
+  "agents.status.inBackground": {
+    "defaultMessage": "In background",
+    "description": "Status text for assistive technology on an agent's mark in the sidebar: its turn ended, but a command, subagent, or monitor it started still runs."
   },
   "lervo.command.workspace.done": {
     "defaultMessage": "Finished this sub-conversation",

@@ -10,7 +10,7 @@ const line = (
     lead,
     members,
     named: (name, activity) => `${name} · ${activity}`,
-    list: (entries) => entries.join(", "),
+    list: (entries, more) => entries.join(", ") + (more === 0 ? "" : `, and ${more} more`),
   });
 
 describe("the working line", () => {
@@ -44,5 +44,16 @@ describe("the working line", () => {
       "Thinking",
     );
     expect(line(null, [{ name: null, activity: "Reading" }])).toBeNull();
+  });
+
+  it("names three working agents, and past three the first two and how many more", () => {
+    // Mira's frame 12: a group of marks shows three, and the line reads the same way.
+    const at = (name: string) => ({ name, activity: "Thinking" });
+    expect(line(at("Yuna"), [at("Kian"), at("Haru")])).toBe(
+      "Yuna · Thinking, Kian · Thinking, Haru · Thinking",
+    );
+    expect(line(at("Yuna"), [at("Kian"), at("Haru"), at("Iris")])).toBe(
+      "Yuna · Thinking, Kian · Thinking, and 2 more",
+    );
   });
 });

@@ -6,6 +6,8 @@ import type { PreparedImage } from "../../../ports";
 import { InlineAlert } from "../../../ui/InlineAlert";
 import { Waiting } from "../../../ui/Waiting";
 import { WorkingLine } from "../../../ui/WorkingLine";
+import type { BackgroundLine } from "../model/background-line";
+import { BackgroundWork } from "./BackgroundWork";
 import { Presence } from "../../../ui/Presence";
 import { sentImages } from "../model/images";
 import type { ConversationSource } from "../model/source";
@@ -30,6 +32,8 @@ export function ConversationPane(props: {
   source: ConversationSource;
   /** What the agent is doing, while it works. */
   working: string | null;
+  /** Work the agents left running after their turns, shown quietly on the working line. */
+  background?: BackgroundLine | null | undefined;
   /** The exchange budget the agents wait at until the owner replies, while no work runs. */
   paused?: RoomPause | null | undefined;
   /** Where the reply card keeps its draft across reloads, when replies can be typed. */
@@ -72,6 +76,7 @@ export function ConversationPane(props: {
   const [sends, setSends] = useState(0);
   const send = props.onSend ?? ((text, images) => source.send(text, sentImages(images)));
   const shownPause = props.working === null ? (props.paused ?? null) : null;
+  const background = props.background ?? null;
   return (
     <div className={styles.pane}>
       {/* The wait's place covers the pane and centers it; Presence keeps its layers at the start
@@ -111,8 +116,19 @@ export function ConversationPane(props: {
                       {/* The paused line takes the working line's row while no work runs, and
                           the two crossfade in place. */}
                       <Presence contentKey={shownPause === null ? "working" : "paused"}>
-                        {props.working !== null ? (
-                          <WorkingLine label={props.working} />
+                        {props.working !== null || (background !== null && shownPause === null) ? (
+                          <div className={styles.line}>
+                            {/* motion: Working status */}
+                            {props.working !== null ? <WorkingLine label={props.working} /> : null}
+                            <Presence as="span">
+                              {background === null ? null : (
+                                <BackgroundWork
+                                  line={background}
+                                  afterTurns={props.working !== null}
+                                />
+                              )}
+                            </Presence>
+                          </div>
                         ) : shownPause === null ? null : (
                           <p className={styles.paused} role="status">
                             <FormattedMessage

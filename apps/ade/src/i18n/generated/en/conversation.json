@@ -159,6 +159,306 @@
       "value": "Writing a reply"
     }
   ],
+  "conversation.background.elapsed": [
+    {
+      "type": 5,
+      "value": "shape",
+      "options": {
+        "h": {
+          "value": [
+            {
+              "type": 1,
+              "value": "hours"
+            },
+            {
+              "type": 0,
+              "value": "h"
+            }
+          ]
+        },
+        "hm": {
+          "value": [
+            {
+              "type": 1,
+              "value": "hours"
+            },
+            {
+              "type": 0,
+              "value": "h "
+            },
+            {
+              "type": 1,
+              "value": "minutes"
+            },
+            {
+              "type": 0,
+              "value": "m"
+            }
+          ]
+        },
+        "m": {
+          "value": [
+            {
+              "type": 1,
+              "value": "minutes"
+            },
+            {
+              "type": 0,
+              "value": "m"
+            }
+          ]
+        },
+        "ms": {
+          "value": [
+            {
+              "type": 1,
+              "value": "minutes"
+            },
+            {
+              "type": 0,
+              "value": "m "
+            },
+            {
+              "type": 1,
+              "value": "seconds"
+            },
+            {
+              "type": 0,
+              "value": "s"
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 1,
+              "value": "seconds"
+            },
+            {
+              "type": 0,
+              "value": "s"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "conversation.background.kind": [
+    {
+      "type": 5,
+      "value": "kind",
+      "options": {
+        "command": {
+          "value": [
+            {
+              "type": 6,
+              "value": "count",
+              "options": {
+                "one": {
+                  "value": [
+                    {
+                      "type": 7
+                    },
+                    {
+                      "type": 0,
+                      "value": " command"
+                    }
+                  ]
+                },
+                "other": {
+                  "value": [
+                    {
+                      "type": 7
+                    },
+                    {
+                      "type": 0,
+                      "value": " commands"
+                    }
+                  ]
+                }
+              },
+              "offset": 0,
+              "pluralType": "cardinal"
+            }
+          ]
+        },
+        "subagent": {
+          "value": [
+            {
+              "type": 6,
+              "value": "count",
+              "options": {
+                "one": {
+                  "value": [
+                    {
+                      "type": 7
+                    },
+                    {
+                      "type": 0,
+                      "value": " subagent"
+                    }
+                  ]
+                },
+                "other": {
+                  "value": [
+                    {
+                      "type": 7
+                    },
+                    {
+                      "type": 0,
+                      "value": " subagents"
+                    }
+                  ]
+                }
+              },
+              "offset": 0,
+              "pluralType": "cardinal"
+            }
+          ]
+        },
+        "monitor": {
+          "value": [
+            {
+              "type": 6,
+              "value": "count",
+              "options": {
+                "one": {
+                  "value": [
+                    {
+                      "type": 7
+                    },
+                    {
+                      "type": 0,
+                      "value": " monitor"
+                    }
+                  ]
+                },
+                "other": {
+                  "value": [
+                    {
+                      "type": 7
+                    },
+                    {
+                      "type": 0,
+                      "value": " monitors"
+                    }
+                  ]
+                }
+              },
+              "offset": 0,
+              "pluralType": "cardinal"
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 6,
+              "value": "count",
+              "options": {
+                "one": {
+                  "value": [
+                    {
+                      "type": 7
+                    },
+                    {
+                      "type": 0,
+                      "value": " other task"
+                    }
+                  ]
+                },
+                "other": {
+                  "value": [
+                    {
+                      "type": 7
+                    },
+                    {
+                      "type": 0,
+                      "value": " other tasks"
+                    }
+                  ]
+                }
+              },
+              "offset": 0,
+              "pluralType": "cardinal"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "conversation.background.kindName": [
+    {
+      "type": 5,
+      "value": "kind",
+      "options": {
+        "command": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Command"
+            }
+          ]
+        },
+        "subagent": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Subagent"
+            }
+          ]
+        },
+        "monitor": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Monitor"
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Other"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "conversation.background.line": [
+    {
+      "type": 1,
+      "value": "names"
+    },
+    {
+      "type": 0,
+      "value": " In background: "
+    },
+    {
+      "type": 1,
+      "value": "kinds"
+    }
+  ],
+  "conversation.background.open": [
+    {
+      "type": 0,
+      "value": "Show work in the background"
+    }
+  ],
+  "conversation.background.separator": [
+    {
+      "type": 0,
+      "value": "·"
+    }
+  ],
+  "conversation.background.unconfirmed": [
+    {
+      "type": 0,
+      "value": "May have ended"
+    }
+  ],
   "conversation.files.missing": [
     {
       "type": 0,
@@ -1540,6 +1840,24 @@
     {
       "type": 1,
       "value": "activity"
+    }
+  ],
+  "conversation.working.more": [
+    {
+      "type": 1,
+      "value": "shown"
+    },
+    {
+      "type": 0,
+      "value": ", and "
+    },
+    {
+      "type": 1,
+      "value": "more"
+    },
+    {
+      "type": 0,
+      "value": " more"
     }
   ],
   "lervo.command.agent.commitment.add": [

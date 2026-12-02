@@ -449,6 +449,16 @@ describe("what a session's turn does", () => {
     host.emit({ ...status(3), status: "idle" } as HostMessage);
     expect(activities()).toEqual({});
     const empty = activities();
+    const backgrounds = () => useWorkspaceStore.getState().backgrounds;
+    const tasks = [{ id: "b1", kind: "command", description: "Watch CI", startedAtMs: 1 }];
+    host.emit({ ...status(5), status: "idle", background: { tasks } } as HostMessage);
+    expect(backgrounds()).toEqual({ ses_a: { tasks } });
+    // An empty list means the work ended, and a status without one means the session carries none.
+    host.emit({ ...status(6), status: "idle", background: { tasks: [] } } as HostMessage);
+    expect(backgrounds()).toEqual({});
+    host.emit({ ...status(7), status: "idle", background: { tasks } } as HostMessage);
+    host.emit({ ...status(8), status: "ended" } as HostMessage);
+    expect(backgrounds()).toEqual({});
     host.emit({ ...status(4), status: "idle" } as HostMessage);
     expect(activities()).toBe(empty);
   });

@@ -53,3 +53,15 @@ export const toolMessages: Readonly<
   succeeded: { id: "conversation.tool.succeeded" },
   failed: { id: "conversation.tool.failed" },
 };
+
+/** Entries on one line, and past the shown ones how many more (Lervo ADE rooms, "The working line"). */
+export function grouped(
+  intl: Pick<IntlShape, "formatMessage" | "locale">,
+  entries: readonly string[],
+  more: number,
+): string {
+  const shown = new Intl.ListFormat(intl.locale, { type: "unit", style: "short" }).format(entries);
+  return more === 0
+    ? shown
+    : intl.formatMessage({ id: "conversation.working.more" }, { shown, more });
+}
