@@ -419,6 +419,7 @@ export {
   committedDocuments,
   declineDocumentProposal,
   documentProposalOffered,
+  DocumentProposalBaseUnresolved,
   inspectDocumentProposals,
   KNOWLEDGE_PROPOSAL_AGE_MS,
   recordDocumentProposalOffered,

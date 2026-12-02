@@ -16,6 +16,7 @@ import {
 import {
   agedDocumentProposals,
   declineDocumentProposal,
+  DocumentProposalBaseUnresolved,
   inspectDocumentProposals,
   readDocumentProposalContent,
   type DocumentProposalDeclineReason,
@@ -243,7 +244,10 @@ export async function runKnowledgeProposal(
       );
     return 0;
   } catch (error) {
-    const code = error instanceof ProposalCommandError ? error.code : "knowledge_proposal_failed";
+    const code =
+      error instanceof ProposalCommandError || error instanceof DocumentProposalBaseUnresolved
+        ? error.code
+        : "knowledge_proposal_failed";
     const message = error instanceof Error ? error.message : String(error);
     io.stderr(json ? `${JSON.stringify({ error: code, message })}\n` : `${code}: ${message}\n`);
     return 1;
