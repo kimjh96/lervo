@@ -37,6 +37,9 @@ const party = {
   ],
 } as const;
 
+/** A chain of requests is short; a longer list could only be a mistake. */
+const parties = { type: "array", maxItems: 64, items: party } as const;
+
 const result = {
   anyOf: [
     {
@@ -74,21 +77,23 @@ const recordProperties = {
   state: { enum: ["open", "done", "cancelled", "aside"] },
   result,
   again: { type: "boolean" },
-  asked: { type: "boolean" },
-  handed: { type: "boolean" },
+  askedOf: parties,
+  handedBy: parties,
   sentBack: {
     anyOf: [
       {
         type: "object",
         additionalProperties: false,
-        properties: { commit },
-        required: ["commit"],
+        properties: { commit, by: parties },
+        required: ["commit", "by"],
       },
       { type: "null" },
     ],
   },
   question: { type: "boolean" },
-  problem: { type: "boolean" },
+  urgent: { type: "boolean" },
+  stopped: { type: "boolean" },
+  reviews: { anyOf: [itemId, { type: "null" }] },
   callRevision: { type: "integer", minimum: 0 },
   createdAt: timestampSchema,
 } as const;
@@ -148,7 +153,7 @@ export const planWorkHeldEventPayloadSchema = {
     agentId,
     workspaceId,
     /** Null when the owner wrote and the hold ended. */
-    reason: { enum: ["stopped", "limited", null] },
+    reason: { enum: ["stopped", "limited", "gone", null] },
     until: { anyOf: [timestampSchema, { type: "null" }] },
     occurredAt: timestampSchema,
   },

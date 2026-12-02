@@ -1,6 +1,7 @@
 import {
   OWNER,
   partiesAbove,
+  partyGone,
   partyKey,
   sameParty,
   waitingFor,
@@ -8,7 +9,7 @@ import {
   type WorkLedger,
   type WorkParty,
 } from "./work-record.js";
-import { callWaiting, moveUp, WorkDraft, type WorkMove } from "./work-record-draft.js";
+import { callWaiting, FRESH, moveUp, WorkDraft, type WorkMove } from "./work-record-draft.js";
 
 /** ADR-0700: what the owner's message, a turn's end, and a party that is gone do to records. */
 export type WorkTurnEnding =
@@ -46,16 +47,23 @@ export function ownerWrote(
 ): WorkMove {
   const draft = new WorkDraft(ledger);
   const { agentId, workspaceId } = input.agent;
-  if (ledger.holds.has(partyKey(input.agent)))
+  // A limit with a reset time is still there; the owner's word ends every other hold.
+  const hold = ledger.holds.get(partyKey(input.agent));
+  if (hold !== undefined && hold.until === null) {
+    // What came for a stopped agent meanwhile waits for the owner too, and starts no turn now.
+    if (hold.reason === "stopped") leaveToOwner(draft, input.agent);
     draft.add({
       type: "plan.work.held",
       payload: { agentId, workspaceId, reason: null, until: null },
     });
-  const asNew = { again: false, asked: false, handed: false, sentBack: null, question: false };
-  const records = [...ledger.records.values()].filter(
-    (item) => item.state === "open" && sameParty(item.worker, input.agent),
+  }
+  const asNew = { ...FRESH, question: false, stopped: false };
+  const root = [...draft.ledger.records.values()].find(
+    (item) =>
+      item.state === "open" &&
+      item.requester.kind === "owner" &&
+      sameParty(item.worker, input.agent),
   );
-  const root = records.find((item) => item.requester.kind === "owner");
   if (root === undefined)
     draft.create({
       ...asNew,
@@ -69,19 +77,44 @@ export function ownerWrote(
       after: [],
       state: "open",
       result: null,
-      problem: false,
+      urgent: false,
+      reviews: null,
       createdAt: input.now,
     });
-  else draft.change(root.itemId, "added", { ...asNew, with: input.agent }, true);
-  for (const item of records)
-    if (item !== root && item.with.kind === "owner")
-      draft.change(item.itemId, "answered", { ...asNew, with: input.agent }, true);
+  else
+    draft.change(
+      root.itemId,
+      "added",
+      { ...asNew, with: input.agent, urgent: !input.startsTurn },
+      true,
+    );
   const itemId = root?.itemId ?? input.itemId;
   if (input.startsTurn) {
     const { revision } = draft.ledger.records.get(itemId)!;
     draft.add({ type: "plan.work.called", payload: { itemId, revision } });
   }
   return draft.move(itemId);
+}
+
+/** Everything whose move is this agent's here waits for the owner, stopped. */
+function leaveToOwner(draft: WorkDraft, agent: WorkAgent): void {
+  for (const item of draft.ledger.records.values())
+    if (item.state === "open" && sameParty(item.with, agent))
+      draft.change(item.itemId, "stopped", { with: OWNER, stopped: true, urgent: false });
+}
+
+/** The owner pressed stop, with or without a turn running. */
+export function ownerStopped(ledger: WorkLedger, agent: WorkAgent): WorkMove {
+  const draft = new WorkDraft(ledger);
+  // An agent that is gone stays gone, and has nothing to stop.
+  if (partyGone(ledger, agent)) return draft.move(agent.workspaceId);
+  const { agentId, workspaceId } = agent;
+  draft.add({
+    type: "plan.work.held",
+    payload: { agentId, workspaceId, reason: "stopped", until: null },
+  });
+  leaveToOwner(draft, agent);
+  return draft.move(agent.workspaceId);
 }
 
 /** Closes the results a normally ended turn was shown and did not send back. */
@@ -91,41 +124,41 @@ function accept(draft: WorkDraft, end: WorkTurnEnd): void {
     const item = draft.ledger.records.get(itemId);
     if (item?.state !== "open" || item.result === null || item.revision !== revision) continue;
     if (!sameParty(item.with, end.agent)) continue;
+    // Its requester would not have it, so silence of whoever it went up to does not accept it.
+    if (item.sentBack !== null && !sameParty(item.with, item.requester)) continue;
     callWaiting(draft, draft.change(itemId, "closed", { state: "done" }), end);
   }
 }
 
-function hold(draft: WorkDraft, end: WorkTurnEnd): boolean {
-  const { ending, agent } = end;
-  if (ending.kind !== "stopped" && ending.kind !== "limited") return false;
+function limited(draft: WorkDraft, agent: WorkAgent, itemId: string, until: string | null): void {
+  const { agentId, workspaceId } = agent;
   draft.add({
     type: "plan.work.held",
-    payload: {
-      agentId: agent.agentId,
-      workspaceId: agent.workspaceId,
-      reason: ending.kind,
-      until: ending.kind === "limited" ? ending.until : null,
-    },
+    payload: { agentId, workspaceId, reason: "limited", until },
   });
-  const record = draft.ledger.records.get(end.itemId);
+  const record = draft.ledger.records.get(itemId);
   if (record?.state === "open" && sameParty(record.with, agent))
-    draft.change(record.itemId, ending.kind, {}, true);
-  return true;
+    draft.change(record.itemId, "limited", {}, true);
 }
 
 /** A turn ended: results it accepted close, and work it did not move follows rule 2. */
 export function endWorkTurn(ledger: WorkLedger, end: WorkTurnEnd): WorkMove {
+  if (end.ending.kind === "stopped") return ownerStopped(ledger, end.agent);
   const draft = new WorkDraft(ledger);
-  if (hold(draft, end)) return draft.move(end.itemId);
+  if (partyGone(ledger, end.agent)) return draft.move(end.itemId);
+  if (end.ending.kind === "limited") {
+    limited(draft, end.agent, end.itemId, end.ending.until);
+    return draft.move(end.itemId);
+  }
   const normal = end.ending.kind === "normal";
   if (normal) accept(draft, end);
   let record = draft.ledger.records.get(end.itemId);
   if (record?.state !== "open" || !sameParty(record.with, end.agent)) return draft.move(end.itemId);
   const byWorker = sameParty(record.worker, end.agent);
   const brought = end.changedFiles && byWorker;
-  if (record.problem) record = draft.change(record.itemId, "ready", { problem: false });
-  if (brought && (record.again || record.asked || record.handed))
-    record = draft.change(record.itemId, "ready", { again: false, asked: false, handed: false });
+  if (record.urgent) record = draft.change(record.itemId, "ready", { urgent: false });
+  if (brought && (record.again || record.askedOf.length > 0 || record.handedBy.length > 0))
+    record = draft.change(record.itemId, "ready", { again: false, askedOf: [], handedBy: [] });
   if (byWorker && waitingFor(draft.ledger, record).length > 0) return draft.move(end.itemId);
   // Something came in while the turn ran, and its call is still to be delivered.
   if (record.callRevision > (draft.ledger.called.get(record.itemId) ?? 0))
@@ -137,12 +170,17 @@ export function endWorkTurn(ledger: WorkLedger, end: WorkTurnEnd): WorkMove {
 }
 
 /** A conversation was removed or an agent retired: its records move in the same write. */
-export function partyGone(
+export function retireParty(
   ledger: WorkLedger,
   input: { readonly party: WorkAgent; readonly lead: WorkAgent },
 ): WorkMove {
   const draft = new WorkDraft(ledger);
-  const heir: WorkParty = sameParty(input.party, input.lead) ? OWNER : input.lead;
+  const { agentId, workspaceId } = input.party;
+  draft.add({
+    type: "plan.work.held",
+    payload: { agentId, workspaceId, reason: "gone", until: null },
+  });
+  const heir: WorkParty = partyGone(draft.ledger, input.lead) ? OWNER : input.lead;
   const records = [...ledger.records.values()].filter((item) => item.state === "open");
   for (const item of records) {
     if (!sameParty(item.requester, input.party)) continue;
@@ -157,9 +195,8 @@ export function partyGone(
   for (const { itemId } of records) {
     const item = draft.ledger.records.get(itemId)!;
     if (!sameParty(item.with, input.party)) continue;
-    const to =
-      partiesAbove(draft.ledger, item).find((party) => !sameParty(party, input.party)) ?? OWNER;
-    draft.change(itemId, "gone", { with: to, again: false, question: false }, to.kind === "agent");
+    const to = partiesAbove(draft.ledger, item)[0] ?? OWNER;
+    draft.change(itemId, "gone", { with: to, again: false }, to.kind === "agent");
   }
   return draft.move(input.party.workspaceId);
 }

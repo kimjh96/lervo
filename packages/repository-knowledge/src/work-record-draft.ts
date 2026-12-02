@@ -24,7 +24,10 @@ export type WorkRefusalCode =
   | "work_upward"
   | "work_circle"
   | "work_waits"
-  | "work_not_approved";
+  | "work_not_approved"
+  | "work_worker_gone"
+  | "work_same_worker"
+  | "work_no_turn";
 
 export type WorkMove =
   | { readonly ok: true; readonly itemId: string; readonly events: readonly WorkLedgerEvent[] }
@@ -89,21 +92,24 @@ export class WorkDraft {
   }
 }
 
+/** Nothing was tried since anything new came. */
+export const FRESH = {
+  again: false,
+  askedOf: [],
+  handedBy: [],
+  sentBack: null,
+} as const;
+
 /** The next party above the one that has the move; the owner above everyone. */
-export function oneStepUp(ledger: WorkLedger, record: WorkRecord, from: WorkParty): WorkParty {
+function oneStepUp(ledger: WorkLedger, record: WorkRecord, from: WorkParty): WorkParty {
   const above = partiesAbove(ledger, record);
   return above[above.findIndex((party) => sameParty(party, from)) + 1] ?? OWNER;
 }
 
-/** Moves the record one step up; at the top it calls nobody. */
+/** Moves the record one step up, with its result or its question; at the top it calls nobody. */
 export function moveUp(draft: WorkDraft, record: WorkRecord, from: WorkParty): void {
   const to = oneStepUp(draft.ledger, record, from);
-  draft.change(
-    record.itemId,
-    "up",
-    { with: to, again: false, question: false, result: null },
-    to.kind === "agent",
-  );
+  draft.change(record.itemId, "up", { with: to, again: false }, to.kind === "agent");
 }
 
 /**
@@ -125,9 +131,15 @@ export function callWaiting(
   for (const item of waiting) {
     const isParent = item.itemId === ended.parentId;
     if (!sameParty(item.with, item.worker)) continue;
-    if (item.itemId === turn.itemId && sameParty(item.with, turn.agent)) continue;
-    if (problem && isParent) draft.change(item.itemId, "problem", { problem: true }, true);
-    else if (waitingFor(draft.ledger, item).length === 0)
-      draft.change(item.itemId, "ready", { again: false }, true);
+    // A result from below, by somebody else, is new: a question after it is not a repeat.
+    const brought = isParent && ended.result !== null && !sameParty(ended.worker, item.worker);
+    const fresh = brought ? { again: false, askedOf: [], handedBy: [] } : {};
+    const own = item.itemId === turn.itemId && sameParty(item.with, turn.agent);
+    if (problem && isParent && !own)
+      draft.change(item.itemId, "problem", { ...fresh, urgent: true }, true);
+    else if (!own && waitingFor(draft.ledger, item).length === 0)
+      draft.change(item.itemId, "ready", { ...fresh, again: false }, true);
+    else if (brought && (item.again || item.askedOf.length > 0 || item.handedBy.length > 0))
+      draft.change(item.itemId, "ready", fresh);
   }
 }

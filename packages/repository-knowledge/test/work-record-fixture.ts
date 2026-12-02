@@ -14,7 +14,13 @@ import {
   handWork,
   returnWork,
 } from "../src/work-record-moves.js";
-import { endWorkTurn, ownerWrote, partyGone, type WorkTurnEnd } from "../src/work-record-turns.js";
+import {
+  endWorkTurn,
+  ownerStopped,
+  ownerWrote,
+  retireParty,
+  type WorkTurnEnd,
+} from "../src/work-record-turns.js";
 import { pendingWorkCalls, type WorkCall } from "../src/work-record-calls.js";
 
 export const at = "2026-12-02T10:00:00.000Z";
@@ -72,6 +78,53 @@ export class Room {
       }),
     );
   }
+  /** A review of `reviews`, as one result among the requester's. */
+  review(by: WorkAgent, to: WorkAgent, turnItemId: string, reviews: string): string {
+    const itemId = this.newId();
+    const move = this.apply(
+      assignWork(this.ledger, {
+        itemId,
+        by,
+        to,
+        turnItemId,
+        title: `review ${itemId}`,
+        doneWhen: "a verdict",
+        after: [],
+        reviews,
+        now: at,
+      }),
+    );
+    if (!move.ok) throw new Error(move.code);
+    return itemId;
+  }
+  /** Takes the owner's answer in the turn the owner's message started. */
+  answeredByOwner(by: WorkAgent, itemId: string, turnItemId: string) {
+    return this.apply(returnWork(this.ledger, { itemId, by, turnItemId }));
+  }
+  /** A record that already has its result, as before it was made to wait. */
+  reported(itemId: string) {
+    const record = this.record(itemId);
+    this.ledger = foldWorkLedger(
+      [
+        {
+          type: "plan.work.changed",
+          payload: {
+            record: {
+              ...record,
+              revision: record.revision + 1,
+              with: record.requester,
+              result: { commit: null, branch: null, verdict: null, messageDigest: null },
+            },
+            cause: "done",
+          },
+        },
+      ],
+      this.ledger,
+    );
+  }
+  stop(party: WorkAgent) {
+    return this.apply(ownerStopped(this.ledger, party));
+  }
   assignExact(input: Omit<Parameters<typeof assignWork>[1], "itemId">) {
     return this.apply(assignWork(this.ledger, { itemId: this.newId(), ...input }));
   }
@@ -79,7 +132,7 @@ export class Room {
     return this.apply(handWork(this.ledger, { itemId, by, to }));
   }
   gone(party: WorkAgent, lead: WorkAgent) {
-    return this.apply(partyGone(this.ledger, { party, lead }));
+    return this.apply(retireParty(this.ledger, { party, lead }));
   }
   given(by: WorkAgent, to: WorkAgent, turnItemId: string | null, title?: string): string {
     const move = this.assign(by, to, turnItemId, title);

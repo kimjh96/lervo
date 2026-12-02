@@ -23,11 +23,13 @@ const record = {
   state: "open",
   result: null,
   again: false,
-  asked: false,
-  handed: false,
+  askedOf: [],
+  handedBy: [],
   sentBack: null,
   question: false,
-  problem: false,
+  urgent: false,
+  stopped: false,
+  reviews: null,
   callRevision: 1,
   createdAt: at,
 };
@@ -74,7 +76,9 @@ describe("work record events (ADR-0700)", () => {
     expect(held({ reason: "limited", until: at })).toBe(true);
     expect(held({ reason: "limited", until: null })).toBe(true);
     expect(held({ reason: null, until: null })).toBe(true);
+    expect(held({ reason: "gone", until: null })).toBe(true);
     expect(held({ reason: "stopped", until: at })).toBe(false);
+    expect(held({ reason: "gone", until: at })).toBe(false);
   });
 
   it("hold no text longer than one short line", () => {
