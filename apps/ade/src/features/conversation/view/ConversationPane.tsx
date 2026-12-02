@@ -55,8 +55,6 @@ export function ConversationPane(props: {
   notice?: ReactNode;
   /** Sends a reply; the source's own send when absent. */
   onSend?: ((text: string, images: readonly PreparedImage[]) => Promise<void>) | undefined;
-  /** Whether a reply stays in the card until it is sent, as one written while the agent stops. */
-  keepsWhileSending?: boolean | undefined;
   /** Whether the session host and the core carry images in a reply. */
   acceptsImages?: boolean | undefined;
   /** The agents the reply card's `@` offers (Lervo ADE rooms). */
@@ -157,7 +155,6 @@ export function ConversationPane(props: {
                           return sent;
                         }}
                         acceptsImages={props.acceptsImages}
-                        keepsWhileSending={props.keepsWhileSending}
                         mentionables={props.mentionables}
                         onStop={props.onStop}
                         waiting={props.waiting}

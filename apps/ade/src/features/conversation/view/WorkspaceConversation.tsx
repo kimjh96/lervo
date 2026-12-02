@@ -86,14 +86,14 @@ export function WorkspaceConversation(props: {
     setQueuedFor(source);
   }
   const { stopping, stop } = useStop(source, working);
-  // A message written while the agent is being stopped waits in the reply card until the agent
-  // takes it, and the working line says that the agent starts (Mira, "Words for stops").
+  // A reply waits in the reply card until the agent takes it, and the working line says that the
+  // agent starts meanwhile (Orin and Yuna, 2026-12-02).
   const [held, setHeld] = useState<ConversationSource | null>(null);
   const holding = held === source;
   const send = async (text: string, images: readonly PreparedImage[]) => {
     setQueuedSince(working ? Date.now() - QUEUED_SKEW_MS : null);
     setQueuedFor(source);
-    if (stopping) setHeld(source);
+    setHeld(source);
     try {
       // The bubble draws the images it carries from the cache, without asking the session host.
       await remember(images);
@@ -153,7 +153,6 @@ export function WorkspaceConversation(props: {
       continues={firstMessage !== undefined}
       summarize={summarize}
       onSend={send}
-      keepsWhileSending={stopping}
       acceptsImages={takesImages}
       readsMessages={readsMessages}
       mentionables={room.mentionables}

@@ -72,6 +72,8 @@ export function InputField(props: {
   rows: number;
   maxLines?: number | undefined;
   disabled?: boolean | undefined;
+  /** Shown and selectable, as words on their way, but not changed. */
+  readOnly?: boolean | undefined;
   /** Escape outside an input method's composition, such as stopping the agent's turn. */
   onEscape?: (() => void) | undefined;
   /**
@@ -147,6 +149,7 @@ export function InputField(props: {
         aria-activedescendant={props.suggestions?.activeId}
         placeholder={props.placeholder}
         disabled={props.disabled}
+        readOnly={props.readOnly}
         rows={props.rows}
         value={value}
         onChange={(event) => props.onChange(event.target.value)}

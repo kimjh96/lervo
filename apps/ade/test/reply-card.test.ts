@@ -1,22 +1,77 @@
 import { describe, expect, it } from "vitest";
 
-import { cardAfterReply } from "../src/features/conversation/model/reply-card";
+import { ReplySending } from "../src/features/conversation/model/reply-sending";
 
-describe("the reply card after a reply's answer", () => {
-  it("empties a card that kept the reply once it was sent, and leaves it if the person changed it", () => {
-    expect(cardAfterReply("go on", "go on", true, "sent")).toBe("");
-    expect(cardAfterReply("go on", "go on, and test", true, "sent")).toBeNull();
-    // A card that let the reply go keeps what was typed since.
-    expect(cardAfterReply("go on", "next", false, "sent")).toBeNull();
+/** A saved draft, as the app keeps it across restarts. */
+function drafts() {
+  const kept = new Map<string, string>();
+  return {
+    kept,
+    read: (key: string) => kept.get(key) ?? "",
+    write: (key: string, text: string) => void kept.set(key, text),
+  };
+}
+
+describe("a reply being sent", () => {
+  it("goes out once however often Enter or send is pressed meanwhile", async () => {
+    let sent = 0;
+    let answer: () => void = () => undefined;
+    const replies = new ReplySending(() => undefined);
+    const send = () =>
+      replies.send(
+        () =>
+          new Promise<void>((resolve) => {
+            sent += 1;
+            answer = resolve;
+          }),
+        () => undefined,
+        () => undefined,
+      );
+    expect(send()).toBe(true);
+    expect(replies.sending).toBe(true);
+    expect(send()).toBe(false);
+    expect(send()).toBe(false);
+    answer();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(sent).toBe(1);
+    expect(replies.sending).toBe(false);
   });
 
-  it("gives a reply that did not go back without overwriting what was typed since", () => {
-    expect(cardAfterReply("go on", "", false, "failed")).toBe("go on");
-    expect(cardAfterReply("go on", "and this", false, "failed")).toBe("go on\n\nand this");
-    // It never left the card.
-    expect(cardAfterReply("go on", "go on", true, "failed")).toBeNull();
-    expect(cardAfterReply("go on", "go on, and test", true, "failed")).toBe(
-      "go on\n\ngo on, and test",
+  it("leaves its words in the saved draft until the agent has them", async () => {
+    const saved = drafts();
+    saved.write("reply:wsp_1", "go on");
+    let answer: (outcome?: unknown) => void = () => undefined;
+    const replies = new ReplySending(() => undefined);
+    replies.send(
+      () => new Promise<void>((resolve) => (answer = resolve)),
+      () => saved.write("reply:wsp_1", ""),
+      () => undefined,
     );
+    // The app ends here and starts again: the card reads its draft.
+    expect(saved.read("reply:wsp_1")).toBe("go on");
+    answer();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(saved.read("reply:wsp_1")).toBe("");
+  });
+
+  it("keeps the words in the card when the reply comes back, and says why", async () => {
+    const saved = drafts();
+    saved.write("reply:wsp_1", "go on");
+    const failures: unknown[] = [];
+    const busy: boolean[] = [];
+    const replies = new ReplySending((sending) => busy.push(sending));
+    replies.send(
+      () => Promise.reject(new Error("session_ended")),
+      () => saved.write("reply:wsp_1", ""),
+      (failure) => failures.push(failure),
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(saved.read("reply:wsp_1")).toBe("go on");
+    expect(failures).toHaveLength(1);
+    expect(busy).toEqual([true, false]);
+    expect(replies.sending).toBe(false);
   });
 });
