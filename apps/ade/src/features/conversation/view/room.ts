@@ -70,7 +70,8 @@ export function useRoom(input: {
     }
   }, [memberKey, room]);
 
-  // The agents wait at the exchange budget until the owner's next turn (Lervo ADE rooms, "Bounds").
+  // The agents stand stopped in a loop until it resumes or the owner's next turn (Lervo ADE rooms,
+  // "Bounds").
   const leadItems = useConversationStore((store) => store.window.items);
   const pause = useMemo(
     () =>
