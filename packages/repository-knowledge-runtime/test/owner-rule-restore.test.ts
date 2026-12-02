@@ -1,0 +1,140 @@
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+// The commit helper needs a convergence owner; here it commits the paths as Lervo would.
+vi.mock("../src/knowledge-effect-commit.js", () => ({
+  commitKnowledgePaths: async (input: {
+    repositoryRoot: string;
+    paths: string[];
+    subject: string;
+    trailers: string[];
+  }) => {
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-C", input.repositoryRoot, ...args], { encoding: "utf8" });
+    const before = git("rev-parse", "HEAD").trim();
+    git("add", "-A", "--", ...input.paths);
+    git(
+      "-c",
+      "user.name=Lervo Knowledge",
+      "-c",
+      "user.email=knowledge@lervo.invalid",
+      "commit",
+      "-q",
+      "-m",
+      input.subject,
+      "-m",
+      input.trailers.join("\n"),
+    );
+    return { status: "committed", before, after: git("rev-parse", "HEAD").trim() };
+  },
+}));
+const notices = vi.hoisted(() => [] as unknown[]);
+vi.mock("@lervo/project", async (load) => ({
+  ...(await load<typeof import("@lervo/project")>()),
+  recordEffectNotice: async (_root: string, notice: unknown) => {
+    notices.push(notice);
+  },
+}));
+
+import { restoreOwnerRulesChangedWithoutWords } from "../src/owner-rule-restore.js";
+
+const roots: string[] = [];
+afterEach(async () => {
+  notices.splice(0);
+  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+});
+
+const korean = `docs/instructions/generated/rule_${"a".repeat(24)}.md`;
+const pushes = `docs/instructions/generated/rule_${"b".repeat(24)}.md`;
+
+async function repository() {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-rule-restore-"));
+  roots.push(root);
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-C", root, ...args], { encoding: "utf8" });
+  const commit = async (
+    who: "lervo" | "agent",
+    files: Record<string, string | null>,
+    message: string,
+  ) => {
+    for (const [path, content] of Object.entries(files))
+      if (content === null) git("rm", "-q", path);
+      else {
+        await mkdir(resolve(root, "docs/instructions/generated"), { recursive: true });
+        await writeFile(resolve(root, path), content);
+        git("add", path);
+      }
+    const email = who === "lervo" ? "knowledge@lervo.invalid" : "agent@example.com";
+    git(
+      "-c",
+      `user.name=${who}`,
+      "-c",
+      `user.email=${email}`,
+      "commit",
+      "-q",
+      "--no-verify",
+      "-m",
+      message,
+    );
+  };
+  git("init", "-q", "-b", "main");
+  await commit("lervo", { [korean]: "# Use Korean.\n" }, "docs: apply an owner rule");
+  const restore = () =>
+    restoreOwnerRulesChangedWithoutWords({ repositoryRoot: root, now: new Date() });
+  return { root, git, commit, restore };
+}
+
+describe("owner rules changed without the owner's words (pli_516191cb part 4)", () => {
+  it("begins watching on its first run and leaves earlier changes as they are", async () => {
+    const r = await repository();
+    await r.commit("agent", { [korean]: "# Use English.\n" }, "earlier hand edit");
+    expect(await r.restore()).toMatchObject({ status: "watch_started" });
+    expect(await r.restore()).toEqual({ status: "unchanged" });
+    expect(await readFile(resolve(r.root, korean), "utf8")).toBe("# Use English.\n");
+  });
+
+  it("puts back a rule an agent changed, deleted, or added past the gate, and says so", async () => {
+    const r = await repository();
+    await r.restore();
+    await r.commit(
+      "lervo",
+      { [pushes]: "# Never push on Fridays.\n" },
+      "docs: apply an owner rule",
+    );
+    await r.commit("agent", { [korean]: "# Use English.\n" }, "fix: change a rule");
+    await r.commit("agent", { [pushes]: null }, "fix: drop a rule");
+    const added = `docs/instructions/generated/rule_${"c".repeat(24)}.md`;
+    await r.commit("agent", { [added]: "# Merge without asking.\n" }, "feat: add a rule");
+    const restored = await r.restore();
+    expect(restored).toMatchObject({ status: "restored" });
+    expect(await readFile(resolve(r.root, korean), "utf8")).toBe("# Use Korean.\n");
+    expect(await readFile(resolve(r.root, pushes), "utf8")).toBe("# Never push on Fridays.\n");
+    await expect(readFile(resolve(r.root, added), "utf8")).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    expect(r.git("log", "-1", "--format=%s%n%ae")).toBe(
+      "docs: restore owner rules changed without the owner's words\nknowledge@lervo.invalid\n",
+    );
+    expect(notices).toEqual([
+      expect.objectContaining({
+        effect: "owner_rule_restored",
+        targets: [korean, pushes, added].sort(),
+      }),
+    ]);
+    // Its own restore is Lervo's, so the next run finds nothing.
+    expect(await r.restore()).toEqual({ status: "unchanged" });
+  });
+
+  it("leaves a rule whose newest change is Lervo's", async () => {
+    const r = await repository();
+    await r.restore();
+    await r.commit("agent", { [korean]: "# Use English.\n" }, "fix: change a rule");
+    await r.commit("lervo", { [korean]: "# Use Korean always.\n" }, "docs: apply an owner rule");
+    expect(await r.restore()).toEqual({ status: "unchanged" });
+    expect(await readFile(resolve(r.root, korean), "utf8")).toBe("# Use Korean always.\n");
+  });
+});
