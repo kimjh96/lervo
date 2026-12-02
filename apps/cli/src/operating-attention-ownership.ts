@@ -4,6 +4,7 @@ import type {
 } from "@lervo/application-contract";
 
 import { CLI_RESIDENT_LABEL } from "./cli-resident-attention.js";
+import { knowledgeProposalStep } from "./knowledge-proposal-attention.js";
 
 const ATTENTION = "lervo application attention --json";
 
@@ -16,19 +17,6 @@ const HUB_CREDENTIAL_RECOVERY: Readonly<Record<string, string>> = {
 };
 
 /** Authority comes from structured state, never from words such as 'review' in an instruction. */
-/** ADR-0687: stored proposals and their gate are the knowledge store's own work, never the owner's. */
-function proposalStep(item: { kind: string; since: string }) {
-  return {
-    actor: "knowledge store",
-    waitingSince: item.since,
-    recommendation:
-      item.kind === "knowledge_proposal_aged"
-        ? "Apply or decline each proposal when a pull request next touches its document"
-        : "Let the next proposal check at the commit gate or Stop finish",
-    inspectCommand: "lervo knowledge proposal list",
-  };
-}
-
 export function attributeOperatingAttention(
   item: OperatingAttentionItemV1,
   now: Date,
@@ -106,7 +94,7 @@ export function attributeOperatingAttention(
       break;
     case "knowledge_proposal_aged":
     case "knowledge_proposal_unchecked":
-      ({ actor, waitingSince, recommendation, inspectCommand } = proposalStep(item));
+      ({ actor, waitingSince, recommendation, inspectCommand } = knowledgeProposalStep(item));
       break;
     // ADR-0687: the user's hook stays; Lervo relies on the provider hook there and records the gap.
     case "git_hook_skipped_user_owned":

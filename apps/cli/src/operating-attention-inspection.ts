@@ -55,6 +55,36 @@ export type InspectOperatingAttention = (
   input: InspectOperatingAttentionInput,
 ) => Promise<OperatingAttentionReportV1>;
 
+/** The knowledge lifecycle's issues: cached, inspected now, or unavailable when neither reads. */
+function readLifecycleAttention(
+  input: InspectOperatingAttentionInput,
+  repositoryRevision: string,
+  checkoutRoot: string,
+) {
+  return (
+    input.cachedSourcesOnly
+      ? readTerminalKnowledgeLifecycleCacheEntry({
+          root: input.repositoryRoot,
+          repositoryRevision,
+          supplementalSources: [],
+        }).then((cached) => {
+          if (cached === null) throw new Error("Lifecycle cache unavailable.");
+          return { issues: cached.issues, knowledgeAdvisories: cached.advisories };
+        })
+      : inspectTerminalLifecycle(input.repositoryRoot, undefined, undefined, checkoutRoot)
+  ).then(
+    (inspection) => ({
+      coverage: input.cachedSourcesOnly ? ("cached" as const) : ("complete" as const),
+      issues: [
+        ...inspection.issues,
+        ...(inspection.knowledgeAdvisories ?? []),
+        ...("serviceAdvisories" in inspection ? (inspection.serviceAdvisories ?? []) : []),
+      ],
+    }),
+    () => ({ coverage: "unavailable" as const, issues: [] }),
+  );
+}
+
 export const inspectOperatingAttention: InspectOperatingAttention = async (input) => {
   const storage = await (input.cachedSourcesOnly ? openReadOnlyProjectStorage : openProjectStorage)(
     input.repositoryRoot,
@@ -96,27 +126,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
         (candidates) => ({ coverage: "complete" as const, candidates }),
         () => ({ coverage: "unavailable" as const, candidates: [] }),
       ),
-      (input.cachedSourcesOnly
-        ? readTerminalKnowledgeLifecycleCacheEntry({
-            root: input.repositoryRoot,
-            repositoryRevision: snapshot.revision,
-            supplementalSources: [],
-          }).then((cached) => {
-            if (cached === null) throw new Error("Lifecycle cache unavailable.");
-            return { issues: cached.issues, knowledgeAdvisories: cached.advisories };
-          })
-        : inspectTerminalLifecycle(input.repositoryRoot, undefined, undefined, checkoutRoot)
-      ).then(
-        (inspection) => ({
-          coverage: input.cachedSourcesOnly ? ("cached" as const) : ("complete" as const),
-          issues: [
-            ...inspection.issues,
-            ...(inspection.knowledgeAdvisories ?? []),
-            ...("serviceAdvisories" in inspection ? (inspection.serviceAdvisories ?? []) : []),
-          ],
-        }),
-        () => ({ coverage: "unavailable" as const, issues: [] }),
-      ),
+      readLifecycleAttention(input, snapshot.revision, checkoutRoot),
       readRepositoryReplicaDivergence(input.repositoryRoot),
       readDocumentFreshnessAttention(input.repositoryRoot, observedAt),
       readInstructionCaptureAttention(input.repositoryRoot),

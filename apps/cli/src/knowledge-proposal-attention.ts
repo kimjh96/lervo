@@ -97,3 +97,16 @@ export function knowledgeProposalAttentionItems(
     });
   return items;
 }
+
+/** ADR-0687: stored proposals and their gate are the knowledge store's own work, never the owner's. */
+export function knowledgeProposalStep(item: { kind: string; since: string }) {
+  return {
+    actor: "knowledge store",
+    waitingSince: item.since,
+    recommendation:
+      item.kind === "knowledge_proposal_aged"
+        ? "Apply or decline each proposal when a pull request next touches its document"
+        : "Let the next proposal check at the commit gate or Stop finish",
+    inspectCommand: "lervo knowledge proposal list",
+  };
+}

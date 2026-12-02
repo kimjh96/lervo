@@ -27,10 +27,7 @@ import {
   type DocumentFreshnessAttentionInput,
 } from "./document-freshness-attention.js";
 import { heldEffectAttentionItems, type HeldEffect } from "./held-effect-debt.js";
-import {
-  knowledgeProposalAttentionItems,
-  type KnowledgeProposalAttentionInput,
-} from "./knowledge-proposal-attention.js";
+import { knowledgeProposalAttentionItems } from "./knowledge-proposal-attention.js";
 import { gitIndexLockAttentionItems } from "./git-index-lock-attention.js";
 import { agentMemoryUnattributedAttentionItems } from "./agent-memory-unattributed-attention.js";
 import { capturedWakeAttentionItems, type CapturedWakeMisses } from "./captured-wake-attention.js";
@@ -253,7 +250,7 @@ export interface OperatingAttentionReportInput {
   /** ADR-0561 foreground effects Lervo holds as its own debt. */
   heldEffects?: readonly HeldEffect[];
   /** ADR-0687 aged document proposals and an unchecked proposal gate; null when unreadable. */
-  knowledgeProposals?: KnowledgeProposalAttentionInput | null;
+  knowledgeProposals?: Parameters<typeof knowledgeProposalAttentionItems>[0];
   /** A Git index lock no Git command holds; every Lervo commit fails until the owner removes it. */
   staleGitIndexLock?: StaleGitIndexLock | null;
   /** The room routing state files the resident core could not read and set aside. */
