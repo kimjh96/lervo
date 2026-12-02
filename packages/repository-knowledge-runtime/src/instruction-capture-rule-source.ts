@@ -3,6 +3,7 @@
 // wording that the independent check agreed with. The owner's sentences behind a rule stay on this
 // Mac while the rule lives, in a private, Git-ignored file; events, rule files, and exports never
 // carry them. A rule with no such file has no confirmed source on this Mac.
+import { rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { ownerSaid, ownerSentences } from "@lervo/repository-knowledge";
@@ -115,4 +116,10 @@ export async function readRuleSource(root: string, ruleId: string): Promise<Rule
   if (!RULE_ID.test(ruleId)) return null;
   const record = await readPrivate(resolve(root, RULE_SOURCE_ROOT, `${ruleId}.json`));
   return valid(record) && record.ruleId === ruleId ? record : null;
+}
+
+/** Forgets who said a rule once it is retired; Git history keeps the rule itself. */
+export async function forgetRuleSource(root: string, ruleId: string): Promise<void> {
+  if (!RULE_ID.test(ruleId)) return;
+  await rm(resolve(root, RULE_SOURCE_ROOT, `${ruleId}.json`), { force: true });
 }

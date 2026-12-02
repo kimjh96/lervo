@@ -196,6 +196,7 @@ export {
   type OwnerTurn,
 } from "./instruction-capture-owner-turn.js";
 export {
+  forgetRuleSource,
   readRuleSource,
   recordRuleSource,
   type RuleSentenceLabel,
