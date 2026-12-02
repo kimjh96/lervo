@@ -213,14 +213,12 @@ export function Composer(props: ComposerProps) {
  */
 type ReplyFailure = CommandFailure | { readonly id: string; readonly code: string };
 
-/** How many commands failed under any reply card, so each failure's line is its own. */
-let failures = 0;
-
 /** A sending or stopping that failed, with the code and parameters it opens to. */
 function commandFailure(message: { id: string }, error: unknown): CommandFailure {
   const parameters = error instanceof RequestFailure ? error.parameters : {};
-  failures += 1;
-  return { id: message.id, code: failureCode(error), parameters, serial: failures };
+  // As message numbers are drawn: `getRandomValues` works where `randomUUID` needs a secure origin.
+  const key = crypto.getRandomValues(new Uint32Array(2)).join("-");
+  return { id: message.id, code: failureCode(error), parameters, key };
 }
 
 /**
@@ -242,7 +240,7 @@ function ReplyAlert(props: { alert: ReplyFailure | null; notice: MessageDescript
         )
       ) : "parameters" in alert ? (
         // Each failure starts closed, also when the one before it was opened.
-        <FailureLine key={alert.serial} failure={alert} />
+        <FailureLine key={alert.key} failure={alert} />
       ) : (
         <InlineAlert size="meta">
           <FormattedMessage id={alert.id} values={{ code: alert.code }} />

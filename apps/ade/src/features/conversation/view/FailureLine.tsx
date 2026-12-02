@@ -10,8 +10,8 @@ export interface CommandFailure {
   readonly id: string;
   readonly code: string;
   readonly parameters: Readonly<Record<string, string | number | boolean>>;
-  /** Tells this failure from an earlier one of the same command, whose line starts closed again. */
-  readonly serial: number;
+  /** Tells this failure from an earlier one of the same command, so its line starts closed. */
+  readonly key: string;
 }
 
 /**
