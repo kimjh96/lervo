@@ -21,6 +21,7 @@ import {
 } from "./decisions";
 import { coalescedReload } from "./reloading";
 import { useWorkspaceStore } from "./store";
+import type { SessionActivity } from "./types";
 
 /** Formats a notification from the catalog. */
 export type NotificationText = (
@@ -138,7 +139,10 @@ function status(
   const store = useWorkspaceStore.getState();
   const next = message.status;
   const previous = store.statuses[message.sessionId];
-  useWorkspaceStore.setState({ statuses: { ...store.statuses, [message.sessionId]: next } });
+  useWorkspaceStore.setState({
+    statuses: { ...store.statuses, [message.sessionId]: next },
+    activities: activitiesAfter(store.activities, message.sessionId, message.activity),
+  });
   // A session the list does not know, such as an agent's that joined a conversation or one in a
   // conversation an agent started, refreshes the list once, which then names it.
   const known = store.workspaces.some(
@@ -163,4 +167,23 @@ function status(
   if (kind === null) return;
   const text = input.text(kind, workspace.title ?? workspace.branch);
   input.notifier.notify(text.title, text.body);
+}
+
+/**
+ * The activities after a session's status: its new activity, or none when the status carries none,
+ * so a resting session never shows its last one. Unchanged activities stay the same object.
+ */
+function activitiesAfter(
+  activities: Readonly<Record<string, SessionActivity>>,
+  sessionId: string,
+  activity: SessionActivity | undefined,
+): Readonly<Record<string, SessionActivity>> {
+  if (activity === undefined) {
+    if (!Object.hasOwn(activities, sessionId)) return activities;
+    const { [sessionId]: _cleared, ...rest } = activities;
+    return rest;
+  }
+  return JSON.stringify(activities[sessionId]) === JSON.stringify(activity)
+    ? activities
+    : { ...activities, [sessionId]: activity };
 }

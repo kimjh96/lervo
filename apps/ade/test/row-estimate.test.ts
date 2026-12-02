@@ -23,3 +23,18 @@ describe("a row's estimated height", () => {
     expect(estimatedRowHeight(reply(`${"a".repeat(180)}\n\nShort.`))).toBe(20 + 50 + 12 + 25);
   });
 });
+
+describe("an item that shows nothing", () => {
+  it("is estimated to keep no room", () => {
+    expect(
+      estimatedRowHeight({
+        kind: "lervo_notice",
+        itemId: "n1",
+        createdAtMs: 1,
+        state: "complete",
+        code: "context_compacted",
+        parameters: { trigger: "auto" },
+      }),
+    ).toBe(0);
+  });
+});
