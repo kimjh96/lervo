@@ -14,6 +14,7 @@
     "bundle": "node scripts/bundle-app.mjs",
     "generate": "node scripts/build-tokens.mjs && node scripts/build-catalog.mjs",
     "test": "vitest run --root ../.. apps/ade",
+    "test:layout": "node scripts/check-layout.mjs",
     "catalog": "vite --config vite.catalog.config.ts"
   },
   "dependencies": {
@@ -33,6 +34,7 @@
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.0",
+    "playwright-core": "1.64.1",
     "vite": "8.3.8"
   }
 }

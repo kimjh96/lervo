@@ -1,0 +1,179 @@
+// The layout check (Lervo ADE rooms, "The working line"). It builds the page of `harness/layout`,
+// opens it in a headless WebKit, and checks what only a real layout shows: the working line unfolds
+// when the window widens, an opened list stays open while an agent's activity changes, and the row
+// keeps one height. Fonts differ between machines, so no check names a width in pixels.
+//
+//   pnpm exec playwright-core install webkit
+//   node scripts/check-layout.mjs
+/* global document, getComputedStyle, requestAnimationFrame -- handed to the page */
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { buildPage, serve, webkit } from "./harness-page.mjs";
+
+const HEIGHT = 900;
+const NARROW = 220;
+const WIDE = 1600;
+const ROW = '[role="status"] + div';
+const CHIP = `${ROW} > span:not([aria-hidden]) button[aria-label]`;
+const PART = `${ROW} > span:not([aria-hidden]) button:not([aria-label])`;
+const LIST = '[role="region"]';
+
+/** Waits until the page has laid out and painted what changed. */
+const settle = (page) =>
+  page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+
+const show = async (page, scene) => {
+  await page.evaluate((shown) => globalThis.__layout.show(shown), scene);
+  await settle(page);
+};
+
+const resize = async (page, width) => {
+  await page.setViewportSize({ width, height: HEIGHT });
+  await settle(page);
+};
+
+/** The row's shown words, without the stages laid out only to measure. */
+const words = (page) =>
+  page.evaluate((selector) => {
+    const row = document.querySelector(selector).cloneNode(true);
+    for (const hidden of row.querySelectorAll('[aria-hidden="true"]')) hidden.remove();
+    return row.textContent;
+  }, ROW);
+
+const lists = (page) => page.locator(LIST).count();
+
+/** Waits for a list to finish opening or closing. */
+const listsBecome = (page, count) =>
+  page.waitForFunction(
+    ([selector, wanted]) => document.querySelectorAll(selector).length === wanted,
+    [LIST, count],
+    { timeout: 5000 },
+  );
+
+const checks = {
+  "the line folds in a narrow window and unfolds when the window widens": async (page) => {
+    for (const background of [0, 3]) {
+      await resize(page, WIDE);
+      await show(page, { agents: 0 });
+      await show(page, { agents: 8, background });
+      const full = await words(page);
+      await resize(page, NARROW);
+      const folded = await words(page);
+      assert.notEqual(folded, full, `with ${background} in the background it folds`);
+      await resize(page, WIDE);
+      assert.equal(await words(page), full, `with ${background} in the background it unfolds`);
+    }
+  },
+
+  "an open list stays open, and its chip in place, while an activity changes": async (page) => {
+    for (const agents of [2, 3, 4]) {
+      await resize(page, NARROW);
+      await show(page, { agents: 0 });
+      await show(page, { agents });
+      assert.equal(await page.locator(CHIP).count(), 1, `${agents} agents fold into a chip`);
+      await page.locator(CHIP).click();
+      await listsBecome(page, 1);
+      const missing = await page.evaluate(
+        ([chip, scene]) =>
+          new Promise((done) => {
+            let left = 20;
+            let frames = 0;
+            const look = () => {
+              if (document.querySelector(chip) === null) frames += 1;
+              if ((left -= 1) === 0) done(frames);
+              else requestAnimationFrame(look);
+            };
+            globalThis.__layout.show(scene);
+            look();
+          }),
+        [CHIP, { agents, changed: true }],
+      );
+      assert.equal(missing, 0, `${agents} agents: no frame loses the chip`);
+      assert.equal(await page.locator(CHIP).getAttribute("aria-expanded"), "true");
+      assert.equal(await lists(page), 1, `${agents} agents: the list stays open`);
+    }
+  },
+
+  "the list closes when its chip goes, and does not open again by itself": async (page) => {
+    await resize(page, NARROW);
+    await show(page, { agents: 0 });
+    await show(page, { agents: 3 });
+    await page.locator(CHIP).click();
+    await listsBecome(page, 1);
+    await resize(page, WIDE);
+    assert.equal(await page.locator(CHIP).count(), 0, "a wide line names everyone");
+    await listsBecome(page, 0);
+    await resize(page, NARROW);
+    assert.equal(await page.locator(CHIP).getAttribute("aria-expanded"), "false");
+    assert.equal(await lists(page), 0);
+  },
+
+  "one list is open at a time": async (page) => {
+    await resize(page, WIDE);
+    await show(page, { agents: 0 });
+    await show(page, { agents: 8, background: 2 });
+    await page.locator(CHIP).click();
+    await listsBecome(page, 1);
+    await page.locator(PART).click();
+    await page.locator(`${PART}[aria-expanded="true"]`).waitFor({ timeout: 5000 });
+    await listsBecome(page, 1);
+    assert.equal(await page.locator(CHIP).getAttribute("aria-expanded"), "false");
+    await page.keyboard.press("Escape");
+    await listsBecome(page, 0);
+  },
+
+  "the row keeps one height at any count and width": async (page) => {
+    const heights = new Set();
+    for (const width of [NARROW, 700, WIDE])
+      for (const agents of [1, 2, 3, 5, 8])
+        for (const background of [0, 2]) {
+          await resize(page, width);
+          await show(page, { agents, background });
+          heights.add(
+            await page.evaluate(
+              (selector) => getComputedStyle(document.querySelector(selector)).height,
+              ROW,
+            ),
+          );
+        }
+    assert.equal(heights.size, 1, `heights: ${[...heights].join(", ")}`);
+  },
+};
+
+const directory = mkdtempSync(join(tmpdir(), "lervo-layout-"));
+let failed = 0;
+try {
+  await buildPage("layout", directory);
+  const site = await serve(directory);
+  const browser = await (await webkit()).launch();
+  try {
+    for (const [name, check] of Object.entries(checks)) {
+      const page = await browser.newPage({ viewport: { width: WIDE, height: HEIGHT } });
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(String(error)));
+      try {
+        await page.goto(site.url);
+        await page.waitForFunction(() => globalThis.__layout !== undefined);
+        await check(page);
+        assert.deepEqual(errors, []);
+        process.stdout.write(`ok      ${name}\n`);
+      } catch (error) {
+        failed += 1;
+        process.stdout.write(`FAILED  ${name}\n        ${error.message}\n`);
+      } finally {
+        await page.close();
+      }
+    }
+  } finally {
+    await browser.close();
+    site.close();
+  }
+} finally {
+  rmSync(directory, { recursive: true, force: true });
+}
+process.exitCode = failed === 0 ? 0 : 1;

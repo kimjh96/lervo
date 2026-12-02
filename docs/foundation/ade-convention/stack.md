@@ -20,6 +20,7 @@ This part of the [Lervo ADE convention](../ade-convention.md) records the techno
 | Localization          | FormatJS (`react-intl`) with catalogs compiled to ASTs               | ICU messages without a runtime parser; Vite aliases the parser to its stub    |
 | Markdown              | `marked`'s lexer, rendered to React elements without HTML strings    | Chosen in S1.6c by measurement: the smallest bundle and the fastest parse     |
 | Code highlighting     | None yet; code shows in the mono face                                | Added by measurement when a scenario needs it                                 |
+| Layout tests          | `playwright-core` and its WebKit, for development only               | Checks a real layout in CI; the app bundles no browser engine                 |
 
 ## Session host
 

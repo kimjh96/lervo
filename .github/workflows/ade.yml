@@ -64,3 +64,27 @@ jobs:
           tool: cargo-deny@0.22.0
       - name: Check the ADE
         run: pnpm ade:check
+
+  # A real layout in WebKit, in its own job, so the browser's install never slows the other checks.
+  layout:
+    name: ADE layout
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22.13.0
+          package-manager-cache: false
+      - name: Set up pnpm
+        uses: pnpm/action-setup@d15e628ca66d93ee5f352c71671a7bc6a97af5c9 # v6.0.8
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Install WebKit
+        run: pnpm --filter @lervo/ade exec playwright-core install --with-deps webkit
+      - name: Check the layout
+        run: pnpm --filter @lervo/ade run test:layout
