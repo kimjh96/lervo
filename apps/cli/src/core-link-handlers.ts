@@ -67,7 +67,7 @@ export interface CoreLinkHandlers {
   /** The app said whether the message's agent got it: only then are its words a rule candidate. */
   settleOwnerWords?(message: {
     readonly messageId: string;
-    readonly given: boolean;
+    readonly outcome: "written" | "returned" | "unknown";
   }): Promise<void>;
   /** The agents an owner's turn goes to (Lervo ADE rooms, "Routing"). */
   routeRoom?(arguments_: Record<string, unknown>): Promise<{ agents: string[] }>;

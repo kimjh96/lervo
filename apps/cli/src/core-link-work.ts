@@ -68,11 +68,9 @@ export class CoreLinkWork {
   ): Promise<boolean> {
     const known = await pass();
     if (messageId.startsWith("msg_") && this.handlers.settleOwnerWords !== undefined)
-      await this.handlers
-        .settleOwnerWords({ messageId, given: outcome === "written" })
-        .catch(() => {
-          if (sessionId !== null) this.notices.add(sessionId, "owner_words_unsaved", undefined);
-        });
+      await this.handlers.settleOwnerWords({ messageId, outcome }).catch(() => {
+        if (sessionId !== null) this.notices.add(sessionId, "owner_words_unsaved", undefined);
+      });
     return known;
   }
 

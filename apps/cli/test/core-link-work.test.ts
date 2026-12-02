@@ -299,9 +299,9 @@ describe("the core link and work records (ADR-0700)", () => {
       { ...report, deliveryId: TURN.deliveryId, outcome: "written" },
     ]);
     expect(settled).toEqual([
-      { messageId: first, given: false },
-      { messageId: second, given: true },
-      { messageId: third, given: false },
+      { messageId: first, outcome: "returned" },
+      { messageId: second, outcome: "written" },
+      { messageId: third, outcome: "unknown" },
     ]);
   });
 
