@@ -271,7 +271,7 @@ describe("the forge observation file", () => {
     ]);
   });
 
-  it("folds the markers that read when one does not, and leaves the bad one", async () => {
+  it("recovers a marker that does not read as an unreadable log is, and folds the others", async () => {
     const path = await file();
     const directory = forgeObservationMarkersDirectory(path);
     await leaveForgeObservationMarker(path, {
@@ -281,13 +281,16 @@ describe("the forge observation file", () => {
     await writeFile(join(directory, "1-bad.json"), JSON.stringify({ phase: "start" }), {
       mode: 0o600,
     });
+    // Until a write recovers it, readers see the log as unreadable.
+    expect(await readForgeObservations(path, now)).toBeNull();
     await keepForgeHookRecordsAfter(path, null, now);
     const stored = JSON.parse(await readFile(path, "utf8")) as {
       observations: ForgeObservation[];
     };
     expect(stored.observations).toHaveLength(1);
-    expect(await readdir(directory)).toEqual(["1-bad.json"]);
-    // Readers still see the log as unreadable while the bad marker is there.
-    expect(await readForgeObservations(path, now)).toBeNull();
+    // The bad marker went, and the watermark moved to now, as for a replaced log.
+    expect(await readdir(directory)).toEqual([]);
+    const recovered = await readForgeObservations(path, now);
+    expect(recovered?.hookEvictedThrough).toBe(now.toISOString());
   });
 });

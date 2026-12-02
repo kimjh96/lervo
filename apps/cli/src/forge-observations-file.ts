@@ -77,23 +77,22 @@ interface MarkerFile {
 
 /**
  * The markers left beside the log, and whether any could not be read: an unreadable marker, or a
- * directory that does not list, makes the log unreadable to readers, while a write still folds the
- * markers that do read.
+ * directory that does not list, makes the log unreadable to readers until a write recovers it.
  */
 async function readMarkerFiles(
   path: string,
   now: Date,
-): Promise<{ markers: MarkerFile[]; unreadable: boolean }> {
+): Promise<{ markers: MarkerFile[]; unreadable: boolean; unreadableFiles: string[] }> {
   const directory = forgeObservationMarkersDirectory(path);
   let names: string[];
   try {
     names = await readdir(directory);
   } catch (error) {
     const absent = (error as NodeJS.ErrnoException).code === "ENOENT";
-    return { markers: [], unreadable: !absent };
+    return { markers: [], unreadable: !absent, unreadableFiles: [] };
   }
   const markers: MarkerFile[] = [];
-  let unreadable = false;
+  const unreadableFiles: string[] = [];
   for (const name of names.filter((entry) => entry.endsWith(".json") && !entry.startsWith("."))) {
     const file = resolve(directory, name);
     const read = await readPrivateJsonFile(file, MAX_MARKER_BYTES);
@@ -102,13 +101,13 @@ async function readMarkerFiles(
     if (read.status === "absent") continue;
     const marker = read.status === "read" ? parseForgeObservationMarker(read.value) : null;
     if (marker === null) {
-      unreadable = true;
+      unreadableFiles.push(file);
       continue;
     }
     const expired = now.getTime() - Date.parse(marker.occurredAt) > FORGE_OBSERVATION_AGE_MS;
     markers.push({ file, marker, expired });
   }
-  return { markers, unreadable };
+  return { markers, unreadable: unreadableFiles.length > 0, unreadableFiles };
 }
 
 /**
@@ -178,12 +177,18 @@ function updateForgeObservations(
 ): Promise<void> {
   return withPrivateFileLock(path, async () => {
     // A replaced file lost every record it held: the watermark covers all of them.
-    const log = (await readStoredObservations(path)) ?? {
+    const stored = (await readStoredObservations(path)) ?? {
       ...EMPTY_FORGE_OBSERVATION_LOG,
       hookEvictedThrough: now.toISOString(),
     };
-    // A marker that does not read stays for a person to remove; the others still fold.
-    const abandoned = (await readMarkerFiles(path, now)).markers.filter(
+    const read = await readMarkerFiles(path, now);
+    // A marker that does not read is recovered as an unreadable log is: it goes, and the
+    // watermark moves to now, so no comment of the shared account from before it is anyone's.
+    const log =
+      read.unreadableFiles.length === 0
+        ? stored
+        : { ...stored, hookEvictedThrough: now.toISOString() };
+    const abandoned = read.markers.filter(
       ({ marker }) => now.getTime() - Date.parse(marker.occurredAt) > MARKER_ABANDONED_MS,
     );
     const windows = abandoned
@@ -191,8 +196,12 @@ function updateForgeObservations(
       .map(({ marker }) => forgeObservationMarkerWindow(marker));
     const kept = retainForgeObservations(change(log), [...added, ...windows], now);
     await writePrivateJsonFile(path, { schemaVersion: 1, ...kept });
-    // Folded markers live on in the log; expired ones hide nothing. Both files go.
-    await Promise.all(abandoned.map(({ file }) => clearForgeObservationMarker(file)));
+    // Folded markers live on in the log; expired ones hide nothing. All of these files go.
+    await Promise.all(
+      [...abandoned.map(({ file }) => file), ...read.unreadableFiles].map(
+        clearForgeObservationMarker,
+      ),
+    );
   });
 }
 
