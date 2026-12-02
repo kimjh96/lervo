@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { defaultRepositoryRegistryPath } from "@lervo/repository-registry";
@@ -228,7 +228,7 @@ async function prepareHostService(ports: KnowledgeHostServicePorts): Promise<Pre
   );
   const targetPath = runtimeServiceTargetPath(identity, ports.homeDirectory) as string;
   const installed = await readInstalled(targetPath);
-  if (ownedElsewhere(status.loadedFrom, targetPath, installed, definition))
+  if (await ownedElsewhere(status.loadedFrom, targetPath, installed, definition))
     return notApplicable("host_service_owned_elsewhere", counts, "lervo_debt", [
       {
         code: "host_service_owned_elsewhere",
@@ -302,17 +302,29 @@ async function prepareHostService(ports: KnowledgeHostServicePorts): Promise<Pre
  * copy of Lervo upgraded under another home or state directory then stops, replaces, or disables
  * nothing of it. False when it is this state's, or when nothing says otherwise.
  */
-function ownedElsewhere(
+async function ownedElsewhere(
   loadedFrom: string | null | undefined,
   targetPath: string,
   installed: Buffer | null,
   definition: string,
-): boolean {
-  if (loadedFrom != null && resolve(loadedFrom) !== resolve(targetPath)) return true;
+): Promise<boolean> {
+  if (loadedFrom != null && (await truePath(loadedFrom)) !== (await truePath(targetPath)))
+    return true;
   if (installed === null) return false;
   const theirs = configArgument(installed.toString("utf8"));
   const ours = configArgument(definition);
   return theirs !== null && ours !== null && theirs !== ours;
+}
+
+/** A path with its links resolved; what is not there yet is named through its nearest directory. */
+async function truePath(path: string): Promise<string> {
+  const absolute = resolve(path);
+  const parent = dirname(absolute);
+  try {
+    return await realpath(absolute);
+  } catch {
+    return parent === absolute ? absolute : resolve(await truePath(parent), basename(absolute));
+  }
 }
 
 /** The config argument as the renderer wrote it: a plist string, or a quoted systemd word. */

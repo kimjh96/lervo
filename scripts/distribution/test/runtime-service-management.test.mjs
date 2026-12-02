@@ -1158,6 +1158,29 @@ describe("runtime user service management", () => {
     },
   );
 
+  it("takes a job loaded through a link to this home for this home's own", async () => {
+    const value = await fixture("launchd", "hub");
+    const linked = `${value.root}-link`;
+    await symlink(value.root, linked);
+    roots.push(linked);
+    const target = resolve(value.root, "Library/LaunchAgents/com.lervo.hub.plist");
+    await mkdir(resolve(target, ".."), { recursive: true });
+    await writeFile(target, await readFile(value.definition), { mode: 0o600 });
+    const throughLink = resolve(linked, "Library/LaunchAgents/com.lervo.hub.plist");
+    const runCommand = async (command, args) =>
+      command === "launchctl" && args[0] === "print"
+        ? { exitCode: 0, stdout: `\tpath = ${throughLink}\n\tstate = running\n` }
+        : { exitCode: 0 };
+    await expect(
+      manageRuntimeService(value.writeArgs("install"), {
+        platform: "darwin",
+        homeDirectory: value.root,
+        uid: 501,
+        runCommand,
+      }),
+    ).resolves.toMatchObject({ change: "unchanged" });
+  });
+
   it("reports where launchd loaded the job from", async () => {
     const value = await fixture("launchd", "hub");
     const target = resolve(value.root, "Library/LaunchAgents/com.lervo.hub.plist");

@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
-import { chmod, lstat, mkdir, open, readFile, rename, unlink } from "node:fs/promises";
+import { chmod, lstat, mkdir, open, readFile, realpath, rename, unlink } from "node:fs/promises";
 import { homedir } from "node:os";
-import { isAbsolute, resolve } from "node:path";
+import { basename, dirname, isAbsolute, resolve } from "node:path";
 
 import {
   createRuntimeServiceDefinition,
@@ -339,11 +339,25 @@ async function refuseServiceLoadedElsewhere(input, context) {
   if (input.manager !== "launchd") return;
   const { loadedFrom } = await serviceStatus(input, context);
   if (loadedFrom === undefined || loadedFrom === null) return;
-  if (resolve(loadedFrom) === resolve(context.target)) return;
+  if ((await truePath(loadedFrom)) === (await truePath(context.target))) return;
   fail(
     "service_owned_elsewhere",
     `The service manager runs this service from another definition (${loadedFrom}); it is left alone.`,
   );
+}
+
+/**
+ * A path with its links resolved, so a home reached through a link names the same file. What is
+ * not there yet is named through the nearest directory that is.
+ */
+async function truePath(path) {
+  const absolute = resolve(path);
+  const parent = dirname(absolute);
+  try {
+    return await realpath(absolute);
+  } catch {
+    return parent === absolute ? absolute : resolve(await truePath(parent), basename(absolute));
+  }
 }
 
 async function observedServiceStatus(input, context) {

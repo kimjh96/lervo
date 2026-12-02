@@ -1,4 +1,4 @@
-import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 
@@ -206,6 +206,14 @@ describe("host resident service stage", () => {
       disposition: "safe_apply",
       action: "install",
     });
+    // Also when launchd names it through a link to this home.
+    const linked = `${host.home}-link`;
+    await symlink(host.home, linked);
+    directories.push(linked);
+    Object.assign(host.status, {
+      loadedFrom: resolve(linked, "Library", "LaunchAgents", "com.lervo.knowledge.host.plist"),
+    });
+    expect(await inspectHostResidentService(host.ports)).toMatchObject({ action: "install" });
   });
 
   it("replaces an installed definition that froze an old provider directory into PATH", async () => {
