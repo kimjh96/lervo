@@ -1,6 +1,3 @@
-import type { CapturedWakePorts } from "./captured-wake.js";
-import type { EventResumePorts } from "./event-resume.js";
-import type { CommitmentNotice } from "./commitment-notices.js";
 import type {
   HostedDecodedContent,
   HostedStreamDecoder,
@@ -79,15 +76,6 @@ export interface CoreLinkHandlers {
   pendingStarts?(agentId: string): Promise<readonly PendingStart[]>;
   /** The work agents send to other conversations (ADR-0657, ADR-0698). */
   roomSends?: RoomSends;
-  /** Takes the `Stop` gate's notices of an agent's session in a conversation (ADR-0696). */
-  takeCommitmentNotices?(
-    agentId: string,
-    workspaceId: string | null,
-  ): Promise<readonly CommitmentNotice[]>;
-  /** Event resume's ports but delivery, which the room link gives (ADR-0696 part 2). */
-  eventResume?: Omit<EventResumePorts, "deliver"> & { readonly launches: string };
-  /** The captured-commitment wake's ports but delivery and turn state, from the room link. */
-  capturedWake?: Omit<CapturedWakePorts, "deliver" | "running"> & { readonly launches: string };
   /** Keeps a room's records in its repository (schema 15); it never throws. */
   recordRoomEvents?(repositoryRoot: string, events: readonly RoomEvent[]): Promise<unknown>;
   /** Writes an agent's note after a turn a mention delivered (schema 16); it never throws. */

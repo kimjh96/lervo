@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_5e80299f1c1ae10b000f2676"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A forge observation handler that ran past a minute removes the window a write already folded from its marker, so its record no longer sits beside a 7-day unattributed window."

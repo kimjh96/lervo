@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
-import { sha256, type AgentMemoryEntry, type AgentMemoryWait } from "@lervo/repository-knowledge";
+import { sha256 } from "@lervo/repository-knowledge";
 import { readAgentMemory, recordAgentMemory } from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -130,7 +130,7 @@ async function agentRepository() {
     "--anchor",
     "pr:o/r#888",
     "--closes-on",
-    "pr:o/r#888",
+    "tag:v0.78.0",
   ]);
   return root;
 }
@@ -172,58 +172,6 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
       recorded.find((delivery) => delivery.trigger === "tool_call" && "loadedMemory" in delivery),
     ).toMatchObject({ loadedMemory: [expect.objectContaining({ form: "text" })] });
     expect(recorded.every((delivery) => delivery.agentId === agentId)).toBe(true);
-  });
-
-  it("names a wait two agents hold after an unfinished hand-off, with its reason", async () => {
-    const root = await agentRepository();
-    const hired = io(root);
-    expect(
-      await runAgentCommand(["hire", "--role", "developer", "--write", "--json"], hired.value),
-      hired.stderr.join(""),
-    ).toBe(0);
-    const giver = (JSON.parse(hired.stdout.join("")) as { agentId: string }).agentId;
-    const receiver = agentId;
-    // `hand` wrote the receiver's commitment with the giver's wait, and its second write failed:
-    // the giver's commitment stays, with no `decision` naming the receiver.
-    const wait: AgentMemoryWait = {
-      event: "tag_published",
-      anchor: { kind: "tag", name: "v9.9.9" },
-      fromAgentId: null,
-      conversationId: null,
-      since: "2026-12-01T10:00:00.000Z",
-    };
-    const held = (owner: string): AgentMemoryEntry => ({
-      schemaVersion: 1,
-      agentId: owner,
-      workspaceId: here,
-      subject: "release/v9.9.9",
-      kind: "commitment",
-      text: "Publish the release once the tag is pushed.",
-      scope: { paths: [], actions: [] },
-      source: { origin: "agent_record", sessionDigest: null, workDigest: null, evidence: [] },
-      anchors: [],
-      closesOn: [],
-      waitsOn: wait,
-      level: "agent",
-      recordedAt: "2026-12-01T10:00:00.000Z",
-    });
-    const storage = await openKnowledgeStoreStorage(root);
-    try {
-      for (const owner of [giver, receiver])
-        await recordAgentMemory(storage, {
-          entry: held(owner),
-          checkEvidence: async () => ({ verdict: "verified" }),
-        });
-    } finally {
-      await storage.close();
-    }
-    // The hooks' session is the receiver's, by its launch record.
-    await launchSession(hookSession, receiver);
-    servedBy(null);
-    const start = (await sessionStart(root, "startup")).hookSpecificOutput!.additionalContext!;
-    expect(start).toContain(
-      "commitment release/v9.9.9 (waiting on tag_published v9.9.9, unchecked: handoff_incomplete)",
-    );
   });
 
   it("recalls on a served prompt as the session's own agent", async () => {

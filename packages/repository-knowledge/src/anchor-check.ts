@@ -21,37 +21,7 @@ export type Anchor =
   | { readonly kind: "tag"; readonly name: string; readonly commit?: string }
   | { readonly kind: "file"; readonly path: string; readonly sha256: string };
 
-/**
- * The checks on one commit of a pull request (ADR-0696, `ci_completed`): the anchor's `commit`
- * when it names one, else the pull request's current head. Absent until a probe reads checks.
- */
-export interface PullRequestCiSummary {
-  /** The commit the checks ran on. */
-  readonly headSha: string;
-  /** How many checks the forge reports on it; none yet right after a push. */
-  readonly checkCount: number;
-  /** Whether every check finished, passed or failed. */
-  readonly allCompleted: boolean;
-  /** Once all finished: `failure` if any did not pass, else `success`; null before. */
-  readonly conclusion: "success" | "failure" | null;
-}
-
-/** A pull request as the forge reports it now. */
-export interface PullRequestNow {
-  readonly state: "open" | "merged" | "closed";
-  readonly head: string;
-  readonly mergeCommit?: string;
-  /** Whether the commit the anchor named is on the pull request's branch; null when not asked. */
-  readonly commitOnBranch: boolean | null;
-  /**
-   * The checks on the commit a `ci_completed` wait names. Read for an open pull request only, so
-   * absent otherwise; null when the forge does not know the commit, as after a force-push.
-   */
-  readonly ci?: PullRequestCiSummary | null;
-}
-
 export type AnchorNow =
-  | { readonly kind: "pull_request"; readonly pullRequest: PullRequestNow }
   | {
       readonly kind: "plan_item";
       readonly itemId: string;
@@ -62,14 +32,10 @@ export type AnchorNow =
   | { readonly kind: "tag"; readonly commit: string | null }
   | { readonly kind: "file"; readonly sha256: string | null };
 
-/**
- * Why a check did not finish. `forge_unavailable` means Lervo cannot use the forge here at all (no
- * `gh`, or no credentials), which the caller reports once rather than per anchor.
- */
+/** Why a check did not finish. Lervo asks no forge (ADR-0700), so a pull request is `forge_not_asked`. */
 export type UnverifiedReason =
   | "timeout"
-  | "forge_unreachable"
-  | "forge_unavailable"
+  | "forge_not_asked"
   | "ambiguous"
   | "not_found"
   | "over_limit"
@@ -90,24 +56,8 @@ export type AnchorState =
       readonly checkedAtMs: number;
     };
 
-/** A probe that could not answer, and why. */
-export class AnchorProbeError extends Error {
-  constructor(
-    readonly reason: "forge_unreachable" | "forge_unavailable",
-    options?: ErrorOptions,
-  ) {
-    super(reason, options);
-    this.name = "AnchorProbeError";
-  }
-}
-
-/** How the check reads live state. Each probe throws `AnchorProbeError` when it cannot answer. */
+/** How the check reads live state, all of it on this host. A probe that cannot answer throws. */
 export interface AnchorProbes {
-  /**
-   * The pull request numbered `number`, or null when the number is an issue or names nothing.
-   * `commit`, when given, is checked against the pull request's branch.
-   */
-  pullRequest(repository: string, number: number, commit?: string): Promise<PullRequestNow | null>;
   /** The plan items whose ID starts with `prefix`. */
   planItems(prefix: string): Promise<readonly PlanItem[]>;
   /** The commit the tag points at, or null when there is no such tag. */
@@ -210,17 +160,8 @@ export function anchorKey(anchor: Anchor): string {
 async function checkOne(anchor: Anchor, probes: AnchorProbes, now: () => number): Promise<Checked> {
   switch (anchor.kind) {
     case "pull_request": {
-      const pullRequest = await probes.pullRequest(anchor.repository, anchor.number, anchor.commit);
-      if (pullRequest === null)
-        return anchor.bare === true ? null : unverified(anchor, "not_found", now());
-      const named = anchor.commit;
-      const verdict =
-        pullRequest.state !== "open"
-          ? "closed"
-          : named === undefined || sameCommit(pullRequest.head, named)
-            ? "current"
-            : "moved";
-      return { verdict, anchor, now: { kind: "pull_request", pullRequest }, checkedAtMs: now() };
+      // Asking GitHub is not how Lervo learns anything (ADR-0700). A bare `#N` may be an issue.
+      return anchor.bare === true ? null : unverified(anchor, "forge_not_asked", now());
     }
     case "plan_item": {
       const items = await probes.planItems(anchor.itemId);
@@ -279,7 +220,6 @@ class ProbeTimeout extends Error {}
 
 function reasonOf(error: unknown): UnverifiedReason {
   if (error instanceof ProbeTimeout) return "timeout";
-  if (error instanceof AnchorProbeError) return error.reason;
   return "unreadable";
 }
 

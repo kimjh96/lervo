@@ -1,6 +1,5 @@
 import {
   assertHostedLaunchIntent,
-  HOSTED_OBSERVATION_HOOK_EVENTS,
   type HostedStreamDecoding,
   type HostedLaunch,
   type HostedLaunchIntent,
@@ -119,8 +118,6 @@ export const CLAUDE_HOSTED_ENVIRONMENT: Readonly<Record<string, string>> = {
 const TERMINAL_HOOK_TIMEOUT_SECONDS = 30;
 /** Seconds a pre-tool claim may hold a tool call: a served answer, then an in-process one. */
 const CLAIM_HOOK_TIMEOUT_SECONDS = 60;
-/** Seconds the post-tool observation may take: two bounded lookups, never the call's outcome. */
-const OBSERVE_HOOK_TIMEOUT_SECONDS = 15;
 
 /**
  * Claude Code's model aliases by tier. An alias always names the latest model of its line, so a
@@ -153,22 +150,10 @@ export function claudeSessionSettings(command: string, terminal?: HostedTerminal
               command: terminal?.claimCommand ?? terminalCommand,
               timeout: CLAIM_HOOK_TIMEOUT_SECONDS,
             }
-          : event.name === "PostToolUse"
-            ? {
-                type: "command",
-                command: terminal?.observeCommand ?? terminalCommand,
-                timeout: OBSERVE_HOOK_TIMEOUT_SECONDS,
-              }
-            : { type: "command", command: terminalCommand, timeout: TERMINAL_HOOK_TIMEOUT_SECONDS },
+          : { type: "command", command: terminalCommand, timeout: TERMINAL_HOOK_TIMEOUT_SECONDS },
       ],
     };
-    // The observation handler records a call's start and its end, and closes it on a failed end
-    // too, at each of those events the worktree's settings lack (ADR-0696 part 2).
-    const names =
-      event.name === "PostToolUse"
-        ? (terminal?.observeEvents ?? HOSTED_OBSERVATION_HOOK_EVENTS)
-        : [event.name];
-    for (const name of names) hooks[name] = [...(hooks[name] ?? []), handler];
+    hooks[event.name] = [...(hooks[event.name] ?? []), handler];
   }
   return `${JSON.stringify({ hooks }, null, 2)}\n`;
 }

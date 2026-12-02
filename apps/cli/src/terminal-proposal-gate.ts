@@ -85,18 +85,13 @@ export async function proposalContextBeforeTool(input: {
 }
 
 /**
- * The `Stop` answer once reconciliation and the commitment gate let the turn end: an offer refuses
- * this `Stop` so the agent sees it; an unchecked gate lets the turn end and says so.
+ * The `Stop` answer once reconciliation lets the turn end: an offer refuses this `Stop` so the agent
+ * sees it; an unchecked gate lets the turn end and says so.
  */
-export function proposalStopAnswer(
-  answer: ProposalOfferAnswer,
-  systemMessage: string | null,
-): { blockReason: string | null; systemMessage: string | null } {
+export function proposalStopAnswer(answer: ProposalOfferAnswer): {
+  blockReason: string | null;
+  systemMessage: string | null;
+} {
   if (answer.status === "offered") return { blockReason: answer.text, systemMessage: null };
-  if (answer.status === "unchecked")
-    return {
-      blockReason: null,
-      systemMessage: [systemMessage, answer.text].filter((line) => line !== null).join("\n\n"),
-    };
-  return { blockReason: null, systemMessage };
+  return { blockReason: null, systemMessage: answer.status === "unchecked" ? answer.text : null };
 }

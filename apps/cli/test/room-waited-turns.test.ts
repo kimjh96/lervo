@@ -156,21 +156,16 @@ describe("turns that wait for a busy session (Lervo ADE rooms, #734)", () => {
     const { router, busyCiel, mention } = room();
     const moved: AnchorState = {
       verdict: "moved",
-      anchor: { kind: "pull_request", repository: "o/r", number: 865, commit: "e8fb9354a" },
-      now: {
-        kind: "pull_request",
-        pullRequest: { state: "open", head: "ca2f5721c000", commitOnBranch: false },
-      },
+      anchor: { kind: "tag", name: "v0.78.0", commit: "e8fb9354a" },
+      now: { kind: "tag", commit: "ca2f5721c000" },
       checkedAtMs: 1,
     };
     router.checkAnchorsWith((messages) => Promise.resolve(messages.map(() => [moved])));
     busyCiel();
-    mention("s-elio", "@Ciel review PR #865 at `e8fb9354a`.");
+    mention("s-elio", "@Ciel review v0.78.0 at `e8fb9354a`.");
     const [batch] = await ended(router.observe("s-ciel", said("Done.")));
-    expect(batch?.text).toContain(
-      "Marks: names commit e8fb9354a, which is not the head of PR #865 and is no longer on its branch.",
-    );
-    expect(batch?.text).toContain("- PR #865: open, head ca2f5721c.");
+    expect(batch?.text).toContain("Marks: v0.78.0: at ca2f5721c.");
+    expect(batch?.text).toContain("- v0.78.0: at ca2f5721c.");
 
     const failing = room();
     failing.router.checkAnchorsWith(() => Promise.reject(new Error("probe crashed")));
