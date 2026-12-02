@@ -7,12 +7,12 @@ import {
   ownerStopped,
   ownerWrote,
   partyKey,
-  sameParty,
   shownResults,
   type WorkAgent,
   type WorkCall,
   type WorkLedger,
   type WorkRecord,
+  workOf,
   type WorkTurnEnding,
 } from "@lervo/repository-knowledge";
 
@@ -216,15 +216,7 @@ export class WorkRoom {
   async waitingForOwner(context: RoomContext): Promise<string[]> {
     if (context.repositoryRoot === undefined) return [];
     const ledger = await this.ports.ledger(context.repositoryRoot);
-    const party = partyOf(context);
-    return [...ledger.records.values()]
-      .filter((item) => item.state === "open" && item.with.kind === "owner")
-      .filter(
-        (item) =>
-          (item.stopped !== null && sameParty(item.stopped, party)) ||
-          sameParty(item.result === null ? item.worker : item.requester, party),
-      )
-      .map(ownerLine);
+    return workOf(ledger, partyOf(context)).waitingForOwner.map(ownerLine);
   }
 
   /**
