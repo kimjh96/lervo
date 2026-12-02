@@ -1,5 +1,11 @@
 import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
-import { ownerWrote, type WorkAgent } from "@lervo/repository-knowledge";
+import {
+  askWork,
+  assignWork,
+  OWNER,
+  ownerWrote,
+  type WorkAgent,
+} from "@lervo/repository-knowledge";
 import { capturePlanItem, moveWork } from "@lervo/repository-knowledge-runtime";
 import { describe, expect, it } from "vitest";
 
@@ -69,10 +75,64 @@ describe("the work a turn is shown (ADR-0700)", () => {
       wrote(storage, juno, 0);
       wrote(storage, juno, 1);
       expect(terminalWorkContextLines(storage, session(juno))).toEqual([
-        "Lervo work: 1 waits for your move (`lervo work list`).",
+        "Lervo work: 1 is yours (`lervo work list`).",
         `- pli_${"0".repeat(24)} "The owner's message 0": yours to do`,
       ]);
       expect(terminalWorkContextLines(storage, session(orin))).toEqual([]);
+    });
+  });
+
+  it("adds what waits for the owner to a turn the owner's message started, and to no other", async () => {
+    const { root, juno, orin } = await repository(22);
+    await opened(root, (storage) => {
+      wrote(storage, juno, 0);
+      const now = new Date().toISOString();
+      const by: WorkAgent = { kind: "agent", agentId: juno, workspaceId: CONVERSATION };
+      const itemId = `pli_${"a".repeat(24)}`;
+      const turnItemId = `pli_${"0".repeat(24)}`;
+      const work = { itemId, by, to: by, turnItemId, title: "Choose a name", doneWhen: "chosen" };
+      moveWork(storage, (ledger) => assignWork(ledger, { ...work, after: [], now }), { now });
+      moveWork(storage, (ledger) => askWork(ledger, { itemId, by, to: OWNER }), { now });
+      const waiting = [
+        "Waiting for the owner; take up what the owner's message answers with `lervo work return`:",
+        `- ${itemId} "Choose a name": it asks the owner`,
+      ];
+      const owner = terminalWorkContextLines(storage, session(juno), "Call it Parser.");
+      expect(owner.slice(-2)).toEqual(waiting);
+      for (const prompt of ["[Lervo room] From Orin (Reviewer):\nDone.", undefined])
+        expect(terminalWorkContextLines(storage, session(juno), prompt).join("\n")).not.toContain(
+          itemId,
+        );
+      expect(terminalWorkContextLines(storage, session(orin), "Call it Parser.")).toEqual([]);
+    });
+  });
+
+  it("says when its own work waits for other work", async () => {
+    const { root, juno, orin } = await repository(22);
+    await opened(root, (storage) => {
+      wrote(storage, juno, 0);
+      const now = new Date().toISOString();
+      const by: WorkAgent = { kind: "agent", agentId: juno, workspaceId: CONVERSATION };
+      const turnItemId = `pli_${"0".repeat(24)}`;
+      moveWork(
+        storage,
+        (ledger) =>
+          assignWork(ledger, {
+            itemId: `pli_${"a".repeat(24)}`,
+            by,
+            to: { ...by, agentId: orin },
+            turnItemId,
+            title: "Write it",
+            doneWhen: "written",
+            after: [],
+            now,
+          }),
+        { now },
+      );
+      expect(terminalWorkContextLines(storage, session(juno))).toEqual([
+        "Lervo work: 1 is yours (`lervo work list`).",
+        `- ${turnItemId} "The owner's message 0": waits for work under it`,
+      ]);
     });
   });
 
@@ -98,7 +158,7 @@ describe("the work a turn is shown (ADR-0700)", () => {
           ...(agentId === null ? {} : { sessionAgent: Promise.resolve(session(agentId)) }),
         })
       ).additionalContext;
-    expect(await context(juno)).toContain("Lervo work: 1 waits for your move");
+    expect(await context(juno)).toContain("Lervo work: 1 is yours");
     for (const other of [orin, null]) {
       const text = await context(other);
       expect(text).not.toContain("Lervo work:");

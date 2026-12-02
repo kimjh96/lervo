@@ -139,7 +139,7 @@ export async function prepareCompactTerminalPromptContext(input: {
             queryProjection,
             currentWorkstream,
             workstreamFreshness,
-            workLines: terminalWorkContextLines(storage, sessionAgent),
+            workLines: terminalWorkContextLines(storage, sessionAgent, input.prompt),
             projectId: storage.manifest.projectId,
           };
         } finally {

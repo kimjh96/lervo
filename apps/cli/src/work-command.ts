@@ -358,7 +358,9 @@ export async function runWorkCommand(
       if (action === "list") {
         const own = ownWork(readWorkLedger(storage), caller.agent);
         io.stdout(
-          json ? `${JSON.stringify({ schemaVersion: 1, ...own }, null, 2)}\n` : ownWorkText(own),
+          json
+            ? `${JSON.stringify({ schemaVersion: 1, ...own }, null, 2)}\n`
+            : ownWorkText(own, caller.agent),
         );
         return 0;
       }
