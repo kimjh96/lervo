@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 import {
+  findOwnerTurns,
   listQueuedInstructionCaptures,
   readUnreadTerminalTexts,
 } from "@lervo/repository-knowledge-runtime";
@@ -99,6 +100,10 @@ describe("the owner's words in an agent's session (ADR-0693 decision 2, ADR-0700
         addressedAgentId: agentId,
         messageId: number,
       }),
+    ]);
+    // An agent that records an owner rule quotes them, and only words the app numbered.
+    expect(await findOwnerTurns(root, ["Ask me before you merge anything."], new Date())).toEqual([
+      expect.objectContaining({ turn: "Ask me before you merge anything." }),
     ]);
   });
 

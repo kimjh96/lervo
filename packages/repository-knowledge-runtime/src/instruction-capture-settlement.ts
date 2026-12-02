@@ -127,6 +127,7 @@ async function materializeInstruction(input: {
     context: input.context,
     capture,
     instruction: assessment.durableInstruction,
+    replacedPaths: plan.replacedPaths,
     catalogEntries: catalog.semanticCatalog.canonicalInstructions.entries,
     sourceRevision: catalog.sourceSnapshotId,
   });

@@ -15,7 +15,7 @@ import { repositoryKnowledgeJobAdmission } from "./convergence-owner-fence.js";
 import { AGENT_MEMORY_QUEUE } from "./agent-memory-queue.js";
 import type { ConvergenceOwnerVerdict } from "./convergence-owner-verdict.js";
 import type { InstructionCandidateExchangeResult } from "./instruction-candidate-exchange.js";
-import { listQueuedInstructionCaptures } from "./instruction-capture-queue.js";
+import { listAssessableInstructionCaptures } from "./instruction-capture-queue.js";
 import { recordMaintenanceObservation } from "./maintenance-observation.js";
 import type { OwnerTurnCaptureWorkResult } from "./owner-turn-capture-work.js";
 import { readPracticeState } from "./practice-store.js";
@@ -58,7 +58,7 @@ const ACTIVE_PRACTICE_CANDIDATE_STATES = new Set([
  * work, an active candidate, or a generated skill whose daily usage is assessed here.
  */
 export async function nonOwnerCapturePending(root: string): Promise<boolean> {
-  if ((await listQueuedInstructionCaptures(root).catch(() => [])).length > 0) return true;
+  if ((await listAssessableInstructionCaptures(root).catch(() => [])).length > 0) return true;
   // ADR-0693: an agent's settled turn waits for its memory capture.
   if ((await readdir(resolve(root, AGENT_MEMORY_QUEUE)).catch(() => [])).length > 0) return true;
   const practice = await readPracticeState(root);

@@ -42,8 +42,13 @@ function containsExactCoordinate(text: string, value: string): boolean {
   let start = text.indexOf(value);
   while (start >= 0) {
     const before = start === 0 ? "" : text[start - 1]!;
-    const after = text[start + value.length] ?? "";
-    if (!/[A-Za-z0-9._/-]/u.test(before) && !/[A-Za-z0-9._/-]/u.test(after)) return true;
+    // A period that ends a sentence is not part of the value.
+    const after = text.slice(start + value.length, start + value.length + 2);
+    if (
+      !/[A-Za-z0-9._/-]/u.test(before) &&
+      (!/^[A-Za-z0-9._/-]/u.test(after) || /^\.(?:\s|$)/u.test(after))
+    )
+      return true;
     start = text.indexOf(value, start + 1);
   }
   return false;
@@ -123,6 +128,14 @@ export async function resolveGroundedRequest(input: {
   const allowedCoordinates = new Set(
     exactCoordinates.map((coordinate) => `${coordinate.kind}:${coordinate.value}`),
   );
+  // A path has no shape of its own to extract, so one the request states exactly is accepted.
+  const stated = [input.request, ...input.resolutionContext.priorTurns.map((turn) => turn.text)];
+  for (const coordinate of proposal.protocolCoordinates)
+    if (
+      coordinate.kind === "repository_path" &&
+      stated.some((text) => containsExactCoordinate(text, coordinate.value))
+    )
+      allowedCoordinates.add(`${coordinate.kind}:${coordinate.value}`);
   const currentWorkstreamContext = input.resolutionContext.currentWorkstream?.context;
   if (currentWorkstreamContext !== undefined) {
     for (const coordinate of proposal.protocolCoordinates) {

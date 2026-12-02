@@ -148,7 +148,7 @@ export async function runAgentMemoryPromoteCommand(
         ? `${JSON.stringify({ schemaVersion: 1, itemId, capture: queued }, null, 2)}\n`
         : queued.status === "queued" || queued.status === "already_queued"
           ? `Queued ${itemId} for owner-rule capture. The knowledge resident assesses it as a rule for every agent in its next cycle; if it finds no new rule in it, no rule appears, and the memory entry stays either way.\n`
-          : `Nothing was queued: ${"reason" in queued ? queued.reason : queued.status}.\n`,
+          : `Nothing was queued: ${queued.reason}.\n`,
     );
     return queued.status === "queued" || queued.status === "already_queued" ? 0 : 1;
   } catch (error) {

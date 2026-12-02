@@ -396,6 +396,38 @@ describe("typed semantic grounding", () => {
     ]);
   });
 
+  it.each([
+    ["stated", "Replace docs/instructions/generated/rule_a.md, and change nothing else.", true],
+    ["ending a sentence", "Replace docs/instructions/generated/rule_a.md.", true],
+    ["only part of a longer path", "Replace docs/instructions/generated/rule_a.md.bak now.", false],
+    ["never stated", "Replace the older rule.", false],
+  ])("accepts a repository path the request states: %s", async (_name, request, accepted) => {
+    const path = "docs/instructions/generated/rule_a.md";
+    const resolved = resolveGroundedRequest({
+      request,
+      resolutionContext: {
+        priorTurns: [],
+        currentWorkstream: null,
+        pendingAuthorityIds: [],
+        repositoryCondition: "current",
+      },
+      decisionContext: context,
+      resolver: {
+        providerId: "codex",
+        resolve: async ({ requestDigest }) =>
+          proposal({
+            requestDigest,
+            protocolCoordinates: [{ kind: "repository_path", value: path }],
+          }),
+      },
+    });
+    if (accepted)
+      await expect(resolved).resolves.toMatchObject({
+        proposal: { protocolCoordinates: [{ kind: "repository_path", value: path }] },
+      });
+    else await expect(resolved).rejects.toThrow("invented a protocol coordinate");
+  });
+
   it("rejects a protocol coordinate that is only a substring of a workstream coordinate", async () => {
     await expect(
       resolveGroundedRequest({
