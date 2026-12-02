@@ -9,7 +9,8 @@ use std::future::Future;
 use std::path::PathBuf;
 
 pub use crate::deliveries::{
-    CallSink, CoreCall, DeliveredTurn, RUNNING_SESSIONS, RoomDelivery, RunningTurns, TurnOutcome,
+    CallSink, CoreCall, DeliveredTurn, RUNNING_SESSIONS, RoomDelivery, Running, RunningTurns,
+    TurnOutcome,
 };
 use crate::signals::{BackgroundCounts, BackgroundTask, TurnActivity};
 use crate::status::SessionEvent;

@@ -12,6 +12,14 @@ use crate::{COMMAND_DEADLINE, CoreLink, DECODE_DEADLINE};
 /// The running sessions `turns.watch` names.
 const NAMED_RUNNING_TURNS: usize = 512;
 
+/// The sessions as the request names them.
+fn named(mut sessions: Vec<String>) -> Vec<String> {
+    sessions.sort();
+    sessions.dedup();
+    sessions.truncate(NAMED_RUNNING_TURNS);
+    sessions
+}
+
 impl CoreLink {
     /// Asks the resident process of `generation` to send its turns, when it advertised that it
     /// can: once per process and without holding up the answer that advertised it.
@@ -21,11 +29,11 @@ impl CoreLink {
         }
         let core = self.clone();
         tokio::spawn(async move {
-            let mut running = core.link.calls().running();
-            running.sort();
-            running.dedup();
-            running.truncate(NAMED_RUNNING_TURNS);
-            let request = json!({"kind": TURNS_WATCH, "running": running});
+            // A turn written after this reading is reported only once the process agreed, so the
+            // process never takes it for one that was cut off.
+            let now = core.link.calls().running();
+            let (running, unknown) = (named(now.turns), named(now.unknown));
+            let request = json!({"kind": TURNS_WATCH, "running": running, "unknown": unknown});
             let asked = core
                 .ask_on(request, COMMAND_DEADLINE, Some(generation), false)
                 .await;

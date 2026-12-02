@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use lervo_session_core::ports::{
     CommandOutcome, ConversationMode, Core, CoreCall, Launch, RUNNING_SESSIONS, RoomDelivery,
-    TurnOutcome,
+    Running, TurnOutcome,
 };
 use lervo_session_protocol::{HostMessage, Identifier};
 use serde_json::{Map, Value};
@@ -164,21 +164,22 @@ impl<C: Core> Host<C> {
         }
     }
 
-    /// Every session whose turn runs now. A terminal session does not say, so each that runs
-    /// counts.
-    pub(crate) fn running_turns(&self) -> Vec<String> {
-        let mut running = self.room.turns.running();
+    /// The sessions whose turn runs now. A terminal session does not say, so each that runs is
+    /// one of which nobody can tell.
+    pub(crate) fn running_turns(&self) -> Running {
         let registry = self.registry();
         let terminal =
-            |handle: &&SessionHandle| handle.mode == ConversationMode::Cli && handle.is_running();
-        for (session, _) in registry
+            |handle: &SessionHandle| handle.mode == ConversationMode::Cli && handle.is_running();
+        let unknown = registry
             .sessions
             .iter()
             .filter(|(_, handle)| terminal(handle))
-        {
-            running.push(session.as_str().to_owned());
+            .map(|(session, _)| session.as_str().to_owned())
+            .collect();
+        Running {
+            turns: self.room.turns.running(),
+            unknown,
         }
-        running
     }
 
     /// Tells every running session that the core answers.

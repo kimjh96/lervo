@@ -3,7 +3,7 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
-use lervo_session_core::ports::{CallSink, CoreCall, RoomDelivery, RunningTurns};
+use lervo_session_core::ports::{CallSink, CoreCall, RoomDelivery, Running, RunningTurns};
 
 use crate::changes::Changes;
 
@@ -41,11 +41,10 @@ impl Calls {
         let _ = self.sink.set(sink);
     }
 
-    /// Every session whose turn runs now.
-    pub(crate) fn running(&self) -> Vec<String> {
-        self.running
-            .get()
-            .map_or_else(Vec::new, |running| running())
+    /// The sessions whose turn runs now, and those of which nobody can tell.
+    pub(crate) fn running(&self) -> Running {
+        let running = self.running.get();
+        running.map_or_else(Running::default, |running| running())
     }
 
     /// The process that sends turns and takes reports, by its generation.
@@ -140,7 +139,7 @@ mod tests {
 
     use std::sync::{Arc, Mutex};
 
-    use lervo_session_core::ports::{CoreCall, RoomDelivery};
+    use lervo_session_core::ports::{CoreCall, RoomDelivery, Running};
 
     use super::Calls;
 
@@ -163,7 +162,7 @@ mod tests {
         let sink = Arc::clone(&seen);
         calls.listen(
             Box::new(move |call| sink.lock().unwrap().push(call)),
-            Box::new(Vec::new),
+            Box::new(Running::default),
         );
         assert!(calls.ask(1));
         assert!(!calls.ask(1), "once per process");

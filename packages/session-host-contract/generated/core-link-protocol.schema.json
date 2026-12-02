@@ -2127,7 +2127,8 @@
       "required": [
         "kind",
         "id",
-        "running"
+        "running",
+        "unknown"
       ],
       "properties": {
         "kind": {
@@ -2141,6 +2142,14 @@
           "minimum": 1
         },
         "running": {
+          "type": "array",
+          "maxItems": 512,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/Identifier"
+          }
+        },
+        "unknown": {
           "type": "array",
           "maxItems": 512,
           "uniqueItems": true,

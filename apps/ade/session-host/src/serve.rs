@@ -20,7 +20,7 @@ use crate::reports;
 use crate::resident;
 use crate::rooms::RoomWork;
 use crate::turns::Turns;
-use lervo_session_core::ports::Core;
+use lervo_session_core::ports::{Core, Running};
 use lervo_session_transport::paths::Layout;
 
 /// The first wait after a failed accept, such as one refused for too many open files. Each
@@ -113,7 +113,7 @@ pub async fn run<C: Core>(
         }),
         Box::new(move || {
             let host = running.upgrade();
-            host.map_or_else(Vec::new, |host| host.running_turns())
+            host.map_or_else(Running::default, |host| host.running_turns())
         }),
     );
     host.core.wake();

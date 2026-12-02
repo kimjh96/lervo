@@ -15,6 +15,11 @@ export interface TurnReport {
   readonly code: string | null;
 }
 
+export interface WatchedSessions {
+  readonly running: readonly string[];
+  readonly unknown: readonly string[];
+}
+
 export interface TurnWatch {
   /** Takes a report; false when the core has no such turn. */
   reported(report: TurnReport): Promise<boolean>;
@@ -23,11 +28,12 @@ export interface TurnWatch {
 
 /**
  * Tells `push` every turn that waits now, and each later one when it is due, until stopped.
- * `running` is every session whose turn runs now: one given out that runs nowhere was cut off.
+ * `sessions` says which sessions run a turn now, and of which that is not known: a turn given out
+ * that runs in neither was cut off.
  */
 export type WatchTurns = (
   push: (turns: readonly RoomDelivery[]) => void,
-  running: readonly string[],
+  sessions: WatchedSessions,
 ) => TurnWatch;
 
 export class TurnPushLink {
@@ -40,10 +46,10 @@ export class TurnPushLink {
   ) {}
 
   /** Answers `turns.watch`; the turns that already wait may be written before the answer. */
-  watching(running: readonly string[]): object {
+  watching(sessions: WatchedSessions): object {
     if (this.start === undefined)
       throw new CommandFailure("command_unsupported", "This core starts no turns by itself.");
-    this.watch ??= this.start((turns) => this.push(turns), running);
+    this.watch ??= this.start((turns) => this.push(turns), sessions);
     return {};
   }
 

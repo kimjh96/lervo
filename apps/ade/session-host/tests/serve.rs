@@ -2464,7 +2464,7 @@ async fn starts_nothing_for_an_agent_the_owner_stopped_until_the_owner_writes() 
         ["written:stop_1:ses_call_stop"]
     );
     assert_eq!(
-        running.get().unwrap()(),
+        running.get().unwrap()().turns,
         [session],
         "the core can ask what runs"
     );
@@ -2669,7 +2669,7 @@ async fn reports_again_to_the_next_core_what_the_last_one_did_not_take() {
     assert!(kept.contains("back_1") && kept.contains("true"), "{kept}");
     assert_eq!(told("back_"), Vec::<String>::new());
     assert_eq!(
-        running.get().unwrap()(),
+        running.get().unwrap()().turns,
         Vec::<String>::new(),
         "its turn ended"
     );

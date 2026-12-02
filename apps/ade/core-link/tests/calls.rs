@@ -6,7 +6,7 @@
 #![cfg(unix)]
 
 use lervo_core_link::CoreLink;
-use lervo_session_core::ports::{Core, CoreCall, RoomDelivery, TurnOutcome};
+use lervo_session_core::ports::{Core, CoreCall, RoomDelivery, Running, TurnOutcome};
 use serde_json::{Map, Value};
 
 /// The stand-in of `release` that collects the requests it receives in `reports`.
@@ -30,7 +30,10 @@ fn calls(core: &CoreLink) -> tokio::sync::mpsc::UnboundedReceiver<CoreCall> {
         Box::new(move |call| {
             let _ = sender.send(call);
         }),
-        Box::new(|| vec!["ses_b".to_owned(), "ses_a".to_owned()]),
+        Box::new(|| Running {
+            turns: vec!["ses_b".to_owned(), "ses_a".to_owned()],
+            unknown: vec!["ses_terminal".to_owned()],
+        }),
     );
     receiver
 }
@@ -94,7 +97,8 @@ async fn starts_the_core_by_itself_and_passes_on_the_turns_it_sends() {
     let asked = collected(&reports, "turns.watch");
     assert_eq!(asked.len(), 1, "once per process");
     assert!(
-        asked[0].contains(r#""running":["ses_a","ses_b"]"#),
+        asked[0].contains(r#""running":["ses_a","ses_b"]"#)
+            && asked[0].contains(r#""unknown":["ses_terminal"]"#),
         "{asked:?}"
     );
     let _ = std::fs::remove_file(&reports);

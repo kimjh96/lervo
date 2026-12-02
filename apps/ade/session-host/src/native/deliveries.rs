@@ -120,6 +120,8 @@ impl<D: StreamDecoder> Native<D> {
                     self.unwritten(delivery_id, TURN_NOT_SAVED);
                     return Written::No;
                 }
+                // Runs before the core can hear of it, so a core that starts in between is told.
+                self.room.turns.runs(&session, true);
                 if process.input(&bytes).await.is_err() {
                     self.unwritten(delivery_id, SESSION_ENDED);
                     return Written::No;

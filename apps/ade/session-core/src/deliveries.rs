@@ -60,8 +60,15 @@ pub enum TurnOutcome {
     Unknown(String),
 }
 
-/// Every session whose turn runs now, asked when the core starts sending turns.
-pub type RunningTurns = Box<dyn Fn() -> Vec<String> + Send + Sync>;
+/// The sessions whose turn runs now, and those of which nobody can tell.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Running {
+    pub turns: Vec<String>,
+    pub unknown: Vec<String>,
+}
+
+/// What tells which turns run, asked when the core starts sending turns.
+pub type RunningTurns = Box<dyn Fn() -> Running + Send + Sync>;
 
 /// Where a core sends its calls. It is called from the core's own task, so it must not block.
 pub type CallSink = Box<dyn Fn(CoreCall) + Send + Sync>;
