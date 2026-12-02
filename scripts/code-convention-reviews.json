@@ -53,7 +53,7 @@
     },
     {
       "path": "packages/adapter-claude/src/hosted-stream.ts",
-      "contentHash": "sha256:b38a2cc8a6036445c1352d3e67a5ecf8e83068bd9909152d91588e085d5f5838",
+      "contentHash": "sha256:6181d31fcdf03eb61cb1027cba3121b5117149dc0dcb92fec5018a6b0c959954",
       "responsibility": "Decoding Claude Code's stream-json conversation",
       "rationale": "The module is one stateful decoder: every method reads or changes the same turn, streaming block, and partial line. Line reading, items, tool details, questions, background signals, and usage live in linked modules. What it adds for receipts is the text of a repeated message, taken once.",
       "disposition": "cohesive"
@@ -137,7 +137,7 @@
     },
     {
       "path": "packages/repository-knowledge-runtime/src/index.ts",
-      "contentHash": "sha256:be0ae79da29e5cf684f22a53b422df376f74b6c8d0f7286bf1fc3d9383fed08c",
+      "contentHash": "sha256:8b1849e3602a87dc0991ae6e89df7b3363ed471fe079561ff433f0367b13bd07",
       "responsibility": "Repository knowledge runtime public surface",
       "rationale": "A facade of named re-exports only, with no logic, so consumers import the runtime through one package contract. Each export names a current consumer; the knowledge store migration and its acknowledgement gate add one entry per module they expose.",
       "disposition": "cohesive"
@@ -273,6 +273,13 @@
       "contentHash": "sha256:99d30acfb1f343023fc330e302816cde1cf1938074e2cb1a9e9e95719983aead",
       "responsibility": "Declarative terminal observation event schemas",
       "rationale": "The module declares one terminal evidence lifecycle. Pointer fields, identities, reference kinds, and paired counts are additive. Equivalent nullable scalar schemas keep compiled validation within the measured hook bundle budget. Detection, persistence, privacy enforcement, and reporting remain separate.",
+      "disposition": "cohesive"
+    },
+    {
+      "path": "packages/session-host-contract/src/core-link.ts",
+      "contentHash": "sha256:52a90b61274eb6e0b58d4f7c4c1b50bfe2b947d75a09844e4302cc08b30d27bb",
+      "responsibility": "Core link protocol messages",
+      "rationale": "One declarative catalog of the requests and messages between the session host and the core, each a schema with its meaning. Shared parts live in linked modules, and nothing here parses, routes, or sends.",
       "disposition": "cohesive"
     },
     {

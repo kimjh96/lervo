@@ -38,6 +38,7 @@ import { roomRoutingFile, roomRoutingPath } from "./room-routing-store.js";
 import { residentProgressEvidence } from "./room-progress-sources.js";
 import { readHeldMessage } from "./room-held-text.js";
 import { readDeliveredTurn } from "./room-turn-transcript.js";
+import { residentWorkLink } from "./work-link-resident.js";
 
 const transcripts = new WorkspaceTranscripts();
 
@@ -127,6 +128,10 @@ export async function serveCoreLinkOverStandardStreams(): Promise<number> {
     readHeldMessage,
     progressEvidence: residentProgressEvidence,
     turnChecks: residentTurnChecks(turnCheckWaitsPath()),
+    workLink: () =>
+      residentWorkLink((message) => {
+        process.stderr.write(`${message}\n`);
+      }),
     // Only the resident process watches: it lives as long as its session host listens.
     watchListChanges: (report) => watchListChanges(report),
   };

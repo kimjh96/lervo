@@ -1,0 +1,73 @@
+// The work link of the resident process (ADR-0700): the host's repositories, the wake each event store
+// gives its readers, and one timer for a usage limit's reset. Nothing here runs on a cadence.
+import { openProjectStorage, watchProjectEventChanges } from "@lervo/project-storage";
+import { WORK_LEDGER_EVENT_TYPES } from "@lervo/repository-knowledge-runtime";
+import {
+  defaultRepositoryRegistryPath,
+  listRegisteredRepositories,
+} from "@lervo/repository-registry";
+
+import { loadRoomContext } from "./room-context.js";
+import { WorkLink } from "./work-link.js";
+import { WorkRoom } from "./work-room.js";
+import { workRoomPorts } from "./work-room-ports.js";
+
+/** The longest delay a timer takes; a later reset is armed again when this one fires. */
+const LONGEST_TIMER_MS = 2 ** 31 - 1;
+
+function schedule(run: () => void, delayMs: number): () => void {
+  const timer = setTimeout(run, Math.min(delayMs, LONGEST_TIMER_MS));
+  return () => clearTimeout(timer);
+}
+
+/** Tells `changed` when a repository's work records changed, and not for its other events. */
+async function watchRecords(
+  changed: () => void,
+  report: (message: string) => void,
+): Promise<() => void> {
+  const stops: (() => void)[] = [];
+  for (const { repositoryRoot } of await listRegisteredRepositories(
+    defaultRepositoryRegistryPath(),
+  ))
+    try {
+      const storage = await openProjectStorage(repositoryRoot);
+      const { events } = storage;
+      let seen = events.latest()?.seq ?? 0;
+      const stop = watchProjectEventChanges(
+        {
+          path: storage.paths.eventDatabase,
+          latest: () => events.latest(),
+        },
+        () => {
+          const [first] = events.list({
+            afterSeq: seen,
+            limit: 1,
+            types: WORK_LEDGER_EVENT_TYPES,
+          });
+          seen = events.latest()?.seq ?? seen;
+          if (first !== undefined) changed();
+        },
+      );
+      stops.push(() => {
+        stop();
+        void storage.close().catch(() => undefined);
+      });
+    } catch {
+      report("work_records_unwatched");
+    }
+  return () => {
+    for (const stop of stops) stop();
+  };
+}
+
+export function residentWorkLink(report: (message: string) => void): WorkLink {
+  let link: WorkLink | undefined;
+  const runs = (sessionId: string) => link?.runs(sessionId) === true;
+  const room = new WorkRoom(workRoomPorts(runs, () => report("work_records_unreadable")));
+  link = new WorkLink(room, loadRoomContext, {
+    now: Date.now,
+    schedule,
+    watchRecords: (changed) => watchRecords(changed, report),
+  });
+  return link;
+}

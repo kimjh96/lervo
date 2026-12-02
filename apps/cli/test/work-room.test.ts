@@ -1,0 +1,523 @@
+import {
+  askWork,
+  assignWork,
+  handWork,
+  returnWork,
+  EMPTY_WORK_LEDGER,
+  finishWork,
+  foldWorkLedger,
+  OWNER,
+  type WorkAgent,
+  type WorkLedger,
+  type WorkMove,
+} from "@lervo/repository-knowledge";
+import { describe, expect, it } from "vitest";
+
+import type { RoomContext, RoomDelivery } from "../src/room-delivery.js";
+import { deliveryIdOf, WorkRoom, type WorkRoomPorts } from "../src/work-room.js";
+
+const at = "2026-12-02T10:00:00.000Z";
+const id = (n: number) => `pli_${n.toString(16).padStart(24, "0")}`;
+const names = ["yuna", "juno", "orin"] as const;
+type Name = (typeof names)[number];
+const agent = (name: string): WorkAgent => ({
+  kind: "agent",
+  agentId: `agt_${name}`,
+  workspaceId: "wsp_room",
+});
+const session = (name: string) => `session-${name}`;
+const context = (name: Name): RoomContext => ({
+  workspaceId: "wsp_room",
+  projectId: "prj_one",
+  repositoryRoot: "/repo",
+  provider: "claude",
+  agentId: `agt_${name}`,
+  leadAgentId: "agt_yuna",
+  team: names.map((each) => ({
+    agentId: `agt_${each}`,
+    displayName: each[0]!.toUpperCase() + each.slice(1),
+    role: "Engineer",
+  })) as unknown as RoomContext["team"],
+  sessions: new Map(names.map((each) => [`agt_${each}`, session(each)])),
+});
+
+const NONE = { running: [], unknown: [] };
+
+/** The core process: its memory ends with it, and the ledger outlives it. */
+class Host {
+  ledger: WorkLedger = EMPTY_WORK_LEDGER;
+  readonly running = new Set<string>();
+  readonly committed = new Set<string>();
+  readonly background = new Set<string>();
+  now = at;
+  /** The next request takes a while, so a later one could overtake it. */
+  slowOnce = false;
+  /** One of the host's repositories cannot be read. */
+  broken = false;
+  readonly reported = new Set<string>();
+  private next = 1;
+  room = this.start();
+
+  start(): WorkRoom {
+    const ports: WorkRoomPorts = {
+      roots: async () => {
+        if (this.slowOnce) {
+          this.slowOnce = false;
+          await new Promise((settle) => setTimeout(settle, 20));
+        }
+        return this.broken ? ["/broken", "/repo"] : ["/repo"];
+      },
+      ledger: async (root) => {
+        if (root === "/broken") throw new Error("unreadable");
+        return this.ledger;
+      },
+      unreadable: (root) => this.reported.add(root),
+      move: async (_root, decide) => {
+        const move = decide(this.ledger);
+        if (move.ok) this.ledger = foldWorkLedger(move.events, this.ledger);
+        return move;
+      },
+      contextOf: async () => context("yuna"),
+      runs: (sessionId) => this.running.has(sessionId),
+      changedFiles: async (sessionId) => this.committed.delete(sessionId),
+      lastMessage: async (sessionId) => `(read back) ${sessionId}`,
+      newItemId: () => id(this.next++),
+      digest: (provider, sessionId) =>
+        `sha256:${Buffer.from(`${provider}${sessionId}`).toString("hex").padEnd(64, "0").slice(0, 64)}`,
+      now: () => this.now,
+    };
+    return new WorkRoom(ports);
+  }
+  restart(): void {
+    this.room = this.start();
+  }
+  apply(move: WorkMove): WorkMove {
+    if (move.ok) this.ledger = foldWorkLedger(move.events, this.ledger);
+    return move;
+  }
+  async owner(to: Name): Promise<void> {
+    await this.room.ownerWrote(context(to), session(to), this.running.has(session(to)));
+    this.running.add(session(to));
+  }
+  assign(by: Name, to: Name, turnItemId: string, title = "work"): string {
+    const itemId = id(this.next++);
+    const move = this.apply(
+      assignWork(this.ledger, {
+        itemId,
+        by: agent(by),
+        to: agent(to),
+        turnItemId,
+        title: `${title} ${itemId}`,
+        doneWhen: "it is finished",
+        after: [],
+        now: at,
+      }),
+    );
+    if (!move.ok) throw new Error(move.code);
+    return move.itemId;
+  }
+  done(by: Name, itemId: string): void {
+    this.apply(
+      finishWork(this.ledger, {
+        itemId,
+        by: agent(by),
+        turnItemId: itemId,
+        result: { commit: null, branch: null, verdict: null, messageDigest: null },
+        now: at,
+      }),
+    );
+  }
+  async end(
+    name: Name,
+    text = `${name} says`,
+    kind: "normal" | "stopped" | "failed" = "normal",
+  ): Promise<RoomDelivery[]> {
+    this.running.delete(session(name));
+    return this.room.ended(context(name), session(name), {
+      end: { kind },
+      text,
+      background: this.background.has(session(name)),
+    });
+  }
+  async deliver(turns: readonly RoomDelivery[]): Promise<void> {
+    for (const turn of turns) {
+      const name = turn.agentId.slice(4) as Name;
+      await this.room.began(context(name), session(name), turn.deliveryId);
+      this.running.add(session(name));
+    }
+  }
+}
+const of = (turns: readonly RoomDelivery[]) => turns.map(({ agentId }) => agentId.slice(4));
+
+describe("the owner's message and a turn's end (ADR-0700)", () => {
+  it("makes a record of the message, and calls the agent that was given work with the message", async () => {
+    const host = new Host();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    expect(host.ledger.records.get(root)).toMatchObject({
+      requester: OWNER,
+      worker: agent("yuna"),
+    });
+    const work = host.assign("yuna", "juno", root);
+    const turns = await host.end("yuna", "Juno, please write the store.");
+    expect(of(turns)).toEqual(["juno"]);
+    expect(turns[0]).toMatchObject({
+      deliveryId: deliveryIdOf({ itemId: work, revision: 1 }),
+      workspaceId: "wsp_room",
+      sessionId: session("juno"),
+    });
+    expect(turns[0]!.text).toContain("Juno, please write the store.");
+    expect(turns[0]!.text).toContain(work);
+    expect(turns[0]!.text).toContain("it is finished");
+  });
+
+  it("calls nobody for text, whoever it names", async () => {
+    const host = new Host();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    host.done("yuna", root);
+    expect(await host.end("yuna", "@Juno @Orin thanks, nothing to do.")).toEqual([]);
+  });
+
+  it("holds a call until the turn that caused it ends", async () => {
+    const host = new Host();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    await host.owner("orin");
+    host.assign("yuna", "juno", root);
+    const orins = [...host.ledger.records.values()].find(
+      ({ worker }) => worker.agentId === "agt_orin",
+    )!;
+    host.done("orin", orins.itemId);
+    expect(await host.end("orin")).toEqual([]);
+    expect(of(await host.end("yuna"))).toEqual(["juno"]);
+  });
+
+  it("gives a busy agent its next turn when its turn ends, one at a time", async () => {
+    const host = new Host();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    const one = host.assign("yuna", "juno", root, "one");
+    const two = host.assign("yuna", "juno", root, "two");
+    const first = await host.end("yuna");
+    expect(of(first)).toEqual(["juno"]);
+    await host.deliver(first);
+    host.done("juno", one);
+    const second = await host.end("juno");
+    expect(second.map(({ deliveryId }) => deliveryId)).toEqual([
+      deliveryIdOf({ itemId: two, revision: 1 }),
+    ]);
+  });
+
+  it("sends nothing to an agent whose turn still runs, or whose command does", async () => {
+    const host = new Host();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    await host.owner("juno");
+    host.assign("yuna", "juno", root);
+    expect(await host.end("yuna")).toEqual([]);
+    host.background.add(session("juno"));
+    expect(await host.end("juno")).toEqual([]);
+    const own = [...host.ledger.records.values()].find(
+      ({ worker, requester }) => requester.kind === "owner" && worker.agentId === "agt_juno",
+    )!;
+    host.done("juno", own.itemId);
+    expect(of(await host.room.backgroundEnded(context("juno"), session("juno")))).toEqual(["juno"]);
+  });
+
+  it("judges the turn by the record it was for, also after the core restarted", async () => {
+    const host = new Host();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    const work = host.assign("yuna", "juno", root);
+    await host.deliver(await host.end("yuna"));
+    host.restart();
+    const turns = await host.end("juno", "I stopped early.");
+    expect(of(turns)).toEqual(["juno"]);
+    expect(host.ledger.records.get(work)).toMatchObject({ again: true, with: agent("juno") });
+  });
+
+  it("reads the message back when the core restarted before it passed it on", async () => {
+    const host = new Host();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    host.assign("yuna", "juno", root);
+    await host.end("yuna", "the message");
+    host.restart();
+    const turns = await host.room.due();
+    expect(of(turns)).toEqual(["juno"]);
+    expect(turns[0]!.text).toContain(`(read back) ${session("yuna")}`);
+  });
+
+  it("does not judge a turn while its command or subagent still runs", async () => {
+    const host = new Host();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    host.background.add(session("yuna"));
+    expect(await host.end("yuna")).toEqual([]);
+    expect(host.ledger.records.get(root)).toMatchObject({ again: false });
+    host.background.clear();
+    const turns = await host.room.backgroundEnded(context("yuna"), session("yuna"));
+    expect(of(turns)).toEqual(["yuna"]);
+    expect(host.ledger.records.get(root)).toMatchObject({ again: true });
+  });
+
+  it("takes a commit that changes files as new", async () => {
+    const host = new Host();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    for (let turn = 0; turn < 3; turn += 1) {
+      host.committed.add(session("yuna"));
+      const turns = await host.end("yuna");
+      expect(of(turns)).toEqual(["yuna"]);
+      await host.deliver(turns);
+    }
+    expect(host.ledger.records.get(root)).toMatchObject({ with: agent("yuna") });
+  });
+});
+
+describe("a repository whose records cannot be read (ADR-0700)", () => {
+  it("is reported, and stops no other repository", async () => {
+    const host = new Host();
+    host.broken = true;
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    host.assign("yuna", "juno", root);
+    const turns = await host.end("yuna");
+    expect(of(turns)).toEqual(["juno"]);
+    expect([...host.reported]).toEqual(["/broken"]);
+    expect(
+      await host.room.reported({
+        deliveryId: turns[0]!.deliveryId,
+        outcome: "written",
+        sessionId: session("juno"),
+        code: null,
+      }),
+    ).toBe(true);
+    expect(await host.room.cutOff({ ...NONE, running: [session("juno")] })).toEqual([]);
+    expect(await host.room.undelivered()).toEqual([]);
+  });
+});
+
+describe("the owner's stop (ADR-0700)", () => {
+  it("starts nothing for the agent, whether its turn ran or not, until the owner writes", async () => {
+    for (const running of [true, false]) {
+      const host = new Host();
+      await host.owner("yuna");
+      const root = [...host.ledger.records.keys()][0]!;
+      const work = host.assign("yuna", "juno", root);
+      const turns = await host.end("yuna");
+      if (running) {
+        await host.deliver(turns);
+        expect(await host.end("juno", "", "stopped")).toEqual([]);
+      } else await host.room.stopped(context("juno"));
+      host.restart();
+      expect(await host.room.due()).toEqual([]);
+      expect(host.ledger.records.get(work)).toMatchObject({ with: OWNER, stopped: agent("juno") });
+      await host.owner("juno");
+      const roots = [...host.ledger.records.values()].filter(
+        ({ worker, requester }) => requester.kind === "owner" && worker.agentId === "agt_juno",
+      );
+      host.done("juno", roots[0]!.itemId);
+      expect(await host.end("juno")).toEqual([]);
+    }
+  });
+
+  it("shows the owner's turn what waits for the owner", async () => {
+    const host = new Host();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    const work = host.assign("yuna", "juno", root);
+    await host.end("yuna");
+    await host.room.stopped(context("juno"));
+    expect((await host.room.waitingForOwner(context("juno"))).join("\n")).toContain(work);
+    // A teammate's question to the stopped agent waits there too, and shows to both.
+    const other = new Host();
+    await other.owner("yuna");
+    const top = [...other.ledger.records.keys()][0]!;
+    const asked = other.assign("yuna", "juno", top);
+    other.apply(askWork(other.ledger, { itemId: asked, by: agent("juno"), to: agent("yuna") }));
+    await other.room.stopped(context("yuna"));
+    for (const name of ["yuna", "juno"] as const)
+      expect((await other.room.waitingForOwner(context(name))).join("\n")).toContain(asked);
+  });
+});
+
+describe("a stop, from start to end (ADR-0700)", () => {
+  it("starts the work again only when the owner says so", async () => {
+    const host = new Host();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    const work = host.assign("yuna", "juno", root);
+    await host.deliver(await host.end("yuna"));
+
+    // 1. The owner stops Juno while it works.
+    expect(await host.end("juno", "", "stopped")).toEqual([]);
+    const still = async () => {
+      expect(await host.room.due()).toEqual([]);
+      expect(host.ledger.records.get(work)).toMatchObject({ with: OWNER, worker: agent("juno") });
+    };
+    await still();
+
+    // 2. Yuna tries to hand the stopped work on, and to send it back.
+    expect(
+      host.apply(handWork(host.ledger, { itemId: work, by: agent("yuna"), to: agent("orin") })),
+    ).toMatchObject({ code: "work_stopped" });
+    expect(
+      host.apply(returnWork(host.ledger, { itemId: work, by: agent("yuna"), turnItemId: root })),
+    ).toMatchObject({ code: "work_not_yours" });
+    await still();
+
+    // 3. Lervo and the app are closed and opened again.
+    host.restart();
+    host.running.clear();
+    expect(await host.room.cutOff(NONE)).toEqual([]);
+    await still();
+
+    // 4. The owner talks to Juno about something else.
+    await host.owner("juno");
+    const other = [...host.ledger.records.values()].find(
+      ({ worker, requester }) => requester.kind === "owner" && worker.agentId === "agt_juno",
+    )!;
+    host.done("juno", other.itemId);
+    expect(await host.end("juno", "That is another matter.")).toEqual([]);
+    await still();
+
+    // 5. The owner says to go on.
+    await host.owner("juno");
+    const message = [...host.ledger.records.values()].find(
+      ({ worker, requester, state }) =>
+        requester.kind === "owner" && worker.agentId === "agt_juno" && state === "open",
+    )!;
+    expect(
+      host.apply(
+        returnWork(host.ledger, { itemId: work, by: agent("juno"), turnItemId: message.itemId }),
+      ).ok,
+    ).toBe(true);
+    host.done("juno", message.itemId);
+    const turns = await host.end("juno", "I go on.");
+    expect(of(turns)).toEqual(["juno"]);
+    expect(turns[0]!.text).toContain(work);
+  });
+});
+
+describe("a usage limit (ADR-0700)", () => {
+  it("names the earliest reset that is still to come, and none after it", async () => {
+    const host = new Host();
+    expect(await host.room.nextReset()).toBeNull();
+    const until = "2026-12-02T13:00:00.000Z";
+    await host.owner("yuna");
+    host.running.delete(session("yuna"));
+    await host.room.ended(context("yuna"), session("yuna"), {
+      end: { kind: "limited", until },
+      text: null,
+      background: false,
+    });
+    expect(await host.room.due()).toEqual([]);
+    expect(await host.room.nextReset()).toBe(until);
+    host.now = until;
+    expect(await host.room.nextReset()).toBeNull();
+    expect(of(await host.room.due())).toEqual(["yuna"]);
+  });
+});
+
+describe("calls that do not arrive (ADR-0700)", () => {
+  const called = async () => {
+    const host = new Host();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    const work = host.assign("yuna", "juno", root);
+    const [turn] = await host.end("yuna");
+    return { host, work, turn: turn! };
+  };
+
+  it("are offered again until the session has them, and then never", async () => {
+    const { host, turn } = await called();
+    expect((await host.room.due()).map(({ deliveryId }) => deliveryId)).toEqual([turn.deliveryId]);
+    const report = {
+      deliveryId: turn.deliveryId,
+      outcome: "written",
+      sessionId: session("juno"),
+      code: null,
+    } as const;
+    expect(await host.room.reported(report)).toBe(true);
+    host.restart();
+    expect(await host.room.due()).toEqual([]);
+  });
+
+  it("are offered once more when returned, and never when that is not certain", async () => {
+    const { host, turn } = await called();
+    const report = {
+      deliveryId: turn.deliveryId,
+      outcome: "returned",
+      sessionId: null,
+      code: "session_failed",
+    } as const;
+    await host.room.reported(report);
+    expect(of(await host.room.due())).toEqual(["juno"]);
+    await host.room.reported(report);
+    expect(await host.room.due()).toEqual([]);
+    const other = await called();
+    await other.host.room.reported({
+      ...report,
+      deliveryId: other.turn.deliveryId,
+      outcome: "unknown",
+      code: "cut_off",
+    });
+    expect(await other.host.room.due()).toEqual([]);
+  });
+
+  it("refuses a report of a turn the core does not know", async () => {
+    const { host } = await called();
+    for (const deliveryId of ["dlv_1", deliveryIdOf({ itemId: id(99), revision: 1 })])
+      expect(
+        await host.room.reported({ deliveryId, outcome: "written", sessionId: "s", code: null }),
+      ).toBe(false);
+  });
+
+  it("leaves a turn of which the app cannot tell to the owner's list", async () => {
+    const { host, work, turn } = await called();
+    await host.deliver([turn]);
+    host.restart();
+    host.running.clear();
+    expect(await host.room.cutOff({ running: [], unknown: [session("juno")] })).toEqual([]);
+    expect(host.ledger.records.get(work)).toMatchObject({ again: false, with: agent("juno") });
+    expect(await host.room.undelivered()).toEqual([{ itemId: work, code: "unknown" }]);
+    // The turn did run: its end is judged, and the owner's list is right again.
+    host.done("juno", work);
+    await host.end("juno");
+    expect(await host.room.undelivered()).toEqual([]);
+  });
+
+  it("does not take a turn that was written after the app made its list for a cut off one", async () => {
+    const { host, work, turn } = await called();
+    host.restart();
+    // Both arrive at once; the request for turns came first, and it is the slower one.
+    host.slowOnce = true;
+    const list = host.room.cutOff(NONE);
+    const report = host.room.reported({
+      deliveryId: turn.deliveryId,
+      outcome: "written",
+      sessionId: session("juno"),
+      code: null,
+    });
+    await Promise.all([list, report]);
+    expect(host.ledger.records.get(work)).toMatchObject({ again: false });
+    expect(host.ledger.called.get(work)).toBe(1);
+  });
+
+  it("gives a turn that a restart of the app cut off once more", async () => {
+    const { host, work, turn } = await called();
+    await host.deliver([turn]);
+    host.restart();
+    host.running.clear();
+    expect(of(await host.room.cutOff(NONE))).toEqual(["juno"]);
+    expect(host.ledger.records.get(work)).toMatchObject({ again: true });
+    // A turn that still runs was not cut off.
+    const other = await called();
+    await other.host.deliver([other.turn]);
+    other.host.restart();
+    expect(await other.host.room.cutOff({ ...NONE, running: [session("juno")] })).toEqual([]);
+    expect(other.host.ledger.records.get(other.work)).toMatchObject({ again: false });
+  });
+});

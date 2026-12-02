@@ -36,34 +36,49 @@ export class WorkRecordsInactiveError extends Error {
   }
 }
 
-/** The ledger as it was last read from one store, and the event it was read up to. */
-interface Read {
-  readonly ledger: WorkLedger;
-  readonly seq: number;
-}
-const reads = new WeakMap<object, Read>();
+/** The ledger as it was last read, and the event it was read up to; a caller keeps it. */
+export class WorkLedgerRead {
+  private ledger: WorkLedger = EMPTY_WORK_LEDGER;
+  private seq = 0;
 
-/** Reads what is new since the last read from this store, or all of it the first time. */
-export function readWorkLedger(storage: Pick<ProjectStorage, "events">): WorkLedger {
-  let read: Read = reads.get(storage.events) ?? { ledger: EMPTY_WORK_LEDGER, seq: 0 };
-  for (;;) {
-    const page = storage.events.list({
-      afterSeq: read.seq,
-      limit: PAGE,
-      types: WORK_LEDGER_EVENT_TYPES,
-    });
-    if (page.length > 0)
-      read = {
-        ledger: foldWorkLedger(
-          page.map(({ type, payload }) => ({ type, payload }) as unknown as WorkLedgerEvent),
-          read.ledger,
-        ),
-        seq: page.at(-1)!.seq,
-      };
-    if (page.length < PAGE) break;
+  /** Reads what is new, or all of it when the store is not the one that was read before. */
+  of(storage: Pick<ProjectStorage, "events">): WorkLedger {
+    const head = storage.events.latest()?.seq ?? 0;
+    if (head < this.seq) {
+      this.ledger = EMPTY_WORK_LEDGER;
+      this.seq = 0;
+    }
+    for (;;) {
+      const page = storage.events.list({
+        afterSeq: this.seq,
+        limit: PAGE,
+        types: WORK_LEDGER_EVENT_TYPES,
+      });
+      if (page.length === 0) return this.ledger;
+      this.ledger = foldWorkLedger(
+        page.map(({ type, payload }) => ({ type, payload }) as unknown as WorkLedgerEvent),
+        this.ledger,
+      );
+      this.seq = page.at(-1)!.seq;
+      if (page.length < PAGE) return this.ledger;
+    }
   }
-  reads.set(storage.events, read);
-  return read.ledger;
+}
+
+const reads = new WeakMap<object, WorkLedgerRead>();
+
+/** The ledger of this store. */
+export function readWorkLedger(
+  storage: Pick<ProjectStorage, "events">,
+  read: WorkLedgerRead = readOf(storage),
+): WorkLedger {
+  return read.of(storage);
+}
+
+function readOf(storage: Pick<ProjectStorage, "events">): WorkLedgerRead {
+  const known = reads.get(storage.events) ?? new WorkLedgerRead();
+  reads.set(storage.events, known);
+  return known;
 }
 
 export function workEventDraft(
@@ -130,12 +145,16 @@ export function workPlanItemEvents(
 export function moveWork(
   storage: ProjectStorage,
   decide: (ledger: WorkLedger) => WorkMove,
-  input: { readonly now: string; readonly providerSessionDigest?: string | null },
+  input: {
+    readonly now: string;
+    readonly providerSessionDigest?: string | null;
+    readonly read?: WorkLedgerRead;
+  },
 ): WorkMove {
   if ((storage.writableEventSchemaVersion ?? 1) < workRecordEventSchemaVersion)
     throw new WorkRecordsInactiveError();
   return storage.events.transact((transaction) => {
-    const move = decide(readWorkLedger(storage));
+    const move = decide(readWorkLedger(storage, input.read ?? readOf(storage)));
     if (!move.ok) return move;
     for (const { type, payload } of move.events) {
       const called =

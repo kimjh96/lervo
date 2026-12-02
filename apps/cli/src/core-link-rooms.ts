@@ -7,7 +7,7 @@ export function coreLinkRooms(
   handlers: CoreLinkHandlers,
   track: (task: Promise<void>) => void,
 ): RoomLink {
-  return new RoomLink(
+  const link = new RoomLink(
     handlers.loadRoomContext,
     track,
     handlers.pendingStarts,
@@ -27,4 +27,6 @@ export function coreLinkRooms(
         },
     handlers.turnChecks,
   );
+  if (handlers.workLink !== undefined) link.router.textCallsNobody();
+  return link;
 }

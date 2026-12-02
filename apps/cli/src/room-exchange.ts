@@ -44,6 +44,7 @@ export interface Routed {
 export class RoomExchange {
   private readonly recent = new RecentTurns();
   private readonly crossings = new Crossings();
+  private quiet = false;
   /** The exchange budget, held deliveries, and stopped loops. */
   private readonly gate: ExchangeGate;
 
@@ -74,6 +75,11 @@ export class RoomExchange {
     );
   }
 
+  /** With work records an agent's text reaches nobody (ADR-0700); only the owner's turns route. */
+  textCallsNobody(): void {
+    this.quiet = true;
+  }
+
   /** What a busy session's waited turns share with the exchange: one store, one policy. */
   waitedPorts(): WaitedPorts {
     return this.gate.waitedPorts();
@@ -86,6 +92,7 @@ export class RoomExchange {
 
   /** Checks the evidence of progress a turn's routing needs first; null when it needs none. */
   prepare(context: RoomContext, ended: EndedTurn): Promise<void> | null {
+    if (this.quiet) return null;
     // Every agent the turn may reach counts: those it mentions, and those it owes an answer.
     const targets = new Set([
       ...mentionedAgents(ended.text, context.team).filter((id) => id !== context.agentId),
@@ -124,6 +131,7 @@ export class RoomExchange {
   route(context: RoomContext, ended: EndedTurn): Routed {
     const events: HostedDecodedEvent[] = [];
     const deliveries: RoomDelivery[] = [];
+    if (this.quiet) return { events, deliveries };
     const { text, endedAtMs } = ended;
     const sent = endedAtMs === undefined ? {} : { sentAtMs: endedAtMs };
     const self = context.team.find((agent) => agent.agentId === context.agentId);

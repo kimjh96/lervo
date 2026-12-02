@@ -82,6 +82,11 @@ export class RoomRouter {
     this.waited = new WaitedTurns(now, newId, routing, this.activity, this.exchange, this.closings);
   }
 
+  /** Work records decide who is called ({@link RoomExchange.textCallsNobody}). */
+  textCallsNobody(): void {
+    this.exchange.textCallsNobody();
+  }
+
   /** How a waited batch checks the anchors its messages name (Lervo ADE rooms). */
   checkAnchorsWith(check: CheckWaitedAnchors): void {
     this.waited.checkAnchorsWith(check);
