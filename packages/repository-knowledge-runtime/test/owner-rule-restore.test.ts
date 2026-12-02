@@ -83,8 +83,9 @@ async function repository() {
   };
   git("init", "-q", "-b", "main");
   await commit("lervo", { [korean]: "# Use Korean.\n" }, "docs: apply an owner rule");
-  const restore = () =>
-    restoreOwnerRulesChangedWithoutWords({ repositoryRoot: root, now: new Date() });
+  // A watch begins at `now`: earlier commits are from before it, later ones since.
+  const restore = (now = new Date(Date.now() - 5_000)) =>
+    restoreOwnerRulesChangedWithoutWords({ repositoryRoot: root, now });
   return { root, git, commit, restore };
 }
 
@@ -92,7 +93,9 @@ describe("owner rules changed without the owner's words (pli_516191cb part 4)", 
   it("begins watching on its first run and leaves earlier changes as they are", async () => {
     const r = await repository();
     await r.commit("agent", { [korean]: "# Use English.\n" }, "earlier hand edit");
-    expect(await r.restore()).toMatchObject({ status: "watch_started" });
+    expect(await r.restore(new Date(Date.now() + 5_000))).toMatchObject({
+      status: "watch_started",
+    });
     expect(await r.restore()).toEqual({ status: "unchanged" });
     expect(await readFile(resolve(r.root, korean), "utf8")).toBe("# Use English.\n");
   });
@@ -136,5 +139,22 @@ describe("owner rules changed without the owner's words (pli_516191cb part 4)", 
     await r.commit("lervo", { [korean]: "# Use Korean always.\n" }, "docs: apply an owner rule");
     expect(await r.restore()).toEqual({ status: "unchanged" });
     expect(await readFile(resolve(r.root, korean), "utf8")).toBe("# Use Korean always.\n");
+  });
+});
+
+describe("owner rules changed off the base branch", () => {
+  it("tells the owner and changes nothing on another branch", async () => {
+    const r = await repository();
+    r.git("remote", "add", "origin", r.root);
+    r.git("update-ref", "refs/remotes/origin/main", "HEAD");
+    r.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+    await r.restore();
+    r.git("checkout", "-q", "-b", "feature");
+    await r.commit("agent", { [korean]: "# Use English.\n" }, "fix: change a rule");
+    expect(await r.restore()).toMatchObject({ status: "noticed", branch: "feature" });
+    expect(await readFile(resolve(r.root, korean), "utf8")).toBe("# Use English.\n");
+    expect(notices).toEqual([
+      expect.objectContaining({ effect: "owner_rule_changed_without_words", targets: [korean] }),
+    ]);
   });
 });
