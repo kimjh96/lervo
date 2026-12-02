@@ -164,8 +164,8 @@ fn notice<'a>(
 
 #[cfg(test)]
 mod tests {
-    use lervo_session_core::transcript::{Content, Item, ToolStatus};
-    use lervo_session_protocol::ConversationItem;
+    use lervo_session_core::transcript::{Content, Item, NoticeValue, ToolStatus};
+    use lervo_session_protocol::{ConversationItem, ParametersValue};
 
     use super::{ITEM_INVALID, to_wire};
 
@@ -257,6 +257,34 @@ mod tests {
             };
             assert!(sent.tool.detail.is_none(), "{invalid}");
         }
+    }
+
+    /// The sentence a newer core sends with a notice reaches the interface as it came, up to the
+    /// protocol's 256 characters.
+    #[test]
+    fn carries_a_notice_sentence() {
+        let notice = |sentence: String| Content::LervoNotice {
+            code: "room_from_a_newer_core".to_owned(),
+            parameters: std::collections::BTreeMap::from([(
+                "sentence".to_owned(),
+                NoticeValue::Text(sentence),
+            )]),
+        };
+        let sent = |sentence: String| match to_wire(&item(notice(sentence), false)) {
+            Some(ConversationItem::LervoNoticeItem(sent)) => sent,
+            _ => panic!("expected a notice"),
+        };
+        let longest = "가".repeat(256);
+        let Some(ParametersValue::String(text)) = sent(longest.clone())
+            .parameters
+            .0
+            .into_iter()
+            .find_map(|(name, value)| (name.as_str() == "sentence").then_some(value))
+        else {
+            panic!("expected the sentence");
+        };
+        assert_eq!(text.as_str(), longest);
+        assert_eq!(sent("a".repeat(257)).code.as_str(), ITEM_INVALID);
     }
 
     #[test]

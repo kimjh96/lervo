@@ -1,0 +1,16 @@
+{
+  "kind": "decoder.decoded",
+  "id": 5,
+  "events": [
+    {
+      "kind": "item",
+      "content": {
+        "kind": "lervo_notice",
+        "code": "room_from_a_newer_core",
+        "parameters": {},
+        "sentence": "3 messages wait for Sena."
+      },
+      "createdAtMs": 1
+    }
+  ]
+}

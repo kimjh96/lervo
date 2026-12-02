@@ -3991,6 +3991,12 @@
       "pluralType": "cardinal"
     }
   ],
+  "room.exchangeUnsaved": [
+    {
+      "type": 0,
+      "value": "Saving failed · Some waiting messages may be lost if Lervo stops before the next save"
+    }
+  ],
   "room.joined": [
     {
       "type": 1,

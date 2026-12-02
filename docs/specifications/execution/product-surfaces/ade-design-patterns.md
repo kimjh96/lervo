@@ -100,7 +100,7 @@ Every wait in Lervo follows one system, so the person always reads a wait the sa
 
 - **Desktop notifications** follow the status pattern and carry the workspace's title.
 - **Lervo notices** in a conversation state a condition and what continues, fade in once, and never interrupt.
-- **A notice the app does not know**, such as one a newer Lervo sends, reads as a plain sentence: "This version of the app cannot show this notice." Its code shows only when the person opens the line. ADE 0.18.0 showed "Lervo notice: room_exchange_held" to the owner (2026-12-02).
+- **A notice the app does not know**, such as one a newer Lervo sends, reads as the sentence the notice carries ([protocol](ade-session-host-protocol.md), "A notice's sentence"), or, without one, as "This version of the app cannot show this notice." Its code shows only when the person opens the line. ADE 0.18.0 showed "Lervo notice: room_exchange_held" to the owner (2026-12-02).
 
 #### Sidebar footer notices
 

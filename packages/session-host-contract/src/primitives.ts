@@ -18,13 +18,23 @@ export const codeSchema = {
   pattern: "^[a-z][a-z0-9_]{0,63}$",
 } as const;
 
-/** Parameters of a code. Values are short scalars, never sentences for the interface to show. */
+/** Characters (code points) one parameter's text holds. A longer one fails the whole message. */
+export const MAX_PARAMETER_CHARACTERS = 256;
+
+/**
+ * Parameters of a code. Values are short scalars, never sentences for the interface to show, but
+ * for a Lervo notice's `sentence` (`notice-sentence.ts`).
+ */
 export const parametersSchema = {
   type: "object",
   maxProperties: 16,
   propertyNames: { pattern: "^[a-z][A-Za-z0-9]{0,31}$" },
   additionalProperties: {
-    oneOf: [{ type: "string", maxLength: 256 }, { type: "integer" }, { type: "boolean" }],
+    oneOf: [
+      { type: "string", maxLength: MAX_PARAMETER_CHARACTERS },
+      { type: "integer" },
+      { type: "boolean" },
+    ],
   },
 } as const;
 
