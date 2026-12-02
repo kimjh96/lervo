@@ -65,7 +65,7 @@ pub struct LinkDecoder {
     reset: Option<bool>,
 }
 
-/// What a `decoder.send` carries: the delivery it performs, or the owner's message by its number.
+/// What a request carries: the delivery it performs, or the owner's message by its number.
 #[derive(Clone, Copy)]
 enum Carries<'a> {
     Nothing,
@@ -164,7 +164,7 @@ impl LinkDecoder {
             }
             let pin = self.core.link.pin(self.generation);
             let (core, route) = (self.core.clone(), Route::Holder(self.generation));
-            let sends = request["kind"] == "decoder.send";
+            let sends = request["kind"] == "decoder.send" || request["kind"] == "decoder.answer";
             let asking =
                 async move { core.ask_along(request, DECODE_DEADLINE, route, false).await };
             // A message for a provider is not queued between the lists of running turns and the
@@ -204,7 +204,8 @@ impl LinkDecoder {
                 CoreLinkResponse::CoreResultResponse(_)
                 | CoreLinkResponse::TranscriptPageResponse(_)
                 | CoreLinkResponse::CoreChangedMessage(_)
-                | CoreLinkResponse::CoreTurnsMessage(_) => {
+                | CoreLinkResponse::CoreTurnsMessage(_)
+                | CoreLinkResponse::CoreNoticesMessage(_) => {
                     return Err(Failure::new(FailureCode::ApplicationFailed));
                 }
             }
@@ -324,6 +325,7 @@ impl StreamDecoder for LinkDecoder {
         &mut self,
         question: &str,
         answers: &BTreeMap<String, String>,
+        message_id: &str,
     ) -> Result<(Vec<u8>, Vec<Decoded>), Failure> {
         if !self.open || !self.core.advertised_by(self.generation, DECODER_QUESTIONS) {
             return Err(Failure::new(FailureCode::QuestionNotOpen));
@@ -334,7 +336,8 @@ impl StreamDecoder for LinkDecoder {
             "requestId": question,
             "answers": answers,
         });
-        let (decoded, input, pin) = self.decode(request, Carries::Nothing).await?;
+        let carries = Carries::Message(message_id);
+        let (decoded, input, pin) = self.decode(request, carries).await?;
         self.track(&decoded, None, pin);
         let bytes = match input {
             Some(input) => STANDARD

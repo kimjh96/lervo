@@ -24,6 +24,8 @@ fn named(mut sessions: Vec<String>) -> Vec<String> {
 /// The unsaved stops told to a process at once; its queue holds them with room to spare. The
 /// session host itself starts nothing for the rest.
 const NAMED_UNSAVED_STOPS: usize = 128;
+/// The messages told of likewise; the rest follow once it sends turns.
+const NAMED_MESSAGES: usize = 64;
 
 impl CoreLink {
     /// Asks the resident process of `generation` to send its turns, when it advertised that it
@@ -48,6 +50,16 @@ impl CoreLink {
                 let asked = async move { core.ask_to_save_stop(&told, generation).await };
                 stops.push((session, queue(asked).await));
             }
+            // Likewise what it may not have heard of the owner's messages, so it never says that
+            // nobody knows of one whose words went back.
+            let mut messages = Vec::new();
+            if core.advertised_by(generation, DECODER_MESSAGE_ID) {
+                for report in now.messages.into_iter().take(NAMED_MESSAGES) {
+                    let (core, id) = (core.clone(), report.id.clone());
+                    let asked = async move { core.send_report_on(&report, generation).await };
+                    messages.push((id, queue(asked).await));
+                }
+            }
             let (running, unknown) = (named(now.turns), named(now.unknown));
             let mut request = json!({"kind": TURNS_WATCH, "running": running, "unknown": unknown});
             if core.advertised_by(generation, DECODER_MESSAGE_ID) {
@@ -64,6 +76,11 @@ impl CoreLink {
             for (session, heard) in stops {
                 if heard.answer().await == StopHeard::Saved {
                     calls.call(CoreCall::StopSaved(session));
+                }
+            }
+            for (id, heard) in messages {
+                if heard.answer().await {
+                    calls.call(CoreCall::Reported(id));
                 }
             }
             let armed = matches!(
@@ -104,9 +121,13 @@ impl CoreLink {
     /// answer. A process that knows no such turn has taken the report too: nothing is left to
     /// say to it.
     pub(crate) async fn send_turn_report(&self, report: &TurnReport) -> bool {
-        let Some(generation) = self.link.calls().armed() else {
-            return false;
-        };
+        match self.link.calls().armed() {
+            Some(generation) => self.send_report_on(report, generation).await,
+            None => false,
+        }
+    }
+
+    async fn send_report_on(&self, report: &TurnReport, generation: u64) -> bool {
         let (outcome, code) = match &report.outcome {
             TurnOutcome::Written => ("written", None),
             TurnOutcome::Returned(code) => ("returned", Some(code)),

@@ -23,6 +23,7 @@ mod queued;
 mod reviving;
 mod session_exit;
 mod sinks;
+mod transcript;
 mod turns;
 mod watching;
 
@@ -196,7 +197,8 @@ fn outcome(response: CoreLinkResponse) -> Result<CommandOutcome, Failure> {
         CoreLinkResponse::DecoderDecodedResponse(_)
         | CoreLinkResponse::TranscriptPageResponse(_)
         | CoreLinkResponse::CoreChangedMessage(_)
-        | CoreLinkResponse::CoreTurnsMessage(_) => {
+        | CoreLinkResponse::CoreTurnsMessage(_)
+        | CoreLinkResponse::CoreNoticesMessage(_) => {
             Err(Failure::new(FailureCode::ApplicationFailed))
         }
     }
@@ -371,30 +373,6 @@ impl Core for CoreLink {
         offset: u64,
         limit: u64,
     ) -> Result<TranscriptPage, Failure> {
-        let request = json!({
-            "kind": "transcript.read",
-            "workspaceId": workspace_id,
-            "offset": offset,
-            "limit": limit,
-        });
-        match self.ask(request, COMMAND_DEADLINE).await? {
-            CoreLinkResponse::TranscriptPageResponse(page) => Ok(TranscriptPage {
-                items: page
-                    .items
-                    .into_iter()
-                    .map(events::transcript_item)
-                    .collect(),
-                complete: page.complete,
-            }),
-            CoreLinkResponse::CoreFailedResponse(response) => {
-                Err(failures::from_core(&response.code, None))
-            }
-            CoreLinkResponse::CoreResultResponse(_)
-            | CoreLinkResponse::DecoderDecodedResponse(_)
-            | CoreLinkResponse::CoreChangedMessage(_)
-            | CoreLinkResponse::CoreTurnsMessage(_) => {
-                Err(Failure::new(FailureCode::ApplicationFailed))
-            }
-        }
+        self.read_transcript(workspace_id, offset, limit).await
     }
 }

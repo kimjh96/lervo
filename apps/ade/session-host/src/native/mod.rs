@@ -280,12 +280,14 @@ impl<D: StreamDecoder> Native<D> {
                     RequestFailedMessageCode::SessionEnded,
                 ));
             }
-            Command::Notice { code, parameters } => {
-                self.apply(vec![Decoded::Conversation(Input::Item {
-                    content: Content::LervoNotice { code, parameters },
-                    created_at_ms: now_ms(),
-                })])
-            }
+            Command::Notice {
+                code,
+                parameters,
+                created_at_ms,
+            } => self.apply(vec![Decoded::Conversation(Input::Item {
+                content: Content::LervoNotice { code, parameters },
+                created_at_ms: created_at_ms.unwrap_or_else(now_ms),
+            })]),
             Command::Deliver { delivery_id, .. } => self.too_late(delivery_id),
             Command::OwnerStopped { .. }
             | Command::Input(_)

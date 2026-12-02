@@ -8,6 +8,52 @@ use lervo_session_core::ports::{Core, TurnOutcome, TurnReport};
 use tokio::sync::mpsc;
 
 use super::{Room, RoomWork};
+use crate::host::Host;
+use crate::turns::{Entry, Phase};
+
+/// Why a turn goes back while the owner stopped its agent.
+pub(crate) const OWNER_STOPPED: &str = "owner_stopped";
+/// Why nobody can tell whether a turn was written: the session host ended in between.
+const CUT_OFF: &str = "cut_off";
+
+/// Why a message goes back: it reached no provider.
+pub(crate) const NOT_WRITTEN: &str = "message_not_written";
+/// How the number of a message of the owner's starts; a turn's never does.
+pub(crate) const MESSAGE: &str = "msg_";
+
+/// What the core hears of a turn or message it may not have heard about.
+pub(super) fn report_of(entry: &Entry) -> TurnReport {
+    let outcome = match entry.phase {
+        Phase::Written => TurnOutcome::Written,
+        Phase::Returned => TurnOutcome::Returned(NOT_WRITTEN.to_owned()),
+        // Nothing else is left unheard.
+        Phase::CutOff | Phase::Asking | Phase::Writing => TurnOutcome::Unknown(CUT_OFF.to_owned()),
+    };
+    let names = outcome == TurnOutcome::Written || entry.id.starts_with(MESSAGE);
+    TurnReport {
+        id: entry.id.clone(),
+        session: names.then(|| entry.session.clone()),
+        outcome,
+    }
+}
+
+/// A turn that reached no provider, and why.
+pub(super) fn returned(id: String, code: String) -> TurnReport {
+    TurnReport {
+        id,
+        session: None,
+        outcome: TurnOutcome::Returned(code),
+    }
+}
+
+impl<C: Core> Host<C> {
+    /// What the core may not have heard of the owner's messages.
+    pub(super) fn unheard_messages(&self) -> Vec<TurnReport> {
+        let unheard = self.room.turns.unheard();
+        let messages = unheard.iter().filter(|entry| entry.id.starts_with(MESSAGE));
+        messages.map(report_of).collect()
+    }
+}
 
 /// Where the delivery worker sends its reports. The task ends with it.
 pub(super) struct Reports(mpsc::UnboundedSender<TurnReport>);

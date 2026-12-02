@@ -91,7 +91,7 @@ while IFS= read -r line; do
             closing) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","session.decoder","room.interrupted"]}}\n' "$id" ;;
             watching|unwatching|fragile) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","changes.watch"]}}\n' "$id" ;;
             calling|uncalling|unsaving|mutestops) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.deliveries","turns.watch","session.stopped","decoder.stop_input"]}}\n' "$id" ;;
-            numbering) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.deliveries","turns.watch","session.stopped","decoder.message_id"]}}\n' "$id" ;;
+            numbering) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.deliveries","turns.watch","session.stopped","decoder.message_id","decoder.questions"]}}\n' "$id" ;;
             joins) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","room.join"]}}\n' "$id" ;;
             running) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","room.join","room.running"]}}\n' "$id" ;;
             signals) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","session.background","session.activity"]}}\n' "$id" ;;
@@ -128,7 +128,8 @@ while IFS= read -r line; do
       case "$release" in
         calling|unsaving|mutestops|numbering)
           printf '{"kind":"core.result","id":%s,"result":{}}\n' "$id"
-          printf '{"kind":"core.turns","deliveries":[{"deliveryId":"call_pli_1_4","workspaceId":"wsp_1","agentId":"agt_arin","sessionId":null,"text":"Review the fix."}]}\n' ;;
+          printf '{"kind":"core.turns","deliveries":[{"deliveryId":"call_pli_1_4","workspaceId":"wsp_1","agentId":"agt_arin","sessionId":null,"text":"Review the fix."}]}\n'
+          [ "$release" = numbering ] && printf '{"kind":"core.notices","notices":[{"sessionId":"ses_said","code":"work_stop_unsaved","parameters":{"reason":"busy"},"createdAtMs":7}]}\n' ;;
         *) printf '{"kind":"core.failed","id":%s,"code":"command_unsupported"}\n' "$id" ;;
       esac ;;
     session.stopped)
@@ -164,6 +165,7 @@ while IFS= read -r line; do
       esac
       printf '{"kind":"decoder.decoded","id":%s,"events":[{"kind":"item","content":{"kind":"user_message","text":"hi"},"createdAtMs":1},{"kind":"status","event":"turn_started"}],"input":"aGkK"}\n' "$id" ;;
     decoder.answer)
+      [ -n "$reports" ] && printf '%s\n' "$line" >> "$reports"
       printf '{"kind":"decoder.decoded","id":%s,"events":[{"kind":"item","content":{"kind":"user_message","text":"Blue"},"createdAtMs":4}],"input":"Qmx1ZQo="}\n' "$id" ;;
     decoder.output)
       case "$line" in *ZGllCg==*)

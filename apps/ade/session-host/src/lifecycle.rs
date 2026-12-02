@@ -183,6 +183,7 @@ impl<C: Core> Host<C> {
                     ],
                 );
                 let message = opened(request, &session, &workspace, &handle);
+                self.show_kept(session.as_str(), &handle).await;
                 match role {
                     Role::Lead => self.registry().insert(workspace, session, handle),
                     Role::Member => self.registry().insert_member(session, handle),

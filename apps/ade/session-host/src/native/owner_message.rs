@@ -197,24 +197,24 @@ impl<D: StreamDecoder> Native<D> {
         question: &str,
         answers: &BTreeMap<String, String>,
     ) -> Result<(), NotGiven> {
+        let message = number(self.fanout.session().as_str());
         let brake = self.brake.clone();
         let answered = tokio::select! {
             biased;
-            answered = self.decoder.answer(question, answers) => answered,
-            _ = brake.forced() => return Err(NotGiven::Ended),
+            answered = self.decoder.answer(question, answers, &message) => answered,
+            _ = brake.forced() => Err(Failure::new(FailureCode::ApplicationTimeout)),
         };
-        let (bytes, decoded) = answered.map_err(NotGiven::Refused)?;
-        let written = tokio::select! {
-            biased;
-            written = process.input(&bytes) => written.is_ok(),
-            _ = brake.forced() => false,
+        let given = match answered {
+            Err(failure) => Err(NotGiven::Refused(failure)),
+            Ok((bytes, decoded)) => {
+                let written = self.write_message(process, &bytes, &message).await;
+                written.map(|()| self.apply(decoded))
+            }
         };
-        if !written {
-            return Err(NotGiven::Ended);
+        if given.is_err() {
+            self.report_message(&message, Phase::Returned).await;
         }
-        self.stop_again().await;
-        self.apply(decoded);
-        Ok(())
+        given
     }
 
     /// Asks the core how to stop the turn, and the provider to stop it. Nothing waits for either:

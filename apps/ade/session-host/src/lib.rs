@@ -15,6 +15,7 @@ mod items;
 mod lifecycle;
 mod messages;
 mod native;
+mod notices;
 mod rebuild;
 mod registry;
 mod reports;

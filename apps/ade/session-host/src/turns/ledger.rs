@@ -4,9 +4,12 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::Path;
 
+use lervo_session_core::ports::ConversationNotice;
 use serde_json::{Value, json};
 
-/// Turns and stopped sessions kept, the oldest forgotten first.
+use super::kept_notices;
+
+/// Turns, stopped sessions, and lines kept, the oldest forgotten first.
 const KEPT: usize = 1024;
 
 /// How far a turn came, or a message of the owner's.
@@ -49,6 +52,7 @@ pub(crate) struct Entry {
 pub(super) struct Ledger {
     turns: Vec<Entry>,
     stopped: Vec<Stop>,
+    notices: Vec<ConversationNotice>,
 }
 
 /// A session the owner stopped, until the owner writes there.
@@ -116,6 +120,25 @@ impl Ledger {
         unsaved.map(|stop| stop.session.clone()).collect()
     }
 
+    pub(super) fn keep_notice(&mut self, notice: ConversationNotice) {
+        self.notices.push(notice);
+        let over = self.notices.len().saturating_sub(KEPT);
+        self.notices.drain(..over);
+    }
+
+    pub(super) fn kept_notices(&self, session: &str) -> Vec<ConversationNotice> {
+        let kept = self.notices.iter();
+        let kept = kept.filter(|notice| notice.session == session);
+        kept.cloned().collect()
+    }
+
+    /// True when some were kept.
+    pub(super) fn notices_shown(&mut self, session: &str) -> bool {
+        let before = self.notices.len();
+        self.notices.retain(|notice| notice.session != session);
+        self.notices.len() < before
+    }
+
     pub(super) fn text(&self) -> String {
         let turns: Vec<Value> = self
             .turns
@@ -129,7 +152,8 @@ impl Ledger {
             .iter()
             .map(|stop| json!({"session": stop.session, "saved": stop.saved}))
             .collect();
-        json!({"turns": turns, "stopped": stopped}).to_string()
+        let notices: Vec<Value> = self.notices.iter().map(kept_notices::written).collect();
+        json!({"turns": turns, "stopped": stopped, "notices": notices}).to_string()
     }
 
     fn parse(text: &str) -> Option<Self> {
@@ -154,11 +178,14 @@ impl Ledger {
                 saved: stop.get("saved")?.as_bool()?,
             })
         });
+        let notices = value.get("notices")?.as_array()?;
+        let notices = notices.iter().map(kept_notices::read);
         let mut turns = turns.collect::<Option<Vec<_>>>()?;
         turns.retain(|entry| entry.phase != Phase::Asking);
         Some(Self {
             turns,
             stopped: stopped.collect::<Option<_>>()?,
+            notices: notices.collect::<Option<_>>()?,
         })
     }
 }

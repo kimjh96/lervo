@@ -7,9 +7,10 @@
 
 use lervo_core_link::CoreLink;
 use lervo_session_core::ports::{
-    ConversationMode, Core, CoreCall, Launch, RoomDelivery, Running, StopHeard, StreamDecoder,
-    TurnOutcome, TurnReport,
+    ConversationMode, ConversationNotice, Core, CoreCall, Launch, RoomDelivery, Running, StopHeard,
+    StreamDecoder, TurnOutcome, TurnReport,
 };
+use lervo_session_core::transcript::NoticeValue;
 use serde_json::{Map, Value, json};
 
 /// The stand-in of `release` that collects the requests it receives in `reports`.
@@ -44,7 +45,7 @@ fn calls(core: &CoreLink) -> tokio::sync::mpsc::UnboundedReceiver<CoreCall> {
         Box::new(|| Running {
             turns: vec!["ses_b".to_owned(), "ses_a".to_owned()],
             unknown: vec!["ses_terminal".to_owned()],
-            unsaved_stops: Vec::new(),
+            ..Running::default()
         }),
     );
     receiver
@@ -409,6 +410,9 @@ async fn numbers_the_owners_messages_for_a_core_that_reads_the_numbers() {
         let mut decoder = core.decoder(&launch("ses_numbers"));
         let sent = decoder.send_message("go on", &[], number).await.unwrap();
         assert!(!sent.0.is_empty());
+        // So does the owner's answer to a question. This stand-in answers none, and says so.
+        let answers = std::collections::BTreeMap::new();
+        let _ = decoder.answer("req_1", &answers, number).await;
         // Neither a turn the core starts nor any other text carries a number.
         decoder.send_delivery("a turn", "wrk_1").await;
         decoder.send("nobody wrote this").await;
@@ -423,8 +427,72 @@ async fn numbers_the_owners_messages_for_a_core_that_reads_the_numbers() {
         let watch = collected(&reports, "turns.watch");
         let says = watch[0].contains(r#""messageIds":true"#);
         assert_eq!(says, numbers, "{watch:?}");
+        let answered = collected(&reports, "decoder.answer");
+        assert_eq!(answered.len(), usize::from(numbers), "{release}");
+        assert!(answered.iter().all(|line| line.contains(number)));
         let _ = std::fs::remove_file(&reports);
     }
+}
+
+#[tokio::test]
+async fn tells_the_next_core_of_the_owners_messages_before_it_asks_for_turns() {
+    for (release, told) in [("numbering", 1), ("calling", 0)] {
+        let reports = scratch(&format!("messages-{release}"));
+        let core = reporting(release, &reports);
+        let (sender, mut seen) = tokio::sync::mpsc::unbounded_channel();
+        core.report_calls(
+            Box::new(move |call| {
+                let _ = sender.send(call);
+            }),
+            Box::new(|| Running {
+                messages: vec![report(
+                    "msg_1",
+                    Some("ses_1"),
+                    TurnOutcome::Returned("message_not_written".to_owned()),
+                )],
+                ..Running::default()
+            }),
+        );
+        core.wake();
+        // That core also says a line.
+        let seen = next_calls(&mut seen, 3 + 2 * told).await;
+        let heard = CoreCall::Reported("msg_1".to_owned());
+        let at = |call: &CoreCall| seen.iter().position(|seen| seen == call);
+        assert_eq!(at(&heard).is_some(), told == 1, "{seen:?}");
+        assert!(
+            told == 0 || at(&heard) < at(&CoreCall::Watching),
+            "{seen:?}"
+        );
+        let lines = std::fs::read_to_string(&reports).unwrap();
+        assert_eq!(collected(&reports, "turns.report").len(), told);
+        if told == 1 {
+            assert!(
+                lines.find("turns.report") < lines.find("turns.watch"),
+                "{lines}"
+            );
+        }
+        let _ = std::fs::remove_file(&reports);
+    }
+}
+
+#[tokio::test]
+async fn passes_on_the_lines_the_core_says_at_once() {
+    let reports = scratch("notices");
+    let core = reporting("numbering", &reports);
+    let mut seen = calls(&core);
+    core.wake();
+    let seen = next_calls(&mut seen, 4).await;
+    let notice = CoreCall::Notice(ConversationNotice {
+        session: "ses_said".to_owned(),
+        code: "work_stop_unsaved".to_owned(),
+        parameters: std::collections::BTreeMap::from([(
+            "reason".to_owned(),
+            NoticeValue::Text("busy".to_owned()),
+        )]),
+        created_at_ms: 7,
+    });
+    assert!(seen.contains(&notice), "{seen:?}");
+    let _ = std::fs::remove_file(&reports);
 }
 
 #[tokio::test]

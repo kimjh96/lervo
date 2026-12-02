@@ -48,6 +48,23 @@ function useShownItems(window: { items: readonly ConversationItem[]; hasEarlier:
 }
 
 /**
+ * A conversation with joined agents as one timeline of their sessions (Lervo ADE rooms). What the
+ * lead answered in other conversations joins it at its times, and what the owner is sending at
+ * its end.
+ */
+function useTimeline() {
+  const lead = useConversationStore((store) => store.window);
+  const leadAgentId = useRoomStore((store) => store.leadAgentId);
+  const members = useRoomStore((store) => store.members);
+  const answers = useRoomStore((store) => store.answers);
+  const sending = useConversationStore((store) => store.sending);
+  return useMemo(() => {
+    const view = roomView(lead, leadAgentId, Object.values(members));
+    return { ...view, window: withSending(withAnswers(view.window, answers), sending) };
+  }, [lead, leadAgentId, members, answers, sending]);
+}
+
+/**
  * An item's speaker line. It comes and goes with its space when agents join or a joined agent's
  * item lands between others. A row that mounts with it shows it at once, since the row arrives or
  * was already read, and so does a page of history that adds one: the place starts again with each
@@ -90,17 +107,7 @@ export function Conversation(props: {
   /** Counts the messages the person sent; each returns the view to the end, where it lands. */
   sends?: number | undefined;
 }) {
-  // A conversation with joined agents is one timeline of their sessions (Lervo ADE rooms).
-  const lead = useConversationStore((store) => store.window);
-  const leadAgentId = useRoomStore((store) => store.leadAgentId);
-  const members = useRoomStore((store) => store.members);
-  const answers = useRoomStore((store) => store.answers);
-  const sending = useConversationStore((store) => store.sending);
-  const room = useMemo(() => {
-    const view = roomView(lead, leadAgentId, Object.values(members));
-    // What the lead answered in other conversations joins the timeline at its times.
-    return { ...view, window: withSending(withAnswers(view.window, answers), sending) };
-  }, [lead, leadAgentId, members, answers, sending]);
+  const room = useTimeline();
   const window = room.window;
   const { behind, shown } = useShownItems(window);
   // The questions whose choices still wait for the person (Lervo ADE sessions, "Questions").

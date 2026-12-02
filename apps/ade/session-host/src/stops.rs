@@ -118,6 +118,7 @@ impl<C: Core> Host<C> {
             let notice = Command::Notice {
                 code: code.to_owned(),
                 parameters: BTreeMap::new(),
+                created_at_ms: None,
             };
             handle.send(notice).await;
         });

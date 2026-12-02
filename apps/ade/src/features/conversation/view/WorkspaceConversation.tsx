@@ -89,6 +89,7 @@ export function WorkspaceConversation(props: {
     setQueuedSince(null);
     setQueuedFor(source);
   }
+  const { stopping, stop } = useStop(source, working);
   const send = async (text: string, images: readonly PreparedImage[]) => {
     setQueuedSince(working ? Date.now() - QUEUED_SKEW_MS : null);
     setQueuedFor(source);
@@ -118,20 +119,6 @@ export function WorkspaceConversation(props: {
         : turnSummarizer(commands, workspaceId),
     [commands, workspaceId, sessionId, coreSummarizes],
   );
-  // The source asked to stop: the working line says so until the turn ends, which its notice
-  // confirms. It resets during render when the turn ends or the conversation changes.
-  const [stopped, setStopped] = useState<ConversationSource | null>(null);
-  if (stopped !== null && (!working || stopped !== source)) setStopped(null);
-  const stopping = stopped === source;
-  const stop = async () => {
-    setStopped(source);
-    try {
-      await source.interrupt();
-    } catch (failure) {
-      setStopped(null);
-      throw failure;
-    }
-  };
   const lead = useLeadActivity({ sessionId, stopping });
   const people = useConversationLine({
     sessionId,
@@ -184,4 +171,23 @@ export function WorkspaceConversation(props: {
       }
     />
   );
+}
+
+/**
+ * Whether the source was asked to stop: the working line says so until the turn ends, which its
+ * notice confirms. It resets during render when the turn ends or the conversation changes.
+ */
+function useStop(source: ConversationSource, working: boolean) {
+  const [stopped, setStopped] = useState<ConversationSource | null>(null);
+  if (stopped !== null && (!working || stopped !== source)) setStopped(null);
+  const stop = async () => {
+    setStopped(source);
+    try {
+      await source.interrupt();
+    } catch (failure) {
+      setStopped(null);
+      throw failure;
+    }
+  };
+  return { stopping: stopped === source, stop };
 }

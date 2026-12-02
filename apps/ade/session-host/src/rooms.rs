@@ -18,7 +18,7 @@ use crate::lifecycle::Role;
 use crate::messages;
 use crate::native::{FirstInput, Outcome};
 use crate::session::{Command, SessionHandle};
-use crate::turns::{Entry, Phase, Turns};
+use crate::turns::Turns;
 
 mod failures;
 mod performed;
@@ -26,7 +26,8 @@ mod reports;
 mod starts;
 
 use performed::Performed;
-use reports::Reports;
+pub(crate) use reports::{MESSAGE, NOT_WRITTEN, OWNER_STOPPED};
+use reports::{Reports, report_of, returned};
 use starts::Starts;
 
 /// Running sessions a `room.join` names, the newest first.
@@ -60,41 +61,6 @@ pub(crate) enum RoomWork {
     Settled(String),
     /// How the first finished turn of a session's run went, by session.
     FirstTurn { session: String, outcome: Outcome },
-}
-
-/// Why a turn goes back while the owner stopped its agent.
-pub(crate) const OWNER_STOPPED: &str = "owner_stopped";
-/// Why nobody can tell whether a turn was written: the session host ended in between.
-const CUT_OFF: &str = "cut_off";
-
-/// Why a message goes back: it reached no provider.
-pub(crate) const NOT_WRITTEN: &str = "message_not_written";
-/// How the number of a message of the owner's starts; a turn's never does.
-pub(crate) const MESSAGE: &str = "msg_";
-
-/// What the core hears of a turn or message it may not have heard about.
-fn report_of(entry: &Entry) -> TurnReport {
-    let outcome = match entry.phase {
-        Phase::Written => TurnOutcome::Written,
-        Phase::Returned => TurnOutcome::Returned(NOT_WRITTEN.to_owned()),
-        // Nothing else is left unheard.
-        Phase::CutOff | Phase::Asking | Phase::Writing => TurnOutcome::Unknown(CUT_OFF.to_owned()),
-    };
-    let names = outcome == TurnOutcome::Written || entry.id.starts_with(MESSAGE);
-    TurnReport {
-        id: entry.id.clone(),
-        session: names.then(|| entry.session.clone()),
-        outcome,
-    }
-}
-
-/// A turn that reached no provider, and why.
-fn returned(id: String, code: String) -> TurnReport {
-    TurnReport {
-        id,
-        session: None,
-        outcome: TurnOutcome::Returned(code),
-    }
 }
 
 /// Gives the delivered turn to the session. False when the session cannot take it: its actor is
@@ -144,6 +110,14 @@ impl<C: Core> Host<C> {
                 }
                 RoomWork::Call(CoreCall::StopSaved(session)) => {
                     self.room.turns.stop_saved(&session).await;
+                    continue;
+                }
+                RoomWork::Call(CoreCall::Reported(id)) => {
+                    self.room.turns.settle(&id).await;
+                    continue;
+                }
+                RoomWork::Call(CoreCall::Notice(notice)) => {
+                    self.show_notice(notice).await;
                     continue;
                 }
                 RoomWork::Call(CoreCall::Lost) => {
@@ -221,6 +195,7 @@ impl<C: Core> Host<C> {
             turns: self.room.turns.running(),
             unknown,
             unsaved_stops: self.room.turns.unsaved_stops(),
+            messages: self.unheard_messages(),
         }
     }
 

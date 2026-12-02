@@ -8,8 +8,10 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use lervo_session_core::ports::ConversationNotice;
 use tokio::sync::watch;
 
+mod kept_notices;
 mod ledger;
 
 use ledger::Ledger;
@@ -113,6 +115,24 @@ impl Turns {
     /// The stopped sessions whose stop the core did not save yet.
     pub(crate) fn unsaved_stops(&self) -> Vec<String> {
         lock(&self.ledger).unsaved_stops()
+    }
+
+    /// Keeps a line for a conversation that does not run.
+    pub(crate) async fn keep_notice(self: &Arc<Self>, notice: ConversationNotice) {
+        lock(&self.ledger).keep_notice(notice);
+        self.save().await;
+    }
+
+    /// The lines kept for a conversation, oldest first.
+    pub(crate) fn kept_notices(&self, session: &str) -> Vec<ConversationNotice> {
+        lock(&self.ledger).kept_notices(session)
+    }
+
+    /// Forgets the lines of a conversation that shows them now.
+    pub(crate) async fn notices_shown(self: &Arc<Self>, session: &str) {
+        if lock(&self.ledger).notices_shown(session) {
+            self.save().await;
+        }
     }
 
     pub(crate) fn is_stopped(&self, session: &str) -> bool {

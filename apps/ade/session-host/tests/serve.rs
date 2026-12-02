@@ -9,9 +9,9 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use lervo_session_core::ports::{
-    CallSink, ChangeSink, CommandOutcome, ConversationMode, Core, CoreCall, Decoded, DeliveredTurn,
-    Failure, FailureCode, Launch, ListChange, RoomDelivery, RunningTurns, SentImage, StopHeard,
-    StreamDecoder, TranscriptPage, TurnOutcome, TurnReport,
+    CallSink, ChangeSink, CommandOutcome, ConversationMode, ConversationNotice, Core, CoreCall,
+    Decoded, DeliveredTurn, Failure, FailureCode, Launch, ListChange, RoomDelivery, RunningTurns,
+    SentImage, StopHeard, StreamDecoder, TranscriptPage, TurnOutcome, TurnReport,
 };
 use lervo_session_core::status::SessionEvent;
 use lervo_session_core::transcript::{Content, Input, NoticeValue};
@@ -101,13 +101,11 @@ fn force_script(session: &str) -> &'static str {
         }
         // Its command outlives it under another parent, where nothing says whose it is.
         "orphan" | "held" => {
-            let host = std::env::temp_dir().join(format!("lervo-fake-{}", std::process::id()));
-            std::fs::create_dir_all(&host).unwrap();
-            let host = host.join("lervo-session-host");
-            std::fs::write(&host, "sleep 30\n").unwrap();
-            let host = host.display();
+            // The system shows the environment of this program, unlike that of its own.
+            let program = std::env::current_exe().unwrap();
+            let program = format!("{} --ignored --exact runs_as_a_command", program.display());
             format!(
-                "{note}( {command} ); /bin/sh {host} & echo $! >> {marker}; read line; printf 'working\\n'; while read line; do :; done"
+                "{note}( {program} & echo $! >> {marker} ); LERVO_BACKGROUND=1 {program} & echo $! >> {marker}; read line; printf 'working\\n'; while read line; do :; done"
             )
         }
         _ => format!("{note}{command}read line; printf 'working\\n'; while read line; do :; done"),
@@ -2806,7 +2804,7 @@ async fn starts_no_turn_twice_after_the_session_host_was_cut_off() {
     // The session host before this one wrote `cut_1` and was cut off while it wrote `cut_2`.
     std::fs::write(
         state.join("turns.json"),
-        r#"{"turns":[{"id":"cut_1","session":"ses_call_cut","phase":"written"},{"id":"cut_2","session":"ses_call_cut","phase":"writing"},{"id":"cut_3","session":"ses_call_cut","phase":"asking"},{"id":"msg_000000000000000000000001","session":"ses_call_cut","phase":"writing"}],"stopped":[]}"#,
+        r#"{"turns":[{"id":"cut_1","session":"ses_call_cut","phase":"written"},{"id":"cut_2","session":"ses_call_cut","phase":"writing"},{"id":"cut_3","session":"ses_call_cut","phase":"asking"},{"id":"msg_000000000000000000000001","session":"ses_call_cut","phase":"writing"}],"stopped":[],"notices":[]}"#,
     )
     .unwrap();
     let core = FakeCore::default();
@@ -2835,7 +2833,7 @@ async fn starts_no_turn_twice_after_the_session_host_was_cut_off() {
     );
     // Once the core heard, nothing is left, and the owner can start the unknown one again.
     let kept = std::fs::read_to_string(&layout.turns).unwrap();
-    assert_eq!(kept, r#"{"stopped":[],"turns":[]}"#);
+    assert_eq!(kept, r#"{"notices":[],"stopped":[],"turns":[]}"#);
     says(&calls, call("cut_2", "wks_call_cut", "agt_arin", None)).await;
     for _ in 0..100 {
         if joins_of("wks_call_cut") == 1 {
@@ -3264,7 +3262,7 @@ async fn ends_a_command_whose_own_parent_is_gone_and_leaves_lervos_own() {
     assert!(!lives(processes[0]) && !lives(processes[1]));
     assert!(
         lives(processes[2]),
-        "a session host serves other agents too"
+        "what Lervo runs behind a session serves other agents too"
     );
     let items = noticed(&mut client, &session, "stopped_work_left").await;
     assert!(
@@ -3440,6 +3438,9 @@ async fn takes_back_a_message_the_agent_never_got_and_goes_on_with_the_next() {
     tokio::time::sleep(Duration::from_millis(400)).await;
     let kept = std::fs::read_to_string(&layout.turns).unwrap();
     assert!(kept.contains(&number), "{kept}");
+    let told = running.get().unwrap()().messages;
+    assert_eq!(told.len(), 1, "the next core hears of it first of all");
+    assert_eq!(told[0].id, number);
     // The next core is told, and then nothing is left to tell.
     deaf.store(false, std::sync::atomic::Ordering::SeqCst);
     says(&calls, CoreCall::Watching).await;
@@ -3624,6 +3625,71 @@ async fn writes_the_next_message_and_not_the_one_the_owner_stopped() {
         !items.iter().any(|item| item.contains("slow words")),
         "{items:?}"
     );
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}
+
+/// A command of an agent's, for the tests that end a provider; no test by itself.
+#[test]
+#[ignore = "another test starts it"]
+fn runs_as_a_command() {
+    std::thread::sleep(Duration::from_secs(30));
+}
+
+/// A line the core says for a conversation.
+fn line(session: &str, code: &str) -> CoreCall {
+    CoreCall::Notice(ConversationNotice {
+        session: session.to_owned(),
+        code: code.to_owned(),
+        parameters: std::collections::BTreeMap::from([(
+            "text".to_owned(),
+            NoticeValue::Text(format!("words of {code}")),
+        )]),
+        created_at_ms: 7,
+    })
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shows_a_line_the_core_says_at_once_and_keeps_one_for_a_conversation_that_rests() {
+    let directory = tempfile::tempdir().unwrap();
+    let core = FakeCore::default();
+    let calls = Arc::clone(&core.calls);
+    let (layout, stop, serving) = started_with(directory.path().join("host"), core).await;
+    let mut client = Client::connect(&layout).await;
+    let session = "ses_call_msg_said";
+    // Its conversation does not run, and this session host is gone before it does.
+    says(&calls, line(session, "work_message_unsure")).await;
+    for _ in 0..100 {
+        let kept = std::fs::read_to_string(&layout.turns).unwrap_or_default();
+        if kept.contains("work_message_unsure") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    drop(client);
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+    let core = FakeCore::default();
+    let calls = Arc::clone(&core.calls);
+    let (layout, stop, serving) = started_with(directory.path().join("host"), core).await;
+    client = Client::connect(&layout).await;
+    let start = json!({"workspaceId": "wks_call_msg_said", "instruction": "start"});
+    opens(&mut client, "req_1", "workspace.start", start).await;
+    let items = noticed(&mut client, session, "work_message_unsure").await;
+    let shown = items.iter().find(|item| item.contains("unsure")).unwrap();
+    assert!(
+        shown.contains("words of work_message_unsure") && shown.contains("Milliseconds(7)"),
+        "{shown}"
+    );
+    // Nothing writes there, and the line shows.
+    says(&calls, line(session, "work_stop_unsaved")).await;
+    let items = noticed(&mut client, session, "work_stop_unsaved").await;
+    assert!(
+        items.iter().any(|item| item.contains("work_stop_unsaved")),
+        "{items:?}"
+    );
+    let kept = std::fs::read_to_string(&layout.turns).unwrap();
+    assert!(kept.contains(r#""notices":[]"#), "shown once: {kept}");
     stop.send(()).unwrap();
     serving.await.unwrap().unwrap();
 }

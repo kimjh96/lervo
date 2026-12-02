@@ -3,7 +3,9 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
-use lervo_session_core::ports::{CallSink, CoreCall, RoomDelivery, Running, RunningTurns};
+use lervo_session_core::ports::{
+    CallSink, ConversationNotice, CoreCall, RoomDelivery, Running, RunningTurns,
+};
 
 use crate::changes::Changes;
 
@@ -100,6 +102,14 @@ impl Calls {
             for delivery in deliveries {
                 self.call(CoreCall::Deliver(delivery));
             }
+        }
+    }
+
+    /// Passes on the lines a process says, also one that drains: each is said once, so nothing else
+    /// would show it.
+    pub(crate) fn said(&self, notices: Vec<ConversationNotice>) {
+        for notice in notices {
+            self.call(CoreCall::Notice(notice));
         }
     }
 
