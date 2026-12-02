@@ -37,10 +37,11 @@ export interface EndedWorkTurn {
   readonly background: boolean;
 }
 
-/** One of the owner's messages: the ID it is recorded under once, and when it was written. */
+/** One of the owner's messages: the ID it is recorded under once. */
 export interface OwnerMessage {
   readonly itemId: string;
-  readonly saidAt?: string;
+  /** What the owner did there after it, when it is recorded late. */
+  readonly later?: "message" | "stop";
 }
 
 interface Turn {
@@ -99,7 +100,7 @@ export class WorkRoom {
     context: RoomContext,
     sessionId: string,
     busy: boolean,
-    { itemId, saidAt }: OwnerMessage,
+    { itemId, later }: OwnerMessage,
   ): Promise<void> {
     const root = context.repositoryRoot;
     if (root === undefined) return;
@@ -116,7 +117,7 @@ export class WorkRoom {
           startsTurn: other === undefined || other.requester.kind === "owner",
           now: this.ports.now(),
           retired: !context.team.some((member) => member.agentId === context.agentId),
-          ...(saidAt === undefined ? {} : { saidAt }),
+          ...(later === undefined ? {} : { later }),
         });
       },
       await this.ports.sessionDigest(sessionId),
@@ -266,17 +267,14 @@ export class WorkRoom {
   }
 
   /** The owner pressed stop while no turn ran. */
-  stopped(context: RoomContext, at?: string): Promise<void> {
-    return this.inOrder(() => this.stoppedNow(context, at));
+  stopped(context: RoomContext): Promise<void> {
+    return this.inOrder(() => this.stoppedNow(context));
   }
 
-  private async stoppedNow(context: RoomContext, at?: string): Promise<void> {
+  private async stoppedNow(context: RoomContext): Promise<void> {
     if (context.repositoryRoot === undefined) return;
-    await this.ports.move(
-      context.repositoryRoot,
-      (ledger) => ownerStopped(ledger, partyOf(context)),
-      null,
-      at,
+    await this.ports.move(context.repositoryRoot, (ledger) =>
+      ownerStopped(ledger, partyOf(context)),
     );
   }
 

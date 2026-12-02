@@ -23,7 +23,7 @@ export interface WorkLinkRoom {
     ended: EndedWorkTurn,
   ): Promise<readonly RoomDelivery[]>;
   backgroundEnded(context: RoomContext, sessionId: string): Promise<readonly RoomDelivery[]>;
-  stopped(context: RoomContext, at: string): Promise<void>;
+  stopped(context: RoomContext): Promise<void>;
   cutOff(sessions: WatchedSessions): Promise<readonly RoomDelivery[]>;
   reported(report: TurnReport): Promise<boolean>;
   due(): Promise<readonly RoomDelivery[]>;
@@ -48,7 +48,7 @@ export interface WorkLinkPorts {
   /** Why the repository has no work records yet, or null when that is not known. */
   notRaised?(repositoryRoot: string): string | null;
   /** Keeps the owner's messages until they are with their agent; absent, in memory alone. */
-  readonly arrivals?: Pick<WorkArrivals, "left" | "keep" | "settled" | "unsure">;
+  readonly arrivals?: Pick<WorkArrivals, "left" | "keep" | "settled" | "unsure" | "later">;
   newItemId(): string;
   /** Whether the session's transcript shows the message. */
   given?(arrival: WorkArrival): Promise<boolean>;
@@ -65,5 +65,9 @@ export type WorkNotice =
   | "work_call_unrecorded"
   | "work_inactive";
 
-/** What a line shows: the owner's words, or why the records of a repository are not active. */
-export type NoticeShown = { readonly text: string } | { readonly reason: string };
+/**
+ * What a line shows: the beginning of a message of the owner's with its number, by which the same
+ * message is one line however often it is told, or why a repository's records are not active.
+ */
+export type NoticeShown =
+  { readonly text: string; readonly message: string } | { readonly reason: string };

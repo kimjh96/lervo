@@ -35,8 +35,8 @@ export interface WorkTurnEnd {
 
 /**
  * The owner's message starts a record, or joins the one open in that conversation (rule 1). It is
- * recorded once, by its `itemId`. One that is recorded late changes nothing the owner did since: a
- * later message stands for it, and a stop after it holds.
+ * recorded once, by its `itemId`. One that is recorded late changes nothing the owner did after it,
+ * which `later` says by order, never by a clock: a later message stands for it, and a stop holds.
  */
 export function ownerWrote(
   ledger: WorkLedger,
@@ -50,8 +50,8 @@ export function ownerWrote(
      */
     readonly startsTurn: boolean;
     readonly now: string;
-    /** When the owner wrote it; now, unless it is recorded late. */
-    readonly saidAt?: string;
+    /** What the owner did there after it, when it is recorded late. */
+    readonly later?: "message" | "stop";
     /** The agent was retired: it is gone for good, and gets no record. */
     readonly retired?: boolean;
   },
@@ -59,15 +59,14 @@ export function ownerWrote(
   const draft = new WorkDraft(ledger, OWNER);
   const { agentId, workspaceId } = input.agent;
   const key = partyKey(input.agent);
-  const saidAt = input.saidAt ?? input.now;
-  const message = { id: input.itemId, saidAt };
+  const message = { id: input.itemId };
   const recorded = ledger.messages.get(input.itemId);
   if (recorded !== undefined) return draft.move(recorded.itemId);
-  if ((ledger.heard.get(key) ?? "") > saidAt) return draft.move(input.itemId);
+  if (input.later === "message") return draft.move(input.itemId);
   // A limit with a reset time is still there; the owner's word ends every other hold.
   const hold = ledger.holds.get(key);
   if (hold?.reason === "gone" && input.retired === true) return draft.move(input.itemId);
-  const stoppedSince = hold?.reason === "stopped" && hold.since > saidAt;
+  const stoppedSince = input.later === "stop";
   if (hold !== undefined && hold.until === null && !stoppedSince) {
     // What came for a stopped agent meanwhile waits for the owner too, and starts no turn now.
     if (hold.reason === "stopped") leaveToOwner(draft, input.agent);

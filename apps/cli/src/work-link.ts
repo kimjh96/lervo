@@ -8,7 +8,7 @@ import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { followTurn } from "./room-turn.js";
 import type { WorkArrival } from "./work-arrivals.js";
 import type { NoticeShown, WorkLinkPorts, WorkLinkRoom, WorkNotice } from "./work-link-ports.js";
-import { isInactive, OwnerMessages } from "./work-messages.js";
+import { beginning, isInactive, keyOf, OwnerMessages } from "./work-messages.js";
 import { callOf } from "./work-room-deliveries.js";
 import { type SessionEnd, WorkSession } from "./work-session.js";
 
@@ -21,10 +21,7 @@ type Session = WorkSession<End>;
 const MESSAGE = /^msg_([a-f0-9]{24})$/u;
 const isMessage = (id: string): boolean => MESSAGE.test(id);
 const itemOfMessage = (id: string): string => `pli_${MESSAGE.exec(id)![1]!}`;
-
-/** An agent in a conversation. */
-const keyOf = ({ agentId, workspaceId }: { agentId: string; workspaceId: string }): string =>
-  `${agentId}\0${workspaceId}`;
+const messageOfItem = (id: string): string => id.replace(/^pli_/u, "msg_");
 
 type Push = (turns: readonly RoomDelivery[]) => void;
 
@@ -38,7 +35,6 @@ export class WorkLink {
   private stopWatch: (() => void) | null = null;
   private stopTimer: (() => void) | null = null;
   private readonly messages: OwnerMessages;
-  private lastAt = 0;
   /** This app numbers the owner's messages, so a text without a number is not the owner's. */
   private numbered = false;
   private readonly toldInactive = new Set<string>();
@@ -55,15 +51,13 @@ export class WorkLink {
       record: (...of) => room.ownerWrote(...of),
       notGiven: (...of) => room.messageNotGiven(...of),
       given: async (arrival) => ports.given?.(arrival) ?? false,
-      unsure: ({ sessionId, text }) => ports.notice(sessionId, "work_message_unsure", { text }),
+      unsure: ({ sessionId, itemId, text }) =>
+        ports.notice(sessionId, "work_message_unsure", {
+          text: beginning(text),
+          message: messageOfItem(itemId),
+        }),
       unrecorded: ({ sessionId }) => ports.notice(sessionId, "work_message_unrecorded"),
     });
-  }
-
-  /** When something came: no two things of this process came at once. */
-  private stamp(): string {
-    this.lastAt = Math.max(this.ports.now(), this.lastAt + 1);
-    return new Date(this.lastAt).toISOString();
   }
 
   private inOrder<T>(work: () => Promise<T>): Promise<T> {
@@ -125,13 +119,17 @@ export class WorkLink {
   }
 
   /** The owner's message gets its record, and stays kept until a turn ended after it. */
-  private async ownerWrote(arrival: WorkArrival): Promise<void> {
-    const { sessionId, busy, itemId, saidAt } = arrival;
+  private async ownerWrote(
+    arrival: WorkArrival,
+    before: ReadonlyMap<string, string>,
+  ): Promise<void> {
+    const { sessionId, busy, itemId } = arrival;
     let inactive = false;
     const passed = await this.pass(sessionId, "work_message_unrecorded", async (context) => {
       this.unsaved.delete(keyOf(context));
+      await this.messages.later(before, keyOf(context), "message").catch(() => undefined);
       try {
-        await this.room.ownerWrote(context, sessionId, busy, { itemId, saidAt });
+        await this.room.ownerWrote(context, sessionId, busy, { itemId });
       } catch (error) {
         inactive = isInactive(error);
         throw error;
@@ -140,6 +138,7 @@ export class WorkLink {
     if (passed) this.messages.recorded(arrival);
     // A repository whose records are not active has none to write, now or later.
     else if (inactive) await this.messages.dropped(arrival);
+    else this.messages.unrecorded(arrival);
   }
 
   /** Whether a turn of the session runs, as this process saw it. */
@@ -168,11 +167,12 @@ export class WorkLink {
     const { busy } = session;
     session.gave(messageId ?? deliveryId ?? null);
     if (owners) {
+      const before = this.messages.before();
       const kept = this.messages.keep(
-        { sessionId, busy, saidAt: this.stamp(), text },
+        { sessionId, busy, saidAt: new Date(this.ports.now()).toISOString(), text },
         messageId === undefined ? undefined : itemOfMessage(messageId),
       );
-      void this.inOrder(async () => this.ownerWrote(await kept)).catch(() => undefined);
+      void this.inOrder(async () => this.ownerWrote(await kept, before)).catch(() => undefined);
       return this.ports.arrivals === undefined ? null : kept.then(() => undefined);
     }
     void this.with(sessionId, "work_call_unrecorded", (context) =>
@@ -218,9 +218,14 @@ export class WorkLink {
   }
 
   private judged(sessionId: string, ended: SessionEnd<End>): Promise<readonly RoomDelivery[]> {
+    const before = this.messages.before();
     return this.inOrder(async () => {
       const context = await this.contextOf(sessionId);
-      return context === null ? [] : this.room.ended(context, sessionId, ended);
+      if (context === null) return [];
+      // An older app tells of a stop only by how the turn ended.
+      if (ended.end.kind === "stopped")
+        await this.messages.later(before, keyOf(context), "stop").catch(() => undefined);
+      return this.room.ended(context, sessionId, ended);
     });
   }
 
@@ -257,10 +262,12 @@ export class WorkLink {
   stop(sessionId: string): Promise<boolean> {
     const session = this.of(sessionId);
     session.stop();
-    const at = this.stamp();
+    const before = this.messages.before();
+    void this.inOrder(() => this.messages.lookAtLeft([sessionId])).catch(() => undefined);
     return this.with(sessionId, "work_stop_unsaved", async (context) => {
       this.unsaved.add(keyOf(context));
-      await this.room.stopped(context, at);
+      await this.messages.later(before, keyOf(context), "stop");
+      await this.room.stopped(context);
       this.unsaved.delete(keyOf(context));
     });
   }

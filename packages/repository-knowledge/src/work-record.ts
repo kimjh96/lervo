@@ -100,8 +100,8 @@ export interface WorkChange {
   readonly by: WorkParty;
   /** When it was written; the store adds it. */
   readonly occurredAt?: string;
-  /** The owner's message that made the change, and when the owner wrote it. */
-  readonly message?: { readonly id: string; readonly saidAt: string };
+  /** The owner's message that made the change. */
+  readonly message?: { readonly id: string };
 }
 
 /** A call no session took. A `final` one is offered again only by a later revision. */
@@ -124,8 +124,6 @@ export interface WorkHold {
   readonly reason: "stopped" | "limited" | "gone";
   /** The reset time the provider named, for `limited` only; null when it named none. */
   readonly until: string | null;
-  /** When it began: what the owner wrote before a stop does not end it. */
-  readonly since: string;
 }
 
 export type WorkLedgerEvent =
@@ -153,8 +151,6 @@ export type WorkLedgerEvent =
         readonly workspaceId: string;
         readonly reason: WorkHold["reason"] | null;
         readonly until: string | null;
-        /** When it happened; the store adds it. */
-        readonly occurredAt?: string;
       };
     };
 
@@ -175,8 +171,6 @@ export interface WorkLedger {
   readonly holds: ReadonlyMap<string, WorkHold>;
   /** The change each of the owner's messages made, so one is recorded once. */
   readonly messages: ReadonlyMap<string, { readonly itemId: string; readonly revision: number }>;
-  /** When the owner wrote the last recorded message to each agent's conversation. */
-  readonly heard: ReadonlyMap<string, string>;
 }
 
 export const EMPTY_WORK_LEDGER: WorkLedger = Object.freeze({
@@ -188,7 +182,6 @@ export const EMPTY_WORK_LEDGER: WorkLedger = Object.freeze({
   changedAt: new Map(),
   holds: new Map(),
   messages: new Map(),
-  heard: new Map(),
 });
 
 export function partyKey(party: WorkParty): string {
@@ -219,13 +212,12 @@ export function foldWorkLedger(
   const changedAt = new Map(base.changedAt);
   const holds = new Map(base.holds);
   const messages = new Map(base.messages);
-  const heard = new Map(base.heard);
   for (const event of events) {
     if (event.type === "plan.work.held") {
-      const { agentId, workspaceId, reason, until, occurredAt = "" } = event.payload;
+      const { agentId, workspaceId, reason, until } = event.payload;
       const key = partyKey({ kind: "agent", agentId, workspaceId });
       if (reason === null) holds.delete(key);
-      else holds.set(key, { agentId, workspaceId, reason, until, since: occurredAt });
+      else holds.set(key, { agentId, workspaceId, reason, until });
       continue;
     }
     if (event.type === "plan.work.called") {
@@ -263,10 +255,8 @@ export function foldWorkLedger(
     const { message } = event.payload;
     if (message === undefined) continue;
     messages.set(message.id, { itemId: record.itemId, revision: record.revision });
-    const key = partyKey(record.worker);
-    if (message.saidAt > (heard.get(key) ?? "")) heard.set(key, message.saidAt);
   }
-  return { records, called, sessions, undelivered, causedBy, changedAt, holds, messages, heard };
+  return { records, called, sessions, undelivered, causedBy, changedAt, holds, messages };
 }
 
 /** Whether the work waits no longer: it ended, or its result waits for its requester. */
