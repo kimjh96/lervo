@@ -49,7 +49,10 @@ export interface WorkLinkPorts {
   /** Why the repository has no work records yet, or null when that is not known. */
   notRaised?(repositoryRoot: string): string | null;
   /** Keeps the owner's messages until they are with their agent; absent, in memory alone. */
-  readonly arrivals?: Pick<WorkArrivals, "left" | "keep" | "settled" | "unsure" | "later">;
+  readonly arrivals?: Pick<
+    WorkArrivals,
+    "left" | "leftUnread" | "keep" | "settled" | "unsure" | "later"
+  >;
   newItemId(): string;
   /** Whether the session's transcript shows the message. */
   given?(arrival: WorkArrival): Promise<boolean>;

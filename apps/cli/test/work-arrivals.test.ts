@@ -282,6 +282,31 @@ describe("the owner's messages when a core stops (ADR-0700)", () => {
     expect(host.stopped).toBe(false);
   });
 
+  it("leaves a file it could not read for a moment where it is, and reads it later", async () => {
+    const host = await Host.make();
+    host.write = "fails";
+    await say(host.start(), "please do this");
+    expect(await host.kept()).toEqual(["please do this"]);
+    host.write = "works";
+    await chmod(host.path, 0o000);
+    try {
+      const link = host.start();
+      expect(await link.stop("s1")).toBe(true);
+      await link.settled();
+    } finally {
+      await chmod(host.path, 0o600);
+    }
+    expect(await unreadableArrivals(host.path)).toBe(false);
+    expect(host.reports).toContain("work_arrivals_unread");
+    expect(host.reports).not.toContain("work_arrivals_unreadable");
+    expect(await host.kept()).toEqual(["please do this"]);
+    // The next start reads it, and its stop still holds against it.
+    host.transcript.add("please do this");
+    await host.restart();
+    expect(host.records).toHaveLength(1);
+    expect(host.stopped).toBe(true);
+  });
+
   it("saves a stop when the file of kept messages is broken, and keeps that file", async () => {
     const host = await Host.make();
     await writeFile(host.path, "{");

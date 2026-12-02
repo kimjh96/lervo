@@ -2,10 +2,10 @@
 // the moment it comes, with its ID and when it was written, and struck when its record is written and
 // a turn of its session ended after it. A core that stops in between looks at each at its next start:
 // none is lost, none is recorded twice, and nobody is called for words no agent got.
-import { readdir, rename } from "node:fs/promises";
+import { lstat, readdir, readFile, rename } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 
-import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-knowledge-runtime";
+import { writePrivateJsonFile } from "@lervo/repository-knowledge-runtime";
 
 import { hostedLaunchRecordsPath } from "./hosted-launch-records.js";
 import { withPrivateFileLock } from "./private-file-lock.js";
@@ -41,6 +41,16 @@ export async function unreadableArrivals(path: string): Promise<boolean> {
   return names.some((name) => name.startsWith(`${basename(path)}${UNREADABLE}`));
 }
 
+/** The messages the bytes hold, or null when they are not a file of messages. */
+function parsed(bytes: string): unknown[] | null {
+  try {
+    const arrivals = (JSON.parse(bytes) as { arrivals?: unknown } | null)?.arrivals;
+    return Array.isArray(arrivals) ? arrivals : null;
+  } catch {
+    return null;
+  }
+}
+
 const isArrival = (value: unknown): value is WorkArrival => {
   const arrival = value as Partial<WorkArrival> | null;
   return (
@@ -57,6 +67,8 @@ const isArrival = (value: unknown): value is WorkArrival => {
 export class WorkArrivals {
   /** What a core before this one left, oldest first. */
   readonly left: Promise<readonly WorkArrival[]>;
+  /** What a core before this one left could not be read, so what came before now is not known. */
+  leftUnread = false;
   private last: Promise<unknown>;
 
   constructor(
@@ -64,20 +76,34 @@ export class WorkArrivals {
     private readonly newItemId: () => string,
     private readonly report: (message: string) => void,
   ) {
+    // What could not be read now is read by the next start; it stays on disk meanwhile.
     this.left = this.read().catch(() => {
-      report("work_arrivals_unreadable");
+      this.leftUnread = true;
+      report("work_arrivals_unread");
       return [];
     });
     this.last = this.left;
   }
 
+  /**
+   * The kept messages. Only bytes that are not a file of messages are set aside, never written over,
+   * and a new file keeps what comes from now on. A file that could not be read this time, as when
+   * its permissions were wrong for a moment, stays where it is: this read fails, and a later one
+   * reads its messages.
+   */
   private async read(): Promise<WorkArrival[]> {
-    const file = await readPrivateJsonFile(this.path, MAX_FILE_BYTES);
-    if (file.status === "absent") return [];
-    const arrivals =
-      file.status === "read" ? (file.value as { arrivals?: unknown } | null)?.arrivals : null;
-    if (Array.isArray(arrivals)) return arrivals.filter(isArrival);
-    // Set aside, never written over: a new file keeps what comes from now on.
+    let bytes: string;
+    try {
+      const status = await lstat(this.path);
+      if (!status.isFile() || status.size > MAX_FILE_BYTES)
+        throw new Error("The file of the owner's kept messages is not one Lervo reads.");
+      bytes = await readFile(this.path, "utf8");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+      throw error;
+    }
+    const arrivals = parsed(bytes);
+    if (arrivals !== null) return arrivals.filter(isArrival);
     await rename(this.path, `${this.path}${UNREADABLE}${Date.now()}`);
     this.report("work_arrivals_unreadable");
     return [];
