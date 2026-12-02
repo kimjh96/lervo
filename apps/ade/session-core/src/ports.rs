@@ -186,6 +186,18 @@ pub struct SentImage {
     pub data: String,
 }
 
+/// What a decoder answered for a delivered turn.
+#[derive(Clone, Debug)]
+pub enum DeliveredTurn {
+    /// The bytes to write, with what to show once they are written.
+    Encoded(Vec<u8>, Vec<Decoded>),
+    /// The core could not be reached or did not answer in time, so the same turn may succeed
+    /// later. What to show says why.
+    Unanswered(Vec<Decoded>),
+    /// The core answered and gave nothing to write; asking again would answer the same.
+    Refused(Vec<Decoded>),
+}
+
 /// Translates between the session host and one provider's structured stream. Provider formats
 /// stay behind this port, so the session host never branches on a provider (invariant 2).
 pub trait StreamDecoder: Send + 'static {
@@ -198,8 +210,12 @@ pub trait StreamDecoder: Send + 'static {
         &mut self,
         text: &str,
         _delivery_id: &str,
-    ) -> impl Future<Output = (Vec<u8>, Vec<Decoded>)> + Send {
-        self.send(text)
+    ) -> impl Future<Output = DeliveredTurn> + Send {
+        let encoded = self.send(text);
+        async move {
+            let (bytes, decoded) = encoded.await;
+            DeliveredTurn::Encoded(bytes, decoded)
+        }
     }
 
     /// Decodes a chunk of standard output. Chunks split anywhere, so the decoder keeps partial

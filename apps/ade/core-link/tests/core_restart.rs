@@ -21,7 +21,7 @@ use std::time::Duration;
 
 use lervo_core_link::{CoreLink, LinkDecoder};
 use lervo_session_core::ports::{
-    ConversationMode, Core, CoreReport, Decoded, FailureCode, Launch, StreamDecoder,
+    ConversationMode, Core, CoreReport, Decoded, DeliveredTurn, FailureCode, Launch, StreamDecoder,
 };
 use lervo_session_core::status::SessionEvent;
 use lervo_session_core::transcript::{Content, Input};
@@ -172,6 +172,14 @@ fn assert_named_and_routed(opened: &Value) {
     assert_eq!(opened["deliveries"], true, "{opened}");
 }
 
+/// The bytes and what to show of a delivered turn the core answered for.
+fn encoded(turn: DeliveredTurn) -> (Vec<u8>, Vec<Decoded>) {
+    match turn {
+        DeliveredTurn::Encoded(bytes, shown) => (bytes, shown),
+        other => panic!("expected an encoded turn, got {other:?}"),
+    }
+}
+
 #[tokio::test]
 async fn opens_a_decoder_named_and_routed_on_a_process_that_advertised_nothing_yet() {
     // As after a session host restart: a mention resumes a session before the interface asked
@@ -179,7 +187,7 @@ async fn opens_a_decoder_named_and_routed_on_a_process_that_advertised_nothing_y
     // turn showed as the owner's message.
     let resident = Resident::new("first", "rooms");
     let mut decoder = resident.decoder();
-    let (input, shown) = decoder.send_delivery(DELIVERED, "dlv_1").await;
+    let (input, shown) = encoded(decoder.send_delivery(DELIVERED, "dlv_1").await);
     assert!(!input.is_empty(), "the decoder did not open");
     let opened = resident.collected("decoder.open");
     assert_eq!(opened.len(), 1, "{opened:?}");
@@ -212,7 +220,7 @@ async fn keeps_a_turn_routed_when_its_process_dies_in_the_middle_of_it() {
     let resident = Resident::new("mid-turn", "rooms");
     resident.list().await;
     let mut decoder = resident.decoder();
-    let (_, shown) = decoder.send_delivery(DELIVERED, "dlv_1").await;
+    let (_, shown) = encoded(decoder.send_delivery(DELIVERED, "dlv_1").await);
     assert!(shows_its_sender(&shown), "{shown:?}");
     resident.crash().await;
     // The turn's next output starts a new process, and the decoder opens on it named and routed,
@@ -294,7 +302,7 @@ async fn names_and_routes_an_unnamed_decoder_in_the_middle_of_its_turn() {
     // decoder opens unnamed, and the delivered turn shows as the owner's message.
     let resident = Resident::new("in-place", "late-rooms");
     let mut decoder = resident.decoder();
-    let (input, shown) = decoder.send_delivery(DELIVERED, "dlv_1").await;
+    let (input, shown) = encoded(decoder.send_delivery(DELIVERED, "dlv_1").await);
     assert!(!input.is_empty(), "the decoder did not open");
     assert!(!shows_its_sender(&shown), "{shown:?}");
     let opened = resident.collected("decoder.open");
