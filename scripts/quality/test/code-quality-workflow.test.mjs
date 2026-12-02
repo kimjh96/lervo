@@ -35,7 +35,8 @@ describe("code-quality workflow", () => {
     assert.equal(architecture.run, "pnpm architecture:check");
     assert.equal(pullRequest.if, "github.event_name == 'pull_request'");
     assert.match(pullRequest.run, /release:completion:check --base/u);
-    assert.match(pullRequest.run, /github\.event\.pull_request\.base\.sha/u);
+    assert.equal(pullRequest.env.BASE_SHA, "${{ needs.plan.outputs.base }}");
+    assert.match(pullRequest.run, /--base "\$BASE_SHA"/u);
     assert.equal(directMain.if, "github.event_name == 'push'");
     assert.match(directMain.run, /release:completion:check --base/u);
     assert.match(directMain.run, /github\.event\.before/u);
@@ -123,6 +124,72 @@ describe("code-quality workflow", () => {
     assert.ok(typecheck > install, "typecheck must run after dependency installation");
     assert.equal(steps[typecheck].run, "pnpm typecheck");
   });
+});
+
+it("verifies a pull request merged into its base as it is when the run starts", async () => {
+  // On 2026-12-02 runs started after #930 merged still tested GitHub's older merge commit.
+  const workflow = parse(await readFile(workflowPath, "utf8"));
+  const plan = workflow.jobs.plan.steps;
+  const merge = plan.findIndex(({ id }) => id === "merge");
+  assert.ok(merge >= 0);
+  assert.equal(plan[merge].run, "node scripts/quality/ci-current-merge.mjs plan");
+  assert.equal(plan[merge].if, "github.event_name == 'pull_request'");
+  assert.ok(merge < plan.findIndex(({ id }) => id === "plan"));
+  assert.match(workflow.jobs.plan.outputs.testedBase, /steps\.merge\.outputs\.testedBase/u);
+  // A pull request's recorded base can predate the tested base, so no step reads it: each reads
+  // the plan's base, the merge's first parent (pli_df560e6c).
+  assert.doesNotMatch(
+    await readFile(workflowPath, "utf8"),
+    /github\.event\.pull_request\.base\.sha/u,
+  );
+  // Every job that checks out after the plan rebuilds the same merge right after its checkout.
+  for (const [name, job] of Object.entries(workflow.jobs)) {
+    if (name === "plan" || name === "release-matrix") continue;
+    const steps = job.steps ?? [];
+    const checkout = steps.findIndex(({ uses }) => uses?.startsWith("actions/checkout@"));
+    if (checkout < 0) continue;
+    const align = steps[checkout + 1];
+    assert.equal(align?.run, "node scripts/quality/ci-current-merge.mjs align", name);
+    assert.match(align.if, /needs\.plan\.outputs\.revision != github\.sha/u, name);
+    if (steps[checkout].if) assert.ok(align.if.startsWith(`${steps[checkout].if} && `), name);
+    assert.ok([job.needs].flat().includes("plan"), name);
+  }
+});
+
+it("verifies a pull request again when its base changes, and only then", async () => {
+  // #937 was retargeted to main after its parent merged and got no Code quality run (pli_de61fbcc).
+  const caller = parse(
+    await readFile(
+      resolve(repositoryRoot, ".github/workflows/code-quality-base-change.yml"),
+      "utf8",
+    ),
+  );
+  const workflow = parse(await readFile(workflowPath, "utf8"));
+  assert.deepEqual(caller.on, { pull_request: { types: ["edited"] } });
+  assert.deepEqual(Object.keys(caller.jobs), ["verify"]);
+  const { verify } = caller.jobs;
+  assert.equal(verify.uses, "./.github/workflows/code-quality.yml");
+  assert.equal(verify.if, "github.event.changes.base != null");
+  assert.ok("workflow_call" in workflow.on);
+  // A push after the base change supersedes it, as it supersedes any pull request run; any other
+  // edit must not join that group, or it would cancel the running Code quality and skip itself.
+  assert.equal(
+    caller.concurrency.group,
+    "${{ github.event.changes.base != null && format('code-quality-Code quality-{0}', github.ref) || format('code-quality-edit-{0}', github.run_id) }}",
+  );
+  assert.match(
+    workflow.concurrency.group,
+    /^code-quality-\$\{\{ github\.workflow \}\}-\$\{\{ github\.ref \}\}/u,
+  );
+  assert.equal(workflow.name, "Code quality");
+  assert.equal(caller.concurrency["cancel-in-progress"], true);
+  // The caller grants every permission a called job asks for, or GitHub refuses the whole run.
+  const levels = { none: 0, read: 1, write: 2 };
+  for (const [name, job] of Object.entries(workflow.jobs))
+    for (const [scope, level] of Object.entries(job.permissions ?? {}))
+      assert.ok(levels[caller.permissions[scope] ?? "none"] >= levels[level], `${name} ${scope}`);
+  for (const [scope, level] of Object.entries(workflow.permissions))
+    assert.ok(levels[caller.permissions[scope] ?? "none"] >= levels[level], scope);
 });
 
 it("keeps a full daily/manual fallback and rejects stale explicit candidates", async () => {

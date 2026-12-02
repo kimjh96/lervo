@@ -95,6 +95,11 @@ export interface AgentMemoryEntry {
    * a wait, or whose awaited event already happened, is actionable (ADR-0696).
    */
   waitsOn?: AgentMemoryWait | null;
+  /**
+   * Set when the owner rules in force, by `ruleSetDigest`, decide differently (ADR-0693, "Against
+   * canon"): the entry is held back from delivery and named to its agent to supersede.
+   */
+  heldAgainstCanon?: { ruleIds: string[]; ruleSetDigest: string; checkedAt: string } | null;
   /** `agent` when written; `role` and `repository` only after it rises (ADR-0693 decision 8). */
   level: "agent";
   recordedAt: string;
@@ -254,3 +259,10 @@ export function agentMemoryHandOffText(receiverId: string): string {
 export function agentMemoryHandedTo(entry: AgentMemoryEntry): string | null {
   return entry.kind === "decision" ? (HANDED_TO.exec(entry.text)?.[1] ?? null) : null;
 }
+
+/**
+ * The text of the `decision` `lervo agent commitment withdraw` writes over a commitment Lervo
+ * captured from a turn that held none (ADR-0696): the item stops being a commitment, so no gate
+ * counts it, and its history keeps the captured version.
+ */
+export const AGENT_MEMORY_WITHDRAWN_TEXT = "Withdrawn: not a commitment.";

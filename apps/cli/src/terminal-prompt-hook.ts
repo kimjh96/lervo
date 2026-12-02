@@ -100,6 +100,7 @@ async function promptContextWithKnowledge(input: {
         agentId: await agent,
         prompt: input.prompt,
         characterLimit: KNOWLEDGE_ACTION_CHARACTERS,
+        ...(input.transcriptPath === undefined ? {} : { transcriptPath: input.transcriptPath }),
         now: new Date(input.occurredAt),
       }),
     ).catch(() => null),

@@ -84,7 +84,8 @@ function draft(
   } as EventDraftV20 | EventDraftV21;
 }
 
-function append(
+/** Appends one store event, once: a repeat of the same identity is the same event. */
+export function appendKnowledgeStoreEvent(
   storage: KnowledgeStoreStorage,
   type: KnowledgeStoreEventType,
   payload: Record<string, unknown>,
@@ -107,7 +108,7 @@ export function recordKnowledgeStoreEvent(
   identity: unknown,
 ): string {
   requireWritable(storage);
-  return append(storage, type, payload, identity);
+  return appendKnowledgeStoreEvent(storage, type, payload, identity);
 }
 
 /**
@@ -126,7 +127,7 @@ export function recordKnowledgeWriteFailure(
   now: Date = new Date(),
 ): string {
   requireWritable(storage);
-  return append(
+  return appendKnowledgeStoreEvent(
     storage,
     "knowledge.write.failed",
     {
@@ -148,7 +149,10 @@ export function recordMissingKnowledgeVersionEvent(
   now: Date,
 ): string {
   requireWritable(storage);
-  return append(storage, event.type, { ...event.payload, occurredAt: now.toISOString() });
+  return appendKnowledgeStoreEvent(storage, event.type, {
+    ...event.payload,
+    occurredAt: now.toISOString(),
+  });
 }
 
 /**
@@ -196,7 +200,7 @@ export async function writeKnowledge(
         const chosen =
           input.request.changes.find((change) => change.itemId === superseded.itemId)
             ?.contentHash ?? null;
-        append(storage, "knowledge.store.conflict.recorded", {
+        appendKnowledgeStoreEvent(storage, "knowledge.store.conflict.recorded", {
           projectId: storage.manifest.projectId,
           itemId: superseded.itemId,
           publishedVersion: ledger.version,
@@ -206,7 +210,7 @@ export async function writeKnowledge(
           proposedContentHash: chosen,
           occurredAt,
         });
-        append(storage, "knowledge.store.conflict.resolved", {
+        appendKnowledgeStoreEvent(storage, "knowledge.store.conflict.resolved", {
           projectId: storage.manifest.projectId,
           itemId: superseded.itemId,
           chosenContentHash: chosen,
@@ -240,7 +244,7 @@ export async function writeKnowledge(
       }
       break;
     case "rejected":
-      append(storage, "knowledge.write.failed", {
+      appendKnowledgeStoreEvent(storage, "knowledge.write.failed", {
         projectId: storage.manifest.projectId,
         requestId: input.request.requestId,
         origin: input.request.origin,
@@ -270,92 +274,9 @@ export async function readKnowledgeContent(
   return storage.artifacts.get(uri);
 }
 
-/** One delivery to an agent session, as `knowledge.delivery.recorded` keeps it (delivery). */
-export interface KnowledgeDeliveryRecord {
-  sessionDigest: string;
-  /** The Lervo agent the session runs as; `null` for a session no agent identity names. */
-  agentId: string | null;
-  /** The adapter whose hook delivered, such as `claude`. */
-  adapter: string;
-  turnDigest: string;
-  version: number;
-  trigger: "session_start" | "prompt" | "tool_call" | "gate" | "recall";
-  /** Whether the call was refused with the rules as its reason. */
-  decision: "context" | "deny";
-  selectedRuleIds: readonly string[];
-  loadedRuleIds: readonly string[];
-  omittedRules: readonly { itemId: string; reason: "character_limit" | "not_applicable" }[];
-  outputCharacters: number;
-  /** Agent memory the delivery chose, gave, and left out (ADR-0693); schema 21 only. */
-  memory?: {
-    selectedMemoryIds: readonly string[];
-    loadedMemory: readonly {
-      itemId: string;
-      form: "subject" | "text";
-      anchors: "none" | "current" | "stale" | "unknown";
-    }[];
-    omittedMemory: readonly {
-      itemId: string;
-      reason: "character_limit" | "not_applicable" | "against_canon";
-    }[];
-  };
-}
-
-/**
- * Records what one delivery selected, loaded, and omitted. A delivery that chose nothing is not
- * recorded; a turn without a record has an unknown delivery, never a delivered one. Memory fields
- * are schema 21's, so a delivery that carries memory needs a writer at 21.
- */
-export function recordKnowledgeDelivery(
-  storage: KnowledgeStoreStorage,
-  delivery: KnowledgeDeliveryRecord,
-  now: Date = new Date(),
-): string {
-  requireWritable(storage);
-  const { memory, ...rules } = delivery;
-  if (memory !== undefined || delivery.trigger === "recall") requireMemoryWritable(storage);
-  return append(storage, "knowledge.delivery.recorded", {
-    ...rules,
-    selectedRuleIds: [...new Set(delivery.selectedRuleIds)],
-    loadedRuleIds: [...new Set(delivery.loadedRuleIds)],
-    omittedRules: delivery.omittedRules.map((rule) => ({ ...rule })),
-    ...(memory === undefined
-      ? {}
-      : {
-          selectedMemoryIds: [...new Set(memory.selectedMemoryIds)],
-          loadedMemory: memory.loadedMemory.map((item) => ({ ...item })),
-          omittedMemory: memory.omittedMemory.map((item) => ({ ...item })),
-        }),
-    occurredAt: now.toISOString(),
-  });
-}
-
-/** What the provider's transcript showed of one delivery (delivery, "Observing injection and use"). */
-export interface KnowledgeDeliveryObservation {
-  sessionDigest: string;
-  turnDigest: string;
-  version: number;
-  /** Loaded rules whose delivered text the transcript shows the model received whole. */
-  observedRuleIds: readonly string[];
-  /** Loaded rules the transcript does not show, or whose text changed since. */
-  unknownRuleIds: readonly string[];
-}
-
-/**
- * Records `knowledge.delivery.observed` from adapter evidence only: the delivered text in the
- * provider's own transcript as context the model received. Absence means injection is unknown.
- */
-export function recordKnowledgeDeliveryObservation(
-  storage: KnowledgeStoreStorage,
-  observation: KnowledgeDeliveryObservation,
-  now: Date = new Date(),
-): string {
-  requireWritable(storage);
-  return append(storage, "knowledge.delivery.observed", {
-    ...observation,
-    observedRuleIds: [...new Set(observation.observedRuleIds)].sort(),
-    unknownRuleIds: [...new Set(observation.unknownRuleIds)].sort(),
-    evidence: "provider_transcript_match",
-    occurredAt: now.toISOString(),
-  });
-}
+export {
+  recordKnowledgeDelivery,
+  recordKnowledgeDeliveryObservation,
+  type KnowledgeDeliveryObservation,
+  type KnowledgeDeliveryRecord,
+} from "./knowledge-store-delivery.js";

@@ -44,17 +44,17 @@ Every wait in Lervo follows one system, so the person always reads a wait the sa
 
 **Kinds and components**
 
-| Kind                      | What the ADE shows                                                                                                                 | Component     |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------- |
-| The agent works           | The working line at the end of the conversation names the activity, with the working dot: "Writing a reply", "Read is running".    | `WorkingLine` |
-| The core creates work     | The pending workspace at once, with the instruction as its first message and "Creating the workspace" as its working line.         | `WorkingLine` |
-| The person's action       | The wait replaces the control the action came from and names each step: removing a workspace, restarting the session host.         | `Waiting`     |
-| A view opens              | Where the content will appear: "Opening the conversation". A conversation seen recently shows its last window at once instead.     | `Waiting`     |
-| Reaching the session host | The sidebar footer's line with a breathing dot: "Connecting to Lervo", "Reconnecting". Open views stay.                            | Footer notice |
-| Paging within a view      | Nothing: the view keeps its place, and the page joins when it arrives.                                                             | None          |
-| Loading a list            | The last list stays. A first load shows nothing until it arrives, never a placeholder that looks like data.                        | None          |
-| Known progress            | Determinate progress that animates `transform: scaleX`, with the count or size in words. It ships with its first use.              | Not yet       |
-| Launching                 | The window opens with the Lervo mark until the first lists load, the session host is unavailable, or the cold-start budget passes. | Launch view   |
+| Kind                      | What the ADE shows                                                                                                                                                                                    | Component     |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| The agent works           | The working line at the end of the conversation names the activity, with the working dot: "Writing a reply", "Read is running", "Thinking", "Waiting", "Compacting", "Retrying (2/10)", or "Working". | `WorkingLine` |
+| The core creates work     | The pending workspace at once, with the instruction as its first message and "Creating the workspace" as its working line.                                                                            | `WorkingLine` |
+| The person's action       | The wait replaces the control the action came from and names each step: removing a workspace, restarting the session host.                                                                            | `Waiting`     |
+| A view opens              | Where the content will appear: "Opening the conversation". A conversation seen recently shows its last window at once instead.                                                                        | `Waiting`     |
+| Reaching the session host | The sidebar footer's line with a breathing dot: "Connecting to Lervo", "Reconnecting". Open views stay.                                                                                               | Footer notice |
+| Paging within a view      | Nothing: the view keeps its place, and the page joins when it arrives.                                                                                                                                | None          |
+| Loading a list            | The last list stays. A first load shows nothing until it arrives, never a placeholder that looks like data.                                                                                           | None          |
+| Known progress            | Determinate progress that animates `transform: scaleX`, with the count or size in words. It ships with its first use.                                                                                 | Not yet       |
+| Launching                 | The window opens with the Lervo mark until the first lists load, the session host is unavailable, or the cold-start budget passes.                                                                    | Launch view   |
 
 **Other situations**
 
@@ -139,7 +139,7 @@ These patterns are defined with the features that need them:
 - **Failure** states what failed, its code, and the next step.
 - **A notice** states the condition and what continues.
 - **Another session's message** sits at the start of the line in a hairline frame, under _From lervo-b9_, so it never reads as the person's message or the agent's own.
-- **A compaction** is a thin divider across the column: _Context compacted_, or _You compacted the context_ after /compact. It claims nothing about what Lervo sent again, which the stream does not show.
+- **A compaction** shows nothing in the conversation: the working line says _Compacting_ while it runs, and the `context_compacted` notice stays the core's record. Until 2026-12-02 it was a thin divider across the column, which the owner read as a message about the conversation rather than part of it.
 - **A reply sent while the agent works** says _Queued · the agent reads it at its next step_ under its bubble until the agent's next item arrives.
 - **A turn's summary** leads with how long the turn took, in at most its two largest units that are not zero and with no seconds past an hour, such as _45s_, _1m_, _1m 5s_, _2h 3m_, or _25h 1m_ (hours never turn into days), rounded down so it never reads longer than it was, and adds only what it did beyond the usual; its card shows only rows with something to say. "None", "Unchanged", and a passed check stay out.
 - **A run of tool lines** reads as one block. Its lines sit `space.4` apart, and the block keeps `space.20` from the message before it and from the message after it, so a message never hugs one run and leaves the other far away (2026-11-28). A speaker line keeps `space.12` more above it, so a change of agent reads as a larger break than any step within one agent's turn. A closed line keeps no room for its details; an opened line's details keep `space.6` above and below them.

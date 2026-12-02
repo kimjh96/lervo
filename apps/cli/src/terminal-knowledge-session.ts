@@ -53,6 +53,8 @@ export interface PendingKnowledgeObservation {
   transcriptOffset: number;
   /** Each loaded rule and the content hash of the text delivered. */
   rules: { ruleId: string; contentHash: string }[];
+  /** Each loaded memory entry, its content hash, and whether its subject or text went (ADR-0693). */
+  memory?: { itemId: string; contentHash: string; form: "subject" | "text" }[];
 }
 
 export interface TerminalKnowledgeObservation {
@@ -153,7 +155,15 @@ function observationField(value: unknown): { observation?: TerminalKnowledgeObse
       Array.isArray(entry.rules) &&
       entry.rules.every(
         (rule) => typeof rule?.ruleId === "string" && typeof rule.contentHash === "string",
-      ),
+      ) &&
+      (entry.memory === undefined ||
+        (Array.isArray(entry.memory) &&
+          entry.memory.every(
+            (item) =>
+              typeof item?.itemId === "string" &&
+              typeof item.contentHash === "string" &&
+              (item.form === "subject" || item.form === "text"),
+          ))),
   );
   return {
     observation: {
@@ -289,4 +299,43 @@ export async function acquireKnowledgeObserver(
     }
   }
   return null;
+}
+
+/** Adds a delivery to observe; one that loaded no rule and no memory has nothing to observe. */
+export function withPendingObservation(
+  session: TerminalKnowledgeSession,
+  input: {
+    provider: TerminalIntegrationProvider;
+    providerSessionId: string;
+    transcriptPath: string;
+    pending: PendingKnowledgeObservation;
+  },
+): TerminalKnowledgeSession {
+  if (input.pending.rules.length === 0 && (input.pending.memory?.length ?? 0) === 0) return session;
+  const earlier =
+    session.observation?.transcriptPath === input.transcriptPath ? session.observation.pending : [];
+  // The calls of one tool call share its turn digest and transcript position: one delivery.
+  const last = earlier.at(-1);
+  const merged =
+    last !== undefined &&
+    last.turnDigest === input.pending.turnDigest &&
+    last.transcriptOffset === input.pending.transcriptOffset
+      ? [
+          ...earlier.slice(0, -1),
+          {
+            ...last,
+            rules: [...last.rules, ...input.pending.rules],
+            memory: [...(last.memory ?? []), ...(input.pending.memory ?? [])],
+          },
+        ]
+      : [...earlier, input.pending];
+  return {
+    ...session,
+    observation: {
+      provider: input.provider,
+      providerSessionId: input.providerSessionId,
+      transcriptPath: input.transcriptPath,
+      pending: merged.slice(-MAXIMUM_PENDING_OBSERVATIONS),
+    },
+  };
 }

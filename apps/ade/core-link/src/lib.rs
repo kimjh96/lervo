@@ -31,6 +31,7 @@ use lervo_session_core::ports::{
     ChangeSink, CommandOutcome, ConversationMode, Core, CoreErrors, CoreReport, CoreReports,
     Failure, FailureCode, Launch, RUNNING_SESSIONS, TranscriptPage,
 };
+use lervo_session_core::signals::BackgroundCounts;
 use lervo_session_protocol::codec::CodecError;
 use lervo_session_protocol::core_link::{CoreLinkCodec, CoreLinkResponse};
 use serde_json::{Map, Value, json};
@@ -41,7 +42,7 @@ pub use link::LinkError;
 use link::{Followed, Link, Route};
 use names::{
     BASE_COMMANDS, DECODER_DELIVERIES, DECODER_IMAGES, DECODER_INTERRUPT, DECODER_QUESTIONS,
-    DECODER_SESSION, ROOM_RUNNING,
+    DECODER_SESSION, ROOM_RUNNING, SESSION_ACTIVITY, SESSION_BACKGROUND,
 };
 use reviving::Reviving;
 use sinks::Sinks;
@@ -333,8 +334,9 @@ impl Core for CoreLink {
         session_id: &str,
         exit_code: Option<u8>,
         decoder_id: Option<&str>,
+        background: Option<BackgroundCounts>,
     ) {
-        self.report_session_exit(session_id, exit_code, decoder_id)
+        self.report_session_exit(session_id, exit_code, decoder_id, background)
             .await;
     }
 

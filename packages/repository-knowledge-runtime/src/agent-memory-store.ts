@@ -1,5 +1,6 @@
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
+  AGENT_MEMORY_WITHDRAWN_TEXT,
   agentMemoryEntryProblem,
   agentMemoryItemId,
   canonicalJson,
@@ -37,7 +38,11 @@ export type AgentMemoryErrorCode =
   /** A decision or feedback would silently replace an open commitment on the same subject. */
   | "agent_memory_commitment_open"
   /** A hand-off whose receiver does not hold the same commitment, recorded at the hand-off. */
-  | "agent_memory_handoff_unmatched";
+  | "agent_memory_handoff_unmatched"
+  /** The item changed after the writer read it; the writer reads it again. */
+  | "agent_memory_superseded"
+  /** A withdrawal of a commitment the agent recorded itself, or not in the withdrawal's form. */
+  | "agent_memory_withdrawal_refused";
 
 export class AgentMemoryError extends Error {
   constructor(
@@ -92,11 +97,18 @@ async function checkEvidence(entry: AgentMemoryEntry, check: AgentMemoryEvidence
     );
 }
 
-/** The entry without its record time, which a repeat of the same entry does not change. */
-function sameEntry(left: AgentMemoryEntry, right: AgentMemoryEntry): boolean {
-  const { recordedAt: _left, ...leftRest } = left;
-  const { recordedAt: _right, ...rightRest } = right;
-  return canonicalJson(leftRest) === canonicalJson(rightRest);
+/**
+ * The entry without its record time, which a repeat of the same entry does not change. An agent's
+ * repeat also leaves a hold against canon in place: only the check sets or releases it.
+ */
+function sameEntry(stored: AgentMemoryEntry, entry: AgentMemoryEntry, keepsHold: boolean): boolean {
+  const { recordedAt: _left, ...left } = stored;
+  const { recordedAt: _right, ...right } = entry;
+  if (keepsHold && (right.heldAgainstCanon ?? null) === null) {
+    delete left.heldAgainstCanon;
+    delete right.heldAgainstCanon;
+  }
+  return canonicalJson(left) === canonicalJson(right);
 }
 
 /** A `decision` that ends the giver's open commitment by handing it to another agent (ADR-0696). */
@@ -131,10 +143,34 @@ async function receiverHolds(
 }
 
 /**
+ * A withdrawal ends only a commitment Lervo captured from a turn, which the agent never took on
+ * itself, with a `decision` whose text is exactly {@link AGENT_MEMORY_WITHDRAWN_TEXT}. A commitment
+ * the agent recorded is its own word: it ends by its result, a wait, or a hand-off.
+ */
+function checkWithdrawal(stored: AgentMemoryEntry | null, entry: AgentMemoryEntry): void {
+  if (stored?.kind !== "commitment")
+    throw new AgentMemoryError(
+      "agent_memory_withdrawal_refused",
+      `"${entry.subject}" holds no open commitment to withdraw.`,
+    );
+  if (stored.source.origin !== "turn_capture")
+    throw new AgentMemoryError(
+      "agent_memory_withdrawal_refused",
+      `"${entry.subject}" is a commitment the agent recorded itself; finish it, wait on its event, or hand it over.`,
+    );
+  if (entry.kind !== "decision" || entry.text !== AGENT_MEMORY_WITHDRAWN_TEXT)
+    throw new AgentMemoryError(
+      "agent_memory_withdrawal_refused",
+      `A withdrawal is a decision whose text is "${AGENT_MEMORY_WITHDRAWN_TEXT}".`,
+    );
+}
+
+/**
  * Records `entry` as the current version of its agent's item on its subject. The same agent and
  * subject is one item, so a later entry merges into it, and the earlier one stays in history. A
  * repeat of the current entry changes nothing. `handoff` lets a `decision` end the agent's open
- * commitment only once the receiver holds that same commitment.
+ * commitment only once the receiver holds that same commitment. `withdrawal` lets a `decision`
+ * end a commitment Lervo captured from a turn (`turn_capture`) that held none (ADR-0696).
  */
 export async function recordAgentMemory(
   storage: KnowledgeStoreStorage,
@@ -142,6 +178,12 @@ export async function recordAgentMemory(
     entry: AgentMemoryEntry;
     checkEvidence: AgentMemoryEvidenceCheck;
     handoff?: AgentMemoryHandoff;
+    /**
+     * For a writer that built `entry` from an earlier read, such as the check against canon: the
+     * content hash it read. The write is refused with `agent_memory_superseded` once the item moved.
+     */
+    expectedContentHash?: string;
+    withdrawal?: true;
   },
 ): Promise<AgentMemoryRecordResult> {
   const { entry } = input;
@@ -151,14 +193,27 @@ export async function recordAgentMemory(
   const itemId = agentMemoryItemId(entry.agentId, entry.subject);
   const ledger = readKnowledgeStore(storage);
   const current = ledger.items.get(itemId);
+  if (input.expectedContentHash !== undefined && current?.contentHash !== input.expectedContentHash)
+    throw new AgentMemoryError(
+      "agent_memory_superseded",
+      `"${entry.subject}" changed after it was read; read it again.`,
+    );
+  if (input.withdrawal === true)
+    checkWithdrawal(
+      current === undefined
+        ? null
+        : parseAgentMemoryEntry(await readKnowledgeContent(storage, current.contentHash)),
+      entry,
+    );
   if (current !== undefined) {
     const stored = parseAgentMemoryEntry(await readKnowledgeContent(storage, current.contentHash));
-    if (stored !== null && sameEntry(stored, entry))
+    if (stored !== null && sameEntry(stored, entry, input.expectedContentHash === undefined))
       return { outcome: "unchanged", itemId, version: ledger.version };
-    // An open commitment ends only by its result, a newer commitment, its own close, or a hand-off
-    // the receiver already holds; a decision or a correction on its subject would otherwise end it
-    // with nothing fulfilled.
+    // An open commitment ends only by its result, a newer commitment, its own close, a hand-off
+    // the receiver already holds, or the withdrawal checked above; a decision or a correction on
+    // its subject would otherwise end it with nothing fulfilled.
     if (
+      input.withdrawal !== true &&
       stored !== null &&
       stored.kind === "commitment" &&
       (entry.kind === "decision" || entry.kind === "feedback")
@@ -168,7 +223,7 @@ export async function recordAgentMemory(
           "agent_memory_commitment_open",
           `"${entry.subject}" holds an open commitment; record its result or a new commitment, or use another subject.`,
         );
-      if (
+      else if (
         entry.kind !== "decision" ||
         !(await receiverHolds(storage, stored, entry, input.handoff.receiverId))
       )
@@ -178,6 +233,16 @@ export async function recordAgentMemory(
         );
     }
   }
+  // Read again after the awaits above: a writer that read an earlier version never overwrites a
+  // newer one written meanwhile.
+  if (
+    input.expectedContentHash !== undefined &&
+    readKnowledgeStore(storage).items.get(itemId)?.contentHash !== input.expectedContentHash
+  )
+    throw new AgentMemoryError(
+      "agent_memory_superseded",
+      `"${entry.subject}" changed after it was read; read it again.`,
+    );
   const bytes = serializeAgentMemoryEntry(entry);
   const contentHash = sha256(bytes);
   const requestId = `kwr_${sha256(canonicalJson([itemId, contentHash, ledger.version])).slice(7, 31)}`;

@@ -2,7 +2,11 @@ import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import { knowledgeAuthority, knowledgeRuleSetDigest } from "@lervo/repository-knowledge";
 
 import { readKnowledgeStore, recordKnowledgeStoreEvent } from "./knowledge-store.js";
-import { KnowledgeStoreError, requireWritable } from "./knowledge-store-writability.js";
+import {
+  KnowledgeStoreError,
+  requireMemoryWritable,
+  requireWritable,
+} from "./knowledge-store-writability.js";
 
 /**
  * Records that a session saw a version. The acknowledgement keeps that version's rule-set digest;
@@ -19,10 +23,14 @@ export function acknowledgeKnowledge(
     appliedRuleIds: readonly string[];
     /** The digest of the rules the session's checkout delivers now. */
     checkoutRuleSetDigest: string;
+    /** Memory entries the agent says it applied (ADR-0693); schema 21 only. */
+    appliedMemoryIds?: readonly string[];
     now?: Date;
   },
 ): { version: number; ruleSetDigest: string } {
   requireWritable(storage);
+  const appliedMemoryIds = [...new Set(input.appliedMemoryIds ?? [])].sort();
+  if (appliedMemoryIds.length > 0) requireMemoryWritable(storage);
   const ledger = readKnowledgeStore(storage);
   if (!Number.isInteger(input.version) || input.version < 0 || input.version > ledger.version)
     throw new KnowledgeStoreError(
@@ -40,6 +48,7 @@ export function acknowledgeKnowledge(
     version: input.version,
     ruleSetDigest,
     appliedRuleIds: [...new Set(input.appliedRuleIds)].sort(),
+    ...(appliedMemoryIds.length === 0 ? {} : { appliedMemoryIds }),
     occurredAt: (input.now ?? new Date()).toISOString(),
   };
   recordKnowledgeStoreEvent(storage, "knowledge.delivery.acknowledged", payload, payload);

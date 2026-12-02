@@ -287,7 +287,7 @@ export async function runAgentCommand(args: string[], io: CliIo): Promise<number
   if (args[0] === "context") return runAgentContextCommand(args.slice(1), io);
   if (args[0] === "commitment") return runAgentCommitmentCommand(args.slice(1), io);
   if (args[0] === "memory")
-    return ["show", "recall"].includes(args[1] ?? "")
+    return ["show", "recall", "usage"].includes(args[1] ?? "")
       ? runAgentMemoryReadCommand(args.slice(1), io)
       : runAgentMemoryCommand(args.slice(1), io);
   if (["heartbeat", "inspect"].includes(args[0] ?? ""))

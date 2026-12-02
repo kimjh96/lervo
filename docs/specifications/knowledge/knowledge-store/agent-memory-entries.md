@@ -54,7 +54,7 @@ A result must name at least one commit, pull request, tag, or plan item. Named e
 
 ## Open commitments
 
-A commitment ends only by its result on the same subject, a newer commitment, or its own `closesOn`. A `decision` or `feedback` entry on the subject of an open commitment is refused with `agent_memory_commitment_open`, so it never ends the commitment with nothing fulfilled. It goes on another subject. One exception is a hand-off (ADR-0696): `recordAgentMemory` with `handoff: { receiverId }` accepts a `decision` over the giver's open commitment only when the receiver already holds the same commitment on the subject, with equal text, `closesOn`, and `waitsOn` (`since` included), recorded at the decision's own `recordedAt`, the hand-off time. The receiver's commitment is written first, so the commitment is never held by no one, and a retried hand-off reuses that time. Anything else with the option, including a hand-off to oneself and a `feedback` entry, is refused with `agent_memory_handoff_unmatched`; without it, with `agent_memory_commitment_open`. The receiver's item is read at its current version, by its ID from the receiver and the subject; an item that does not parse holds nothing, and a read that fails fails the write. A hand-off to oneself is refused because it would name the giver's own item. A retry can stay refused for good: once the receiver changes or closes its commitment before the giver's `decision` is written, nothing matches any more and the giver keeps an open commitment. The Stop gate names that as `handoff_incomplete`, so it never passes silently, and the giver ends it by recording its `result` or a new commitment on the subject.
+A commitment ends only by its result on the same subject, a newer commitment, its own `closesOn`, a hand-off, or a withdrawal of one Lervo captured by mistake. A `decision` or `feedback` entry on the subject of an open commitment is refused with `agent_memory_commitment_open`, so it never ends the commitment with nothing fulfilled. It goes on another subject. One exception is a hand-off (ADR-0696): `recordAgentMemory` with `handoff: { receiverId }` accepts a `decision` over the giver's open commitment only when the receiver already holds the same commitment on the subject, with equal text, `closesOn`, and `waitsOn` (`since` included), recorded at the decision's own `recordedAt`, the hand-off time. The receiver's commitment is written first, so the commitment is never held by no one, and a retried hand-off reuses that time. Anything else with the option, including a hand-off to oneself and a `feedback` entry, is refused with `agent_memory_handoff_unmatched`; without it, with `agent_memory_commitment_open`. The receiver's item is read at its current version, by its ID from the receiver and the subject; an item that does not parse holds nothing, and a read that fails fails the write. A hand-off to oneself is refused because it would name the giver's own item. A retry can stay refused for good: once the receiver changes or closes its commitment before the giver's `decision` is written, nothing matches any more and the giver keeps an open commitment. The Stop gate names that as `handoff_incomplete`, so it never passes silently, and the giver ends it by recording its `result` or a new commitment on the subject. The other exception is a withdrawal (ADR-0696): `recordAgentMemory` with `withdrawal: true` accepts a `decision` whose text is exactly `Withdrawn: not a commitment.` over an open commitment whose current version Lervo captured from a turn (`turn_capture`), and refuses anything else with `agent_memory_withdrawal_refused`, including a withdrawal with no open commitment on the subject. `lervo agent commitment withdraw` writes it ([commitment waits](commitment-waits.md#withdrawing-a-commitment-captured-by-mistake)).
 
 ## Writing
 
@@ -107,6 +107,16 @@ Only an agent's session receives memory, and only its own agent's entries. The a
 
   A prompt that only shares a word with an entry recalls nothing.
 
+- **Handoff.** When a prompt names an anchor or a subject that other agents' entries hold, the session also gets those entries' subject lines with their agent, origin, and conversation, once per session and at most three. From then on the session reads those entries as handed over: their text arrives as for its own entries, on a matching read, write, or action and on prompt recall, once per session, marked `(handed over: <agent>'s)`. Session start still lists only the agent's own entries. A mention or an assignment reaches the agent as a prompt, so the trigger is any prompt that names the anchor or subject, which is broader than a hand-over alone; the line names whose entry it is, so the agent can tell.
+- **Against canon.** Canon wins over memory. The knowledge resident checks each `decision` and `feedback` entry against the active owner rules in force, two per cycle, through a governed no-capability call (`agent_memory_canon_check`). The call sees the entry and the rules, at most 24,000 characters of whole rules. An entry a rule decides differently gets a new version with `heldAgainstCanon` (the rule IDs, the rule-set digest, and the time):
+  - Its text reaches no one; a read, action, or prompt it matches records it as omitted with `against_canon`.
+  - Its own agent sees it first at session start, marked `(held: owner rule … decides differently; supersede it)`.
+  - Recording the subject again with new text replaces it, and that version is checked on its own; a rule change checks it again, which can release it.
+
+  - `show <subject>` prints it under `Held`, naming the rules, so its agent can supersede it; `show` lists it with `(held)`. `recall` withholds the text of every version of a held item, of any version that itself carries a hold, and of any version of that item with the same text as a held one, since the version before a hold has the same text, names it, and records it as omitted with `against_canon`. `--json` output gives a held item's text as `null` with `withheld: against_canon`.
+
+  A check that could not finish is never passed. The call failing or its response not reading records `check_failed`; rules in force past the 24,000-character cap make a `consistent` verdict settle nothing and record `rules_over_cap`, and so does an owner rule that cannot be read, recorded as `rules_unreadable`; a contradiction still holds. While a rule cannot be read, the record of checks is not pruned, since the rule-set digest it would prune by may not be the real one. A recorded failure is retried after 10 minutes, doubling up to a day, so it never takes the checks of other entries. A verdict counts as settled only once the hold or release it asks for is written, or a newer version superseded the checked one; a refused write records `check_failed`. The record of checks (`.lervo/state/knowledge/agent-memory/canon-checks.json`) keeps only the keys of current entries under the current rule set, and has its own reader; a record that exists but cannot be read marks every entry `state_unreadable` until the next check rewrites it, and is never taken for an empty one. Until a check settles it, the entry is delivered, and shown by `show` and `recall`, marked `(unchecked against owner rules: <reason>)`, with `not_checked_yet` before its first check and `rules_unreadable` when delivery could not read the rules. A hold is written only onto the version that was checked: an agent's newer version is checked on its own and never overwritten. Recording the same text again keeps a hold; only a check sets or releases it. Each entry is checked once per rule set.
+
 - **Stale marks.** Before delivery, each anchor's state is read:
   - A file's content hash and a plan item's state are read fresh, because both are local.
   - A pull request and a tag need the forge or the remote, which no hook waits on. The knowledge resident checks them every 10 minutes through the shared anchor check, along with commitments' closes, and delivery uses that answer for 30 minutes.
@@ -115,10 +125,21 @@ Only an agent's session receives memory, and only its own agent's entries. The a
 
 - **Records.** Each delivery is recorded as `knowledge.delivery.recorded` with `selectedMemoryIds`, `loadedMemory` (each as `subject` or `text`, with its anchors' state), and `omittedMemory`. A delivery that chose only memory has empty rule lists. Memory text never enters an event.
 
+## Measurement
+
+Memory is measured as owner rules are ([delivery](delivery.md)):
+
+- **Observed.** After a turn, the observer reads the provider transcript from where each delivery was made. A memory entry is observed when what was delivered, its subject line or its text, appears in context the model received, and its content has not changed since. The result is `knowledge.delivery.observed` with `observedMemoryIds` and `unknownMemoryIds`. Prompt deliveries are observed the same way.
+- **Used.** `lervo knowledge ack --applied-memory <memory-id|subject>` names the entries an agent applied (`appliedMemoryIds`); a subject names the agent's own entry on it, since delivered lines show subjects, not IDs. An entry is used only in a session whose acknowledgement names it. Only an acknowledgement that names memory counts for memory: a session that acknowledged rules alone leaves its loaded memory unacknowledged, so `usage` reports it as unknown, never as used none.
+- **Usage.** `lervo agent memory usage [--json]` reports, per agent and per `<agent>/<subject>`, the sessions shown the subject line, the text loads, the uses, and the used share. The share is unknown until acknowledgements exist.
+
+All three need writer 21; memory IDs and states only, never text, enter an event.
+
 ## Show and recall
 
 ```text
 lervo agent memory show [<subject>] [--agent <agent-id>] [--root <path>] [--json]
+lervo agent memory usage [--root <path>] [--json]
 lervo agent memory recall <query> [--conversation <wsp-id>] [--agent <agent-id>] [--session <provider-session-id>] [--root <path>] [--json]
 ```
 
@@ -128,8 +149,6 @@ lervo agent memory recall <query> [--conversation <wsp-id>] [--agent <agent-id>]
 
 These parts of ADR-0693 decision 3 and 4 are not implemented yet:
 
-- the handoff of another agent's subject lines;
-- holding back an entry that a current owner rule or accepted decision contradicts (`against_canon`);
+- checking entries against accepted decision records as well as owner rules;
 - recall when semantic grounding classifies a prompt as asking about earlier work, because the terminal prompt hook runs no grounding stage;
-- observed injection and acknowledgement of memory (`observedMemoryIds`, `appliedMemoryIds`);
 - routing owner feedback about one agent's work into that agent's `feedback` entry.

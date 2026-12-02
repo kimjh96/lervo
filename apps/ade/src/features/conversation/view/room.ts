@@ -4,8 +4,8 @@ import { useIntl } from "react-intl";
 
 import type { ApplicationCommands, SessionHost } from "../../../ports";
 import { useAgentStore } from "../../agents";
-import { useWorkspaceStore, visibleStatus } from "../../workspaces";
-import { activityOf } from "../model/activity";
+import { useWorkspaceStore } from "../../workspaces";
+import { activityOf, onWorkingLine } from "../model/activity";
 import { mentionablesOf } from "../model/mentionables";
 import { loadRoomAnswers } from "../model/room-answers";
 import { RoomMembers } from "../model/room-members";
@@ -13,7 +13,8 @@ import { roomPause } from "../model/room-pause";
 import { routeTurn } from "../model/room-routing";
 import { useRoomStore } from "../model/room-store";
 import { useConversationStore } from "../model/store";
-import { activityMessages } from "./messages";
+import { workingLineOf } from "../model/working-line";
+import { activityText } from "./messages";
 
 /**
  * A conversation's room: it follows each joined agent's session, refreshes the list when an agent
@@ -38,6 +39,7 @@ export function useRoom(input: {
   const leadAgentId = workspace?.agentId ?? null;
   const lanes = useRoomStore((store) => store.members);
   const statuses = useWorkspaceStore((store) => store.statuses);
+  const activities = useWorkspaceStore((store) => store.activities);
   const agents = useAgentStore((store) => store.agents);
 
   const participants = workspace?.participants;
@@ -128,26 +130,21 @@ export function useRoom(input: {
         : routeTurn({ host, commands, room: room.current, workspaceId, leadAgentId, text }),
     /**
      * The working line: the lead's activity as before, or, while joined agents work too, each
-     * working agent and what it does on the one line, so the conversation never moves.
+     * working agent and what it does on the one line, so the conversation never moves. An agent
+     * the shown team does not name stays off it; the team lists again to name it.
      */
-    workingLine: (lead: string | null): string | null => {
-      const members = Object.values(lanes)
-        .filter((lane) => visibleStatus(statuses[lane.sessionId]) === "working")
-        .map((lane) => {
-          const doing = activityOf(lane.window);
-          const activity = intl.formatMessage(
-            activityMessages[doing.kind],
-            doing.kind === "tool" ? { name: doing.name } : {},
-          );
-          return named(nameOf(lane.agentId) ?? "", activity);
-        });
-      if (members.length === 0) return lead;
-      const leadName = nameOf(leadAgentId);
-      const first = lead === null ? [] : [leadName === null ? lead : named(leadName, lead)];
-      return new Intl.ListFormat(intl.locale, { type: "unit", style: "short" }).format([
-        ...first,
-        ...members,
-      ]);
-    },
+    workingLine: (lead: string | null): string | null =>
+      workingLineOf({
+        lead: lead === null ? null : { name: leadName, activity: lead },
+        members: Object.values(lanes)
+          .filter((lane) => onWorkingLine(statuses[lane.sessionId], activities[lane.sessionId]))
+          .map((lane) => ({
+            name: nameOf(lane.agentId),
+            activity: activityText(intl, activityOf(lane.window, activities[lane.sessionId])),
+          })),
+        named,
+        list: (entries) =>
+          new Intl.ListFormat(intl.locale, { type: "unit", style: "short" }).format(entries),
+      }),
   };
 }

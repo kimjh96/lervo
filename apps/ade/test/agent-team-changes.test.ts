@@ -1,6 +1,8 @@
 import type { AgentSummary, HostMessage } from "@lervo/session-host-contract";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { hireAgent } from "../src/features/agents/model/controller";
+import { showProjectAgents } from "../src/features/agents/model/listing";
 import { useAgentStore } from "../src/features/agents/model/store";
 import { bindTeamChanges } from "../src/features/agents/model/team-changes";
 import { useWorkspaceStore } from "../src/features/workspaces/model/store";
@@ -59,6 +61,18 @@ const workspace = (workspaceId: string, participants?: string[]) =>
     workspaceId,
     ...(participants === undefined ? {} : { participants }),
   }) as unknown as Workspace;
+/** A conversation of `projectId` whose sessions are the agents', the first leading. */
+const conversation = (workspaceId: string, projectId: string, agents: AgentSummary[]) =>
+  ({
+    workspaceId,
+    projectId,
+    sessionId: `ses_${workspaceId}_0`,
+    sessions: agents.map((each, index) => ({
+      agentId: each.agentId,
+      sessionId: `ses_${workspaceId}_${index}`,
+      access: "write",
+    })),
+  }) as unknown as Workspace;
 
 let unbind: () => void = () => undefined;
 
@@ -66,6 +80,7 @@ beforeEach(() => {
   useAgentStore.setState({
     projectId: "prj_lervo",
     asks: 0,
+    asked: null,
     agents: [agent("Yuna")],
     loaded: true,
     failure: null,
@@ -195,6 +210,123 @@ describe("the team after the CLI changes it", () => {
     useAgentStore.setState({ projectId: "prj_lervo" });
     unbind();
     host.agentsChanged("prj_lervo");
+    await settle();
+    expect(asked).toEqual([]);
+  });
+});
+
+describe("the team of the project the sidebar shows", () => {
+  it("lists the project switched to when a turn ends while its list is on the way", async () => {
+    // On 2026-12-02 the owner saw "Thinking" with no agent's name, and no working mark, while
+    // several agents worked: a turn that ended during a project switch listed the last project's
+    // team again, that later ask won, and its team stayed under the next project's conversations.
+    const teams: Record<string, AgentSummary[]> = {
+      prj_lervo: [agent("Yuna")],
+      prj_axli: [agent("Kian")],
+    };
+    const answers: (() => void)[] = [];
+    const asked: string[] = [];
+    const commands: ApplicationCommands = {
+      run(_command, arguments_ = {}) {
+        const projectId = String(arguments_.projectId);
+        asked.push(projectId);
+        return new Promise((resolve) => {
+          answers.push(() => resolve({ projectId, agents: teams[projectId], roles: [] } as never));
+        });
+      },
+    };
+    unbind = bindTeamChanges(commands, sessionHost());
+    const switched = showProjectAgents(commands, "prj_axli");
+    useWorkspaceStore.setState({ statuses: { ses_yuna: "idle" } });
+    for (const answer of answers.splice(0)) answer();
+    await switched;
+    await settle();
+    expect(asked).toEqual(["prj_axli", "prj_axli"]);
+    expect(useAgentStore.getState().projectId).toBe("prj_axli");
+    expect(names()).toEqual(["Kian"]);
+  });
+
+  it("lists the project switched to when a hire made before the switch finishes", async () => {
+    // A hire, a role change, or a mark change lists its project again once it finishes; asked
+    // after a switch, that list became the latest ask and kept the last project's team (Bora,
+    // #938).
+    const teams: Record<string, AgentSummary[]> = {
+      prj_lervo: [agent("Yuna")],
+      prj_axli: [agent("Kian")],
+    };
+    const asked: string[] = [];
+    let hired = () => undefined as void;
+    const commands: ApplicationCommands = {
+      run(command, arguments_ = {}) {
+        const projectId = String(arguments_.projectId);
+        if (command === "agent.hire")
+          return new Promise((resolve) => {
+            hired = () => resolve({ agent: agent("Juno") } as never);
+          });
+        asked.push(projectId);
+        return Promise.resolve({ projectId, agents: teams[projectId], roles: [] } as never);
+      },
+    };
+    const hiring = hireAgent(commands, "prj_lervo", "developer");
+    await showProjectAgents(commands, "prj_axli");
+    hired();
+    await hiring;
+    expect(asked).toEqual(["prj_axli"]);
+    expect(useAgentStore.getState().projectId).toBe("prj_axli");
+    expect(names()).toEqual(["Kian"]);
+
+    // Without a switch, the hire's own project lists again.
+    const again = hireAgent(commands, "prj_axli", "developer");
+    hired();
+    await again;
+    expect(asked).toEqual(["prj_axli", "prj_axli"]);
+  });
+
+  it("lists once more for a working agent the list does not name, and never again for it", async () => {
+    const yuna = agent("Yuna");
+    const juno = agent("Juno");
+    const team = [yuna];
+    const { commands, asked } = core(team);
+    useWorkspaceStore.setState({
+      workspaces: [conversation("wsp_a", "prj_lervo", [yuna, juno])],
+      statuses: {},
+    });
+    unbind = bindTeamChanges(commands, sessionHost());
+    useWorkspaceStore.setState({ statuses: { ses_wsp_a_0: "working", ses_wsp_a_1: "working" } });
+    await settle();
+    expect(asked).toEqual(["prj_lervo"]);
+
+    // A list that still does not name it, as for a retired agent, asks nothing more.
+    useWorkspaceStore.setState({ statuses: { ses_wsp_a_0: "working", ses_wsp_a_1: "starting" } });
+    useWorkspaceStore.setState({ statuses: { ses_wsp_a_0: "working", ses_wsp_a_1: "working" } });
+    await settle();
+    expect(asked).toEqual(["prj_lervo"]);
+  });
+
+  it("names an agent hired while it already works", async () => {
+    const yuna = agent("Yuna");
+    const juno = agent("Juno");
+    const team = [yuna];
+    const { commands } = core(team);
+    useWorkspaceStore.setState({
+      workspaces: [conversation("wsp_a", "prj_lervo", [yuna, juno])],
+      statuses: {},
+    });
+    unbind = bindTeamChanges(commands, sessionHost());
+    team.push(juno);
+    useWorkspaceStore.setState({ statuses: { ses_wsp_a_0: "working", ses_wsp_a_1: "working" } });
+    await settle();
+    expect(names()).toEqual(["Yuna", "Juno"]);
+  });
+
+  it("asks nothing for agents working in another project's conversations", async () => {
+    const { commands, asked } = core([agent("Yuna")]);
+    useWorkspaceStore.setState({
+      workspaces: [conversation("wsp_b", "prj_axli", [agent("Kian")])],
+      statuses: {},
+    });
+    unbind = bindTeamChanges(commands, sessionHost());
+    useWorkspaceStore.setState({ statuses: { ses_wsp_b_0: "working" } });
     await settle();
     expect(asked).toEqual([]);
   });

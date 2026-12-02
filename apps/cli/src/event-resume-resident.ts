@@ -13,8 +13,9 @@ import {
   recordPendingCommitmentGateEvents,
 } from "./agent-commitment-events.js";
 import type { EventResumePorts } from "./event-resume.js";
-import { defaultResumeCheck } from "./event-resume-check.js";
+import { currentWaitKeys, defaultResumeCheck } from "./event-resume-check.js";
 import { hostedLaunchRecordsPath } from "./hosted-launch-records.js";
+import { noteCommitmentDeliveryFailures } from "./commitment-delivery-attention.js";
 import { loadRoomContext } from "./room-context.js";
 
 export function residentEventResume(
@@ -31,6 +32,9 @@ export function residentEventResume(
     record: (root, payload) =>
       recordCommitmentGateEvent(root, { type: "agent.commitment.resumed", payload }),
     recordPending: (root) => recordPendingCommitmentGateEvents(root),
+    waiting: currentWaitKeys,
+    noteDeliveryFailed: (root, itemIds, now) =>
+      noteCommitmentDeliveryFailures(root, "event_resume", itemIds, now),
     // The resident's standard error is its log; its standard output carries the core link.
     report: (root, message) => {
       process.stderr.write(`lervo event resume (${root}): ${message}\n`);

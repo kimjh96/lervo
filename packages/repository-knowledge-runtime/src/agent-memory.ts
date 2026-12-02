@@ -36,6 +36,11 @@ export {
   cacheAgentMemoryAnchorStates,
 } from "./agent-memory-anchors.js";
 export { recallAgentMemory, type RecalledAgentMemory } from "./agent-memory-recall.js";
+export { measureAgentMemoryUse, type AgentMemoryUse } from "./agent-memory-use.js";
+export {
+  agentMemoryCanonUnchecked,
+  type AgentMemoryCanonUnchecked,
+} from "./agent-memory-canon-state.js";
 export {
   checkCommitmentGate,
   type CommitmentGateCheck,
@@ -77,3 +82,13 @@ export {
   type CommitmentWaitCheck,
   type CommitmentWaitChecksInput,
 } from "./commitment-wait-checks.js";
+// The wake of a captured commitment's holder (ADR-0696): which commitments wake, once per version.
+export {
+  CAPTURED_WAKE_WINDOW_MS,
+  capturedWakes,
+  wakeKey,
+  type CapturedCommitment,
+  type CapturedWakeClose,
+  type CapturedWakes,
+  type WokenCommitmentRecord,
+} from "./captured-commitment-wake.js";

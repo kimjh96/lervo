@@ -1,0 +1,33 @@
+name: Code quality after a base change
+
+# A pull request whose base changes, such as a stacked pull request GitHub retargets to main once
+# its parent merges, gets only an `edited` event, and Code quality never ran on the new base
+# (pli_de61fbcc). Re-running by hand did not help either: GitHub's merge commit and the workflow file
+# it carried could still predate the new base. This run verifies the head on the new base as Code
+# quality does, and its plan job merges the head into the base tip as it is now, so nobody reopens a
+# pull request to get a current run.
+on:
+  pull_request:
+    types: [edited]
+
+# The ceiling for the called workflow. Its jobs keep their own read-only permissions; the jobs that
+# ask for more run only on schedule or dispatch, never on a pull request.
+permissions:
+  contents: read
+  actions: write
+  statuses: write
+
+# A base change joins Code quality's own pull request group, so a push afterwards supersedes it.
+# Any other edit takes a group of its own: concurrency applies when the run is created, before the
+# job's condition, so sharing the group would cancel the running Code quality on every title or body
+# edit and leave no run.
+concurrency:
+  group: ${{ github.event.changes.base != null && format('code-quality-Code quality-{0}', github.ref) || format('code-quality-edit-{0}', github.run_id) }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Verify on the new base
+    # Only a base change; a title or body edit leaves every check as it was.
+    if: github.event.changes.base != null
+    uses: ./.github/workflows/code-quality.yml

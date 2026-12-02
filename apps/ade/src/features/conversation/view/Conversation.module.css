@@ -103,6 +103,11 @@
   padding-block-start: var(--space-20);
 }
 
+/* An item that shows nothing, such as a compaction, keeps no room, wherever it follows. */
+.row[data-silent="true"][data-kind] {
+  padding-block: 0;
+}
+
 .row[data-kind="agent_message"] {
   padding-block-start: var(--space-6);
 }
