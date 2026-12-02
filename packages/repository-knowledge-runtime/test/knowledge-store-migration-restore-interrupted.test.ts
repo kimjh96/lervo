@@ -8,6 +8,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { writeOwnerKnowledgeRule } from "../src/knowledge-owner-writes.js";
 import { knowledgeCleanupBranch } from "../src/knowledge-store-migration-cleanup-pull.js";
 import type { KnowledgeStoreMigrationForge } from "../src/knowledge-store-migration-forge.js";
+import { KnowledgeStoreMigrationGitError } from "../src/knowledge-store-migration-git.js";
+import { revertKnowledgeCleanup } from "../src/knowledge-store-migration-revert.js";
 import { restoreKnowledgeStoreMigration } from "../src/knowledge-store-migration-restore.js";
 import { applyKnowledgeStoreMigration } from "../src/knowledge-store-migration.js";
 import { readKnowledgeStore } from "../src/knowledge-store.js";
@@ -224,6 +226,54 @@ describe("knowledge store restore, interrupted", { timeout: 60_000 }, () => {
     expect(remoteFile(setup.remote, branch, ".prettierignore")).toBe(before);
     expect(remoteFile(setup.remote, branch, ".lervo/knowledge/policy.yaml")).toBe(policy);
     expect(setup.forge.bodies.at(-1)).toContain("- `docs/guide.md`");
+  });
+
+  it.each([
+    ["the index is locked", 128],
+    ["the disk is full", 1],
+  ])("stops when the second revert fails for another reason: %s", async (reason, code) => {
+    const setup = await fixture();
+    const { planId } = await applyKnowledgeStoreMigration(setup.context);
+    mergePull(setup, knowledgeCleanupBranch(planId, 0));
+    const merge = git(setup.checkout, "rev-parse", "HEAD").trim();
+    const guide = await readFile(join(setup.checkout, "docs/guide.md"), "utf8");
+    await commitToMain(setup, { "docs/guide.md": guide.replace("See ", "Please see ") });
+    const failure = new KnowledgeStoreMigrationGitError("revert", {
+      cause: Object.assign(new Error(reason), { code }),
+    });
+    const run = async (args: string[]) => {
+      if (args.includes("ours")) throw failure;
+      try {
+        return git(setup.checkout, ...args);
+      } catch (error) {
+        // `execFileSync` names the exit code `status`; the migration's own Git names it `code`.
+        const cause = Object.assign(error as Error, { code: (error as { status: number }).status });
+        throw new KnowledgeStoreMigrationGitError("revert", { cause });
+      }
+    };
+    await expect(revertKnowledgeCleanup(run, setup.checkout, merge)).rejects.toBe(failure);
+  });
+
+  it("stops when the second revert meets a fatal error after leaving conflicts", async () => {
+    const setup = await fixture();
+    const { planId } = await applyKnowledgeStoreMigration(setup.context);
+    mergePull(setup, knowledgeCleanupBranch(planId, 0));
+    const merge = git(setup.checkout, "rev-parse", "HEAD").trim();
+    await rm(join(setup.checkout, "docs/guide.md"));
+    await commitToMain(setup, {});
+    const failure = new KnowledgeStoreMigrationGitError("revert", {
+      cause: Object.assign(new Error("fatal"), { code: 128 }),
+    });
+    const run = async (args: string[]) => {
+      try {
+        return git(setup.checkout, ...args);
+      } catch (error) {
+        if (args.includes("ours")) throw failure;
+        const cause = Object.assign(error as Error, { code: (error as { status: number }).status });
+        throw new KnowledgeStoreMigrationGitError("revert", { cause });
+      }
+    };
+    await expect(revertKnowledgeCleanup(run, setup.checkout, merge)).rejects.toBe(failure);
   });
 
   it("keeps a document deleted since the cleanup rewrote its links", async () => {

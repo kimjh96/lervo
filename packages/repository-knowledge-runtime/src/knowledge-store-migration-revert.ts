@@ -20,6 +20,17 @@ async function conflictedPaths(git: WorktreeGit): Promise<string[]> {
   return (await git(["diff", "--name-only", "--diff-filter=U", "-z"])).split("\0").filter(Boolean);
 }
 
+/**
+ * The conflicts a failed revert stopped at. Git ends a conflicting revert with exit code 1; any
+ * other end, or no conflicting path, is a failure whose result nobody may push, so it is thrown.
+ */
+async function conflictsOf(git: WorktreeGit, failure: unknown): Promise<string[]> {
+  const { code } = ((failure as { cause?: unknown }).cause ?? {}) as { code?: unknown };
+  const conflicted = code === 1 ? await conflictedPaths(git) : [];
+  if (conflicted.length === 0) throw failure;
+  return conflicted;
+}
+
 /** Whether the base still has the path: a conflicted path's stage 2 is the base's own version. */
 async function onBase(git: WorktreeGit, path: string): Promise<boolean> {
   return (await git(["ls-files", "--unmerged", "-z", "--", path]))
@@ -35,13 +46,15 @@ async function revertKeepingLaterChanges(git: WorktreeGit, commit: string): Prom
     await git(["revert", "--no-commit", ...revert]);
     return [];
   } catch (error) {
-    const conflicted = await conflictedPaths(git);
-    if (conflicted.length === 0) throw error;
+    const conflicted = await conflictsOf(git, error);
     // Again, keeping the base's side of each conflicting hunk and reverting every other hunk.
     await git(["reset", "--quiet", "--hard", "HEAD"]);
-    await git(["revert", "--no-commit", "-X", "ours", ...revert]).catch(() => undefined);
+    const wholeFiles = await git(["revert", "--no-commit", "-X", "ours", ...revert]).then(
+      () => [],
+      (again: unknown) => conflictsOf(git, again),
+    );
     // What is left is a whole-file conflict, such as a document deleted since.
-    for (const path of await conflictedPaths(git))
+    for (const path of wholeFiles)
       if (await onBase(git, path)) {
         await git(["checkout", "--quiet", "--ours", "--", path]);
         await git(["add", "--", path]);
