@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { access, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -15,11 +15,12 @@ import {
   holdOwnerRule,
   listQueuedInstructionCaptures,
   pruneHeldOwnerRules,
+  readRuleSource,
   recordOwnerTurn,
 } from "@lervo/repository-knowledge-runtime";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { waitForRoomToHold } from "../../../packages/repository-knowledge-runtime/src/instruction-capture-queue.js";
+import { waitForRoomToHold } from "../../../packages/repository-knowledge-runtime/src/instruction-capture-assessable.js";
 import {
   emptyInstructionCaptureState,
   writeInstructionCaptureState,
@@ -251,6 +252,67 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
       query: "owner approval gate cross-check",
     });
     expect(query.hits.some((hit) => hit.path === authority.result!.targetPath)).toBe(true);
+  });
+
+  it("labels each sentence of a stored rule by who said it, and shows that only from this Mac", async () => {
+    const root = await repository();
+    const messageId = `msg_${"c".repeat(24)}`;
+    await recordOwnerTurn(root, {
+      turn: "좋아요. Never push on Fridays.",
+      precedingAgentTurn: "I suggest one more rule. Run the tests before every push.",
+      messageId,
+      now: new Date(),
+    });
+    const stored = await intake(
+      root,
+      "Record the owner's push rules.",
+      {
+        ...canonicalInstruction,
+        title: "Pushing",
+        statement:
+          "Never push on Fridays. Run the tests before every push. Tell the team when a push waits.",
+      },
+      undefined,
+      { turns: [], quotes: ["Never push on Fridays."] },
+    );
+    expect(stored.result, stored.stderr).toMatchObject({ status: "applied" });
+    const ruleId = stored.result!.ruleId!;
+    const source = await readRuleSource(root, ruleId);
+    expect(source).toMatchObject({
+      messages: [{ messageId }],
+      sentences: [
+        { text: "Never push on Fridays", label: "owner_words", message: 0 },
+        { text: "Run the tests before every push", label: "owner_saw_proposal", message: 0 },
+        { text: "Tell the team when a push waits", label: "checked_wording", message: null },
+      ],
+      ownerWords: ["Never push on Fridays."],
+    });
+    const shown: string[] = [];
+    expect(
+      await runCli(["knowledge", "rules", "show", ruleId], {
+        cwd: root,
+        stdout: (message) => shown.push(message),
+        stderr: () => undefined,
+      }),
+    ).toBe(0);
+    const text = shown.join("");
+    expect(text).toContain(`- The owner's words (sent in the app, `);
+    expect(text).toContain(`${messageId}): "Never push on Fridays"`);
+    expect(text).toContain(`- From the reply the owner answered (sent in the app, `);
+    expect(text).toContain(
+      `- An agent's wording, checked against the owner's words: "Tell the team when a push waits"`,
+    );
+    // The owner's words stay in a private, Git-ignored file; the rule file carries no source.
+    expect(await readFile(resolve(root, stored.result!.targetPath!), "utf8")).not.toContain(
+      messageId,
+    );
+    expect(
+      (
+        await stat(
+          resolve(root, `.lervo/state/knowledge/instruction-capture/rule-sources/${ruleId}.json`),
+        )
+      ).mode & 0o077,
+    ).toBe(0);
   });
 
   it("never returns pending for any classification of an explicit owner rule", async () => {

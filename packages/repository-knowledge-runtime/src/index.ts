@@ -196,13 +196,20 @@ export {
   type OwnerTurn,
 } from "./instruction-capture-owner-turn.js";
 export {
+  readRuleSource,
+  recordRuleSource,
+  type RuleSentenceLabel,
+  type RuleSource,
+  type RuleSourceTurn,
+} from "./instruction-capture-rule-source.js";
+export {
   enqueueInstructionCapture,
   readPrecedingAgentTurn,
   recordPrecedingAgentTurn,
-  listAssessableInstructionCaptures,
   listQueuedInstructionCaptures,
   type InstructionCaptureEnqueueResult,
 } from "./instruction-capture-queue.js";
+export { listAssessableInstructionCaptures } from "./instruction-capture-assessable.js";
 export {
   readInstructionCaptureState,
   type HeldCapture,

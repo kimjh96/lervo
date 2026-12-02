@@ -22,13 +22,13 @@ import {
   INSTRUCTION_CAPTURE_EVENT_SCHEMA_VERSION,
 } from "./instruction-capture-events.js";
 import {
-  listAssessableInstructionCaptures,
   pruneInstructionCaptureQueue,
   renewQueuedInstructionCapture,
   recordInstructionCaptureAttempt,
   removeQueuedInstructionCapture,
   type QueuedInstructionCapture,
 } from "./instruction-capture-queue.js";
+import { listAssessableInstructionCaptures } from "./instruction-capture-assessable.js";
 import {
   captureBudgetAvailable,
   currentCaptureBudget,

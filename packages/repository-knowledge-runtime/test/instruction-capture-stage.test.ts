@@ -17,16 +17,17 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { ConvergenceOwnerVerdict } from "../src/convergence-owner-verdict.js";
 import {
   enqueueInstructionCapture,
-  listAssessableInstructionCaptures,
   listQueuedInstructionCaptures,
   INSTRUCTION_CAPTURE_QUEUE_ROOT,
 } from "../src/instruction-capture-queue.js";
+import { listAssessableInstructionCaptures } from "../src/instruction-capture-assessable.js";
 import {
   dismissHeldCapture,
   holdOwnerRule,
   readHeldCaptures,
 } from "../src/instruction-capture-held-rule.js";
 import { findOwnerTurns } from "../src/instruction-capture-owner-turn.js";
+import { readRuleSource } from "../src/instruction-capture-rule-source.js";
 import { runInstructionCaptureCycle } from "../src/instruction-capture-stage.js";
 import {
   MAXIMUM_CAPTURE_TOKENS_PER_DAY,
@@ -624,6 +625,38 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
     expect(
       (await f.calls()).filter((call) => call.task === "durable_instruction_cross_check"),
     ).toHaveLength(1);
+  });
+
+  it("keeps which message of the owner's a captured rule came from", async () => {
+    const f = await captureFixture();
+    const ownerTurn = "Keep both hosts writable. Do it for every repository.";
+    await f.plan([
+      {
+        ownerTurn,
+        crossCheck: "agree",
+        response: {
+          schemaVersion: 1,
+          captureClass: "durable_instruction",
+          durableInstruction: canonicalRule(
+            "Keep hosts writable",
+            "Keep both hosts writable. Check them each morning.",
+          ),
+          decision: null,
+          reasonIds: [],
+        },
+      },
+    ]);
+    await f.enqueue({ ownerTurn, messageId: `msg_${"d".repeat(24)}` });
+    expect(await f.cycle()).toMatchObject({ instructionCandidateCount: 1 });
+    const [candidate] = await listDurableInstructionCandidates(f.root);
+    expect(await readRuleSource(f.root, candidate!.ruleId)).toMatchObject({
+      messages: [{ messageId: `msg_${"d".repeat(24)}` }],
+      sentences: [
+        { text: "Keep both hosts writable", label: "owner_words", message: 0 },
+        { text: "Check them each morning", label: "checked_wording", message: null },
+      ],
+      ownerWords: [ownerTurn],
+    });
   });
 
   // Before the app numbered the owner's words, every prompt was queued: a call, a program's notice,

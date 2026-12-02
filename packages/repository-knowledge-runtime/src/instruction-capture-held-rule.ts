@@ -15,9 +15,9 @@ import {
 import {
   listQueuedInstructionCaptures,
   removeQueuedInstructionCapture,
-  waitForRoomToHold,
   type QueuedInstructionCapture,
 } from "./instruction-capture-queue.js";
+import { waitForRoomToHold } from "./instruction-capture-assessable.js";
 import {
   dismissHeldCapture as dismissStateHeldCapture,
   readInstructionCaptureState,

@@ -157,6 +157,9 @@ async function migrate(root: string, rules: Map<string, string>) {
   }
 }
 
+// A rule recorded before Lervo kept who said it.
+const unsourced =
+  "--- Who said it (kept on this Mac only) ---\nNot confirmed: this Mac keeps no source for this rule. It stays in force; Lervo takes back only a rule shown not to be the owner's.\n";
 const yes: TerminalConfirmation = async () => true;
 const no: TerminalConfirmation = async () => false;
 const noTerminal: TerminalConfirmation = async () => null;
@@ -173,7 +176,7 @@ describe("lervo knowledge rules, skills, and ack (ADR-0687)", () => {
     });
     const shown = io(root);
     expect(await runKnowledgeRules(["show", ruleId], shown.value)).toBe(0);
-    expect(shown.stdout.join("")).toBe(korean);
+    expect(shown.stdout.join("")).toBe(`${korean}${unsourced}`);
     const skills = io(root);
     expect(await runKnowledgeSkills([], skills.value)).toBe(0);
     expect(skills.stdout.join("")).toContain("still files in this repository");
@@ -188,7 +191,9 @@ describe("lervo knowledge rules, skills, and ack (ADR-0687)", () => {
     expect(listing.stdout.join("")).toContain(`${ruleId}  Use Korean always.`);
     const shown = io(root);
     expect(await runKnowledgeRules(["show", ruleId], shown.value)).toBe(0);
-    expect(shown.stdout.join("")).toBe("# Use Korean always.\n\nAlways answer in Korean.\n");
+    expect(shown.stdout.join("")).toBe(
+      `# Use Korean always.\n\nAlways answer in Korean.\n${unsourced}`,
+    );
   });
 
   it("keeps the store in the user-state directory, so a second clone of the project reads it", async () => {

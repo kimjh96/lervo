@@ -13,6 +13,7 @@ import type { InstructionCaptureContext } from "./instruction-capture-assessment
 import { readStoreInstructionPlanning } from "./instruction-store-planning.js";
 import { crossCheckCapturedInstruction } from "./instruction-capture-cross-check.js";
 import { appendInstructionCaptureEvent } from "./instruction-capture-events.js";
+import { recordRuleSource } from "./instruction-capture-rule-source.js";
 import {
   recordInstructionCaptureDisagreement,
   type QueuedInstructionCapture,
@@ -170,6 +171,23 @@ async function materializeInstruction(input: {
       ),
       capture: { source: capture.source, captureId: capture.captureId },
     }),
+  });
+  // A cycle assesses only the owner's words, so the turn is the message the rule came from.
+  await recordRuleSource(root, {
+    ruleId: candidate.ruleId,
+    statement: assessment.durableInstruction.statement ?? "",
+    exceptions: assessment.durableInstruction.exceptions,
+    turns: [
+      {
+        turn: capture.ownerTurn,
+        precedingAgentTurn: capture.precedingAgentTurn,
+        messageId: capture.messageId ?? null,
+        saidAt: capture.enqueuedAt,
+        sawReply: capture.messageId !== undefined,
+      },
+    ],
+    quotes: [],
+    now: input.now,
   });
   const occurredAt = input.now.toISOString();
   appendInstructionCaptureEvent({
