@@ -3,6 +3,7 @@
 // restart, and what a decoder's answer carries.
 import type { HostedDecodedEvent } from "@lervo/adapter-contract";
 
+import type { ConversationTitle } from "./room-conversation-title.js";
 import type { ReadHeldMessage } from "./room-held-text.js";
 import type { ProgressEvidence } from "./room-progress-evidence.js";
 import type { DeliveredTurnEnd } from "./room-recovery.js";
@@ -25,6 +26,8 @@ export interface RoomKept {
   readonly alive?: (holder: string) => boolean;
   /** Reads a message the exchange held back from its sender's transcript, after a restart. */
   readonly readHeld?: ReadHeldMessage;
+  /** Names the conversations a waited batch's messages came from. */
+  readonly title?: ConversationTitle;
   /** The evidence of progress loop detection reads; absent, a streak alone finds a loop. */
   readonly evidence?: ProgressEvidence;
 }

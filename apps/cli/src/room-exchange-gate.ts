@@ -4,6 +4,7 @@
 // a decider resumes the loop. A stopped loop holds only its own agents' deliveries.
 import type { HostedDecodedEvent } from "@lervo/adapter-contract";
 
+import type { ConversationTitle } from "./room-conversation-title.js";
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import type { RoomTurn } from "./room-envelope.js";
 import { type Admission, ExchangeBudget, streakPlanItems } from "./room-exchange-budget.js";
@@ -23,6 +24,8 @@ import type { ReadHeldMessage } from "./room-held-text.js";
 export interface ExchangePorts {
   readonly evidence?: ProgressEvidence;
   readonly readHeld?: ReadHeldMessage;
+  /** Names a conversation in a waited batch. */
+  readonly title?: ConversationTitle;
 }
 import type { TeamAgent } from "./workspace-participants.js";
 
@@ -40,6 +43,7 @@ export class ExchangeGate {
   private readonly loops: ExchangeLoops;
   private evidence: ProgressEvidence | undefined;
   private readHeld: ReadHeldMessage | undefined;
+  private title: ConversationTitle | undefined;
   /** Evidence sources a conversation's last check could not read, for its loop's summary. */
   private readonly unread = new Map<string, readonly string[]>();
 
@@ -70,6 +74,7 @@ export class ExchangeGate {
   observeWith(ports: ExchangePorts): void {
     if (ports.evidence !== undefined) this.evidence = ports.evidence;
     if (ports.readHeld !== undefined) this.readHeld = ports.readHeld;
+    if (ports.title !== undefined) this.title = ports.title;
   }
 
   /** What a busy session's waited turns share with the exchange: one store, one policy. */
@@ -78,6 +83,7 @@ export class ExchangeGate {
       store: this.store,
       policy: this.policy,
       readHeld: this.readHeld,
+      title: this.title,
       unreadable: (pending, held) => {
         if (pending.mention !== undefined)
           this.ledger.failed(pending.mention, pending.deliveryId, "held_text_unreadable");

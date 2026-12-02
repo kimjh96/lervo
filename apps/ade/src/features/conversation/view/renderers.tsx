@@ -1,4 +1,4 @@
-import type { ConversationItem } from "@lervo/session-host-contract";
+import { type ConversationItem, noticeSentence } from "@lervo/session-host-contract";
 import { type ComponentType, lazy, type ReactNode, Suspense } from "react";
 import { FormattedMessage, FormattedTime, type MessageDescriptor } from "react-intl";
 
@@ -126,7 +126,7 @@ function Question({ item }: { item: Extract<ConversationItem, { kind: "question"
 
 /**
  * The text of each Lervo notice code the interface knows. The core's codes are an open set, so
- * an unknown code shows `UnknownNotice`'s plain sentence instead.
+ * an unknown code shows the sentence it carries, or `UnknownNotice`'s own.
  */
 const noticeMessages: Readonly<Record<string, MessageDescriptor>> = {
   conversation_item_invalid: { id: "notice.conversation_item_invalid" },
@@ -282,7 +282,13 @@ function LervoNotice({ item }: { item: Extract<ConversationItem, { kind: "lervo_
       </p>
     );
   if (!Object.hasOwn(noticeMessages, item.code))
-    return <UnknownNotice line={item.itemId} code={item.code} />;
+    return (
+      <UnknownNotice
+        line={item.itemId}
+        code={item.code}
+        sentence={noticeSentence(item.parameters)}
+      />
+    );
   return (
     <p className={styles.notice}>
       <span className={styles.source}>

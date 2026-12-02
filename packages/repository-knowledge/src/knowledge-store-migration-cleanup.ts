@@ -128,6 +128,16 @@ export function withKnowledgeFrozenList(
   return `${base}${base === "" ? "" : "\n"}${block.join("\n")}\n`;
 }
 
+/** `.prettierignore` without its frozen-list block, as it read before the cleanup added one. */
+export function withoutKnowledgeFrozenList(prettierignore: string): string {
+  const lines = prettierignore.split("\n");
+  const bounds = blockBounds(lines);
+  if (bounds === null) return prettierignore;
+  const before = lines.slice(0, bounds.begin);
+  if (before.at(-1) === "") before.pop();
+  return [...before, ...lines.slice(bounds.end + 1)].join("\n");
+}
+
 /**
  * `.prettierignore` with `path`'s hash set to `contentHash`, so the path stays frozen with its new
  * bytes; written in schema 2. `null` when no block lists the path: nothing to keep frozen.
@@ -178,6 +188,13 @@ export function withPolicyKnowledgeAuthority(
   }
   const base = policyText.endsWith("\n") ? policyText : `${policyText}\n`;
   return `${base}knowledge:\n  authority: ${authority}\n`;
+}
+
+/** The policy text naming `repository` authority where it names `store`; otherwise unchanged. */
+export function withoutPolicyStoreAuthority(policyText: string): string {
+  return repositoryPolicyKnowledgeAuthority(parse(policyText)) === "store"
+    ? withPolicyKnowledgeAuthority(policyText, "repository")
+    : policyText;
 }
 
 /**

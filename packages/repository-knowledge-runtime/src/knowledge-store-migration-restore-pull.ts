@@ -57,6 +57,7 @@ function restorePullRequestBody(
   planId: string,
   kind: "restore" | "revert" | "follow_up",
   carry: KnowledgeRestoreCarry,
+  keptLaterChanges: readonly string[] = [],
 ): string {
   const notCarried = new Map<string, number>();
   for (const item of carry.notCarried)
@@ -78,6 +79,14 @@ function restorePullRequestBody(
       : [
           "",
           `It writes back ${carry.skills.length} learned skill(s) the store changed since the move: ${carry.skills.join(", ")}.`,
+        ]),
+    ...(keptLaterChanges.length === 0
+      ? []
+      : [
+          "",
+          "These files changed after the cleanup where the cleanup had changed them. They keep their later text, so a link the cleanup rewrote may remain as `lervo:<kind>/<item-id>`:",
+          "",
+          ...keptLaterChanges.map((path) => `- \`${path}\``),
         ]),
     ...(notCarried.size === 0
       ? []
@@ -156,12 +165,14 @@ export interface KnowledgeRestorePullRequestsInput {
   /** The merged cleanup's merge commit to revert, or null while the cleanup never merged. */
   revert: string | null;
   backedUpFiles: () => Promise<BackupFile[]>;
-  /** Runs once before the restore branch is first pushed, such as closing an open cleanup. */
-  beforeFirstPush: () => Promise<void>;
+  /** Closes an open cleanup before the restore branch is first pushed; `false` if it merged. */
+  beforeFirstPush: () => Promise<boolean>;
 }
 
 export type KnowledgeRestorePullRequestsState =
   | "base_holds_carry"
+  /** The cleanup merged before it could be closed, so its revert belongs in the restore. */
+  | "cleanup_merged"
   | {
       /** `restore_declined`: someone closed the follow-up pull request without merging it. */
       state: "restore_opened" | "restore_pending" | "restore_declined";
@@ -208,13 +219,20 @@ export async function advanceKnowledgeRestorePullRequests(
     return { state: "restore_pending", pullRequest: restore };
   }
   if (restore?.state !== "merged") {
-    await input.beforeFirstPush();
-    await push(
+    if (!(await input.beforeFirstPush())) return "cleanup_merged";
+    const base = await fetchBaseRevision(root, remote, plan.baseBranch);
+    let pushed = await push(
       branch,
-      await fetchBaseRevision(root, remote, plan.baseBranch),
+      base,
       restoreChanges(input.revert === null ? null : await input.backedUpFiles(), carry),
       input.revert === null ? {} : { revert: input.revert },
     );
+    if (pushed.commit === null) {
+      // The base already holds every file, as after someone reverted the cleanup by hand.
+      const missing = await missingAt(root, base, carry.expected);
+      if (empty(missing)) return "base_holds_carry";
+      pushed = await push(branch, base, missing);
+    }
     return {
       state: "restore_opened",
       pullRequest: await context.forge.createPullRequest({
@@ -225,6 +243,7 @@ export async function advanceKnowledgeRestorePullRequests(
           plan.planId,
           input.revert === null ? "restore" : "revert",
           carry,
+          pushed.keptLaterChanges,
         ),
       }),
     };

@@ -288,6 +288,27 @@ describe("delivering work to another conversation", () => {
       ]);
     });
 
+    // Held work has a release time, which a batch must not show (pli_5bf3fc18).
+    it("in a batch of work the hourly limit held", async () => {
+      for (let index = 0; index < AGENT_SENDS_PER_HOUR; index += 1)
+        await record(`Step ${index}`, { workspaceId: `wsp_${index}` });
+      nowMs += MINUTE;
+      await record("First held.");
+      nowMs += MINUTE;
+      await record("Second held.");
+      const core = desk();
+      await core.take(ended);
+      nowMs += 2 * HOUR;
+      const [offer] = (await core.take(null)).offers;
+      expect(readWaited(offer?.text ?? "")?.map((item) => item.message)).toEqual([
+        "Second held.",
+        "First held.",
+      ]);
+      expect(offer?.text).toContain("Held 1");
+      expect(offer?.text).toContain("the message above was sent at 2026-12-02 00:02:00Z");
+      expect(offer?.text).toContain(", sent 2026-12-02 00:01:00Z in");
+    });
+
     it("for work that comes back to its sender, whom nothing newer overrules", async () => {
       await record("Review step 1.");
       recipients.set("wsp_mach", { status: "gone" });

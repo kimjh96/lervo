@@ -1,32 +1,16 @@
 // What a room's block says about sub-conversations (ADR-0666): in a sub-conversation, where its
 // reports go and how it closes; in any conversation, when to open one and which are open.
 import {
-  hostedConversationProfilesPath,
-  ownerConversationTitle,
-} from "./hosted-conversation-profiles.js";
-import {
   hostedLaunchRecordsPath,
   latestHostedLaunch,
   subConversationsOf,
 } from "./hosted-launch-records.js";
+import { titleOf } from "./room-conversation-title.js";
 import type { RoomContext } from "./room-delivery.js";
 import { worktreesByBranch } from "./workspace-start-effects.js";
-import { workstreamTitle } from "./workstream-title.js";
 
 /** The most open sub-conversations a block names, so the block stays bounded. */
 const LISTED = 12;
-
-/** A conversation's title: the owner's, else its workstream's, else its branch. */
-async function titleOf(
-  workspaceId: string,
-  branch: string,
-  live: ReadonlyMap<string, string>,
-): Promise<string> {
-  const owners = await ownerConversationTitle(hostedConversationProfilesPath(), workspaceId);
-  if (owners !== null) return owners;
-  const worktree = live.get(branch);
-  return (worktree === undefined ? null : await workstreamTitle(worktree)) ?? branch;
-}
 
 /**
  * The block's lines on sub-conversations for an agent of `context` named `self`: where its reports

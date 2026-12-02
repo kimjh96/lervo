@@ -190,6 +190,33 @@ async function migrate(root: string): Promise<void> {
   });
 }
 
+/** Returns the project's authority to the repository, as the end of a restore does. */
+function recordRestored(storage: KnowledgeStoreStorage): void {
+  if (storage.events.get("evt_knowledgewriterrst1") !== null) return;
+  storage.events.append({
+    eventId: "evt_knowledgewriterrst1",
+    projectId: storage.manifest.projectId,
+    runId: "run_knowledgewriterrst1",
+    sessionId: "ses_knowledgewriterrst1",
+    type: "knowledge.migration.recorded",
+    schemaVersion: 20,
+    occurredAt: "2026-12-01T09:00:00.000Z",
+    actor: { kind: "system" },
+    policyVersion: sha256("lervo.knowledge-store.v1"),
+    payload: {
+      projectId: storage.manifest.projectId,
+      repositoryId: storage.manifest.projectId,
+      planId: `kmp_${"2".repeat(24)}`,
+      phase: "restored",
+      itemCount: 1,
+      planDigest: sha256("plan"),
+      storeVersion: 1,
+      restoredFromVersion: 1,
+      occurredAt: "2026-12-01T09:00:00.000Z",
+    },
+  });
+}
+
 async function storeCandidate(root: string, instruction: GroundedDurableInstruction) {
   const catalog = await inspectInstructionCatalog({
     repositoryRoot: root,
@@ -625,6 +652,73 @@ describe("derived writers routed by knowledgeOwnerWriteRoute (ADR-0687, rollout 
       expect(held.candidate).toMatchObject({ state: "reviewed_accepted" });
     } finally {
       await held.storage.close();
+    }
+  });
+
+  it("returns a skill to the repository when a restore is recorded just before its store write", async () => {
+    const root = await clone();
+    await migrate(root);
+    const { storage, context, state, candidate } = await practice(root);
+    const knowledge = await openKnowledgeStoreStorage(root, { home: stateDirectory });
+    // The clock is read after the route and before the write, so the restore lands between them.
+    const restored = {
+      ...context,
+      now: () => {
+        recordRestored(knowledge);
+        return new Date("2026-12-01T10:00:00.000Z");
+      },
+    } as unknown as InstructionCaptureContext;
+    const skill = {
+      name: "review-before-merge",
+      path: ".agents/skills/review-before-merge/SKILL.md",
+      versionHash: sha256(draft),
+      candidateId: "kpractice_1",
+      commit: "",
+      exposedAt: null,
+      reevaluatedAt: null,
+    };
+    try {
+      expect(
+        await materializePracticeByRoute(restored, state, candidate, { name: skill.name, draft }),
+      ).toBe(false);
+      expect(candidate.state).toBe("reviewed_accepted");
+      expect((await listKnowledgeSkills(knowledge)).skills).toEqual([]);
+    } finally {
+      await knowledge.close();
+      await storage.close();
+    }
+  });
+
+  it("returns a skill's removal to the repository when a restore is recorded just before it", async () => {
+    const root = await clone();
+    await migrate(root);
+    const { storage, context, state, candidate } = await practice(root);
+    const knowledge = await openKnowledgeStoreStorage(root, { home: stateDirectory });
+    const skill = {
+      name: "review-before-merge",
+      path: ".agents/skills/review-before-merge/SKILL.md",
+      versionHash: sha256(draft),
+      candidateId: "kpractice_1",
+      commit: "",
+      exposedAt: null,
+      reevaluatedAt: null,
+    };
+    try {
+      await materializePracticeByRoute(context, state, candidate, { name: skill.name, draft });
+      state.generated.push(skill);
+      const restored = {
+        ...context,
+        now: () => {
+          recordRestored(knowledge);
+          return new Date("2026-12-01T10:00:00.000Z");
+        },
+      } as unknown as InstructionCaptureContext;
+      expect(await retirePracticeByRoute(restored, state, skill)).toBe(false);
+      expect(state.generated).toEqual([skill]);
+      expect(readKnowledgeStore(knowledge).items.has(knowledgeSkillItemId(skill.name))).toBe(true);
+    } finally {
+      await knowledge.close();
+      await storage.close();
     }
   });
 
