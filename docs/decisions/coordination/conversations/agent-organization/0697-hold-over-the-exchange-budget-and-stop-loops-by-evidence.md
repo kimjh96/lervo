@@ -18,8 +18,8 @@ AGENTS.md invariant 10 says that budgets and loop guards are backstops, not admi
 
 - **A sliding window, not a latch.** A delivery that fits the window of 48 in 10 minutes goes out. One that does not is held, and goes out once the window slides, without anyone speaking.
 - **Held, never dropped.**
-  - A held delivery stays in the routing state with its depth, its recorded mention, and its owed answer, so it outlives a restart. Its text is read back from the sender's transcript.
-  - Each recipient keeps 24 held messages in full. Older ones merge into a count of senders and messages, never dropped, and the batch tells the recipient to ask for them again.
+  - A held delivery stays in the routing state with its depth, its recorded mention, and its owed answer, so it outlives a restart. Its text is read back from the sender's transcript by a digest of the message alone, as the waited turns' contract defines.
+  - Held deliveries share one store, and one bound, with a busy session's waited turns (#734), each with its reason. A recipient keeps 64 in full and the host 128; past either, the oldest merge into a count of senders and messages, never dropped and never sent early, and the batch tells the recipient to ask for them again. This applies to every reason.
   - A recipient receives everything due as one batch, newest first, each message marked with how long it was held. This is the path that #734's batch of waited messages takes.
 - **A loop is judged per conversation, by evidence.**
   - A loop is 6 consecutive agent-to-agent deliveries in a conversation (`LOOP_STREAK`) that no evidence of progress follows. A chain deeper than 24 also counts as a loop.
@@ -34,13 +34,13 @@ AGENTS.md invariant 10 says that budgets and loop guards are backstops, not admi
 
 ## State, events, privacy, and failure meaning
 
-- **State:** pending deliveries gain `exchange` (why one is held, its recipient, its sender and the sender's session, and a digest of the sender's message) and `wake`. The routing state gains `counted` and `stopped`. Each holds identifiers, names, counts, digests, and times, never text.
+- **State:** a held delivery's `heldFor` gains its reason, a digest of the sender's message, and the sender, its role, and its session; pending deliveries gain `wake`. The routing state gains `counted` and `stopped`. Each holds identifiers, names, counts, digests, and times, never text.
 - **Events:**
   - `room.exchange.held` and `room.exchange.released` are new at event schema 21. They carry IDs, counts, enumerated reasons, and times.
   - `room.exchange.paused` keeps its schema-15 payload and now means that a loop was detected.
 - **Privacy:** message text stays in the providers' transcripts.
 - **Failure meaning:**
-  - A held message that cannot be read back after a restart becomes Lervo's line to its recipient, naming the sender and the time.
+  - A held message that cannot be read back after a restart becomes Lervo's line in its place, naming the sender and the time, and its mention closes as `room.mention.failed` with `held_text_unreadable`, at schema 21.
   - An evidence source that cannot be read counts as no evidence, and the loop's summary names it.
   - A routing state that cannot be written shows a room line. The held messages wait in memory and are lost only if the process ends first.
 

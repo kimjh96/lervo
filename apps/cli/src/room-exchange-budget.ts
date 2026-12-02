@@ -32,7 +32,7 @@ export interface ProgressSeen {
 }
 
 /** What the exchange does with one delivery. */
-export type Admission = "send" | HoldReason | "detect_loop" | "detect_depth";
+export type Admission = "send" | Exclude<HoldReason, "busy"> | "detect_loop" | "detect_depth";
 
 interface Pace {
   window: number[];

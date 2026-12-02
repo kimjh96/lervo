@@ -7,7 +7,7 @@ import { deliveredTurnEvents } from "./room-delivered-turn.js";
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { readEnvelope } from "./room-envelope.js";
 import type { RoomEvent } from "./room-events.js";
-import { RoomExchange, type Routed } from "./room-exchange.js";
+import { type ExchangePorts, RoomExchange, type Routed } from "./room-exchange.js";
 import { type HandOff, handOffOutput, sendHandOffs, startHandOffs } from "./room-handoffs.js";
 import { LateTurns } from "./room-late-turns.js";
 import { RoomLedger } from "./room-ledger.js";
@@ -62,7 +62,7 @@ export class RoomRouter {
     /** Keeps what routing must not lose when the process ends; in memory alone by default. */
     private readonly routing: RoomRoutingStore = new RoomRoutingStore(now),
     /** Where loop detection reads the evidence of progress, and how held text is read back. */
-    exchangePorts: Parameters<RoomExchange["observeWith"]>[0] = {},
+    ports: ExchangePorts = {},
   ) {
     this.ledger = new RoomLedger(now, record, note);
     this.activity = new SessionActivity(now);
@@ -75,7 +75,7 @@ export class RoomRouter {
       (code, parameters) => this.notice(code, parameters),
       (workspaceId, agentId, sessions) => this.working(workspaceId, agentId, sessions),
     );
-    this.exchange.observeWith(exchangePorts);
+    this.exchange.observeWith(ports);
     this.closings = new TurnClosing(routing, this.exchange, this.ledger, this.late, this.turns);
     this.waited = new WaitedTurns(now, newId, routing, this.activity, this.exchange, this.closings);
   }
@@ -87,12 +87,12 @@ export class RoomRouter {
 
   /** Batches due: a busy session's past the hold limit, and what the exchange held that may go. */
   releaseDue(): Promise<RoomDelivery[]> {
-    return Promise.all([this.waited.due(), this.exchange.releaseDue()]).then((all) => all.flat());
+    return this.waited.due();
   }
 
-  /** Lervo's line for each held delivery a process that ended took with it. */
-  lostHeld(): RoomDelivery[] {
-    return this.waited.lost();
+  /** Takes up what a process that ended held, its text read back or Lervo's line in its place. */
+  restoreHeld(): Promise<void> {
+    return this.waited.restore();
   }
 
   /** Records what the core loaded about a session's conversation. */

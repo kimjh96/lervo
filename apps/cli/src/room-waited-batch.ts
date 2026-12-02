@@ -49,8 +49,10 @@ export function buildWaited(
   early: boolean,
   options: {
     readonly checkFailed?: boolean;
-    /** The exchange held them: each is marked with how long, and the counted ones are named. */
-    readonly held?: NonNullable<WaitedBatch["held"]>;
+    /** The exchange held every message, so the count line says so. */
+    readonly held?: boolean;
+    /** The older held messages past the recipient's bound, which the batch only counts. */
+    readonly counted?: WaitedBatch["counted"];
   } = {},
 ): WaitedBuilt {
   const read = held.map((item, index) => ({
@@ -66,7 +68,8 @@ export function buildWaited(
     const followed = seen.has(key);
     seen.add(key);
     const marks = [
-      ...(options.held === undefined
+      // What the exchange held, not a running turn, says how long it waited.
+      ...((entry.item.held?.reason ?? "busy") === "busy"
         ? []
         : [`Held ${Math.max(0, Math.round((checkedAtMs - entry.item.heldAtMs) / 60_000))} min.`]),
       ...entry.states.map(anchorMark).filter((mark): mark is string => mark !== null),
@@ -97,7 +100,8 @@ export function buildWaited(
     checkedAtMs,
     recent: recent.filter((turn) => !words.has(turn.text.trim())),
     ...(early ? { early: true as const } : {}),
-    ...(options.held === undefined ? {} : { held: options.held }),
+    ...(options.held === true ? { held: true as const } : {}),
+    ...(options.counted === undefined ? {} : { counted: options.counted }),
   });
   return { text, members: newestFirst.map((entry) => entry.item.delivery.deliveryId) };
 }

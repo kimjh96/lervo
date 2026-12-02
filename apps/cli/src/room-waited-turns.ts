@@ -1,18 +1,20 @@
-// Holds what a busy session's turn would receive one by one, and gives it as one turn when that
-// turn ends (Lervo ADE rooms, "Turns that waited, and anchors that moved"). Each held delivery
-// stays pending in the routing state under its own ID and mention; the batch names them as its
-// members, so the session host's one write records a receipt for each.
+// Holds what a recipient would receive one by one, and gives it as one turn (Lervo ADE rooms,
+// "Turns that waited, and anchors that moved", and "Bounds"): a busy session's deliveries when its
+// turn ends, and what the exchange held once its window slides or its loop resumes. Each held
+// delivery stays pending in the routing state under its own ID and mention; the batch names them
+// as its members, so the session host's one write records a receipt for each.
 import type { HostedDecodedEvent } from "@lervo/adapter-contract";
 import type { AnchorState } from "@lervo/repository-knowledge";
 
 import type { SessionActivity } from "./room-activity.js";
 import type { RoomDelivery } from "./room-delivery.js";
-import { deliveryDigest } from "./room-envelope.js";
+import { deliveryDigest, envelopeText } from "./room-envelope.js";
 import type { RoomExchange, Routed } from "./room-exchange.js";
-import { LERVO_SENDER, lervoTurn } from "./room-lervo-turn.js";
-import { HeldDeliveries, type HeldDelivery } from "./room-held.js";
+import type { HeldDelivery, HeldStore } from "./room-held.js";
+import { heldDigest, type ReadHeldText } from "./room-held-text.js";
 import type { RoomReceipt } from "./room-ledger.js";
-import type { PendingDelivery } from "./room-routing-state.js";
+import { LERVO_SENDER, lervoTurn } from "./room-lervo-turn.js";
+import { type HeldFor, type PendingDelivery, reasonOf } from "./room-routing-state.js";
 import type { RoomRoutingStore } from "./room-routing-store.js";
 import type { TurnClosing } from "./room-turn-closing.js";
 import type { SessionTurn } from "./room-turn.js";
@@ -21,19 +23,53 @@ import { buildWaited, type CheckWaitedAnchors, heldMessage } from "./room-waited
 /** Silence after which a session that holds deliveries is released as if its turn had ended. */
 export const HOLD_LIMIT_MS = 20 * 60_000;
 
+/** What the exchange decides of what it held, as a batch goes out. */
+export interface HeldPolicy {
+  /** Whether a delivery the exchange held may go now; a busy session's always may. */
+  free(held: HeldFor): boolean;
+  /** A batch went out that carried `released` of the exchange's held deliveries. */
+  released(batch: {
+    readonly workspaceId: string;
+    readonly agentId: string;
+    readonly repositoryRoot: string | undefined;
+    readonly released: number;
+    readonly counted: number;
+    readonly oldestHeldMs: number;
+  }): void;
+}
+
+/** What a held delivery whose text a restart lost leaves in the records. */
+export type HeldUnreadable = (pending: PendingDelivery, held: HeldFor) => void;
+
+export interface WaitedPorts {
+  readonly store: HeldStore;
+  readonly policy: HeldPolicy;
+  readonly readHeld?: ReadHeldText | undefined;
+  readonly unreadable?: HeldUnreadable;
+}
+
+const minute = (ms: number) => new Date(ms).toISOString().slice(11, 19);
+/** Why an entry waits; one held before reasons waits for its session's turn. */
+const reasonOfEntry = (entry: HeldDelivery) =>
+  entry.held === undefined ? "busy" : reasonOf(entry.held);
+
 export class WaitedTurns {
-  private readonly held = new HeldDeliveries();
   private check: CheckWaitedAnchors | undefined;
+  private readonly held: HeldStore;
+  private readonly ports: WaitedPorts;
 
   constructor(
     private readonly now: () => number,
     private readonly newId: () => string,
     private readonly routing: RoomRoutingStore,
     private readonly activity: SessionActivity,
-    private readonly exchange: Pick<RoomExchange, "recentOf" | "received">,
+    private readonly exchange: Pick<RoomExchange, "recentOf" | "received" | "waitedPorts">,
     private readonly closings: Pick<TurnClosing, "closeQuietly">,
     private readonly holdLimitMs = HOLD_LIMIT_MS,
-  ) {}
+  ) {
+    this.ports = exchange.waitedPorts();
+    this.held = this.ports.store;
+  }
 
   /**
    * What a session's decoded output set off, with each delivery for a busy session held, and
@@ -44,9 +80,9 @@ export class WaitedTurns {
     events: readonly HostedDecodedEvent[],
     routed: T,
   ): T {
-    routed.deliveries = this.filter(routed.deliveries);
+    routed.deliveries = this.filter(routed.deliveries, sessionId);
     routed.later = routed.later.map((later) =>
-      later.then((more) => ({ ...more, deliveries: this.filter(more.deliveries) })),
+      later.then((more) => ({ ...more, deliveries: this.filter(more.deliveries, sessionId) })),
     );
     const ended = events.some(
       (event) => event.kind === "status" && event.event === "turn_finished",
@@ -117,11 +153,11 @@ export class WaitedTurns {
   }
 
   /** Holds each delivery for a busy session, and answers the ones that go out now. */
-  filter(deliveries: readonly RoomDelivery[]): RoomDelivery[] {
-    return deliveries.filter((delivery) => !this.tryHold(delivery));
+  filter(deliveries: readonly RoomDelivery[], fromSessionId?: string): RoomDelivery[] {
+    return deliveries.filter((delivery) => !this.tryHold(delivery, fromSessionId));
   }
 
-  private tryHold(delivery: RoomDelivery): boolean {
+  private tryHold(delivery: RoomDelivery, fromSessionId: string | undefined): boolean {
     const sessionId = delivery.sessionId;
     // A turn that crosses names no session: the session host joins its agent, as before.
     if (sessionId === null) return false;
@@ -129,51 +165,92 @@ export class WaitedTurns {
     const pending = this.routing.pending(delivery.deliveryId);
     if (pending === undefined || pending.owner === true || pending.members !== undefined)
       return false;
+    if (pending.heldFor !== undefined) return true;
     // Only a sender's delivered turn reads back into a batch; Lervo's own lines go as before.
-    if (heldMessage({ delivery, heldAtMs: 0 }) === null) return false;
-    if (!this.held.hold(sessionId, delivery, this.now())) return false;
+    const message = heldMessage({ delivery, heldAtMs: 0 });
+    if (message === null) return false;
     const { workspaceId, agentId } = delivery;
-    this.routing.held(delivery.deliveryId, {
-      sessionId,
-      workspaceId,
-      agentId,
-      holder: this.routing.holder,
-    });
+    const fromAgentId = pending.mention?.fromAgentId;
+    this.held.hold(
+      delivery,
+      {
+        sessionId,
+        workspaceId,
+        agentId,
+        holder: this.routing.holder,
+        reason: "busy",
+        digest: heldDigest(message.message),
+        ...(fromAgentId === undefined ? {} : { fromAgentId }),
+        fromRole: message.role,
+        ...(fromSessionId === undefined ? {} : { fromSessionId }),
+        kind: pending.progress === true ? "progress" : message.answer ? "answer" : "mention",
+      },
+      this.now(),
+    );
     return true;
   }
 
   /**
-   * The deliveries another process held and lost when it ended: marked held in the routing
-   * state, but their text is gone with it. Each becomes Lervo's line to the session that waited,
-   * so no message is lost without a word (Lervo ADE rooms, "A held message's text across a
-   * restart").
+   * Takes up what a process that ended held: each held delivery's message is read back from its
+   * sender's transcript and held again here. A message no transcript gives back is held as
+   * Lervo's line in its place, naming its sender and time, and its mention fails as
+   * `held_text_unreadable` (Lervo ADE rooms, "A held message's text across a restart").
    */
-  lost(): RoomDelivery[] {
-    return this.routing.allPending().flatMap((pending) => {
-      const held = pending.heldFor;
-      if (held === undefined || this.held.has(pending.deliveryId)) return [];
-      // A process that still runs holds its own, as during an upgrade's overlap, until the hold
-      // limit; it releases them itself.
-      const old = this.now() - pending.atMs >= this.holdLimitMs;
-      if (this.routing.holderRuns(held.holder) && !old) return [];
+  async restore(): Promise<void> {
+    for (const pending of this.routing.heldPending()) {
+      const held = pending.heldFor!;
+      if (this.held.has(pending.deliveryId)) continue;
+      // A process that still runs holds its own, as during an upgrade's overlap; it releases
+      // them itself, a busy session's by the hold limit.
+      const old = reasonOf(held) === "busy" && this.now() - pending.atMs >= this.holdLimitMs;
+      if (this.routing.holderRuns(held.holder) && !old) continue;
+      const mine = { ...held, holder: this.routing.holder };
+      const text = await this.readBack(pending, held);
+      if (text !== null) {
+        const delivery = { ...this.target(pending, held), deliveryId: pending.deliveryId, text };
+        this.held.adopt({ delivery, heldAtMs: pending.atMs, held: mine });
+        continue;
+      }
+      this.ports.unreadable?.(pending, held);
       this.routing.take(pending.deliveryId);
       const deliveryId = this.newId();
       this.routing.made({ deliveryId, depth: 0, from: LERVO_SENDER });
-      const sent = new Date(pending.atMs).toISOString().slice(11, 19);
-      return [
-        lervoTurn({
-          deliveryId,
-          workspaceId: held.workspaceId,
-          agentId: held.agentId,
-          sessionId: held.sessionId,
-          message: `Lervo restarted and could not read back ${pending.from}'s message sent at ${sent}Z, which waited for your turn to end. Ask ${pending.from} for it if you need it.`,
-        }),
-      ];
+      const line = lervoTurn({
+        ...this.target(pending, held),
+        deliveryId,
+        sessionId: held.sessionId ?? "",
+        message: `Lervo restarted and could not read back ${pending.from}'s message sent at ${minute(pending.atMs)}Z. Ask ${pending.from} for it if you need it.`,
+      });
+      this.held.adopt({
+        delivery: { ...line, sessionId: held.sessionId },
+        heldAtMs: pending.atMs,
+        held: { ...mine, reason: reasonOf(held) },
+      });
+    }
+  }
+
+  private target(pending: PendingDelivery, held: HeldFor) {
+    return { workspaceId: held.workspaceId, agentId: held.agentId, sessionId: held.sessionId };
+  }
+
+  /** The held turn rebuilt from its sender's message in the sender's transcript, or null. */
+  private async readBack(pending: PendingDelivery, held: HeldFor): Promise<string | null> {
+    const read = this.ports.readHeld;
+    if (read === undefined || held.digest === undefined || held.fromSessionId === undefined)
+      return null;
+    const message = await read(held.fromSessionId, held.digest).catch(() => null);
+    if (message === null) return null;
+    return envelopeText({
+      from: pending.from,
+      role: held.fromRole ?? "",
+      message,
+      recent: [],
+      reason: held.kind ?? "mention",
     });
   }
 
-  holds(sessionId: string): boolean {
-    return this.held.holds(sessionId);
+  holds(key: string): boolean {
+    return this.held.holds(key);
   }
 
   /** The agents whose mentions `sessionId` holds, which its running turn has not seen. */
@@ -186,61 +263,106 @@ export class WaitedTurns {
     );
   }
 
+  /** Whether a held delivery may go: a busy session's always, the exchange's when it frees it. */
+  private goes(entry: HeldDelivery): boolean {
+    return entry.held === undefined || reasonOfEntry(entry) === "busy"
+      ? true
+      : this.ports.policy.free(entry.held);
+  }
+
   /**
-   * The batch of everything `sessionId` holds, once its anchors are checked. Until it is built,
-   * a delivery made for the session joins it. Once built, the session counts as running, so the
-   * next delivery waits for the turn the batch starts instead of going ahead of it.
+   * The batch of everything `key` holds that may go, once its anchors are checked. Until it is
+   * built, a delivery made for the session joins it. Once built, the session counts as running,
+   * so the next delivery waits for the turn the batch starts instead of going ahead of it.
    */
-  async release(sessionId: string, early = false): Promise<RoomDelivery[]> {
-    this.held.beginRelease(sessionId);
+  async release(key: string, early = false): Promise<RoomDelivery[]> {
+    this.held.beginRelease(key);
     const checked = new Map<string, readonly AnchorState[]>();
-    const failedFirst = await this.checkInto(this.held.peek(sessionId), checked);
+    const going = () => this.held.peek(key).filter((entry) => this.goes(entry));
+    const failedFirst = await this.checkInto(going(), checked);
     // What joined while the first check ran is checked too; the check's cache answers repeats.
     const failedJoined = await this.checkInto(
-      this.held.peek(sessionId).filter((item) => !checked.has(item.delivery.deliveryId)),
+      going().filter((item) => !checked.has(item.delivery.deliveryId)),
       checked,
     );
-    const held = this.held.take(sessionId);
+    const held = this.held.take(key, (entry) => this.goes(entry));
     const newest = held.at(-1);
     if (newest === undefined) return [];
-    this.activity.began(sessionId);
-    const states = held.map((item) => checked.get(item.delivery.deliveryId) ?? []);
-    const { workspaceId } = newest.delivery;
+    if (newest.delivery.sessionId !== null) this.activity.began(newest.delivery.sessionId);
+    const { workspaceId, agentId } = newest.delivery;
+    const exchange = held.filter((entry) => reasonOfEntry(entry) !== "busy");
+    const counted = this.routing.counted(workspaceId, agentId);
+    if (counted !== undefined)
+      this.routing.holding({ kind: "held_uncounted", workspaceId, agentId });
     const built = buildWaited(
       held,
-      states,
+      held.map((item) => checked.get(item.delivery.deliveryId) ?? []),
       this.exchange.recentOf(workspaceId),
       this.now(),
       early,
       {
         checkFailed: failedFirst || failedJoined,
+        held: exchange.length === held.length,
+        ...(counted === undefined ? {} : { counted }),
       },
     );
     const pending = built.members.map((id) => this.routing.pending(id));
+    // What a stopped loop held goes only after a reset, the owner's turn or a resume, so its
+    // chain starts again; what waited for a turn or the window keeps its depth.
+    const reset = new Set(
+      held
+        .filter((entry) => ["loop", "depth"].includes(reasonOfEntry(entry)))
+        .map((entry) => entry.delivery.deliveryId),
+    );
+    this.routing.holding({ kind: "held_batched", deliveryIds: built.members });
     const deliveryId = this.newId();
     this.routing.made({
       deliveryId,
-      depth: Math.max(0, ...pending.map((item) => item?.depth ?? 0)),
+      depth: Math.max(
+        0,
+        ...pending.map((item) =>
+          item === undefined || reset.has(item.deliveryId) ? 0 : item.depth,
+        ),
+      ),
       from: heldMessage(newest)?.from ?? "",
       digest: deliveryDigest(built.text),
       members: built.members,
       ...(pending.every((item) => item?.progress === true) ? { progress: true as const } : {}),
     });
+    if (exchange.length > 0 || counted !== undefined)
+      this.ports.policy.released({
+        workspaceId,
+        agentId,
+        repositoryRoot: pending.find((item) => item?.mention !== undefined)?.mention
+          ?.repositoryRoot,
+        released: exchange.length,
+        counted: counted?.count ?? 0,
+        oldestHeldMs: Math.max(0, this.now() - Math.min(...held.map((item) => item.heldAtMs))),
+      });
     return [{ ...newest.delivery, deliveryId, text: built.text }];
   }
 
   /**
-   * The batches of sessions that hold deliveries and have written nothing for the hold limit,
-   * as after a turn end this process never saw. The session host's queue still keeps a batch
-   * behind a turn that really runs, so releasing early loses nothing.
+   * The batches due now, one at a time so the exchange's window is counted as each goes: a busy
+   * session's that wrote nothing for the hold limit, as after a turn end this process never saw,
+   * and what the exchange held that it frees for a recipient whose turn does not run. The session
+   * host's queue still keeps a batch behind a turn that really runs, so releasing early loses
+   * nothing.
    */
   async due(): Promise<RoomDelivery[]> {
-    const due = this.held.sessions().filter((sessionId) => {
-      const silent = this.activity.silentMs(sessionId);
-      return silent === null || silent >= this.holdLimitMs;
-    });
-    const released = await Promise.all(due.map((sessionId) => this.release(sessionId, true)));
-    return released.flat();
+    const released: RoomDelivery[] = [];
+    for (const key of this.held.keys()) {
+      const entries = this.held.peek(key);
+      const sessionId = entries[0]?.delivery.sessionId ?? null;
+      const silent = sessionId === null ? null : this.activity.silentMs(sessionId);
+      const busy = entries.some((entry) => reasonOfEntry(entry) === "busy");
+      const busyDue = busy && (silent === null || silent >= this.holdLimitMs);
+      const idle = sessionId === null || !this.activity.runs(sessionId);
+      const freed =
+        idle && entries.some((entry) => reasonOfEntry(entry) !== "busy" && this.goes(entry));
+      if (busyDue || freed) released.push(...(await this.release(key, busyDue)));
+    }
+    return released;
   }
 
   /** Checks the anchors of `held` into `into`; true when the check itself failed. */

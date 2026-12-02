@@ -15,16 +15,17 @@ import {
 } from "./room-envelope.js";
 import { EXCHANGE_DEPTH } from "./room-exchange-budget.js";
 import { ExchangeGate } from "./room-exchange-gate.js";
-import type { ReadHeldMessage } from "./room-exchange-held.js";
-import type { ExchangeHold } from "./room-exchange-state.js";
+import { HeldStore } from "./room-held.js";
 import type { RoomLedger, RoomMention, RoomReceipt } from "./room-ledger.js";
 import { mentionedAgents, turnTargets } from "./room-mentions.js";
-import type { ProgressEvidence } from "./room-progress-evidence.js";
-import type { PendingDelivery } from "./room-routing-state.js";
+import type { ExchangePorts } from "./room-exchange-gate.js";
+import { type PendingDelivery, reasonOf } from "./room-routing-state.js";
+import type { WaitedPorts } from "./room-waited-turns.js";
 import type { RoomRoutingStore } from "./room-routing-store.js";
 import type { EndedTurn } from "./room-turn.js";
 import type { TeamAgent } from "./workspace-participants.js";
 
+export type { ExchangePorts } from "./room-exchange-gate.js";
 export {
   EXCHANGE_DEPTH,
   EXCHANGE_LIMIT,
@@ -63,6 +64,8 @@ export class RoomExchange {
       agentId: string,
       sessions: readonly string[],
     ) => string | null = () => null,
+    /** Where held deliveries wait, shared with a busy session's waited turns. */
+    private readonly store: HeldStore = new HeldStore(routing),
   ) {
     this.gate = new ExchangeGate(
       now,
@@ -72,17 +75,18 @@ export class RoomExchange {
       notice,
       (workspaceId) => this.recentOf(workspaceId),
       (context, agentId) => this.sessionOf(context, agentId),
+      this.store,
     );
   }
 
-  /** Where the evidence of progress comes from, and how held text is read back. */
-  observeWith(ports: { evidence?: ProgressEvidence; readHeld?: ReadHeldMessage }): void {
-    this.gate.observeWith(ports);
+  /** What a busy session's waited turns share with the exchange: one store, one policy. */
+  waitedPorts(): WaitedPorts {
+    return this.gate.waitedPorts();
   }
 
-  /** The held deliveries due now, one batch per recipient. */
-  releaseDue(): Promise<RoomDelivery[]> {
-    return this.gate.queue.due();
+  /** Where the evidence of progress comes from, and how held text is read back. */
+  observeWith(ports: ExchangePorts): void {
+    this.gate.observeWith(ports);
   }
 
   /** Checks the evidence of progress a turn's routing needs first; null when it needs none. */
@@ -149,11 +153,10 @@ export class RoomExchange {
     // A mention the exchange holds for this agent is unseen too: its turn never read it.
     const unseen = new Set([
       ...(ended.unseen ?? []),
-      ...this.routing
-        .exchangeHeld(context.workspaceId)
-        .flatMap((held) =>
-          held.exchange?.agentId === self.agentId ? [held.exchange.fromAgentId] : [],
-        ),
+      ...this.routing.heldPending(context.workspaceId).flatMap(({ heldFor }) => {
+        const from = heldFor?.agentId === self.agentId ? heldFor.fromAgentId : undefined;
+        return from === undefined || reasonOf(heldFor!) === "busy" ? [] : [from];
+      }),
     ]);
     const owed = new Set(
       this.routing
@@ -199,7 +202,7 @@ export class RoomExchange {
         this.routing.owe(context.workspaceId, agent.agentId, self.agentId);
       if (!context.sessions.has(agent.agentId))
         events.push(this.notice("room_joined", { agent: agent.displayName, by: self.displayName }));
-      const make = (exchange?: ExchangeHold) =>
+      const make = () =>
         this.deliver(
           context,
           agent.agentId,
@@ -213,7 +216,6 @@ export class RoomExchange {
             reason: target.reason,
           }),
           target.reason === "progress",
-          exchange,
         );
       const admission = this.gate.admit(
         context,
@@ -243,7 +245,6 @@ export class RoomExchange {
     from: TeamAgent,
     text: string,
     progress = false,
-    exchange?: ExchangeHold,
   ): RoomDelivery {
     const deliveryId = this.newId();
     const mention = this.ledger.mentioned(
@@ -263,7 +264,6 @@ export class RoomExchange {
       digest: deliveryDigest(text),
       ...(mention === undefined ? {} : { mention }),
       ...(progress ? { progress: true as const } : {}),
-      ...(exchange === undefined ? {} : { exchange }),
     });
     return {
       deliveryId,

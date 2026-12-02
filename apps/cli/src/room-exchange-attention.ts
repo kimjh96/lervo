@@ -5,7 +5,7 @@ import type { RoomExchangeHeldAttentionItemV1 } from "@lervo/application-contrac
 import { readPrivateJsonFile } from "@lervo/repository-knowledge-runtime";
 
 import { readRoutingState } from "./room-routing-read.js";
-import type { RoutingState } from "./room-routing-state.js";
+import { reasonOf, type RoutingState } from "./room-routing-state.js";
 
 const MAX_FILE_BYTES = 4 * 1024 * 1024;
 
@@ -23,15 +23,21 @@ export function roomExchangeAttentionItems(
 ): RoomExchangeHeldAttentionItemV1[] {
   if (state === null || state === undefined) return [];
   const conversations = new Map<string, { held: number; oldest: number }>();
+  const count = (workspaceId: string, atMs: number, held: number) => {
+    const seen = conversations.get(workspaceId) ?? { held: 0, oldest: atMs };
+    conversations.set(workspaceId, { held: seen.held + held, oldest: Math.min(seen.oldest, atMs) });
+  };
+  // A busy session's hold ends with its turn; what the exchange holds, and what any hold merged
+  // into a count, is attention.
   for (const delivery of state.deliveries) {
-    const hold = delivery.exchange;
-    if (hold === undefined || delivery.mention?.repositoryRoot !== repositoryRoot) continue;
-    const seen = conversations.get(hold.workspaceId) ?? { held: 0, oldest: delivery.atMs };
-    conversations.set(hold.workspaceId, {
-      held: seen.held + 1,
-      oldest: Math.min(seen.oldest, delivery.atMs),
-    });
+    const held = delivery.heldFor;
+    if (held === undefined || reasonOf(held) === "busy") continue;
+    if (delivery.mention?.repositoryRoot === repositoryRoot)
+      count(held.workspaceId, delivery.atMs, 1);
   }
+  for (const counted of state.counted)
+    if (counted.repositoryRoot === repositoryRoot)
+      count(counted.workspaceId, counted.oldestAtMs, 0);
   return [...conversations].map(([workspaceId, { held, oldest }]) => {
     const counted = state.counted
       .filter((item) => item.workspaceId === workspaceId)

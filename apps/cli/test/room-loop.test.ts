@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { roomExchangeAttentionItems } from "../src/room-exchange-attention.js";
-import type { ExchangeHold } from "../src/room-exchange-state.js";
+import type { HeldFor } from "../src/room-routing-state.js";
 import { anchorsIn, asksResume, loopDeciders, loopSummaryMessage } from "../src/room-loop.js";
 import { readRoutingState } from "../src/room-routing-read.js";
 import {
@@ -11,14 +11,16 @@ import {
   type RoutingState,
 } from "../src/room-routing-state.js";
 
-const hold: ExchangeHold = {
-  reason: "loop",
+const hold: HeldFor = {
+  sessionId: "s-noel",
   workspaceId: "wsp_1",
   agentId: "agt_noel",
+  holder: "1:a",
+  reason: "loop",
+  digest: "d".repeat(64),
   fromAgentId: "agt_orin",
   fromRole: "Adversarial Reviewer",
   kind: "mention",
-  messageDigest: "d".repeat(64),
 };
 const mention = {
   repositoryRoot: "/repo",
@@ -87,14 +89,14 @@ describe("the exchange's routing state", () => {
     let state: RoutingState = EMPTY_ROUTING_STATE;
     state = applyRoutingChange(state, {
       kind: "made",
-      delivery: { deliveryId: "old", depth: 3, from: "Orin", mention, exchange: hold, atMs: 1 },
+      delivery: { deliveryId: "old", depth: 3, from: "Orin", mention, heldFor: hold, atMs: 1 },
     });
     state = applyRoutingChange(state, {
       kind: "made",
       delivery: { deliveryId: "stale", depth: 1, from: "Orin", atMs: 1 },
     });
     state = applyRoutingChange(state, {
-      kind: "exchange_counted",
+      kind: "held_counted",
       deliveryIds: [],
       counted: {
         workspaceId: "wsp_1",
@@ -102,6 +104,7 @@ describe("the exchange's routing state", () => {
         count: 4,
         senders: ["Orin"],
         oldestAtMs: 1,
+        repositoryRoot: "/repo",
       },
     });
     state = applyRoutingChange(state, {
@@ -134,8 +137,8 @@ describe("the exchange's routing state", () => {
     expect(roomExchangeAttentionItems(read, "/elsewhere")).toEqual([]);
 
     // A batch takes held deliveries out of the exchange's hands; a resume clears the stop.
-    const batched = applyRoutingChange(read, { kind: "exchange_batched", deliveryIds: ["old"] });
-    expect(batched.deliveries[0]?.exchange).toBeUndefined();
+    const batched = applyRoutingChange(read, { kind: "held_batched", deliveryIds: ["old"] });
+    expect(batched.deliveries[0]?.heldFor).toBeUndefined();
     expect(
       applyRoutingChange(read, { kind: "exchange_resumed", workspaceId: "wsp_1" }).stopped,
     ).toEqual([]);

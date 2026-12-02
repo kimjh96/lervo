@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { deliveryDigest } from "../src/room-envelope.js";
 import type { RoomEvent } from "../src/room-events.js";
+import { HELD_PER_SESSION } from "../src/room-held.js";
 import type { ProgressEvidence } from "../src/room-progress-evidence.js";
 import { LOOP_STREAK } from "../src/room-exchange-budget.js";
 import {
@@ -87,8 +88,14 @@ function host() {
     });
   /** The senders' transcripts, as the held read-back finds a message by its digest. */
   const transcripts = new Map<string, string>();
+  // Each process's holder is another's dead one, as after a restart.
   const start = async (readable = true) => {
-    const routing = new RoomRoutingStore(() => clock.now, file);
+    const routing = new RoomRoutingStore(
+      () => clock.now,
+      file,
+      undefined,
+      () => false,
+    );
     await routing.sync();
     const room = new RoomRouter(
       () => clock.now,
@@ -98,8 +105,8 @@ function host() {
       routing,
       {
         evidence,
-        readHeld: (hold) =>
-          Promise.resolve(readable ? (transcripts.get(hold.messageDigest) ?? null) : null),
+        readHeld: (_session, digest) =>
+          Promise.resolve(readable ? (transcripts.get(digest) ?? null) : null),
       },
     );
     for (const name of NAMES) room.know(`s-${name}`, context(name));
@@ -168,7 +175,7 @@ describe("the exchange budget holds instead of dropping", () => {
     expect(released[0]?.text).toContain("[Lervo room] From Noel (Core Engineer):\n@Haru one more");
     expect(released[0]?.text).toContain("Held 10 min.");
     expect(released[0]?.text).toContain("1 message was held at the exchange budget and comes now.");
-    expect(routing.exchangeHeld()).toEqual([]);
+    expect(routing.heldPending()).toEqual([]);
     expect(h.recorded).toContainEqual(
       expect.objectContaining({
         type: "room.exchange.released",
@@ -188,9 +195,8 @@ describe("the exchange budget holds instead of dropping", () => {
     // The process ends; the next one reads the held mention from the routing state and its text
     // from Noel's transcript.
     const second = await h.start();
-    expect(second.routing.exchangeHeld().map((item) => item.exchange?.agentId)).toEqual([
-      id("haru"),
-    ]);
+    await second.room.restoreHeld();
+    expect(second.routing.heldPending().map((item) => item.heldFor?.agentId)).toEqual([id("haru")]);
     h.clock.now += EXCHANGE_WINDOW_MS;
     const released = await second.room.releaseDue();
     expect(released).toHaveLength(1);
@@ -214,22 +220,31 @@ describe("the exchange budget holds instead of dropping", () => {
     await h.turn(first.room, "noel", "@Haru the release is blocked", "wake_last");
     await first.routing.sync();
     const second = await h.start(false);
+    await second.room.restoreHeld();
     h.clock.now += EXCHANGE_WINDOW_MS;
     const released = await second.room.releaseDue();
     expect(released).toHaveLength(1);
-    expect(released[0]?.text).toContain("could not be read back");
-    expect(released[0]?.text).toContain("Noel (held at");
+    // Lervo's line goes in the message's place, in the contract's words, and its mention fails.
+    expect(released[0]?.text).toMatch(
+      /Lervo restarted and could not read back Noel's message sent at \d\d:\d\d:\d\dZ\. Ask Noel for it if you need it\./u,
+    );
+    expect(h.recorded).toContainEqual(
+      expect.objectContaining({
+        type: "room.mention.failed",
+        payload: expect.objectContaining({ code: "held_text_unreadable" }),
+      }),
+    );
   });
 
   it("merges a recipient's oldest held messages into a count at the bound, and never drops one", async () => {
     const h = host();
     const { room, routing } = await h.start();
     await fillWindow(h, room, routing);
-    for (let index = 0; index < 30; index += 1) {
+    for (let index = 0; index < HELD_PER_SESSION + 6; index += 1) {
       routing.made({ deliveryId: `over_${index}`, depth: 0, from: "Lervo", wake: true });
       await h.turn(room, "noel", `@Haru held ${index}`, `over_${index}`);
     }
-    expect(routing.exchangeHeld()).toHaveLength(24);
+    expect(routing.heldPending()).toHaveLength(HELD_PER_SESSION);
     expect(routing.counted("wsp_1", id("haru"))).toMatchObject({ count: 6, senders: ["Noel"] });
     expect(
       h.recorded.some(
@@ -238,7 +253,7 @@ describe("the exchange budget holds instead of dropping", () => {
     ).toBe(true);
     h.clock.now += EXCHANGE_WINDOW_MS;
     const [batch] = await room.releaseDue();
-    expect(batch?.text).toContain("@Haru held 29");
+    expect(batch?.text).toContain(`@Haru held ${HELD_PER_SESSION + 5}`);
     expect(batch?.text).toContain("And 6 older messages from Noel were held and only counted.");
     expect(routing.counted("wsp_1", id("haru"))).toBeUndefined();
   });
@@ -340,15 +355,15 @@ describe("loop detection per conversation", () => {
         parameters: { by: "Yuna", released: 3 },
       }),
     );
-    expect(resumed.deliveries.map((item) => item.agentId)).toEqual([id("noel")]);
-    expect(routing.stopOf("wsp_1")).toBeUndefined();
-    const released = await room.releaseDue();
-    // Orin's mention of Yuna and answer to Noel, and Noel's to Orin, each go as one batch.
-    expect(released.map((item) => item.agentId).toSorted()).toEqual([
+    // Her mention of Noel goes now, and what the loop held for her comes as her batch at once.
+    expect(resumed.deliveries.map((item) => item.agentId).toSorted()).toEqual([
       id("noel"),
-      id("orin"),
       id("yuna"),
     ]);
+    expect(routing.stopOf("wsp_1")).toBeUndefined();
+    const released = await room.releaseDue();
+    // Orin's answer to Noel, and Noel's mention of Orin, each go as one batch.
+    expect(released.map((item) => item.agentId).toSorted()).toEqual([id("noel"), id("orin")]);
     expect(h.recorded).toContainEqual(
       expect.objectContaining({
         type: "room.exchange.released",
@@ -451,7 +466,7 @@ describe("depth resets", () => {
       h.clock.now += 2 * 60_000;
       for (const name of NAMES) h.progress.set(id(name), h.clock.now);
       const out = await h.turn(room, speaker, `@${display(to)} next slice`, last);
-      const summary = out.deliveries.find((item) => item.agentId === id("yuna"));
+      const summary = out.deliveries.find((item) => item.text.includes("Lervo stopped a loop"));
       if (summary !== undefined) {
         // The product owner decides without the owner, and the held mention goes out.
         const resumed = await h.turn(
@@ -460,7 +475,8 @@ describe("depth resets", () => {
           `lervo: resume exchange\n@${display(to)} carry on.`,
           summary.deliveryId,
         );
-        expect(resumed.deliveries.map((item) => item.agentId)).toEqual([id(to)]);
+        // Her mention goes now; what the loop held for her comes as her batch.
+        expect(resumed.deliveries.map((item) => item.agentId)).toContain(id(to));
         const released = await room.releaseDue();
         last = released.find((item) => item.agentId === id(to))?.deliveryId;
       } else last = out.deliveries.find((item) => item.agentId === id(to))?.deliveryId;
@@ -469,6 +485,6 @@ describe("depth resets", () => {
       speaker = to;
     }
     expect(delivered).toBe(30);
-    expect(routing.exchangeHeld()).toEqual([]);
+    expect(routing.heldPending()).toEqual([]);
   });
 });

@@ -211,25 +211,25 @@ export class RoomRoutingStore {
     return this.state.deliveries;
   }
 
-  /** The deliveries the exchange holds, every conversation's or one's, oldest first. */
-  exchangeHeld(workspaceId?: string): PendingDelivery[] {
+  /** The held deliveries, every conversation's or one's, oldest first. */
+  heldPending(workspaceId?: string): PendingDelivery[] {
     return this.state.deliveries
       .filter(
         (delivery) =>
-          delivery.exchange !== undefined &&
-          (workspaceId === undefined || delivery.exchange.workspaceId === workspaceId),
+          delivery.heldFor !== undefined &&
+          (workspaceId === undefined || delivery.heldFor.workspaceId === workspaceId),
       )
       .toSorted((a, b) => a.atMs - b.atMs);
   }
 
-  /** What a recipient's exchange queue only counts, or undefined. */
+  /** What a recipient's held queue only counts, or undefined. */
   counted(workspaceId: string, agentId: string): ExchangeCounted | undefined {
     return this.state.counted.find(
       (item) => item.workspaceId === workspaceId && item.agentId === agentId,
     );
   }
 
-  /** Every count the exchange queues keep. */
+  /** Every count the held queues keep. */
   allCounted(): readonly ExchangeCounted[] {
     return this.state.counted;
   }
@@ -239,7 +239,7 @@ export class RoomRoutingStore {
     return this.state.stopped.find((stop) => stop.workspaceId === workspaceId);
   }
 
-  exchange(change: ExchangeChange): void {
+  holding(change: ExchangeChange): void {
     this.change(change);
   }
 

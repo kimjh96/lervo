@@ -3,8 +3,9 @@
 // routing: anything unreadable reads as an empty state.
 import {
   EXCHANGE_STOPS_LIMIT,
+  type HeldKind,
+  type HoldReason,
   isExchangeCounted,
-  isExchangeHold,
   isExchangeStop,
 } from "./room-exchange-state.js";
 import type { HandOffOrigin } from "./room-handoffs.js";
@@ -17,6 +18,7 @@ import {
   newest,
   type OwedAnswer,
   type PendingDelivery,
+  reasonOf,
   ROUTING_ANSWERED_LIMIT,
   ROUTING_KEPT_MS,
   ROUTING_OWED_LIMIT,
@@ -88,14 +90,24 @@ function isWorked(value: unknown): value is WorkedSession {
   );
 }
 
+const REASONS: readonly unknown[] = ["busy", "window", "loop", "depth"] satisfies HoldReason[];
+const KINDS: readonly unknown[] = ["mention", "answer", "progress"] satisfies HeldKind[];
+const optional = (value: unknown) => value === undefined || text(value);
+
 function isHeldFor(value: unknown): boolean {
   const held = record(value);
   return (
     held !== null &&
-    text(held.sessionId) &&
+    (held.sessionId === null || text(held.sessionId)) &&
     text(held.workspaceId) &&
     text(held.agentId) &&
-    text(held.holder)
+    text(held.holder) &&
+    (held.reason === undefined || REASONS.includes(held.reason)) &&
+    optional(held.digest) &&
+    optional(held.fromAgentId) &&
+    optional(held.fromRole) &&
+    optional(held.fromSessionId) &&
+    (held.kind === undefined || KINDS.includes(held.kind))
   );
 }
 
@@ -115,8 +127,7 @@ function isDelivery(value: unknown): value is PendingDelivery {
     (delivery.mention === undefined || isMention(delivery.mention)) &&
     (delivery.members === undefined ||
       (Array.isArray(delivery.members) && delivery.members.every(text))) &&
-    (delivery.heldFor === undefined || isHeldFor(delivery.heldFor)) &&
-    (delivery.exchange === undefined || isExchangeHold(delivery.exchange))
+    (delivery.heldFor === undefined || isHeldFor(delivery.heldFor))
   );
 }
 
@@ -168,10 +179,12 @@ export function readRoutingState(value: unknown, nowMs: number): RoutingState {
       ROUTING_OWED_LIMIT,
     ),
     // What the exchange holds waits however long its loop stays stopped: it is bounded by
-    // count, never dropped by age.
+    // count, never dropped by age. A busy session's hold ends with the hold limit.
     deliveries: boundedDeliveries(
       list(file.deliveries, isDelivery).filter(
-        (delivery) => delivery.exchange !== undefined || kept(delivery.atMs),
+        (delivery) =>
+          (delivery.heldFor !== undefined && reasonOf(delivery.heldFor) !== "busy") ||
+          kept(delivery.atMs),
       ),
     ),
     receipts: newest(

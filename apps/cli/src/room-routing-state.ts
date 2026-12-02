@@ -6,11 +6,11 @@
 // each other's state.
 import {
   applyExchangeChange,
-  EXCHANGE_HELD_LIMIT,
   type ExchangeChange,
   type ExchangeCounted,
-  type ExchangeHold,
   type ExchangeStop,
+  type HeldKind,
+  type HoldReason,
 } from "./room-exchange-state.js";
 import type { HandOffOrigin } from "./room-handoffs.js";
 import type { RoomMention } from "./room-ledger.js";
@@ -58,28 +58,40 @@ export interface PendingDelivery {
    */
   readonly members?: readonly string[];
   /**
-   * The busy session that holds this delivery for its next turn. Its text is in the holding
-   * process's memory alone, so a process that starts and finds it says the message was lost.
+   * Held for its recipient: its session's turn runs, the exchange's window was full, or its
+   * loop stopped. Its text is in the holding process's memory alone; a process that starts reads
+   * it back from the sender's transcript, or says that it could not.
    */
   readonly heldFor?: HeldFor;
-  /**
-   * Held by the exchange: over its window, or between the agents of a stopped loop. It waits,
-   * never dropped and never dropped by age, until the window frees or the loop resumes.
-   */
-  readonly exchange?: ExchangeHold;
   /** Lervo's turn for an event the agent waited on (ADR-0696), which starts its chain again. */
   readonly wake?: true;
   readonly atMs: number;
 }
 
-/** Where a held delivery waits: the session, its conversation and agent, and who holds it. */
+/**
+ * Where a held delivery waits and why: the recipient's session (none when it joins), its
+ * conversation and agent, who holds the text, and what rebuilds the turn after a restart.
+ */
 export interface HeldFor {
-  readonly sessionId: string;
+  readonly sessionId: string | null;
   readonly workspaceId: string;
   readonly agentId: string;
   /** The resident process that holds the text, as `<pid>:<instance>`. */
   readonly holder: string;
+  /** Why it waits; absent in files from before reasons, where it is `busy`. */
+  readonly reason?: HoldReason;
+  /** A digest of the sender's message alone, which finds it in the sender's transcript. */
+  readonly digest?: string;
+  readonly fromAgentId?: string;
+  /** The sender's role name, which the rebuilt turn's first line shows. */
+  readonly fromRole?: string;
+  /** The sender's session, whose transcript holds the message. */
+  readonly fromSessionId?: string;
+  readonly kind?: HeldKind;
 }
+
+/** Why a held delivery waits, `busy` for an entry from before reasons. */
+export const reasonOf = (held: HeldFor): HoldReason => held.reason ?? "busy";
 
 /** The most deliveries held at once across sessions; each is exempt from the pending limit. */
 export const ROUTING_HELD_LIMIT = 128;
@@ -207,28 +219,19 @@ export type RoutingChange =
 export const newest = <T>(items: readonly T[], limit: number): T[] => items.slice(-limit);
 
 /**
- * The pending deliveries within their bounds: those a busy session holds, those the exchange
- * holds, and the rest, each kept apart so a burst of one kind never evicts another.
+ * The pending deliveries within their bounds: the held ones and the rest, kept apart so a burst
+ * of others never evicts a held one. The holder merges held ones into a count before this bound.
  */
 export function boundedDeliveries(deliveries: readonly PendingDelivery[]): PendingDelivery[] {
   const held = deliveries.filter((delivery) => delivery.heldFor !== undefined);
-  const exchange = deliveries.filter(
-    (delivery) => delivery.heldFor === undefined && delivery.exchange !== undefined,
-  );
-  const rest = deliveries.filter(
-    (delivery) => delivery.heldFor === undefined && delivery.exchange === undefined,
-  );
-  return [
-    ...newest(held, ROUTING_HELD_LIMIT),
-    ...newest(exchange, EXCHANGE_HELD_LIMIT),
-    ...newest(rest, ROUTING_DELIVERY_LIMIT),
-  ];
+  const rest = deliveries.filter((delivery) => delivery.heldFor === undefined);
+  return [...newest(held, ROUTING_HELD_LIMIT), ...newest(rest, ROUTING_DELIVERY_LIMIT)];
 }
 
 /** `state` after `change`. Applying a change twice leaves what applying it once leaves. */
 export function applyRoutingChange(state: RoutingState, change: RoutingChange): RoutingState {
   switch (change.kind) {
-    case "exchange_counted": {
+    case "held_counted": {
       const merged = new Set(change.deliveryIds);
       return applyExchangeChange(
         {
@@ -238,18 +241,18 @@ export function applyRoutingChange(state: RoutingState, change: RoutingChange): 
         change,
       );
     }
-    case "exchange_batched": {
+    case "held_batched": {
       const batched = new Set(change.deliveryIds);
       return {
         ...state,
         deliveries: state.deliveries.map((delivery) => {
-          if (!batched.has(delivery.deliveryId) || delivery.exchange === undefined) return delivery;
-          const { exchange: _exchange, ...member } = delivery;
+          if (!batched.has(delivery.deliveryId) || delivery.heldFor === undefined) return delivery;
+          const { heldFor: _held, ...member } = delivery;
           return member;
         }),
       };
     }
-    case "exchange_uncounted":
+    case "held_uncounted":
     case "exchange_stopped":
     case "exchange_resumed":
       return applyExchangeChange(state, change);

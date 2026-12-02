@@ -108,8 +108,9 @@ export class RoomLink {
     this.track(
       read.then(() => {
         // What a process before this one held for a busy session is gone with its memory.
-        this.keep(this.router.lostHeld());
-        return this.look(undefined, null);
+        // What a process before this one held is read back from its senders' transcripts and
+        // goes out with the next release.
+        return this.router.restoreHeld().then(() => this.look(undefined, null));
       }),
     );
   }

@@ -14,7 +14,11 @@ import { documentFreshnessEventTypes } from "./document-freshness-event.js";
 import { instructionCaptureEventTypes } from "./instruction-capture-event.js";
 import { hostedSessionEventTypes } from "./hosted-session-event.js";
 import { terminalBaseDeliveryEventTypes } from "./terminal-base-delivery-event.js";
-import { roomEventTypes, roomExchangeHoldEventTypes } from "./room-event.js";
+import {
+  roomEventTypes,
+  roomExchangeHoldEventTypes,
+  roomMentionFailedBeforeV21,
+} from "./room-event.js";
 import { agentCommitmentEventTypes } from "./agent-commitment-event.js";
 import { coordinationEventTypes, leaseNarrowingEventTypes } from "./coordination-event.js";
 import { knowledgeStoreEventTypes } from "./knowledge-store-event.js";
@@ -339,6 +343,7 @@ const eventEnvelopeInvariants = [
   knowledgeStoreBeforeV20,
   knowledgeStoreFromV20,
   knowledgeStoreBeforeV21,
+  roomMentionFailedBeforeV21,
 ] as const;
 
 export const eventEnvelopeV1Schema = {

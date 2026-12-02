@@ -43,13 +43,10 @@ export interface WaitedBatch {
   readonly early?: true;
   /** The target's own conversation since it last spoke, before the oldest message. */
   readonly recent: readonly RoomTurn[];
-  /**
-   * The exchange budget held these messages (Lervo ADE rooms, "Bounds"), not a running turn, and
-   * counted the oldest past its queue's bound.
-   */
-  readonly held?: {
-    readonly counted?: { readonly count: number; readonly senders: readonly string[] };
-  };
+  /** The exchange held every message (Lervo ADE rooms, "Bounds"), not a running turn. */
+  readonly held?: true;
+  /** The older held messages past the recipient's bound, which the batch only counts. */
+  readonly counted?: { readonly count: number; readonly senders: readonly string[] };
 }
 
 /**
@@ -131,7 +128,7 @@ export function waitedText(batch: WaitedBatch): string {
     }
     blocks.push(lines.join("\n"));
   });
-  const heldCount = batch.held?.counted;
+  const heldCount = batch.counted;
   if (heldCount !== undefined && heldCount.count > 0)
     blocks.push(
       `${MARK} And ${heldCount.count} older ${heldCount.count === 1 ? "message" : "messages"} from ${heldCount.senders.join(" and ")} ${heldCount.count === 1 ? "was" : "were"} held and only counted. Ask them to repeat what you need.`,

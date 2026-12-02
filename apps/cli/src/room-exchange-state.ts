@@ -1,29 +1,12 @@
-// The routing state's record of the exchange budget as a backstop (Lervo ADE rooms, "Bounds"):
-// the deliveries the budget or a stopped loop holds, the older ones a recipient's queue only
-// counts, and the conversations whose loop stopped. Identifiers, names, counts, digests, and times
-// only, never message text: a held message's text is read back from its sender's transcript.
+// The routing state's record of what the room holds back (Lervo ADE rooms, "Bounds" and "A busy
+// agent"): the older held messages a recipient's queue only counts, and the conversations whose
+// loop stopped. Identifiers, names, counts, and times only, never message text.
 
-/** Why a delivery waits: the window was full, or its conversation's loop stopped. */
-export type HoldReason = "window" | "loop" | "depth";
+/** Why a delivery waits: its session's turn runs, the window was full, or its loop stopped. */
+export type HoldReason = "busy" | "window" | "loop" | "depth";
 
-/** What keeps a pending delivery held by the exchange, and lets its turn be built again. */
-export interface ExchangeHold {
-  readonly reason: HoldReason;
-  readonly workspaceId: string;
-  /** The recipient. */
-  readonly agentId: string;
-  /** The recipient's session the turn was made for, or none when it joins. */
-  readonly toSessionId?: string;
-  readonly fromAgentId: string;
-  /** The sender's role name, which the rebuilt turn's first line shows. */
-  readonly fromRole: string;
-  /** The sender's session, whose transcript holds the message after a restart. */
-  readonly fromSessionId?: string;
-  /** How the delivered turn opens: a mention, the answer to one, or progress. */
-  readonly kind: "mention" | "answer" | "progress";
-  /** A digest of the sender's message, which finds it in the sender's transcript. */
-  readonly messageDigest: string;
-}
+/** How a held delivery's turn opens: a mention, the answer to one, or progress. */
+export type HeldKind = "mention" | "answer" | "progress";
 
 /** A recipient's oldest held messages, merged at the queue's bound: counted, never dropped. */
 export interface ExchangeCounted {
@@ -33,6 +16,8 @@ export interface ExchangeCounted {
   /** The senders' display names, at most {@link COUNTED_SENDERS}. */
   readonly senders: readonly string[];
   readonly oldestAtMs: number;
+  /** The repository the merged mentions were recorded in, which attention reads by. */
+  readonly repositoryRoot?: string;
 }
 
 /** A conversation whose loop stopped, and who decides whether it goes on. */
@@ -48,10 +33,6 @@ export interface ExchangeStop {
   readonly noProductOwner?: true;
 }
 
-/** Held messages one recipient keeps in full; older ones are counted. A batch shows no more. */
-export const EXCHANGE_HELD_PER_RECIPIENT = 24;
-/** Held messages kept in full across every recipient. */
-export const EXCHANGE_HELD_LIMIT = 256;
 export const EXCHANGE_STOPS_LIMIT = 64;
 const COUNTED_SENDERS = 16;
 const COUNTED_LIMIT = 256;
@@ -64,14 +45,14 @@ export interface ExchangeSlice {
 /** One change to the exchange's part of the routing state. */
 export type ExchangeChange =
   | {
-      readonly kind: "exchange_counted";
+      readonly kind: "held_counted";
       readonly counted: ExchangeCounted;
       /** The held deliveries the count now stands for, which leave the pending list. */
       readonly deliveryIds: readonly string[];
     }
-  | { readonly kind: "exchange_uncounted"; readonly workspaceId: string; readonly agentId: string }
+  | { readonly kind: "held_uncounted"; readonly workspaceId: string; readonly agentId: string }
   /** Held deliveries a released batch now carries: pending as its members, held no longer. */
-  | { readonly kind: "exchange_batched"; readonly deliveryIds: readonly string[] }
+  | { readonly kind: "held_batched"; readonly deliveryIds: readonly string[] }
   | { readonly kind: "exchange_stopped"; readonly stop: ExchangeStop }
   | { readonly kind: "exchange_resumed"; readonly workspaceId: string };
 
@@ -101,11 +82,11 @@ export function withCounted(
 export function applyExchangeChange<T extends ExchangeSlice>(slice: T, change: ExchangeChange): T {
   switch (change.kind) {
     // The pending deliveries are the routing state's; it applies these two there.
-    case "exchange_batched":
+    case "held_batched":
       return slice;
-    case "exchange_counted":
+    case "held_counted":
       return { ...slice, counted: withCounted(slice.counted, change.counted) };
-    case "exchange_uncounted":
+    case "held_uncounted":
       return {
         ...slice,
         counted: slice.counted.filter((item) => !same(item, change.workspaceId, change.agentId)),
@@ -133,29 +114,6 @@ const record = (value: unknown): Record<string, unknown> | null =>
   value !== null && typeof value === "object" ? (value as Record<string, unknown>) : null;
 const names = (value: unknown): value is string[] => Array.isArray(value) && value.every(text);
 
-const HOLD_REASONS: readonly unknown[] = ["window", "loop", "depth"] satisfies HoldReason[];
-const KINDS: readonly unknown[] = [
-  "mention",
-  "answer",
-  "progress",
-] satisfies ExchangeHold["kind"][];
-
-export function isExchangeHold(value: unknown): value is ExchangeHold {
-  const hold = record(value);
-  return (
-    hold !== null &&
-    HOLD_REASONS.includes(hold.reason) &&
-    text(hold.workspaceId) &&
-    text(hold.agentId) &&
-    (hold.toSessionId === undefined || text(hold.toSessionId)) &&
-    text(hold.fromAgentId) &&
-    text(hold.fromRole) &&
-    (hold.fromSessionId === undefined || text(hold.fromSessionId)) &&
-    KINDS.includes(hold.kind) &&
-    text(hold.messageDigest)
-  );
-}
-
 export function isExchangeCounted(value: unknown): value is ExchangeCounted {
   const counted = record(value);
   return (
@@ -165,7 +123,8 @@ export function isExchangeCounted(value: unknown): value is ExchangeCounted {
     count(counted.count) &&
     counted.count > 0 &&
     names(counted.senders) &&
-    count(counted.oldestAtMs)
+    count(counted.oldestAtMs) &&
+    (counted.repositoryRoot === undefined || text(counted.repositoryRoot))
   );
 }
 

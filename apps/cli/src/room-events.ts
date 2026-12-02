@@ -12,6 +12,7 @@ import {
   type RoomExchangePausedEventPayload,
   type RoomExchangeReleasedEventPayload,
   type RoomMentionDeliveredEventPayload,
+  type RoomMentionFailedEventPayload,
   type RoomMentionRecordedEventPayload,
   type RoomParticipantJoinedEventPayload,
 } from "@lervo/schemas";
@@ -25,6 +26,7 @@ export type RoomEvent =
     }
   | { readonly type: "room.mention.recorded"; readonly payload: RoomMentionRecordedEventPayload }
   | { readonly type: "room.mention.delivered"; readonly payload: RoomMentionDeliveredEventPayload }
+  | { readonly type: "room.mention.failed"; readonly payload: RoomMentionFailedEventPayload }
   | { readonly type: "room.exchange.paused"; readonly payload: RoomExchangePausedEventPayload }
   | { readonly type: "room.exchange.held"; readonly payload: RoomExchangeHeldEventPayload }
   | { readonly type: "room.exchange.released"; readonly payload: RoomExchangeReleasedEventPayload };
@@ -66,7 +68,11 @@ export function appendRoomEvents(
   const writer = storage.writableEventSchemaVersion ?? 1;
   if (writer < roomEventSchemaVersion) return "inactive";
   for (const event of events) {
-    const held = event.type === "room.exchange.held" || event.type === "room.exchange.released";
+    // Schema 21 adds these two records, and the code of a held message no transcript gave back.
+    const held =
+      event.type === "room.exchange.held" ||
+      event.type === "room.exchange.released" ||
+      (event.type === "room.mention.failed" && event.payload.code === "held_text_unreadable");
     if (held && writer < roomExchangeHoldEventSchemaVersion) continue;
     const eventId = roomEventId(event);
     if (storage.events.get(eventId)) continue;

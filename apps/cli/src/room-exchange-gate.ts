@@ -5,7 +5,7 @@
 import type { HostedDecodedEvent } from "@lervo/adapter-contract";
 
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
-import { deliveryDigest, envelopeText, type RoomTurn } from "./room-envelope.js";
+import { envelopeText, type RoomTurn } from "./room-envelope.js";
 import {
   type Admission,
   EXCHANGE_DEPTH,
@@ -13,13 +13,23 @@ import {
   LOOP_STREAK,
   streakPlanItems,
 } from "./room-exchange-budget.js";
-import { ExchangeHeldQueue, type ReadHeldMessage } from "./room-exchange-held.js";
-import type { ExchangeHold, ExchangeStop } from "./room-exchange-state.js";
+import type { ExchangeStop, HeldKind } from "./room-exchange-state.js";
+import type { HeldStore } from "./room-held.js";
+import { heldDigest } from "./room-held-text.js";
 import type { RoomLedger } from "./room-ledger.js";
 import { LERVO_SENDER } from "./room-lervo-turn.js";
 import { anchorsIn, asksResume, loopDeciders, loopSummaryMessage } from "./room-loop.js";
 import type { ProgressEvidence } from "./room-progress-evidence.js";
+import { reasonOf } from "./room-routing-state.js";
 import type { RoomRoutingStore } from "./room-routing-store.js";
+import type { HeldPolicy, WaitedPorts } from "./room-waited-turns.js";
+import type { ReadHeldText } from "./room-held-text.js";
+
+/** Where loop detection reads the evidence of progress, and how held text is read back. */
+export interface ExchangePorts {
+  readonly evidence?: ProgressEvidence;
+  readonly readHeld?: ReadHeldText;
+}
 import type { TeamAgent } from "./workspace-participants.js";
 
 /** How long a turn's routing waits for the evidence of progress before it counts as none. */
@@ -28,12 +38,14 @@ export const EVIDENCE_WAIT_MS = 5_000;
 type Notice = (code: string, parameters: Record<string, string | number>) => HostedDecodedEvent;
 
 /** A delivery the gate holds: how the exchange makes it, given the hold it carries. */
-export type MakeHeld = (hold: ExchangeHold) => RoomDelivery;
+export type MakeHeld = () => RoomDelivery;
 
 export class ExchangeGate {
   readonly budget: ExchangeBudget;
-  readonly queue: ExchangeHeldQueue;
+  /** Why a conversation's held deliveries go, until its window next slides: a resume. */
+  private readonly triggers = new Map<string, "owner" | "resume">();
   private evidence: ProgressEvidence | undefined;
+  private readHeld: ReadHeldText | undefined;
   /** Evidence sources a conversation's last check could not read, for its loop's summary. */
   private readonly unread = new Map<string, readonly string[]>();
 
@@ -45,30 +57,63 @@ export class ExchangeGate {
     private readonly notice: Notice,
     private readonly recentOf: (workspaceId: string) => readonly RoomTurn[],
     private readonly sessionOf: (context: RoomContext, agentId: string) => string | null,
+    private readonly store: HeldStore,
   ) {
     this.budget = new ExchangeBudget(now);
-    this.queue = new ExchangeHeldQueue(now, newId, routing, this.budget, recentOf, (batch) =>
+  }
+
+  /** Where the evidence of progress comes from. */
+  observeWith(ports: ExchangePorts): void {
+    if (ports.evidence !== undefined) this.evidence = ports.evidence;
+    if (ports.readHeld !== undefined) this.readHeld = ports.readHeld;
+  }
+
+  /** What a busy session's waited turns share with the exchange: one store, one policy. */
+  waitedPorts(): WaitedPorts {
+    return {
+      store: this.store,
+      policy: this.policy,
+      readHeld: this.readHeld,
+      unreadable: (pending, held) => {
+        if (pending.mention !== undefined)
+          this.ledger.failed(pending.mention, pending.deliveryId, "held_text_unreadable");
+        // An answer the sender owed the receiver is settled, as for a cut-off turn.
+        if (held.fromAgentId !== undefined)
+          this.routing.settle(held.workspaceId, held.fromAgentId, held.agentId);
+      },
+    };
+  }
+
+  /** What the exchange decides of what it held, as the held store releases it. */
+  readonly policy: HeldPolicy = {
+    free: (held) => {
+      const stop = this.routing.stopOf(held.workspaceId);
+      const stopped =
+        stop !== undefined &&
+        held.fromAgentId !== undefined &&
+        stop.agents.includes(held.fromAgentId) &&
+        stop.agents.includes(held.agentId);
+      if (stopped) return false;
+      return reasonOf(held) !== "window" || this.budget.room(held.workspaceId) >= 1;
+    },
+    released: (batch) => {
+      if (batch.released > 0) this.budget.released(batch.workspaceId);
       this.ledger.released(
         {
           workspaceId: batch.workspaceId,
           ...(batch.repositoryRoot === undefined ? {} : { repositoryRoot: batch.repositoryRoot }),
         },
         {
-          toAgentId: batch.toAgentId,
+          toAgentId: batch.agentId,
           releasedCount: batch.released,
           countedCount: batch.counted,
-          trigger: batch.trigger,
+          trigger: this.triggers.get(batch.workspaceId) ?? "window",
           oldestHeldMs: batch.oldestHeldMs,
         },
-      ),
-    );
-  }
-
-  /** Where the evidence of progress comes from, and how held text is read back. */
-  observeWith(ports: { evidence?: ProgressEvidence; readHeld?: ReadHeldMessage }): void {
-    if (ports.evidence !== undefined) this.evidence = ports.evidence;
-    if (ports.readHeld !== undefined) this.queue.readWith(ports.readHeld);
-  }
+      );
+      if (this.store.waiting(batch.workspaceId) === 0) this.triggers.delete(batch.workspaceId);
+    },
+  };
 
   /** The owner's turn: a new exchange, and the conversation's stopped loop resumes. */
   ownerSpoke(context: RoomContext): void {
@@ -134,7 +179,7 @@ export class ExchangeGate {
     const stop = this.routing.stopOf(context.workspaceId);
     if (stop === undefined || !stop.deciders.includes(self.agentId) || !asksResume(text))
       return null;
-    const released = this.queue.waiting(context.workspaceId);
+    const released = this.store.waiting(context.workspaceId);
     this.resume(context, "resume");
     return [this.notice("room_exchange_resumed", { by: self.displayName, released })];
   }
@@ -142,9 +187,9 @@ export class ExchangeGate {
   private resume(context: RoomContext, trigger: "owner" | "resume"): void {
     const stop = this.routing.stopOf(context.workspaceId);
     if (stop === undefined) return;
-    this.routing.exchange({ kind: "exchange_resumed", workspaceId: context.workspaceId });
+    this.routing.holding({ kind: "exchange_resumed", workspaceId: context.workspaceId });
     this.budget.restart(context.workspaceId);
-    this.queue.resumed(context.workspaceId, trigger);
+    this.triggers.set(context.workspaceId, trigger);
     this.ledger.released(context, {
       toAgentId: null,
       releasedCount: 0,
@@ -155,13 +200,7 @@ export class ExchangeGate {
   }
 
   /** What the exchange does with a delivery from `from` to `to` at `depth`. */
-  admit(
-    context: RoomContext,
-    from: string,
-    to: string,
-    depth: number,
-    kind: ExchangeHold["kind"],
-  ): Admission {
+  admit(context: RoomContext, from: string, to: string, depth: number, kind: HeldKind): Admission {
     return this.budget.admit(
       context.workspaceId,
       this.routing.stopOf(context.workspaceId),
@@ -173,13 +212,7 @@ export class ExchangeGate {
   }
 
   /** A delivery went out. */
-  sent(
-    context: RoomContext,
-    from: string,
-    to: string,
-    text: string,
-    kind: ExchangeHold["kind"],
-  ): void {
+  sent(context: RoomContext, from: string, to: string, text: string, kind: HeldKind): void {
     this.budget.sent(
       context.workspaceId,
       { from, to, atMs: this.now(), anchors: anchorsIn(text) },
@@ -200,7 +233,7 @@ export class ExchangeGate {
     context: RoomContext,
     admission: Exclude<Admission, "send">,
     self: TeamAgent,
-    target: { agentId: string; reason: ExchangeHold["kind"] },
+    target: { agentId: string; reason: HeldKind },
     text: string,
     make: MakeHeld,
   ): { events: HostedDecodedEvent[]; deliveries: RoomDelivery[] } {
@@ -221,22 +254,25 @@ export class ExchangeGate {
     const stop = stopping ? this.stop(context, reason as "loop" | "depth", streak) : undefined;
     const toSession = this.sessionOf(context, target.agentId);
     const fromSession = this.sessionOf(context, self.agentId);
-    const hold: ExchangeHold = {
-      reason,
-      workspaceId,
-      agentId: target.agentId,
-      ...(toSession === null ? {} : { toSessionId: toSession }),
-      fromAgentId: self.agentId,
-      fromRole: self.roleName,
-      ...(fromSession === null ? {} : { fromSessionId: fromSession }),
-      kind: target.reason,
-      // The same digest finds the sender's message in its transcript after a restart.
-      messageDigest: deliveryDigest(text),
-    };
-    const coalesced = this.queue.makeRoom(hold);
-    const delivery = make(hold);
-    this.queue.keep(delivery);
-    const waiting = this.queue.waiting(workspaceId);
+    const delivery = make();
+    const coalesced = this.store.hold(
+      delivery,
+      {
+        sessionId: toSession,
+        workspaceId,
+        agentId: target.agentId,
+        holder: this.routing.holder,
+        reason,
+        // The digest of the sender's message alone finds it in its transcript after a restart.
+        digest: heldDigest(text),
+        fromAgentId: self.agentId,
+        fromRole: self.roleName,
+        ...(fromSession === null ? {} : { fromSessionId: fromSession }),
+        kind: target.reason,
+      },
+      this.now(),
+    );
+    const waiting = this.store.waiting(workspaceId);
     const agent = context.team.find((item) => item.agentId === target.agentId);
     events.push(
       this.notice("room_exchange_held", { waiting, agent: agent?.displayName ?? "", reason }),
@@ -270,7 +306,7 @@ export class ExchangeGate {
       deciders,
       ...(noProductOwner ? { noProductOwner: true as const } : {}),
     };
-    this.routing.exchange({ kind: "exchange_stopped", stop });
+    this.routing.holding({ kind: "exchange_stopped", stop });
     this.ledger.paused(context, {
       agentTurnCount: streak.length,
       limit: reason === "depth" ? EXCHANGE_DEPTH : LOOP_STREAK,

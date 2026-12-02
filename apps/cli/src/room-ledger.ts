@@ -119,6 +119,19 @@ export class RoomLedger {
     });
   }
 
+  /**
+   * Records a mention that will not be delivered: as `held_text_unreadable`, a held message whose
+   * text no transcript gave back after a restart, which Lervo's line replaced.
+   */
+  failed(mention: RoomMention, deliveryId: string, code: "held_text_unreadable"): void {
+    this.record(mention.repositoryRoot, [
+      {
+        type: "room.mention.failed",
+        payload: { mentionId: mentionIdOf(deliveryId), code, occurredAt: this.at() },
+      },
+    ]);
+  }
+
   /** Records a delivery the exchange held instead of sending: its window was full, or a loop. */
   held(
     conversation: RecordedConversation,
