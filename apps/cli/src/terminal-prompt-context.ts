@@ -7,7 +7,7 @@ import type { SearchQueryProjectionReceipt } from "@lervo/search";
 
 import type { ShownOldMessages } from "./old-room-messages.js";
 import { prepareCompactTerminalPromptContext } from "./terminal-compact-context.js";
-import type { SessionAgent } from "./session-agent.js";
+import type { TerminalWorkSession } from "./terminal-work-context.js";
 import { terminalDeclarationInstruction } from "./terminal-declaration-instruction.js";
 import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
 import type { TerminalWorkspaceBinding } from "./terminal-workspace-lifecycle.js";
@@ -23,6 +23,8 @@ export interface PreparedTerminalDocument {
 }
 
 export interface PreparedTerminalPromptContext {
+  /** Records the proposals the context shows; called once it was really shown. */
+  proposalsShown?: () => Promise<void>;
   preparationQuality: ContextPreparationReport;
   quality?: ContextQualityPreparationResult;
   additionalContext: string;
@@ -90,8 +92,7 @@ export async function prepareTerminalPromptContext(input: {
   observationId: string;
   workspaceBinding: TerminalWorkspaceBinding | null;
   timing: TerminalStageObservationPort;
-  /** The agent the session runs as, whose own work the turn is shown; none shows no work. */
-  sessionAgent?: Promise<SessionAgent | null>;
+  workSession?: TerminalWorkSession;
 }): Promise<PreparedTerminalPromptContext> {
   return prepareCompactTerminalPromptContext({
     ...input,

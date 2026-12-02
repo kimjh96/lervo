@@ -12,20 +12,17 @@ const SOURCES = [
 /** What starts `gh` or asks a remote. A type import runs nothing. */
 const ASKS = [
   /import (?!type)[^;]*from "\.\/knowledge-publication-github-cli\.js"/u,
-  /import (?!type)[^;]*from "\.\/gh-executable\.js"/u,
   /"gh"/u,
   /["']ls-remote["']/u,
   /api\.github\.com/u,
 ];
 /**
- * Who may: publishing knowledge and moving it to the store (both go with ADR-0687), the sweep of
- * finished conversations (until it reads work records, ADR-0700), and the check for a new version.
+ * Who may: publishing knowledge and moving it to the store (both go with ADR-0687), and the check
+ * for a new version.
  */
 const MAY = [
   /^packages\/repository-knowledge-runtime\/src\/knowledge-publication-/u,
   /^packages\/repository-knowledge-runtime\/src\/knowledge-store-migration-/u,
-  /^apps\/cli\/src\/conversation-sweep/u,
-  /^apps\/cli\/src\/gh-executable\.ts$/u,
   /^apps\/cli\/src\/service-tool-directories\.ts$/u,
   /^apps\/cli\/src\/host-(?:release-source|follow)/u,
   // Names git subcommands to count their cost; it runs none.

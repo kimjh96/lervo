@@ -34,7 +34,10 @@ export interface CoreLinkHandlers {
     limit: number,
   ): Promise<{ items: HostedTranscriptItem[]; complete: boolean }>;
   /** Retires a hosted workspace without discarding work. */
-  retireWorkspace(workspaceId: string, options: { discardChanges: boolean }): Promise<object>;
+  retireWorkspace(
+    workspaceId: string,
+    options: { discardChanges: boolean; finished: boolean },
+  ): Promise<object>;
   /**
    * Opens a new workspace with a retired workspace's kept changes (Lervo ADE sessions, "Restoring
    * a removed workspace").

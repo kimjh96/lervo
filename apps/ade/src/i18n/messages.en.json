@@ -2195,10 +2195,6 @@
     "defaultMessage": "In background",
     "description": "Status text for assistive technology on an agent's mark in the sidebar: its turn ended, but a command, subagent, or monitor it started still runs."
   },
-  "lervo.command.workspace.done": {
-    "defaultMessage": "Finished this sub-conversation",
-    "description": "What Lervo did when the lead ran `lervo workspace done`, as a quiet line in the sub-conversation; Lervo then closes it."
-  },
   "room.reportedTo": {
     "defaultMessage": "Reported to {agent} in <link>{title}</link>",
     "description": "A quiet line in a sub-conversation when its agent's report went up to the agent that started it, in the parent conversation; the title opens it."

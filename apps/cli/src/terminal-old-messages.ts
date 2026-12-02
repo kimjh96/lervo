@@ -28,11 +28,11 @@ export async function promptOldMessages(
 }
 
 export function promptOldMessagesShown(
-  { ids }: ShownOldMessages,
+  shown: ShownOldMessages | undefined,
   now: string,
   environment: NodeJS.ProcessEnv,
 ): Promise<void> {
-  return ids.length === 0
+  return shown === undefined || shown.ids.length === 0
     ? Promise.resolve()
-    : oldRoomMessagesShown(oldRoomMessagesPath(environment), ids, now);
+    : oldRoomMessagesShown(oldRoomMessagesPath(environment), shown.ids, now);
 }

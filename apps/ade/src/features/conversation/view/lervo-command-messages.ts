@@ -176,7 +176,6 @@ export const lervoCommandMessages: Readonly<Record<LervoCommandId, MessageDescri
   "workspace restore": { id: "lervo.command.workspace.restore" },
   "workspace retire": { id: "lervo.command.workspace.retire" },
   "workspace retire-unstarted": { id: "lervo.command.workspace.retire_unstarted" },
-  "workspace done": { id: "lervo.command.workspace.done" },
   "workspace start": { id: "lervo.command.workspace.start" },
   "workspace sweep acknowledge": { id: "lervo.command.workspace.sweep_acknowledge" },
   "workstream current": { id: "lervo.command.workstream.current" },

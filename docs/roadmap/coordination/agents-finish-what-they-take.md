@@ -24,3 +24,5 @@ Piece 4 (Haru) adds the [work commands](../../specifications/knowledge/work-reco
 - [ ] An agent assigns, finishes, asks about, returns, and drops work with `lervo work`, and a repeated, empty, or made-up commit counts for nothing new.
 - [ ] A turn is shown only the agent's own work, and no line when there is none.
 - [ ] No turn's end is refused for a document proposal, and the next turn shows it.
+- [ ] A finished sub-conversation closes only when nothing is lost, also by a file that comes in late, and is kept with the reason otherwise.
+- [ ] Removing a conversation or retiring an agent hands its work on.

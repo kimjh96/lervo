@@ -49,7 +49,7 @@ export async function subConversationLines(
     lines.push(
       `This is a sub-conversation of "${title}" (${parent.workspaceId}), which ${starterName} started for this work. Your result goes to ${starterName} there with \`lervo work done\`, and a question with \`lervo work ask\`; the answer comes back here. Do that when the work is done or blocked, not at every step.` +
         (self.agentId === context.agentId
-          ? " When the work is done and landed, give its result, then run `lervo workspace done`, and Lervo closes this conversation."
+          ? " When the work is done and landed, end it with `lervo work done`. Lervo closes this conversation once all its work has ended."
           : ""),
     );
   }
