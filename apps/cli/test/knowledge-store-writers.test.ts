@@ -30,6 +30,7 @@ import {
   readKnowledgeContent,
   readKnowledgeStore,
   readStoreInstructionPlanning,
+  recordOwnerTurn,
   writeKnowledge,
 } from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -436,6 +437,7 @@ describe("an owner restating a rule the store holds (ADR-0687, rollout step 4)",
 
   /** `lervo knowledge instruction intake`, with the provider's grounding stubbed. */
   async function intake(root: string) {
+    await recordOwnerTurn(root, { turn: request, precedingAgentTurn: null, now: new Date() });
     const stdout: string[] = [];
     const stderr: string[] = [];
     const exitCode = await runCli(
@@ -444,7 +446,7 @@ describe("an owner restating a rule the store holds (ADR-0687, rollout step 4)",
         cwd: root,
         stdout: (message) => stdout.push(message),
         stderr: (message) => stderr.push(message),
-        stdin: async () => JSON.stringify({ schemaVersion: 1, request }),
+        stdin: async () => JSON.stringify({ schemaVersion: 1, request, ownerWords: [request] }),
       },
       {
         groundProductionRequest: async (input: { provider: "codex" | "claude" }) => ({

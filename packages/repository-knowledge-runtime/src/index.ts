@@ -181,14 +181,29 @@ export {
   type UnreadTerminalTexts,
 } from "./instruction-capture-terminal.js";
 export {
+  clearHeldOwnerRule,
+  dismissHeldCapture,
+  holdOwnerRule,
+  proposedOwnerRule,
+  pruneHeldOwnerRules,
+  readHeldCaptures,
+  type ProposedOwnerRule,
+} from "./instruction-capture-held-rule.js";
+export {
+  findOwnerTurnByDigest,
+  findOwnerTurns,
+  recordOwnerTurn,
+  type OwnerTurn,
+} from "./instruction-capture-owner-turn.js";
+export {
   enqueueInstructionCapture,
   readPrecedingAgentTurn,
   recordPrecedingAgentTurn,
+  listAssessableInstructionCaptures,
   listQueuedInstructionCaptures,
   type InstructionCaptureEnqueueResult,
 } from "./instruction-capture-queue.js";
 export {
-  dismissHeldCapture,
   readInstructionCaptureState,
   type HeldCapture,
   type InstructionCaptureState,
