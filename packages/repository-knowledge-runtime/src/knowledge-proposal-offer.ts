@@ -53,8 +53,11 @@ export interface KnowledgeProposalOfferResult {
   offers: KnowledgeProposalOfferLine[];
   /** The text the hook gives the agent, or `null` when nothing is offered. */
   text: string | null;
-  /** Records `offered` for each proposal the text names, once the caller holds it. */
-  record: () => Promise<void>;
+  /**
+   * Records `offered` for each proposal the text names, once the caller holds it, into `storage`
+   * (by default the store the offer read, while still open).
+   */
+  record: (storage?: KnowledgeStoreStorage) => Promise<void>;
 }
 
 export interface PendingProposal {
@@ -170,7 +173,7 @@ export async function offerKnowledgeProposals(input: {
     offered.push(proposal);
   }
   if (lines.length === 0) return nothing;
-  const record = async () => {
+  const record = async (target: KnowledgeStoreStorage = storage) => {
     const current = await readKnowledgeProposalOffers(root);
     for (const proposal of offered) {
       current[proposal.itemId] = {
@@ -179,13 +182,13 @@ export async function offerKnowledgeProposals(input: {
         offeredAt: input.now.toISOString(),
         appliedHash: null,
       };
-      if (!knowledgeStoreWritable(storage)) continue;
-      const event = knowledgeProposalOutcomeEvent(storage, proposal, {
+      if (!knowledgeStoreWritable(target)) continue;
+      const event = knowledgeProposalOutcomeEvent(target, proposal, {
         state: "offered",
         sessionDigest: input.sessionDigest,
       });
       recordKnowledgeStoreEvent(
-        storage,
+        target,
         "knowledge.proposal.recorded",
         { ...event.payload, occurredAt: input.now.toISOString() },
         { ...event.payload, itemContentHash: proposal.itemContentHash },
