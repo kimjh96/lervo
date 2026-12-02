@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_4c0e5dce6142caebd594252f"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Agents that work in a conversation are no longer stopped as a loop: the loop check counts turns that did nothing new in each group of agents that write back and forth, and reviews, comments, host changes, and commits made before their report count as work"

@@ -26,6 +26,7 @@ import {
   recordPendingSend,
   roomSendsDirectory,
 } from "../src/room-sends.js";
+import { readWaited } from "../src/room-waited.js";
 import { sendToConversation } from "../src/workspace-agent-send.js";
 
 // Conversations that one agent leads, each from its own session.
@@ -240,6 +241,64 @@ describe("delivering work to another conversation", () => {
     const { offers } = await core.take(null);
     expect(texts(offers)).toContain("Held back");
     expect(texts(offers)).toContain("Held 60 min.");
+  });
+
+  // GitHub issue 734: work that goes out late must never look newly sent.
+  describe("shows when work was first sent, not when it goes out", () => {
+    const sentAt = "[Lervo room] Sent 2026-12-02 00:00:00Z. If you already read a newer message";
+
+    it("for work the hourly limit held", async () => {
+      for (let index = 0; index < AGENT_SENDS_PER_HOUR; index += 1)
+        await record(`Step ${index}`, { workspaceId: `wsp_${index}` });
+      await record("Held back");
+      const core = desk();
+      await core.take(ended);
+      nowMs += HOUR;
+      const [offer] = (await core.take(null)).offers;
+      expect(offer?.text).toContain("Held back");
+      expect(offer?.text).toContain(sentAt);
+      expect(offer?.text).not.toContain("01:00:00Z");
+    });
+
+    it("for work that waits for its recipient", async () => {
+      await record("Review step 1.");
+      recipients.set("wsp_mach", { status: "paused" });
+      const core = desk();
+      expect((await core.take(ended)).offers).toEqual([]);
+      nowMs += 26 * HOUR;
+      recipients.delete("wsp_mach");
+      expect(texts((await core.take(null)).offers)).toContain(sentAt);
+    });
+
+    it("in a batch, for each message and with its date", async () => {
+      await record("Review step 1.");
+      nowMs += MINUTE;
+      await record("Stop.");
+      recipients.set("wsp_mach", { status: "paused" });
+      const core = desk();
+      expect((await core.take(ended)).offers).toEqual([]);
+      nowMs += 26 * HOUR;
+      recipients.delete("wsp_mach");
+      const [offer] = (await core.take(null)).offers;
+      expect(offer?.text).toContain("the message above was sent at 2026-12-02 00:01:00Z");
+      expect(offer?.text).toContain(", sent 2026-12-02 00:00:00Z in");
+      expect(readWaited(offer?.text ?? "")).toEqual([
+        { from: "Bora", message: "Stop." },
+        { from: "Bora", message: "Review step 1." },
+      ]);
+    });
+
+    it("for work that comes back to its sender, whom nothing newer overrules", async () => {
+      await record("Review step 1.");
+      recipients.set("wsp_mach", { status: "gone" });
+      const core = desk();
+      const first = await core.take(ended);
+      nowMs += HOUR;
+      const back = texts([...first.offers, ...(await core.take(null)).offers]);
+      expect(back).toContain("This is your own message.");
+      expect(back).toContain("[Lervo room] Sent 2026-12-02 00:00:00Z.");
+      expect(back).not.toContain("If you already read a newer message");
+    });
   });
 
   it("sends 13 messages in full, oldest batch first, and says that newer work waits", async () => {
@@ -761,7 +820,8 @@ describe("one delivery never holds up what else waits", () => {
     const core = newDesk();
     const deliveries: SendOffer[] = [];
     for (let round = 0; round < 3; round += 1) {
-      await record("Continue.");
+      // Sent in the same second, so the texts are the same.
+      await recordPendingSend(directory, { ...request, text: "Continue." }, at);
       const { offers } = await core.take(ended, idle);
       const offer = offers.find(
         (candidate) => !deliveries.some((known) => known.deliveryId === candidate.deliveryId),
@@ -789,7 +849,8 @@ describe("one delivery never holds up what else waits", () => {
   it("removes the older of two carried batches for one repeat, and both for two", async () => {
     const core = desk();
     for (let round = 0; round < 3; round += 1) {
-      await record("Continue.");
+      // Sent in the same second, so the texts are the same.
+      await recordPendingSend(directory, { ...request, text: "Continue." }, at);
       await core.take(ended);
       nowMs += HOUR + MINUTE;
     }

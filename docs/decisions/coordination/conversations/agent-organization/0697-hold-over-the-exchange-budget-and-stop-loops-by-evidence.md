@@ -27,79 +27,73 @@ AGENTS.md invariant 10 says that budgets and loop guards are backstops, not admi
   - The product owner and the lead get one turn. It names every agent of the loop, what they are stuck on (pull requests, plan items, files), and their last turns, and asks for a decision in that turn.
   - With a product owner hired, only it resumes the loop, even from inside it. Without one, the lead resumes it, from inside the loop too when no one else can, because a loop guard never waits on the owner (AGENTS.md invariant 10). The decider writes a line of its own, `lervo: resume exchange`, and mentions who continues. The owner's turn resumes every loop of the conversation.
   - With no product owner hired, the loop is Lervo debt, and a lead that resumes its own loop is recorded as Lervo debt for a day, so the missing independent decision stays visible.
-- **Depth resets on four triggers:** the owner's turn, an event wake (ADR-0696) other than one for a comment or an agent's own promise, a decider's resume, and a recorded commit, push, or merge by the agent that speaks. A product owner's turn does not reset it, because the product owner is an agent and sits inside loops.
+- **Depth resets on four triggers:** the owner's turn, an event wake (ADR-0696) that talk did not make, a decider's resume, and finished work, as the amendment says. A product owner's turn does not reset it, because the product owner is an agent and sits inside loops.
 
 ## Amendment of 2026-12-02: what counts as a loop
 
 ### Why
 
-CLI 0.80.0 shipped the first rule on 2026-12-02. From 07:52:01Z to 08:27:31Z it stopped two conversations 20 times, while a release ran. It had three faults:
+CLI 0.80.0 shipped the first rule on 2026-12-02. From 07:52:01Z to 08:27:31Z it stopped two conversations 20 times, while a release ran. It had four faults:
 
 - It counted messages, so one turn that answered three agents counted three times.
 - It counted the whole conversation, so two pairs that never wrote to each other made one streak, and four agents that answered once or twice each made a loop.
 - It accepted commits, pushes, merges, tags, commitments, and named plan items only. Raising a host's record format, reviewing a pull request, and reporting what a check showed counted as nothing.
+- It looked only for work after a message. An agent commits first and reports next, so a commit at 08:40:00Z did not count for the message of 08:41:41Z, and the conversation stopped again at 08:46:04Z.
 
 [ADR-0664](0664-keep-a-working-conversation-working.md) already decided that the backstops catch loops, not teamwork. The first rule contradicted it. This amendment restores it.
 
 ### The rule
 
 - **A turn counts, not a message.** A turn that reaches several agents counts once.
-- **A turn counts only when it did nothing new.** Lervo's core decodes each tool call a turn makes. The provider's adapter reads the whole command and says which of three kinds a successful call is:
-  - **A change:** an edit to a file in the agent's own worktree; a forge write, such as opening, reviewing, or commenting on a pull request; or one of the Lervo commands that change state: `upgrade --apply`, `host upgrade --apply`, `repository hold`, `repository release`, and `plan add`, `start`, `move`, `done`, `cancel`, and `supersede`.
-  - **A new look:** any other call, unless the agent made the same call within the last 30 minutes.
-  - **Nothing:** a failed call, a call the agent repeats, a call that still runs, bookkeeping such as a workstream update, and talk such as `workspace send` and `workspace start`.
-- **A commit, push, or merge counts by its record, never by its command.** A `git push` with nothing to push succeeds too. Lervo reads the new commit in the worktree's HEAD reflog, the branch that moved, or the merge, as it did before.
-- **What each kind does:**
-  - A turn with a change does not count, and every earlier counted turn that its agent spoke or received stops counting. A change made while a turn still runs does the same.
-  - A turn with only new looks does not count, at most twice for one agent in 30 minutes. A change by that agent starts this again.
-  - Every other turn counts: an acknowledgement, a repeated question, a status nobody looked up.
-- **One target gives credit once in 30 minutes.** A second comment on the same pull request is no change until then, or until a commit, push, or merge is recorded. Every `plan add` is one target, and so is every commitment an agent records.
-- **A group is agents that write back and forth.** Only agents with at least 2 counted turns are in it, and the group is found again without the others. Two agents are in one group when messages of counted turns lead from each to the other, directly or through others.
-- **A loop** is a group with at least 6 counted turns in the last 30 minutes, at least 3 of them by one agent.
-- **The depth of 24 stays, and only finished work resets it.** A chain starts again at a recorded commit, push, or merge by the agent that speaks, besides the owner's turn, an event wake, and a decider's resume. A wake for a comment or for an agent's own promise keeps the chain's depth and its count, since agents make both by talking. A stop by depth holds only the agents of its chain's group.
+- **What a turn did.** Lervo's core decodes each tool call a turn makes. The provider's adapter passes the whole call, and the core says which of three kinds a successful call is:
+  - **A change:** an edit to a file in the agent's own worktree; a forge write, such as opening, reviewing, or commenting on a pull request; or one of these Lervo commands: `upgrade --apply`, `host upgrade --apply`, `repository hold`, `repository release`, and `plan start`, `move`, `done`, `cancel`, and `supersede`.
+  - **A new look:** any other call, unless the agent made the same call within the last 30 minutes. `plan add` is a look: it records something for later, and agents that only talk do it too.
+  - **Nothing:** a failed or repeated call, bookkeeping such as a workstream update or a commitment command, and talk such as `workspace send` and `workspace start`.
+- **No change is taken from a command that cannot show one:** `--help`, `--dry-run`, a line with `|| true`, a command that still runs in the background, or text inside quotes or a here-document.
+- **A commit, push, or merge counts by its record, never by its command.** A `git push` with nothing to push succeeds too. Lervo reads the new commit in the worktree's HEAD reflog, the branch that moved, or the merge, from the turn's start on.
+- **One target gives credit once in 30 minutes,** or again after a commit, push, or merge is recorded. Every commitment an agent records is one target.
+- **A change takes turns out of the count:** the turns its agent spoke before, and those it alone received. From a turn that reached others too, only that agent drops out, so two agents cannot hide behind a third that works. A change made while a turn still runs does the same.
+- **A group is agents that write back and forth.** An agent with fewer than 2 counted turns drops out, and the group is found again until none does. Messages lead from each of the rest to the others and back.
+- **A loop** is a group with, in the last 30 minutes:
+  - **6 turns that did nothing new,** or
+  - **24 turns that changed nothing,** new looks included.
+- **The depth of 24 stays.** It resets on the owner's turn, a decider's resume, an event wake that talk did not make, and finished work: when a chain is at its limit, a commit, push, or merge recorded in the last 30 minutes, by the agent that speaks or one it reaches, starts it again. One commit does so once. A stop by depth holds only the agents of its own group.
+- **A wake that talk made resets nothing.** A comment, an answer in a room, or an agent's own captured promise can wake an agent. Such a turn goes on from the depth of the agent's last turn, and the count goes on. A turn the agent's background work starts keeps its session's depth too, as before.
 
 Who decides a stopped loop, how it resumes, and how its messages are held do not change. Nothing waits for the owner, and nothing is dropped.
 
 ### Why reviews and comments are safe to count
 
-The first rule left them out because agents that loop can also post. They count here as calls that the agent's own turn made and that succeeded, never because a message says so. One pull request gives an agent credit once in 30 minutes, so two agents that comment on one pull request every turn still stop, at any pace up to one turn every 240 seconds.
+The first rule left them out because agents that loop can also post. They count here as calls that the agent's own turn made and that succeeded, never because a message says so. One pull request gives an agent credit once in 30 minutes, so two agents that comment on one pull request every turn still stop, at any pace up to one turn in 4 minutes. The depth catches what is slower.
 
 ### The alternatives, and how a busy-looking agent passes each
 
-| Alternative                               | How a loop passes it                                                                   | Decision                                                                             |
-| ----------------------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| A streak for each group                   | It keeps drawing in new agents, so no group grows                                      | Used. Alone it does not prevent the stop at 07:52:01Z                                |
-| Counting what a turn changed or looked up | It comments slower than once in 30 minutes, finds a new target, or makes an empty edit | Used, with one credit for each target, two looks for each agent, and the depth of 24 |
-| Comparing what messages say               | It says the same thing in other words                                                  | Not used. In the loop of 00:11Z each message had its own wording                     |
+| Alternative                               | How a loop passes it                                     | Decision                                                                          |
+| ----------------------------------------- | -------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| A streak for each group                   | It keeps drawing in new agents, so no group grows        | Used. Alone it does not prevent the stop at 07:52:01Z                             |
+| Counting what a turn changed or looked up | It finds a new target every turn, or makes an empty edit | Used, with one credit for each target, the limit of 24 turns, and the depth of 24 |
+| Comparing what messages say               | It says the same thing in other words                    | Not used. In the loop of 00:11Z each message had its own wording                  |
 
-A loop that finds a new target every turn, and whose turns are started by the agents' own background work, passes every bound but the window of 48 in 10 minutes. So does a loop slower than one turn in 5 minutes that never reaches a depth of 24.
+What still passes: a loop that finds a new target every turn, until the depth of 24 stops its chain; and a loop slower than one turn in 5 minutes, until the depth does. A shell line shows its last command's success, so a failed change followed by a command that succeeds gives its credit.
 
 ### What Lervo cannot tell
 
-- A command that Lervo does not know, such as a host's own script, is a new look and never a change. A stopped loop's summary says how many calls Lervo could not judge.
-- A session whose provider does not say what its tool calls did is "not seen", never "did nothing". Its turns count only by the recorded evidence, and the summary names the session.
-- After a restart, the calls of a turn that still runs are read back from its transcript. When they cannot be read, the summary says so. The streak starts again, as before.
+- A command that Lervo does not know, such as a host's own script, is a new look and never a change. A stopped loop's summary says how many commands Lervo could not follow.
+- A provider that does not say what its calls did hides them. Such a turn counts, and the loop's summary names the agent whose calls were not seen.
+- A turn this process did not see begin, as after a restart, never counts. The streak starts again after a restart, as before.
 
 ### State and privacy
 
-No event or stored state is new. The core keeps, in memory alone, each call's kind, its target, a digest of its command, and its time. It keeps no command text.
+No event or stored state is new. The core keeps, in memory alone, each call's target or the digest of its input, and its time. It keeps no command text. The core link removes the call before the session host receives the item.
 
 ### What the records show
 
-The replay tests hold the turns of all 20 stops, without message text. Each turn was judged by what it ran, and the end of each message was read.
+The replay tests hold the turns of all 20 stops, and the whole exchange of 00:11:34Z to 00:13:00Z in which three agents told each other that nothing was left. They keep no message text.
 
-- **Not loops: the exchange before each stop, taken by itself.** In each, at most 4 turns did nothing new. Some of those only acknowledged, most of them after 08:20Z.
-- **The stop at 08:21:48Z.** One agent spoke three times and nobody answered, because its orders changed three times. That was confusing, and it was not a loop.
-- **Mixed: 08:09:19Z to 08:11:26Z.** Read together, two agents wrote to each other in 6 turns that changed nothing new, and the simulation of this rule stops them at 08:11:26Z. They only talked about the stops themselves. Some of the turns acknowledged, and others decided something or asked for help, so this stop is arguable.
-
-One conversation's turns from 02:00Z on 2026-12-01 to 08:28Z on 2026-12-02 were run through a simulation of each variant. It read commands by pattern, and it took a commit, push, or merge command for its record, so the counts are estimates. It did not judge every remaining stop. "The loop of 00:11Z" is three agents that told each other from 00:11:42Z to 00:13:26Z on 2026-12-02 that nothing was left to do.
-
-| Variant of this rule                                                 | Stops | After 07:39Z | Stops the loop of 00:11Z |
-| -------------------------------------------------------------------- | ----- | ------------ | ------------------------ |
-| Every turn without a change counts; agents with one turn join groups | 37    | 6            | Yes                      |
-| Every turn without a change counts                                   | 21    | 3            | Yes                      |
-| **This rule: two new looks are excused**                             | 8     | 1            | Yes                      |
-| Every new look is excused                                            | 2     | 0            | No                       |
+- **The 20 stops:** the first rule stops in each, taken by itself. This rule stops in none, and not in one run of the 19 in "제품 개발". Some turns in the later stops only acknowledged.
+- **The stop at 08:21:48Z, in another conversation:** one agent spoke three times and nobody answered, because its orders changed three times. That was confusing, and it was not a loop.
+- **The loop of 00:11Z:** this rule stops it at 00:12:30Z. With `plan add` as a change it did not: one agent recorded a plan item in the middle, which took out every turn before it.
+- **00:58:36Z, which an earlier draft of this rule stopped:** mixed. Two agents' messages crossed, some decided which of two fixes to take, and others only confirmed it.
 
 ## State, events, privacy, and failure meaning
 

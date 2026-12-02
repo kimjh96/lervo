@@ -15,6 +15,7 @@ import {
   latestHostedLaunchOfAgent,
 } from "./hosted-launch-records.js";
 import type { RoomLink } from "./room-link.js";
+import { wokenByTalk, type WokenCommitment } from "./wake-by-talk.js";
 
 /** One repository's check: one forge poll at most, and the wait function's decisions. */
 export type ResumeCheck =
@@ -349,13 +350,6 @@ export class EventResume {
   }
 }
 
-const TALK: ReadonlySet<string> = new Set(["review_commented", "room_answered"]);
-
-/** Whether talk ended the wait: a comment, an answer, or a captured promise, which waits on nothing. */
-export function wokenByTalk(commitment: { readonly wait?: { readonly event: string } }): boolean {
-  return commitment.wait === undefined || TALK.has(commitment.wait.event);
-}
-
 /**
  * Delivery through the room link: to the agent's session in the commitment's conversation that
  * works now or worked last, else to its newest session anywhere, as any turn goes when the session
@@ -365,11 +359,7 @@ export function roomResumeDelivery(
   rooms: Pick<RoomLink, "working" | "fromLervo">,
   launches: string,
 ): (
-  commitment: {
-    readonly agentId: string;
-    readonly workspaceId: string | null;
-    readonly wait?: { readonly event: string };
-  },
+  commitment: WokenCommitment & { readonly agentId: string; readonly workspaceId: string | null },
   message: string,
   deliveryId: string,
 ) => Promise<boolean> {

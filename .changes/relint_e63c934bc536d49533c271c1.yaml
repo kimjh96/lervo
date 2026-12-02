@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_e63c934bc536d49533c271c1"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A write check waits up to 3 seconds for a busy lock instead of giving up almost at once"

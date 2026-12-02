@@ -174,3 +174,31 @@ export async function retryConcurrent<T>(
     "The workforce transition could not acquire a stable snapshot.",
   );
 }
+
+/** How long a conversation claim waits for the scheduler lock before it ends `workforce_busy`. */
+export const CLAIM_LOCK_WAIT_MS = 3_000;
+const CLAIM_LOCK_RETRY_MS = 25;
+
+/**
+ * Runs `operation` until it takes the lock, for at most `CLAIM_LOCK_WAIT_MS`. A holder can keep the
+ * lock for over a second on a busy host, longer than `retryConcurrent` waits. The operation checks
+ * its own deadline and signal before each try, so its caller's limit can end the wait sooner. The
+ * wait is spread, so that claims waiting together do not try at the same moments.
+ */
+export async function waitForClaimLock<T>(operation: () => Promise<T>): Promise<T> {
+  const until = performance.now() + CLAIM_LOCK_WAIT_MS;
+  for (;;) {
+    try {
+      return await operation();
+    } catch (error) {
+      if (
+        !(error instanceof AgentWorkforceError) ||
+        error.code !== "workforce_busy" ||
+        performance.now() >= until
+      )
+        throw error;
+      const delay = CLAIM_LOCK_RETRY_MS * (1 + Math.random());
+      await new Promise<void>((resolvePromise) => setTimeout(resolvePromise, delay));
+    }
+  }
+}

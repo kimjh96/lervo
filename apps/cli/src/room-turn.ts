@@ -61,6 +61,11 @@ export interface EndedTurn {
   readonly depth: number;
   readonly receipt?: RoomReceipt | undefined;
   readonly text: string;
+  /**
+   * When the turn ended, which is when its message was sent: never when it is routed, which a
+   * restart or a conversation that loads late puts off. Absent when it is not known.
+   */
+  readonly endedAtMs?: number;
   /** Progress started the turn, so it answers only the agents it names. */
   readonly progress?: true;
   /** The deliveries that started the turn: one, or a waited batch's and each it carries. */
@@ -143,7 +148,7 @@ export function followTurn(turn: SessionTurn, event: HostedDecodedEvent, atMs: n
  * A receipt such a turn held stays open in the routing state: the router did not follow the
  * message, as after a restart, so the transcript says what the turn ended with.
  */
-export function endTurn(turn: SessionTurn): EndedTurn | null {
+export function endTurn(turn: SessionTurn, endedAtMs: number): EndedTurn | null {
   const text = turn.last;
   turn.last = null;
   const receipt = turn.receipt;
@@ -162,5 +167,15 @@ export function endTurn(turn: SessionTurn): EndedTurn | null {
   delete turn.senders;
   return text === null
     ? null
-    : { depth: turn.depth, receipt, text, ...progress, ...started, ...seen, ...wake, ...work };
+    : {
+        depth: turn.depth,
+        receipt,
+        text,
+        endedAtMs,
+        ...progress,
+        ...started,
+        ...seen,
+        ...wake,
+        ...work,
+      };
 }

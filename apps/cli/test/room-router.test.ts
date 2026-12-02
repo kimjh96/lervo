@@ -61,6 +61,7 @@ describe("routing between a conversation's agents", () => {
     const toCiel = elio.deliveries[0]?.text ?? "";
     expect(toCiel).toContain("[Lervo room] From Elio (Product Owner):");
     expect(toCiel).toContain("- Owner: Implement retries.");
+    expect(toCiel).toContain("\n\n[Lervo room] Sent 1970-01-01 00:16:40Z. ");
 
     // The delivered turn shows as Elio's message, never as the owner's.
     expect(room.sent("s-ciel", "dlv_1", owner(toCiel))).toEqual([
@@ -80,6 +81,7 @@ describe("routing between a conversation's agents", () => {
     ]);
     expect(ciel.deliveries[1]?.text).toContain("[Lervo room] Answer from Ciel (Developer):");
     expect(ciel.deliveries[1]?.text).toContain("Its answer to you is still owed");
+    expect(ciel.deliveries[1]?.text).toContain("[Lervo room] Sent 1970-01-01 00:16:40Z. ");
     expect(ciel.events.at(-1)).toMatchObject({
       content: {
         kind: "lervo_notice",
@@ -221,6 +223,7 @@ describe("routing between a conversation's agents", () => {
       expect.objectContaining({ workspaceId: "wsp_1", agentId: "agt_elio", sessionId: null }),
     ]);
     expect(report.deliveries[0]?.text).toContain("reports from a sub-conversation");
+    expect(report.deliveries[0]?.text).toContain("[Lervo room] Sent 1970-01-01 00:16:40Z. ");
     expect(report.events).toContainEqual(
       expect.objectContaining({
         content: {

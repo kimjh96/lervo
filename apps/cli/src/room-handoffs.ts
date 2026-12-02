@@ -34,6 +34,8 @@ export interface HandOffLine {
 /** One handed-out turn: its delivery, the line it leaves here, and the line it opens with there. */
 export interface HandOff {
   readonly delivery: RoomDelivery;
+  /** When its work was prepared. */
+  readonly sentAtMs: number;
   readonly line: HandOffLine;
   readonly origin: HandOffOrigin;
 }
@@ -48,6 +50,7 @@ export function startHandOffs(
   return starts
     .filter((start) => starterOf(start) === self.agentId)
     .map((start) => ({
+      sentAtMs: Date.parse(start.preparedAt),
       delivery: {
         deliveryId: newId(),
         workspaceId: start.workspaceId,
@@ -57,6 +60,7 @@ export function startHandOffs(
           from: self.displayName,
           role: self.roleName,
           message: start.text,
+          sentAtMs: Date.parse(start.preparedAt),
           recent: [],
           reason: start.agentId === self.agentId ? "start" : "handed",
         }),
@@ -101,6 +105,17 @@ export function sendLine(line: SendLine, agent: string | null): HandOffLine {
       ...(line.reason === undefined ? {} : { reason: line.reason }),
       ...(line.notBeforeMs === undefined ? {} : { notBefore: line.notBeforeMs }),
     },
+  };
+}
+
+/** What the routing state keeps of a handed-out turn until it is delivered. */
+export function handedOut(handOff: HandOff, from: string): Omit<PendingDelivery, "atMs"> {
+  return {
+    deliveryId: handOff.delivery.deliveryId,
+    depth: 0,
+    from,
+    origin: handOff.origin,
+    ...(Number.isFinite(handOff.sentAtMs) ? { sentAtMs: handOff.sentAtMs } : {}),
   };
 }
 

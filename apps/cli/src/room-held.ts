@@ -11,6 +11,8 @@ import type { RoomRoutingStore } from "./room-routing-store.js";
 export interface HeldDelivery {
   readonly delivery: RoomDelivery;
   readonly heldAtMs: number;
+  /** When its message was sent, when that is known. */
+  readonly sentAtMs?: number;
   readonly held?: HeldFor;
 }
 
@@ -62,7 +64,9 @@ export class HeldStore {
 
   private keep(entry: HeldDelivery & { readonly held: HeldFor }): void {
     const key = heldKey(entry.held);
-    this.held.set(key, [...(this.held.get(key) ?? []), entry]);
+    const sentAtMs = this.routing.pending(entry.delivery.deliveryId)?.sentAtMs;
+    const kept = sentAtMs === undefined ? entry : { ...entry, sentAtMs };
+    this.held.set(key, [...(this.held.get(key) ?? []), kept]);
   }
 
   /** Merges the `count` oldest of `key` into its recipient's count; answers how many merged. */

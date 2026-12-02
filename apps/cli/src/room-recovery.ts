@@ -23,6 +23,8 @@ const DELIVERY_LATEST_MS = 5 * 60_000;
 export interface DeliveredTurnEnd {
   /** The last message the agent published in the turn, or null when it published none. */
   readonly text: string | null;
+  /** When the agent published that message; absent when it published none. */
+  readonly endedAtMs?: number;
   /** Whether the transcript shows the turn ended: its closing message, or a later delivery. */
   readonly ended: boolean;
   /**
@@ -68,6 +70,8 @@ export async function deliveredTurnEnd(
   let asked = false;
   let marks = false;
   let text: string | null = null;
+  let endedAtMs: number | undefined;
+  const said = () => ({ text, ...(endedAtMs === undefined ? {} : { endedAtMs }) });
   // One reader for the whole scan, so reading on after the turn does not start it over.
   const reader = items[Symbol.asyncIterator]();
   const rest: AsyncIterable<HostedTranscriptItem> = { [Symbol.asyncIterator]: () => reader };
@@ -83,17 +87,18 @@ export async function deliveredTurnEnd(
         // The turn was cut off when the transcript marks turns' ends, before it or after it:
         // a session that joined with this delivery has no turn before it.
         if (!marks) for await (const later of rest) marks ||= later.endsTurn === true;
-        return { text, ended: true, ...(marks ? { cut: true } : {}) };
+        return { ...said(), ended: true, ...(marks ? { cut: true } : {}) };
       } else if (item.createdAtMs >= deliveredAtMs - DELIVERY_MARGIN_MS) {
         if (!own(item, content.text)) return null;
         found = true;
       }
     } else if (found && content.kind === "agent_message") {
       text = content.text;
-      if (item.endsTurn === true) return { text, ended: true };
+      endedAtMs = item.createdAtMs;
+      if (item.endsTurn === true) return { ...said(), ended: true };
     }
   }
-  return found ? { text, ended: false } : null;
+  return found ? { ...said(), ended: false } : null;
 }
 
 export interface RecoveryPorts {
@@ -164,7 +169,12 @@ export class RoomRecovery {
     const routed =
       settle === "interrupt"
         ? await this.router.interrupt(context, turn)
-        : await this.router.recover(context, turn, settle === "route" ? (end?.text ?? null) : null);
+        : await this.router.recover(
+            context,
+            turn,
+            settle === "route" ? (end?.text ?? null) : null,
+            end?.endedAtMs,
+          );
     this.ports.deliver(routed.deliveries);
   }
 }

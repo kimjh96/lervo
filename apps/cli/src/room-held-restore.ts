@@ -42,6 +42,7 @@ async function readBack(
     from: pending.from,
     role: held.fromRole ?? "",
     message,
+    ...(pending.sentAtMs === undefined ? {} : { sentAtMs: pending.sentAtMs }),
     recent: [],
     reason: held.kind ?? "mention",
   });
@@ -103,6 +104,7 @@ export async function restoreHeld(ports: RestorePorts): Promise<void> {
       store.adopt({ delivery, heldAtMs: pending.atMs, held: mine });
       continue;
     }
+    const sentAtMs = pending.sentAtMs ?? pending.atMs;
     // Only a sender's message, which carries its digest, has a mention that fails here.
     if (held.digest !== undefined) ports.unreadable?.(pending, held);
     routing.take(pending.deliveryId);
@@ -112,12 +114,12 @@ export async function restoreHeld(ports: RestorePorts): Promise<void> {
       ...target(held),
       deliveryId,
       sessionId: held.sessionId ?? "",
-      message: lostLine(pending.from, pending.atMs),
+      message: lostLine(pending.from, sentAtMs),
     });
     store.adopt({
       delivery: { ...line, sessionId: held.sessionId },
       heldAtMs: pending.atMs,
-      held: lineHeld(held, routing.holder, pending.from, pending.atMs),
+      held: lineHeld(held, routing.holder, pending.from, sentAtMs),
     });
   }
 }
