@@ -33,6 +33,7 @@ import {
 import { readKnowledgeStore } from "./knowledge-store.js";
 import { knowledgeStoreIdentityKey } from "./knowledge-store-identity.js";
 import { DEFAULT_KNOWLEDGE_PUBLICATION_BRANCH } from "./knowledge-publication-readiness.js";
+import { knowledgeStoreMigrationGate } from "./knowledge-store-migration-gate.js";
 
 import {
   clock,
@@ -42,14 +43,6 @@ import {
   requireWritable,
   type KnowledgeStoreMigrationContext,
 } from "./knowledge-store-migration-context.js";
-
-/**
- * Rollout: before the first repository migrates, canonicalization and normalization must store
- * their results as proposals and read pending documents from the store (plan item `pli_cd614736`).
- * Until then a repository at `store` authority stops all convergence with no end date, so apply
- * refuses. That follow-up sets this to `true` in the same pull request that makes it so.
- */
-export const KNOWLEDGE_STORE_CONVERGENCE_PROPOSALS_STORED = false;
 
 async function planNow(context: KnowledgeStoreMigrationContext) {
   const remote = remoteOf(context);
@@ -139,11 +132,8 @@ export async function applyKnowledgeStoreMigration(
 ): Promise<KnowledgeStoreMigrationApplyResult> {
   const { storage } = context;
   requireWritable(storage);
-  if (!(context.convergenceProposalsStored ?? KNOWLEDGE_STORE_CONVERGENCE_PROPOSALS_STORED))
-    throw new KnowledgeStoreMigrationError(
-      "knowledge_store_convergence_pending",
-      "Canonicalization and normalization do not store their results as proposals yet (pli_cd614736); a repository at store authority would stop all convergence, so the migration waits for that release.",
-    );
+  const gate = knowledgeStoreMigrationGate(storage, context);
+  if (gate !== null) throw new KnowledgeStoreMigrationError(gate.code, gate.message);
   const repositoryId = storage.manifest.projectId;
   const ledger = readKnowledgeStore(storage);
   const appliedPlanId = ledger.appliedPlans.get(repositoryId);

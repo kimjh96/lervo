@@ -13,6 +13,8 @@ import {
 import {
   claimHandlerCovered,
   missingTerminalHookEvents,
+  OBSERVATION_HOOK_TOOLS,
+  observationEventsMissing,
   PROVIDERS,
   providerHookSettingsFiles,
   TERMINAL_HOOK_RUNTIME_PATH,
@@ -65,7 +67,8 @@ function terminalProvider(provider: string): TerminalIntegrationProvider | null 
 
 /**
  * What a hosted launch's settings file proves it added: the plan's events whose handlers in the
- * written `settings` run the plan's command, or its claim command for `PreToolUse`. Nothing, when
+ * written `settings` run the plan's command, its claim command for `PreToolUse`, or its observe
+ * command for `PostToolUse`. Nothing, when
  * the adapter wrote none of them.
  */
 export function writtenTerminalHooks(
@@ -73,8 +76,9 @@ export function writtenTerminalHooks(
   settings: { readonly content: string } | null,
 ): { events: string[]; via: HostedTerminalHookPlan["via"] } | undefined {
   if (settings === null) return undefined;
-  const commands =
-    plan.claimCommand === undefined ? [plan.command] : [plan.command, plan.claimCommand];
+  const commands = [plan.command, plan.claimCommand, plan.observeCommand].filter(
+    (command): command is string => command !== undefined,
+  );
   const running = new Set(
     commands
       .flatMap((command) => terminalHookEventsRunning(settings.content, command))
@@ -130,11 +134,24 @@ export async function hostedTerminalHooks(
   const claims = options.claims === true && answersClaims(adapter) ? adapter.claimTools : null;
   if (claims !== null && !claimHandlerCovered(settings, claims))
     events.push({ name: "PreToolUse", matcher: claims });
+  // ADR-0696 part 2: a session's own forge events, recorded after each shell call.
+  const observed = OBSERVATION_HOOK_TOOLS[provider];
+  const observeEvents = observed === undefined ? [] : observationEventsMissing(settings);
+  if (observed !== undefined && observeEvents.length > 0)
+    events.push({ name: "PostToolUse", matcher: observed });
   if (events.length === 0) return undefined;
   const { command, via } = await terminalHookCommandOf(provider, options);
-  return events.some((event) => event.name === "PreToolUse")
-    ? { command, events, via, claimCommand: `${command} --claim` }
-    : { command, events, via };
+  return {
+    command,
+    events,
+    via,
+    ...(events.some((event) => event.name === "PreToolUse")
+      ? { claimCommand: `${command} --claim` }
+      : {}),
+    ...(events.some((event) => event.name === "PostToolUse")
+      ? { observeCommand: `${command} --observe`, observeEvents }
+      : {}),
+  };
 }
 
 /**

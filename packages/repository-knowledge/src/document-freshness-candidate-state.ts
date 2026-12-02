@@ -81,6 +81,23 @@ export function documentFreshnessAutoApplicableHunks(
 }
 
 /**
+ * Under store authority (ADR-0687), the pending hunks freshness applies in its convergence view:
+ * there an applied hunk only becomes a document proposal, which a person applies in a pull request,
+ * so user-owned bytes are proposed like any other. A hunk that needs a cross-check still waits for
+ * its agreement.
+ */
+export function documentFreshnessProposableHunks(
+  candidate: Pick<DocumentFreshnessCandidateV1, "hunks" | "crossCheck" | "pendingHunkIds">,
+): DocumentFreshnessHunk[] {
+  const pending = new Set(candidate.pendingHunkIds);
+  return candidate.hunks.filter(
+    (hunk) =>
+      pending.has(hunk.hunkId) &&
+      (!hunk.crossCheckRequired || candidate.crossCheck === "agreement"),
+  );
+}
+
+/**
  * The verified state for deterministically verified edit hunks under a cross-check outcome.
  * Without agreement, a hunk that requires the cross-check waits for Lervo's retried call.
  */

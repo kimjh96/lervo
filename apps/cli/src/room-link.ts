@@ -85,6 +85,8 @@ export class RoomLink {
     checks?: Omit<TurnCheckRetryPorts, "deliver">,
     /** The `Stop` gate's lines for a finished turn (ADR-0696); absent, none are shown. */
     private readonly commitmentNotices?: TakeCommitmentNotices,
+    /** Told each time a session's turn ends, as event resume is (ADR-0696 part 2). */
+    private readonly turnEnded?: (sessionId: string) => void,
   ) {
     this.checks =
       checks === undefined
@@ -138,11 +140,10 @@ export class RoomLink {
   }
 
   /** Lervo's own turn for a session, carried by the next answer as a recovered one is. */
-  private fromLervo(sessionId: string, message: string): boolean {
+  fromLervo(sessionId: string, message: string, deliveryId: string = crypto.randomUUID()): boolean {
     const workspaceId = this.router.conversationOf(sessionId);
     const agentId = this.router.agentOf(sessionId);
     if (workspaceId === null || agentId === null) return false;
-    const deliveryId = crypto.randomUUID();
     this.routing.made({ deliveryId, depth: 0, from: LERVO_SENDER });
     this.keep([lervoTurn({ deliveryId, workspaceId, agentId, sessionId, message })]);
     return true;
@@ -356,6 +357,7 @@ export class RoomLink {
     };
     const ended = turnEnded(events);
     if (ended && this.checks !== undefined) this.track(this.checks.ended(sessionId));
+    if (ended) this.turnEnded?.(sessionId);
     // A turn that ended before its conversation loaded waits for it, so the load is tried again.
     // A delivered turn that ended without a message this process followed is read back.
     if (ended && this.router.hasLate(sessionId)) void this.refresh(sessionId);

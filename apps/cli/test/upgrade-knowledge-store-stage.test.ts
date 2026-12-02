@@ -36,12 +36,34 @@ describe("the lervo upgrade knowledge-store stage", () => {
     });
   });
 
-  it("holds an asked-for move as Lervo debt until convergence stores its proposals", async () => {
+  it("holds an asked-for move as Lervo debt while a rollout condition is open", async () => {
     const root = await repository();
-    expect(await inspectKnowledgeStoreStage(root, true)).toMatchObject({
+    expect(
+      await inspectKnowledgeStoreStage(root, true, { convergenceProposalsStored: false }),
+    ).toMatchObject({
       disposition: "lervo_debt",
       reason: "knowledge_store_convergence_pending",
       requested: true,
+    });
+    // Restore is not ready yet in this release, so the move waits for it next.
+    expect(await inspectKnowledgeStoreStage(root, true)).toMatchObject({
+      disposition: "lervo_debt",
+      reason: "knowledge_store_restore_pending",
+    });
+    // Proposals wait for the commit gate that offers them.
+    expect(await inspectKnowledgeStoreStage(root, true, { restoreReady: true })).toMatchObject({
+      disposition: "lervo_debt",
+      reason: "knowledge_store_proposal_offering_pending",
+    });
+    // A checkout whose writer is below schema 21 cannot store convergence results.
+    expect(
+      await inspectKnowledgeStoreStage(root, true, {
+        restoreReady: true,
+        proposalOfferingReady: true,
+      }),
+    ).toMatchObject({
+      disposition: "lervo_debt",
+      reason: "knowledge_store_writer_pending",
     });
   });
 

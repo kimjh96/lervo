@@ -3,7 +3,6 @@ import {
   ANCHOR_LIMIT,
   agentMemoryCommitmentState,
   anchorKey,
-  parseAgentMemoryEntry,
   type AgentMemoryWait,
   type Anchor,
   type AnchorState,
@@ -11,18 +10,17 @@ import {
 
 import {
   commitmentWaitOutcome,
-  type CommitmentHistoryVersion,
   type CommitmentWaitOutcome,
   type ObservedReviewComment,
   type ResumedCommitmentRecord,
 } from "./agent-commitment-wait.js";
+import { subjectHistory } from "./agent-commitment-history.js";
 import { closeFulfilledCommitments, type AnchorCheck } from "./agent-memory-closure.js";
 import {
   readAgentMemory,
   type AgentMemoryEvidenceCheck,
   type StoredAgentMemory,
 } from "./agent-memory-store.js";
-import { readKnowledgeContent, readKnowledgeStore } from "./knowledge-store.js";
 import { agentMemoryWritable } from "./knowledge-store-writability.js";
 
 /**
@@ -66,15 +64,17 @@ export interface CommitmentGateInput {
   checkEvidence: AgentMemoryEvidenceCheck;
   /** The `agent.commitment.resumed` records event resume (ADR-0696 part 2) wrote. */
   resumed: readonly ResumedCommitmentRecord[];
-  /** The reviews and comments observed on a wait's pull request; none until event resume reads them. */
-  comments?: (wait: AgentMemoryWait) => readonly ObservedReviewComment[];
+  /**
+   * The reviews and comments observed on a wait's pull request, or null when the forge
+   * observations could not be read; none until event resume reads them.
+   */
+  comments?: (wait: AgentMemoryWait) => readonly ObservedReviewComment[] | null;
+  /** Agents whose sessions record none of their own forge calls (ADR-0696, commitment waits). */
+  unrecordedAgents?: ReadonlySet<string>;
   now: Date;
 }
 
 const ENDED = { outcome: "ended" } as const;
-/** Versions of one item the gate reads back, newest first: far more than hand-offs repeat. */
-const HISTORY_VERSIONS = 32;
-
 /** The anchors one check covers: what closes each commitment, then what each waits on. */
 function gateAnchors(commitments: readonly StoredAgentMemory[]): Anchor[] {
   const anchors = new Map<string, Anchor>();
@@ -87,37 +87,6 @@ function gateAnchors(commitments: readonly StoredAgentMemory[]): Anchor[] {
     if (anchor !== null) add(anchor);
   }
   return [...anchors.values()];
-}
-
-/**
- * Every version of the items on `subject`, oldest first, and whether no item had more than the
- * bound; throws when one does not read.
- */
-async function subjectHistory(
-  storage: KnowledgeStoreStorage,
-  subject: string,
-  all: readonly StoredAgentMemory[],
-): Promise<{ versions: CommitmentHistoryVersion[]; complete: boolean }> {
-  const ledger = readKnowledgeStore(storage);
-  const versions: CommitmentHistoryVersion[] = [];
-  let complete = true;
-  for (const stored of all) {
-    if (stored.entry.subject !== subject) continue;
-    const every = ledger.history.get(stored.itemId) ?? [];
-    if (every.length > HISTORY_VERSIONS) complete = false;
-    const changes = every.slice(-HISTORY_VERSIONS);
-    for (const change of changes) {
-      if (change.contentHash === null) continue;
-      const current = change === changes.at(-1);
-      const entry = current
-        ? stored.entry
-        : parseAgentMemoryEntry(await readKnowledgeContent(storage, change.contentHash));
-      if (entry === null) throw new Error("An agent memory version does not read.");
-      versions.push({ itemId: stored.itemId, version: change.version, entry, current });
-    }
-  }
-  versions.sort((left, right) => left.version - right.version);
-  return { versions, complete };
 }
 
 const isCommitment = (stored: StoredAgentMemory) => stored.entry.kind === "commitment";
@@ -153,9 +122,13 @@ async function sortCommitments(
         wait,
         anchorStates: states,
         resumed: input.resumed,
-        comments: input.comments?.(wait) ?? [],
+        // Null, observations that could not be read, reaches the wait function as it is.
+        comments: input.comments === undefined ? [] : input.comments(wait),
         history: history.versions,
         historyComplete: history.complete,
+        ...(input.unrecordedAgents === undefined
+          ? {}
+          : { unrecordedAgents: input.unrecordedAgents }),
         now: input.now,
       });
       if (outcome.outcome === "unchecked")

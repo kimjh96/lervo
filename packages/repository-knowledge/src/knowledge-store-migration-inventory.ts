@@ -29,6 +29,8 @@ const INVENTORY: readonly InventoryRow[] = [
     kind: "normalization_result",
   },
   { root: ".lervo/knowledge/source-lineage/", decision: "moves", kind: "citation" },
+  { root: ".lervo/knowledge/claims/", decision: "moves", kind: "claim" },
+  { root: ".lervo/knowledge/relations/", decision: "moves", kind: "relation" },
   {
     root: ".lervo/knowledge/history-acceptance.json",
     decision: "moves",
@@ -64,7 +66,7 @@ function within(path: string, root: string): boolean {
 
 /**
  * The root a tracked path that no row names is reported under: its first two segments below
- * `.lervo/`, such as `.lervo/knowledge/claims/`, so one unknown folder is one finding.
+ * `.lervo/`, such as `.lervo/knowledge/bundles/`, so one unknown folder is one finding.
  */
 function unlistedRoot(path: string): string {
   const segments = path.split("/");
@@ -90,6 +92,8 @@ const PATH_ITEM_PREFIX: Partial<Record<KnowledgeItemKind, string>> = {
   catalog_entry: "catalog",
   normalization_result: "normalization",
   citation: "citation",
+  claim: "claim",
+  relation: "relation",
   lifecycle_baseline: "baseline",
 };
 

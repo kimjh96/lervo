@@ -20,7 +20,9 @@ export type KnowledgeItemKind =
   /** A rule's lifecycle state and weight (rule lifecycle); schema 20 only, never an owner rule. */
   | "rule_profile"
   /** An agent's memory entry (ADR-0693); schema 21 only, never an owner rule. */
-  | "agent_memory";
+  | "agent_memory"
+  /** The former repository path of one item convergence stored (ADR-0687); schema 21 only. */
+  | "knowledge_path";
 
 /**
  * A kind as the store reads it. From schema 21 a reader admits any kind of the schema's pattern, so
@@ -43,6 +45,7 @@ export const KNOWLEDGE_ITEM_KINDS: readonly KnowledgeItemKind[] = [
   "lifecycle_baseline",
   "rule_profile",
   "agent_memory",
+  "knowledge_path",
 ];
 
 /** Whether this release may write the kind; a kind only read from a later release is not. */
