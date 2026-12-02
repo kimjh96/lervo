@@ -19,6 +19,7 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import type { KnowledgeVersionVerification } from "./knowledge-action-gate.js";
+import type { SessionAgentLookup } from "./session-agent.js";
 import { knowledgeVersionLine } from "./knowledge-version-line.js";
 import {
   enforceBeforeToolCall,
@@ -79,8 +80,12 @@ const NOTHING: TerminalKnowledgeAnswer = { decision: "none", text: "" };
 
 /** What the hook knows about the session's enforcement; only the pre-tool hook passes it. */
 export interface TerminalKnowledgeEnforcementInput {
-  /** The agent the session's hosted launch names; null holds nothing (`unmanaged`). */
-  agentId: string | null;
+  /**
+   * What the session's launch records say of its agent: an agent's actions are checked, a session
+   * no record names is never held, and an `unreadable` one's actions run unchecked and are recorded
+   * as such.
+   */
+  agent: SessionAgentLookup;
   versionVerification: KnowledgeVersionVerification;
   /**
    * Whether the hook still answers with this delivery; once its deadline passed, a check it makes
@@ -267,7 +272,7 @@ async function enforceAndTell(
     rules: context.rules,
     session: context.session,
     triggers: context.triggers,
-    agentId: enforcement.agentId,
+    agent: enforcement.agent,
     providerSessionId: input.providerSessionId,
     executionRoot: input.executionRoot,
     characterLimit: input.characterLimit,

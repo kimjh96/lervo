@@ -28,7 +28,7 @@ import {
 import { LOCAL_KNOWLEDGE_VERSION_VERIFICATION } from "./knowledge-action-gate.js";
 import { recordUncheckedActions } from "./terminal-knowledge-enforcement.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
-import { memorySessionAgent } from "./memory-session-agent.js";
+import { memorySessionLookup } from "./memory-session-agent.js";
 
 /**
  * Each provider's knowledge reading. The hook runtime imports only these light entries, never the
@@ -102,8 +102,8 @@ async function knowledgeHookAnswer(
     const { evidenceRoot, executionRoot } = await resolveTerminalRoots(workingDirectory);
     // ADR-0693: the session's agent from its launch record; a served hook's environment is the
     // context server's. Records that do not read deliver no agent's rules or memory, and say so;
-    // the gate then holds nothing, as for any session Lervo cannot identify.
-    const agent = await memorySessionAgent({
+    // the gate then holds nothing and records each action of the call as unchecked.
+    const lookup = await memorySessionLookup({
       root: evidenceRoot,
       provider,
       providerSessionId: input.providerSessionId,
@@ -119,7 +119,7 @@ async function knowledgeHookAnswer(
       calls: calls.length === 0 ? [{ kind: "read", paths: [] }] : calls,
       characterLimit: KNOWLEDGE_ACTION_CHARACTERS,
       occasion: input.toolUseId ?? now.toISOString(),
-      agentId: agent?.agentId ?? null,
+      agentId: lookup.status === "agent" ? lookup.agent.agentId : null,
       now,
       ...(input.transcriptPath === undefined || reading.modelContexts === undefined
         ? {}
@@ -129,7 +129,7 @@ async function knowledgeHookAnswer(
           ? { ...current, preToolHookObservedAt: now.toISOString() }
           : current,
       enforcement: {
-        agentId: agent?.agentId ?? null,
+        agent: lookup,
         versionVerification: LOCAL_KNOWLEDGE_VERSION_VERIFICATION,
         answering: () => answering,
       },

@@ -10,11 +10,13 @@ import {
   gateKnowledgeAction,
   knowledgeCheckoutDigest,
   recordKnowledgeGateCheck,
+  recordUnidentifiedCheck,
   sessionGateDigest,
   tellKnowledgeChange,
   type KnowledgeVersionVerification,
 } from "./knowledge-action-gate.js";
 import { leaveFailedOpenMarker, replayFailedOpenMarker } from "./knowledge-failed-open-marker.js";
+import type { SessionAgentLookup } from "./session-agent.js";
 import { recordFailedOpenCheck } from "./knowledge-gate-check.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import type { TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
@@ -70,7 +72,8 @@ export async function enforceBeforeToolCall(input: {
   rules: DeliverableKnowledgeRules;
   session: TerminalKnowledgeSession;
   triggers: readonly KnowledgeDeliveryTrigger[];
-  agentId: string | null;
+  /** What the session's launch records say of its agent; `unreadable` checks nothing. */
+  agent: SessionAgentLookup;
   providerSessionId: string;
   executionRoot: string;
   characterLimit: number;
@@ -83,10 +86,25 @@ export async function enforceBeforeToolCall(input: {
     input.executionRoot,
     knowledgeCheckoutDigest(input.executionRoot),
   ).catch(() => 0);
-  const actor = input.agentId === null ? "unmanaged" : "agent";
+  const actor = input.agent.status === "agent" ? "agent" : "unmanaged";
   let session = input.session;
   for (const trigger of input.triggers) {
     if (trigger.kind !== "action") continue;
+    // Records that do not read leave the session unknown: the action runs unchecked, recorded as
+    // such, never as a person's allowed action (owner rule `rule_71ba2fb394f82b0827829cd2`).
+    if (input.agent.status === "unreadable") {
+      if (input.answering())
+        recordUnidentifiedCheck(
+          input.storage,
+          {
+            executionRoot: input.executionRoot,
+            action: trigger.action,
+            enforcementPoint: "provider_hook",
+          },
+          input.now,
+        );
+      continue;
+    }
     const gated = await gateKnowledgeAction({
       storage: input.storage,
       rules: input.rules,

@@ -36,5 +36,9 @@ export async function assertClaimAcknowledged(
     await recordFailedOpenCheck(repositoryRoot, "claim", "lervo_cli", now);
     return;
   }
+  if (checked.outcome === "failed_open")
+    io.stderr(
+      "Lervo could not read the launch records that name this session's agent; the claim proceeds and the unchecked claim is recorded.\n",
+    );
   if (checked.outcome === "held") throw new KnowledgeClaimHeldError(checked.reason ?? "");
 }

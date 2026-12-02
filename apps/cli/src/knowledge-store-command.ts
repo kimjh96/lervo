@@ -17,7 +17,8 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import { writeCommandError } from "./command-error-output.js";
-import { knowledgeProviderSession, launchedKnowledgeAgent } from "./knowledge-session-identity.js";
+import { knowledgeCommandIdentity, launchedKnowledgeAgent } from "./knowledge-session-identity.js";
+import { PROVIDER_SESSION_VARIABLES } from "./terminal-open-turns.js";
 import {
   formatKnowledgeRule,
   formatKnowledgeRules,
@@ -63,29 +64,39 @@ async function knowledgeRuleRestorer(
 }
 
 /**
- * The agent a session's launch record names. The provider is the one whose variable names the
- * session; a session passed with `--session` alone is looked up under each provider.
+ * The session and agent an acknowledgement is for. A session named with `--session` is looked up
+ * under each provider; otherwise the command's own provider session is, through the same resolver
+ * the gate uses, so a session nested in another is found and `LERVO_AGENT_ID` alone names no one.
+ * `--agent` names the agent outright. Only the session's sha256 is recorded.
  */
-async function ackSessionAgent(
-  sessionId: string,
+async function acknowledgingSession(
+  explicit: { session: string | undefined; agent: string | undefined },
   environment: NodeJS.ProcessEnv,
-): Promise<string | null> {
-  const named = knowledgeProviderSession(environment);
-  const providers =
-    named?.providerSessionId === sessionId ? [named.provider] : (["claude", "codex"] as const);
-  for (const provider of providers) {
-    const agentId = await launchedKnowledgeAgent(provider, sessionId, environment);
-    if (agentId !== null) return agentId;
+): Promise<{ sessionId: string | undefined; agentId: string | null; unreadable: boolean }> {
+  if (explicit.session !== undefined) {
+    let agentId = explicit.agent ?? null;
+    for (const provider of ["claude", "codex"] as const)
+      agentId ??= await launchedKnowledgeAgent(provider, explicit.session, environment);
+    return { sessionId: explicit.session, agentId, unreadable: false };
   }
-  return null;
-}
-
-/**
- * The provider session this command runs in. Each provider names it in the commands its session
- * runs; `--session` names it otherwise. Only its sha256 is recorded.
- */
-function providerSessionId(explicit: string | undefined, environment: NodeJS.ProcessEnv) {
-  return explicit ?? knowledgeProviderSession(environment)?.providerSessionId;
+  const found = await knowledgeCommandIdentity(environment);
+  if (found.status === "agent")
+    return {
+      sessionId: found.providerSessionId,
+      agentId: explicit.agent ?? found.agentId,
+      unreadable: false,
+    };
+  // No record names the agent; with `--agent`, the one session the environment names is the one.
+  const named = PROVIDER_SESSION_VARIABLES.flatMap(([, variable]) =>
+    environment[variable] === undefined || environment[variable] === ""
+      ? []
+      : [environment[variable]],
+  );
+  return {
+    sessionId: named.length === 1 ? named[0] : undefined,
+    agentId: explicit.agent ?? null,
+    unreadable: found.status === "unreadable",
+  };
 }
 
 async function withStorage<T>(
@@ -260,13 +271,15 @@ export async function runKnowledgeAck(
     const version = Number(values.version);
     if (!/^\d+$/u.test(values.version) || !Number.isSafeInteger(version))
       throw new KnowledgeStoreUsageError("--version is a store version number, such as 3.");
-    const sessionId = providerSessionId(values.session, environment);
-    // The agent the session's hosted launch names, as the gate finds it, or the one named here.
-    const agentId =
-      values.agent ??
-      (sessionId === undefined ? null : await ackSessionAgent(sessionId, environment)) ??
-      environment.LERVO_AGENT_ID;
-    if (agentId === undefined || agentId === null || !AGENT_ID.test(agentId))
+    const { sessionId, agentId, unreadable } = await acknowledgingSession(
+      { session: values.session, agent: values.agent },
+      environment,
+    );
+    if (unreadable && (sessionId === undefined || agentId === null))
+      throw new KnowledgeStoreUsageError(
+        "Lervo could not read the launch records that name this session's agent; pass --session and --agent.",
+      );
+    if (agentId === null || !AGENT_ID.test(agentId))
       throw new KnowledgeStoreUsageError(
         "Only an agent session acknowledges a version; pass --agent or run it from the agent's session.",
       );

@@ -206,3 +206,36 @@ export function recordKnowledgeGateCheck(
   );
   return true;
 }
+
+/**
+ * Records an action whose session's launch records did not read, so its agent and the rules it
+ * acknowledged are unknown: `failed_open` and `unverified`, as for a check that missed its
+ * deadline (owner rule `rule_71ba2fb394f82b0827829cd2`). It is never recorded as a person's
+ * allowed action. Returns whether the store took the record.
+ */
+export function recordUnidentifiedCheck(
+  storage: KnowledgeStoreStorage,
+  check: {
+    executionRoot: string;
+    action: KnowledgeGateAction;
+    enforcementPoint: KnowledgeActionCheck["enforcementPoint"];
+  },
+  now: Date,
+): boolean {
+  if (!knowledgeStoreWritable(storage)) return false;
+  recordKnowledgeActionCheck(
+    storage,
+    {
+      actor: "unmanaged",
+      checkoutDigest: knowledgeCheckoutDigest(check.executionRoot),
+      action: check.action,
+      enforcementPoint: check.enforcementPoint,
+      acknowledgedRuleSetDigest: null,
+      currentRuleSetDigest: null,
+      outcome: "failed_open",
+      versionVerification: "unverified",
+    },
+    now,
+  );
+  return true;
+}

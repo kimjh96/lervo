@@ -1,8 +1,8 @@
 // The acknowledgement gate and change delivery of ADR-0687 (delivery, "Next tool call after a
 // change", "Acknowledgement", and "Enforcement points"), through the provider pre-tool hook, the
 // check Lervo's Git hooks and the claim command run, and the failed-open marker.
-import { access, appendFile, readdir, readFile, rename, writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { access, appendFile, mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
 
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import { sha256 } from "@lervo/repository-knowledge";
@@ -35,7 +35,14 @@ import {
 const agentId = `agt_${"d".repeat(24)}`;
 const session = "session-1";
 const now = new Date("2026-12-01T09:00:00.000Z");
-const agentEnvironment = { LERVO_AGENT_ID: agentId, CLAUDE_CODE_SESSION_ID: session };
+/**
+ * What a command in the agent's session carries: its provider session and where Lervo's records
+ * are. The agent comes from the session's launch record, never from `LERVO_AGENT_ID`.
+ */
+const agentEnvironment = (extra: NodeJS.ProcessEnv = { CLAUDE_CODE_SESSION_ID: session }) => ({
+  LERVO_USER_STATE_DIRECTORY: process.env.LERVO_USER_STATE_DIRECTORY!,
+  ...extra,
+});
 
 const changedPathRule = `---\nlervo:\n  durableInstruction:\n    ruleId: ${pathRule}\n    scope:\n      paths: [apps/**]\n---\n\n# Keep CLI modules small\n\nKeep each CLI module under 300 lines.\n`;
 
@@ -46,12 +53,15 @@ async function changePathRule(root: string): Promise<void> {
 const checks = (root: string) => storeEvents(root, "knowledge.action.checked");
 
 /** The hosted launch record that names the session's agent, as the ADE writes it. */
-async function launched(sessionId = session): Promise<void> {
+async function launched(
+  sessionId = session,
+  provider: "claude" | "codex" = "claude",
+): Promise<void> {
   await recordHostedLaunch(hostedLaunchRecordsPath(), {
     schemaVersion: 1,
     workspaceId: `wsp_${"e".repeat(24)}`,
     sessionId,
-    provider: "claude",
+    provider,
     projectId: "prj_knowledgedeliv1",
     branch: "lervo/enforcement",
     conversationMode: "cli",
@@ -201,6 +211,7 @@ describe("the acknowledgement gate at the provider hook (delivery, Enforcement p
 describe("the check Lervo's Git hooks and the claim command run", () => {
   it("allows and records a person's commit, and holds an agent session that never received rules", async () => {
     const root = await repository();
+    await launched();
     expect(
       await checkKnowledgeAction({
         workingDirectory: root,
@@ -214,7 +225,7 @@ describe("the check Lervo's Git hooks and the claim command run", () => {
       workingDirectory: root,
       action: "push",
       enforcementPoint: "git_hook",
-      environment: agentEnvironment,
+      environment: agentEnvironment(),
       now,
     });
     expect(held.outcome).toBe("held");
@@ -253,11 +264,12 @@ describe("the check Lervo's Git hooks and the claim command run", () => {
     // Orin's condition 2: a Codex session whose pre-tool hook never ran is held where Lervo's Git
     // hook runs, and nothing asks the owner to trust the worktree's hooks.
     const root = await repository();
+    await launched("thread-1", "codex");
     const held = await checkKnowledgeAction({
       workingDirectory: root,
       action: "commit",
       enforcementPoint: "git_hook",
-      environment: { LERVO_AGENT_ID: agentId, CODEX_THREAD_ID: "thread-1" },
+      environment: agentEnvironment({ CODEX_THREAD_ID: "thread-1" }),
       now,
     });
     expect(held.outcome).toBe("held");
@@ -275,7 +287,7 @@ describe("the check Lervo's Git hooks and the claim command run", () => {
       workingDirectory: root,
       action: "commit",
       enforcementPoint: "git_hook",
-      environment: agentEnvironment,
+      environment: agentEnvironment(),
       now,
       versionVerification: "unverified",
     });
@@ -288,7 +300,8 @@ describe("the check Lervo's Git hooks and the claim command run", () => {
 
   it("holds an unacknowledged claim before it is written", async () => {
     const root = await repository();
-    Object.assign(process.env, agentEnvironment);
+    await launched();
+    Object.assign(process.env, agentEnvironment());
     const workforce = io(root);
     expect(
       await runWorkforceCommand(
@@ -312,7 +325,7 @@ describe("the check Lervo's Git hooks and the claim command run", () => {
       "Workforce command failed (knowledge_acknowledgement_required): Lervo knowledge v0",
     );
     await expect(
-      assertClaimAcknowledged(root, { stderr: () => {} }, agentEnvironment),
+      assertClaimAcknowledged(root, { stderr: () => {} }, agentEnvironment()),
     ).rejects.toBeInstanceOf(KnowledgeClaimHeldError);
     await expect(assertClaimAcknowledged(root, { stderr: () => {} }, {})).resolves.toBeUndefined();
     expect((await checks(root)).map((check) => [check.enforcementPoint, check.outcome])).toEqual([
@@ -320,6 +333,153 @@ describe("the check Lervo's Git hooks and the claim command run", () => {
       ["lervo_cli", "held"],
       ["lervo_cli", "allowed"],
     ]);
+  });
+});
+
+describe("who acts, as only the launch records say (ADR-0696 part 1)", () => {
+  /** Launch records that do not read: a file that is not JSON. */
+  async function corruptLaunchRecords(): Promise<void> {
+    const path = hostedLaunchRecordsPath();
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, "{ not json", { mode: 0o600 });
+  }
+
+  const actions = [
+    ["commit", "git commit -m 'feat: x'"],
+    ["push", "git push origin HEAD"],
+    ["merge", "gh pr merge 878 --merge"],
+    ["claim", `lervo assignment claim --assignment asg_${"1".repeat(24)} --write`],
+  ] as const;
+
+  it("records each action of a session whose launch records do not read as unchecked, never a person's", async () => {
+    const root = await repository();
+    await sessionBeforeChange(root);
+    await changePathRule(root);
+    await corruptLaunchRecords();
+    for (const [, command] of actions) {
+      const answer = await tool(root, "Bash", { command });
+      expect(answer.hookSpecificOutput?.permissionDecisionReason ?? "").not.toContain("Held:");
+    }
+    const providerChecks = (await checks(root)).filter(
+      (check) => check.enforcementPoint === "provider_hook",
+    );
+    expect(providerChecks.map((check) => check.action)).toEqual([
+      "commit",
+      "push",
+      "merge",
+      "claim",
+    ]);
+    for (const check of providerChecks) {
+      expect(check).toMatchObject({
+        actor: "unmanaged",
+        outcome: "failed_open",
+        versionVerification: "unverified",
+        acknowledgedRuleSetDigest: null,
+        currentRuleSetDigest: null,
+      });
+      expect(check.sessionDigest).toBeUndefined();
+    }
+    expect((await checks(root)).some((check) => check.outcome === "allowed")).toBe(false);
+  });
+
+  it("lets the Git hook and the claim check run unchecked, and records them so", async () => {
+    const root = await repository();
+    await corruptLaunchRecords();
+    for (const [action, enforcementPoint] of [
+      ["commit", "git_hook"],
+      ["push", "git_hook"],
+      ["claim", "lervo_cli"],
+    ] as const)
+      expect(
+        await checkKnowledgeAction({
+          workingDirectory: root,
+          action,
+          enforcementPoint,
+          environment: agentEnvironment(),
+          now,
+        }),
+      ).toEqual({ outcome: "failed_open", reason: null, recorded: true });
+    const stderr: string[] = [];
+    await assertClaimAcknowledged(
+      root,
+      { stderr: (line) => stderr.push(line) },
+      agentEnvironment(),
+    );
+    expect(stderr.join("")).toContain("could not read the launch records");
+    expect(
+      (await checks(root)).map((check) => [check.action, check.enforcementPoint, check.outcome]),
+    ).toEqual([
+      ["commit", "git_hook", "failed_open"],
+      ["push", "git_hook", "failed_open"],
+      ["claim", "lervo_cli", "failed_open"],
+      ["claim", "lervo_cli", "failed_open"],
+    ]);
+    // Nothing the unknown session did passed as a person's allowed action.
+    expect((await checks(root)).some((check) => check.outcome === "allowed")).toBe(false);
+  });
+
+  it("refuses an acknowledgement whose session's launch records do not read", async () => {
+    // `ack` would otherwise record an acknowledgement for an agent no record names.
+    const root = await repository();
+    await corruptLaunchRecords();
+    const refused = io(root);
+    expect(await runKnowledgeAck(["--version", "0"], refused.value, agentEnvironment())).toBe(1);
+    expect(refused.stderr.join("")).toContain(
+      "could not read the launch records that name this session's agent",
+    );
+    expect(await storeEvents(root, "knowledge.delivery.acknowledged")).toEqual([]);
+    // With `LERVO_AGENT_ID` set as well, it still names no one.
+    const withVariable = io(root);
+    expect(
+      await runKnowledgeAck(
+        ["--version", "0"],
+        withVariable.value,
+        agentEnvironment({ CLAUDE_CODE_SESSION_ID: session, LERVO_AGENT_ID: agentId }),
+      ),
+    ).toBe(1);
+    expect(await storeEvents(root, "knowledge.delivery.acknowledged")).toEqual([]);
+  });
+
+  it("finds the agent of a session nested in another, which names both provider variables", async () => {
+    const root = await repository();
+    await launched("thread-1", "codex");
+    const held = await checkKnowledgeAction({
+      workingDirectory: root,
+      action: "commit",
+      enforcementPoint: "git_hook",
+      environment: agentEnvironment({
+        CLAUDE_CODE_SESSION_ID: "outer-session",
+        CODEX_THREAD_ID: "thread-1",
+      }),
+      now,
+    });
+    expect(held.outcome).toBe("held");
+    expect((await checks(root))[0]).toMatchObject({
+      actor: "agent",
+      sessionDigest: sha256("thread-1"),
+      outcome: "held",
+    });
+  });
+
+  it("never takes LERVO_AGENT_ID alone for the agent", async () => {
+    const root = await repository();
+    const environment = agentEnvironment({
+      LERVO_AGENT_ID: agentId,
+      CLAUDE_CODE_SESSION_ID: session,
+    });
+    expect(
+      await checkKnowledgeAction({
+        workingDirectory: root,
+        action: "commit",
+        enforcementPoint: "git_hook",
+        environment,
+        now,
+      }),
+    ).toEqual({ outcome: "allowed", reason: null, recorded: true });
+    expect((await checks(root))[0]).toMatchObject({ actor: "unmanaged", outcome: "allowed" });
+    const acknowledged = io(root);
+    expect(await runKnowledgeAck(["--version", "0"], acknowledged.value, environment)).toBe(1);
+    expect(acknowledged.stderr.join("")).toContain("Only an agent session acknowledges");
   });
 });
 
@@ -489,6 +649,7 @@ describe("digests, not version numbers, once the store holds the rules", () => {
 
   it("holds nothing for a version that changes only rebuildable items, and holds a profile change", async () => {
     const root = await repository();
+    await launched();
     await inStore(root, async (storage) => {
       await write(storage, "1", 0, pathRule, "owner_rule", rule);
       storage.events.append({
@@ -533,7 +694,7 @@ describe("digests, not version numbers, once the store holds the rules", () => {
         workingDirectory: root,
         action: "commit",
         enforcementPoint: "git_hook",
-        environment: agentEnvironment,
+        environment: agentEnvironment(),
         now,
       });
     // v2 changed a skill only: the session's acknowledgement of v1 still holds.
