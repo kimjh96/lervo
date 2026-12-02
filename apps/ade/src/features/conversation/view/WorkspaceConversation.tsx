@@ -13,6 +13,7 @@ import { StandInConversation } from "../model/stand-in-conversation";
 import { turnSummarizer } from "../model/turn-summaries";
 import { startNotices } from "./StartNotice";
 import { ConversationPane } from "./ConversationPane";
+import { useConversationLine } from "./conversation-line";
 import { useLeadActivity } from "./lead-activity";
 import { useRoom } from "./room";
 
@@ -122,7 +123,16 @@ export function WorkspaceConversation(props: {
       throw failure;
     }
   };
-  const workingLine = room.workingLine(useLeadActivity({ sessionId, stopping }));
+  const lead = useLeadActivity({ sessionId, stopping });
+  const people = useConversationLine({
+    sessionId,
+    leadAgentId: useWorkspaceStore(
+      (store) =>
+        store.workspaces.find((candidate) => candidate.workspaceId === workspaceId)?.agentId ??
+        null,
+    ),
+  });
+  const line = people.lineAgents(lead);
   // Only a core that advertises `decoder.questions` shows choices and answers them, through a
   // session host that knows `session.answer`. A joined agent's question goes to its own session.
   const hostAnswers = useHostKnows("answers");
@@ -146,7 +156,8 @@ export function WorkspaceConversation(props: {
   return (
     <ConversationPane
       source={source}
-      working={workingLine}
+      line={line}
+      background={people.background}
       paused={room.pause}
       draftKey={workspaceId === null ? undefined : `reply:${workspaceId}`}
       waiting={starting ? intl.formatMessage({ id: "conversation.reply.starting" }) : undefined}

@@ -33,6 +33,16 @@
   min-height: calc(var(--type-meta-size) * var(--type-meta-line-height) + var(--space-12));
 }
 
+/* The turns on the working line, then the work left in the background, on one row. */
+.line {
+  display: flex;
+  gap: var(--space-6);
+  align-items: center;
+  min-width: 0;
+  font-size: var(--type-meta-size);
+  line-height: var(--type-meta-line-height);
+}
+
 /* The agents wait at the exchange budget: a still, quiet line in the working line's row. */
 .paused {
   margin: 0;

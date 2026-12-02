@@ -21,7 +21,6 @@ import {
 } from "./decisions";
 import { coalescedReload } from "./reloading";
 import { useWorkspaceStore } from "./store";
-import type { SessionActivity } from "./types";
 
 /** Formats a notification from the catalog. */
 export type NotificationText = (
@@ -141,7 +140,14 @@ function status(
   const previous = store.statuses[message.sessionId];
   useWorkspaceStore.setState({
     statuses: { ...store.statuses, [message.sessionId]: next },
-    activities: activitiesAfter(store.activities, message.sessionId, message.activity),
+    activities: keyedAfter(store.activities, message.sessionId, message.activity),
+    backgrounds: keyedAfter(
+      store.backgrounds,
+      message.sessionId,
+      message.background !== undefined && message.background.tasks.length > 0
+        ? message.background
+        : undefined,
+    ),
   });
   // A session the list does not know, such as an agent's that joined a conversation or one in a
   // conversation an agent started, refreshes the list once, which then names it.
@@ -170,20 +176,21 @@ function status(
 }
 
 /**
- * The activities after a session's status: its new activity, or none when the status carries none,
- * so a resting session never shows its last one. Unchanged activities stay the same object.
+ * A session's entry after its status: what the status carries, or none when it carries none, so a
+ * resting session never shows its last activity and a session whose work ended shows none. An
+ * unchanged record stays the same object, so nothing that reads it renders again.
  */
-function activitiesAfter(
-  activities: Readonly<Record<string, SessionActivity>>,
+function keyedAfter<Value>(
+  record: Readonly<Record<string, Value>>,
   sessionId: string,
-  activity: SessionActivity | undefined,
-): Readonly<Record<string, SessionActivity>> {
-  if (activity === undefined) {
-    if (!Object.hasOwn(activities, sessionId)) return activities;
-    const { [sessionId]: _cleared, ...rest } = activities;
+  value: Value | undefined,
+): Readonly<Record<string, Value>> {
+  if (value === undefined) {
+    if (!Object.hasOwn(record, sessionId)) return record;
+    const { [sessionId]: _cleared, ...rest } = record;
     return rest;
   }
-  return JSON.stringify(activities[sessionId]) === JSON.stringify(activity)
-    ? activities
-    : { ...activities, [sessionId]: activity };
+  return JSON.stringify(record[sessionId]) === JSON.stringify(value)
+    ? record
+    : { ...record, [sessionId]: value };
 }

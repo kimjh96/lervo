@@ -31,8 +31,15 @@
   border-color: var(--color-status-needs-you);
 }
 
-.ring[data-tone="working"]::after {
+.ring[data-tone="working"]::after,
+.ring[data-tone="background"]::after {
   border-color: var(--color-status-working);
+}
+
+/* Work an agent left running keeps the working ring, still at the breath's faintest: the turn
+   breathes, and what it left is quietly on. */
+.ring[data-shown][data-tone="background"]::after {
+  opacity: var(--motion-breathe-min-opacity);
 }
 
 /* Breathing starts once the ring has faded in, from full strength, so it never jumps. */
