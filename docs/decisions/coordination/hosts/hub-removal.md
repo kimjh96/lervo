@@ -4,7 +4,7 @@ Status: `proposed`
 As of: 2026-12-02, checked against `main` at `e6b82403c`
 Decision: [ADR-0694](0694-retire-the-hub-and-work-on-one-mac.md), step 7
 
-This list says what to do with everything that depends on the Hub. It starts from the step 1 list Sena posted on [#921](https://github.com/kimjh96/lervo/pull/921#issuecomment-7338934477). Every code row was checked again. The Mac and WSL rows are Sena's reports, not checked here.
+This list says what to do with everything that depends on the Hub. It starts from the step 1 list Sena posted on [#921](https://github.com/kimjh96/lervo/pull/921#issuecomment-7338934477) and [corrected](https://github.com/kimjh96/lervo/pull/921#issuecomment-7339018775). Every code row was checked again. The Mac and WSL rows are Sena's reports, not checked here.
 
 ## The short version
 
@@ -12,21 +12,23 @@ This list says what to do with everything that depends on the Hub. It starts fro
 - **7 more packages only serve commands that come from the Hub.** They are 86 files and 8,957 lines. Sena's list and the first scan did not mark them for removal.
 - **The hard part is not deleting. It is the Node.** Today a Node cannot start without a Hub.
 - **Nobody removes code yet.** Orin must accept this list, and Sena must report on #921 that the Hub is stopped.
-- **One command must ship before that.** See D1.
+- **lervo and argo both still use the Hub.** The Hub may stop only after both are detached.
+- **One command must ship before that**, for argo. See D1.
 
 ## Files
 
-| File                                                             | Rows                                                          |
-| ---------------------------------------------------------------- | ------------------------------------------------------------- |
-| [Packages to remove whole](hub-removal/packages.md)              | 9 Hub packages and 7 command packages                         |
-| [Packages that keep a local part](hub-removal/mixed-packages.md) | `sync`, `sync-contract`, `conversation-control` and others    |
-| [Schemas](hub-removal/schemas.md)                                | `packages/schemas`                                            |
-| [The Node](hub-removal/node.md)                                  | `apps/node-runtime`                                           |
-| [The CLI and the ADE](hub-removal/cli-and-ade.md)                | `apps/cli`, `packages/project`, `apps/ade`                    |
-| [The knowledge runtime](hub-removal/knowledge-runtime.md)        | `packages/repository-knowledge-runtime`                       |
-| [Build and release](hub-removal/build.md)                        | Scripts, CI, baselines, skill                                 |
-| [Documents](hub-removal/documents.md)                            | Specifications, guides, roadmap                               |
-| [Saved settings and upgrade](hub-removal/state-and-upgrade.md)   | Files on disk, the Mac and WSL, the upgrade from 0.80.0, argo |
+| File                                                             | Rows                                                       |
+| ---------------------------------------------------------------- | ---------------------------------------------------------- |
+| [Packages to remove whole](hub-removal/packages.md)              | 9 Hub packages and 7 command packages                      |
+| [Packages that keep a local part](hub-removal/mixed-packages.md) | `sync`, `sync-contract`, `conversation-control` and others |
+| [Schemas](hub-removal/schemas.md)                                | `packages/schemas`                                         |
+| [The Node](hub-removal/node.md)                                  | `apps/node-runtime`                                        |
+| [The CLI and the ADE](hub-removal/cli-and-ade.md)                | `apps/cli`, `packages/project`, `apps/ade`                 |
+| [The knowledge runtime](hub-removal/knowledge-runtime.md)        | `packages/repository-knowledge-runtime`                    |
+| [Build and release](hub-removal/build.md)                        | Scripts, CI, baselines, skill                              |
+| [Documents](hub-removal/documents.md)                            | Specifications, guides, roadmap                            |
+| [Saved settings](hub-removal/saved-settings.md)                  | Files on disk, the Mac and WSL                             |
+| [Upgrade from 0.80.0](hub-removal/upgrade.md)                    | lervo, argo, and the proof                                 |
 
 ## How to read a row
 
@@ -74,12 +76,12 @@ This list says what to do with everything that depends on the Hub. It starts fro
 
 ## The order
 
-| Step | Pull request                                              | Waits for                            |
-| ---- | --------------------------------------------------------- | ------------------------------------ |
-| 1    | This list                                                 | Orin                                 |
-| 2    | `node remove` (D1) and the ADE line (D9)                  | Orin for D1, the ADE reviewer for D9 |
-| 3    | Release with step 2. Sena detaches argo and stops the Hub | ADR-0694 steps 2 to 6                |
-| 4    | Code removal (ADR-0694 step 7)                            | Sena's report on #921                |
+| Step | Pull request                                                          | Waits for                                         |
+| ---- | --------------------------------------------------------------------- | ------------------------------------------------- |
+| 1    | This list                                                             | Orin                                              |
+| 2    | `node remove` (D1) and the ADE line (D9)                              | Orin for D1, the ADE reviewer for D9              |
+| 3    | Release with step 2. Sena detaches lervo and argo, then stops the Hub | ADR-0694 steps 2 to 6. lervo does not need step 2 |
+| 4    | Code removal (ADR-0694 step 7)                                        | Sena's report on #921                             |
 
 ## Can one pull request be reviewed?
 
@@ -114,7 +116,8 @@ Documents and `.changes` are not checked, because history names these packages. 
 1. Revert the pull request's merge, or install the last tag that shipped the Hub. After other work lands on top, use the tag. A revert may conflict by then.
 2. Sena starts the Hub from its backup.
 3. A removed Node comes back with `lervo repository node remove restore --write`.
-4. Run `lervo upgrade`. It finds the old settings (D3) and chooses Hub mode by itself.
+4. Put back any `config.json` and token that Sena moved. Both must return.
+5. Run `lervo upgrade`. It finds the old settings (D3) and chooses Hub mode by itself.
 
 Three things stay as they are after an undo:
 
@@ -122,7 +125,7 @@ Three things stay as they are after an undo:
 - Events written meanwhile are sent then. The Hub's position in the event chain is the starting point (`destination-reconciliation.ts`).
 - The Hub's data is as old as its backup.
 
-Steps 1 to 4 have not been tried. They are tried on a copy before the removal merges.
+Steps 1 to 5 have not been tried. They are tried on a copy before the removal merges.
 
 ## Open pull requests that overlap
 
