@@ -27,7 +27,9 @@ export type WorkRefusalCode =
   | "work_not_approved"
   | "work_worker_gone"
   | "work_same_worker"
-  | "work_no_turn";
+  | "work_no_turn"
+  | "work_own_review"
+  | "work_stopped";
 
 export type WorkMove =
   | { readonly ok: true; readonly itemId: string; readonly events: readonly WorkLedgerEvent[] }
@@ -129,11 +131,14 @@ export function callWaiting(
   turn: { readonly itemId: string | null; readonly agent: WorkAgent },
   problem = false,
 ): void {
+  const reviewed = ended.reviews === null ? undefined : draft.ledger.records.get(ended.reviews);
   const waiting = [...draft.ledger.records.values()].filter(
     (item) =>
       item.state === "open" &&
       item.result === null &&
-      (item.itemId === ended.parentId || item.after.includes(ended.itemId)),
+      (item.itemId === ended.parentId ||
+        item.itemId === reviewed?.parentId ||
+        item.after.includes(ended.itemId)),
   );
   for (const item of waiting) {
     const isParent = item.itemId === ended.parentId;

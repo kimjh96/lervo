@@ -9,6 +9,7 @@ import {
   type WorkLedger,
   type WorkParty,
 } from "./work-record.js";
+import { unapprovedBy } from "./work-record-approval.js";
 import { callWaiting, FRESH, moveUp, WorkDraft, type WorkMove } from "./work-record-draft.js";
 
 /** ADR-0700: what the owner's message, a turn's end, and a party that is gone do to records. */
@@ -57,7 +58,7 @@ export function ownerWrote(
       payload: { agentId, workspaceId, reason: null, until: null },
     });
   }
-  const asNew = { ...FRESH, question: false, stopped: false };
+  const asNew = { ...FRESH, question: false, stopped: null };
   const root = [...draft.ledger.records.values()].find(
     (item) =>
       item.state === "open" &&
@@ -79,6 +80,7 @@ export function ownerWrote(
       result: null,
       urgent: false,
       reviews: null,
+      verdicts: [],
       createdAt: input.now,
     });
   else
@@ -100,7 +102,7 @@ export function ownerWrote(
 function leaveToOwner(draft: WorkDraft, agent: WorkAgent): void {
   for (const item of draft.ledger.records.values())
     if (item.state === "open" && sameParty(item.with, agent))
-      draft.change(item.itemId, "stopped", { with: OWNER, stopped: true, urgent: false });
+      draft.change(item.itemId, "stopped", { with: OWNER, stopped: agent, urgent: false });
 }
 
 /** The owner pressed stop, with or without a turn running. */
@@ -126,11 +128,14 @@ function accept(draft: WorkDraft, end: WorkTurnEnd): void {
     if (!sameParty(item.with, end.agent)) continue;
     // Its requester would not have it, so silence of whoever it went up to does not accept it.
     if (item.sentBack !== null && !sameParty(item.with, item.requester)) continue;
+    if (unapprovedBy(draft.ledger, item, item.result.commit).length > 0) continue;
     callWaiting(draft, draft.change(itemId, "closed", { state: "done" }), end);
   }
 }
 
 function limited(draft: WorkDraft, agent: WorkAgent, itemId: string, until: string | null): void {
+  // Only the owner's word ends the owner's stop.
+  if (draft.ledger.holds.get(partyKey(agent))?.reason === "stopped") return;
   const { agentId, workspaceId } = agent;
   draft.add({
     type: "plan.work.held",

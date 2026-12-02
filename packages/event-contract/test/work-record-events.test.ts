@@ -28,8 +28,9 @@ const record = {
   sentBack: null,
   question: false,
   urgent: false,
-  stopped: false,
+  stopped: null,
   reviews: null,
+  verdicts: [],
   callRevision: 1,
   createdAt: at,
 };

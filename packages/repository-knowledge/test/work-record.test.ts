@@ -299,8 +299,15 @@ describe("questions and reviews (ADR-0700)", () => {
     const review = room.review(juno, orin, work, work);
     room.done(orin, review, first, "approve");
     room.end(juno, work, { changedFiles: true });
-    expect(room.done(juno, work, second)).toMatchObject({ code: "work_not_approved" });
-    expect(room.done(juno, work, first).ok).toBe(true);
+    room.done(juno, work, second);
+    room.calls();
+    room.end(yuna, root);
+    expect(room.record(work).state).toBe("open");
+    room.send(yuna, work);
+    room.done(juno, work, first);
+    room.calls();
+    room.end(yuna, root);
+    expect(room.record(work).state).toBe("done");
   });
 
   it("sends work back and forth between two workers at most once with nothing new", () => {
@@ -327,7 +334,7 @@ describe("the owner's stop and usage limits (ADR-0700)", () => {
   it("starts nothing for a stopped agent in that conversation until the owner writes there", () => {
     const { room, root, work } = stopped();
     room.end(juno, work, { ending: { kind: "stopped" } });
-    expect(room.record(work)).toMatchObject({ with: OWNER, stopped: true });
+    expect(room.record(work)).toMatchObject({ with: OWNER, stopped: juno });
     expect(room.calls()).toEqual([]);
     room.given(yuna, juno, root, "later");
     expect(room.calls()).toEqual([]);

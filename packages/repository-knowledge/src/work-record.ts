@@ -56,10 +56,20 @@ export interface WorkRecord {
   readonly question: boolean;
   /** A problem below, or the owner's word: its worker is called although it waits for work. */
   readonly urgent: boolean;
-  /** The owner stopped it: only the turn the owner's next message starts may take it up again. */
-  readonly stopped: boolean;
+  /**
+   * Whose move it was when the owner stopped it: only a turn the owner's next message starts may
+   * take it up again.
+   */
+  readonly stopped: WorkAgent | null;
   /** The record whose result this one reviews. */
   readonly reviews: string | null;
+  /** Every verdict this review gave; one stays also when the review is sent back or dropped. */
+  readonly verdicts: readonly {
+    readonly by: WorkAgent;
+    readonly verdict: WorkVerdict;
+    readonly commit: string | null;
+    readonly at: string;
+  }[];
   /** The latest revision that calls whoever has the move. */
   readonly callRevision: number;
   readonly createdAt: string;
@@ -229,12 +239,19 @@ export function childrenOf(ledger: WorkLedger, itemId: string): WorkRecord[] {
   return [...ledger.records.values()].filter((item) => item.parentId === itemId);
 }
 
-/** The work under the record, and what must end before it. */
+/** The work under the record, the reviews of that work, and what must end before the record. */
 function linkedTo(ledger: WorkLedger, record: WorkRecord): WorkRecord[] {
   const first = record.after
     .map((itemId) => ledger.records.get(itemId))
     .filter((item): item is WorkRecord => item !== undefined);
-  return [...new Set([...childrenOf(ledger, record.itemId), ...first])];
+  const under = childrenOf(ledger, record.itemId);
+  const reviewed = new Set(
+    under.filter(({ state }) => state === "open").map((item) => item.itemId),
+  );
+  const reviews = [...ledger.records.values()].filter(
+    (item) => item.reviews !== null && reviewed.has(item.reviews),
+  );
+  return [...new Set([...under, ...reviews, ...first])];
 }
 
 /** What the record still waits for. */

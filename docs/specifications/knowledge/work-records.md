@@ -9,12 +9,13 @@ The contract of [ADR-0700](../../decisions/coordination/work-records/0700-call-a
 
 All at the next event schema version.
 
-| Event               | Fields                                                             | What fails without it                                  |
-| ------------------- | ------------------------------------------------------------------ | ------------------------------------------------------ |
-| `plan.work.changed` | `record` (all its fields), `cause`, `occurredAt`                   | There is no record                                     |
-| `plan.work.called`  | `itemId`, `revision`, `providerSessionDigest`, `occurredAt`        | A restart cannot tell which calls were delivered       |
-| `plan.work.held`    | `agentId`, `workspaceId`, `reason`, `until`, `occurredAt`          | Work given to a stopped agent later would start anyway |
-| `plan.work.adopted` | What was read and written, by kind, and digests of the old sources | Nobody can tell whether the old records have moved     |
+| Event                   | Fields                                                             | What fails without it                                  |
+| ----------------------- | ------------------------------------------------------------------ | ------------------------------------------------------ |
+| `plan.work.changed`     | `record` (all its fields), `cause`, `by`, `occurredAt`             | There is no record                                     |
+| `plan.work.called`      | `itemId`, `revision`, `providerSessionDigest`, `occurredAt`        | A restart cannot tell which calls were delivered       |
+| `plan.work.undelivered` | `itemId`, `revision`, `code`, `occurredAt`                         | A turn that cannot start is started again without end  |
+| `plan.work.held`        | `agentId`, `workspaceId`, `reason`, `until`, `occurredAt`          | Work given to a stopped agent later would start anyway |
+| `plan.work.adopted`     | What was read and written, by kind, and digests of the old sources | Nobody can tell whether the old records have moved     |
 
 `cause` is `assigned`, `added` (an owner message joined it), `done`, `asked`, `answered`, `returned`, `again` (once more), `up`, `ready` (what it waited for ended), `problem`, `stopped` (by the owner), `limited`, `handed`, `dropped`, `gone` (a party was removed), or `closed`. A record keeps its `parentId`, the record it was assigned under, because that says who stands above it. Closing writes `plan.item.closed` with the change itself as its evidence, so no commit or release is asked for. `agent.commitment.*`, `room.mention.*`, and `room.exchange.*` stay readable and are no longer written.
 
