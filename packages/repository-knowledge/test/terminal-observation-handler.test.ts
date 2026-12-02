@@ -112,6 +112,19 @@ describe("the retired observation handler in a repository's settings (ADR-0700)"
     expect(remove(settings)).toEqual({ content: settings, left: ["PostToolUse"] });
   });
 
+  it.each([
+    ["cut short after the handler", (text: string) => text.slice(0, -1)],
+    ["cut short inside another event", (text: string) => text.slice(0, text.indexOf("keep") + 2)],
+    ["followed by other text", (text: string) => `${text}}`],
+  ])("leaves settings %s unchanged, byte for byte", (_what, broken) => {
+    const whole = JSON.stringify({
+      hooks: { PostToolUse: [group({ type: "command", command })], Stop: [], other: "keep" },
+    });
+    const settings = broken(whole);
+    expect(settings).not.toBe(whole);
+    expect(remove(settings)).toEqual({ content: settings, left: [] });
+  });
+
   it("leaves settings without the handler unchanged, byte for byte", () => {
     const settings = '{\n  // mine\n  "hooks": { "PostToolUse": [] },\n}\n';
     expect(remove(settings)).toEqual({ content: settings, left: [] });
