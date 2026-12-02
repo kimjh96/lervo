@@ -13,7 +13,6 @@ import {
   pendingSendsPath,
   recordOwnerTurn,
   recordPendingSend,
-  SELF_SEND_CHAIN_LIMIT,
   type PendingSend,
 } from "../src/room-sends.js";
 import { sendToConversation } from "../src/workspace-agent-send.js";
@@ -94,91 +93,209 @@ describe("work sent to another conversation", () => {
     expect(contents.join("\n")).toContain("the only copy");
   });
 
-  it("point 4: settles a send only once its session was written to", async () => {
-    const settled: string[] = [];
-    const tasks: Promise<void>[] = [];
-    const send: PendingSend = { ...request, sendId: "snd_1", preparedAt: at.toISOString() };
+  it("point 5: sends at once cannot share the last place under the hourly limit", async () => {
+    for (let index = 1; index < AGENT_SENDS_PER_HOUR; index += 1)
+      await recordPendingSend(path, request, at);
+    const recorded = await Promise.all(
+      Array.from({ length: 4 }, () => recordPendingSend(path, request, at)),
+    );
+    const held = recorded.map((send) => (send as { held?: { reason: string } } | null)?.held);
+    // All four are kept; one takes the last place.
+    expect(recorded).not.toContain(null);
+    expect(held.filter((hold) => hold === undefined)).toHaveLength(1);
+    expect(held.filter((hold) => hold?.reason === "hour")).toHaveLength(3);
+  });
+
+  describe("until the provider has it", () => {
     const tool: HostedDecodedEvent = {
       kind: "item",
       content: { kind: "tool_activity", name: "Bash", status: "succeeded", calls: 1 },
       createdAtMs: 1,
     };
-    let waiting: PendingSend[] = [];
-    const link = new RoomLink(
-      () =>
-        Promise.resolve({
-          workspaceId: "wsp_main",
-          projectId: "prj_1",
-          agentId: "agt_bora",
-          team: [
-            { agentId: "agt_bora", displayName: "Bora", roleName: "Product Owner" },
-            { agentId: "agt_mach", displayName: "Machining", roleName: "Developer" },
-          ],
-          sessions: new Map([["agt_bora", "s-bora"]]),
-        }),
-      (task) => void tasks.push(task),
-      () => Promise.resolve([]),
-      undefined,
-      undefined,
-      undefined,
-      {
-        load: () => Promise.resolve(waiting),
-        settle: (sendId) => {
+    const ended: HostedDecodedEvent = { kind: "status", event: "turn_finished" };
+    const send = (number: number, text: string): PendingSend => ({
+      ...request,
+      text,
+      sendId: `snd_${number}`,
+      preparedAt: at.toISOString(),
+    });
+
+    /** A room where Bora works in `s-bora` and the recipient in `s-mach`, over `waiting`. */
+    async function room(waiting: PendingSend[], lead = () => ["agt_mach", "s-mach"]) {
+      const settled: string[] = [];
+      const tasks: Promise<void>[] = [];
+      const sends = {
+        load: () =>
+          Promise.resolve(waiting.filter((candidate) => !settled.includes(candidate.sendId))),
+        settle: (sendId: string) => {
           settled.push(sendId);
           return Promise.resolve();
         },
-      },
-    );
-    link.opened("d1", "s-bora", true);
-    link.opened("d2", "s-mach", true);
-    await Promise.all(tasks.splice(0));
-    waiting = [send];
-    link.output("d1", "s-bora", [tool]);
-    await Promise.all(tasks.splice(0));
-    const handed = link.output("d1", "s-bora", [{ kind: "status", event: "turn_finished" }]);
-    const delivery = handed.deliveries?.[0];
-    expect(delivery?.sessionId).toBe("s-mach");
-    await Promise.all(tasks.splice(0));
-    // Handed to the session host only: nobody knows yet that the session received it.
-    expect(settled).toEqual([]);
-    link.sent("d2", "s-mach", delivery?.deliveryId, []);
-    await Promise.all(tasks.splice(0));
-    expect(settled).toEqual(["snd_1"]);
+        // Who leads the conversation now, found again at each offer.
+        recipient: () => {
+          const [agentId, sessionId] = lead();
+          return Promise.resolve({ agentId, sessionId });
+        },
+      };
+      const link = new RoomLink(
+        () =>
+          Promise.resolve({
+            workspaceId: "wsp_main",
+            projectId: "prj_1",
+            agentId: "agt_bora",
+            team: [
+              { agentId: "agt_bora", displayName: "Bora", roleName: "Product Owner" },
+              { agentId: "agt_mach", displayName: "Machining", roleName: "Developer" },
+            ],
+            sessions: new Map([["agt_bora", "s-bora"]]),
+          }),
+        (task) => void tasks.push(task),
+        () => Promise.resolve([]),
+        undefined,
+        undefined,
+        undefined,
+        sends,
+      );
+      const idle = async () => {
+        while (tasks.length > 0) await Promise.all(tasks.splice(0));
+      };
+      link.opened("d1", "s-bora", true);
+      link.opened("d2", "s-mach", true);
+      await idle();
+      link.output("d1", "s-bora", [tool]);
+      await idle();
+      /** Ends a turn of Bora's and answers what that and the answer after it carried. */
+      const offered = async () => {
+        const answers = [link.output("d1", "s-bora", [ended])];
+        await idle();
+        answers.push(link.output("d1", "s-bora", [tool]));
+        await idle();
+        return answers.flatMap((answer) => answer.deliveries ?? []);
+      };
+      return { link, idle, offered, settled };
+    }
+
+    it("point 4: settles a send only once the provider shows it has it", async () => {
+      const { link, idle, offered, settled } = await room([send(1, "Review step 1.")]);
+      const [delivery] = await offered();
+      expect(delivery?.sessionId).toBe("s-mach");
+      expect(settled).toEqual([]);
+      link.sent("d2", "s-mach", delivery?.deliveryId, []);
+      await idle();
+      // The session host asked for the bytes. Nothing is written yet.
+      expect(settled).toEqual([]);
+      link.output("d2", "s-mach", [tool]);
+      await idle();
+      expect(settled).toEqual(["snd_1"]);
+    });
+
+    it("keeps a send whose write failed after decoder.send", async () => {
+      const { link, idle, offered, settled } = await room([send(1, "Review step 1.")]);
+      const [delivery] = await offered();
+      link.sent("d2", "s-mach", delivery?.deliveryId, []);
+      link.closed("d2", "s-mach");
+      await idle();
+      expect(settled).toEqual([]);
+    });
+
+    it("sends 13 held sends in full, over more than one batch", async () => {
+      const texts = Array.from({ length: 13 }, (_, number) => `Step ${number}: ${"x".repeat(20)}.`);
+      const { link, idle, offered, settled } = await room(
+        texts.map((text, number) => send(number, text)),
+      );
+      const first = await offered();
+      expect(first).toHaveLength(1);
+      const carried = texts.filter((text) => first[0]?.text.includes(text));
+      // The oldest go first, so a later batch never holds older work.
+      expect(carried).toEqual(texts.slice(0, 12));
+      link.sent("d2", "s-mach", first[0]?.deliveryId, []);
+      link.output("d2", "s-mach", [tool, ended]);
+      await idle();
+      expect(settled).toHaveLength(12);
+      const second = await offered();
+      expect(second.map((delivery) => delivery.text).join()).toContain(texts[12]);
+    });
+
+    it("offers no delivery over 65,536 characters, and keeps the message", async () => {
+      const { offered, settled } = await room([send(1, "x".repeat(200_000))]);
+      const deliveries = await offered();
+      expect(deliveries.length).toBeGreaterThan(0);
+      for (const delivery of deliveries) expect(delivery.text.length).toBeLessThanOrEqual(65_536);
+      expect(settled).toEqual([]);
+    });
+
+    it("sends to the lead the conversation has at release", async () => {
+      const { offered } = await room([send(1, "Review step 1.")], () => ["agt_new", "s-new"]);
+      expect(await offered()).toMatchObject([{ agentId: "agt_new", sessionId: "s-new" }]);
+    });
+
+    it("offers a batch again unchanged after a new send arrives", async () => {
+      vi.useFakeTimers({ toFake: ["Date"], now: at });
+      try {
+        const waiting = [send(1, "Review step 1.")];
+        const { offered } = await room(waiting);
+        const [first] = await offered();
+        waiting.push(send(2, "Then step 2."));
+        vi.setSystemTime(later(6 * 60_000));
+        const again = (await offered()).filter(
+          (delivery) => delivery.deliveryId === first?.deliveryId,
+        );
+        expect(again.map((delivery) => delivery.text)).toEqual([first?.text]);
+        expect(again).toHaveLength(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 
   describe("between one agent's own conversations", () => {
-    const from = (conversation: string): NodeJS.ProcessEnv => ({
-      ...environment,
-      LERVO_AGENT_ID: "agt_mach",
-      LERVO_CONVERSATION_ID: conversation,
-    });
-    const work = (workspaceId: string) => ({ workspaceId, from: "agt_mach", text: "Go on." });
-    const queuedStatuses = async () => {
-      const results = [
-        await sendToConversation(work("wsp_b"), from("wsp_a"), at),
-        await sendToConversation(work("wsp_a"), from("wsp_b"), at),
-      ];
-      return results.map((result) => result.status);
+    const go = async (from: string, to: string) => {
+      const result = await sendToConversation(
+        { workspaceId: to, from: "agt_mach", text: "Go on." },
+        { ...environment, LERVO_AGENT_ID: "agt_mach", LERVO_CONVERSATION_ID: from },
+        at,
+      );
+      return result.status as string;
     };
 
-    it("point 1: records a send past the loop limit instead of refusing it", async () => {
-      expect(await queuedStatuses()).toEqual(["queued", "queued"]);
-      await sendToConversation(work("wsp_b"), from("wsp_a"), at);
-      await expect(sendToConversation(work("wsp_a"), from("wsp_b"), at)).resolves.toMatchObject({
-        status: "held",
-      });
+    it("point 1: queues a fourth send in a row", async () => {
+      const sent = [];
+      for (const [from, to] of [
+        ["a", "b"],
+        ["b", "a"],
+        ["a", "b"],
+        ["b", "a"],
+      ] as const)
+        sent.push(await go(`wsp_${from}`, `wsp_${to}`));
+      expect(sent).toEqual(Array(4).fill("queued"));
     });
 
-    it("point 5: two sends at once cannot both pass the last place under the limit", async () => {
-      expect(await queuedStatuses()).toEqual(["queued", "queued"]);
-      expect(SELF_SEND_CHAIN_LIMIT).toBe(3);
-      const results = await Promise.allSettled(
-        Array.from({ length: 4 }, () => sendToConversation(work("wsp_b"), from("wsp_a"), at)),
-      );
-      const passed = results.filter(
-        (result) => result.status === "fulfilled" && result.value.status === "queued",
-      );
-      expect(passed).toHaveLength(1);
+    it("queues handoffs to many conversations whose answers came back", async () => {
+      const sent = [];
+      for (const to of ["b", "c", "d", "e"])
+        sent.push(await go("wsp_a", `wsp_${to}`), await go(`wsp_${to}`, "wsp_a"));
+      expect(sent).toEqual(Array(8).fill("queued"));
+    });
+
+    it("queues corrections the other conversation has not answered", async () => {
+      const sent = [];
+      for (let index = 0; index < 10; index += 1) sent.push(await go("wsp_a", "wsp_b"));
+      expect(sent).toEqual(Array(10).fill("queued"));
+    });
+
+    it.each([
+      { cycle: ["a", "b"], goOut: 8 },
+      { cycle: ["a", "b", "c"], goOut: 9 },
+    ])("holds a cycle of $cycle.length after $goOut sends", async ({ cycle, goOut }) => {
+      const sent = [];
+      for (let index = 0; index <= goOut; index += 1)
+        sent.push(
+          await go(
+            `wsp_${cycle[index % cycle.length]}`,
+            `wsp_${cycle[(index + 1) % cycle.length]}`,
+          ),
+        );
+      expect(sent).toEqual([...Array(goOut).fill("queued"), "held"]);
     });
   });
 });

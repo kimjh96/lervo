@@ -9,91 +9,122 @@ Follows: ADR-0697 in pull request 943 (hold, never drop), which is not in `main`
 
 `lervo workspace send` gives work to another conversation. On 2026-12-02 its loop limit refused work that the main conversation sent to its sub-conversations. The limit counts three sends in a row, in any direction. So three sends from a parent to its children count as a loop, even when no child has sent anything back.
 
-A refusal is one of six ways a send can be lost or stopped today:
+A send can be lost or stopped in these ways today:
 
-| What happens                                       | Result                                                                |
-| -------------------------------------------------- | --------------------------------------------------------------------- |
-| A send is over the hourly limit or the loop limit  | It is refused                                                         |
-| A 17th send waits                                  | The oldest is deleted                                                 |
-| A send waits longer than an hour                   | It is ignored, and deleted at the next write                          |
-| The file cannot be read, or one entry is malformed | The next write replaces it, and what could not be read is lost        |
-| The core hands a send to the session host          | It is deleted before anyone knows that the session received it        |
-| Two sends run at the same time                     | Both can pass the loop limit, because the check runs outside the lock |
+| What happens                                       | Result                                                                 |
+| -------------------------------------------------- | ---------------------------------------------------------------------- |
+| A send is over the hourly limit or the loop limit  | It is refused                                                          |
+| A 17th send waits                                  | The oldest is deleted                                                  |
+| A send waits longer than an hour                   | It is ignored, and deleted at the next write                           |
+| The file cannot be read, or one entry is malformed | The next write replaces it, and what could not be read is lost         |
+| The core hands a send to the session host          | It is deleted before anyone knows that the session received it         |
+| Two sends run at the same time                     | Both can pass the loop limit, because the check runs outside the lock  |
+| A send to a busy session joins the waited batch    | Past 12 messages or 32 KiB, its text is cut from the batch             |
+| A send is longer than 65,536 characters            | The session host rejects the answer that carries it, and the link ends |
 
 ## Decision
 
 ### Record first
 
-- The command always records the send. The limit check and the write happen under one lock.
-- It answers `queued`, or `held` with a `reason` (`hour` or `loop`) and `expectedAt`.
-- It still fails when the request itself is invalid (wrong caller, no lead, its own conversation) or when the send could not be written to disk. It never fails because of a limit.
+- A limit never refuses a send. The limit check and the write happen under one lock.
+- The command answers `queued`, or `held` with a `reason` (`hour` or `loop`) and `notBefore`. `notBefore` is not a promise: on a quiet host the send goes out later than that.
+- The command still fails when the request is invalid, as today, or when the send could not be stored.
 
-### Keep until received
+### One file per message
 
-- Each send gets one delivery ID when it is recorded, and keeps it.
-- A send leaves the store only when the session host reports, by `decoder.send` with that delivery ID, that it is writing the send to the session.
-- A send that was handed over and not reported is offered again with the same ID, after 5 minutes and then up to an hour apart. The session host already ignores an ID that a session took, so a repeat does not reach the agent twice.
-- One gap remains. If the core and the session host both end between the write and the store's update, the agent can receive that send twice. This ADR chooses twice over never.
-- A delivery that falls out of the core's in-memory list of 256 (`RECOVERED_KEPT`) is offered again in the same way.
-- A send whose sender's turn never ends goes out an hour after it was recorded.
-- A send to a conversation that was retired goes back to its sender with its text. If the sender has no session either, it stays in the store and in attention.
+- A new directory, `room-sends/`, replaces `room-sends.json`. Each message has its own file with its text and what is needed to deliver it. `index.json` holds only metadata.
+- The message file is written before the index. After a send is received, the index entry is removed before the file.
+- An index that cannot be read is renamed and kept, attention shows it, and a new one is built from the message files. A message file that cannot be read is kept, attention shows it, and the others go on. If the index cannot be renamed, nothing is overwritten and the command fails with `conversation_sends_unreadable`.
+- Nothing is merged into a count, and nothing is deleted for its age. At 1,024 waiting messages or 256 MiB, measured as bytes on disk, the host has a runaway sender, not a busy team. The command then fails with `conversation_send_not_stored`, so the sender knows at once. Attention shows the store from half of that.
 
-### When a held send goes out
+### Keep until the provider has it
 
-- **`hour`:** at most 24 turns of work go out for one agent in any hour. A held send goes out when the window slides. Everything due for one recipient goes out together and uses one place.
-- **`loop`:** it goes out when the owner speaks in, or another agent sends into, a conversation of the run. Otherwise it goes out when its wait ends.
-- A newer send never passes an older held one to the same recipient. It joins that hold.
-- Everything due for one recipient is one batch, newest first. It uses the waited batch that `main` already has, and each message is marked "Held N min."
+- `decoder.send` proves nothing: it comes before the write, and the write can fail. A send is removed only when the provider itself shows that it received that delivery.
+  - Claude Code repeats each message it receives (`--replay-user-messages`). The adapter reports that repeat, and the core compares it with the delivery's digest.
+  - A provider that repeats nothing counts as having received the delivery at the first agent message, tool call, or question after it on the same decoder. A notice, or a report of background work, does not count.
+- If the decoder closes first, the send stays.
+- An unreceived delivery is offered again with the same ID: after 5 minutes, then 10, 20, and 40, then every hour. The session host ignores an ID that a session already took, so a repeat does not reach the agent twice.
+- The session host also ignores an ID when the core's answer to `decoder.send` timed out, although nothing was written. The send then stays in the store and in attention until the session host forgets that ID. `pli_bdf03617` fixes this.
+- A send can arrive twice: when the core and the session host both end before the removal is written, or when an old core handed it over during an upgrade. This ADR chooses twice over never.
+
+### Batches
+
+- A batch is everything due for one recipient that fits in full: at most 12 messages, 32 KiB of message text, and 65,536 characters in all. One message over 32 KiB goes alone. No text is cut.
+- The oldest due messages go in the first batch, newest first within it, so a later batch never holds older work than an earlier one. The rest wait for the next batch.
+- A batch's ID, members, text, and order are saved before it is offered, and never change. A new send goes into a later batch.
+- One batch per recipient waits for its receipt. After an hour without one, the next batch goes too, and says that an earlier one was not confirmed.
+- Each message says who sent it, from which conversation, and "Held N min." Each message from the lead's own other conversation keeps its instruction to send the result back with `lervo workspace send`.
+- A batch carries `members`, even for one message, so the busy-session hold of #885 leaves it whole.
+
+### Recipient
+
+- The lead and its session are found again at each release and each new offer, so work follows a conversation to its new lead.
+- **The lead is paused:** the send waits until the agent is active again. Attention shows it.
+- **The lead is retired, and the conversation has another lead:** the new lead receives it.
+- **The conversation is retired, or it has no lead:** the send goes back to the sender's conversation with its text. If that is gone too, the send stays in the store, and attention shows it.
+
+### Messages over 65,536 characters
+
+- The text is written to `.lervo/state/room-sends/<sendId>.md` in the recipient's worktree, which Git ignores and any session of that worktree can read. The delivery names the file and tells the agent to read it before it acts.
+- The file stays for 7 days after the message was received. It is also removed with the worktree.
+- If the file cannot be written there, the text is split. Each part is its own delivery, in order, marked "Part 2 of 5. Wait for the last part before you act."
+- Every delivery is measured whole, with Lervo's own lines, before it is offered.
+
+### When a send goes out
+
+- **Not held:** when the sender's turn ends, or an hour after it was recorded when that end was never seen.
+- **`hour`:** at most 24 turns of work go out for one sender in an hour. A batch takes one place of each sender in it. A sender's new send never goes ahead of its own older `hour` sends. One sender's hold never delays another sender's message.
+- **`loop`:** when the owner speaks in, or another agent sends into, a conversation of the run, or after one hour. A newer send of the same sender to the same recipient joins the hold. Its sends to other conversations are not affected.
 
 ### What counts as a loop
 
-- A send's depth is one more than the deepest send of the run that reached the conversation it comes from. So `A` to `B` is 1, the answer is 2, and the next is 3.
-- Any number of sends from a parent to its children stay at the parent's depth. So handing out work from one parent cannot reach the limit by itself.
-- A send deeper than 6 is held. Six matches ADR-0697's streak.
-- The first wait is one hour. It doubles each time the same run is held again, up to 24 hours. Time alone never ends the run while it is active, so a loop slows down and does not restart each hour. A run ends when the owner speaks, another agent sends into it, or nothing is sent in it for 24 hours.
-- Each message released by time says: "Lervo held this as a loop (time N). If nothing changed, do not send it back."
-- While a run holds a send, attention shows it, with the agent, the conversations, the number of holds, and the next release. It is Lervo debt and needs nothing from the owner.
-- ADR-0697's evidence of progress is not used here yet, because it is still being rewritten. Once it is in `main`, a commit or a push by the sender can start a new run. This is a follow-up.
+- It concerns sends between conversations that one agent leads, as today.
+- `A` to `B` is a repeat only if `B` has sent something in the run since the last `A` to `B`. A first handoff never counts. A correction that `B` has not answered never counts.
+- The first 6 repeats of a run go out. Each repeat after that is held, for one hour each. A send that is no repeat is never held as a loop.
+- A queued send counts in the run when it is recorded. A held send counts when it is released.
+- Two conversations that answer each other are held at their 9th send. A cycle `A` to `B` to `C` to `A` is held at its 10th.
+- A run ends when the owner speaks in it, another agent sends into it, or it has had no sends for an hour. Time a send spends held does not count toward that hour.
+- A held loop goes on at one message an hour at most. Attention shows it from the first hold, with the agent, the conversations, and the number of holds. It is Lervo debt and waits for no one. Each message released by time says: "Lervo held this as a loop (hold N). If nothing changed, do not send it back."
+- The wait does not grow. A longer wait needs ADR-0697's evidence of progress, or it would slow real work (`pli_5907f00c`).
 
-### At the bound
+### Failed offers
 
-- A recipient keeps 64 sends in full. The host keeps 128, and 8 MiB of text.
-- Past that, the oldest merge into a count per recipient and sender. The recipient reads "And N older messages from X were held and only counted. Ask them to repeat what you need." The sender's next `send` answer says which of its sends were counted. Attention shows the count.
+- The core checks the recipient first, so an offer that must fail never reaches the session host.
+- Any other failure should show once, in the sender's conversation. Today the session host shows it in whichever session carried the offer, at each offer. The session host part changes that. Until then the growing wait between offers limits how often the line shows.
 
-### A file that cannot be read
+### Upgrade and rollback
 
-- It is renamed beside the store, as `room-routing.json` is, and attention shows it. If it cannot be renamed, nothing is written and the command fails with `conversation_sends_unreadable`.
-- A malformed entry is copied to a file set aside, and the other entries go on.
-
-### The store is a new file
-
-- The store becomes `room-sends-v2.json`. Older CLI versions rewrite `room-sends.json` whole and delete entries over an hour old and past 16. During an upgrade, or after a rollback, that would delete held sends.
-- The new CLI moves what it finds in `room-sends.json` into the new file. It writes the new file before it removes anything from the old one, and the send IDs make a repeat harmless.
+- The new core copies each entry of `room-sends.json` into `room-sends/`, and removes it from the old file after the copy is written. It keeps doing so while an old CLI may still write there. It counts old entries of the past hour toward the limits.
+- An old core may have handed over a copied entry under another delivery ID. That send can arrive twice.
+- An old core never reads `room-sends/`. A send that the new CLI records while an old core runs waits for the new core, and can wait an hour, because the new core did not see the sender's turn end.
+- After a rollback, the messages stay in `room-sends/` until a newer CLI runs again.
 
 ### A quiet host
 
-Timers alone are not enough. The core can give the session host a delivery only in the answer to a decoder request. When no session writes anything, there is no such answer, so nothing goes out. Event resume and recovered deliveries have the same gap today. The core cannot push an unknown message either: the session host ends the link on a message it does not know.
+The core can give the session host a delivery only in the answer to a decoder request. When no session writes, nothing goes out, even with a timer. The core cannot push a message that the session host does not know, because the host then ends the link.
 
-- **This change (CLI):** the core checks what is due on every decoder answer and on a timer. What the timer finds waits for the next answer.
-- **The session host and protocol change that closes the gap:** the core advertises `deliveries.watch`. A session host that asks for it receives `core.deliveries` when something is due, with no decoder request. It belongs to the ADE Engineer.
-- **Until that ships:** a held send on a fully quiet host goes out when any session next writes. It is kept, and it can be late. `pli_90aa3fbe` stays open until both parts are in `main`.
+- **CLI part:** the core checks what is due on every decoder answer and on a timer. What the timer finds waits for the next answer. A send that is 5 minutes past `notBefore` shows in attention as overdue.
+- **Session host part (`pli_18a65535`, with `pli_bdf03617`):** the core advertises `deliveries.watch`. A session host that asks for it receives `core.deliveries` when something is due.
+- They are separate pull requests, and both ship in CLI release 2. `pli_90aa3fbe` stays open until both are in `main`.
 
 ## State, events, privacy, and failure meaning
 
-- **State:** `room-sends-v2.json`, mode 0600, on this host only. A send holds its ID, delivery ID, target conversation, lead and session, title, sender ID, sender name and role, source conversation, text, and times, plus the held reason and due time while held, and the offer count once offered. A run holds agent IDs, conversation IDs, depths, times, and its hold count. Counts hold IDs and numbers.
-- **Privacy:** the text stays in the store until the session receives it, as today, now longer than an hour when held. It is never put in an event, in attention, or in a log.
-- **Events:** none are new. The existing `room.mention.delivered` is recorded on delivery.
-- **Room line:** `work_held`, in the sender's conversation, with the title, reason, and expected time.
-- **Attention:** `room_sends_held` (Lervo debt), `room_sends_unreadable` (the owner removes the file once seen), `room_send_undeliverable` (no session of the target or the sender).
-- **Failure codes:** `conversation_sends_unreadable` and `conversation_send_not_stored` (the send is not recorded, so the caller must send it again). `conversation_send_limited` and `conversation_send_loop_limited` are no longer produced.
+- **State:** `room-sends/`, directory mode 0700 and files 0600, on this host only.
+  - A message file: send ID, target conversation, title, sender's ID, name, and role, source conversation and relation, text, and time.
+  - The index, per send: state (`queued`, `held`, `offered`), reason, `notBefore`, batch, offers made, and file sizes. Per batch: delivery ID, members, and digest, with its text in its own file. Per run: agent and conversation IDs, send times, and hold count.
+- **Privacy:** the text stays in the message and batch files until the provider has it, and a long message for 7 days in the recipient's worktree. It is never in an event, in attention, or in a log.
+- **Events:** none are new.
+- **Room line:** `work_held`, in the sender's conversation, with the title, reason, and `notBefore`.
+- **Attention:** `room_sends_held` (a loop, an overdue or unconfirmed send, a paused lead, or a store half full; Lervo debt), `room_sends_unreadable` (a file set aside; the owner removes it once seen), and `room_send_undeliverable` (nowhere to deliver or return it).
+- **Failure codes:** `conversation_send_not_stored` and `conversation_sends_unreadable`. In both, the send is not recorded and must be sent again. `conversation_send_limited` and `conversation_send_loop_limited` are no longer produced.
 
 ## Not changed here
 
-- The command still checks the caller with `LERVO_AGENT_ID`. `workspace start` and `workspace done` do the same, so all three move to the launch record together in a follow-up.
-- Pending starts (`room-starts.json`) drop the oldest of 16 and those over an hour old in the same way. They are a separate follow-up.
+- The command still checks the caller with `LERVO_AGENT_ID`. `workspace start` and `workspace done` do the same, so all three change together (`pli_e405d18f`).
+- Pending starts (`room-starts.json`) are lost in some of the same ways (`pli_ee755579`).
 
 ## Consequences
 
 - A limit delays work and never loses it.
-- A parent can correct its children as often as it needs, within 24 turns of work an hour.
-- A real loop slows to one exchange a day and stays visible.
+- A parent hands work to any number of children, and corrects them, without meeting the loop rule.
+- A real loop slows to one message an hour and stays visible.
