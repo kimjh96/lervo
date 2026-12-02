@@ -22,7 +22,6 @@ import { stopAnswer } from "./terminal-stop-answer.js";
 import {
   answerReenteredStop,
   answerStopWithoutContext,
-  gateStop,
   reconcileStop,
 } from "./terminal-stop-decision.js";
 import {
@@ -200,7 +199,7 @@ async function executeTerminalHookCommand(
       return 0;
     }
     if (input.event === "Stop" && input.stopHookActive)
-      return answerReenteredStop(input, provider, io, timing, startedAt);
+      return answerReenteredStop(input, provider, io, startedAt);
     const coordinates = unmanagedTerminalCoordinates(provider, input);
     const stageContext: {
       root: string;
@@ -287,17 +286,14 @@ async function executeTerminalHookCommand(
       }
       // A conversation reconciles its claims before its workspace is inspected, and its first
       // `Stop` blocks once on a conflict (Lervo ADE coordination, "Reconciliation").
-      const reconciled = await timing.measure("lifecycle_inspection", () =>
+      const blockReason = await timing.measure("lifecycle_inspection", () =>
         reconcileStop(input, provider, io.cwd, startedAt, false),
-      );
-      const stop = await timing.measure("lifecycle_inspection", () =>
-        gateStop(input, provider, { evidenceRoot: root, executionRoot }, reconciled),
       );
       const expectation = await timing.measure("lifecycle_inspection", () =>
         preparedTerminalTurnExpectation(root, coordinates, provider, input.providerSessionId),
       );
       if (expectation === null)
-        return answerStopWithoutContext(timing, io, stop, {
+        return answerStopWithoutContext(timing, io, blockReason, {
           root,
           executionRoot,
           provider,
@@ -315,11 +311,11 @@ async function executeTerminalHookCommand(
         answer !== undefined && expectation.workspaceBinding?.executionKind !== "worker"
           ? () => {
               answered = true;
-              answer(stopAnswer(stop.blockReason, stop.systemMessage));
+              answer(stopAnswer(blockReason));
             }
           : undefined;
       return await completeTerminalHookTurn({
-        stop,
+        reconciliationBlock: blockReason,
         ...(answerAtCapture === undefined ? {} : { onRepositoryCaptured: answerAtCapture }),
         root,
         executionRoot,

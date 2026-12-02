@@ -100,6 +100,9 @@ export const decoderInterruptRequestSchema = request(
  * Asks the decoder for the bytes of the user's message, as `input`. `images` goes only to a core
  * that advertised `decoder.images`.
  */
+/** `msg_` and 24 hex digits, made by the app for each message of the owner\'s. */
+const messageIdSchema = { type: "string", pattern: "^msg_[a-f0-9]{24}$" } as const;
+
 export const decoderSendRequestSchema = request(
   "DecoderSendRequest",
   "decoder.send",
@@ -109,6 +112,12 @@ export const decoderSendRequestSchema = request(
     images: sentImagesSchema,
     /** The delivery this text performs, so the core shows it as its sender's (Lervo ADE rooms). */
     deliveryId: identifierSchema,
+    /**
+     * The number of the owner's message: given to what the owner wrote in the app, and to nothing
+     * else. `turns.report` says how it went by the same number. Only for a core that advertises
+     * `decoder.message_id`.
+     */
+    messageId: messageIdSchema,
   },
   ["decoderId", "text"],
 );
@@ -205,6 +214,7 @@ export const changesWatchRequestSchema = request("ChangesWatchRequest", "changes
  * `runningSessionIds`. `session.background` names `decoder.open`'s `background` and
  * `session.exited`'s `backgroundTasks`, and `session.activity` names `decoder.open`'s `activity`.
  * `decoder.stop_input` names `decoder.open`'s `stopInput`.
+ * `decoder.message_id` names `decoder.send`'s `messageId`.
  * `room.interrupted` names no request: a core that advertises it closes a
  * delivered turn that shows no end as interrupted and routes nothing the turn said, so a session
  * host may close a decoder when its session's process ends.
@@ -227,6 +237,7 @@ export const advertisedCoreRequestNames = [
   "session.background",
   "session.activity",
   "decoder.stop_input",
+  "decoder.message_id",
 ] as const;
 
 export const coreLinkRequestSchemas = [

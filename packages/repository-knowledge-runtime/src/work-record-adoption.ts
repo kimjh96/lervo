@@ -177,6 +177,15 @@ function writeAdopted(
   });
 }
 
+/** The digests of every source that moved. */
+function movedSources(storage: ProjectStorage): ReadonlySet<string> {
+  return new Set(
+    storage.events
+      .list({ types: ["plan.work.adopted"], limit: 500 })
+      .flatMap(({ payload }) => (payload as { sources?: readonly string[] }).sources ?? []),
+  );
+}
+
 const ATTEMPTS = 3;
 
 /**
@@ -195,14 +204,18 @@ export async function moveOldRecords(
     throw new WorkRecordsInactiveError();
   const total: AdoptionCounts = { commitments: 0, guesses: 0, owedAnswers: 0, unreadable: 0 };
   let sources = await input.read();
+  // A source that moved as it is stays moved: what names a hand-over may be gone by a later start.
+  const moved = movedSources(storage);
   for (let attempt = 1; ; attempt += 1) {
+    const all = sources;
+    sources = all.filter(({ digest }) => !moved.has(digest));
     const old: OldRecords = {
       commitments: sources.flatMap(({ records }) => records.commitments),
       owedAnswers: sources.flatMap(({ records }) => records.owedAnswers),
       unreadable: sources.flatMap(({ records }) => records.unreadable),
     };
     const { items, read } = adoptOldRecords(old, input.directory, input.now);
-    const digests = sources.map(({ digest }) => digest);
+    const digests = all.map(({ digest }) => digest);
     const result = writeAdopted(storage, items, read, digests, input.now);
     for (const kind of Object.keys(total) as (keyof AdoptionCounts)[])
       total[kind] += result.written[kind];

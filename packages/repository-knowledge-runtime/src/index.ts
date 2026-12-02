@@ -25,6 +25,7 @@ export {
   WorkAdoptionError,
   type OldSource,
 } from "./work-record-adoption.js";
+export { earlierResultCommits, readWorkHistory } from "./work-record-history.js";
 export { createAnchorProbes, type AnchorProbeOptions } from "./anchor-probes.js";
 export {
   AGENT_MEMORY_EVENT_SCHEMA_VERSION,

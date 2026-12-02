@@ -2076,36 +2076,6 @@
       "value": " other"
     }
   ],
-  "lervo.command.agent.commitment.add": [
-    {
-      "type": 0,
-      "value": "Took on a commitment"
-    }
-  ],
-  "lervo.command.agent.commitment.done": [
-    {
-      "type": 0,
-      "value": "Finished a commitment"
-    }
-  ],
-  "lervo.command.agent.commitment.hand": [
-    {
-      "type": 0,
-      "value": "Handed a commitment to another agent"
-    }
-  ],
-  "lervo.command.agent.commitment.wait": [
-    {
-      "type": 0,
-      "value": "Recorded what a commitment waits on"
-    }
-  ],
-  "lervo.command.agent.commitment.withdraw": [
-    {
-      "type": 0,
-      "value": "Withdrew a commitment captured by mistake"
-    }
-  ],
   "lervo.command.agent.context.handoff": [
     {
       "type": 0,
@@ -3122,16 +3092,46 @@
       "value": "Upgraded the repository's Lervo files"
     }
   ],
+  "lervo.command.work.ask": [
+    {
+      "type": 0,
+      "value": "Asked about its work"
+    }
+  ],
+  "lervo.command.work.assign": [
+    {
+      "type": 0,
+      "value": "Assigned work"
+    }
+  ],
+  "lervo.command.work.done": [
+    {
+      "type": 0,
+      "value": "Gave the result of its work"
+    }
+  ],
+  "lervo.command.work.drop": [
+    {
+      "type": 0,
+      "value": "Dropped work"
+    }
+  ],
+  "lervo.command.work.list": [
+    {
+      "type": 0,
+      "value": "Read its work"
+    }
+  ],
+  "lervo.command.work.return": [
+    {
+      "type": 0,
+      "value": "Gave work back"
+    }
+  ],
   "lervo.command.workspace.cleanup": [
     {
       "type": 0,
       "value": "Cleaned up workspaces"
-    }
-  ],
-  "lervo.command.workspace.done": [
-    {
-      "type": 0,
-      "value": "Finished this sub-conversation"
     }
   ],
   "lervo.command.workspace.hook": [
@@ -3174,12 +3174,6 @@
     {
       "type": 0,
       "value": "Retired unstarted workspaces"
-    }
-  ],
-  "lervo.command.workspace.send": [
-    {
-      "type": 0,
-      "value": "Sent work to a teammate's conversation"
     }
   ],
   "lervo.command.workspace.start": [

@@ -33,6 +33,8 @@ async function serve(
     readonly background?: { kind: string }[] | null;
   }[] = [],
   notices = false,
+  /** Settles when the owner's words are kept. */
+  kept: Promise<void> | null = null,
 ) {
   const did: string[] = [];
   const written: Record<string, unknown>[] = [];
@@ -55,8 +57,10 @@ async function serve(
     },
   } as unknown as HostedStreamDecoder;
   const work = {
-    sent: (sessionId: string, deliveryId: string | undefined, owner: boolean) =>
-      did.push(`sent ${sessionId} ${deliveryId ?? "-"} ${owner ? "owner" : "agent"}`),
+    sent: (sessionId: string, deliveryId: string | undefined, owner: boolean) => {
+      did.push(`sent ${sessionId} ${deliveryId ?? "-"} ${owner ? "owner" : "agent"}`);
+      return owner ? kept : null;
+    },
     output: async (
       sessionId: string,
       _events: unknown,
@@ -117,6 +121,27 @@ describe("the core link and work records (ADR-0700)", () => {
       { kind: "decoder.send", decoderId: "d1", text: "[Lervo room] From Juno (Engineer):\nhello" },
     ]);
     expect(did).toEqual(["sent s1 - owner", `sent s1 ${TURN.deliveryId} agent`, "sent s1 - agent"]);
+  });
+
+  it("gives the owner's words to the session only once they are kept for their record", async () => {
+    let keep = () => {};
+    const order: string[] = [];
+    const kept = new Promise<void>((settle) => {
+      keep = () => (order.push("kept"), settle());
+    });
+    setTimeout(() => keep(), 60);
+    const { written } = await serve(
+      [
+        { kind: "decoder.send", decoderId: "d1", text: "Please do this." },
+        { kind: "decoder.send", decoderId: "d1", text: "x", deliveryId: TURN.deliveryId },
+      ],
+      [],
+      false,
+      kept,
+    );
+    expect(order).toEqual(["kept"]);
+    // The call after it needs nothing kept, so its answer is written first.
+    expect(written.slice(-2).map(({ id }) => id)).toEqual([3, 2]);
   });
 
   it("passes on how a turn ended, and answers with the turns that are due", async () => {

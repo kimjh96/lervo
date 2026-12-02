@@ -19,9 +19,18 @@ const party = (agentId: string, workspaceId = room): WorkAgent => ({
   workspaceId,
 });
 const now = "2026-12-02T12:00:00.000Z";
+const session = (name: string) => `sha256:${name.padEnd(64, "0")}`;
+const from = (name: string): AgentMemoryEntry["source"] => ({
+  origin: "agent_record",
+  sessionDigest: session(name),
+  workDigest: null,
+  evidence: [],
+});
 const directory: AdoptionDirectory = {
   leadOf: (workspaceId) => (workspaceId === room ? party(lead) : null),
   fallbackLead: party(lead),
+  agentOfSession: (digest) =>
+    ({ [session("juno")]: worker, [session("orin")]: other })[digest] ?? null,
   nameOf: (agentId) => ({ [lead]: "Yuna", [worker]: "Juno", [other]: "Orin" })[agentId] ?? agentId,
 };
 
@@ -140,7 +149,12 @@ describe("what an old record becomes (ADR-0700)", () => {
 
   it("makes one record of a commitment half handed over, with the receiver as worker", () => {
     const given = commitment();
-    const received = commitment({ agentId: other, recordedAt: "2026-12-01T09:00:00.000Z" });
+    // The giver's command wrote the receiver's, from the giver's session.
+    const received = commitment({
+      agentId: other,
+      recordedAt: "2026-12-01T09:00:00.000Z",
+      source: from("juno"),
+    });
     for (const order of [
       [given, received],
       [received, given],
@@ -151,6 +165,16 @@ describe("what an old record becomes (ADR-0700)", () => {
       expect(adoption.items[0]!.from).toEqual([received.itemId, given.itemId]);
       expect(adoptionCounts(adoption.items)).toEqual(adoption.read);
     }
+  });
+
+  it("keeps two agents' own commitments apart although they say the same", () => {
+    for (const source of [from("orin"), from("unknown"), { ...from("x"), sessionDigest: null }])
+      expect(
+        adopt([
+          commitment({ source: from("juno") }),
+          commitment({ agentId: other, recordedAt: "2026-12-01T09:00:00.000Z", source }),
+        ]).items,
+      ).toHaveLength(2);
   });
 
   it("keeps two agents' own commitments apart when anything about them differs", () => {

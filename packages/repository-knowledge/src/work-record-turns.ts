@@ -1,4 +1,5 @@
 import {
+  childrenOf,
   openReviews,
   OWNER,
   partiesAbove,
@@ -32,7 +33,11 @@ export interface WorkTurnEnd {
   readonly changedFiles: boolean;
 }
 
-/** The owner's message starts a record, or joins the one open in that conversation (rule 1). */
+/**
+ * The owner's message starts a record, or joins the one open in that conversation (rule 1). It is
+ * recorded once, by its `itemId`. One that is recorded late changes nothing the owner did since: a
+ * later message stands for it, and a stop after it holds.
+ */
 export function ownerWrote(
   ledger: WorkLedger,
   input: {
@@ -45,13 +50,25 @@ export function ownerWrote(
      */
     readonly startsTurn: boolean;
     readonly now: string;
+    /** When the owner wrote it; now, unless it is recorded late. */
+    readonly saidAt?: string;
+    /** The agent was retired: it is gone for good, and gets no record. */
+    readonly retired?: boolean;
   },
 ): WorkMove {
   const draft = new WorkDraft(ledger, OWNER);
   const { agentId, workspaceId } = input.agent;
+  const key = partyKey(input.agent);
+  const saidAt = input.saidAt ?? input.now;
+  const message = { id: input.itemId, saidAt };
+  const recorded = ledger.messages.get(input.itemId);
+  if (recorded !== undefined) return draft.move(recorded.itemId);
+  if ((ledger.heard.get(key) ?? "") > saidAt) return draft.move(input.itemId);
   // A limit with a reset time is still there; the owner's word ends every other hold.
-  const hold = ledger.holds.get(partyKey(input.agent));
-  if (hold !== undefined && hold.until === null) {
+  const hold = ledger.holds.get(key);
+  if (hold?.reason === "gone" && input.retired === true) return draft.move(input.itemId);
+  const stoppedSince = hold?.reason === "stopped" && hold.since > saidAt;
+  if (hold !== undefined && hold.until === null && !stoppedSince) {
     // What came for a stopped agent meanwhile waits for the owner too, and starts no turn now.
     if (hold.reason === "stopped") leaveToOwner(draft, input.agent);
     draft.add({
@@ -66,36 +83,67 @@ export function ownerWrote(
       item.requester.kind === "owner" &&
       sameParty(item.worker, input.agent),
   );
+  if (root !== undefined && stoppedSince) {
+    draft.change(root.itemId, "added", {}, false, message);
+    return draft.move(root.itemId);
+  }
   if (root === undefined)
-    draft.create({
-      ...asNew,
-      itemId: input.itemId,
-      title: input.title,
-      doneWhen: "The owner's message is answered and what it asks for is done.",
-      requester: OWNER,
-      worker: input.agent,
-      with: input.agent,
-      parentId: null,
-      after: [],
-      state: "open",
-      result: null,
-      urgent: false,
-      reviews: null,
-      verdicts: [],
-      createdAt: input.now,
-    });
+    draft.create(
+      {
+        ...asNew,
+        itemId: input.itemId,
+        title: input.title,
+        doneWhen: "The owner's message is answered and what it asks for is done.",
+        requester: OWNER,
+        worker: input.agent,
+        with: stoppedSince ? OWNER : input.agent,
+        ...(stoppedSince ? { stopped: input.agent } : {}),
+        parentId: null,
+        after: [],
+        state: "open",
+        result: null,
+        urgent: false,
+        reviews: null,
+        verdicts: [],
+        createdAt: input.now,
+      },
+      message,
+    );
   else
     draft.change(
       root.itemId,
       "added",
       { ...asNew, with: input.agent, urgent: !input.startsTurn },
       true,
+      message,
     );
   const itemId = root?.itemId ?? input.itemId;
-  if (input.startsTurn) {
+  if (input.startsTurn && !stoppedSince) {
     const { revision } = draft.ledger.records.get(itemId)!;
     draft.add({ type: "plan.work.called", payload: { itemId, revision } });
   }
+  return draft.move(itemId);
+}
+
+/**
+ * No agent got the owner's message, and the app gave its words back. What it alone made is taken
+ * back; a record it joined stays, is called by nothing, and is in the owner's list.
+ */
+export function ownerTookBack(ledger: WorkLedger, messageId: string): WorkMove {
+  const draft = new WorkDraft(ledger, OWNER);
+  const made = ledger.messages.get(messageId);
+  const record = made === undefined ? undefined : ledger.records.get(made.itemId);
+  if (made === undefined || record?.state !== "open") return draft.move(messageId);
+  const { itemId, revision } = record;
+  // The owner's stop is the one change that says nothing of whether the agent got it.
+  const untouched = revision === made.revision + (record.stopped === null ? 0 : 1);
+  if (childrenOf(ledger, itemId).length > 0) return draft.move(itemId);
+  if (untouched && made.revision === 1) draft.change(itemId, "dropped", { state: "cancelled" });
+  else if (revision === made.revision)
+    draft.add({
+      type: "plan.work.undelivered",
+      payload: { itemId, revision, code: "message_returned" },
+    });
   return draft.move(itemId);
 }
 
@@ -157,6 +205,14 @@ export function endWorkTurn(ledger: WorkLedger, end: WorkTurnEnd): WorkMove {
     limited(draft, end.agent, end.itemId, end.ending.until);
     return draft.move(end.itemId);
   }
+  // The owner's words may not have reached it: it is shown to the owner, and not called again.
+  const missed = ledger.undelivered.get(end.itemId);
+  if (
+    end.ending.kind === "cut_off" &&
+    missed?.final === true &&
+    missed.revision === ledger.records.get(end.itemId)?.revision
+  )
+    return draft.move(end.itemId);
   const normal = end.ending.kind === "normal";
   if (normal) accept(draft, end);
   let record = draft.ledger.records.get(end.itemId);

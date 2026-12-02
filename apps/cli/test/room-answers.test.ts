@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { providerSessionDigest } from "../src/hosted-session-events.js";
 import { runCli } from "../src/main.js";
 import { answersElsewhere } from "../src/room-answers.js";
-import { appendRoomEvents, mentionIdOf, type RoomEvent } from "../src/room-events.js";
+import { appendRoomEvents, mentionIdOf, type RoomEvent } from "./room-events-fixture.js";
 
 const roots: string[] = [];
 afterEach(async () => {

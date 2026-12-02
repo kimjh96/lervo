@@ -29,6 +29,7 @@ import { recordPreparedTerminalContext } from "./terminal-turn-observation.js";
 import { launchTerminalTurnSettlements } from "./terminal-turn-settlement-lease.js";
 import { promptKnowledge } from "./terminal-knowledge-hooks.js";
 import { deliverPromptMemory } from "./terminal-memory-delivery.js";
+import { proposalContextAtPrompt } from "./terminal-proposal-gate.js";
 import { memorySessionAgent } from "./memory-session-agent.js";
 import { promptOldMessages, promptOldMessagesShown } from "./terminal-old-messages.js";
 import type { UnmanagedTerminalCoordinates } from "./terminal-hook-contract.js";
@@ -75,6 +76,10 @@ async function promptContextWithKnowledge(input: {
       workspaceBinding: input.workspaceBinding,
       timing: input.timing,
       observationId: input.observationId,
+      workSession: {
+        agent: sessionAgent,
+        digest: sha256(`${input.provider}\0${input.providerSessionId}`),
+      },
     }),
     agent.then((agentId) =>
       promptKnowledge({
@@ -107,7 +112,16 @@ async function promptContextWithKnowledge(input: {
       promptOldMessages(await sessionAgent, input.environment),
     ).catch(() => null),
   ]);
-  const extra = [knowledge, memory, oldMessages?.text ?? null].filter(
+  // After the rest, so a prompt whose context fails never counts as having shown a proposal.
+  const proposals = await proposalContextAtPrompt({
+    evidenceRoot: input.root,
+    executionRoot: input.executionRoot,
+    provider: input.provider,
+    providerSessionId: input.providerSessionId,
+    now: new Date(input.occurredAt),
+    deadline: input.deadlineMs,
+  });
+  const extra = [knowledge, memory, oldMessages?.text ?? null, proposals.text].filter(
     (part): part is string => part !== null,
   );
   return extra.length === 0
@@ -116,6 +130,7 @@ async function promptContextWithKnowledge(input: {
         ...assembled,
         additionalContext: [assembled.additionalContext, ...extra].join("\n\n"),
         ...(oldMessages === null ? {} : { oldMessages }),
+        proposalsShown: () => proposals.shown(),
       };
 }
 
@@ -187,6 +202,8 @@ export async function prepareAndRecordTerminalPrompt({
       ? prepared
       : { ...prepared, additionalContext: `${prepared.additionalContext}\n${bootstrapNotice}` };
   deliver?.(context.additionalContext);
+  // A served prompt is shown now; any other only once every step below has succeeded.
+  if (deliver !== undefined) await context.proposalsShown?.();
   const observationEventId = newTerminalIdentifier("evt");
   const observationStorage = await timing.measure("event_commit", () => openProjectStorage(root));
   try {
@@ -252,14 +269,12 @@ export async function prepareAndRecordTerminalPrompt({
   // ADR-0548 and ADR-0549: in its own process, only a context that every step above prepared
   // successfully is the one the provider receives, so delivery is recorded last. A served prompt
   // already delivered it (ADR-0636). A failure loses only these observations.
+  if (deliver === undefined) await context.proposalsShown?.();
   await recordOwnerTurnStopAppearance(root, context, occurredAt).catch(() => undefined);
   const governance = context.governance;
   if (governance !== undefined && context.additionalContext.includes(governance.line))
     await markTurnGovernanceShown(root, governance.pendingAt, occurredAt).catch(() => undefined);
-  if (context.oldMessages !== undefined)
-    await promptOldMessagesShown(context.oldMessages, occurredAt, environment).catch(
-      () => undefined,
-    );
+  await promptOldMessagesShown(context.oldMessages, occurredAt, environment).catch(() => undefined);
   const learned = context.learnedNotice;
   if (learned !== undefined && context.additionalContext.includes(learned.line))
     await writeLearnedNoticeCursor(root, learned, occurredAt).catch(() => undefined);

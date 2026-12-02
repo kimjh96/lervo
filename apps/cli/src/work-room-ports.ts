@@ -14,6 +14,8 @@ import {
   resolveRegisteredRepository,
 } from "@lervo/repository-registry";
 
+import { noteFinishedConversations } from "./conversation-finished.js";
+import { writeConversationNote } from "./conversation-notes.js";
 import {
   hostedLaunchRecordsPath,
   latestHostedLaunchOfSession,
@@ -22,8 +24,10 @@ import {
 import { providerSessionDigest } from "./hosted-session-events.js";
 import { loadRoomContext } from "./room-context.js";
 import type { RoomContext } from "./room-delivery.js";
+import { pendingStart, pendingStartsPath } from "./room-starts.js";
 import { sessionTranscript } from "./room-session-transcript.js";
 import type { WorkRoomPorts } from "./work-room.js";
+import type { WorkArrival } from "./work-arrivals.js";
 import { worktreeOfRecord } from "./workspace-worktree.js";
 
 const execute = promisify(execFile);
@@ -70,6 +74,34 @@ export async function lastAgentMessage(
   let last: string | null = null;
   for await (const { content } of items) if (content.kind === "agent_message") last = content.text;
   return last;
+}
+
+/** A provider may note a message a little before the core noted that it came. */
+const CLOCK_SLACK_MS = 2_000;
+
+/** Whether the session's transcript shows the owner's message. */
+export async function messageInTranscript({
+  sessionId,
+  saidAt,
+  text,
+}: Pick<WorkArrival, "sessionId" | "saidAt" | "text">): Promise<boolean> {
+  const transcript = await sessionTranscript(sessionId);
+  return transcript !== null && messageIn(transcript, saidAt, text);
+}
+
+export async function messageIn(
+  items: AsyncIterable<HostedTranscriptItem>,
+  saidAt: string,
+  text: string,
+): Promise<boolean> {
+  const since = Date.parse(saidAt) - CLOCK_SLACK_MS;
+  let found = false;
+  for await (const { content, createdAtMs } of items)
+    found ||=
+      content.kind === "user_message" &&
+      createdAtMs >= since &&
+      content.text.trim() === text.trim();
+  return found;
 }
 
 export function newWorkItemId(): string {
@@ -120,20 +152,29 @@ export function workRoomPorts(
         await storage.close();
       }
     },
-    move: async (root, decide, digest = null) => {
+    move: async (root, decide, digest = null, at = now()) => {
       const storage = await openProjectStorage(root);
       try {
-        return moveWork(storage, decide, {
-          now: now(),
+        const move = moveWork(storage, decide, {
+          now: at,
           providerSessionDigest: digest,
           read: readOf(root),
         });
+        // Work that ended in a turn's end may have been a conversation's last, too.
+        if (move.ok && move.events.length > 0)
+          await noteFinishedConversations(
+            storage.manifest.projectId,
+            readWorkLedger(storage, readOf(root)),
+          ).catch(() => undefined);
+        return move;
       } finally {
         await storage.close();
       }
     },
     unreadable,
     contextOf,
+    opening: async (workspaceId, agentId) =>
+      (await pendingStart(pendingStartsPath(), workspaceId, agentId))?.text ?? null,
     runs,
     changedFiles: async (sessionId, sinceMs) => {
       const worktree = await worktreeOf(sessionId).catch(() => null);
@@ -143,6 +184,8 @@ export function workRoomPorts(
       const transcript = await sessionTranscript(sessionId).catch(() => null);
       return transcript === null ? null : lastAgentMessage(transcript).catch(() => null);
     },
+    note: (repositoryRoot, { agentId, workspaceId }, itemId, text) =>
+      void writeConversationNote({ repositoryRoot, agentId, workspaceId, itemId, text }),
     newItemId: newWorkItemId,
     sessionDigest: async (sessionId) => {
       const record = await latestHostedLaunchOfSession(hostedLaunchRecordsPath(), sessionId);

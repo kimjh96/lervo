@@ -9,6 +9,8 @@ export interface WorkCallMessage {
   /** Who wrote it, as the conversation shows them; null for Lervo's own word. */
   readonly from: { readonly name: string; readonly role: string } | null;
   readonly text: string;
+  /** The conversation it was written in, when that is another one. */
+  readonly source?: string;
 }
 
 export type NameOf = (party: WorkParty) => string;
@@ -62,5 +64,7 @@ export function workCallText(input: {
   ];
   if (shown.length > 0)
     lines.push(`${MARK} Results:\n${shown.map((item) => result(item, nameOf)).join("\n")}`);
+  // Its own last line, as a transcript reads it back.
+  if (message.source !== undefined) lines.push(`${MARK} Sent from conversation ${message.source}.`);
   return lines.join("\n\n");
 }

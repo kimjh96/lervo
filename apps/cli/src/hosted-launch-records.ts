@@ -7,7 +7,6 @@ import { defaultRepositoryRegistryPath } from "@lervo/repository-registry";
 
 import { noteHostedLaunchEvictions } from "./hosted-launch-evictions.js";
 import { retainRecords } from "./hosted-launch-retention.js";
-import { isSweptMark, type SweptMark } from "./swept-mark.js";
 import { withPrivateFileLock } from "./private-file-lock.js";
 import type { HostedWorkspaceBase } from "./workspace-base.js";
 
@@ -89,8 +88,6 @@ export interface HostedLaunchRecord {
    * leave first once the host keeps more than its bound; an open one's newest stay.
    */
   retiredAt?: string;
-  /** The conversation sweep's own mark (ADR-0695), apart from the owner's `retiredAt`. */
-  swept?: SweptMark;
 }
 
 /** The host's record file, next to the repository registry in the user state directory. */
@@ -118,26 +115,15 @@ export function isHostedLaunchRecord(value: unknown): value is HostedLaunchRecor
     (record.room === undefined || typeof record.room === "string") &&
     (record.parent === undefined || typeof record.parent === "string") &&
     (record.questions === undefined || record.questions === true) &&
-    (record.retiredAt === undefined || typeof record.retiredAt === "string") &&
-    (record.swept === undefined || isSweptMark(record.swept))
+    (record.retiredAt === undefined || typeof record.retiredAt === "string")
   );
 }
 
-async function readRecords(path: string): Promise<HostedLaunchRecord[]> {
+export async function readHostedLaunchRecords(path: string): Promise<HostedLaunchRecord[]> {
   const file = await readPrivateJsonFile(path, HOSTED_LAUNCH_FILE_BYTES);
   if (file.status !== "read") return [];
   const records = (file.value as { records?: unknown }).records;
   return Array.isArray(records) ? records.filter(isHostedLaunchRecord) : [];
-}
-
-/** Every kept record, oldest first; it throws when the file is there and cannot be read. */
-export async function everyHostedLaunch(path: string): Promise<HostedLaunchRecord[]> {
-  const file = await readPrivateJsonFile(path, HOSTED_LAUNCH_FILE_BYTES);
-  if (file.status === "absent") return [];
-  const records =
-    file.status === "read" ? (file.value as { records?: unknown } | null)?.records : null;
-  if (!Array.isArray(records)) throw new Error("The hosted launch records could not be read.");
-  return records.filter(isHostedLaunchRecord);
 }
 
 /** The newest record of any session of `agentId`, or null when it has none. */
@@ -145,7 +131,9 @@ export async function latestHostedLaunchOfAgent(
   path: string,
   agentId: string,
 ): Promise<HostedLaunchRecord | null> {
-  return (await readRecords(path)).findLast((record) => record.agentId === agentId) ?? null;
+  return (
+    (await readHostedLaunchRecords(path)).findLast((record) => record.agentId === agentId) ?? null
+  );
 }
 
 /**
@@ -154,7 +142,7 @@ export async function latestHostedLaunchOfAgent(
  * agent's conversation (ADR-0661) are not its own conversations.
  */
 export async function conversationsLedBy(path: string, agentId: string): Promise<string[]> {
-  const led = (await readRecords(path)).filter(
+  const led = (await readHostedLaunchRecords(path)).filter(
     (record) => record.agentId === agentId && leadsItsWorkspace(record),
   );
   return [...new Set(led.map((record) => record.workspaceId).reverse())];
@@ -165,7 +153,7 @@ export async function conversationsStartedBy(
   path: string,
   agentId: string,
 ): Promise<HostedLaunchRecord[]> {
-  return (await readRecords(path)).filter((record) => record.startedBy === agentId);
+  return (await readHostedLaunchRecords(path)).filter((record) => record.startedBy === agentId);
 }
 
 /** The time a record places its conversation in the list (`listedAt`, or its launch). */
@@ -183,7 +171,7 @@ async function rewriteRecords(
 ): Promise<void> {
   await withPrivateFileLock(path, async () => {
     const { kept, evicted } = retainRecords(
-      await change(await readRecords(path)),
+      await change(await readHostedLaunchRecords(path)),
       HOSTED_LAUNCH_RECORD_LIMIT,
     );
     await writePrivateJsonFile(path, { schemaVersion: 1, records: kept });
@@ -200,9 +188,6 @@ async function rewriteRecords(
     );
   });
 }
-
-/** Rewrites every record under the file's lock and bound, for the sweep's marks (ADR-0695). */
-export const rewriteHostedLaunchRecords = rewriteRecords;
 
 /** Adds `record`, keeping at most `HOSTED_LAUNCH_RECORD_LIMIT` records. */
 export async function recordHostedLaunch(path: string, record: HostedLaunchRecord): Promise<void> {
@@ -229,7 +214,9 @@ export async function hostedLaunchRecordsOf(
   path: string,
   workspaceId: string,
 ): Promise<HostedLaunchRecord[]> {
-  return (await readRecords(path)).filter((record) => record.workspaceId === workspaceId);
+  return (await readHostedLaunchRecords(path)).filter(
+    (record) => record.workspaceId === workspaceId,
+  );
 }
 
 /** The newest record of a provider's session, or null when Lervo did not prepare it. */
@@ -238,7 +225,7 @@ export async function hostedLaunchOfSession(
   provider: string,
   sessionId: string,
 ): Promise<HostedLaunchRecord | null> {
-  const records = await readRecords(path);
+  const records = await readHostedLaunchRecords(path);
   return (
     records.findLast((record) => record.provider === provider && record.sessionId === sessionId) ??
     null
@@ -250,12 +237,15 @@ export async function latestHostedLaunchOfSession(
   path: string,
   sessionId: string,
 ): Promise<HostedLaunchRecord | null> {
-  return (await readRecords(path)).findLast((record) => record.sessionId === sessionId) ?? null;
+  return (
+    (await readHostedLaunchRecords(path)).findLast((record) => record.sessionId === sessionId) ??
+    null
+  );
 }
 
 /** The workspaces of every kept record. */
 export async function hostedWorkspaceIds(path: string): Promise<Set<string>> {
-  return new Set((await readRecords(path)).map((record) => record.workspaceId));
+  return new Set((await readHostedLaunchRecords(path)).map((record) => record.workspaceId));
 }
 
 /** The branch of each workspace of `projectId` that a kept record names and that is not retired. */
@@ -264,17 +254,16 @@ export async function projectWorkspaceBranches(
   projectId: string,
 ): Promise<Map<string, string>> {
   const branches = new Map<string, string>();
-  for (const record of await readRecords(path))
+  for (const record of await readHostedLaunchRecords(path))
     if (record.projectId === projectId && record.access !== "read")
-      if (record.retiredAt === undefined && record.swept?.state !== "retired")
-        branches.set(record.workspaceId, record.branch);
+      if (record.retiredAt === undefined) branches.set(record.workspaceId, record.branch);
       else branches.delete(record.workspaceId);
   return branches;
 }
 
 /** The sessions of every kept record. */
 export async function hostedLaunchSessions(path: string): Promise<Set<string>> {
-  return new Set((await readRecords(path)).map((record) => record.sessionId));
+  return new Set((await readHostedLaunchRecords(path)).map((record) => record.sessionId));
 }
 
 /** The newest record of `workspaceId`'s lead session, or null. Joined agents' records never lead. */
@@ -282,7 +271,7 @@ export async function latestHostedLaunch(
   path: string,
   workspaceId: string,
 ): Promise<HostedLaunchRecord | null> {
-  const records = await readRecords(path);
+  const records = await readHostedLaunchRecords(path);
   return (
     records.findLast((record) => record.workspaceId === workspaceId && record.access !== "read") ??
     null
@@ -317,7 +306,7 @@ export async function roomSessionRecords(
   workspaceId: string,
 ): Promise<HostedLaunchRecord[]> {
   const newest = new Map<string, HostedLaunchRecord>();
-  for (const record of await readRecords(path))
+  for (const record of await readHostedLaunchRecords(path))
     if (conversationOf(record) === workspaceId && record.agentId !== undefined) {
       // A re-inserted key keeps its first place, so an agent stays where it joined.
       newest.set(record.agentId, record);
@@ -338,7 +327,7 @@ export async function roomSessionsByAgent(
   workspaceId: string,
 ): Promise<Map<string, string[]>> {
   const sessions = new Map<string, string[]>();
-  for (const record of await readRecords(path)) {
+  for (const record of await readHostedLaunchRecords(path)) {
     if (conversationOf(record) !== workspaceId || record.agentId === undefined) continue;
     const others = (sessions.get(record.agentId) ?? []).filter((id) => id !== record.sessionId);
     sessions.set(record.agentId, [...others, record.sessionId]);
@@ -356,7 +345,7 @@ export async function agentSessionRecords(
   agentId: string,
 ): Promise<HostedLaunchRecord[]> {
   const newest = new Map<string, HostedLaunchRecord>();
-  for (const record of await readRecords(path))
+  for (const record of await readHostedLaunchRecords(path))
     if (conversationOf(record) === workspaceId && record.agentId === agentId) {
       // A session prepared again moves to the end.
       newest.delete(record.sessionId);
@@ -369,7 +358,7 @@ export async function agentSessionRecords(
 export async function memberWorkspacesOf(path: string, workspaceId: string): Promise<string[]> {
   return [
     ...new Set(
-      (await readRecords(path))
+      (await readHostedLaunchRecords(path))
         .filter((record) => record.room === workspaceId)
         .map((record) => record.workspaceId),
     ),
@@ -383,7 +372,7 @@ export async function hostedSessionsOfWorkspace(
 ): Promise<string[]> {
   return [
     ...new Set(
-      (await readRecords(path))
+      (await readHostedLaunchRecords(path))
         .filter((record) => record.workspaceId === workspaceId)
         .map((record) => record.sessionId),
     ),
@@ -399,7 +388,7 @@ export async function subConversationsOf(
   workspaceId: string,
 ): Promise<HostedLaunchRecord[]> {
   const newest = new Map<string, HostedLaunchRecord>();
-  for (const record of await readRecords(path))
+  for (const record of await readHostedLaunchRecords(path))
     if (record.parent === workspaceId && leadsItsWorkspace(record))
       newest.set(record.workspaceId, record);
   return [...newest.values()].reverse();

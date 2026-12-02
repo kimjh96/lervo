@@ -1,0 +1,84 @@
+// One session as the work link follows it (ADR-0700): what was given to it since its last turn ended,
+// so that a message its provider never got can be taken out again, however late that is told.
+import type { SessionTurn } from "./room-turn.js";
+
+/** How a turn ended, as it goes to the work room. */
+export interface SessionEnd<End> {
+  readonly end: End;
+  readonly text: string | null;
+  readonly background: boolean;
+}
+
+interface Given {
+  /** The number of the message or call; null for a turn the provider began by itself. */
+  readonly id: string | null;
+  readonly afterStop: boolean;
+}
+
+export class WorkSession<End> {
+  /** Commands and subagents that still run, as the provider last said. */
+  tasks = 0;
+  readonly turn: SessionTurn = { last: null, streaming: null };
+  private given: Given[] = [];
+  /** The owner stopped the turn that runs: its end, however late, says nothing more. */
+  private stopped = false;
+  /** An end that was taken for the stopped turn's, and the messages that turn was made of. */
+  private taken: { readonly of: Set<string | null>; readonly end: SessionEnd<End> } | null = null;
+
+  get running(): boolean {
+    return this.given.length > 0;
+  }
+
+  /** A turn runs that the owner did not stop. */
+  get busy(): boolean {
+    return this.running && !this.stopped;
+  }
+
+  /** Whether the message or call is among what its turn is of, or was taken to be. */
+  holds(id: string): boolean {
+    return this.given.some((item) => item.id === id) || this.taken?.of.has(id) === true;
+  }
+
+  /** A message or a call is written to it. */
+  gave(id: string | null): void {
+    this.given.push({ id, afterStop: this.stopped });
+  }
+
+  /** Its provider began a turn, or the app says that one runs. */
+  began(): void {
+    if (!this.running) this.gave(null);
+  }
+
+  stop(): void {
+    this.stopped = this.running;
+    this.given = this.given.map(({ id }) => ({ id, afterStop: false }));
+    this.taken = null;
+  }
+
+  /** A turn of it ended; false when that was the turn the owner stopped, which says nothing more. */
+  ended(end: SessionEnd<End>): boolean {
+    this.taken = null;
+    const { stopped, given } = this;
+    this.stopped = false;
+    this.given = stopped ? given.filter(({ afterStop }) => afterStop) : [];
+    if (!stopped) return true;
+    const of = new Set(given.filter(({ afterStop }) => !afterStop).map(({ id }) => id));
+    if (this.running) this.taken = { of, end };
+    return false;
+  }
+
+  /**
+   * Its provider never got this message or call. Answers the end of a later message's turn that was
+   * taken for the end of the turn this one would have been.
+   */
+  notGiven(id: string): SessionEnd<End> | null {
+    this.given = this.given.filter((item) => item.id !== id);
+    // Without what was before the stop, there is no stopped turn whose end is still to come.
+    if (this.stopped && this.given.every(({ afterStop }) => afterStop)) this.stopped = false;
+    const { taken } = this;
+    if (taken?.of.delete(id) !== true || taken.of.size > 0) return null;
+    this.taken = null;
+    this.given = [];
+    return taken.end;
+  }
+}

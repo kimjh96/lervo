@@ -1,4 +1,4 @@
-// A held message's text across a restart (Lervo ADE rooms, "Turns that waited", section 2): the
+// A held message's text across a restart (ADR-0700, "Moving old records"): the
 // routing state keeps a digest of the sender's message alone, and the text is the sender's last
 // agent message in its own transcript with that digest.
 import type { HostedTranscriptItem } from "@lervo/adapter-contract";

@@ -3,7 +3,7 @@
 Status: `proposed` (part 2's forge polling decided by the product owner on 2026-12-01; the owner was notified afterward)
 Decision date: 2026-12-01
 Amends: [ADR-0693](../../../knowledge/store/0693-keep-agent-memory-as-merged-entries-in-the-knowledge-store.md) (a commitment names what it waits on)
-Applies: [Turns that waited, and anchors that moved](../../../../specifications/execution/product-surfaces/ade-rooms/turns-that-waited.md) (the anchor check and the batch turn)
+Applies: [Lervo ADE rooms](../../../../specifications/execution/product-surfaces/ade-rooms.md), "Turns that waited", as it was then (the anchor check and the batch turn)
 
 ## Context
 

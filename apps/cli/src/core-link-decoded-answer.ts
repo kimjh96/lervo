@@ -9,7 +9,7 @@ import type {
 } from "@lervo/adapter-contract";
 
 import { withoutShellOutput } from "./lervo-command-detail.js";
-import type { RoomDelivery } from "./room-router.js";
+import type { RoomDelivery } from "./room-delivery.js";
 
 /** What a `decoder.decoded` answer carries besides its events. */
 export interface DecodedExtras {

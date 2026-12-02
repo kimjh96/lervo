@@ -15,7 +15,6 @@ import {
   resolveRegisteredRepository,
 } from "@lervo/repository-registry";
 
-import { settleSweptWorkspace, sweptWorktreePath } from "./swept-workspace-restore.js";
 import { CommandFailure } from "./command-error-output.js";
 import { resumesSession } from "./hosted-resume.js";
 import { pendingStart, pendingStartsPath } from "./room-starts.js";
@@ -77,7 +76,7 @@ export function parseConversationMode(value: unknown): HostedConversationMode | 
   throw new CommandFailure("launch_intent_invalid", "The mode must be native or cli.");
 }
 
-async function registeredRepository(projectId: string) {
+export async function registeredRepository(projectId: string) {
   return resolveRegisteredRepository({ registryPath: defaultRepositoryRegistryPath(), projectId });
 }
 
@@ -271,21 +270,14 @@ export interface WorkspaceOpenResult {
   hostedEvents: HostedSessionEventOutcome | "unavailable";
 }
 
-/**
- * A workspace's latest hosted launch, its worktree, and its provider's adapter. Only `resume` (a
- * join, open, or send) brings back a worktree the sweep removed; `read` answers from its mark.
- */
-export async function locateWorkspaceSession(workspaceId: string, use: "read" | "resume" = "read") {
+/** A workspace's latest hosted launch, its worktree, and its provider's adapter. */
+export async function locateWorkspaceSession(workspaceId: string) {
   const path = hostedLaunchRecordsPath();
   const previous = await latestHostedLaunch(path, workspaceId);
   if (previous === null)
     throw new CommandFailure("workspace_not_found", "No hosted launch exists for the workspace.");
   const repository = await registeredRepository(previous.projectId);
-  if (use === "resume")
-    await settleSweptWorkspace(path, workspaceId, repository.repositoryRoot, previous);
-  const workingDirectory =
-    (await worktreeOfRecord(repository.repositoryRoot, previous)) ??
-    (use === "read" ? await sweptWorktreePath(path, workspaceId, previous) : null);
+  const workingDirectory = await worktreeOfRecord(repository.repositoryRoot, previous);
   if (workingDirectory === null) {
     // A directory the repository does not list is not a worktree that is gone: say so.
     if ((await absentWorktree(repository.repositoryRoot, previous)) === "foreign")
@@ -313,10 +305,8 @@ export async function openWorkspace(
   workspaceId: string,
   requestedMode?: HostedConversationMode,
 ): Promise<WorkspaceOpenResult> {
-  const { previous, workingDirectory, adapter, repositoryRoot } = await locateWorkspaceSession(
-    workspaceId,
-    "resume",
-  );
+  const { previous, workingDirectory, adapter, repositoryRoot } =
+    await locateWorkspaceSession(workspaceId);
   const mode = requestedMode ?? previous.conversationMode;
   // The session keeps its ID wherever the provider resumes, and resumes only when the provider
   // holds a record of it. One that never ran has no context to continue: while the first turn its

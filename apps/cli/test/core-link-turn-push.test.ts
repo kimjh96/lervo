@@ -80,7 +80,9 @@ describe("turns the core starts (core link, `turns.watch`)", () => {
   it("says which sessions run", () => {
     const { link, start } = pushLink(() => []);
     link.watching({ running: ["s1"], unknown: ["s2"] });
-    expect(start.mock.calls[0]!.slice(1)).toEqual([{ running: ["s1"], unknown: ["s2"] }]);
+    expect(start.mock.calls[0]!.slice(1)).toEqual([
+      { running: ["s1"], unknown: ["s2"], messageIds: false },
+    ]);
   });
 
   it("starts one watch however often it is asked", () => {

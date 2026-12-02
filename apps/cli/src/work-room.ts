@@ -5,13 +5,13 @@
 import {
   endWorkTurn,
   ownerStopped,
+  ownerTookBack,
   ownerWrote,
   partyKey,
+  sameParty,
   shownResults,
   type WorkAgent,
   type WorkCall,
-  type WorkLedger,
-  type WorkRecord,
   workOf,
   type WorkTurnEnding,
 } from "@lervo/repository-knowledge";
@@ -19,7 +19,14 @@ import {
 import type { TurnReport, WatchedSessions } from "./core-link-turn-push.js";
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { ownerLine } from "./work-call-text.js";
-import { callOf, readable, WorkDeliveries, type WorkRoomPorts } from "./work-room-deliveries.js";
+import { callMissed, cutOffTurns } from "./work-room-cut-off.js";
+import {
+  callOf,
+  lastWorked,
+  readable,
+  WorkDeliveries,
+  type WorkRoomPorts,
+} from "./work-room-deliveries.js";
 
 export { deliveryIdOf, type WorkRoomPorts } from "./work-room-deliveries.js";
 
@@ -28,6 +35,12 @@ export interface EndedWorkTurn {
   readonly text: string | null;
   /** A command or a subagent the turn started still runs, so the turn has not ended yet. */
   readonly background: boolean;
+}
+
+/** One of the owner's messages: the ID it is recorded under once, and when it was written. */
+export interface OwnerMessage {
+  readonly itemId: string;
+  readonly saidAt?: string;
 }
 
 interface Turn {
@@ -77,21 +90,19 @@ export class WorkRoom {
     context: RoomContext,
     sessionId: string,
     busy: boolean,
-    itemId = this.ports.newItemId(),
+    message: OwnerMessage = { itemId: this.ports.newItemId() },
   ): Promise<void> {
-    return this.inOrder(() => this.ownerWroteNow(context, sessionId, busy, itemId));
+    return this.inOrder(() => this.ownerWroteNow(context, sessionId, busy, message));
   }
 
   private async ownerWroteNow(
     context: RoomContext,
     sessionId: string,
     busy: boolean,
-    itemId: string,
+    { itemId, saidAt }: OwnerMessage,
   ): Promise<void> {
     const root = context.repositoryRoot;
     if (root === undefined) return;
-    // A core that stopped after it wrote the record, and before it noted that, does not repeat it.
-    if ((await this.ports.ledger(root)).records.has(itemId)) return;
     const agent = partyOf(context);
     const running = busy ? await this.turnOf(root, context, sessionId) : null;
     const move = await this.ports.move(
@@ -104,6 +115,8 @@ export class WorkRoom {
           title: "The owner's message",
           startsTurn: other === undefined || other.requester.kind === "owner",
           now: this.ports.now(),
+          retired: !context.team.some((member) => member.agentId === context.agentId),
+          ...(saidAt === undefined ? {} : { saidAt }),
         });
       },
       await this.ports.sessionDigest(sessionId),
@@ -111,6 +124,30 @@ export class WorkRoom {
     if (!move.ok) return;
     const started = move.events.some(({ type }) => type === "plan.work.called");
     if (started) await this.start(root, sessionId, move.itemId);
+  }
+
+  /** No agent is known to have got the owner's message: its record is not called by itself. */
+  messageNotGiven(context: RoomContext, messageId: string): Promise<void> {
+    return this.inOrder(async () => {
+      const root = context.repositoryRoot;
+      if (root === undefined) return;
+      const ledger = await this.ports.ledger(root);
+      const made = ledger.messages.get(messageId);
+      const record = made === undefined ? undefined : ledger.records.get(made.itemId);
+      // A record that changed since was worked on, so its agent had the message.
+      if (record?.state !== "open" || record.revision !== made!.revision) return;
+      await callMissed(this.ports, root, record, "unknown");
+    });
+  }
+
+  /** The session's agent never got the owner's message, and the app gave its words back. */
+  messageReturned(context: RoomContext, sessionId: string, messageId: string): Promise<void> {
+    return this.inOrder(async () => {
+      if (!this.ports.runs(sessionId)) this.turns.delete(sessionId);
+      const root = context.repositoryRoot;
+      if (root !== undefined)
+        await this.ports.move(root, (ledger) => ownerTookBack(ledger, messageId));
+    });
   }
 
   /** A call's turn was written to the session. */
@@ -190,7 +227,7 @@ export class WorkRoom {
   private async judge(
     context: RoomContext,
     sessionId: string,
-    { end }: EndedWorkTurn,
+    { end, text }: EndedWorkTurn,
   ): Promise<void> {
     this.waitingEnds.delete(sessionId);
     const root = context.repositoryRoot;
@@ -202,9 +239,12 @@ export class WorkRoom {
       return;
     }
     const changedFiles = await this.ports.changedFiles(sessionId, turn.startedMs);
+    const agent = partyOf(context);
+    if (end.kind === "normal" && text !== null && (await this.gaveResult(root, agent, turn)))
+      this.ports.note(root, agent, turn.itemId, text);
     await this.ports.move(root, (ledger) =>
       endWorkTurn(ledger, {
-        agent: partyOf(context),
+        agent,
         itemId: turn.itemId,
         shown: turn.shown,
         ending: end,
@@ -213,15 +253,30 @@ export class WorkRoom {
     );
   }
 
-  /** The owner pressed stop while no turn ran. */
-  stopped(context: RoomContext): Promise<void> {
-    return this.inOrder(() => this.stoppedNow(context));
+  /** Whether the turn's agent gave the result of the work the turn was for. */
+  private async gaveResult(root: string, agent: WorkAgent, { itemId }: Turn): Promise<boolean> {
+    const { records, called } = await this.ports.ledger(root);
+    const record = records.get(itemId);
+    return (
+      record !== undefined &&
+      record.result !== null &&
+      sameParty(record.worker, agent) &&
+      record.revision > (called.get(itemId) ?? 0)
+    );
   }
 
-  private async stoppedNow(context: RoomContext): Promise<void> {
+  /** The owner pressed stop while no turn ran. */
+  stopped(context: RoomContext, at?: string): Promise<void> {
+    return this.inOrder(() => this.stoppedNow(context, at));
+  }
+
+  private async stoppedNow(context: RoomContext, at?: string): Promise<void> {
     if (context.repositoryRoot === undefined) return;
-    await this.ports.move(context.repositoryRoot, (ledger) =>
-      ownerStopped(ledger, partyOf(context)),
+    await this.ports.move(
+      context.repositoryRoot,
+      (ledger) => ownerStopped(ledger, partyOf(context)),
+      null,
+      at,
     );
   }
 
@@ -232,62 +287,12 @@ export class WorkRoom {
     return workOf(ledger, partyOf(context)).waitingForOwner.map(ownerLine);
   }
 
-  /**
-   * The app came back: a turn given out before that no session runs was cut off and follows rule 2.
-   * One of which the app cannot tell is not started again, and the owner's list shows it.
-   */
+  /** The app came back and says which sessions run ({@link cutOffTurns}). */
   cutOff(sessions: WatchedSessions): Promise<RoomDelivery[]> {
     return this.inOrder(async () => {
-      for await (const [root, ledger] of readable(this.ports)) {
-        for (const record of ledger.records.values())
-          await this.cutOffTurn(root, ledger, record, sessions);
-      }
+      await cutOffTurns(this.ports, sessions);
       return this.deliveries.due();
     });
-  }
-
-  private async cutOffTurn(
-    root: string,
-    ledger: WorkLedger,
-    record: WorkRecord,
-    sessions: WatchedSessions,
-  ): Promise<void> {
-    const party = record.with;
-    if (record.state !== "open" || party.kind !== "agent") return;
-    const called = ledger.called.get(record.itemId) ?? 0;
-    if (called === 0 || called < record.callRevision) return;
-    // A result nobody was called for yet has no turn that could have been cut off.
-    if (record.result !== null && called < record.revision) return;
-    const among = async (ids: readonly string[]) => {
-      const digests = await Promise.all(ids.map((id) => this.ports.sessionDigest(id)));
-      return digests.some((digest) => ledger.sessions.get(digest ?? "")?.itemId === record.itemId);
-    };
-    if (await among(sessions.running)) return;
-    if (await among(sessions.unknown)) {
-      await this.missed(root, record, "unknown");
-      return;
-    }
-    await this.ports.move(root, (latest) =>
-      endWorkTurn(latest, {
-        agent: party,
-        itemId: record.itemId,
-        shown: [],
-        ending: { kind: "cut_off" },
-        changedFiles: false,
-      }),
-    );
-  }
-
-  private async missed(
-    root: string,
-    { itemId, revision }: Pick<WorkCall, "itemId" | "revision">,
-    code: string,
-  ): Promise<void> {
-    await this.ports.move(root, () => ({
-      ok: true,
-      itemId,
-      events: [{ type: "plan.work.undelivered", payload: { itemId, revision, code } }],
-    }));
   }
 
   /** How the session host says a call went; false when the core has no such call. */
@@ -298,6 +303,9 @@ export class WorkRoom {
   private async reportedNow(report: TurnReport): Promise<boolean> {
     const call = callOf(report.deliveryId);
     if (call === null) return false;
+    const { sessionId } = report;
+    if (sessionId !== null && report.outcome !== "written" && !this.ports.runs(sessionId))
+      this.turns.delete(sessionId);
     for await (const [root, { records }] of readable(this.ports)) {
       const record = records.get(call.itemId);
       if (record === undefined || call.revision > record.revision) continue;
@@ -305,7 +313,12 @@ export class WorkRoom {
         await this.record(root, call, await this.ports.sessionDigest(report.sessionId!));
         return true;
       }
-      await this.missed(root, call, report.outcome === "unknown" ? "unknown" : report.code!);
+      await callMissed(
+        this.ports,
+        root,
+        call,
+        report.outcome === "unknown" ? "unknown" : report.code!,
+      );
       return true;
     }
     return false;
@@ -333,6 +346,19 @@ export class WorkRoom {
       }),
       digest,
     );
+  }
+
+  /** Of an agent's sessions in a conversation, the one whose turn was recorded last. */
+  lastWorked(
+    workspaceId: string,
+    _agentId: string,
+    sessions: readonly string[],
+  ): Promise<string | null> {
+    return this.inOrder(async () => {
+      const root = (await this.ports.contextOf(workspaceId))?.repositoryRoot;
+      if (root === undefined) return null;
+      return lastWorked(this.ports, await this.ports.ledger(root), sessions);
+    });
   }
 
   /** The earliest reset time of a usage limit that holds an agent and is still to come. */

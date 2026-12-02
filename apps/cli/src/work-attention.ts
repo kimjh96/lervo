@@ -4,6 +4,7 @@
 import type {
   WorkForOwnerAttentionItemV1,
   WorkRecordsUnavailableAttentionItemV1,
+  WorkRecordsUnmovedAttentionItemV1,
 } from "@lervo/application-contract";
 import { workRecordEventSchemaVersion } from "@lervo/event-contract";
 import { openReadOnlyProjectStorage, type ProjectStorage } from "@lervo/project-storage";
@@ -13,6 +14,9 @@ import {
   defaultRepositoryRegistryPath,
   listRegisteredRepositories,
 } from "@lervo/repository-registry";
+
+import { inspectEventWriterStage } from "./event-writer-activation-stage.js";
+import { readWorkMoveState, workMoveAttentionItems, workMoveStatePath } from "./work-move-state.js";
 
 export interface UnavailableWorkRecords {
   readonly path: string;
@@ -24,11 +28,19 @@ export interface UnavailableWorkRecords {
 export interface WorkAttention {
   readonly work?: readonly OwnerWork[] | null;
   readonly unavailableWorkRecords?: readonly UnavailableWorkRecords[] | null;
+  /** Old records that have not become work records. */
+  readonly workRecordsUnmoved?: readonly WorkRecordsUnmovedAttentionItemV1[] | null;
 }
 
 function codeOf(error: unknown): string {
   const code = (error as { code?: unknown } | null)?.code;
   return typeof code === "string" && /^[A-Za-z0-9_]{1,64}$/u.test(code) ? code : "read_failed";
+}
+
+/** What holds the upgrade of a repository's history back; `work_inactive` when nothing does. */
+async function notRaised(root: string): Promise<string> {
+  const stage = await inspectEventWriterStage(root);
+  return stage.blockers[0]?.code ?? "work_inactive";
 }
 
 /** Why the records of a repository cannot be used, or null when they can. */
@@ -37,7 +49,7 @@ async function unavailable(root: string): Promise<UnavailableWorkRecords | null>
     const storage = await openReadOnlyProjectStorage(root);
     try {
       if ((storage.writableEventSchemaVersion ?? 1) < workRecordEventSchemaVersion)
-        return { path: root, reason: "inactive", code: "work_inactive" };
+        return { path: root, reason: "inactive", code: await notRaised(root) };
       readWorkLedger(storage);
       return null;
     } finally {
@@ -51,8 +63,10 @@ async function unavailable(root: string): Promise<UnavailableWorkRecords | null>
 /** The records of this project, and every registered repository whose records cannot be used. */
 export async function readWorkAttention(
   storage: Pick<ProjectStorage, "events">,
+  repositoryRoot: string,
   now: Date,
   registryPath = defaultRepositoryRegistryPath(),
+  movePath = workMoveStatePath(),
 ): Promise<Required<WorkAttention>> {
   const roots = await listRegisteredRepositories(registryPath).catch(() => []);
   const found = await Promise.all(roots.map(({ repositoryRoot }) => unavailable(repositoryRoot)));
@@ -62,8 +76,10 @@ export async function readWorkAttention(
   } catch {
     // The repository itself is listed as unreadable.
   }
+  const unmoved = await readWorkMoveState(movePath).catch(() => null);
   return {
     work,
+    workRecordsUnmoved: workMoveAttentionItems(unmoved, repositoryRoot),
     unavailableWorkRecords: found
       .filter((item) => item !== null)
       .sort((left, right) => left.path.localeCompare(right.path)),
@@ -86,7 +102,11 @@ const INSTRUCTION: Readonly<Record<OwnerWork["reason"], string>> = {
 
 export function workAttentionItems(
   input: WorkAttention,
-): (WorkForOwnerAttentionItemV1 | WorkRecordsUnavailableAttentionItemV1)[] {
+): (
+  | WorkForOwnerAttentionItemV1
+  | WorkRecordsUnavailableAttentionItemV1
+  | WorkRecordsUnmovedAttentionItemV1
+)[] {
   const work = (input.work ?? []).map(({ record, reason, code, since }) => {
     const waits = reason === "waiting";
     const { agentId, workspaceId } = record.worker;
@@ -121,16 +141,27 @@ export function workAttentionItems(
     blocking: false,
     instruction:
       reason === "inactive"
-        ? `No agent is called for work in ${path}: its event history is not upgraded yet. Run \`lervo upgrade\` there; it says what holds it back.`
+        ? `No agent is called for work in ${path}: its event history is not upgraded${code === "work_inactive" ? "" : ` (${code})`}. Lervo tries again when it starts; \`lervo upgrade\` there says what holds it back.`
         : `No agent is called for work in ${path}: its records could not be read (${code}). Run \`lervo doctor\` there.`,
   }));
-  return [...work, ...repositories];
+  return [...work, ...repositories, ...(input.workRecordsUnmoved ?? [])];
 }
 
 /** The owner's step, or the resident's for work that only waits for the app. */
 export function workStep(
-  item: WorkForOwnerAttentionItemV1 | WorkRecordsUnavailableAttentionItemV1,
+  item:
+    | WorkForOwnerAttentionItemV1
+    | WorkRecordsUnavailableAttentionItemV1
+    | WorkRecordsUnmovedAttentionItemV1,
 ) {
+  if (item.kind === "work_records_unmoved")
+    return {
+      actor: "room resident",
+      consequence: null,
+      waitingSince: item.since,
+      recommendation: "Move the old records at the next start of the core",
+      inspectCommand: "lervo application attention --json",
+    };
   if (item.kind === "work_records_unavailable")
     return {
       actor: "owner",

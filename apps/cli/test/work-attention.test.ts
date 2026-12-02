@@ -89,7 +89,13 @@ describe("work records in the owner's list (ADR-0700)", () => {
     await writeFile(resolveProjectPaths(roots[1]!).eventDatabase, "not a database");
     const storage = await openProjectStorage(roots[0]!);
     try {
-      const { unavailableWorkRecords } = await readWorkAttention(storage, now, registryPath);
+      const { unavailableWorkRecords } = await readWorkAttention(
+        storage,
+        roots[0]!,
+        now,
+        registryPath,
+        resolve(registryPath, "../work-move.json"),
+      );
       // A new repository starts on the first event format, until `lervo upgrade`.
       expect(unavailableWorkRecords).toEqual([
         { path: roots[0], reason: "inactive", code: "work_inactive" },

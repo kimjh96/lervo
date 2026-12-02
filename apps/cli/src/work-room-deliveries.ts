@@ -5,6 +5,7 @@ import {
   pendingWorkCalls,
   sameParty,
   shownResults,
+  type WorkAgent,
   type WorkCall,
   type WorkLedger,
   type WorkMove,
@@ -25,15 +26,21 @@ export interface WorkRoomPorts {
     root: string,
     decide: (ledger: WorkLedger) => WorkMove,
     providerSessionDigest?: string | null,
+    /** When it happened; now by default. */
+    at?: string,
   ): Promise<WorkMove>;
   /** What the core knows of a conversation, or null when it cannot be loaded. */
   contextOf(workspaceId: string): Promise<RoomContext | null>;
+  /** What a conversation an agent started opens with, while its session has not opened. */
+  opening(workspaceId: string, agentId: string): Promise<string | null>;
   /** Whether a turn of the session runs. */
   runs(sessionId: string): boolean;
   /** Whether the session's agent made a commit of its own that changes files in this turn. */
   changedFiles(sessionId: string, sinceMs: number): Promise<boolean>;
   /** The last message of the session's agent, from its transcript. */
   lastMessage(sessionId: string): Promise<string | null>;
+  /** Keeps the agent's own note of work it gave the result of, off this path. */
+  note(root: string, agent: WorkAgent, itemId: string, text: string): void;
   newItemId(): string;
   /** The digest that names a session in the records, by its own provider; null when unknown. */
   sessionDigest(sessionId: string): Promise<string | null>;
@@ -68,6 +75,28 @@ export async function* readable(
   }
 }
 
+/** Every session of the agent in the conversation, the one prepared last at the end. */
+function sessionsOf(context: RoomContext, agentId: string): readonly string[] {
+  const all = context.agentSessions?.get(agentId) ?? [];
+  const last = context.sessions.get(agentId);
+  return last === undefined ? all : [...all.filter((id) => id !== last), last];
+}
+
+/** Of `sessions`, the one whose turn the records hold last. */
+export async function lastWorked(
+  ports: Pick<WorkRoomPorts, "sessionDigest">,
+  ledger: WorkLedger,
+  sessions: readonly string[],
+): Promise<string | null> {
+  const order = [...ledger.sessions.keys()];
+  let last: { readonly sessionId: string; readonly at: number } | null = null;
+  for (const sessionId of sessions) {
+    const at = order.indexOf((await ports.sessionDigest(sessionId)) ?? "");
+    if (at >= 0 && at > (last?.at ?? -1)) last = { sessionId, at };
+  }
+  return last?.sessionId ?? null;
+}
+
 export class WorkDeliveries {
   constructor(
     private readonly ports: WorkRoomPorts,
@@ -97,23 +126,27 @@ export class WorkDeliveries {
   private async deliveryOf(ledger: WorkLedger, call: WorkCall): Promise<RoomDelivery | null> {
     const context = await this.ports.contextOf(call.agent.workspaceId);
     if (context === null) return null;
-    const sessionId = context.sessions.get(call.agent.agentId) ?? null;
-    if (sessionId !== null && (this.ports.runs(sessionId) || this.waits(sessionId))) return null;
+    const { agentId, workspaceId } = call.agent;
+    const opening = await this.ports.opening(workspaceId, agentId);
+    const sessions = opening === null ? sessionsOf(context, agentId) : [];
+    if (sessions.some((id) => this.ports.runs(id) || this.waits(id))) return null;
+    const last = await lastWorked(this.ports, ledger, sessions);
+    const sessionId = last ?? sessions.at(-1) ?? null;
     const by = ledger.causedBy.get(call.itemId);
     const causing = by === undefined ? null : await this.sessionOf(by);
     // The turn that made the call is still writing; its last message goes with it.
-    if (causing !== null && causing !== sessionId && this.ports.runs(causing)) return null;
+    if (causing !== null && !sessions.includes(causing) && this.ports.runs(causing)) return null;
     const record = ledger.records.get(call.itemId)!;
     return {
       deliveryId: deliveryIdOf(call),
-      workspaceId: call.agent.workspaceId,
-      agentId: call.agent.agentId,
+      workspaceId,
+      agentId,
       sessionId,
       text: workCallText({
         ledger,
         record,
         shown: shownResults(ledger, record),
-        message: await this.messageOf(by, causing, call),
+        message: await this.messageOf(by, causing, call, opening),
         nameOf: (party) => nameOf(context, party),
       }),
     };
@@ -129,10 +162,12 @@ export class WorkDeliveries {
     by: WorkParty | undefined,
     causing: string | null,
     call: WorkCall,
+    opening: string | null,
   ): Promise<WorkCallMessage> {
     const own = by === undefined || by.kind === "owner" || sameParty(by, call.agent);
     if (own) return { from: null, text: "Lervo gives you this work again." };
     const text =
+      opening ??
       this.messages.get(partyKey(by)) ??
       (causing === null ? null : await this.ports.lastMessage(causing)) ??
       "Lervo could not read the message back. Ask for it on this record if you need it.";
@@ -141,6 +176,7 @@ export class WorkDeliveries {
     return {
       from: { name: member?.displayName ?? by.agentId, role: member?.roleName ?? "Agent" },
       text,
+      ...(by.workspaceId === call.agent.workspaceId ? {} : { source: by.workspaceId }),
     };
   }
 }
