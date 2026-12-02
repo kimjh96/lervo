@@ -147,6 +147,7 @@ describe("a session's turns and the work room (ADR-0700)", () => {
     // The owner writes the correction before the stopped turn's end arrives.
     made.sent("juno", undefined, true);
     await end("juno", [{ kind: "stopped" }], [finished]);
+    await made.settled();
     expect(did).toEqual(["owner juno free", "stopped", "owner juno free"]);
     expect(made.runs("juno")).toBe(true);
     await end("juno", [{ kind: "normal" }], [said("corrected"), finished]);

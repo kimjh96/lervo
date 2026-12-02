@@ -66,6 +66,12 @@ export function attributeOperatingAttention(
       break;
     // Lervo ADE rooms, "Bounds": held messages go out as the window slides or a decider resumes
     // the loop; none waits on the owner.
+    // ADR-0700: each start of the core moves what has not moved yet.
+    case "work_records_unmoved":
+      actor = "room resident";
+      waitingSince = item.since;
+      recommendation = "Move the old records at the next start of the core";
+      break;
     case "room_exchange_held":
       ({ actor, waitingSince, recommendation } = exchangeHeldStep(item));
       break;

@@ -70,7 +70,7 @@ function isOrigin(value: unknown): value is HandOffOrigin {
   );
 }
 
-function isOwed(value: unknown): value is OwedAnswer {
+export function isOwed(value: unknown): value is OwedAnswer {
   const owed = record(value);
   return (
     owed !== null &&
@@ -117,7 +117,7 @@ function isHeldFor(value: unknown): boolean {
   );
 }
 
-function isDelivery(value: unknown): value is PendingDelivery {
+export function isDelivery(value: unknown): value is PendingDelivery {
   const delivery = record(value);
   return (
     delivery !== null &&

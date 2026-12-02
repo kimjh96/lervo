@@ -1,11 +1,17 @@
 // The attention item of messages the exchange holds (Lervo ADE rooms, "Bounds"): one per
 // conversation of a repository with messages waiting, read from the routing state file. Lervo
 // debt: the window slides or a decider resumes the loop, and the owner's turn also releases them.
-import type { RoomExchangeHeldAttentionItemV1 } from "@lervo/application-contract";
+import { dirname, resolve } from "node:path";
+
+import type {
+  RoomExchangeHeldAttentionItemV1,
+  WorkRecordsUnmovedAttentionItemV1,
+} from "@lervo/application-contract";
 import { readPrivateJsonFile } from "@lervo/repository-knowledge-runtime";
 
 import { readRoutingState } from "./room-routing-read.js";
 import { reasonOf, type RoutingState } from "./room-routing-state.js";
+import { readWorkMoveState, workMoveAttentionItems } from "./work-move-state.js";
 import { readUnreadableRouting, type UnreadableRouting } from "./room-routing-unreadable.js";
 
 const MAX_FILE_BYTES = 4 * 1024 * 1024;
@@ -103,6 +109,8 @@ export interface RoomRoutingAttention {
   unreadableRoomRouting?: readonly UnreadableRouting[] | null;
   /** Conversations whose agents' messages the exchange holds (Lervo ADE rooms, "Bounds"). */
   roomExchangeHeld?: readonly RoomExchangeHeldAttentionItemV1[] | null;
+  /** Old records that have not become work records (ADR-0700). */
+  workRecordsUnmoved?: readonly WorkRecordsUnmovedAttentionItemV1[] | null;
 }
 
 /** What the room routing file at `path` gives the attention report: files set aside, and holds. */
@@ -111,12 +119,14 @@ export async function readRoomRoutingAttention(
   now: Date,
   repositoryRoot: string,
 ): Promise<RoomRoutingAttention> {
-  const [unreadableRoomRouting, held] = await Promise.all([
+  const [unreadableRoomRouting, held, unmoved] = await Promise.all([
     readUnreadableRouting(path, now),
     readHeldRouting(path, now).catch(() => null),
+    readWorkMoveState(resolve(dirname(path), "work-move.json")),
   ]);
   return {
     unreadableRoomRouting,
     roomExchangeHeld: roomExchangeAttentionItems(held, repositoryRoot),
+    workRecordsUnmoved: workMoveAttentionItems(unmoved, repositoryRoot),
   };
 }

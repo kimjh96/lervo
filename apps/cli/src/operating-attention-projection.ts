@@ -300,6 +300,7 @@ export function createOperatingAttentionReport(
         ...knowledgeProposalAttentionItems(input.knowledgeProposals),
         ...gitIndexLockAttentionItems(input.staleGitIndexLock),
         ...roomRoutingAttentionItems(input.unreadableRoomRouting),
+        ...(input.workRecordsUnmoved ?? []),
         ...(input.roomExchangeHeld ?? []),
         ...(input.roomSends ?? []),
         ...foreignWorktreeAttentionItems(input.foreignWorktrees),

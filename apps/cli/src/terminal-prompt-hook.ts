@@ -30,6 +30,7 @@ import { launchTerminalTurnSettlements } from "./terminal-turn-settlement-lease.
 import { promptKnowledge } from "./terminal-knowledge-hooks.js";
 import { deliverPromptMemory } from "./terminal-memory-delivery.js";
 import { memorySessionAgent } from "./memory-session-agent.js";
+import { promptOldMessages, promptOldMessagesShown } from "./terminal-old-messages.js";
 import type { UnmanagedTerminalCoordinates } from "./terminal-hook-contract.js";
 import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
 import type { TerminalWorkspaceBinding } from "./terminal-workspace-contract.js";
@@ -54,7 +55,7 @@ async function promptContextWithKnowledge(input: {
 }): Promise<PreparedTerminalPromptContext> {
   // ADR-0693: the session's agent from its launch record; a served prompt's environment is the
   // context server's. Records that do not read deliver no agent's rules or memory, and say so.
-  const agent = withinTerminalDeadline(input.deadlineMs, () =>
+  const sessionAgent = withinTerminalDeadline(input.deadlineMs, () =>
     memorySessionAgent({
       root: input.root,
       provider: input.provider,
@@ -63,11 +64,9 @@ async function promptContextWithKnowledge(input: {
       occurredAt: input.occurredAt,
       environment: input.environment,
     }),
-  ).then(
-    (found) => found?.agentId ?? null,
-    () => null,
-  );
-  const [assembled, knowledge, memory] = await Promise.all([
+  ).catch(() => null);
+  const agent = sessionAgent.then((found) => found?.agentId ?? null);
+  const [assembled, knowledge, memory, oldMessages] = await Promise.all([
     prepareTerminalPromptContext({
       root: input.root,
       executionRoot: input.executionRoot,
@@ -103,13 +102,20 @@ async function promptContextWithKnowledge(input: {
         now: new Date(input.occurredAt),
       }),
     ).catch(() => null),
+    // ADR-0700: the messages the old room rules held for this agent, once each.
+    withinTerminalDeadline(input.deadlineMs, async () =>
+      promptOldMessages(await sessionAgent, input.environment),
+    ).catch(() => null),
   ]);
-  const extra = [knowledge, memory].filter((part): part is string => part !== null);
+  const extra = [knowledge, memory, oldMessages?.text ?? null].filter(
+    (part): part is string => part !== null,
+  );
   return extra.length === 0
     ? assembled
     : {
         ...assembled,
         additionalContext: [assembled.additionalContext, ...extra].join("\n\n"),
+        ...(oldMessages === null ? {} : { oldMessages }),
       };
 }
 
@@ -250,6 +256,10 @@ export async function prepareAndRecordTerminalPrompt({
   const governance = context.governance;
   if (governance !== undefined && context.additionalContext.includes(governance.line))
     await markTurnGovernanceShown(root, governance.pendingAt, occurredAt).catch(() => undefined);
+  if (context.oldMessages !== undefined)
+    await promptOldMessagesShown(context.oldMessages, occurredAt, environment).catch(
+      () => undefined,
+    );
   const learned = context.learnedNotice;
   if (learned !== undefined && context.additionalContext.includes(learned.line))
     await writeLearnedNoticeCursor(root, learned, occurredAt).catch(() => undefined);

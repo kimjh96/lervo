@@ -46,6 +46,8 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
     `${item.workspaceId} · ${item.waiting} waiting${item.stopped === null ? "" : ` · ${item.stopped} stopped`} · since ${item.since}`,
   room_routing_unreadable: (item) =>
     `${item.path} · set aside · ${Math.floor(item.ageSeconds / 60)} minutes old · since ${item.since}`,
+  work_records_unmoved: (item) =>
+    `${item.code}${item.waiting === null ? "" : ` · ${item.waiting} waiting`} · since ${item.since}`,
   room_sends_held: (item) =>
     `${item.reason} · ${item.waiting} waiting${item.fromWorkspaceId === null ? "" : ` · from ${item.fromWorkspaceId}`}${item.workspaceId === null ? "" : ` · to ${item.workspaceId}`}${item.agentId === null ? "" : ` · ${item.agentId}`}${item.holds === null ? "" : ` · hold ${item.holds}`} · since ${item.since}`,
   room_sends_unreadable: (item) =>

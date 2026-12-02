@@ -192,6 +192,15 @@ describe("attention authority at consequential effects", () => {
       ageSeconds: 3600,
       since: healthNow.toISOString(),
     },
+    work_records_unmoved: {
+      ...base,
+      kind: "work_records_unmoved",
+      state: "lervo_debt",
+      itemId: "work_records_unmoved_work_move_failed",
+      code: "work_move_failed",
+      waiting: 2,
+      since: healthNow.toISOString(),
+    },
     room_sends_held: {
       ...base,
       kind: "room_sends_held",
@@ -422,6 +431,8 @@ describe("attention authority at consequential effects", () => {
     ["room_sends_held", "room resident", false],
     ["room_send_undeliverable", "room resident", false],
     ["room_sends_unreadable", "owner", true],
+    // Each start of the core moves what has not moved yet.
+    ["work_records_unmoved", "room resident", false],
     // Held messages go out as the window slides; none waits on the owner.
     ["room_exchange_held", "room router", false],
     // No agent is known, so only the owner can look at the launch records.

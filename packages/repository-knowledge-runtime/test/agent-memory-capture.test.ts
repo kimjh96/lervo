@@ -13,12 +13,12 @@ import {
   resolveProjectPaths,
 } from "@lervo/project";
 import type { ProjectStorage } from "@lervo/project-storage";
-import { sha256 } from "@lervo/repository-knowledge";
+import { sha256, type AgentMemoryEntry } from "@lervo/repository-knowledge";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { runAgentMemoryCycle } from "../src/agent-memory-capture.js";
 import { enqueueAgentMemoryTurn, listAgentMemoryTurns } from "../src/agent-memory-queue.js";
-import { readAgentMemory } from "../src/agent-memory-store.js";
+import { readAgentMemory, recordAgentMemory } from "../src/agent-memory-store.js";
 import { runGovernedCaptureCall } from "../src/instruction-capture-assessment.js";
 import { terminalTranscriptPosition } from "../src/terminal-skill-queue.js";
 
@@ -157,8 +157,6 @@ describe("agent memory capture in the resident (ADR-0693)", () => {
             text: "Added the parser in its own commit.",
             evidence: [`commit:${after}`],
             anchors: [],
-            closesOn: [],
-            waitsOn: "",
           },
           {
             kind: "decision",
@@ -166,8 +164,6 @@ describe("agent memory capture in the resident (ADR-0693)", () => {
             text: "Parsers return numbers.",
             evidence: [],
             anchors: [],
-            closesOn: [],
-            waitsOn: "",
           },
         ],
       },
@@ -212,39 +208,111 @@ describe("agent memory capture in the resident (ADR-0693)", () => {
     expect((await readAgentMemory(storage, null)).entries).toEqual([]);
   });
 
-  it("starts a captured wait when its turn started, so an answer during the turn ends it", async () => {
-    const { root, storage, before, after } = await project();
-    await queueTurn(root, before, after, "I'll merge once Orin answers.");
-    const orin = `agt_${"e".repeat(24)}`;
+  const proposes = (entry: Record<string, unknown>) =>
     answer({
-      agent_memory_capture: {
-        schemaVersion: 1,
-        entries: [
-          {
-            kind: "commitment",
-            subject: "parser/merge",
-            text: "Merge the parser once Orin answers.",
-            evidence: [],
-            anchors: [],
-            closesOn: [],
-            waitsOn: `room_answered:${orin}`,
-          },
-        ],
-      },
+      agent_memory_capture: { schemaVersion: 1, entries: [entry] },
       agent_memory_cross_check: {
         schemaVersion: 1,
         verdicts: [{ index: 0, verdict: "agree", reasonIds: [] }],
       },
     });
+  const decision = (text: string) => ({
+    kind: "decision",
+    subject: "parser/style",
+    text,
+    evidence: [],
+    anchors: [],
+  });
+  const held = (fields: Partial<AgentMemoryEntry> = {}): AgentMemoryEntry => ({
+    schemaVersion: 1,
+    agentId,
+    workspaceId: null,
+    subject: "parser/style",
+    kind: "decision",
+    text: "Parsers return strings.",
+    scope: { paths: [], actions: [] },
+    source: { origin: "agent_record", sessionDigest: null, workDigest: null, evidence: [] },
+    anchors: [],
+    closesOn: [],
+    waitsOn: null,
+    level: "agent",
+    recordedAt: now.toISOString(),
+    ...fields,
+  });
+  const verified = async () => ({ verdict: "verified" as const });
+  const at = (minutes: number) => new Date(now.getTime() + minutes * 60_000).toISOString();
+
+  it.each([
+    ["recorded by the agent after the turn", { recordedAt: at(-0.5) }],
+    [
+      "captured from a later turn, though written earlier",
+      {
+        recordedAt: at(-30),
+        turnEndedAt: at(-0.5),
+        source: {
+          origin: "turn_capture" as const,
+          sessionDigest: null,
+          workDigest: null,
+          evidence: [],
+        },
+      },
+    ],
+  ])("never lets an old turn replace an entry %s", async (_name, fields) => {
+    const { root, storage, before, after } = await project();
+    await recordAgentMemory(storage, { entry: held(fields), checkEvidence: verified });
+    await queueTurn(root, before, after, "Parsers return numbers.");
+    proposes(decision("Parsers return numbers."));
     expect(
       await runAgentMemoryCycle(context(storage), { openStore: openStore(storage) }),
-    ).toMatchObject({ status: "completed", captured: 1 });
-    expect((await readAgentMemory(storage, agentId)).entries[0]?.entry.waitsOn).toEqual({
-      event: "room_answered",
-      anchor: null,
-      fromAgentId: orin,
-      conversationId: `wsp_${"b".repeat(24)}`,
-      since: new Date(now.getTime() - 120_000).toISOString(),
+    ).toMatchObject({ status: "completed", captured: 0, older: 1 });
+    expect((await readAgentMemory(storage, agentId)).entries[0]?.entry.text).toBe(
+      "Parsers return strings.",
+    );
+  });
+
+  it("lets a later turn replace an older entry, also one rewritten since without a new word", async () => {
+    const { root, storage, before, after } = await project();
+    await recordAgentMemory(storage, {
+      entry: held({
+        recordedAt: at(-0.1),
+        turnEndedAt: at(-60),
+        source: { origin: "turn_capture", sessionDigest: null, workDigest: null, evidence: [] },
+      }),
+      checkEvidence: verified,
+    });
+    await queueTurn(root, before, after, "Parsers return numbers.");
+    proposes(decision("Parsers return numbers."));
+    expect(
+      await runAgentMemoryCycle(context(storage), { openStore: openStore(storage) }),
+    ).toMatchObject({ captured: 1, older: 0 });
+    expect((await readAgentMemory(storage, agentId)).entries[0]?.entry).toMatchObject({
+      text: "Parsers return numbers.",
+      turnEndedAt: at(-1),
+    });
+  });
+
+  it("never ends an open commitment with what it read from a turn", async () => {
+    const { root, storage, before, after } = await project();
+    const commitment = held({
+      kind: "commitment",
+      text: "Finish the parser.",
+      recordedAt: at(-60),
+    });
+    await recordAgentMemory(storage, { entry: commitment, checkEvidence: verified });
+    await queueTurn(root, before, after, "Finished the parser.");
+    proposes({
+      kind: "result",
+      subject: "parser/style",
+      text: "Finished the parser.",
+      evidence: [`commit:${after}`],
+      anchors: [],
+    });
+    expect(
+      await runAgentMemoryCycle(context(storage), { openStore: openStore(storage) }),
+    ).toMatchObject({ captured: 0 });
+    expect((await readAgentMemory(storage, agentId)).entries[0]?.entry).toMatchObject({
+      kind: "commitment",
+      text: "Finish the parser.",
     });
   });
 
@@ -268,8 +336,6 @@ describe("agent memory capture in the resident (ADR-0693)", () => {
             text: "Parsers return numbers.",
             evidence: [],
             anchors: [],
-            closesOn: [],
-            waitsOn: "",
           },
         ],
       },

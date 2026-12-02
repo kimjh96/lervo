@@ -7,11 +7,17 @@ import type { TurnReport, TurnWatch, WatchedSessions } from "./core-link-turn-pu
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { followTurn, type SessionTurn } from "./room-turn.js";
 import type { EndedWorkTurn } from "./work-room.js";
+import type { WorkArrivals } from "./work-arrivals.js";
 import { callOf } from "./work-room-deliveries.js";
 
 /** What the link asks of the work room. */
 export interface WorkLinkRoom {
-  ownerWrote(context: RoomContext, sessionId: string, busy: boolean): Promise<void>;
+  ownerWrote(
+    context: RoomContext,
+    sessionId: string,
+    busy: boolean,
+    itemId?: string,
+  ): Promise<void>;
   began(context: RoomContext, sessionId: string, deliveryId: string): Promise<void>;
   ended(
     context: RoomContext,
@@ -35,6 +41,8 @@ export interface WorkLinkPorts {
   watchRecords(changed: () => void): Promise<() => void>;
   /** Shows a line in the session's conversation. */
   notice(sessionId: string, code: WorkNotice): void;
+  /** Keeps the owner's messages that have no record yet; absent, they are kept in memory alone. */
+  readonly arrivals?: Pick<WorkArrivals, "left" | "keep" | "recorded">;
 }
 
 /** What could not be saved, or cannot be recorded in this repository yet. */
@@ -56,6 +64,9 @@ interface Session {
 const keyOf = ({ agentId, workspaceId }: { agentId: string; workspaceId: string }): string =>
   `${agentId}\0${workspaceId}`;
 
+const isInactive = (error: unknown): boolean =>
+  (error as { code?: unknown } | null)?.code === "work_inactive";
+
 type Push = (turns: readonly RoomDelivery[]) => void;
 
 export class WorkLink {
@@ -72,7 +83,13 @@ export class WorkLink {
     private readonly room: WorkLinkRoom,
     private readonly contextOf: (sessionId: string) => Promise<RoomContext | null>,
     private readonly ports: WorkLinkPorts,
-  ) {}
+  ) {
+    // The owner's messages a core before this one had no record of yet get theirs first.
+    void this.inOrder(async () => {
+      for (const { itemId, sessionId, busy } of (await this.ports.arrivals?.left) ?? [])
+        await this.ownerWrote(sessionId, busy, itemId);
+    }).catch(() => undefined);
+  }
 
   private inOrder<T>(work: () => Promise<T>): Promise<T> {
     const done = this.last.then(work);
@@ -103,20 +120,42 @@ export class WorkLink {
     unsaved: WorkNotice,
     work: (context: RoomContext) => Promise<void>,
   ): Promise<boolean> {
-    return this.inOrder(async () => {
-      const context = await this.contextOf(sessionId);
-      if (context === null) return true;
-      for (let tries = 1; ; tries += 1)
-        try {
-          await work(context);
-          return true;
-        } catch (error) {
-          const inactive = (error as { code?: unknown }).code === "work_inactive";
-          if (!inactive && tries === 1) continue;
-          this.ports.notice(sessionId, inactive ? "work_inactive" : unsaved);
-          return false;
-        }
-    }).catch(() => false);
+    return this.inOrder(() => this.pass(sessionId, unsaved, work)).catch(() => false);
+  }
+
+  private async pass(
+    sessionId: string,
+    unsaved: WorkNotice,
+    work: (context: RoomContext) => Promise<void>,
+  ): Promise<boolean> {
+    const context = await this.contextOf(sessionId);
+    if (context === null) return true;
+    for (let tries = 1; ; tries += 1)
+      try {
+        await work(context);
+        return true;
+      } catch (error) {
+        const inactive = isInactive(error);
+        if (!inactive && tries === 1) continue;
+        this.ports.notice(sessionId, inactive ? "work_inactive" : unsaved);
+        return false;
+      }
+  }
+
+  /** The owner's message gets its record, and is then no longer kept for the next start. */
+  private async ownerWrote(sessionId: string, busy: boolean, itemId?: string): Promise<void> {
+    let inactive = false;
+    const passed = await this.pass(sessionId, "work_message_unrecorded", async (context) => {
+      this.unsaved.delete(keyOf(context));
+      try {
+        await this.room.ownerWrote(context, sessionId, busy, itemId);
+      } catch (error) {
+        inactive = isInactive(error);
+        throw error;
+      }
+    });
+    // A repository whose records are not active has none to write, now or later.
+    if (itemId !== undefined && (passed || inactive)) await this.ports.arrivals?.recorded(itemId);
   }
 
   /** Whether a turn of the session runs, as this process saw it. */
@@ -132,12 +171,12 @@ export class WorkLink {
     const busy = session.running && !session.stopped;
     session.running = true;
     session.wroteSince = session.stopped;
-    if (owner)
-      void this.with(sessionId, "work_message_unrecorded", async (context) => {
-        this.unsaved.delete(keyOf(context));
-        await this.room.ownerWrote(context, sessionId, busy);
-      });
-    else
+    if (owner) {
+      const kept = this.ports.arrivals?.keep(sessionId, busy);
+      void this.inOrder(async () => this.ownerWrote(sessionId, busy, await kept)).catch(
+        () => undefined,
+      );
+    } else
       void this.with(sessionId, "work_call_unrecorded", (context) =>
         this.room.began(context, sessionId, deliveryId!),
       );

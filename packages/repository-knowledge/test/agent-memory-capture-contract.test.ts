@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  agentMemoryCaptureInstruction,
   agentMemoryCaptureRequest,
+  agentMemoryCrossCheckInstruction,
   agentMemoryCrossCheckRequest,
   parseAgentMemoryCaptureResponse,
   parseAgentMemoryCrossCheckResponse,
@@ -14,8 +16,6 @@ const entry = {
   text: "Opened the schema 21 pull request.",
   evidence: [`commit:${"a".repeat(40)}`],
   anchors: ["pr:888"],
-  closesOn: [],
-  waitsOn: "",
 };
 const input = {
   prompt: "Implement schema 21.",
@@ -53,12 +53,21 @@ describe("agent memory capture contract (ADR-0693)", () => {
       { schemaVersion: 1, entries: [{ ...entry, evidence: ["file:README.md"] }] },
       // A pull request neither proves nor closes anything (ADR-0700).
       { schemaVersion: 1, entries: [{ ...entry, evidence: ["pr:888"] }] },
-      { schemaVersion: 1, entries: [{ ...entry, kind: "commitment", closesOn: ["pr:888"] }] },
+      // A promise is never guessed from a turn; a work record says who does what (ADR-0700).
+      { schemaVersion: 1, entries: [{ ...entry, kind: "commitment" }] },
+      { schemaVersion: 1, entries: [{ ...entry, closesOn: [] }] },
+      { schemaVersion: 1, entries: [{ ...entry, waitsOn: "" }] },
       { schemaVersion: 1, entries: Array.from({ length: 5 }, () => entry) },
     ])
       expect(() => parseAgentMemoryCaptureResponse(invalid), JSON.stringify(invalid)).toThrow(
         TypeError,
       );
+  });
+
+  it("asks for no promise, and says nothing of one", () => {
+    const request = JSON.stringify(agentMemoryCaptureRequest(input));
+    for (const text of [request, agentMemoryCaptureInstruction, agentMemoryCrossCheckInstruction])
+      expect(text).not.toMatch(/commitment|promise|closesOn|waitsOn/u);
   });
 
   it("needs exactly one verdict per proposal, and reads none as agreement by default", () => {

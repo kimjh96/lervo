@@ -18,6 +18,13 @@ export {
   WorkLedgerRead,
   WorkRecordsInactiveError,
 } from "./work-record-store.js";
+export {
+  moveOldRecords,
+  oldOwedAnswers,
+  readOldCommitments,
+  WorkAdoptionError,
+  type OldSource,
+} from "./work-record-adoption.js";
 export { createAnchorProbes, type AnchorProbeOptions } from "./anchor-probes.js";
 export {
   AGENT_MEMORY_EVENT_SCHEMA_VERSION,

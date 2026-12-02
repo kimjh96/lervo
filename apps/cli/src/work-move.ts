@@ -1,0 +1,162 @@
+// Moving this host's old records into work records (ADR-0700, "Moving old records"). It runs when
+// the core starts, before anything is delivered, and again at every start: what has moved is not
+// moved twice. What could not move is said, with the reason, and the next start tries again.
+import type { ProjectStorage } from "@lervo/project-storage";
+import {
+  moveOldRecords,
+  oldOwedAnswers,
+  type OldSource,
+  WorkAdoptionError,
+} from "@lervo/repository-knowledge-runtime";
+import type { AdoptionDirectory, WorkAgent } from "@lervo/repository-knowledge";
+import { workRecordEventSchemaVersion } from "@lervo/event-contract";
+
+import {
+  conversationOf,
+  isConversationLead,
+  type HostedLaunchRecord,
+} from "./hosted-launch-records.js";
+import type { OldRoom } from "./old-room.js";
+
+export interface WorkMoveRepository {
+  readonly projectId: string;
+  readonly repositoryRoot: string;
+}
+
+export interface WorkMovePorts {
+  repositories(): Promise<readonly WorkMoveRepository[]>;
+  /** Every launch record; it throws when they cannot be read. */
+  launches(): Promise<readonly HostedLaunchRecord[]>;
+  room(): Promise<OldRoom>;
+  /** Keeps the held messages to be shown once, each with its reader's next turn. */
+  keep(room: OldRoom): Promise<unknown>;
+  commitments(repositoryRoot: string): Promise<OldSource>;
+  names(repositoryRoot: string): Promise<ReadonlyMap<string, string>>;
+  open(repositoryRoot: string): Promise<ProjectStorage>;
+  now(): string;
+}
+
+export type WorkMoveCode =
+  | "repositories_unreadable"
+  | "launch_records_unreadable"
+  | "old_room_unreadable"
+  | "old_messages_unkept"
+  | "old_conversation_unknown"
+  | "work_records_inactive"
+  | "work_move_failed"
+  | WorkAdoptionError["code"];
+
+/** What has not moved: of one repository, or of the host when none is named. */
+export interface UnmovedWork {
+  readonly repositoryRoot: string | null;
+  readonly code: WorkMoveCode;
+  /** How many old records wait, when that is known. */
+  readonly waiting: number | null;
+}
+
+export interface WorkMoveOutcome {
+  readonly moved: number;
+  readonly unmoved: readonly UnmovedWork[];
+}
+
+type Launches = readonly HostedLaunchRecord[];
+
+const inConversation = (launches: Launches, workspaceId: string) =>
+  launches.filter((record) => conversationOf(record) === workspaceId);
+
+function projectOf(launches: Launches, workspaceId: string | null): string | null {
+  if (workspaceId === null) return null;
+  return inConversation(launches, workspaceId).at(-1)?.projectId ?? null;
+}
+
+function adoptionDirectory(
+  launches: Launches,
+  projectId: string,
+  names: ReadonlyMap<string, string>,
+): AdoptionDirectory {
+  const leads = launches.filter(
+    (record) => record.projectId === projectId && isConversationLead(record, record.workspaceId),
+  );
+  const lead = (record: HostedLaunchRecord | undefined): WorkAgent | null =>
+    record?.agentId === undefined
+      ? null
+      : { kind: "agent", agentId: record.agentId, workspaceId: record.workspaceId };
+  return {
+    leadOf: (workspaceId) => lead(leads.findLast((record) => record.workspaceId === workspaceId)),
+    fallbackLead: lead(leads.findLast(({ agentId }) => agentId !== undefined)),
+    nameOf: (agentId) => names.get(agentId) ?? agentId,
+  };
+}
+
+/** The room's old records of one project. */
+function roomSource(room: OldRoom, launches: Launches, projectId: string): OldSource {
+  const here = ({ workspaceId }: { readonly workspaceId: string | null }) =>
+    projectOf(launches, workspaceId) === projectId;
+  return oldOwedAnswers(room.owed.filter(here), room.malformed.filter(here));
+}
+
+const size = ({ records }: OldSource): number =>
+  records.commitments.length + records.owedAnswers.length + records.unreadable.length;
+
+async function moveRepository(
+  ports: WorkMovePorts,
+  { projectId, repositoryRoot }: WorkMoveRepository,
+  launches: Launches,
+  readRoom: () => Promise<OldRoom | null>,
+): Promise<WorkMoveOutcome> {
+  const read = async (): Promise<OldSource[]> => {
+    const room = await readRoom();
+    return [
+      await ports.commitments(repositoryRoot),
+      ...(room === null ? [] : [roomSource(room, launches, projectId)]),
+    ];
+  };
+  const failed = (code: WorkMoveCode, waiting: number | null): WorkMoveOutcome => ({
+    moved: 0,
+    unmoved: [{ repositoryRoot, code, waiting }],
+  });
+  let storage: ProjectStorage | undefined;
+  try {
+    storage = await ports.open(repositoryRoot);
+    if ((storage.writableEventSchemaVersion ?? 1) < workRecordEventSchemaVersion) {
+      const waiting = (await read()).reduce((sum, source) => sum + size(source), 0);
+      return waiting === 0 ? { moved: 0, unmoved: [] } : failed("work_records_inactive", waiting);
+    }
+    const directory = adoptionDirectory(launches, projectId, await ports.names(repositoryRoot));
+    const { written } = await moveOldRecords(storage, { read, directory, now: ports.now() });
+    return { moved: Object.values(written).reduce((sum, count) => sum + count, 0), unmoved: [] };
+  } catch (error) {
+    return failed(error instanceof WorkAdoptionError ? error.code : "work_move_failed", null);
+  } finally {
+    await storage?.close().catch(() => undefined);
+  }
+}
+
+/** Moves what each repository of this host has; one that fails stops no other. */
+export async function moveHostRecords(ports: WorkMovePorts): Promise<WorkMoveOutcome> {
+  const unmoved: UnmovedWork[] = [];
+  const host = (code: WorkMoveCode, waiting: number | null = null) =>
+    unmoved.push({ repositoryRoot: null, code, waiting });
+  const readRoom = () => ports.room().catch(() => null);
+  const room = await readRoom();
+  if (room === null) host("old_room_unreadable");
+  else await ports.keep(room).catch(() => host("old_messages_unkept"));
+  // Without both, no conversation has a project or a lead, so nothing moves to the wrong one.
+  const launches = await ports.launches().catch(() => null);
+  if (launches === null) host("launch_records_unreadable");
+  const repositories = await ports.repositories().catch(() => null);
+  if (repositories === null) host("repositories_unreadable");
+  if (launches === null || repositories === null) return { moved: 0, unmoved };
+  const known = new Set(repositories.map(({ projectId }) => projectId));
+  const lost = [...(room?.owed ?? []), ...(room?.malformed ?? [])].filter(
+    ({ workspaceId }) => !known.has(projectOf(launches, workspaceId) ?? ""),
+  );
+  if (lost.length > 0) host("old_conversation_unknown", lost.length);
+  let moved = 0;
+  for (const repository of repositories) {
+    const outcome = await moveRepository(ports, repository, launches, readRoom);
+    moved += outcome.moved;
+    unmoved.push(...outcome.unmoved);
+  }
+  return { moved, unmoved };
+}

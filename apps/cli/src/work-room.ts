@@ -58,6 +58,11 @@ export class WorkRoom {
     );
   }
 
+  /** Runs `work` before anything that arrives from now on, which then waits for it in order. */
+  first(work: () => Promise<unknown>): Promise<unknown> {
+    return this.inOrder(work);
+  }
+
   private inOrder<T>(work: () => Promise<T>): Promise<T> {
     const done = this.last.then(work);
     this.last = done.catch(() => undefined);
@@ -68,17 +73,25 @@ export class WorkRoom {
    * The owner wrote to the agent of a session: the record of it, and the turn it starts. `busy`: a
    * turn of the session was running.
    */
-  ownerWrote(context: RoomContext, sessionId: string, busy: boolean): Promise<void> {
-    return this.inOrder(() => this.ownerWroteNow(context, sessionId, busy));
+  ownerWrote(
+    context: RoomContext,
+    sessionId: string,
+    busy: boolean,
+    itemId = this.ports.newItemId(),
+  ): Promise<void> {
+    return this.inOrder(() => this.ownerWroteNow(context, sessionId, busy, itemId));
   }
 
   private async ownerWroteNow(
     context: RoomContext,
     sessionId: string,
     busy: boolean,
+    itemId: string,
   ): Promise<void> {
     const root = context.repositoryRoot;
     if (root === undefined) return;
+    // A core that stopped after it wrote the record, and before it noted that, does not repeat it.
+    if ((await this.ports.ledger(root)).records.has(itemId)) return;
     const agent = partyOf(context);
     const running = busy ? await this.turnOf(root, context, sessionId) : null;
     const move = await this.ports.move(
@@ -87,7 +100,7 @@ export class WorkRoom {
         const other = running === null ? undefined : ledger.records.get(running.itemId);
         return ownerWrote(ledger, {
           agent,
-          itemId: this.ports.newItemId(),
+          itemId,
           title: "The owner's message",
           startsTurn: other === undefined || other.requester.kind === "owner",
           now: this.ports.now(),

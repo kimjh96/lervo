@@ -81,7 +81,7 @@ function readOf(storage: Pick<ProjectStorage, "events">): WorkLedgerRead {
   return known;
 }
 
-function drafted(
+export function workEventDraft(
   storage: ProjectStorage,
   type: EventDraftV22["type"],
   payload: Record<string, unknown>,
@@ -102,7 +102,7 @@ function drafted(
 }
 
 /** A record is a plan item too: the item opens with its first change and closes with its last. */
-function planItemEvents(
+export function workPlanItemEvents(
   storage: ProjectStorage,
   record: WorkRecord,
   changeEventId: string,
@@ -111,7 +111,7 @@ function planItemEvents(
   const events: EventDraftV22[] = [];
   if (record.revision === 1 && !readPlanLedger(storage).items.has(record.itemId))
     events.push(
-      drafted(storage, "plan.item.captured", {
+      workEventDraft(storage, "plan.item.captured", {
         itemId: record.itemId,
         parentId: record.parentId,
         kind: "plan",
@@ -128,7 +128,7 @@ function planItemEvents(
     );
   if (record.state === "done" || record.state === "cancelled")
     events.push(
-      drafted(storage, "plan.item.closed", {
+      workEventDraft(storage, "plan.item.closed", {
         itemId: record.itemId,
         state: record.state,
         reason: record.state === "done" ? "The work was finished." : "The work was dropped.",
@@ -161,10 +161,10 @@ export function moveWork(
         type === "plan.work.called"
           ? { providerSessionDigest: input.providerSessionDigest ?? null }
           : {};
-      const draft = drafted(storage, type, { ...payload, ...called, occurredAt: input.now });
+      const draft = workEventDraft(storage, type, { ...payload, ...called, occurredAt: input.now });
       transaction.append(draft);
       if (type !== "plan.work.changed") continue;
-      for (const event of planItemEvents(storage, payload.record, draft.eventId, input.now))
+      for (const event of workPlanItemEvents(storage, payload.record, draft.eventId, input.now))
         transaction.append(event);
     }
     return move;
