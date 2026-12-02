@@ -2016,6 +2016,12 @@
       "value": "Normalized the documents"
     }
   ],
+  "lervo.command.knowledge.proposal": [
+    {
+      "type": 0,
+      "value": "Worked on a stored document proposal"
+    }
+  ],
   "lervo.command.knowledge.query": [
     {
       "type": 5,
