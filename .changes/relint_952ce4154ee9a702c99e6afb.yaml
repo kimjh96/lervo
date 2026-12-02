@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_952ce4154ee9a702c99e6afb"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Make owner feedback about one agent's work that agent's memory instead of a rule, named in the notice with `lervo agent memory promote` as its undo (ADR-0693)."

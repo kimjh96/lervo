@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_275b8114568ba82a80e272bc"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Rooms: the exchange budget holds agent messages instead of dropping them and sends them as one batch when its window slides; a loop with no evidence of progress stops only its agents until the product owner resumes it"

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_422be7659b627cdda2f4a246"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Under knowledge-store authority, the commit gate and Stop now offer stored document proposals for staged documents, lervo knowledge proposal applies or declines them, and applied, declined, and aged proposals are recorded; knowledge-store migration apply no longer waits for this."

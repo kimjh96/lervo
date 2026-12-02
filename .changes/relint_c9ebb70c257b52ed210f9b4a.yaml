@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c9ebb70c257b52ed210f9b4a"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Raise lessons agents of a role or the whole team share, after an independent check, and offer lasting ones as rules or skills (ADR-0693)."

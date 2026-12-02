@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_d612d5738c329ecdf367a282"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Record agent memory only as the calling, registered agent, and never end an open commitment with a decision (ADR-0693)."

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_89964a4125a56e5ef6c3f875"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Knowledge store restore: an owner rule stated in the store while the restore pull request is open, or after it merged, reaches the repository before readers switch back to it."

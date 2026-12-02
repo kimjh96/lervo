@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_6708280997ade9df4919664b"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Observe, acknowledge, and measure agent memory per agent and subject, and hand other agents' subject lines to a prompt that names them (ADR-0693)."

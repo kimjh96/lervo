@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_503fbe4d9df0e7c2ed33f0c8"
-"package": "@lervo/cli"
-"impact": "minor"
-"summary": "Capture agent memory from each agent turn and close commitments on merges, done plan items, and tags (ADR-0693)."
