@@ -130,6 +130,16 @@ async function readRecords(path: string): Promise<HostedLaunchRecord[]> {
   return Array.isArray(records) ? records.filter(isHostedLaunchRecord) : [];
 }
 
+/** Every kept record, oldest first; it throws when the file is there and cannot be read. */
+export async function everyHostedLaunch(path: string): Promise<HostedLaunchRecord[]> {
+  const file = await readPrivateJsonFile(path, HOSTED_LAUNCH_FILE_BYTES);
+  if (file.status === "absent") return [];
+  const records =
+    file.status === "read" ? (file.value as { records?: unknown } | null)?.records : null;
+  if (!Array.isArray(records)) throw new Error("The hosted launch records could not be read.");
+  return records.filter(isHostedLaunchRecord);
+}
+
 /** The newest record of any session of `agentId`, or null when it has none. */
 export async function latestHostedLaunchOfAgent(
   path: string,

@@ -4,14 +4,22 @@
 import type { HostedDecodedEvent, HostedTurnEnd } from "@lervo/adapter-contract";
 
 import type { TurnReport, TurnWatch, WatchedSessions } from "./core-link-turn-push.js";
+import { WorkRecordsInactiveError } from "@lervo/repository-knowledge-runtime";
+
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { followTurn, type SessionTurn } from "./room-turn.js";
 import type { EndedWorkTurn } from "./work-room.js";
+import type { WorkArrivals } from "./work-arrivals.js";
 import { callOf } from "./work-room-deliveries.js";
 
 /** What the link asks of the work room. */
 export interface WorkLinkRoom {
-  ownerWrote(context: RoomContext, sessionId: string, busy: boolean): Promise<void>;
+  ownerWrote(
+    context: RoomContext,
+    sessionId: string,
+    busy: boolean,
+    itemId?: string,
+  ): Promise<void>;
   began(context: RoomContext, sessionId: string, deliveryId: string): Promise<void>;
   ended(
     context: RoomContext,
@@ -33,6 +41,8 @@ export interface WorkLinkPorts {
   schedule(run: () => void, delayMs: number): () => void;
   /** Tells when a repository's records changed, never on a timer; answers how to stop. */
   watchRecords(changed: () => void): Promise<() => void>;
+  /** Keeps the owner's messages that have no record yet; absent, they are kept in memory alone. */
+  readonly arrivals?: Pick<WorkArrivals, "left" | "keep" | "recorded">;
 }
 
 interface Session {
@@ -56,7 +66,26 @@ export class WorkLink {
     private readonly room: WorkLinkRoom,
     private readonly contextOf: (sessionId: string) => Promise<RoomContext | null>,
     private readonly ports: WorkLinkPorts,
-  ) {}
+  ) {
+    void this.inOrder(() => this.recordLeft()).catch(() => undefined);
+  }
+
+  /** The owner's messages a core before this one had no record of yet get theirs first. */
+  private async recordLeft(): Promise<void> {
+    for (const { itemId, sessionId, busy } of (await this.ports.arrivals?.left) ?? [])
+      await this.ownerWrote(sessionId, busy, itemId).catch(() => undefined);
+  }
+
+  private async ownerWrote(sessionId: string, busy: boolean, itemId?: string): Promise<void> {
+    const context = await this.contextOf(sessionId);
+    try {
+      if (context !== null) await this.room.ownerWrote(context, sessionId, busy, itemId);
+    } catch (error) {
+      // A repository whose records are not active yet has none to write, now or later.
+      if (!(error instanceof WorkRecordsInactiveError)) throw error;
+    }
+    if (itemId !== undefined) await this.ports.arrivals?.recorded(itemId);
+  }
 
   private inOrder<T>(work: () => Promise<T>): Promise<T> {
     const done = this.last.then(work);
@@ -97,7 +126,10 @@ export class WorkLink {
     const busy = session.running;
     if (owner) {
       session.running = true;
-      this.with(sessionId, (context) => this.room.ownerWrote(context, sessionId, busy));
+      const kept = this.ports.arrivals?.keep(sessionId, busy);
+      void this.inOrder(async () => this.ownerWrote(sessionId, busy, await kept)).catch(
+        () => undefined,
+      );
       return;
     }
     if (deliveryId === undefined || callOf(deliveryId) === null) return;
