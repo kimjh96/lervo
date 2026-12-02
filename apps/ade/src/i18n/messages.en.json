@@ -735,6 +735,10 @@
     "defaultMessage": "{count}",
     "description": "The chip that holds the agents the working line does not name: how many, before their states."
   },
+  "conversation.working.chipMore": {
+    "defaultMessage": "{count} more",
+    "description": "The chip that holds the agents the working line does not name, when the line is too narrow to count their states."
+  },
   "conversation.working.open": {
     "defaultMessage": "Show every agent",
     "description": "Accessible name of the working line's chip, which opens the list of every agent on the line."
@@ -750,6 +754,14 @@
   "conversation.background.line": {
     "defaultMessage": "{names} In background: {kinds}",
     "description": "The quiet part of the working line while work an agent left runs on after its turn, such as \"Haru In background: 1 command, 1 subagent\". It reads as a button that opens the list of that work."
+  },
+  "conversation.background.lineShort": {
+    "defaultMessage": "{names} In background",
+    "description": "The quiet background part of a working line too narrow for the kinds of work, such as \"Haru, Iris In background\"."
+  },
+  "conversation.background.count": {
+    "defaultMessage": "{count} in background",
+    "description": "The quiet background part of a narrow working line: how many agents have work in the background, such as \"2 in background\"."
   },
   "conversation.background.kind": {
     "defaultMessage": "{kind, select, command {{count, plural, one {# command} other {# commands}}} subagent {{count, plural, one {# subagent} other {# subagents}}} monitor {{count, plural, one {# monitor} other {# monitors}}} other {{count, plural, one {# other task} other {# other tasks}}}}",

@@ -26,18 +26,18 @@ const agent = (
   startedAtMs: null,
 });
 
-/** A shape as text, as the line reads it: the wide form, or the narrow one. */
-function read(shape: LineShape | null, form: "wide" | "narrow" = "wide"): string {
+/** A shape as text, as the line reads it in one of its forms. */
+function read(shape: LineShape | null, form: "wide" | "middle" | "narrow" = "wide"): string {
   if (shape === null) return "";
-  const named = (agents: readonly LineAgent[]) =>
-    agents.map((each) => `${each.name} · ${each.activity}`).join(", ");
   if (shape.kind === "alone") return shape.agent.activity;
-  if (shape.kind === "named") return named(shape.agents);
-  const counts = form === "wide" ? shape : shape.narrow;
-  const groups = counts.groups.map((group) => `${group.count} ${group.group}`);
-  if (counts.other > 0) groups.push(`${counts.other} other`);
-  const chip = `[${shape.chip.waiting ? "!" : ""}${shape.chip.agents.length}]`;
-  return [shape.named.length > 0 ? named(shape.named) : null, chip, groups.join(" · ") || null]
+  const shown = shape[form];
+  const named = shown.named.map((each) => `${each.name} · ${each.activity}`).join(", ");
+  if (shown.chip === null) return named;
+  const groups = shown.groups.map((group) => `${group.count} ${group.group}`);
+  if (shown.other > 0) groups.push(`${shown.other} other`);
+  const more = shown.groups.length === 0 ? " more" : "";
+  const chip = `[${shown.chip.waiting ? "!" : ""}${shown.chip.agents.length}${more}]`;
+  return [named || null, chip, groups.join(" · ") || null]
     .filter((part) => part !== null)
     .join(" ");
 }
@@ -101,13 +101,36 @@ describe("the working line with many agents (option B, owner, 2026-12-02)", () =
     );
   });
 
-  it("counts only the largest state on a narrow line, by the same count at any width", () => {
+  it("has Mira's three stages as forms the line's width picks", () => {
+    // As Mira's reference shots read at 1440, 820, and 640 px windows.
     const shape = lineShapeOf([...eight, orin]);
-    expect(read(shape, "narrow")).toBe(
-      "Yuna · Thinking, Orin · Needs you, Juno · Retrying (2/10) [6] 2 Writing · 4 other",
+    expect(read(shape, "wide")).toBe(
+      "Yuna · Thinking, Orin · Needs you, Juno · Retrying (2/10) [6] 2 Writing · 2 Thinking · 1 Read · 1 other",
     );
-    // The same agents give the same line however long their words are.
+    expect(read(shape, "middle")).toBe(
+      "Yuna · Thinking, Orin · Needs you, Juno · Retrying (2/10) [6 more]",
+    );
+    expect(read(shape, "narrow")).toBe("Yuna · Thinking [!8 more]");
+    // Three or fewer stay named until the narrow form, which keeps only the lead.
+    const three = lineShapeOf(eight.slice(0, 3));
+    expect(read(three, "middle")).toBe("Yuna · Thinking, Juno · Retrying (2/10), Eren · Read");
+    expect(read(three, "narrow")).toBe("Yuna · Thinking [2 more]");
+    // The same agents give the same forms however long their words are.
     expect(lineShapeOf([...eight, orin])).toEqual(shape);
+  });
+
+  it("says nothing by state when the counts explain less than half of the chip", () => {
+    const scattered = [
+      yuna,
+      ...["Read", "Edit", "Grep", "Bash", "Write", "Glob", "Task"].map((tool, index) =>
+        agent(`A${index}`, tool),
+      ),
+    ];
+    expect(read(lineShapeOf(scattered))).toBe("Yuna · Thinking [7 more]");
+    // Three states that count more than the rest still show.
+    expect(read(lineShapeOf(scattered.slice(0, 6)))).toBe(
+      "Yuna · Thinking [5] 1 Read · 1 Edit · 1 Grep · 2 other",
+    );
   });
 
   it("leaves off the agents the shown team does not name", () => {
@@ -143,8 +166,9 @@ describe("the working line with many agents (option B, owner, 2026-12-02)", () =
       /\.row \{([^}]*)\}/u.exec(css.replace(/\.row \{\s*position: relative;\s*\}/u, ""))?.[1] ?? "";
     expect(row).toContain("white-space: nowrap;");
     expect(row).toContain("overflow: hidden;");
-    // The narrow form follows the row's own width, not a measurement.
+    // The forms follow the row's own width, not a measurement.
     expect(css).toContain("container-type: inline-size;");
     expect(css).toMatch(/@container \(max-width: [^)]+\) \{\s*\.wide \{\s*display: none;/u);
+    expect(css).toMatch(/@container \(max-width: [^)]+\) \{\s*\.middle \{\s*display: none;/u);
   });
 });

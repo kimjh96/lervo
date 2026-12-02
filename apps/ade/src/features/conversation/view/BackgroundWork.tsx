@@ -49,13 +49,26 @@ export function BackgroundWork(props: { line: BackgroundLine; afterTurns: boolea
         onClick={() => setOpen((opened) => !opened)}
       >
         <span className={styles.dot} aria-hidden="true" />
-        <span>
+        {/* The part shrinks before the turns do, by the line's width (Mira, spec-b, stage 0). */}
+        <span className={styles.wide}>
           <FormattedMessage
             id="conversation.background.line"
             values={{
               names: <span className={styles.names}>{grouped(intl, shown, more)}</span>,
               kinds,
             }}
+          />
+        </span>
+        <span className={styles.middle}>
+          <FormattedMessage
+            id="conversation.background.lineShort"
+            values={{ names: <span className={styles.names}>{grouped(intl, shown, more)}</span> }}
+          />
+        </span>
+        <span className={styles.narrow}>
+          <FormattedMessage
+            id="conversation.background.count"
+            values={{ count: props.line.agents.length }}
           />
         </span>
         <span className={styles.caret} data-open={open ? "true" : undefined} aria-hidden="true">

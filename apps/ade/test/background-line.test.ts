@@ -82,7 +82,11 @@ describe("work left in the background", () => {
           createElement(BackgroundWork, { line: line!, afterTurns }),
         ),
       ).replace(/<[^>]+>/gu, "");
-    expect(render(false)).toBe("Haru In background: 1 command, 2 subagents");
-    expect(render(true)).toBe("·Haru In background: 1 command, 2 subagents");
+    expect(render(false)).toBe(
+      "Haru In background: 1 command, 2 subagentsHaru In background1 in background",
+    );
+    expect(render(true)).toBe(
+      "·Haru In background: 1 command, 2 subagentsHaru In background1 in background",
+    );
   });
 });

@@ -40,6 +40,32 @@
   opacity: var(--motion-breathe-min-opacity);
 }
 
+/* The part's three forms follow the working line's width, with the line's own forms. */
+.middle,
+.narrow {
+  display: none;
+}
+
+@container (max-width: 680px) {
+  .wide {
+    display: none;
+  }
+
+  .middle {
+    display: inline;
+  }
+}
+
+@container (max-width: 440px) {
+  .middle {
+    display: none;
+  }
+
+  .narrow {
+    display: inline;
+  }
+}
+
 .names {
   color: var(--color-text-secondary);
 }

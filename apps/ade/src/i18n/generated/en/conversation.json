@@ -171,6 +171,16 @@
       "value": "Writing"
     }
   ],
+  "conversation.background.count": [
+    {
+      "type": 1,
+      "value": "count"
+    },
+    {
+      "type": 0,
+      "value": " in background"
+    }
+  ],
   "conversation.background.elapsed": [
     {
       "type": 5,
@@ -451,6 +461,16 @@
     {
       "type": 1,
       "value": "kinds"
+    }
+  ],
+  "conversation.background.lineShort": [
+    {
+      "type": 1,
+      "value": "names"
+    },
+    {
+      "type": 0,
+      "value": " In background"
     }
   ],
   "conversation.background.separator": [
@@ -1852,6 +1872,16 @@
     {
       "type": 1,
       "value": "count"
+    }
+  ],
+  "conversation.working.chipMore": [
+    {
+      "type": 1,
+      "value": "count"
+    },
+    {
+      "type": 0,
+      "value": " more"
     }
   ],
   "conversation.working.comma": [

@@ -24,7 +24,7 @@
 }
 
 .between {
-  margin-inline: var(--space-6);
+  margin-inline: var(--space-4);
 }
 
 .dot {
@@ -66,13 +66,13 @@
 }
 
 .comma {
-  margin-inline-end: var(--space-6);
+  margin-inline-end: var(--space-4);
   color: var(--color-text-tertiary);
 }
 
 .separator {
   flex: none;
-  margin-inline: var(--space-8);
+  margin-inline: var(--space-6);
   color: var(--color-text-tertiary);
 }
 
@@ -114,34 +114,48 @@
   transform: rotate(180deg);
 }
 
-/* The counts give way last: past the row's end they end in an ellipsis, never cut mid-word. */
+/* The line's three forms; its width shows one (Mira's stages, Yuna, 2026-12-02). Mira sets the
+   two widths: below the first the chip reads "N more", below the second only the lead is named. */
 .wide,
+.middle,
 .narrow {
-  flex: 0 1 auto;
-  min-width: 0;
-  margin-inline-start: var(--space-8);
-  overflow: hidden;
-  color: var(--color-text-tertiary);
-  text-overflow: ellipsis;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
 }
 
+.middle,
 .narrow {
   display: none;
 }
 
-/* A narrow row counts only the largest state (Yuna, 2026-12-02). Mira sets the width. */
-@container (max-width: 520px) {
+@container (max-width: 680px) {
   .wide {
     display: none;
   }
 
-  .narrow {
-    display: inline;
+  .middle {
+    display: inline-flex;
   }
 }
 
-.wide b,
-.narrow b {
+@container (max-width: 440px) {
+  .middle {
+    display: none;
+  }
+
+  .narrow {
+    display: inline-flex;
+  }
+}
+
+.groups {
+  flex: none;
+  margin-inline-start: var(--space-6);
+  color: var(--color-text-tertiary);
+}
+
+.groups b {
   color: var(--color-text-secondary);
   font-weight: var(--font-weight-medium);
   font-variant-numeric: tabular-nums;

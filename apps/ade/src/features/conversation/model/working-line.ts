@@ -31,24 +31,29 @@ export interface LineGroup {
   readonly count: number;
 }
 
-/** How the line shows its agents. */
+/** One way the line shows its agents: those it names, then the chip and the states it counts. */
+export interface LineForm {
+  readonly named: readonly LineAgent[];
+  /** The chip of the agents not named; null when the line names everyone. */
+  readonly chip: LineChip | null;
+  /** States counted after the chip, largest first; none when the chip reads "N more". */
+  readonly groups: readonly LineGroup[];
+  readonly other: number;
+}
+
+/**
+ * How the line shows its agents: a lead at work alone reads its state alone, and otherwise the
+ * line has a wide, a middle, and a narrow form, of which a container query on the line's width
+ * shows one (Mira's stages, Yuna, 2026-12-02).
+ */
 export type LineShape =
   | { readonly kind: "alone"; readonly agent: LineAgent }
-  | { readonly kind: "named"; readonly agents: readonly LineAgent[] }
   | {
-      readonly kind: "folded";
-      readonly named: readonly LineAgent[];
-      readonly chip: LineChip;
-      /** Up to three states, largest first, and how many agents the rest hold. */
-      readonly groups: readonly LineGroup[];
-      readonly other: number;
-      /** The narrow line's form: the largest state alone, and how many agents the rest hold. */
-      readonly narrow: { readonly groups: readonly LineGroup[]; readonly other: number };
+      readonly kind: "forms";
+      readonly wide: LineForm;
+      readonly middle: LineForm;
+      readonly narrow: LineForm;
     };
-
-/** The most agents the line names, and the most states it counts. */
-const NAMED = 3;
-const GROUPS = 3;
 
 /** How far forward an agent stands: the lead, then those waiting on the owner, then retries. */
 const rank = (agent: LineAgent): number =>
@@ -76,41 +81,65 @@ function groupsOf(agents: readonly LineAgent[]): LineGroup[] {
     .sort((left, right) => right.count - left.count);
 }
 
+/** The most agents the line names, and the most states it counts. */
+const NAMED = 3;
+const GROUPS = 3;
+
 /**
- * How the line shows its agents (Mira's option B, owner, 2026-12-02), by count alone, so it never
- * shifts as words change and reads the same in every engine:
+ * The states the chip counts: the largest first, at most three, folding the smallest into "other"
+ * while the states shown still count at least as many agents as "other" does; a count that explains
+ * less than half of the chip says nothing, so then the chip reads "N more" alone.
+ */
+function counted(rest: readonly LineAgent[]): { groups: LineGroup[]; other: number } {
+  const groups = groupsOf(rest);
+  const total = groups.reduce((sum, entry) => sum + entry.count, 0);
+  for (let shown = Math.min(groups.length, GROUPS); shown >= 1; shown -= 1) {
+    const kept = groups.slice(0, shown);
+    const covered = kept.reduce((sum, entry) => sum + entry.count, 0);
+    if (covered >= total - covered) return { groups: kept, other: total - covered };
+  }
+  return { groups: [], other: 0 };
+}
+
+/** A form naming `named` and folding every other agent of `rows` into the chip. */
+function formOf(
+  rows: readonly LineAgent[],
+  named: readonly LineAgent[],
+  counts: boolean,
+): LineForm {
+  const rest = rows.filter((agent) => !named.includes(agent));
+  if (rest.length === 0) return { named, chip: null, groups: [], other: 0 };
+  const chip = { agents: rest, waiting: rest.some((agent) => agent.needsYou) };
+  return counts ? { named, chip, ...counted(rest) } : { named, chip, groups: [], other: 0 };
+}
+
+/**
+ * How the line shows its agents (Mira's option B, owner, 2026-12-02; Yuna's container queries).
+ * Every form follows counts alone, so the line never shifts as words change, and the line's width
+ * picks the form by a container query, so it reads the same in WebKit and Chromium:
  *
- * - A lead at work alone reads its state alone, as before; three or fewer agents are all named.
- * - Otherwise the agents standing forward are named, at most three: the lead, then those waiting
- *   on the owner, then those retrying. The rest fold into a chip with their count, followed by how
- *   many are in each state, at most three states, largest first, and "N other" for the rest. A
- *   chip that holds an agent waiting on the owner shows the amber dot.
- * - A narrow line shows only the largest state and "N other", by a container query on its width.
+ * - A lead at work alone reads its state alone, as before.
+ * - Wide: three or fewer agents are all named; past three, the agents standing forward (the lead,
+ *   then those waiting on the owner, then those retrying, at most three) are named, and the rest
+ *   fold into a chip with their count and how many are in each state.
+ * - Middle: the same names, and the chip reads "N more" without the states.
+ * - Narrow: only the lead is named; everyone else folds into the chip. The lead never folds.
  *
- * An agent the shown team does not name stays off the line; when none is named, the lead's state
- * reads alone, and nothing shows without a lead.
+ * A chip that holds an agent waiting on the owner shows the amber dot. An agent the shown team does
+ * not name stays off the line; when none is named, the lead's state reads alone.
  */
 export function lineShapeOf(agents: readonly LineAgent[]): LineShape | null {
   const rows = orderedAgents(agents);
   const lead = agents.find((agent) => agent.lead);
   if (rows.length === 0) return lead === undefined ? null : { kind: "alone", agent: lead };
   if (rows.length === 1 && rows[0]?.lead === true) return { kind: "alone", agent: rows[0] };
-  if (rows.length <= NAMED) return { kind: "named", agents: rows };
-  const named = rows.filter(pinned).slice(0, NAMED);
-  const rest = rows.filter((agent) => !named.includes(agent));
-  const groups = groupsOf(rest);
-  const counted = (shown: readonly LineGroup[]) =>
-    groups.reduce((total, entry) => total + entry.count, 0) -
-    shown.reduce((total, entry) => total + entry.count, 0);
-  const wide = groups.slice(0, GROUPS);
-  const narrow = groups.slice(0, 1);
+  const named = rows.length <= NAMED ? rows : rows.filter(pinned).slice(0, NAMED);
+  const leads = rows.filter((agent) => agent.lead);
   return {
-    kind: "folded",
-    named,
-    chip: { agents: rest, waiting: rest.some((agent) => agent.needsYou) },
-    groups: wide,
-    other: counted(wide),
-    narrow: { groups: narrow, other: counted(narrow) },
+    kind: "forms",
+    wide: formOf(rows, named, true),
+    middle: formOf(rows, named, false),
+    narrow: formOf(rows, leads, false),
   };
 }
 

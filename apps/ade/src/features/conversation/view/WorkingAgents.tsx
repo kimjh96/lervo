@@ -10,6 +10,7 @@ import { elapsedOf } from "../model/elapsed";
 import {
   type LineAgent,
   type LineChip,
+  type LineForm,
   type LineGroup,
   type LineShape,
   orderedAgents,
@@ -52,7 +53,7 @@ export function WorkingAgents(props: {
         {props.trailing}
       </div>
       <Presence className={styles.above}>
-        {open && shape?.kind === "folded" ? <AgentList agents={props.agents} /> : null}
+        {open && shape?.kind === "forms" ? <AgentList agents={props.agents} /> : null}
       </Presence>
     </div>
   );
@@ -66,27 +67,51 @@ function Shape(props: { shape: LineShape; open: boolean; onToggle: () => void })
     ) : (
       <span className={styles.works}>{shape.agent.activity}</span>
     );
-  if (shape.kind === "named") return <Named agents={shape.agents} />;
+  // Each form is laid out, and the line's width shows one by a container query.
   return (
     <>
-      {/* motion: Working status */}
-      {shape.named.length === 0 ? null : (
-        <>
-          <Named agents={shape.named} />
-          <span className={styles.separator} aria-hidden="true">
-            <FormattedMessage id="conversation.background.separator" />
-          </span>
-        </>
-      )}
-      <Chip chip={shape.chip} open={props.open} onToggle={props.onToggle} />
-      <Groups groups={shape.groups} other={shape.other} form="wide" />
-      <Groups groups={shape.narrow.groups} other={shape.narrow.other} form="narrow" />
+      <Form form={shape.wide} place={styles.wide} open={props.open} onToggle={props.onToggle} />
+      <Form form={shape.middle} place={styles.middle} open={props.open} onToggle={props.onToggle} />
+      <Form form={shape.narrow} place={styles.narrow} open={props.open} onToggle={props.onToggle} />
     </>
   );
 }
 
+/** One form of the line: its names, then the chip and the states it counts. */
+function Form(props: {
+  form: LineForm;
+  place: string | undefined;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  const { form } = props;
+  return (
+    <span className={props.place}>
+      <Named agents={form.named} />
+      {/* motion: Working status */}
+      {form.chip === null ? null : (
+        <>
+          {/* motion: Working status */}
+          {form.named.length === 0 ? null : (
+            <span className={styles.separator} aria-hidden="true">
+              <FormattedMessage id="conversation.background.separator" />
+            </span>
+          )}
+          <Chip
+            chip={form.chip}
+            more={form.groups.length === 0}
+            open={props.open}
+            onToggle={props.onToggle}
+          />
+          <Groups groups={form.groups} other={form.other} />
+        </>
+      )}
+    </span>
+  );
+}
+
 /** How many of the chip's agents are in each state, in the wide or the narrow form. */
-function Groups(props: { groups: readonly LineGroup[]; other: number; form: "wide" | "narrow" }) {
+function Groups(props: { groups: readonly LineGroup[]; other: number }) {
   const parts = [
     ...props.groups.map((group) => (
       <FormattedMessage
@@ -106,7 +131,7 @@ function Groups(props: { groups: readonly LineGroup[]; other: number; form: "wid
         ]),
   ];
   return (
-    <span className={props.form === "wide" ? styles.wide : styles.narrow}>
+    <span className={styles.groups}>
       {parts.map((part, position) => (
         <span key={position}>
           {/* motion: Working status */}
@@ -143,7 +168,7 @@ function Named(props: { agents: readonly LineAgent[] }) {
   ));
 }
 
-function Chip(props: { chip: LineChip; open: boolean; onToggle: () => void }) {
+function Chip(props: { chip: LineChip; more: boolean; open: boolean; onToggle: () => void }) {
   const intl = useIntl();
   const known = useAgentStore((store) => store.agents);
   const marks = props.chip.agents
@@ -165,7 +190,12 @@ function Chip(props: { chip: LineChip; open: boolean; onToggle: () => void }) {
           <AgentMark key={agent.agentId} agent={agent} size="sm" />
         ))}
       </span>
-      <FormattedMessage id="conversation.working.chipCount" values={{ count }} />
+      {/* motion: Working status */}
+      {props.more ? (
+        <FormattedMessage id="conversation.working.chipMore" values={{ count }} />
+      ) : (
+        <FormattedMessage id="conversation.working.chipCount" values={{ count }} />
+      )}
       <span className={styles.caret} data-open={props.open ? "true" : undefined} aria-hidden="true">
         <ChevronDownIcon size="sm" />
       </span>
