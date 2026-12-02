@@ -8,7 +8,7 @@ Two projects on the Mac used the Hub when this list began. They need different s
 
 |                        | lervo                                                                       | argo                                                                        |
 | ---------------------- | --------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| Coordination mode      | `hub`                                                                       | `standalone` since 08:22Z on 2026-12-02. First cycle **not confirmed**      |
+| Coordination mode      | `hub`                                                                       | `standalone` since 08:22Z on 2026-12-02                                     |
 | Registered Node        | No                                                                          | It had one. Removed at 08:22Z                                               |
 | Event format           | 21                                                                          | 20, not raised yet. Hold released                                           |
 | Can detach with 0.80.0 | Yes                                                                         | Yes, by hand                                                                |
@@ -18,14 +18,14 @@ These facts are from Sena on #921 ([list](https://github.com/kimjh96/lervo/pull/
 
 Both parts count only together with the [edits Orin approved](https://github.com/kimjh96/lervo/pull/921#issuecomment-7339253144). This page does not repeat the steps, so there is one copy of them.
 
-**Where it stands.** This is what #921 said at 08:37Z on 2026-12-02:
+**Where it stands.** This is what #921 said at 08:57Z on 2026-12-02:
 
-- **argo:** steps A1 to A8 ran on the real argo, by [Sena's session in the main conversation](https://github.com/kimjh96/lervo/pull/921#issuecomment-7339630454). Step A9, the first cycle, was waiting to retry. Until Sena reports A9 on #921, argo counts as **not confirmed**.
+- **argo:** steps A1 to A8 ran on the real argo, by [Sena's session in the main conversation](https://github.com/kimjh96/lervo/pull/921#issuecomment-7339630454). Step A9, the first cycle, started and ran as `standalone` with `role: owner`. It ended with the same error as before the detach: all four values match ([Sena's report](https://github.com/kimjh96/lervo/pull/921#issuecomment-7340151772)). So it counts as **failed, not passed**, and does not block.
 - **No undo:** [Yuna decided](https://github.com/kimjh96/lervo/pull/921#issuecomment-7339614035) that argo is not undone. The earlier condition about two restart questions no longer applies.
 - **lervo:** still in Hub mode. It starts only after argo is raised to 21 and checked.
 - **One operator:** only [that session](https://github.com/kimjh96/lervo/pull/921#issuecomment-7339670459) changes argo, lervo or the Hub.
 
-**Before argo is raised to 21:** the new failure must match the old one in stage, cause code, cause name and message, and argo is backed up again. Any difference or empty value stops the work.
+**Before argo is raised to 21:** the failures were compared and match. Still to do: hold argo, wait for running work to end, and back it up again. The raise is **not reported** yet.
 
 **A project is detached** when its verdict is `role: owner`, its publication is `configured`, or `unavailable` with its cause, and one cycle started and ran as `standalone` with no write from another host. A cycle that ends with the known error from before is recorded as failed, not as passed, and does not block. Any other error stops the work.
 
