@@ -125,6 +125,30 @@ describe("code-quality workflow", () => {
   });
 });
 
+it("verifies a pull request merged into its base as it is when the run starts", async () => {
+  // On 2026-12-02 runs started after #930 merged still tested GitHub's older merge commit.
+  const workflow = parse(await readFile(workflowPath, "utf8"));
+  const plan = workflow.jobs.plan.steps;
+  const merge = plan.findIndex(({ id }) => id === "merge");
+  assert.ok(merge >= 0);
+  assert.equal(plan[merge].run, "node scripts/quality/ci-current-merge.mjs plan");
+  assert.equal(plan[merge].if, "github.event_name == 'pull_request'");
+  assert.ok(merge < plan.findIndex(({ id }) => id === "plan"));
+  assert.match(workflow.jobs.plan.outputs.testedBase, /steps\.merge\.outputs\.testedBase/u);
+  // Every job that checks out after the plan rebuilds the same merge right after its checkout.
+  for (const [name, job] of Object.entries(workflow.jobs)) {
+    if (name === "plan" || name === "release-matrix") continue;
+    const steps = job.steps ?? [];
+    const checkout = steps.findIndex(({ uses }) => uses?.startsWith("actions/checkout@"));
+    if (checkout < 0) continue;
+    const align = steps[checkout + 1];
+    assert.equal(align?.run, "node scripts/quality/ci-current-merge.mjs align", name);
+    assert.match(align.if, /needs\.plan\.outputs\.revision != github\.sha/u, name);
+    if (steps[checkout].if) assert.ok(align.if.startsWith(`${steps[checkout].if} && `), name);
+    assert.ok([job.needs].flat().includes("plan"), name);
+  }
+});
+
 it("keeps a full daily/manual fallback and rejects stale explicit candidates", async () => {
   const workflow = parse(await readFile(workflowPath, "utf8"));
   assert.ok(workflow.on.schedule.length > 0);

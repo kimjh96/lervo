@@ -36,6 +36,7 @@ jobs:
     outputs:
       coverage: ${{ steps.plan.outputs.coverage }}
       revision: ${{ steps.plan.outputs.revision }}
+      testedBase: ${{ steps.merge.outputs.testedBase }}
       base: ${{ steps.plan.outputs.baseRevision }}
       commitHead: ${{ steps.plan.outputs.commitHead }}
       distribution: ${{ steps.distribution.outputs.required }}
@@ -60,6 +61,14 @@ jobs:
         with:
           node-version: 22.13.0
           package-manager-cache: false
+      - name: Verify the pull request against its base as it is now
+        id: merge
+        # GitHub's merge commit can predate the newest merges into the base (pli_50f1d9e5).
+        if: github.event_name == 'pull_request'
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: ${{ github.base_ref }}
+        run: node scripts/quality/ci-current-merge.mjs plan
       - name: Plan exact verification scope
         id: plan
         env:
@@ -97,6 +106,13 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Check out the merge the plan verifies
+        if: github.event_name == 'pull_request' && needs.plan.outputs.revision != github.sha
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          TESTED_BASE: ${{ needs.plan.outputs.testedBase }}
+          REVISION: ${{ needs.plan.outputs.revision }}
+        run: node scripts/quality/ci-current-merge.mjs align
       - name: Set up Node
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
@@ -169,6 +185,13 @@ jobs:
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
+      - name: Check out the merge the plan verifies
+        if: github.event_name == 'pull_request' && needs.plan.outputs.revision != github.sha
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          TESTED_BASE: ${{ needs.plan.outputs.testedBase }}
+          REVISION: ${{ needs.plan.outputs.revision }}
+        run: node scripts/quality/ci-current-merge.mjs align
       - name: Set up Node
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
@@ -234,6 +257,13 @@ jobs:
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
+      - name: Check out the merge the plan verifies
+        if: github.event_name == 'pull_request' && needs.plan.outputs.revision != github.sha
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          TESTED_BASE: ${{ needs.plan.outputs.testedBase }}
+          REVISION: ${{ needs.plan.outputs.revision }}
+        run: node scripts/quality/ci-current-merge.mjs align
       - name: Set up Node
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
@@ -339,6 +369,13 @@ jobs:
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
+      - name: Check out the merge the plan verifies
+        if: env.REUSED_RUN == '' && github.event_name == 'pull_request' && needs.plan.outputs.revision != github.sha
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          TESTED_BASE: ${{ needs.plan.outputs.testedBase }}
+          REVISION: ${{ needs.plan.outputs.revision }}
+        run: node scripts/quality/ci-current-merge.mjs align
       - name: Set up Node
         if: env.REUSED_RUN == ''
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
@@ -447,6 +484,13 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Check out the merge the plan verifies
+        if: env.REUSED_RUN == '' && github.event_name == 'pull_request' && needs.plan.outputs.revision != github.sha
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          TESTED_BASE: ${{ needs.plan.outputs.testedBase }}
+          REVISION: ${{ needs.plan.outputs.revision }}
+        run: node scripts/quality/ci-current-merge.mjs align
       - name: Set up Node
         if: env.REUSED_RUN == ''
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
@@ -515,6 +559,13 @@ jobs:
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
+      - name: Check out the merge the plan verifies
+        if: github.event_name == 'pull_request' && needs.plan.outputs.revision != github.sha
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          TESTED_BASE: ${{ needs.plan.outputs.testedBase }}
+          REVISION: ${{ needs.plan.outputs.revision }}
+        run: node scripts/quality/ci-current-merge.mjs align
       - name: Set up Node
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
@@ -578,6 +629,13 @@ jobs:
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
+      - name: Check out the merge the plan verifies
+        if: env.REUSED_RUN == '' && github.event_name == 'pull_request' && needs.plan.outputs.revision != github.sha
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          TESTED_BASE: ${{ needs.plan.outputs.testedBase }}
+          REVISION: ${{ needs.plan.outputs.revision }}
+        run: node scripts/quality/ci-current-merge.mjs align
       - name: Set up Node
         if: env.REUSED_RUN == ''
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
@@ -623,6 +681,13 @@ jobs:
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
+      - name: Check out the merge the plan verifies
+        if: github.event_name == 'pull_request' && needs.plan.outputs.revision != github.sha
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          TESTED_BASE: ${{ needs.plan.outputs.testedBase }}
+          REVISION: ${{ needs.plan.outputs.revision }}
+        run: node scripts/quality/ci-current-merge.mjs align
       - name: Set up Node
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:

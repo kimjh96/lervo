@@ -53,10 +53,18 @@ The toolchain digest of ADR-0565 includes the `scripts/quality/lib/test-*.mjs` s
 
 ## Local test workers
 
-Vitest's `forks` pool ends its workers with a signal. A run that is killed, or whose terminal closes, sends none, so its workers kept running with their tests, timers, and memory. On 2026-12-02 nine of them held about 36 GB of a 24 GB Mac. Two settings in the root `vitest.config.ts` prevent this; neither changes CI, test selection, assertions, pool, or isolation.
+Vitest's `forks` pool ends its workers with a signal. A run that is killed, or whose terminal closes, sends none, so its workers kept running with their tests, timers, and memory. On 2026-12-02 nine of them held about 36 GB of a 24 GB Mac. Two settings in the root `vitest.config.ts` prevent this; neither changes CI, test selection, assertions, pool, or isolation. The setup file is one of the `test-*.mjs` modules in the toolchain digest, so the first CI run after it changed reran every test once instead of reusing recorded results.
 
 - **A worker without its run exits.** The `test-worker-orphan-exit.mjs` setup file ends a forked worker when its IPC channel closes or another process adopts it. A worker with no IPC channel is left alone.
 - **Local runs use at most four workers.** Outside CI, `maxWorkers` is half the cores, from one to four. CI sets `CI=true` and passes its own two workers, so its runs are unchanged.
+
+## The merge a pull request run verifies
+
+GitHub fixes a pull request run's `github.sha`, its `refs/pull/N/merge` commit, when the event fires, and that commit can still sit on a base from before the newest merges. On 2026-12-02 runs started five minutes after #930 merged tested a `main` without it and failed on the test #930 had fixed, so each pull request needed one more full run.
+
+- **The plan job verifies today's base.** `scripts/quality/ci-current-merge.mjs plan` fetches the base branch tip. GitHub's merge commit stays when its first parent is that tip; otherwise the head is merged into the tip again. The plan publishes that `revision` and the `testedBase`.
+- **Every later job tests the same commit.** Right after its checkout, each job that checked out GitHub's other commit runs `ci-current-merge.mjs align`. It rebuilds the merge with the same parents, message, author, committer, and times, and fails unless the result is exactly the plan's revision.
+- **A conflict fails the plan visibly** with `ci_current_merge_conflict`. The pull request then needs the base merged into it, as GitHub's mergeability check would also show.
 
 ## Aggregate, events, and release effects
 
