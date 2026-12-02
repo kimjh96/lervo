@@ -92,6 +92,7 @@ export class RoomLink {
       {
         ...(kept?.evidence === undefined ? {} : { evidence: kept.evidence }),
         ...(kept?.readHeld === undefined ? {} : { readHeld: kept.readHeld }),
+        ...(kept?.title === undefined ? {} : { title: kept.title }),
       },
     );
     this.recovery =

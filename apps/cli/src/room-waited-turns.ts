@@ -7,6 +7,7 @@ import type { HostedDecodedEvent } from "@lervo/adapter-contract";
 import type { AnchorState } from "@lervo/repository-knowledge";
 
 import type { SessionActivity } from "./room-activity.js";
+import { type ConversationTitle, titlesOf } from "./room-conversation-title.js";
 import type { RoomDelivery } from "./room-delivery.js";
 import { deliveryDigest } from "./room-envelope.js";
 import type { RoomExchange, Routed } from "./room-exchange.js";
@@ -48,6 +49,8 @@ export interface WaitedPorts {
   readonly store: HeldStore;
   readonly policy: HeldPolicy;
   readonly readHeld?: ReadHeldMessage | undefined;
+  /** Names the conversations a batch's messages came from; without it they show their IDs. */
+  readonly title?: ConversationTitle | undefined;
   readonly unreadable?: HeldUnreadable;
 }
 
@@ -248,6 +251,11 @@ export class WaitedTurns {
       going().filter((item) => !checked.has(item.delivery.deliveryId)),
       checked,
     );
+    // What joins while the titles are read still goes; a conversation read too late shows its ID.
+    const titles = await titlesOf(
+      going().flatMap((entry) => heldMessage(entry)?.conversation ?? []),
+      this.ports.title,
+    );
     const held = this.held.take(key, (entry) => this.goes(entry));
     const newest = held.at(-1);
     if (newest === undefined) return [];
@@ -265,6 +273,7 @@ export class WaitedTurns {
       early,
       {
         checkFailed: failedFirst || failedJoined,
+        titles,
         // The count line names why they waited; a turn's running keeps its own words.
         ...(exchange.length < held.length
           ? {}

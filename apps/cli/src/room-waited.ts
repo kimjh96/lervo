@@ -25,7 +25,7 @@ export interface WaitedMessage {
   readonly sentAtMs: number;
   /** When it was sent is not known: the time is when it was held, and the batch says so. */
   readonly timeIsHeld?: true;
-  /** The title of the conversation it was sent in. */
+  /** The title of the conversation it was sent in, or its ID when no title was found. */
   readonly conversation: string;
   /** What moved, closed, or was not checked among the anchors it names. */
   readonly marks: readonly string[];

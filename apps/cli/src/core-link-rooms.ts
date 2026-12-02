@@ -33,6 +33,9 @@ export function coreLinkRooms(
           file: handlers.roomRouting,
           readTurn: handlers.readDeliveredTurn,
           ...(handlers.readHeldMessage === undefined ? {} : { readHeld: handlers.readHeldMessage }),
+          ...(handlers.conversationTitle === undefined
+            ? {}
+            : { title: handlers.conversationTitle }),
           ...(handlers.progressEvidence === undefined
             ? {}
             : { evidence: handlers.progressEvidence }),

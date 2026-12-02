@@ -2,6 +2,7 @@ import type { HostedDecodedEvent } from "@lervo/adapter-contract";
 import type { AnchorState } from "@lervo/repository-knowledge";
 import { describe, expect, it } from "vitest";
 
+import { type ConversationTitle, titlesOf } from "../src/room-conversation-title.js";
 import type { RoomDelivery } from "../src/room-delivery.js";
 import type { RoomEvent } from "../src/room-events.js";
 import { type RoomContext, RoomRouter } from "../src/room-router.js";
@@ -50,7 +51,7 @@ const owner = (text: string): HostedDecodedEvent[] => [
   { kind: "item", content: { kind: "user_message", text }, createdAtMs: 1 },
 ];
 
-function room() {
+function room(title?: ConversationTitle) {
   let clock = Date.parse("2026-12-01T08:20:00Z");
   let id = 0;
   const recorded: RoomEvent[] = [];
@@ -58,6 +59,9 @@ function room() {
     () => clock,
     () => `dlv_${++id}`,
     (_root, events) => void recorded.push(...events),
+    undefined,
+    undefined,
+    title === undefined ? undefined : { title },
   );
   for (const agentId of Object.keys(sessions))
     router.know(sessions[agentId as keyof typeof sessions], context(agentId));
@@ -219,6 +223,85 @@ describe("turns that wait for a busy session (Lervo ADE rooms, #734)", () => {
     expect(built.members).toEqual(["new", "old"]);
     expect(built.text).toContain("the message above was sent at 09:00:00Z");
     expect(built.text).toContain("From Elio (Developer), sent 08:19:00Z in");
+  });
+
+  it("names the conversation by its title, or by its ID when no title is found (pli_e5596b37)", async () => {
+    const batchWith = async (title?: ConversationTitle) => {
+      const { router, busyCiel, mention } = room(title);
+      busyCiel();
+      mention("s-elio", "@Ciel fix the footer.");
+      const [batch] = await ended(router.observe("s-ciel", said("Build fixed.")));
+      return batch?.text ?? "";
+    };
+    const titled = await batchWith(async (id) => (id === "wsp_1" ? "Footer work" : null));
+    expect(titled).toContain('in "Footer work".');
+    expect(titled).not.toContain("wsp_1");
+    // The message still arrives, named as before, when there is no title or the lookup fails.
+    for (const title of [
+      undefined,
+      async () => null,
+      async () => "  ",
+      () => Promise.reject(new Error("unreadable")),
+      () => {
+        throw new Error("unreadable");
+      },
+    ] satisfies (ConversationTitle | undefined)[]) {
+      const text = await batchWith(title);
+      expect(text).toContain("@Ciel fix the footer.");
+      expect(text).toContain('in "wsp_1".');
+    }
+  });
+
+  it("names each message's own conversation when they come from several (pli_e5596b37)", () => {
+    const from = (deliveryId: string, message: string, atMs: number, source?: string) => ({
+      delivery: {
+        deliveryId,
+        workspaceId: "wsp_here",
+        agentId: "agt_ciel",
+        sessionId: "s-ciel",
+        text: envelopeText({
+          from: "Elio",
+          role: "Developer",
+          message,
+          recent: [],
+          reason: source === undefined ? "mention" : "report",
+          ...(source === undefined ? {} : { source }),
+        }),
+      },
+      heldAtMs: atMs,
+      sentAtMs: atMs,
+    });
+    const held = [
+      from("a", "From here.", 1_000),
+      from("b", "From another.", 2_000, "wsp_other"),
+      from("c", "From a third.", 3_000, "wsp_third"),
+    ];
+    // Two conversations may share a title; a message in one never follows one in the other.
+    const titles = new Map([
+      ["wsp_here", "Planning"],
+      ["wsp_other", "Planning"],
+    ]);
+    const { text } = buildWaited(held, [], [], 4_000, false, { titles });
+    expect(text).toContain('was sent at 00:00:03Z in "wsp_third"');
+    expect(text).toContain('sent 00:00:02Z in "Planning":\nFrom another.');
+    expect(text).toContain('sent 00:00:01Z in "Planning":\nFrom here.');
+    expect(text).not.toContain("wrote again later");
+    expect(readWaited(text)?.map((item) => item.message)).toEqual([
+      "From a third.",
+      "From another.",
+      "From here.",
+    ]);
+  });
+
+  it("leaves out a title that comes late, and shortens a long one to one line", async () => {
+    const never: ConversationTitle = (id) =>
+      id === "late"
+        ? new Promise(() => undefined)
+        : Promise.resolve(`Two\nlines ${"가".repeat(100)}`);
+    const titles = await titlesOf(["late", "long", "long"], never, 20);
+    expect([...titles.keys()]).toEqual(["long"]);
+    expect([...(titles.get("long") ?? "")]).toHaveLength(80);
+    expect(titles.get("long")).toMatch(/^Two lines 가+…$/u);
   });
 
   it("says held, not sent, for a message whose send time is not known (#734)", () => {
