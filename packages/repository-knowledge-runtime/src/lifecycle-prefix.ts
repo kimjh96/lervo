@@ -97,9 +97,8 @@ export async function prepareConvergenceLifecycle(
       dependency: { kind: "lifecycle_plan", snapshotHash: state.snapshotHash, planId: plan.planId },
     });
   const paths = lifecycleChangedPaths(plan);
-  // ADR-0561: a reviewed plan may move whole documents and write Lervo's own outputs outside the
-  // delegation's roots, because its exact path set is reviewed. A plan that applies without review
-  // stays inside them, and so do user-owned bytes (AGENTS.md invariant 5).
+  // ADR-0561: a reviewed plan, whose exact path set is reviewed, may move whole documents and write
+  // Lervo's outputs outside the delegation's roots; others and user-owned bytes stay inside.
   const reviewed = plan.status === "review_required";
   if (!reviewed && missingLifecyclePaths(plan, governedRoots).length > 0)
     throw new KnowledgeConvergenceRuntimeError("knowledge_authority_unavailable");
@@ -181,6 +180,7 @@ export async function prepareConvergenceLifecycle(
           before,
           after: await lintRepositoryKnowledge(root, { allowTransactionPlanId: plan.planId }),
           ownedErrorCodes: repositoryLayoutKnowledgeLintCodes,
+          writtenPaths: new Set(paths),
           expectedTransitionCodes: new Set(["instruction_bridge_binding_stale"]),
         });
         const verification = await verifyConvergenceEffect(

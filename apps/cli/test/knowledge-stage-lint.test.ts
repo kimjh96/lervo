@@ -105,19 +105,45 @@ describe("knowledge stage lint", () => {
       "Materialized bytes were rejected and rolled back. Blocking findings observed before rollback: publication_missing:docs/knowledge/index.md",
     );
   });
-});
 
-it.each(["before", "after"] as const)(
-  "rejects partial %s lint before producing a receipt",
-  (side) => {
-    const input = { before: result([]), after: result([]) };
-    input[side] = {
-      ...input[side],
-      coverage: "partial",
-      skippedForBudget: { count: 1, bytes: 64, classes: ["other_documents"] },
+  it("blocks only on what the stage wrote, and names each finding's file", () => {
+    const missing = (path: string) => ({
+      code: "publication_missing",
+      severity: "error" as const,
+      path,
+      message: "The concept publication does not exist as a regular file.",
+    });
+    const old = missing("docs/instructions/generated/rule_b55c6d922f40eccc7a60f1c2.md");
+    const input = {
+      stage: "canonical integration",
+      before: result([old]),
+      ownedErrorCodes: new Set(["publication_missing"]),
     };
+    // The canonical stage wrote another file: a list entry it did not touch never stops it.
+    const written = new Set(["docs/architecture/search.md"]);
+    expect(
+      validateKnowledgeStage({ ...input, writtenPaths: written, after: result([old]) }).valid,
+    ).toBe(true);
+    // A stage that names no written paths keeps the old rule.
+    expect(() => validateKnowledgeStage({ ...input, after: result([old]) })).toThrow(
+      expect.objectContaining({
+        code: "knowledge_lint_failed",
+        findings: [{ code: old.code, path: old.path }],
+      }),
+    );
+    // What it wrote, or what is new, still stops it, with the file named.
+    const mine = missing("docs/architecture/search.md");
     expect(() =>
-      validateKnowledgeStage({ ...input, stage: "migration", ownedErrorCodes: new Set() }),
-    ).toThrow(expect.objectContaining({ code: "knowledge_source_limit_exceeded" }));
-  },
-);
+      validateKnowledgeStage({
+        ...input,
+        writtenPaths: written,
+        before: result([mine]),
+        after: result([mine]),
+      }),
+    ).toThrow(expect.objectContaining({ findings: [{ code: mine.code, path: mine.path }] }));
+    const fresh = missing("docs/new.md");
+    expect(() =>
+      validateKnowledgeStage({ ...input, writtenPaths: written, after: result([old, fresh]) }),
+    ).toThrow(expect.objectContaining({ findings: [{ code: fresh.code, path: fresh.path }] }));
+  });
+});

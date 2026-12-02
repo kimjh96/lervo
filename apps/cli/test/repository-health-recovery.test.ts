@@ -77,3 +77,18 @@ it("names the failed verification command a stop must fix (ADR-0562)", () => {
     "fix verification command repository-lint (failed); it reruns after a source or Lervo change (lervo knowledge convergence status)",
   );
 });
+
+it("names the file a lint stop is about, and what reruns it", () => {
+  const path = "docs/instructions/generated/rule_b55c6d922f40eccc7a60f1c2.md";
+  expect(
+    convergenceRecovery({
+      reason: "knowledge_lint_failed",
+      lintFailure: [
+        { code: "publication_missing", path },
+        { code: "publication_missing", path: "docs/knowledge/index.md" },
+      ],
+    }),
+  ).toBe(
+    `lint publication_missing at ${path} and 1 more; it reruns when that file or the knowledge list changes (lervo knowledge refresh rebuilds the list)`,
+  );
+});
