@@ -134,6 +134,9 @@
           "$ref": "#/$defs/TurnsWatchRequest"
         },
         {
+          "$ref": "#/$defs/TurnsReportRequest"
+        },
+        {
           "$ref": "#/$defs/DecoderOpenRequest"
         },
         {
@@ -2135,6 +2138,47 @@
         "id": {
           "type": "integer",
           "minimum": 1
+        }
+      }
+    },
+    "TurnsReportRequest": {
+      "title": "TurnsReportRequest",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "id",
+        "deliveryId",
+        "outcome"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "turns.report"
+          ]
+        },
+        "id": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "deliveryId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "written",
+            "returned",
+            "unknown"
+          ]
+        },
+        "sessionId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "code": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,63}$"
         }
       }
     },

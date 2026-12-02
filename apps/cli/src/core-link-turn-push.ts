@@ -7,11 +7,25 @@ import type { RoomDelivery } from "./room-delivery.js";
 /** The most turns one `core.turns` message carries (core-link contract). */
 export const PUSHED_AT_ONCE = 16;
 
+/** How the session host says a turn went. */
+export interface TurnReport {
+  readonly deliveryId: string;
+  readonly outcome: "written" | "returned" | "unknown";
+  readonly sessionId: string | null;
+  readonly code: string | null;
+}
+
+export interface TurnWatch {
+  /** Takes a report; false when the core has no such turn. */
+  reported(report: TurnReport): Promise<boolean>;
+  stop(): void;
+}
+
 /** Tells `push` every turn that waits now, and each later one when it is due, until stopped. */
-export type WatchTurns = (push: (turns: readonly RoomDelivery[]) => void) => { stop(): void };
+export type WatchTurns = (push: (turns: readonly RoomDelivery[]) => void) => TurnWatch;
 
 export class TurnPushLink {
-  private watch: { stop(): void } | null = null;
+  private watch: TurnWatch | null = null;
   private stopped = false;
 
   constructor(
@@ -24,6 +38,22 @@ export class TurnPushLink {
     if (this.start === undefined)
       throw new CommandFailure("command_unsupported", "This core starts no turns by itself.");
     this.watch ??= this.start((turns) => this.push(turns));
+    return {};
+  }
+
+  /** Answers `turns.report`. A `written` without its session, or another without a code, is refused. */
+  async reported(request: Readonly<Record<string, unknown>>): Promise<object> {
+    const { deliveryId, outcome, sessionId, code } = request as unknown as TurnReport;
+    const named = outcome === "written" ? sessionId : code;
+    if (typeof named !== "string")
+      throw new CommandFailure("arguments_invalid", "A turn report names its session or its code.");
+    const known = await this.watch?.reported({
+      deliveryId,
+      outcome,
+      sessionId: sessionId ?? null,
+      code: code ?? null,
+    });
+    if (known !== true) throw new CommandFailure("turn_unknown", "The core has no such turn.");
     return {};
   }
 

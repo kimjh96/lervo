@@ -3,7 +3,7 @@ import { Ajv2020 } from "ajv/dist/2020.js";
 import { describe, expect, it, vi } from "vitest";
 
 import { type CoreLinkHandlers, CoreLinkServer } from "../src/core-link-server.js";
-import { PUSHED_AT_ONCE, TurnPushLink } from "../src/core-link-turn-push.js";
+import { PUSHED_AT_ONCE, type TurnReport, TurnPushLink } from "../src/core-link-turn-push.js";
 import type { RoomDelivery } from "../src/room-delivery.js";
 
 const document = coreLinkProtocolDocument();
@@ -25,13 +25,21 @@ function pushLink(pending: () => readonly RoomDelivery[]) {
   const written: Record<string, unknown>[] = [];
   let push: (turns: readonly RoomDelivery[]) => void = () => undefined;
   const stop = vi.fn();
+  const reported = vi.fn(async ({ deliveryId }: TurnReport) => deliveryId === "wrk_1_1");
   const start = vi.fn((sink: typeof push) => {
     push = sink;
     push(pending());
-    return { stop };
+    return { reported, stop };
   });
   const link = new TurnPushLink(start, (line) => written.push(JSON.parse(line)));
-  return { link, written, start, stop, push: (turns: readonly RoomDelivery[]) => push(turns) };
+  return {
+    link,
+    written,
+    start,
+    stop,
+    reported,
+    push: (turns: readonly RoomDelivery[]) => push(turns),
+  };
 }
 
 describe("turns the core starts (core link, `turns.watch`)", () => {
@@ -75,6 +83,36 @@ describe("turns the core starts (core link, `turns.watch`)", () => {
     expect(written.flatMap(({ deliveries }) => deliveries)).toEqual(turns);
   });
 
+  it("takes how a turn went, and refuses a report that names nothing", async () => {
+    const { link, reported } = pushLink(() => [turn(1)]);
+    const report = { kind: "turns.report", id: 2, deliveryId: "wrk_1_1" };
+    await expect(
+      link.reported({ ...report, outcome: "written", sessionId: "s1" }),
+    ).rejects.toThrow();
+    link.watching();
+    expect(await link.reported({ ...report, outcome: "written", sessionId: "s1" })).toEqual({});
+    expect(await link.reported({ ...report, outcome: "returned", code: "owner_stopped" })).toEqual(
+      {},
+    );
+    expect(
+      reported.mock.calls.map(([{ outcome, sessionId, code }]) => [outcome, sessionId, code]),
+    ).toEqual([
+      ["written", "s1", null],
+      ["returned", null, "owner_stopped"],
+    ]);
+    for (const wrong of [
+      { outcome: "written" },
+      { outcome: "returned", sessionId: "s1" },
+      { outcome: "unknown" },
+    ])
+      await expect(link.reported({ ...report, ...wrong })).rejects.toMatchObject({
+        code: "arguments_invalid",
+      });
+    await expect(
+      link.reported({ ...report, deliveryId: "wrk_2_1", outcome: "written", sessionId: "s1" }),
+    ).rejects.toMatchObject({ code: "turn_unknown" });
+  });
+
   it("writes nothing after the link stopped", () => {
     const { link, written, stop, push } = pushLink(() => []);
     link.watching();
@@ -85,7 +123,8 @@ describe("turns the core starts (core link, `turns.watch`)", () => {
   });
 
   it("answers `turns.watch`, and fails it alone for a core that starts no turns", async () => {
-    for (const watchTurns of [() => ({ stop: () => undefined }), undefined]) {
+    const watch = () => ({ reported: async () => true, stop: () => undefined });
+    for (const watchTurns of [watch, undefined]) {
       const written: Record<string, unknown>[] = [];
       const server = new CoreLinkServer(
         (watchTurns === undefined ? {} : { watchTurns }) as unknown as CoreLinkHandlers,
