@@ -322,6 +322,34 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
     expect(recorded.at(-1)).toMatchObject({ trigger: "prompt", selectedRuleIds: [] });
   });
 
+  it("hands over another agent's subject lines when the prompt names what they hold", async () => {
+    const root = await agentRepository();
+    await promisify(execFile)("git", [
+      "-C",
+      root,
+      "remote",
+      "add",
+      "origin",
+      "https://github.com/o/r.git",
+    ]);
+    const haru = `agt_${"e".repeat(24)}`;
+    const text = await deliverPromptMemory({
+      evidenceRoot: root,
+      executionRoot: root,
+      provider: "claude",
+      providerSessionId: "session-haru",
+      agentId: haru,
+      prompt: "Take over PR #888 from Noel.",
+      characterLimit: 1500,
+      now: new Date(),
+    });
+    expect(text).toContain(`- commitment review/888 (agent ${agentId}, agent_record in ${here})`);
+    expect(text).not.toContain("Ask Orin to review");
+    const usage = io(root);
+    expect(await runAgentMemoryReadCommand(["usage", "--json"], usage.value, {})).toBe(0);
+    expect(JSON.parse(usage.stdout.join("")).byAgent[agentId]).toMatchObject({ shown: 1 });
+  });
+
   it("shows and recalls the asking agent's entries, marked non-canonical", async () => {
     const root = await agentRepository();
     const read = async (args: string[]) => {

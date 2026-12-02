@@ -5,6 +5,7 @@ import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import { sha256, type AgentMemoryEntry } from "@lervo/repository-knowledge";
 import {
   agentMemoryWritable,
+  measureAgentMemoryUse,
   readAgentMemory,
   readKnowledgeStore,
   recallAgentMemory,
@@ -18,6 +19,7 @@ import type { CliIo } from "./types.js";
 
 export const agentMemoryReadUsage = [
   "  lervo agent memory show [<subject>] [--agent <agent-id>] [--root <path>] [--json]",
+  "  lervo agent memory usage [--root <path>] [--json]",
   "  lervo agent memory recall <query> [--conversation <wsp-id>] [--agent <agent-id>] [--session <provider-session-id>] [--root <path>] [--json]",
 ].join("\n");
 
@@ -38,6 +40,33 @@ function detail(entry: AgentMemoryEntry, label: string): string {
   return [`${label} ${entry.kind} ${entry.subject}`, entry.text, `Source: ${source(entry)}.`].join(
     "\n",
   );
+}
+
+function share(count: { loaded: number; used: number; usedShare: number | null; shown: number }) {
+  const used = count.usedShare === null ? "unknown" : `${Math.round(count.usedShare * 100)}%`;
+  return `shown in ${count.shown} sessions, text loaded ${count.loaded}, used ${count.used} (${used})`;
+}
+
+/** `usage`: how every agent's memory is shown, loaded, and used, per agent and per subject. */
+async function usage(io: CliIo, root: string | undefined, json: boolean): Promise<number> {
+  const roots = await resolveCommandRoots(resolve(io.cwd, root ?? "."));
+  const storage = await openKnowledgeStoreStorage(roots.evidenceRoot);
+  try {
+    const measured = await measureAgentMemoryUse(storage);
+    if (json) io.stdout(`${JSON.stringify({ schemaVersion: 1, ...measured }, null, 2)}\n`);
+    else if (Object.keys(measured.byAgent).length === 0)
+      io.stdout("No memory was delivered yet.\n");
+    else
+      io.stdout(
+        `${[
+          ...Object.entries(measured.byAgent).map(([agent, count]) => `${agent}: ${share(count)}`),
+          ...Object.entries(measured.bySubject).map(([key, count]) => `  ${key}: ${share(count)}`),
+        ].join("\n")}\n`,
+      );
+    return 0;
+  } finally {
+    await storage.close();
+  }
 }
 
 /**
@@ -66,6 +95,7 @@ export async function runAgentMemoryReadCommand(
       },
     });
     const [action, ...rest] = positionals;
+    if (action === "usage" && rest.length === 0) return await usage(io, values.root, json);
     if (values.conversation !== undefined && !WORKSPACE_ID.test(values.conversation))
       throw new AgentMemoryReadUsageError("--conversation is a Lervo conversation ID.");
     const roots = await resolveCommandRoots(resolve(io.cwd, values.root ?? "."));
@@ -131,7 +161,7 @@ export async function runAgentMemoryReadCommand(
         );
         return 0;
       }
-      throw new AgentMemoryReadUsageError("Specify show [<subject>] or recall <query>.");
+      throw new AgentMemoryReadUsageError("Specify show [<subject>], recall <query>, or usage.");
     } finally {
       await storage.close();
     }

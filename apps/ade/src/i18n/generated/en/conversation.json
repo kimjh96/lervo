@@ -1680,6 +1680,12 @@
       "value": "Read an agent's memory"
     }
   ],
+  "lervo.command.agent.memory.usage": [
+    {
+      "type": 0,
+      "value": "Measured how agents' memory is used"
+    }
+  ],
   "lervo.command.agent.model": [
     {
       "type": 0,

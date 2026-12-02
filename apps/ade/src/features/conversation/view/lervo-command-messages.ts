@@ -29,6 +29,7 @@ export const lervoCommandMessages: Readonly<Record<LervoCommandId, MessageDescri
   "agent memory recall": { id: "lervo.command.agent.memory.recall" },
   "agent memory record": { id: "lervo.command.agent.memory.record" },
   "agent memory show": { id: "lervo.command.agent.memory.show" },
+  "agent memory usage": { id: "lervo.command.agent.memory.usage" },
   "agent model": { id: "lervo.command.agent.model" },
   "agent rename": { id: "lervo.command.agent.rename" },
   "agent role": { id: "lervo.command.agent.role" },

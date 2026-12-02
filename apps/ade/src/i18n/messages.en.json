@@ -819,6 +819,10 @@
     "defaultMessage": "Read an agent's memory",
     "description": "What Lervo did when the agent ran `lervo agent memory show`, as a quiet line in the conversation."
   },
+  "lervo.command.agent.memory.usage": {
+    "defaultMessage": "Measured how agents' memory is used",
+    "description": "What Lervo did when the agent ran `lervo agent memory usage`, as a quiet line in the conversation."
+  },
   "lervo.command.agent.model": {
     "defaultMessage": "Changed an agent's model",
     "description": "What Lervo did when the agent ran `lervo agent model`, as a quiet line in the conversation."

@@ -107,6 +107,7 @@ Only an agent's session receives memory, and only its own agent's entries. The a
 
   A prompt that only shares a word with an entry recalls nothing.
 
+- **Handoff.** When a prompt names an anchor or a subject that other agents' entries hold, the session also gets those entries' subject lines with their agent, origin, and conversation, once per session and at most three. From then on the session reads those entries as handed over: their text arrives as for its own entries, on a matching read, write, or action and on prompt recall, once per session, marked `(handed over: <agent>'s)`. Session start still lists only the agent's own entries. A mention or an assignment reaches the agent as a prompt, so the trigger is any prompt that names the anchor or subject, which is broader than a hand-over alone; the line names whose entry it is, so the agent can tell.
 - **Stale marks.** Before delivery, each anchor's state is read:
   - A file's content hash and a plan item's state are read fresh, because both are local.
   - A pull request and a tag need the forge or the remote, which no hook waits on. The knowledge resident checks them every 10 minutes through the shared anchor check, along with commitments' closes, and delivery uses that answer for 30 minutes.
@@ -115,10 +116,21 @@ Only an agent's session receives memory, and only its own agent's entries. The a
 
 - **Records.** Each delivery is recorded as `knowledge.delivery.recorded` with `selectedMemoryIds`, `loadedMemory` (each as `subject` or `text`, with its anchors' state), and `omittedMemory`. A delivery that chose only memory has empty rule lists. Memory text never enters an event.
 
+## Measurement
+
+Memory is measured as owner rules are ([delivery](delivery.md)):
+
+- **Observed.** After a turn, the observer reads the provider transcript from where each delivery was made. A memory entry is observed when what was delivered, its subject line or its text, appears in context the model received, and its content has not changed since. The result is `knowledge.delivery.observed` with `observedMemoryIds` and `unknownMemoryIds`. Prompt deliveries are observed the same way.
+- **Used.** `lervo knowledge ack --applied-memory <memory-id|subject>` names the entries an agent applied (`appliedMemoryIds`); a subject names the agent's own entry on it, since delivered lines show subjects, not IDs. An entry is used only in a session whose acknowledgement names it. Only an acknowledgement that names memory counts for memory: a session that acknowledged rules alone leaves its loaded memory unacknowledged, so `usage` reports it as unknown, never as used none.
+- **Usage.** `lervo agent memory usage [--json]` reports, per agent and per `<agent>/<subject>`, the sessions shown the subject line, the text loads, the uses, and the used share. The share is unknown until acknowledgements exist.
+
+All three need writer 21; memory IDs and states only, never text, enter an event.
+
 ## Show and recall
 
 ```text
 lervo agent memory show [<subject>] [--agent <agent-id>] [--root <path>] [--json]
+lervo agent memory usage [--root <path>] [--json]
 lervo agent memory recall <query> [--conversation <wsp-id>] [--agent <agent-id>] [--session <provider-session-id>] [--root <path>] [--json]
 ```
 
@@ -128,8 +140,6 @@ lervo agent memory recall <query> [--conversation <wsp-id>] [--agent <agent-id>]
 
 These parts of ADR-0693 decision 3 and 4 are not implemented yet:
 
-- the handoff of another agent's subject lines;
 - holding back an entry that a current owner rule or accepted decision contradicts (`against_canon`);
 - recall when semantic grounding classifies a prompt as asking about earlier work, because the terminal prompt hook runs no grounding stage;
-- observed injection and acknowledgement of memory (`observedMemoryIds`, `appliedMemoryIds`);
 - routing owner feedback about one agent's work into that agent's `feedback` entry.

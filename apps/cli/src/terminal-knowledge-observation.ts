@@ -7,7 +7,9 @@ import { open } from "node:fs/promises";
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import { sha256 } from "@lervo/repository-knowledge";
 import {
+  agentMemoryWritable,
   knowledgeStoreWritable,
+  readAgentMemory,
   readDeliverableKnowledgeRules,
   recordKnowledgeDeliveryObservation,
 } from "@lervo/repository-knowledge-runtime";
@@ -57,7 +59,15 @@ export function settleKnowledgeObservations(input: {
   transcriptSize: number;
   contexts: readonly string[];
   currentRules: ReadonlyMap<string, { contentHash: string; text: string }>;
-}): { pending: PendingKnowledgeObservation; observed: string[]; unknown: string[] }[] {
+  /** Each current memory entry: its content hash, its subject line, and its text (ADR-0693). */
+  currentMemory?: ReadonlyMap<string, { contentHash: string; subjectLine: string; text: string }>;
+}): {
+  pending: PendingKnowledgeObservation;
+  observed: string[];
+  unknown: string[];
+  observedMemory: string[];
+  unknownMemory: string[];
+}[] {
   return input.pending
     .filter((entry) => input.transcriptSize > entry.transcriptOffset)
     .map((entry) => {
@@ -70,7 +80,22 @@ export function settleKnowledgeObservations(input: {
           observed.push(ruleId);
         else unknown.push(ruleId);
       }
-      return { pending: entry, observed, unknown };
+      // A memory entry is observed when what was delivered, its subject line or its text, appears.
+      const observedMemory: string[] = [];
+      const unknownMemory: string[] = [];
+      for (const { itemId, contentHash, form } of entry.memory ?? []) {
+        const current = input.currentMemory?.get(itemId);
+        const text =
+          current?.contentHash === contentHash
+            ? form === "text"
+              ? current.text
+              : current.subjectLine
+            : null;
+        if (text !== null && input.contexts.some((context) => context.includes(text)))
+          observedMemory.push(itemId);
+        else unknownMemory.push(itemId);
+      }
+      return { pending: entry, observed, unknown, observedMemory, unknownMemory };
     });
 }
 
@@ -78,8 +103,17 @@ async function observeSession(
   evidenceRoot: string,
   observation: TerminalKnowledgeObservation,
   /** Records one settled delivery; false when it was observed already and nothing was written. */
-  record: (pending: PendingKnowledgeObservation, observed: string[], unknown: string[]) => boolean,
+  record: (
+    pending: PendingKnowledgeObservation,
+    settled: {
+      observed: string[];
+      unknown: string[];
+      observedMemory: string[];
+      unknownMemory: string[];
+    },
+  ) => boolean,
   currentRules: ReadonlyMap<string, { contentHash: string; text: string }>,
+  currentMemory: ReadonlyMap<string, { contentHash: string; subjectLine: string; text: string }>,
 ): Promise<number> {
   const modelContexts = knowledgeReading(observation.provider)?.modelContexts;
   if (modelContexts === undefined) return 0;
@@ -91,10 +125,10 @@ async function observeSession(
     transcriptSize: transcript.size,
     contexts: modelContexts(transcript.lines),
     currentRules,
+    currentMemory,
   });
   let recorded = 0;
-  for (const { pending, observed, unknown } of settled)
-    if (record(pending, observed, unknown)) recorded += 1;
+  for (const { pending, ...result } of settled) if (record(pending, result)) recorded += 1;
   if (settled.length === 0) return 0;
   // Re-read, so a delivery the session made meanwhile stays pending.
   const done = new Set(
@@ -164,12 +198,24 @@ export async function observeTerminalKnowledgeDeliveries(cwd: string, now = new 
     const currentRules = new Map(
       rules.rules.map((rule) => [rule.ruleId, { contentHash: rule.contentHash, text: rule.text }]),
     );
+    const currentMemory = new Map(
+      (agentMemoryWritable(storage) ? (await readAgentMemory(storage, null)).entries : []).map(
+        (stored) => [
+          stored.itemId,
+          {
+            contentHash: stored.contentHash,
+            subjectLine: `${stored.entry.kind} ${stored.entry.subject}`,
+            text: stored.entry.text,
+          },
+        ],
+      ),
+    );
     let recorded = 0;
     for (const observation of observations)
       recorded += await observeSession(
         evidenceRoot,
         observation,
-        (pending, observedRules, unknownRules) => {
+        (pending, settled) => {
           const sessionDigest = sha256(observation.providerSessionId);
           const key = `${sessionDigest}\0${pending.turnDigest}`;
           if (observed.has(key)) return false;
@@ -180,14 +226,17 @@ export async function observeTerminalKnowledgeDeliveries(cwd: string, now = new 
               sessionDigest,
               turnDigest: pending.turnDigest,
               version: pending.version,
-              observedRuleIds: observedRules,
-              unknownRuleIds: unknownRules,
+              observedRuleIds: settled.observed,
+              unknownRuleIds: settled.unknown,
+              observedMemoryIds: settled.observedMemory,
+              unknownMemoryIds: settled.unknownMemory,
             },
             now,
           );
           return true;
         },
         currentRules,
+        currentMemory,
       ).catch(() => 0);
     return recorded;
   } finally {

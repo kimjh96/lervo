@@ -4,6 +4,7 @@ import {
   anchorKey,
   selectAgentMemoryAtStart,
   selectAgentMemoryForAction,
+  selectAgentMemoryHandoff,
   selectAgentMemoryRecall,
   type AgentMemoryAnchorView,
   type AgentMemoryEntry,
@@ -170,5 +171,43 @@ describe("agent memory delivery (ADR-0693)", () => {
         characterLimit: 1500,
       }).selectedMemoryIds,
     ).toHaveLength(3);
+  });
+
+  it("hands over another agent's subject lines on what the prompt names, never their text", () => {
+    const theirs = stored(7, { agentId: `agt_${"f".repeat(24)}`, anchors: [pr(888)] });
+    const handoff = selectAgentMemoryHandoff({
+      entries: [theirs, stored(8, { agentId: `agt_${"f".repeat(24)}` })],
+      prompt: "Take over PR #888",
+      promptAnchors: [pr(888)],
+      delivered: {},
+      characterLimit: 1500,
+    });
+    expect(handoff.text).toContain(
+      `- decision area/topic-7 (agent agt_${"f".repeat(24)}, agent_record in no conversation)`,
+    );
+    expect(handoff.text).not.toContain("Decision 7");
+    expect(handoff.selectedMemoryIds).toEqual([theirs.itemId]);
+    expect(
+      selectAgentMemoryHandoff({
+        entries: [theirs],
+        prompt: "Take over PR #888",
+        promptAnchors: [pr(888)],
+        delivered: handoff.deliveredText,
+        characterLimit: 1500,
+      }).selectedMemoryIds,
+    ).toEqual([]);
+    // From then on its text arrives as for the agent's own, saying whose it is.
+    const recalled = selectAgentMemoryRecall({
+      entries: [theirs],
+      states: none,
+      prompt: "Merge PR #888 now",
+      promptAnchors: [pr(888)],
+      delivered: handoff.deliveredText,
+      characterLimit: 1500,
+    });
+    expect(recalled.text).toContain(
+      `- decision area/topic-7 (handed over: agt_${"f".repeat(24)}'s): Decision 7 for later work.`,
+    );
+    expect(recalled.deliveredText).toEqual({ [theirs.itemId]: theirs.contentHash });
   });
 });

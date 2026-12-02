@@ -50,7 +50,15 @@ describe("observing which delivered rules reached the model (ADR-0687)", () => {
         contexts,
         currentRules,
       }),
-    ).toEqual([{ pending, observed: ["rule_a"], unknown: ["rule_b", "rule_c"] }]);
+    ).toEqual([
+      {
+        pending,
+        observed: ["rule_a"],
+        unknown: ["rule_b", "rule_c"],
+        observedMemory: [],
+        unknownMemory: [],
+      },
+    ]);
     // Nothing was written after the delivery yet, so it stays pending.
     expect(
       settleKnowledgeObservations({
