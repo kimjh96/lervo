@@ -14,6 +14,29 @@ export function newMessageNumber(
   return `msg_${[...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("")}`;
 }
 
+/**
+ * The numbers of one reply: the first, kept beside the draft before anything is sent, and each
+ * one a retry takes, which `renumbered` keeps in its place.
+ */
+export interface MessageNumbering {
+  readonly first: string;
+  readonly renumbered: (messageId: string) => void;
+}
+
+/**
+ * The numbers of a reply about to be sent, its first one kept by `keep` at once, before anything
+ * is sent; none where the session host takes no number.
+ */
+export function numberReply(
+  keep: ((messageId: string) => void) | undefined,
+  make: () => string = newMessageNumber,
+): MessageNumbering | undefined {
+  if (keep === undefined) return undefined;
+  const numbering = { first: make(), renumbered: keep };
+  keep(numbering.first);
+  return numbering;
+}
+
 /** One reply at a time. */
 export class ReplySending {
   private busy = false;

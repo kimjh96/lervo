@@ -8,6 +8,7 @@ import { isRunning, useWorkspaceStore, visibleStatus } from "../../workspaces";
 import { ConversationController } from "../model/controller";
 import { remember, sentImages } from "../model/images";
 import { laneOf } from "../model/questions";
+import type { MessageNumbering } from "../model/reply-sending";
 import type { ConversationSource } from "../model/source";
 import { StandInConversation } from "../model/stand-in-conversation";
 import { turnSummarizer } from "../model/turn-summaries";
@@ -101,7 +102,7 @@ export function WorkspaceConversation(props: {
   const send = async (
     text: string,
     images: readonly PreparedImage[],
-    numbered?: (messageId: string) => void,
+    numbering?: MessageNumbering,
   ) => {
     setQueuedSince(working ? Date.now() - QUEUED_SKEW_MS : null);
     setQueuedFor(source);
@@ -111,7 +112,7 @@ export function WorkspaceConversation(props: {
       await remember(images);
       if (await room.route(text)) return;
       // Only a session host that knows `message.check` takes the interface's number.
-      await source.send(text, sentImages(images), readsMessages ? numbered : undefined);
+      await source.send(text, sentImages(images), readsMessages ? numbering : undefined);
     } finally {
       setHeld((current) => (current?.source === source ? null : current));
     }

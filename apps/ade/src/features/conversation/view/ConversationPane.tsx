@@ -10,6 +10,7 @@ import { type LineAgent, lineShapeOf } from "../model/working-line";
 import { WorkingAgents } from "./WorkingAgents";
 import { Presence } from "../../../ui/Presence";
 import { sentImages } from "../model/images";
+import type { MessageNumbering } from "../model/reply-sending";
 import type { ConversationSource } from "../model/source";
 import { useConversationStore } from "../model/store";
 import { Composer } from "./Composer";
@@ -58,7 +59,7 @@ export function ConversationPane(props: {
     | ((
         text: string,
         images: readonly PreparedImage[],
-        numbered?: (messageId: string) => void,
+        numbering?: MessageNumbering,
       ) => Promise<void>)
     | undefined;
   /** Whether the session host and the core carry images in a reply. */
@@ -93,7 +94,7 @@ export function ConversationPane(props: {
   // Each message the person sends returns the view to the conversation's end, where it lands.
   const [sends, setSends] = useState(0);
   const send =
-    props.onSend ?? ((text, images, numbered) => source.send(text, sentImages(images), numbered));
+    props.onSend ?? ((text, images, numbering) => source.send(text, sentImages(images), numbering));
   const checkMessage = useCallback((messageId: string) => source.checkMessage(messageId), [source]);
   const line = props.line;
   // A turn is open while an agent on the line works; one waiting on the owner holds no turn.
@@ -157,9 +158,9 @@ export function ConversationPane(props: {
                       </div>
                       <Composer
                         draftKey={props.draftKey}
-                        onCheck={checkMessage}
-                        onSend={(text, images, numbered) => {
-                          const sent = send(text, images, numbered);
+                        onCheck={readsMessages ? checkMessage : undefined}
+                        onSend={(text, images, numbering) => {
+                          const sent = send(text, images, numbering);
                           setSends((count) => count + 1);
                           return sent;
                         }}
