@@ -2,6 +2,7 @@
 
 use std::num::NonZeroU64;
 
+use lervo_session_core::signals::Signals;
 use lervo_session_core::status::{EndReason, SessionStatus};
 use lervo_session_protocol::{
     ApplicationResultMessage, ApplicationResultMessageKind, Code, ConversationAppendedMessage,
@@ -24,7 +25,15 @@ pub fn identifier(value: &str) -> Option<Identifier> {
     Identifier::try_from(value).ok()
 }
 
-pub fn status(session: &Identifier, sequence: NonZeroU64, status: SessionStatus) -> HostMessage {
+/// The session's status, with what its turn does and the work it left running when known.
+pub fn status(
+    session: &Identifier,
+    sequence: NonZeroU64,
+    status: SessionStatus,
+    signals: &Signals,
+) -> HostMessage {
+    let (activity, background) =
+        crate::signals::shown(signals, status == SessionStatus::Working, status.is_ended());
     let (status, end_reason) = match status {
         SessionStatus::Starting => (SessionStatusMessageStatus::Starting, None),
         SessionStatus::Working => (SessionStatusMessageStatus::Working, None),
@@ -41,6 +50,8 @@ pub fn status(session: &Identifier, sequence: NonZeroU64, status: SessionStatus)
         ),
     };
     HostMessage::from(SessionStatusMessage {
+        activity,
+        background,
         end_reason,
         kind: SessionStatusMessageKind::SessionStatus,
         sequence: Sequence(sequence),

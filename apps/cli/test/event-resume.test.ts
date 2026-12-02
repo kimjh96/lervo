@@ -7,8 +7,10 @@ import type { AgentCommitmentResumedEventPayload } from "@lervo/schemas";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  DELIVERY_ATTEMPTS,
   EventResume,
   RESUME_CHECK_DELAY_MS,
+  RETRY_LIMIT_MS,
   roomResumeDelivery,
   type EventResumePorts,
   type ResumeCheck,
@@ -45,6 +47,8 @@ function harness(
   const records: AgentCommitmentResumedEventPayload[] = [];
   const deliveries: { message: string; deliveryId: string }[] = [];
   const reports: string[] = [];
+  const noted: string[][] = [];
+  let deliverable = delivered;
   const settledSeen: ReadonlySet<string>[] = [];
   let checkCalls = 0;
   let pendingRuns = 0;
@@ -63,7 +67,7 @@ function harness(
     },
     deliver: async (_commitment, message, deliveryId) => {
       deliveries.push({ message, deliveryId });
-      return delivered;
+      return deliverable;
     },
     record: async (_root, payload) => {
       records.push(payload);
@@ -71,6 +75,10 @@ function harness(
     },
     recordPending: async () => {
       pendingRuns += 1;
+    },
+    noteDeliveryFailed: async (_root, itemIds) => {
+      noted.push([...itemIds]);
+      return true;
     },
     report: (_root, message) => {
       reports.push(message);
@@ -99,6 +107,10 @@ function harness(
     deliveries,
     checkCalls: () => checkCalls,
     reports,
+    noted,
+    deliverable: (value: boolean) => {
+      deliverable = value;
+    },
     settledSeen,
     pendingRuns: () => pendingRuns,
     fire,
@@ -185,6 +197,24 @@ describe("event resume (ADR-0696 part 2)", () => {
     expect(run.deliveries).toHaveLength(2);
     expect(run.checkCalls()).toBe(1);
     expect(run.timers.map((timer) => timer.delayMs)).toEqual([2 * RESUME_CHECK_DELAY_MS]);
+  });
+
+  it("raises delivery_failed past the bound, keeps trying, and clears it once a session takes it", async () => {
+    const run = harness([checked([merge], false)], false);
+    await run.resume.wake("s1");
+    await run.fire();
+    for (let attempt = 1; attempt < DELIVERY_ATTEMPTS; attempt++) await run.fire();
+    expect(run.deliveries).toHaveLength(DELIVERY_ATTEMPTS);
+    expect(run.noted).toEqual([[merge.itemId]]);
+    expect(run.reports.at(-1)).toContain("raising delivery_failed");
+    // Not dropped: it is tried again every 15 minutes, still under the owner's record.
+    expect(run.timers.map((timer) => timer.delayMs)).toEqual([RETRY_LIMIT_MS]);
+    run.deliverable(true);
+    await run.fire();
+    expect(run.deliveries).toHaveLength(DELIVERY_ATTEMPTS + 1);
+    expect(run.records).toHaveLength(1);
+    expect(run.noted.at(-1)).toEqual([]);
+    expect(run.checkCalls()).toBe(1);
   });
 
   it("reports every failed poll and tries again, backing off, up to every 15 minutes", async () => {

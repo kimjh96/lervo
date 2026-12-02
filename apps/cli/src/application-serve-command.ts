@@ -1,4 +1,5 @@
 import { commitmentNoticesPath, takeCommitmentNotices } from "./commitment-notices.js";
+import { residentCapturedWake } from "./captured-wake-resident.js";
 import { residentEventResume } from "./event-resume-resident.js";
 import { cliCommandCatalog } from "./cli-command-catalog.js";
 import { CommandFailure } from "./command-error-output.js";
@@ -88,6 +89,7 @@ export const coreLinkHandlers: CoreLinkHandlers = {
   takeCommitmentNotices: (agentId, workspaceId) =>
     takeCommitmentNotices(commitmentNoticesPath(), agentId, workspaceId),
   eventResume: residentEventResume(),
+  capturedWake: residentCapturedWake(residentEventResume()),
   recordRoomEvents,
   routeRoom: routeRoomTurn,
   roomAnswers,

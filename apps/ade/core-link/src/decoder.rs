@@ -6,10 +6,10 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use lervo_session_core::ports::{Decoded, Failure, FailureCode, SentImage, StreamDecoder};
 use lervo_session_core::status::SessionEvent;
-use lervo_session_core::transcript::{Content, Input};
 use lervo_session_protocol::core_link::CoreLinkResponse;
 use serde_json::{Value, json};
 
+mod answer;
 mod close;
 mod open;
 
@@ -51,6 +51,11 @@ pub struct LinkDecoder {
     /// The diagnostics log holds a `decoder.unrouted` for this decoder that no `decoder.rerouted`
     /// has followed.
     reported_unrouted: bool,
+    /// Whether the decoder opened once, so a later open starts over on a process that knows
+    /// nothing of it.
+    opened_before: bool,
+    /// The reset the next answer reports first, and whether output may have been lost.
+    reset: Option<bool>,
 }
 
 /// What the resident process decoded, the input it answered with, and the pin that kept it
@@ -78,6 +83,8 @@ impl LinkDecoder {
             held: None,
             replies: Vec::new(),
             reported_unrouted: false,
+            opened_before: false,
+            reset: None,
         }
     }
 
@@ -157,11 +164,9 @@ impl LinkDecoder {
             };
             match response {
                 CoreLinkResponse::DecoderDecodedResponse(response) => {
-                    let mut decoded: Vec<Decoded> =
-                        response.events.into_iter().map(events::decoded).collect();
-                    decoded.extend(response.deliveries.into_iter().map(events::delivery));
-                    let input = response.input.map(|input| input.to_string());
-                    return Ok((decoded, input, pin));
+                    let (answered, input) = answer::decoded(response);
+                    let reset = self.reset.take().map(|lost| Decoded::Reset { lost });
+                    return Ok((reset.into_iter().chain(answered).collect(), input, pin));
                 }
                 CoreLinkResponse::CoreFailedResponse(response)
                     if response.code.as_str() == "decoder_not_found" =>
@@ -180,29 +185,6 @@ impl LinkDecoder {
         }
         Err(Failure::new(FailureCode::ApplicationUnavailable))
     }
-}
-
-/// The notice that replaces decoded events when the core cannot decode, so the user sees why.
-fn unavailable(failure: &Failure) -> Decoded {
-    let code = match failure.code {
-        FailureCode::ApplicationUnavailable => "core_link_unavailable",
-        _ => "core_decoding_failed",
-    };
-    Decoded::Conversation(Input::Item {
-        content: Content::LervoNotice {
-            code: code.to_owned(),
-            parameters: Default::default(),
-        },
-        created_at_ms: now_ms(),
-    })
-}
-
-fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |since| {
-            u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
-        })
 }
 
 impl LinkDecoder {
@@ -235,11 +217,13 @@ impl LinkDecoder {
                 Ok(bytes) => (bytes, decoded),
                 Err(_) => (
                     Vec::new(),
-                    vec![unavailable(&Failure::new(FailureCode::ApplicationFailed))],
+                    vec![answer::unavailable(&Failure::new(
+                        FailureCode::ApplicationFailed,
+                    ))],
                 ),
             },
             Ok((decoded, None)) => (Vec::new(), decoded),
-            Err(failure) => (Vec::new(), vec![unavailable(&failure)]),
+            Err(failure) => (Vec::new(), vec![answer::unavailable(&failure)]),
         }
     }
 }
@@ -384,8 +368,10 @@ impl StreamDecoder for LinkDecoder {
                     }
                     all.extend(decoded);
                 }
+                // The output went undecoded, so what the decoder last reported may no longer hold.
                 Err(failure) => {
-                    all.push(unavailable(&failure));
+                    all.push(answer::unavailable(&failure));
+                    all.push(Decoded::Reset { lost: true });
                     break;
                 }
             }

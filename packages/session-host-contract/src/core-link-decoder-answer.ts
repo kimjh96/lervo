@@ -63,6 +63,37 @@ export const backgroundCountsSchema = {
   },
 } as const;
 
+/**
+ * What the session's turn does between its visible items: thinking, waiting for the model,
+ * compacting its context, retrying a failed request with the attempt, or simply working.
+ */
+export const turnActivitySchema = {
+  title: "TurnActivity",
+  oneOf: [
+    {
+      type: "object",
+      additionalProperties: false,
+      required: ["state"],
+      properties: {
+        state: { type: "string", enum: ["working", "thinking", "waiting", "compacting"] },
+      },
+    },
+    {
+      type: "object",
+      additionalProperties: false,
+      required: ["state", "attempt"],
+      properties: {
+        state: { type: "string", enum: ["retrying"] },
+        attempt: { type: "integer", minimum: 1, maximum: 1000 },
+        /** The most attempts the provider makes, when it says. */
+        maxAttempts: { type: "integer", minimum: 1, maximum: 1000 },
+        /** How long the provider waits before this attempt, when it says. */
+        delayMs: { type: "integer", minimum: 0, maximum: 3600000 },
+      },
+    },
+  ],
+} as const;
+
 /** A turn for an agent of the conversation, which joins first when `sessionId` is null. */
 export const roomDeliverySchema = {
   title: "RoomDelivery",
@@ -104,5 +135,10 @@ export const decoderDecodedResponseSchema = {
      * running never makes a session's turn look busy.
      */
     background: backgroundSnapshotSchema,
+    /**
+     * What the turn does now, for `decoder.output` of a decoder opened with `activity`, and only
+     * when this output changed it. Kept apart from `events`, as `background` is.
+     */
+    activity: turnActivitySchema,
   },
 } as const;

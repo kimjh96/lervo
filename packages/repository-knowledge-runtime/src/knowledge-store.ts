@@ -96,14 +96,18 @@ export function appendKnowledgeStoreEvent(
 }
 
 /**
- * Records one store event that names no version: an observed violation, a migration phase, or a
- * merge of histories. `identity` names the occurrence without its time, so recording it again is
- * the same event.
+ * Records one store event that names no version: an observed violation, a migration phase, a
+ * merge of histories, a checked action, or an acknowledgement. `identity` names the occurrence, so
+ * recording it again is the same event.
  */
 export function recordKnowledgeStoreEvent(
   storage: KnowledgeStoreStorage,
   type:
-    "knowledge.rule.violation_observed" | "knowledge.migration.recorded" | "knowledge.store.merged",
+    | "knowledge.rule.violation_observed"
+    | "knowledge.migration.recorded"
+    | "knowledge.store.merged"
+    | "knowledge.action.checked"
+    | "knowledge.delivery.acknowledged",
   payload: Record<string, unknown>,
   identity: unknown,
 ): string {
@@ -275,7 +279,6 @@ export async function readKnowledgeContent(
 }
 
 export {
-  acknowledgeKnowledge,
   recordKnowledgeDelivery,
   recordKnowledgeDeliveryObservation,
   type KnowledgeDeliveryObservation,

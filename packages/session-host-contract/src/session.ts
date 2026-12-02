@@ -1,5 +1,10 @@
 import type { FromSchema } from "json-schema-to-ts";
 
+import {
+  MAX_BACKGROUND_TASKS,
+  backgroundTaskSchema,
+  turnActivitySchema,
+} from "./core-link-decoder-answer.js";
 import { sentImagesSchema } from "./image.js";
 import { identifierSchema, sequenceSchema } from "./primitives.js";
 import { choiceAnswersSchema } from "./choices.js";
@@ -166,6 +171,26 @@ export const sessionStatusMessageSchema = {
     sequence: sequenceSchema,
     status: { enum: ["starting", "working", "needs_user", "idle", "ended"] },
     endReason: { enum: ["completed", "stopped", "failed", "provider_exited"] },
+    /**
+     * What the session's turn does between its items, while the status is `working`, or a
+     * compaction outside a turn. Absent when the core does not report it or nothing was observed.
+     */
+    activity: turnActivitySchema,
+    /**
+     * The work the provider left running, as its last report named it, while the session runs.
+     * Absent when the core does not report it; an empty list means none runs.
+     */
+    background: {
+      title: "SessionBackground",
+      type: "object",
+      additionalProperties: false,
+      required: ["tasks"],
+      properties: {
+        tasks: { type: "array", maxItems: MAX_BACKGROUND_TASKS, items: backgroundTaskSchema },
+        /** True when output may have been lost since the report, so the list may be out of date. */
+        unconfirmed: { type: "boolean" },
+      },
+    },
   },
 } as const;
 
