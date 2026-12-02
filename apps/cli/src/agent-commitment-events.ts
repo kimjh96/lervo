@@ -132,10 +132,19 @@ const TYPES: readonly string[] = [
 const pendingPath = (root: string) => resolve(root, PENDING_ROOT, "pending-events.json");
 
 async function readPending(root: string): Promise<CommitmentGateEvent[]> {
+  return (await readPendingCommitmentGateEvents(root)) ?? [];
+}
+
+/** The events that wait in the marker, none without a marker, or null when it does not read. */
+export async function readPendingCommitmentGateEvents(
+  root: string,
+): Promise<CommitmentGateEvent[] | null> {
   const file = await readPrivateJsonFile(pendingPath(root), 256 * 1024);
-  if (file.status !== "read") return [];
-  const events = (file.value as { events?: unknown }).events;
-  return (Array.isArray(events) ? events : []).filter(
+  if (file.status === "absent") return [];
+  if (file.status !== "read") return null;
+  const events = (file.value as { events?: unknown } | null)?.events;
+  if (!Array.isArray(events)) return null;
+  return events.filter(
     (event): event is CommitmentGateEvent =>
       typeof (event as { type?: unknown } | null)?.type === "string" &&
       TYPES.includes((event as { type: string }).type) &&
