@@ -130,3 +130,28 @@ export async function forgetRuleSource(root: string, ruleId: string): Promise<vo
   if (!RULE_ID.test(ruleId)) return;
   await rm(resolve(root, RULE_SOURCE_ROOT, `${ruleId}.json`), { force: true });
 }
+
+/**
+ * The rules among `replaces`, by path or ID, whose owner's words were said after `saidAt`. Later
+ * words win by when the owner said them, not by when a rule was stored: a rule from older words
+ * that waited in the queue never replaces one the owner stated since. A rule with no source on
+ * this Mac cannot be compared, so it is not named.
+ */
+export async function rulesSaidLater(
+  root: string,
+  replaces: readonly string[],
+  saidAt: string,
+): Promise<string[]> {
+  const later: string[] = [];
+  for (const path of replaces) {
+    const ruleId = /(rule_[a-f0-9]{24})(?:\.md)?$/u.exec(path)?.[1];
+    if (ruleId === undefined) continue;
+    const source = await readRuleSource(root, ruleId);
+    const said = source?.messages
+      .map((message) => message.saidAt)
+      .sort()
+      .at(-1);
+    if (said !== undefined && said > saidAt) later.push(ruleId);
+  }
+  return later;
+}

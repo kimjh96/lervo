@@ -14,7 +14,12 @@ import { readStoreInstructionPlanning } from "./instruction-store-planning.js";
 import { crossCheckCapturedInstruction } from "./instruction-capture-cross-check.js";
 import { appendInstructionCaptureEvent } from "./instruction-capture-events.js";
 import { findOwnerTurnByMessageId } from "./instruction-capture-owner-turn.js";
-import { recordRuleSource, type RuleSourceTurn } from "./instruction-capture-rule-source.js";
+import { holdOwnerRule } from "./instruction-capture-held-rule.js";
+import {
+  recordRuleSource,
+  rulesSaidLater,
+  type RuleSourceTurn,
+} from "./instruction-capture-rule-source.js";
 import {
   recordInstructionCaptureDisagreement,
   type QueuedInstructionCapture,
@@ -40,6 +45,8 @@ type CaptureOutcome =
   | "retry"
   /** ADR-0693: a correction about the addressed agent alone became that agent's memory. */
   | "agent_feedback"
+  /** The rule it would replace came from later owner words, so it is held, not stored. */
+  | "later_words"
   | { deferred: string };
 
 function held(input: {
@@ -125,6 +132,24 @@ async function materializeInstruction(input: {
     return "covered";
   if (plan.status === "ungrounded") return "retry";
   if (plan.status !== "ready") return "ignored";
+  // Later words win by when the owner said them: a turn that waited never replaces a newer rule.
+  const turns = await sourceTurns(root, capture, input.now);
+  const saidAt = turns
+    .map((turn) => turn.saidAt)
+    .sort()
+    .at(-1)!;
+  if (
+    (await rulesSaidLater(root, [...plan.replacedPaths, ...plan.heldReplacementPaths], saidAt))
+      .length > 0
+  ) {
+    const { title, statement } = assessment.durableInstruction;
+    const kept = await holdOwnerRule(root, {
+      proposed: { title: title ?? "", statement: statement ?? "" },
+      reasonIds: ["later_owner_words_kept"],
+      now: input.now,
+    });
+    return kept === null ? "retry" : "later_words";
+  }
   const check = await crossCheckCapturedInstruction({
     context: input.context,
     capture,
@@ -177,7 +202,7 @@ async function materializeInstruction(input: {
     ruleId: candidate.ruleId,
     statement: assessment.durableInstruction.statement ?? "",
     exceptions: assessment.durableInstruction.exceptions,
-    turns: await sourceTurns(root, capture, input.now),
+    turns,
     quotes: [],
     now: input.now,
   });

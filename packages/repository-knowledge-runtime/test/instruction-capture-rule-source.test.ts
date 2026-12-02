@@ -4,7 +4,11 @@ import { resolve } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { readRuleSource, recordRuleSource } from "../src/instruction-capture-rule-source.js";
+import {
+  readRuleSource,
+  recordRuleSource,
+  rulesSaidLater,
+} from "../src/instruction-capture-rule-source.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -39,5 +43,31 @@ describe("who said each sentence of a rule", () => {
       { text: "Never push on Fridays", label: "confirmed_at_terminal", message: 0 },
       { text: "Tell the team first", label: "checked_wording", message: null },
     ]);
+  });
+
+  it("names the rules whose owner's words were said after a time, and none it cannot compare", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-rule-source-"));
+    roots.push(root);
+    const newer = `rule_${"b".repeat(24)}`;
+    await recordRuleSource(root, {
+      ruleId: newer,
+      statement: "Push on Fridays.",
+      exceptions: [],
+      turns: [
+        {
+          turn: "Push on Fridays.",
+          precedingAgentTurn: null,
+          messageId: `msg_${"b".repeat(24)}`,
+          saidAt: "2026-12-02T12:00:00.000Z",
+          sawReply: true,
+        },
+      ],
+      quotes: [],
+      now: new Date("2026-12-02T12:00:00.000Z"),
+    });
+    const unsourced = `rule_${"c".repeat(24)}`;
+    const paths = [`docs/instructions/generated/${newer}.md`, unsourced];
+    expect(await rulesSaidLater(root, paths, "2026-12-02T11:00:00.000Z")).toEqual([newer]);
+    expect(await rulesSaidLater(root, paths, "2026-12-02T13:00:00.000Z")).toEqual([]);
   });
 });

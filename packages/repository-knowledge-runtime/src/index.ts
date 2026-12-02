@@ -199,6 +199,7 @@ export {
   forgetRuleSource,
   readRuleSource,
   recordRuleSource,
+  rulesSaidLater,
   type RuleSentenceLabel,
   type RuleSource,
   type RuleSourceTurn,

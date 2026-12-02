@@ -20,6 +20,7 @@ import {
   instructionCandidateApplyAuthority,
   readStoreInstructionPlanning,
   recordRuleSource,
+  rulesSaidLater,
 } from "@lervo/repository-knowledge-runtime";
 
 import { applyDurableInstructionCandidate } from "./durable-instruction-apply.js";
@@ -90,6 +91,23 @@ async function holdUnconfirmed(input: {
   return captureId === null
     ? { ...EMPTY, status: "not_stored", reasonIds: [...reasonIds, "held_rules_full"] }
     : { ...EMPTY, status: "held", reasonIds, captureId };
+}
+
+/**
+ * Later words win by when the owner said them: a rule from older words never replaces a rule the
+ * owner stated since, nor stays in force beside it. It is held instead.
+ */
+async function laterWordsKept(
+  input: { repositoryRoot: string; owner: OwnerRuleWords; proposed: ProposedOwnerRule; now: Date },
+  plan: { reasonIds: string[]; replacedPaths: string[]; heldReplacementPaths: string[] },
+): Promise<DurableInstructionIntakeResult | null> {
+  const saidAt = input.owner.turns
+    .map((turn) => turn.saidAt)
+    .sort()
+    .at(-1)!;
+  const replaces = [...plan.replacedPaths, ...plan.heldReplacementPaths];
+  if ((await rulesSaidLater(input.repositoryRoot, replaces, saidAt)).length === 0) return null;
+  return holdUnconfirmed({ ...input, reasonIds: [...plan.reasonIds, "later_owner_words_kept"] });
 }
 
 /**
@@ -250,6 +268,8 @@ export async function intakeDurableInstruction(input: {
     if (plan.status === "ignored" || plan.status === "workstream")
       return { ...EMPTY, status: plan.status, planId: plan.planId, reasonIds: plan.reasonIds };
     if (plan.status === "ungrounded") return await background(plan.reasonIds);
+    const later = await laterWordsKept({ ...input, proposed }, plan);
+    if (later !== null) return later;
     const fidelity = await checkFidelity({
       provider: input.provider,
       owner: input.owner,
