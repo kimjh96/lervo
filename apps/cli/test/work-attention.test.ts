@@ -13,7 +13,8 @@ import {
 import { registerRepository } from "@lervo/repository-registry";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { readWorkAttention, workAttentionItems } from "../src/work-attention.js";
+import { readWorkAttention } from "../src/work-attention.js";
+import { workAttentionItems } from "../src/work-attention-items.js";
 
 const directories: string[] = [];
 afterEach(async () => {

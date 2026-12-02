@@ -7,7 +7,7 @@ import { CLI_RESIDENT_LABEL } from "./cli-resident-attention.js";
 import { documentFreshnessStep } from "./document-freshness-attention.js";
 import { knowledgeProposalStep } from "./knowledge-proposal-attention.js";
 import { knowledgePublicationStep } from "./knowledge-publication-step.js";
-import { workStep } from "./work-attention.js";
+import { workStep } from "./work-attention-items.js";
 
 const ATTENTION = "lervo application attention --json";
 

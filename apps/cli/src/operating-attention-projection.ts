@@ -31,7 +31,7 @@ import { knowledgeProposalAttentionItems } from "./knowledge-proposal-attention.
 import { gitIndexLockAttentionItems } from "./git-index-lock-attention.js";
 import { agentMemoryUnattributedAttentionItems } from "./agent-memory-unattributed-attention.js";
 import type { AgentMemoryUnattributed } from "./memory-session-agent.js";
-import { workAttentionItems, type WorkAttention } from "./work-attention.js";
+import { workAttentionItems, type WorkAttention } from "./work-attention-items.js";
 import {
   foreignWorktreeAttentionItems,
   type ForeignWorktree,
