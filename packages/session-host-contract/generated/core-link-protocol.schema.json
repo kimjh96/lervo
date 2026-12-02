@@ -131,6 +131,9 @@
           "$ref": "#/$defs/ChangesWatchRequest"
         },
         {
+          "$ref": "#/$defs/TurnsWatchRequest"
+        },
+        {
           "$ref": "#/$defs/DecoderOpenRequest"
         },
         {
@@ -167,6 +170,9 @@
         },
         {
           "$ref": "#/$defs/CoreChangedMessage"
+        },
+        {
+          "$ref": "#/$defs/CoreTurnsMessage"
         }
       ]
     },
@@ -2111,6 +2117,27 @@
         }
       }
     },
+    "TurnsWatchRequest": {
+      "title": "TurnsWatchRequest",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "id"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "turns.watch"
+          ]
+        },
+        "id": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
     "DecoderOpenRequest": {
       "title": "DecoderOpenRequest",
       "type": "object",
@@ -2626,6 +2653,66 @@
         },
         "projectId": {
           "$ref": "#/$defs/Identifier"
+        }
+      }
+    },
+    "CoreTurnsMessage": {
+      "title": "CoreTurnsMessage",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "deliveries"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "core.turns"
+          ]
+        },
+        "deliveries": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "title": "RoomDelivery",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "deliveryId",
+              "workspaceId",
+              "agentId",
+              "sessionId",
+              "text"
+            ],
+            "properties": {
+              "deliveryId": {
+                "$ref": "#/$defs/Identifier"
+              },
+              "workspaceId": {
+                "$ref": "#/$defs/Identifier"
+              },
+              "agentId": {
+                "$ref": "#/$defs/Identifier"
+              },
+              "sessionId": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Identifier"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 65536
+              }
+            }
+          }
         }
       }
     },

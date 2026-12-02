@@ -6,6 +6,7 @@ import type {
 } from "@lervo/adapter-contract";
 import type { ResourceAccountingDescriptor } from "@lervo/schemas";
 
+import type { WatchTurns } from "./core-link-turn-push.js";
 import type { HostedProviderSummary } from "./hosted-session-adapters.js";
 import type { HostedTurnUsageOutcome } from "./hosted-turn-usage-events.js";
 import type { RepositorySummary, WorkspaceSummary } from "./workspace-list-service.js";
@@ -76,6 +77,8 @@ export interface CoreLinkHandlers {
   pendingStarts?(agentId: string): Promise<readonly PendingStart[]>;
   /** The work agents send to other conversations (ADR-0657, ADR-0698). */
   roomSends?: RoomSends;
+  /** Watches the turns the core starts by itself (`turns.watch`); absent, it starts none. */
+  watchTurns?: WatchTurns;
   /** Keeps a room's records in its repository (schema 15); it never throws. */
   recordRoomEvents?(repositoryRoot: string, events: readonly RoomEvent[]): Promise<unknown>;
   /** Writes an agent's note after a turn a mention delivered (schema 16); it never throws. */
