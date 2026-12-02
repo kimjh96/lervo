@@ -1,6 +1,6 @@
 import { canonicalJson, reusablePracticeSchema } from "@lervo/repository-knowledge";
 import type { InstructionCaptureContext } from "./instruction-capture-assessment.js";
-import { listAssessableInstructionCaptures } from "./instruction-capture-queue.js";
+import { listAssessableInstructionCaptures } from "./instruction-capture-assessable.js";
 import { compactPracticeState, readPracticeState, writePracticeState } from "./practice-store.js";
 import { loadConvergenceDelegation } from "./delegation.js";
 import { practiceFunnel, practiceShapeSupport } from "./practice-state.js";

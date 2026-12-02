@@ -19,6 +19,7 @@ import {
   enqueueInstructionCapture,
   instructionCandidateApplyAuthority,
   readStoreInstructionPlanning,
+  recordRuleSource,
 } from "@lervo/repository-knowledge-runtime";
 
 import { applyDurableInstructionCandidate } from "./durable-instruction-apply.js";
@@ -128,6 +129,9 @@ async function queueForBackground(input: {
     retained: true,
     // Its quotes were found in the owner's kept turns, so the text is the owner's own.
     ownerVerified: true,
+    messageIds: input.owner.turns.flatMap(({ messageId }) =>
+      messageId === null ? [] : [messageId],
+    ),
     proposedRule: input.proposed,
     now: input.now,
   });
@@ -287,6 +291,14 @@ export async function intakeDurableInstruction(input: {
         now: input.now,
         instructionCatalogDigest: catalogDigest(catalog),
       }),
+    });
+    await recordRuleSource(input.repositoryRoot, {
+      ruleId: candidate.ruleId,
+      statement: grounding.durableInstruction.statement ?? "",
+      exceptions: grounding.durableInstruction.exceptions,
+      turns: input.owner.turns,
+      quotes: input.owner.quotes,
+      now: input.now,
     });
     // Only now is the rule kept elsewhere; a held item cleared before it could be lost with it.
     await clearHeldOwnerRule(input.repositoryRoot, proposed);

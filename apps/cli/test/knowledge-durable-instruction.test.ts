@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { access, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -15,11 +15,12 @@ import {
   holdOwnerRule,
   listQueuedInstructionCaptures,
   pruneHeldOwnerRules,
+  readRuleSource,
   recordOwnerTurn,
 } from "@lervo/repository-knowledge-runtime";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { waitForRoomToHold } from "../../../packages/repository-knowledge-runtime/src/instruction-capture-queue.js";
+import { waitForRoomToHold } from "../../../packages/repository-knowledge-runtime/src/instruction-capture-assessable.js";
 import {
   emptyInstructionCaptureState,
   writeInstructionCaptureState,
@@ -160,6 +161,21 @@ async function intake(
   };
 }
 
+/** The owner asks, in the app, to retire a rule; the retire command quotes it (ADR-0700). */
+const RETIRE_WORDS = "Retire that rule.";
+async function ownerRetires(root: string): Promise<string[]> {
+  await recordOwnerTurn(root, {
+    turn: RETIRE_WORDS,
+    precedingAgentTurn: null,
+    messageId: `msg_${"e".repeat(24)}`,
+    now: new Date(),
+  });
+  return ["--provider", "codex", "--owner-words", RETIRE_WORDS];
+}
+const retireAgrees = {
+  crossCheckDurableInstruction: async () => ({ verdict: "agree" as const, reasonIds: [] }),
+};
+
 /** The titles attention shows as rules Lervo holds and has not stored. */
 async function heldTitles(root: string): Promise<string[]> {
   return instructionCaptureAttentionItems(await readInstructionCaptureAttention(root)).flatMap(
@@ -251,6 +267,67 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
       query: "owner approval gate cross-check",
     });
     expect(query.hits.some((hit) => hit.path === authority.result!.targetPath)).toBe(true);
+  });
+
+  it("labels each sentence of a stored rule by who said it, and shows that only from this Mac", async () => {
+    const root = await repository();
+    const messageId = `msg_${"c".repeat(24)}`;
+    await recordOwnerTurn(root, {
+      turn: "좋아요. Never push on Fridays.",
+      precedingAgentTurn: "I suggest one more rule. Run the tests before every push.",
+      messageId,
+      now: new Date(),
+    });
+    const stored = await intake(
+      root,
+      "Record the owner's push rules.",
+      {
+        ...canonicalInstruction,
+        title: "Pushing",
+        statement:
+          "Never push on Fridays. Run the tests before every push. Tell the team when a push waits.",
+      },
+      undefined,
+      { turns: [], quotes: ["Never push on Fridays."] },
+    );
+    expect(stored.result, stored.stderr).toMatchObject({ status: "applied" });
+    const ruleId = stored.result!.ruleId!;
+    const source = await readRuleSource(root, ruleId);
+    expect(source).toMatchObject({
+      messages: [{ messageId }],
+      sentences: [
+        { text: "Never push on Fridays", label: "owner_words", message: 0 },
+        { text: "Run the tests before every push", label: "owner_saw_proposal", message: 0 },
+        { text: "Tell the team when a push waits", label: "checked_wording", message: null },
+      ],
+      ownerWords: ["Never push on Fridays."],
+    });
+    const shown: string[] = [];
+    expect(
+      await runCli(["knowledge", "rules", "show", ruleId], {
+        cwd: root,
+        stdout: (message) => shown.push(message),
+        stderr: () => undefined,
+      }),
+    ).toBe(0);
+    const text = shown.join("");
+    expect(text).toContain(`- The owner's words (sent in the app, `);
+    expect(text).toContain(`${messageId}): "Never push on Fridays"`);
+    expect(text).toContain(`- From the reply the owner answered (sent in the app, `);
+    expect(text).toContain(
+      `- An agent's wording, checked against the owner's words: "Tell the team when a push waits"`,
+    );
+    // The owner's words stay in a private, Git-ignored file; the rule file carries no source.
+    expect(await readFile(resolve(root, stored.result!.targetPath!), "utf8")).not.toContain(
+      messageId,
+    );
+    expect(
+      (
+        await stat(
+          resolve(root, `.lervo/state/knowledge/instruction-capture/rule-sources/${ruleId}.json`),
+        )
+      ).mode & 0o077,
+    ).toBe(0);
   });
 
   it("never returns pending for any classification of an explicit owner rule", async () => {
@@ -678,12 +755,20 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
       const stdout: string[] = [];
       const stderr: string[] = [];
       const code = await runCli(
-        ["knowledge", "instruction", "retire", rule.result!.ruleId!, "--json"],
+        [
+          "knowledge",
+          "instruction",
+          "retire",
+          rule.result!.ruleId!,
+          "--json",
+          ...(await ownerRetires(root)),
+        ],
         {
           cwd: root,
           stdout: (message) => stdout.push(message),
           stderr: (message) => stderr.push(message),
         },
+        retireAgrees,
       );
       return { code, stdout: stdout.join(""), stderr: stderr.join("") };
     };
@@ -724,11 +809,22 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
     git("config", "gpg.program", "false");
     const stderr: string[] = [];
     expect(
-      await runCli(["knowledge", "instruction", "retire", rule.result!.ruleId!, "--json"], {
-        cwd: root,
-        stdout: () => undefined,
-        stderr: (message) => stderr.push(message),
-      }),
+      await runCli(
+        [
+          "knowledge",
+          "instruction",
+          "retire",
+          rule.result!.ruleId!,
+          "--json",
+          ...(await ownerRetires(root)),
+        ],
+        {
+          cwd: root,
+          stdout: () => undefined,
+          stderr: (message) => stderr.push(message),
+        },
+        retireAgrees,
+      ),
     ).not.toBe(0);
     expect(stderr.join("")).toContain("could not be committed; the rule is kept");
     expect(await readFile(resolve(root, path), "utf8")).toBe(before);
@@ -761,16 +857,42 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
       `    replaces:\n      - ${older.result!.ruleId}`,
     );
 
+    // Only the owner's words retire a rule: none, a quote of nothing the owner sent, or words the
+    // check does not agree end it, and the rule stays in force.
+    const ruleId = newer.result!.ruleId!;
+    const attempt = async (extra: string[], verdict: "agree" | "disagree" = "agree") => {
+      const out: string[] = [];
+      const code = await runCli(
+        ["knowledge", "instruction", "retire", ruleId, "--json", ...extra],
+        { cwd: root, stdout: (message) => out.push(message), stderr: () => undefined },
+        { crossCheckDurableInstruction: async () => ({ verdict, reasonIds: [] }) },
+      );
+      return { code, error: code === 0 ? null : JSON.parse(out.join("")).error?.code };
+    };
+    expect(await attempt([])).toEqual({ code: 1, error: "owner_words_missing" });
+    expect(
+      await attempt(["--provider", "codex", "--owner-words", "Retire the scoped commit rule."]),
+    ).toEqual({ code: 1, error: "owner_words_not_found" });
+    const words = await ownerRetires(root);
+    expect(await attempt(words, "disagree")).toEqual({ code: 1, error: "cross_check_disagreed" });
+    await expect(access(resolve(root, newer.result!.targetPath!))).resolves.toBeUndefined();
+    expect(await readRuleSource(root, ruleId)).not.toBeNull();
     const stdout: string[] = [];
     const stderr: string[] = [];
     expect(
-      await runCli(["knowledge", "instruction", "retire", newer.result!.ruleId!, "--json"], {
-        cwd: root,
-        stdout: (message) => stdout.push(message),
-        stderr: (message) => stderr.push(message),
-      }),
+      await runCli(
+        ["knowledge", "instruction", "retire", ruleId, "--json", ...words],
+        {
+          cwd: root,
+          stdout: (message) => stdout.push(message),
+          stderr: (message) => stderr.push(message),
+        },
+        retireAgrees,
+      ),
       stderr.join(""),
     ).toBe(0);
+    // A retired rule's source is kept no longer.
+    expect(await readRuleSource(root, ruleId)).toBeNull();
     expect(JSON.parse(stdout.join(""))).toMatchObject({
       status: "retired",
       ruleId: newer.result!.ruleId,
@@ -797,6 +919,7 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
     await recordOwnerTurn(root, {
       turn: "Never restrict work to one host.",
       precedingAgentTurn: null,
+      messageId: `msg_${"9".repeat(24)}`,
       now: new Date(),
     });
     let observedTimeout: number | undefined;
@@ -836,7 +959,12 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
       candidate: null,
     });
     expect(await listQueuedInstructionCaptures(root)).toEqual([
-      expect.objectContaining({ retained: true, ownerTurn: "Never restrict work to one host." }),
+      expect.objectContaining({
+        retained: true,
+        ownerTurn: "Never restrict work to one host.",
+        // The app's number of the owner's message goes with it, for the rule's source.
+        messageIds: [`msg_${"9".repeat(24)}`],
+      }),
     ]);
   });
 });

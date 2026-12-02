@@ -1,0 +1,132 @@
+// Who said each sentence of an owner rule. Each sentence is labelled by where it is found: in a
+// message the owner sent, in the agent reply the owner answered, or neither, when it is an agent's
+// wording that the independent check agreed with. The owner's sentences behind a rule stay on this
+// Mac while the rule lives, in a private, Git-ignored file; events, rule files, and exports never
+// carry them. A rule with no such file has no confirmed source on this Mac.
+import { rm } from "node:fs/promises";
+import { resolve } from "node:path";
+
+import { ownerSaid, ownerSentences } from "@lervo/repository-knowledge";
+
+import {
+  INSTRUCTION_CAPTURE_ROOT,
+  readPrivate,
+  writePrivate,
+} from "./instruction-capture-private-file.js";
+
+// One file per rule, so they are as many as the rules, which the rule folder bounds. Each holds at
+// most eight quotes or the owner's messages, which capture bounds.
+const RULE_SOURCE_ROOT = `${INSTRUCTION_CAPTURE_ROOT}/rule-sources`;
+const RULE_ID = /^rule_[a-f0-9]{24}$/u;
+
+/**
+ * `owner_words`: the sentence is in a message the owner sent in the app. `confirmed_at_terminal`:
+ * it is in a request a person confirmed at a terminal, which may be text they pasted, so it is not
+ * named the owner's words. `owner_saw_proposal`: it is in the agent reply the owner answered in the
+ * app, so the owner saw it. `checked_wording`: none of these; an agent worded it, and the
+ * independent check agreed that the owner's words say it.
+ */
+export type RuleSentenceLabel =
+  "owner_words" | "confirmed_at_terminal" | "owner_saw_proposal" | "checked_wording";
+
+/** A message of the owner's that a rule came from. */
+export interface RuleSourceMessage {
+  /** The app's number for it; null when the owner confirmed the rule at a terminal. */
+  messageId: string | null;
+  /** When the owner said it, as the core kept it. */
+  saidAt: string;
+}
+
+export interface RuleSource {
+  schemaVersion: 1;
+  ruleId: string;
+  recordedAt: string;
+  messages: RuleSourceMessage[];
+  sentences: { text: string; label: RuleSentenceLabel; message: number | null }[];
+  /** The owner's words behind the rule, as quoted, or the message when none were quoted. */
+  ownerWords: string[];
+}
+
+/** A message of the owner's a rule was checked against, with the reply it answered. */
+export interface RuleSourceTurn extends RuleSourceMessage {
+  turn: string;
+  precedingAgentTurn: string | null;
+  /** Whether the owner saw the reply before it, as in the app. */
+  sawReply: boolean;
+}
+
+function label(
+  sentence: string,
+  turns: readonly RuleSourceTurn[],
+): { label: RuleSentenceLabel; message: number | null } {
+  const said = turns.findIndex((turn) => ownerSaid(turn.turn, sentence));
+  if (said >= 0)
+    return {
+      label: turns[said]!.messageId === null ? "confirmed_at_terminal" : "owner_words",
+      message: said,
+    };
+  const proposed = turns.findIndex(
+    (turn) =>
+      turn.sawReply &&
+      turn.precedingAgentTurn !== null &&
+      ownerSaid(turn.precedingAgentTurn, sentence),
+  );
+  if (proposed >= 0) return { label: "owner_saw_proposal", message: proposed };
+  return { label: "checked_wording", message: null };
+}
+
+/** Labels each sentence of a rule's statement and exceptions by who said it, and keeps that. */
+export async function recordRuleSource(
+  root: string,
+  input: {
+    ruleId: string;
+    statement: string;
+    exceptions: readonly string[];
+    turns: readonly RuleSourceTurn[];
+    /** The sentences an agent quoted from the owner; none when the rule came from a message. */
+    quotes: readonly string[];
+    now: Date;
+  },
+): Promise<void> {
+  if (!RULE_ID.test(input.ruleId) || input.turns.length === 0) return;
+  const sentences = [input.statement, ...input.exceptions]
+    .flatMap(ownerSentences)
+    .map((text) => ({ text, ...label(text, input.turns) }));
+  const words = input.quotes.length > 0 ? input.quotes : input.turns.map((turn) => turn.turn);
+  const record: RuleSource = {
+    schemaVersion: 1,
+    ruleId: input.ruleId,
+    recordedAt: input.now.toISOString(),
+    messages: input.turns.map(({ messageId, saidAt }) => ({ messageId, saidAt })),
+    sentences,
+    ownerWords: [...words],
+  };
+  await writePrivate(root, RULE_SOURCE_ROOT, `${input.ruleId}.json`, record);
+}
+
+function valid(value: unknown): value is RuleSource {
+  const record = value as Partial<RuleSource> | null;
+  return (
+    record !== null &&
+    typeof record === "object" &&
+    record.schemaVersion === 1 &&
+    typeof record.ruleId === "string" &&
+    typeof record.recordedAt === "string" &&
+    Array.isArray(record.messages) &&
+    Array.isArray(record.sentences) &&
+    Array.isArray(record.ownerWords)
+  );
+}
+
+/** What this Mac keeps of who said a rule; null when it keeps nothing. */
+export async function readRuleSource(root: string, ruleId: string): Promise<RuleSource | null> {
+  if (!RULE_ID.test(ruleId)) return null;
+  const record = await readPrivate(resolve(root, RULE_SOURCE_ROOT, `${ruleId}.json`));
+  return valid(record) && record.ruleId === ruleId ? record : null;
+}
+
+/** Forgets who said a rule once it is retired; Git history keeps the rule itself. */
+export async function forgetRuleSource(root: string, ruleId: string): Promise<void> {
+  if (!RULE_ID.test(ruleId)) return;
+  await rm(resolve(root, RULE_SOURCE_ROOT, `${ruleId}.json`), { force: true });
+}

@@ -1,6 +1,7 @@
 import type {
   KnowledgeRuleListing,
   KnowledgeSkillEntry,
+  RuleSource,
 } from "@lervo/repository-knowledge-runtime";
 import {
   KNOWLEDGE_STORE_EMPTY_HOST_NOTICE,
@@ -35,12 +36,47 @@ export function formatKnowledgeRules(listing: KnowledgeRuleListing): string {
   return `${lines.join("\n")}\n`;
 }
 
-export function formatKnowledgeRule(rule: { text: string; pending: string[] }): string {
-  if (rule.pending.length === 0) return rule.text.endsWith("\n") ? rule.text : `${rule.text}\n`;
-  const pending = rule.pending.map(
-    (text, index) => `--- Pending owner choice ${index + 1}, not in effect ---\n${text.trimEnd()}`,
+export function formatKnowledgeRule(
+  rule: { text: string; pending: string[] },
+  source: RuleSource | null,
+): string {
+  const text =
+    rule.pending.length === 0
+      ? rule.text.trimEnd()
+      : [
+          `--- In effect ---\n${rule.text.trimEnd()}`,
+          ...rule.pending.map(
+            (pending, index) =>
+              `--- Pending owner choice ${index + 1}, not in effect ---\n${pending.trimEnd()}`,
+          ),
+        ].join("\n");
+  return `${text}\n${formatRuleSource(source)}`;
+}
+
+/** Who said each sentence of a rule, as this Mac keeps it; shown only here, never written to Git. */
+function formatRuleSource(source: RuleSource | null): string {
+  const heading = "--- Who said it (kept on this Mac only) ---";
+  if (source === null)
+    return `${heading}\nNot confirmed: this Mac keeps no source for this rule. It stays in force; Lervo takes back only a rule shown not to be the owner's.\n`;
+  const when = (index: number | null): string => {
+    const message = index === null ? undefined : source.messages[index];
+    if (message === undefined) return "";
+    const at = `${message.saidAt.slice(0, 16).replace("T", " ")}Z`;
+    return message.messageId === null
+      ? ` (confirmed at a terminal, ${at})`
+      : ` (sent in the app, ${at}, ${message.messageId})`;
+  };
+  const lines = source.sentences.map(({ text, label, message }) =>
+    label === "owner_words"
+      ? `- The owner's words${when(message)}: "${text}"`
+      : label === "confirmed_at_terminal"
+        ? `- Confirmed by a person at a terminal${when(message)}, not sent in the app: "${text}"`
+        : label === "owner_saw_proposal"
+          ? `- From the reply the owner answered${when(message)}: "${text}"`
+          : `- An agent's wording, checked against the owner's words: "${text}"`,
   );
-  return `--- In effect ---\n${rule.text.trimEnd()}\n${pending.join("\n")}\n`;
+  const words = source.ownerWords.map((text) => `> ${text.trim().replaceAll("\n", "\n> ")}`);
+  return `${heading}\n${lines.join("\n")}\nThe owner's words behind it:\n${words.join("\n")}\n`;
 }
 
 export function formatKnowledgeSkills(input: {

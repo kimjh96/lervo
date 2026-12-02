@@ -8,6 +8,10 @@ const LIST_ITEM = /^\s*(?:[-*•]|\d+[.)]|[①-⑳])\s+/u;
 const segmenter = new Intl.Segmenter("und", { granularity: "sentence" });
 
 /** The sentences of a text, each without its list marker, quotation marks, or end punctuation. */
+export function ownerSentences(text: string): string[] {
+  return sentences(text);
+}
+
 function sentences(text: string): string[] {
   return text
     .split("\n")

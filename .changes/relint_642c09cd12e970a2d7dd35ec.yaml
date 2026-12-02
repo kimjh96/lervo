@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_642c09cd12e970a2d7dd35ec"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "lervo knowledge instruction retire takes an owner rule out of force only with the owner's quoted app words that an independent check agrees end it, or a yes typed at a terminal"

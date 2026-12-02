@@ -26,6 +26,8 @@ const NAME = /^(\d{15})-[a-f0-9]{24}\.json$/u;
 
 export interface OwnerTurn {
   turn: string;
+  /** The number the app gave the message; absent on a turn kept before numbers were kept. */
+  messageId?: string;
   /** The end of the agent reply the owner answered, or null. */
   precedingAgentTurn: string | null;
   recordedAt: string;
@@ -46,7 +48,7 @@ const expired = (name: string, now: Date): boolean =>
 /** Keeps one turn the owner wrote. The newest 256 stay, each at most seven days. */
 export async function recordOwnerTurn(
   root: string,
-  input: { turn: string; precedingAgentTurn: string | null; now: Date },
+  input: { turn: string; precedingAgentTurn: string | null; messageId?: string; now: Date },
 ): Promise<void> {
   if (input.turn.trim() === "" || Buffer.byteLength(input.turn) > MAXIMUM_CAPTURED_OWNER_TURN_BYTES)
     return;
@@ -59,6 +61,7 @@ export async function recordOwnerTurn(
   await writePrivate(root, OWNER_TURN_ROOT, `${time}-${digest}.json`, {
     schemaVersion: 1,
     turn: input.turn,
+    ...(input.messageId === undefined ? {} : { messageId: input.messageId }),
     precedingAgentTurn:
       input.precedingAgentTurn === null
         ? null
@@ -73,6 +76,7 @@ function ownerTurn(value: unknown): OwnerTurn | null {
     typeof record === "object" &&
     typeof record.turn === "string" &&
     typeof record.recordedAt === "string" &&
+    (record.messageId === undefined || typeof record.messageId === "string") &&
     (record.precedingAgentTurn === null || typeof record.precedingAgentTurn === "string")
     ? (record as OwnerTurn)
     : null;
@@ -118,6 +122,20 @@ export async function findOwnerTurnByDigest(
     if (!name.endsWith(`-${short}.json`)) continue;
     const turn = ownerTurn(await readPrivate(resolve(root, OWNER_TURN_ROOT, name)));
     if (turn !== null && sha256(turn.turn) === digest) return turn;
+  }
+  return null;
+}
+
+/** The kept turn the app gave this number; `null` when none is kept, as after seven days. */
+export async function findOwnerTurnByMessageId(
+  root: string,
+  messageId: string,
+  now: Date,
+): Promise<OwnerTurn | null> {
+  for (const name of (await names(root)).reverse()) {
+    if (expired(name, now)) break;
+    const turn = ownerTurn(await readPrivate(resolve(root, OWNER_TURN_ROOT, name)));
+    if (turn?.messageId === messageId) return turn;
   }
   return null;
 }

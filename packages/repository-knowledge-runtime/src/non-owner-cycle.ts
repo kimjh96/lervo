@@ -15,7 +15,7 @@ import { repositoryKnowledgeJobAdmission } from "./convergence-owner-fence.js";
 import { AGENT_MEMORY_QUEUE } from "./agent-memory-queue.js";
 import type { ConvergenceOwnerVerdict } from "./convergence-owner-verdict.js";
 import type { InstructionCandidateExchangeResult } from "./instruction-candidate-exchange.js";
-import { listAssessableInstructionCaptures } from "./instruction-capture-queue.js";
+import { listAssessableInstructionCaptures } from "./instruction-capture-assessable.js";
 import { recordMaintenanceObservation } from "./maintenance-observation.js";
 import type { OwnerTurnCaptureWorkResult } from "./owner-turn-capture-work.js";
 import { readPracticeState } from "./practice-store.js";

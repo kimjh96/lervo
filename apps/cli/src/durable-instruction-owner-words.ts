@@ -2,7 +2,7 @@
 // never taken as the owner's words: it quotes the owner, and the quote must be in a turn the owner
 // wrote. Only a person at an interactive terminal states a rule without quoting one.
 import { ownerWordsExcerpt } from "@lervo/repository-knowledge";
-import { findOwnerTurns } from "@lervo/repository-knowledge-runtime";
+import { findOwnerTurns, type RuleSourceTurn } from "@lervo/repository-knowledge-runtime";
 
 import type { TerminalConfirmation } from "./terminal-confirmation.js";
 
@@ -15,6 +15,8 @@ export interface OwnerRuleWords {
   quotes: readonly string[];
   /** What a check is given of the turns, when that is less than all of it. */
   excerpt: string | null;
+  /** Each message of the owner's the words came from, for the rule's source. */
+  turns: readonly RuleSourceTurn[];
 }
 
 export type OwnerRuleSource =
@@ -58,6 +60,14 @@ export async function resolveOwnerRuleSource(input: {
         excerpt: excerpts.some((excerpt) => excerpt.omitted)
           ? excerpts.map((excerpt) => excerpt.text).join("\n\n")
           : null,
+        turns: turns.map((turn) => ({
+          turn: turn.turn,
+          precedingAgentTurn: turn.precedingAgentTurn,
+          messageId: turn.messageId ?? null,
+          saidAt: turn.recordedAt,
+          // A numbered message was answered in the app, where the owner sees the reply before it.
+          sawReply: turn.messageId !== undefined,
+        })),
       },
     };
   }
@@ -65,7 +75,21 @@ export async function resolveOwnerRuleSource(input: {
   if (answer === true)
     return {
       status: "owner",
-      words: { text: input.request, precedingAgentTurn: null, quotes: [], excerpt: null },
+      words: {
+        text: input.request,
+        precedingAgentTurn: null,
+        quotes: [],
+        excerpt: null,
+        turns: [
+          {
+            turn: input.request,
+            precedingAgentTurn: null,
+            messageId: null,
+            saidAt: input.now.toISOString(),
+            sawReply: false,
+          },
+        ],
+      },
     };
   if (answer === false) throw new Error("The rule was not confirmed. Nothing was stored.");
   return { status: "refused", reasonId: "owner_words_missing" };

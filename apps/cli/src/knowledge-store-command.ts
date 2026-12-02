@@ -14,6 +14,7 @@ import {
   readKnowledgeRule,
   type KnowledgeRuleRestorer,
   readKnowledgeSkill,
+  readRuleSource,
 } from "@lervo/repository-knowledge-runtime";
 
 import { writeCommandError } from "./command-error-output.js";
@@ -105,13 +106,18 @@ async function withStorage<T>(
   action: (input: {
     storage: Awaited<ReturnType<typeof openKnowledgeStoreStorage>>;
     executionRoot: string;
+    evidenceRoot: string;
   }) => Promise<T>,
 ): Promise<T> {
   // ADR-0687: the store is the project's, under the Lervo home, so every checkout reads one version.
   const roots = await resolveCommandRoots(resolve(io.cwd, root ?? "."));
   const storage = await openKnowledgeStoreStorage(roots.evidenceRoot);
   try {
-    return await action({ storage, executionRoot: roots.executionRoot });
+    return await action({
+      storage,
+      executionRoot: roots.executionRoot,
+      evidenceRoot: roots.evidenceRoot,
+    });
   } finally {
     await storage.close();
   }
@@ -176,13 +182,14 @@ export async function runKnowledgeRules(
         `Specify \`rules\`, \`rules show <rule-id>\`, \`rules usage\`, or \`rules restore <rule-id>\`.`,
       );
     // Old events and epochs name a rule by the path it had before it moved to the store.
-    const { resolvedId, rule } = await withStorage(io, values.root, async (input) => {
+    const { resolvedId, rule, source } = await withStorage(io, values.root, async (input) => {
       const resolvedId = ruleId.includes("/")
         ? ((await readKnowledgeAliases(input.storage)).get(ruleId) ?? ruleId)
         : ruleId;
       return {
         resolvedId,
         rule: await readKnowledgeRule(input.storage, input.executionRoot, resolvedId),
+        source: await readRuleSource(input.evidenceRoot, resolvedId),
       };
     });
     if (rule === null) {
@@ -191,8 +198,8 @@ export async function runKnowledgeRules(
     }
     io.stdout(
       json
-        ? `${JSON.stringify({ schemaVersion: 1, ruleId: resolvedId, ...rule }, null, 2)}\n`
-        : formatKnowledgeRule(rule),
+        ? `${JSON.stringify({ schemaVersion: 1, ruleId: resolvedId, ...rule, source }, null, 2)}\n`
+        : formatKnowledgeRule(rule, source),
     );
     return 0;
   } catch (error) {

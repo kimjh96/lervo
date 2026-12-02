@@ -7,6 +7,7 @@ import {
   loadDurableInstructionCandidate,
 } from "@lervo/repository-knowledge";
 import {
+  forgetRuleSource,
   instructionHeldAtIntake,
   instructionHeldSentence,
   withdrawInstructionCandidate,
@@ -20,6 +21,8 @@ import {
 } from "./durable-instruction-intake.js";
 import { parseOwnerWords, resolveOwnerRuleSource } from "./durable-instruction-owner-words.js";
 import { retireDurableInstruction } from "./durable-instruction-retire.js";
+import { confirmOwnerRetires } from "./durable-instruction-retire-owner.js";
+import { CommandFailure, writeCommandError } from "./command-error-output.js";
 import { terminalConfirmation } from "./terminal-confirmation.js";
 import type { CliIo, CliServices } from "./types.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
@@ -210,15 +213,40 @@ export async function runKnowledgeDurableInstruction(
       args: args.slice(1),
       strict: true,
       allowPositionals: true,
-      options: { root: { type: "string" }, json: { type: "boolean" } },
+      options: {
+        root: { type: "string" },
+        json: { type: "boolean" },
+        provider: { type: "string" },
+        "owner-words": { type: "string", multiple: true },
+      },
     });
     if (parsed.positionals.length !== 1)
       throw new Error("Instruction retire requires one rule ID.");
-    const result = await retireDurableInstruction({
-      repositoryRoot: (await resolveCommandRoots(resolve(io.cwd, parsed.values.root ?? ".")))
-        .evidenceRoot,
-      ruleId: parsed.positionals[0]!,
-    });
+    const { provider } = parsed.values;
+    if (provider !== undefined && provider !== "codex" && provider !== "claude")
+      throw new Error("Instruction retire accepts --provider codex or --provider claude.");
+    const repositoryRoot = (await resolveCommandRoots(resolve(io.cwd, parsed.values.root ?? ".")))
+      .evidenceRoot;
+    const ruleId = parsed.positionals[0]!;
+    try {
+      await confirmOwnerRetires({
+        repositoryRoot,
+        ruleId,
+        ownerWords: parseOwnerWords(parsed.values["owner-words"]),
+        provider,
+        now: new Date(),
+        confirm: terminalConfirmation,
+        crossCheck: services?.crossCheckDurableInstruction,
+      });
+    } catch (error) {
+      // A refusal names its reason, so the agent can tell the owner why the rule stays.
+      if (!(error instanceof CommandFailure)) throw error;
+      writeCommandError(io, error, { json: parsed.values.json === true });
+      return 1;
+    }
+    const result = await retireDurableInstruction({ repositoryRoot, ruleId });
+    // The source of a retired rule is kept no longer; Git history keeps the rule itself.
+    await forgetRuleSource(repositoryRoot, ruleId);
     io.stdout(
       parsed.values.json
         ? `${JSON.stringify(result, null, 2)}\n`

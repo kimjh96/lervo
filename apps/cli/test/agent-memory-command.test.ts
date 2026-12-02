@@ -321,6 +321,7 @@ describe("lervo agent memory record (ADR-0693)", () => {
     await recordOwnerTurn(root, {
       turn: said,
       precedingAgentTurn: "I merged #900.",
+      messageId: `msg_${"f".repeat(24)}`,
       now: new Date(),
     });
     const record = async (
@@ -423,6 +424,7 @@ describe("lervo agent memory record (ADR-0693)", () => {
         conversation: null,
         retained: true,
         ownerVerified: true,
+        messageIds: [`msg_${"f".repeat(24)}`],
       }),
     ]);
     const missing = io(root);

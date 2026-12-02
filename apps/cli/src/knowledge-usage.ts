@@ -19,7 +19,7 @@ export const knowledgeUsage = `  lervo knowledge refresh [--root <path>] [--rebu
   lervo knowledge freshness acknowledge <candidate-id> [--root <path>] [--json]
   lervo knowledge instruction intake --provider <codex|claude> (--from <json-path>|--stdin) [--root <path>] [--json]
   lervo knowledge instruction status [<candidate-id>] [--root <path>] [--json]
-  lervo knowledge instruction retire <rule-id> [--root <path>] [--json]
+  lervo knowledge instruction retire <rule-id> [--provider codex|claude --owner-words <sentence>...] [--root <path>] [--json]
   lervo knowledge instruction withdraw <candidate-id> [--restore] [--root <path>] [--json]
   lervo knowledge instruction capture [--dismiss <capture-id>] [--root <path>] [--json]
   lervo knowledge instruction bridge --provider claude [--root <path>] [--apply <plan-id> [--cross-check-provider <codex|claude>]] [--json]
