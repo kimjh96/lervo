@@ -209,6 +209,10 @@ describe("the owner's words in an agent's session (ADR-0693 decision 2, ADR-0700
     expect(queued.map(({ ownerTurn }) => ownerTurn)).toEqual(["Ask me first."]);
     // The queue gives up what expired unassessed; a late report must not arrive expired.
     expect(Date.parse(queued[0]!.expiresAt)).toBeGreaterThan(Date.now());
+    // The words are the owner's as of when they were said, not of the late report.
+    expect(queued[0]!.saidAt).toBe(twoDaysAgo.toISOString());
+    const kept = await findOwnerTurns(root, ["Ask me first."], new Date());
+    expect(kept?.[0]?.recordedAt).toBe(twoDaysAgo.toISOString());
   });
 
   it("are counted for the owner's list when the queue turns them away as too large", async () => {

@@ -105,12 +105,14 @@ async function hold(words: OwnerWords, now: Date, path: string): Promise<ReportO
 async function queue(messageId: string, path: string): Promise<void> {
   const words = await heldOwnerWordsOf(path, messageId);
   if (words === null) return;
-  const { repositoryRoot, keptAt: _keptAt, ...capture } = words;
+  const { repositoryRoot, keptAt, ...capture } = words;
   const queued = await enqueueInstructionCapture({
     ...capture,
     repositoryRoot,
     source: "terminal_prompt",
-    // As of the report: a report late by more than the queue keeps a record must not expire it.
+    // The owner said them when they were held; the queue keeps them as of the report, so a late
+    // report neither expires them nor makes them later words than what the owner said since.
+    saidAt: new Date(keptAt),
     now: new Date(),
   });
   // Words the queue turns away, as too large, taught no rule: the owner's list counts them.
