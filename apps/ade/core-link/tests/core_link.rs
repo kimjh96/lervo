@@ -8,6 +8,7 @@ use lervo_core_link::CoreLink;
 use lervo_session_core::ports::{
     ConversationMode, Core, Decoded, FailureCode, ListChange, StreamDecoder,
 };
+use lervo_session_core::signals::{BackgroundCounts, BackgroundKind, BackgroundTask, TurnActivity};
 use lervo_session_core::status::SessionEvent;
 use lervo_session_core::transcript::{Content, Input};
 use serde_json::{Map, Value, json};
@@ -199,11 +200,21 @@ async fn reports_an_exit_only_to_a_process_that_advertised_it() {
         let _ = std::fs::remove_file(&reports);
         let core = reporting(release, &reports);
         // Nothing is advertised before the first workspace list, so nothing is sent.
-        core.session_exited("0b5f7d8e-4a1c-4c2e-9f3a-1d2e3f4a5b6c", Some(137), None)
-            .await;
+        core.session_exited(
+            "0b5f7d8e-4a1c-4c2e-9f3a-1d2e3f4a5b6c",
+            Some(137),
+            None,
+            None,
+        )
+        .await;
         core.command("workspace.list", none()).await.unwrap();
-        core.session_exited("0b5f7d8e-4a1c-4c2e-9f3a-1d2e3f4a5b6c", Some(137), None)
-            .await;
+        core.session_exited(
+            "0b5f7d8e-4a1c-4c2e-9f3a-1d2e3f4a5b6c",
+            Some(137),
+            None,
+            None,
+        )
+        .await;
         let received = std::fs::read_to_string(&reports).unwrap_or_default();
         let lines: Vec<&str> = received.lines().collect();
         assert_eq!(lines.len(), expected, "{release}: {received}");
@@ -256,7 +267,7 @@ async fn closes_an_ended_sessions_decoder_and_names_it_only_where_a_process_adve
             assert_eq!(close["decoderId"], decoder_id.as_str());
         }
 
-        core.session_exited(&launch.session_id, Some(0), Some(&decoder_id))
+        core.session_exited(&launch.session_id, Some(0), Some(&decoder_id), None)
             .await;
         let exits = collected(&reports, "session.exited");
         assert_eq!(exits.len(), 1, "{release}");
@@ -1192,5 +1203,68 @@ async fn asks_an_unreachable_core_again_and_reports_every_list_once_it_answers()
             "{release}: one start failed, one answers"
         );
         let _ = std::fs::remove_dir_all(&directory);
+    }
+}
+
+#[tokio::test]
+async fn asks_for_the_background_work_and_the_activity_only_of_a_process_that_advertised_them() {
+    let counts = BackgroundCounts {
+        command: 2,
+        subagent: 1,
+        monitor: 0,
+        other: 0,
+    };
+    for (release, asks) in [("signals", true), ("current", false)] {
+        let reports = std::env::temp_dir().join(format!(
+            "lervo-decoder-signals-{release}-{}.log",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&reports);
+        let core = reporting(release, &reports);
+        core.command("workspace.list", none()).await.unwrap();
+        let launch = core
+            .command("workspace.start", arguments("go"))
+            .await
+            .unwrap()
+            .launch
+            .unwrap();
+        let mut decoder = core.decoder(&launch);
+        decoder.send("hi").await;
+        let opened = collected(&reports, "decoder.open");
+        let expected = if asks { json!(true) } else { Value::Null };
+        assert_eq!(opened[0]["background"], expected, "{release}");
+        assert_eq!(opened[0]["activity"], expected, "{release}");
+
+        if asks {
+            // Apart from the events, so the turn's state stays as its status events left it.
+            let decoded = decoder.output(b"work\n").await;
+            assert_eq!(
+                decoded,
+                [
+                    Decoded::Background(vec![BackgroundTask {
+                        id: "b1".to_owned(),
+                        kind: BackgroundKind::Command,
+                        description: "pnpm test --watch".to_owned(),
+                        started_at_ms: 7,
+                    }]),
+                    Decoded::Activity(TurnActivity::Retrying {
+                        attempt: 4,
+                        max_attempts: Some(10),
+                        delay_ms: Some(30_000),
+                    }),
+                ]
+            );
+        }
+
+        core.session_exited(&launch.session_id, Some(0), None, Some(counts))
+            .await;
+        let exits = collected(&reports, "session.exited");
+        let expected = if asks {
+            json!({"command": 2, "subagent": 1, "monitor": 0, "other": 0})
+        } else {
+            Value::Null
+        };
+        assert_eq!(exits[0]["backgroundTasks"], expected, "{release}");
+        let _ = std::fs::remove_file(&reports);
     }
 }

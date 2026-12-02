@@ -1,8 +1,10 @@
+import { availableParallelism } from "node:os";
 import { fileURLToPath } from "node:url";
 
 import { defineConfig } from "vitest/config";
 
 const fromRoot = (path: string) => fileURLToPath(new URL(path, import.meta.url));
+const localWorkers = Math.max(1, Math.min(4, Math.floor(availableParallelism() / 2)));
 
 export default defineConfig({
   resolve: {
@@ -17,6 +19,7 @@ export default defineConfig({
       "@lervo/node-work-admission": fromRoot("./packages/node-work-admission/src/index.ts"),
       "@lervo/request-grounding": fromRoot("./packages/request-grounding/src/index.ts"),
       "@lervo/agent-workforce": fromRoot("./packages/agent-workforce/src/index.ts"),
+      "@lervo/adapter-contract/shell": fromRoot("./packages/adapter-contract/src/shell.ts"),
       "@lervo/adapter-contract": fromRoot("./packages/adapter-contract/src/index.ts"),
       "@lervo/session-host-contract": fromRoot("./packages/session-host-contract/src/index.ts"),
       // A subpath alias comes before its package's, which would otherwise match it as a prefix.
@@ -34,6 +37,9 @@ export default defineConfig({
         "./packages/adapter-claude/src/transcript-activity.ts",
       ),
       "@lervo/adapter-claude": fromRoot("./packages/adapter-claude/src/index.ts"),
+      "@lervo/adapter-codex/knowledge": fromRoot(
+        "./packages/adapter-codex/src/knowledge-reading.ts",
+      ),
       "@lervo/adapter-codex": fromRoot("./packages/adapter-codex/src/index.ts"),
       "@lervo/cas": fromRoot("./packages/cas/src/index.ts"),
       "@lervo/capabilities": fromRoot("./packages/capabilities/src/index.ts"),
@@ -134,6 +140,10 @@ export default defineConfig({
     setupFiles: [
       "./scripts/quality/lib/test-compile-cache.mjs",
       "./scripts/quality/lib/test-user-state-isolation.mjs",
+      "./scripts/quality/lib/test-worker-orphan-exit.mjs",
     ],
+    // Locally, at most four workers and half the cores: a worker can hold about 4 GB, and the
+    // default of one per core but one filled a 24 GB Mac (pli_ac323b1f). CI names its own count.
+    ...(process.env.CI === "true" ? {} : { maxWorkers: localWorkers, minWorkers: 1 }),
   },
 });

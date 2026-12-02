@@ -30,7 +30,7 @@
     "apps/cli/src/terminal-lifecycle-inspection.ts:inspectTerminalLifecycle": 179,
     "apps/cli/src/terminal-stop-hook.ts:completeTerminalHookTurn": 156,
     "apps/cli/src/terminal-stop-observation.ts:recordObservedTerminalTurn": 203,
-    "apps/cli/src/upgrade-apply.ts:applyRepositoryUpgrade": 230,
+    "apps/cli/src/upgrade-apply.ts:applyRepositoryUpgrade": 184,
     "apps/cli/src/upgrade-node.ts:inspectRegisteredNodeUpgrade": 277,
     "apps/cli/src/workforce-command.ts:runWorkforceCommand": 210,
     "apps/hub-runtime/src/config.ts:parseHubRuntimeConfig": 155,

@@ -226,10 +226,13 @@ describe("lervo knowledge rules, skills, and ack (ADR-0687)", () => {
     await migrate(root, new Map([[ruleId, "# Rule\n\nText.\n"]]));
     const acknowledged = io(root);
     expect(
-      await runKnowledgeAck(["--version", "1", "--applied", ruleId, "--json"], acknowledged.value, {
-        LERVO_AGENT_ID: agentId,
-        CLAUDE_CODE_SESSION_ID: "0f6a3c1e-4b6d-4c1a-9d6e-2f4b8a1c3d5e",
-      }),
+      // No launch record names the agent here, so the command names it; `LERVO_AGENT_ID` alone
+      // names no one (ADR-0696 part 1).
+      await runKnowledgeAck(
+        ["--version", "1", "--applied", ruleId, "--agent", agentId, "--json"],
+        acknowledged.value,
+        { CLAUDE_CODE_SESSION_ID: "0f6a3c1e-4b6d-4c1a-9d6e-2f4b8a1c3d5e" },
+      ),
       acknowledged.stderr.join(""),
     ).toBe(0);
     expect(JSON.parse(acknowledged.stdout.join(""))).toMatchObject({ version: 1 });
@@ -238,7 +241,7 @@ describe("lervo knowledge rules, skills, and ack (ADR-0687)", () => {
     expect(person.stderr.join("")).toContain("Only an agent session acknowledges a version");
     const sessionless = io(root);
     expect(
-      await runKnowledgeAck(["--version", "1"], sessionless.value, { LERVO_AGENT_ID: agentId }),
+      await runKnowledgeAck(["--version", "1", "--agent", agentId], sessionless.value, {}),
     ).toBe(1);
     expect(sessionless.stderr.join("")).toContain("pass --session");
   });
@@ -247,8 +250,7 @@ describe("lervo knowledge rules, skills, and ack (ADR-0687)", () => {
     const root = await repository(19);
     const output = io(root);
     expect(
-      await runKnowledgeAck(["--version", "0", "--json"], output.value, {
-        LERVO_AGENT_ID: agentId,
+      await runKnowledgeAck(["--version", "0", "--agent", agentId, "--json"], output.value, {
         CLAUDE_CODE_SESSION_ID: "session",
       }),
     ).toBe(1);

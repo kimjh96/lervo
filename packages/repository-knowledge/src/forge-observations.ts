@@ -122,6 +122,39 @@ export function unknownSessionWindow(
   return { ...forgeCallWindow(null, occurredAt, toolUseId), sessionUnknown: true };
 }
 
+/**
+ * What an observation handler leaves before it records a forge call, and clears once the record is
+ * written (`pli_c0efda37`). A handler that failed, timed out, or could not take the file's lock
+ * leaves it behind: the call may have posted, and no record says whose it was.
+ */
+export interface ForgeObservationMarker {
+  /** When the handler ran: the call's start (`start`) or its end (`end`). */
+  readonly occurredAt: string;
+  readonly phase: "start" | "end";
+}
+
+/** A marker from the file, or null when it is not one. */
+export function parseForgeObservationMarker(value: unknown): ForgeObservationMarker | null {
+  if (value === null || typeof value !== "object") return null;
+  const marker = value as Record<string, unknown>;
+  if (typeof marker.occurredAt !== "string" || !Number.isFinite(Date.parse(marker.occurredAt)))
+    return null;
+  if (marker.phase !== "start" && marker.phase !== "end") return null;
+  return { occurredAt: marker.occurredAt, phase: marker.phase };
+}
+
+/**
+ * A marker left behind, as the window of an unknown session over the time its call could have
+ * posted: the 15 minutes after a start, as an open record covers, or the 2 minutes before an end,
+ * as a record written only at the end covers. It hides the shared account's comments then.
+ */
+export function forgeObservationMarkerWindow(marker: ForgeObservationMarker): ForgeObservation {
+  const window = unknownSessionWindow(marker.occurredAt);
+  if (marker.phase === "end") return window;
+  const endedAt = new Date(Date.parse(marker.occurredAt) + OPEN_HOOK_RECORD_MS).toISOString();
+  return { ...window, endedAt };
+}
+
 /** The records with the open hook records of `toolUseId` closed at `endedAt`. */
 export function closeHookObservations(
   observations: readonly ForgeObservation[],

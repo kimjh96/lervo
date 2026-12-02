@@ -135,6 +135,7 @@ const ENDINGS = [
   "- lervo agent commitment done <item> --evidence <ref>",
   "- lervo agent commitment wait <item> --on <event> --anchor <ref>, or --on room_answered --from <agent-id>",
   "- lervo agent commitment hand <item> --to <agent-id>",
+  "- lervo agent commitment withdraw <item>, only when Lervo captured it from a turn that took on no such work",
   "Acknowledging a commitment, restating it, or saying it will be done later does not end the turn.",
 ];
 

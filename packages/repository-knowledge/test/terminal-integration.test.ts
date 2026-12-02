@@ -110,11 +110,17 @@ describe("terminal integration migration", () => {
         ],
       },
     ]);
-    expect(
-      Object.keys(
-        JSON.parse(await readFile(resolve(root, ".codex/hooks.json"), "utf8")).hooks,
-      ).sort(),
-    ).toEqual(["Stop", "UserPromptSubmit"]);
+    const codexHooks = JSON.parse(await readFile(resolve(root, ".codex/hooks.json"), "utf8")).hooks;
+    expect(Object.keys(codexHooks).sort()).toEqual(["PreToolUse", "Stop", "UserPromptSubmit"]);
+    // ADR-0687: Codex's knowledge hook, which runs only in a path its owner trusted.
+    expect(codexHooks.PreToolUse).toEqual([
+      {
+        matcher: "Bash|apply_patch",
+        hooks: [
+          { type: "command", command: `${terminalHookCommand("codex")} --knowledge`, timeout: 10 },
+        ],
+      },
+    ]);
     expect(
       await readFile(resolve(root, ".lervo/generated/terminal-hooks/runtime-v2.mjs"), "utf8"),
     ).toBe(runtimeContent);

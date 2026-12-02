@@ -2,6 +2,7 @@
 // the caller's subject, recorded through the same store write and evidence check as
 // `lervo agent memory record`. Nothing here reads the store or the forge.
 import {
+  AGENT_MEMORY_WITHDRAWN_TEXT,
   agentMemoryHandOffText,
   anchorKey,
   ANCHOR_LIMIT,
@@ -76,6 +77,35 @@ export function waitingCommitment(
   return { ...held, source: recorded(caller, []), waitsOn: wait, recordedAt: now.toISOString() };
 }
 
+/** The commitment's anchors and what closes it, as one bounded list a `decision` keeps. */
+function keptAnchors(held: AgentMemoryEntry): Anchor[] {
+  const anchors = new Map<string, Anchor>();
+  for (const anchor of [...held.anchors, ...held.closesOn])
+    if (anchors.size < ANCHOR_LIMIT) anchors.set(anchorKey(anchor), anchor);
+  return [...anchors.values()];
+}
+
+/**
+ * `withdraw`: a commitment Lervo captured from a turn that held none becomes a `decision` saying
+ * so. It keeps the anchors, so the decision stays tied to the one turn it corrects.
+ */
+export function withdrawnCommitment(
+  caller: CommitmentCaller,
+  held: AgentMemoryEntry,
+  now: Date,
+): AgentMemoryEntry {
+  return {
+    ...held,
+    kind: "decision",
+    text: AGENT_MEMORY_WITHDRAWN_TEXT,
+    source: recorded(caller, []),
+    anchors: keptAnchors(held),
+    closesOn: [],
+    waitsOn: null,
+    recordedAt: now.toISOString(),
+  };
+}
+
 /**
  * `hand`: the receiver's commitment keeps the giver's subject, text, `closesOn`, and `waitsOn`,
  * `since` included, so the wait neither restarts nor drops; the giver's `decision` names the
@@ -88,9 +118,6 @@ export function handedCommitment(
   now: Date,
 ): { receiver: AgentMemoryEntry; giver: AgentMemoryEntry } {
   const at = now.toISOString();
-  const anchors = new Map<string, Anchor>();
-  for (const anchor of [...held.anchors, ...held.closesOn])
-    if (anchors.size < ANCHOR_LIMIT) anchors.set(anchorKey(anchor), anchor);
   return {
     receiver: { ...held, agentId: receiverId, source: recorded(caller, []), recordedAt: at },
     giver: {
@@ -98,7 +125,7 @@ export function handedCommitment(
       kind: "decision",
       text: agentMemoryHandOffText(receiverId),
       source: recorded(caller, []),
-      anchors: [...anchors.values()],
+      anchors: keptAnchors(held),
       closesOn: [],
       waitsOn: null,
       recordedAt: at,

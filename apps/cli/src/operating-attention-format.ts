@@ -41,12 +41,18 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
     `${item.path} · empty · ${Math.floor(item.ageSeconds / 60)} minutes old · since ${item.since}`,
   commitment_gate_unchecked: (item) =>
     `${item.reason} · ${item.count} unchecked turn end${item.count === 1 ? "" : "s"} · latest ${item.since}`,
+  commitment_wake_unrecorded: (item) =>
+    `${item.reason} · ${item.commitmentIds.length} holder${item.commitmentIds.length === 1 ? "" : "s"} not woken · since ${item.since} · latest ${item.lastAt}`,
+  commitment_delivery_failed: (item) =>
+    `${item.source} · ${item.commitmentIds.length} wake${item.commitmentIds.length === 1 ? "" : "s"} not delivered · since ${item.since} · latest ${item.lastAt}`,
   room_routing_unreadable: (item) =>
     `${item.path} · set aside · ${Math.floor(item.ageSeconds / 60)} minutes old · since ${item.since}`,
   agent_memory_unattributed: (item) =>
     `${item.reason} · ${item.captures} not captured · ${item.deliveries} not delivered · from ${item.firstAt} · ${item.recoveredAt === null ? `latest ${item.since}` : `recovered ${item.recoveredAt}`}`,
   workspace_worktree_foreign: (item) =>
     `${item.path} · not a worktree of the repository · ${item.workspaceId}`,
+  git_hook_skipped_user_owned: (item) =>
+    `${item.hook} · ${item.reason} · ${item.path} · a person's ${item.hook === "pre-commit" ? "commits" : "pushes"} go unrecorded`,
   cli_resident_stale: (item) =>
     `${item.resident} · pid ${item.processId} · runs ${item.runningVersion} · installed ${item.installedVersion} · ${Math.floor(item.ageSeconds / 60)} minutes old · since ${item.since}`,
   knowledge_convergence_owner: (item) =>

@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use std::future::Future;
 use std::path::PathBuf;
 
+use crate::signals::{BackgroundCounts, BackgroundTask, TurnActivity};
 use crate::status::SessionEvent;
 use crate::transcript::Input;
 use serde_json::{Map, Value};
@@ -146,6 +147,14 @@ pub enum Decoded {
     Conversation(Input),
     /// A turn for another agent of the conversation, which the session host gives it.
     Delivery(RoomDelivery),
+    /// What the turn does now between its items, when it changed.
+    Activity(TurnActivity),
+    /// Every task the provider runs in the background, when the list changed.
+    Background(Vec<BackgroundTask>),
+    /// The decoder's state may no longer follow the provider's: it opened again on a resident
+    /// process that knows nothing of the last one's, or output failed to decode. `lost` says
+    /// output may have been lost, as a partial line is when the resident process restarts.
+    Reset { lost: bool },
 }
 
 /// `room.join`'s argument that names the sessions the session host runs. The core knows which
@@ -293,12 +302,14 @@ pub trait Core: Send + Sync + 'static {
     /// none after a signal, so the core can record an end the provider's own hook did not. A core
     /// that does not take the report ignores it. `decoder_id` is the decoder of the run that
     /// ended, as `StreamDecoder::close` answered it: one session runs again under a new decoder,
-    /// so the ID says which run the report is about.
+    /// so the ID says which run the report is about. `background` counts the work the provider
+    /// still ran by kind, when its decoder ever reported it.
     fn session_exited(
         &self,
         _session_id: &str,
         _exit_code: Option<u8>,
         _decoder_id: Option<&str>,
+        _background: Option<BackgroundCounts>,
     ) -> impl Future<Output = ()> + Send {
         async {}
     }

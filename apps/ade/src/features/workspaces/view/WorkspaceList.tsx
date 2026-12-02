@@ -36,7 +36,8 @@ const placeOf = (workspace: Workspace) => (workspace.pinnedAt === undefined ? "l
 const workspaceKey = (workspace: Workspace) => workspace.workspaceId;
 
 /** The signs another feature puts at the end of a conversation's row. */
-type RowSigns = (workspace: Workspace) => ReactNode;
+/** A row's signs, with the sub-conversations its fold hides, whose work the row still shows. */
+type RowSigns = (workspace: Workspace, folded: readonly Workspace[]) => ReactNode;
 
 /**
  * A workspace row: one that arrives while the person watches opens its space and enters; one that
@@ -101,8 +102,8 @@ function WorkspaceRow(props: {
   const status = useWorkspaceStore((store) => workspaceStatus(workspace, store.statuses));
   const folded = useWorkspaceStore((store) => store.folded.has(workspace.workspaceId));
   const toggleFolded = useWorkspaceStore((store) => store.toggleFolded);
-  // A folded parent shows only what needs the person among its sub-conversations; who works
-  // shows in the agents list and once it unfolds (ADE craft rules, 21).
+  // A folded parent shows what needs the person among its sub-conversations, and keeps showing who
+  // works in it and under it, so folding never makes it look idle (owner, 2026-12-02).
   const subNeedsYou = useWorkspaceStore(
     (store) =>
       folded && props.subs.some((sub) => workspaceStatus(sub, store.statuses) === "needsYou"),
@@ -144,7 +145,10 @@ function WorkspaceRow(props: {
       label={<WorkingLabel title={title} working={null} />}
       trailing={
         <span className={styles.signs}>
-          <Presence as="span">{folded ? null : props.signs?.(workspace)}</Presence>
+          {/* The marks keep their own place directly in the signs' flex group. Inside another
+              place's block layer they sat on a line box, which WebKit made 19.2 px against the
+              label's 18.9 px, so a working row grew (owner, 2026-12-02; ADE craft rules, 23). */}
+          {props.signs?.(workspace, folded ? props.subs : [])}
           <Presence as="span" className={styles.sign}>
             {workspace.pinnedAt === undefined ? null : (
               <span role="img" aria-label={intl.formatMessage({ id: "workspaces.pinned" })}>

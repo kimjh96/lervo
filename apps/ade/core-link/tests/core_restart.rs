@@ -429,10 +429,13 @@ async fn decodes_output_again_when_its_process_ends_before_answering() {
     decoder.send_delivery(DELIVERED, "dlv_1").await;
     let decoded = decoder.output(b"die\n").await;
     assert_eq!(resident.started(), 2);
+    // The new process knows nothing of the last decoder, so what it showed may no longer hold;
+    // no line was cut, so no output was lost.
     assert!(
         matches!(
             decoded[..],
             [
+                Decoded::Reset { lost: false },
                 Decoded::Conversation(Input::Start { .. }),
                 Decoded::Conversation(Input::Delta { .. }),
                 Decoded::Conversation(Input::Finish)
@@ -478,4 +481,34 @@ async fn asks_a_process_that_failed_an_asking_only_once_for_its_decoders() {
             .is_ok()
     );
     assert_eq!(resident.listed(), 2);
+}
+
+#[tokio::test]
+async fn says_output_may_be_lost_when_its_process_ends_inside_a_line() {
+    let resident = Resident::new("mid-line", "rooms");
+    resident.list().await;
+    let mut decoder = resident.decoder();
+    decoder.send("hi").await;
+    // The process holds the line's start; the one that replaces it never sees it.
+    assert!(
+        !decoder
+            .output(b"{\"type\":")
+            .await
+            .contains(&Decoded::Reset { lost: true })
+    );
+    let decoded = decoder.output(b"die\n").await;
+    assert_eq!(resident.started(), 2);
+    assert_eq!(
+        decoded.first(),
+        Some(&Decoded::Reset { lost: true }),
+        "{decoded:?}"
+    );
+    // Only the first answer after the open says so.
+    assert!(
+        !decoder
+            .output(b"ok\n")
+            .await
+            .iter()
+            .any(|decoded| matches!(decoded, Decoded::Reset { .. }))
+    );
 }

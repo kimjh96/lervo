@@ -13,7 +13,7 @@ import type { EventEnvelope } from "@lervo/schemas";
 import type { TurnSummary, TurnSummaryResult } from "@lervo/session-host-contract";
 
 import { CommandFailure } from "./command-error-output.js";
-import { knowledgeReading } from "./terminal-knowledge-hooks.js";
+import { knowledgeObservable } from "./terminal-knowledge-hooks.js";
 import { terminalProviderSessionDigest } from "./terminal-event-coordinates.js";
 import { locateWorkspaceSession } from "./workspace-launch-service.js";
 
@@ -391,7 +391,7 @@ async function sessionDeliveries(
       // An adapter Lervo reads transcripts for, or a session that already has an observation.
       observable:
         observed.length > 0 ||
-        recorded.some((event) => knowledgeReading(String(payload(event).adapter)) !== null),
+        recorded.some((event) => knowledgeObservable(String(payload(event).adapter))),
     };
   } finally {
     await store.close();

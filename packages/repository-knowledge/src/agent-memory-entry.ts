@@ -271,3 +271,10 @@ export function agentMemoryHandOffText(receiverId: string): string {
 export function agentMemoryHandedTo(entry: AgentMemoryEntry): string | null {
   return entry.kind === "decision" ? (HANDED_TO.exec(entry.text)?.[1] ?? null) : null;
 }
+
+/**
+ * The text of the `decision` `lervo agent commitment withdraw` writes over a commitment Lervo
+ * captured from a turn that held none (ADR-0696): the item stops being a commitment, so no gate
+ * counts it, and its history keeps the captured version.
+ */
+export const AGENT_MEMORY_WITHDRAWN_TEXT = "Withdrawn: not a commitment.";
