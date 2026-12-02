@@ -167,6 +167,20 @@ describe("moving a host's old records at start (ADR-0700)", () => {
     });
   });
 
+  it("moves although the agents' names cannot be read", async () => {
+    const root = await repository("prj_project_one");
+    const nameless = ports(
+      { prj_project_one: root },
+      { names: async () => Promise.reject(new Error("unreadable")) },
+    );
+    expect(await moveHostRecords(nameless)).toEqual({ moved: 1, unmoved: [] });
+    expect((await records(root)).items).toMatchObject([{ title: `Answer ${lead}` }]);
+    expect(await moveHostRecords(ports({ prj_project_one: root }))).toEqual({
+      moved: 0,
+      unmoved: [],
+    });
+  });
+
   it("says what has not moved, and one repository that fails stops no other", async () => {
     const [one, two] = [await repository("prj_project_one"), await repository("prj_project_two")];
     const outcome = await moveHostRecords(

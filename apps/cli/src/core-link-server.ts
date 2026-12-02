@@ -320,9 +320,9 @@ export class CoreLinkServer {
       }
       const sessionId = this.decoders.sessionOf(decoderId);
       const deliveryId = request.deliveryId as string | undefined;
-      this.work.sent(sessionId, deliveryId, text);
       const shown = this.rooms.sent(decoderId, sessionId, deliveryId, sent.events);
-      this.decoded(request.id, shown, { input: Buffer.from(sent.input).toString("base64") });
+      const input = Buffer.from(sent.input).toString("base64");
+      this.work.sent(sessionId, deliveryId, text, () => this.decoded(request.id, shown, { input }));
       return;
     }
     if (request.kind === "decoder.answer") {

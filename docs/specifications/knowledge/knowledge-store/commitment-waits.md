@@ -7,7 +7,7 @@ As of: 2026-12-02
 
 ## A commitment captured after its turn
 
-It wakes no one. It stays stored, and its agent's session start shows it.
+No new one is captured. A stored one wakes no one and stays stored; the move makes it a plan item nobody works on, marked as a guess.
 
 ## A wait
 
@@ -23,4 +23,4 @@ CLI 0.80.0 could store a wait on `ci_completed`, `review_commented`, `pr_merged`
 
 ## Verification
 
-An agent that holds open commitments ends its turn every time, and no stored commitment changes. Every event of CLI 0.80.0 is refused by name, from the command, from `--waits-on`, and from capture. A repeated hand-off after the giver's write failed leaves the receiver's commitment unchanged and writes the giver's `decision` with the receiver's first `recordedAt`. A hand-off to an agent holding a different commitment on the same subject is refused with `commitment_subject_taken`.
+An agent that holds open commitments ends its turn every time, and no stored commitment changes. Every event of CLI 0.80.0 is refused by name, from the command and from `--waits-on`. A repeated hand-off after the giver's write failed leaves the receiver's commitment unchanged and writes the giver's `decision` with the receiver's first `recordedAt`. A hand-off to an agent holding a different commitment on the same subject is refused with `commitment_subject_taken`.

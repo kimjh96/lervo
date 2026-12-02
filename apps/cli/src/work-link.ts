@@ -164,9 +164,10 @@ export class WorkLink {
   }
 
   /** A turn was written to the session: a call, or the owner's own words. */
-  sent(sessionId: string, deliveryId: string | undefined, owner: boolean): void {
+  /** Answers when the owner's words are kept on disk; null when nothing is. */
+  sent(sessionId: string, deliveryId: string | undefined, owner: boolean): Promise<void> | null {
     const session = this.of(sessionId);
-    if (!owner && (deliveryId === undefined || callOf(deliveryId) === null)) return;
+    if (!owner && (deliveryId === undefined || callOf(deliveryId) === null)) return null;
     // A stopped turn is over for the owner, though its end is still to come.
     const busy = session.running && !session.stopped;
     session.running = true;
@@ -176,10 +177,12 @@ export class WorkLink {
       void this.inOrder(async () => this.ownerWrote(sessionId, busy, await kept)).catch(
         () => undefined,
       );
-    } else
-      void this.with(sessionId, "work_call_unrecorded", (context) =>
-        this.room.began(context, sessionId, deliveryId!),
-      );
+      return kept === undefined ? null : kept.then(() => undefined);
+    }
+    void this.with(sessionId, "work_call_unrecorded", (context) =>
+      this.room.began(context, sessionId, deliveryId!),
+    );
+    return null;
   }
 
   /**

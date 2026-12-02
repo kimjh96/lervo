@@ -122,7 +122,9 @@ async function moveRepository(
       const waiting = (await read()).reduce((sum, source) => sum + size(source), 0);
       return waiting === 0 ? { moved: 0, unmoved: [] } : failed("work_records_inactive", waiting);
     }
-    const directory = adoptionDirectory(launches, projectId, await ports.names(repositoryRoot));
+    // A name is only what a record is called by: without one, the agent's ID says who it is.
+    const names = await ports.names(repositoryRoot).catch(() => new Map<string, string>());
+    const directory = adoptionDirectory(launches, projectId, names);
     const { written } = await moveOldRecords(storage, { read, directory, now: ports.now() });
     return { moved: Object.values(written).reduce((sum, count) => sum + count, 0), unmoved: [] };
   } catch (error) {
