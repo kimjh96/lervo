@@ -110,7 +110,18 @@ describe("work records in the owner's list (ADR-0700)", () => {
         requiresUserAction: false,
         state: "lervo_debt",
       });
-      expect(items[0]!.instruction).toContain("Lervo tries again each time it starts.");
+      // It has not tried, so it does not say that it could not.
+      expect(items[0]!.instruction).toBe(
+        `Lervo has not upgraded ${roots[0]} yet. Agents cannot give each other work there until it does. Lervo upgrades it the next time it starts.`,
+      );
+      const [held] = workAttentionItems({
+        unavailableWorkRecords: [
+          { path: roots[0]!, reason: "inactive", code: "event_writer_recovery_required" },
+        ],
+      });
+      expect(held!.instruction).toBe(
+        `Lervo could not upgrade ${roots[0]} yet: an earlier upgrade was cut off in the middle. Agents cannot give each other work there until it does. Lervo tries again each time it starts.`,
+      );
       expect(items[1]).toMatchObject({ requiresUserAction: true });
       for (const { instruction } of items) expect(instruction).not.toMatch(/`|_/u);
     } finally {
