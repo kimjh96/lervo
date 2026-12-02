@@ -65,7 +65,10 @@ export type KnowledgeRuleChangeRefusal =
   | "disuse_measurement_off"
   /** A `required` rule never goes dormant by itself. */
   | "required_never_dormant_by_itself"
-  /** Only the owner retires a rule because the owner said so; Lervo never does it for them. */
+  /**
+   * Only the owner retires a rule because the owner said so; Lervo never does it for them. `by` is
+   * the caller's own word, so a caller passes `owner` only after confirming the owner's words.
+   */
   | "owner_words_required"
   /** The reason does not lead from this state to that one. */
   | "transition_invalid"
