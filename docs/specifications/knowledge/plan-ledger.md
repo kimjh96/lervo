@@ -129,14 +129,9 @@ ADR-0563 named five events. `plan.item.updated` was added so that a candidate ca
 
 ## Delivery
 
-Each terminal turn receives the confirmed open items as optional context lines: a count, then at most six items with in-progress items first. Candidates stay out until S3 confirms them.
-
-- Owner rules keep priority when the context budget is short.
-- The plan lines come after the find pointers, the governance check and the learned notice. Those lines are short, and each counts as shown only once it is delivered. The plan is on every turn and one `lervo plan list` away.
-- A ledger that cannot be read, such as before schema 9 is active, adds no lines and never fails a turn.
+A turn is not shown plan items. It is shown the agent's own [work records](work-records/commands.md#what-a-turn-is-shown) ([ADR-0700](../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md)). `lervo plan list` shows every open item.
 
 ## Known limits of S1
 
 - **Ledger read cost.** Every prompt folds all plan events again. The `events_type_seq` index keeps this cheap at today's sizes. A bounded snapshot of the fold is a follow-up before the ledger grows large.
-- **No delivery telemetry.** No record says whether the plan lines reached a turn. S3 needs that record.
 - **Rollback after activation.** A repository whose writer selected schema 9 cannot be opened by a CLI older than this release. A host rollback across the activation therefore needs the writer rolled back first (`lervo event-contract rollback`). This was already true when schema 8 was activated.
