@@ -5,6 +5,7 @@
 use std::sync::{MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use lervo_session_core::ports::CoreCall;
 use lervo_session_protocol::core_link::CoreLinkResponse;
 use serde_json::json;
 
@@ -82,6 +83,8 @@ impl CoreLink {
             // interface folds repeated reports into one more load.
             if reached {
                 core.link.changes().every_list();
+            } else {
+                core.link.calls().call(CoreCall::Unreachable);
             }
             core.reviving().end(reached, Instant::now());
         });

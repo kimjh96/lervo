@@ -18,6 +18,11 @@ use crate::rooms::{OWNER_STOPPED, RoomWork};
 const SESSION_ENDED: &str = "session_ended";
 const TURN_REFUSED: &str = "turn_refused";
 const TURN_NOT_SAVED: &str = "turn_not_saved";
+/// The notices of a provider that was ended: with nothing else, with what it started, and with some
+/// of that left.
+const TURN_STOPPED: &str = "turn_stopped";
+const STOPPED_WITH_WORK: &str = "stopped_with_work";
+const STOPPED_WORK_LEFT: &str = "stopped_work_left";
 /// The notice that turns wait here because the core does not answer.
 const TURNS_WAITING: &str = "turns_waiting";
 
@@ -129,7 +134,12 @@ impl<D: StreamDecoder> Native<D> {
         if self.room.turns.is_stopped(&session) {
             return after_stop();
         }
-        let encoded = self.encode(text, images).await;
+        let brake = self.brake.clone();
+        let encoded = tokio::select! {
+            biased;
+            encoded = self.encode(text, images) => encoded,
+            _ = brake.forced() => return after_stop(),
+        };
         if encoded.is_ok() && self.room.turns.is_stopped(&session) {
             self.runs_after_all();
             return after_stop();
@@ -164,7 +174,15 @@ impl<D: StreamDecoder> Native<D> {
             return Written::No;
         }
         self.runs_ahead();
-        let turn = self.decoder.send_delivery(&text, &delivery_id).await;
+        let brake = self.brake.clone();
+        let turn = tokio::select! {
+            biased;
+            turn = self.decoder.send_delivery(&text, &delivery_id) => turn,
+            _ = brake.forced() => {
+                self.unwritten(delivery_id, OWNER_STOPPED);
+                return Written::No;
+            }
+        };
         if !matches!(turn, DeliveredTurn::Encoded(..)) {
             self.runs_after_all();
         }
@@ -176,7 +194,13 @@ impl<D: StreamDecoder> Native<D> {
                     self.unwritten(delivery_id, OWNER_STOPPED);
                     return Written::No;
                 }
-                if process.input(&bytes).await.is_err() {
+                let written = tokio::select! {
+                    biased;
+                    written = process.input(&bytes) => written.is_ok(),
+                    _ = brake.forced() => false,
+                };
+                if !written {
+                    self.runs_after_all();
                     self.unwritten(delivery_id, SESSION_ENDED);
                     return Written::No;
                 }
@@ -218,6 +242,23 @@ impl<D: StreamDecoder> Native<D> {
             },
             created_at_ms: now_ms(),
         })]);
+    }
+
+    /// Shows that the provider was ended because it did not stop. True when it was.
+    pub(super) fn show_forced(&mut self) -> bool {
+        let Some(ended) = self.brake.outcome() else {
+            return false;
+        };
+        // Work the provider said it left running and nothing was found of may run on.
+        let unseen = !ended.work && self.fanout.holds_background();
+        self.notice(if ended.left || unseen {
+            STOPPED_WORK_LEFT
+        } else if ended.work {
+            STOPPED_WITH_WORK
+        } else {
+            TURN_STOPPED
+        });
+        true
     }
 
     /// Tells the delivery worker how the run's first finished turn went, so that a session

@@ -341,3 +341,44 @@ async fn gives_the_bytes_that_stop_a_turn_and_keeps_them_while_no_core_runs() {
         let _ = std::fs::remove_file(&reports);
     }
 }
+
+#[tokio::test]
+async fn sends_messages_while_a_core_answers_for_no_stop() {
+    let reports = scratch("mute-stops");
+    let core = reporting("mutestops", &reports);
+    core.report_calls(
+        Box::new(|_| {}),
+        Box::new(|| Running {
+            unsaved_stops: (0..5).map(|stop| format!("ses_{stop}")).collect(),
+            ..Running::default()
+        }),
+    );
+    core.command("workspace.list", none()).await.unwrap();
+    for _ in 0..100 {
+        if collected(&reports, "session.stopped").len() == 5 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let mut decoder = core.decoder(&launch("ses_message"));
+    let sent = tokio::time::timeout(std::time::Duration::from_secs(2), decoder.send("hi")).await;
+    assert!(!sent.expect("it waits for no stop").0.is_empty());
+    let lines = std::fs::read_to_string(&reports).unwrap();
+    let watch = lines.find("turns.watch").unwrap();
+    assert!(lines.rfind("session.stopped").unwrap() < watch, "{lines}");
+    let _ = std::fs::remove_file(&reports);
+}
+
+#[tokio::test]
+async fn says_that_nobody_saved_a_stop_when_no_core_was_reached() {
+    let core = reporting("calling", &scratch("unreached"));
+    assert_eq!(core.owner_stopped("ses_1").await, StopHeard::Nothing);
+}
+
+#[tokio::test]
+async fn says_that_the_core_could_not_be_reached_after_its_last_try() {
+    let core = CoreLink::new("/nonexistent/lervo".to_owned(), Vec::new()).unwrap();
+    let mut seen = calls(&core);
+    core.wake();
+    assert_eq!(next_calls(&mut seen, 1).await, [CoreCall::Unreachable]);
+}

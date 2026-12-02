@@ -18,6 +18,7 @@ mod stop;
 
 use crate::advertised::Ask;
 use crate::link::{LinkError, Pin, Route};
+use crate::queued::queue;
 use crate::{
     CoreLink, DECODE_DEADLINE, DECODER_DELIVERIES, DECODER_IMAGES, DECODER_QUESTIONS,
     DECODER_SESSION, OUTPUT_CHUNK_BYTES, failures,
@@ -148,15 +149,19 @@ impl LinkDecoder {
                 request["deliveryId"] = Value::from(delivery);
             }
             let pin = self.core.link.pin(self.generation);
-            let answer = self
-                .core
-                .ask_along(
-                    request,
-                    DECODE_DEADLINE,
-                    Route::Holder(self.generation),
-                    false,
-                )
-                .await;
+            let (core, route) = (self.core.clone(), Route::Holder(self.generation));
+            let sends = request["kind"] == "decoder.send";
+            let asking =
+                async move { core.ask_along(request, DECODE_DEADLINE, route, false).await };
+            // A message for a provider is not queued between the lists of running turns and the
+            // process (`Calls::sending`).
+            let asked = if sends {
+                let _sending = self.core.link.calls().sending.read().await;
+                queue(asking).await
+            } else {
+                queue(asking).await
+            };
+            let answer = asked.answer().await;
             let response = match answer {
                 Ok((response, _)) => response,
                 // Its process ended, before the request or while it waited; the decoder's state
@@ -224,14 +229,13 @@ impl LinkDecoder {
                 self.open = false;
             }
         }
-        let core = self.core.clone();
-        let sending = core.link.calls().sending.read().await;
-        let answer = self.decode(request, delivery).await;
-        drop(sending);
-        let answer = answer.map(|(decoded, input, pin)| {
-            self.track(&decoded, None, pin);
-            (decoded, input)
-        });
+        let answer = self
+            .decode(request, delivery)
+            .await
+            .map(|(decoded, input, pin)| {
+                self.track(&decoded, None, pin);
+                (decoded, input)
+            });
         match answer? {
             (decoded, Some(input)) => STANDARD
                 .decode(input)

@@ -3,8 +3,9 @@
 //! last two are kept on disk, so a session host that was cut off starts no turn twice and starts
 //! nothing for an agent the owner stopped.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 mod ledger;
@@ -15,7 +16,9 @@ use ledger::{Ledger, Phase};
 /// One per session host, shared by its native sessions and its delivery worker.
 pub(crate) struct Turns {
     path: PathBuf,
-    running: Mutex<BTreeSet<String>>,
+    /// The sessions whose turn runs, and which of all turns of this host it is.
+    running: Mutex<BTreeMap<String, u64>>,
+    started: AtomicU64,
     ledger: Mutex<Ledger>,
     /// One save at a time, so an older state never replaces a newer one.
     saving: tokio::sync::Mutex<()>,
@@ -29,6 +32,7 @@ impl Turns {
         let turns = Self {
             path,
             running: Mutex::default(),
+            started: AtomicU64::new(0),
             ledger: Mutex::new(ledger),
             saving: tokio::sync::Mutex::new(()),
         };
@@ -39,18 +43,20 @@ impl Turns {
     pub(crate) fn runs(&self, session: &str, runs: bool) {
         let mut running = lock(&self.running);
         if runs {
-            running.insert(session.to_owned());
+            let turn = || self.started.fetch_add(1, Ordering::Relaxed);
+            running.entry(session.to_owned()).or_insert_with(turn);
         } else {
             running.remove(session);
         }
     }
 
-    pub(crate) fn is_running(&self, session: &str) -> bool {
-        lock(&self.running).contains(session)
+    /// The session's turn that runs now, told from every other.
+    pub(crate) fn turn(&self, session: &str) -> Option<u64> {
+        lock(&self.running).get(session).copied()
     }
 
     pub(crate) fn running(&self) -> Vec<String> {
-        lock(&self.running).iter().cloned().collect()
+        lock(&self.running).keys().cloned().collect()
     }
 
     /// Saves that `session` takes the turn, before the core hears of it and the provider gets it.
@@ -229,7 +235,14 @@ mod tests {
         let turns = open(&directory);
         turns.runs("ses_b", true);
         turns.runs("ses_a", true);
+        let first = turns.turn("ses_a");
+        turns.runs("ses_a", true);
+        assert_eq!(turns.turn("ses_a"), first, "still the same turn");
         turns.runs("ses_b", false);
         assert_eq!(turns.running(), ["ses_a"]);
+        assert_eq!(turns.turn("ses_b"), None);
+        turns.runs("ses_a", false);
+        turns.runs("ses_a", true);
+        assert_ne!(turns.turn("ses_a"), first);
     }
 }

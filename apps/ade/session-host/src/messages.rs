@@ -133,6 +133,20 @@ pub fn core_outdated(outdated: bool) -> Option<HostMessage> {
     }))
 }
 
+/// The `notice` `core_unreachable`: whether the resident core was tried and could not be reached,
+/// so work that waits does not start and the interface offers to try again.
+pub fn core_unreachable(unreachable: bool) -> Option<HostMessage> {
+    let parameters = [(
+        ParametersKey::try_from("unreachable").ok()?,
+        ParametersValue::Boolean(unreachable),
+    )];
+    Some(HostMessage::from(NoticeMessage {
+        code: Code::try_from("core_unreachable").ok()?,
+        kind: NoticeMessageKind::Notice,
+        parameters: Parameters(parameters.into_iter().collect()),
+    }))
+}
+
 /// The `notice` `lists_changed`: a list the interface shows may differ from the one it loaded,
 /// so it loads that list again. It names the list and, for one project's agents, the project.
 pub fn lists_changed(change: &ListChange) -> Option<HostMessage> {

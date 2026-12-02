@@ -104,7 +104,12 @@ impl<C: Core> Host<C> {
                 RoomWork::Deliver(delivery) | RoomWork::Call(CoreCall::Deliver(delivery)) => {
                     delivery
                 }
+                RoomWork::Call(CoreCall::Unreachable) => {
+                    self.watch.core_unreachable(true);
+                    continue;
+                }
                 RoomWork::Call(CoreCall::Reached) => {
+                    self.watch.core_unreachable(false);
                     self.core_reached().await;
                     continue;
                 }

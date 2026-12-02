@@ -128,7 +128,7 @@ The interface never names a path or a launch descriptor. `workspace.start` and `
 | `session.resync_required` | Tells a client that fell behind to attach again.                                                                 |
 | `notice`                  | Reports a condition that is notice-only, such as `provider_login_unavailable`.                                   |
 
-A `notice` also carries two states that a `sessions.watch` connection follows: `core_outdated` ("Restarting for an outdated resident core") and `lists_changed` (below).
+A `notice` also carries states that a `sessions.watch` connection follows: `core_unreachable` with the boolean `unreachable` ([turns the core starts](ade-core-link/turns-the-core-starts.md)), `core_outdated` ("Restarting for an outdated resident core") and `lists_changed` (below).
 
 ## Lists that change outside the interface
 

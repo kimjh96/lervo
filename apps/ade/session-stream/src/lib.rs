@@ -4,6 +4,8 @@
 //! The adapter moves bytes only. Decoding the stream into conversation items belongs to the
 //! provider adapters in the Lervo core, so this crate never branches on a provider.
 
+pub mod family;
+
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::Arc;
@@ -84,6 +86,9 @@ impl StreamProcess {
         for name in &command.environment_remove {
             builder.env_remove(name);
         }
+        // A group of its own, so what it starts can be told from everything else.
+        #[cfg(unix)]
+        builder.process_group(0);
         let mut child = builder
             .args(&command.arguments)
             .envs(
@@ -118,6 +123,11 @@ impl StreamProcess {
     /// Writes to standard input.
     pub async fn input(&mut self, bytes: &[u8]) -> Result<(), StreamError> {
         self.stdin.write(bytes).await
+    }
+
+    /// The process's number, while it was not waited for.
+    pub fn id(&self) -> Option<u32> {
+        self.child.id()
     }
 
     /// The standard input, to write to beside the process.

@@ -7,7 +7,8 @@ use serde_json::json;
 
 use crate::link::Route;
 use crate::names::{SESSION_STOPPED, TURNS_WATCH};
-use crate::{CLOSE_DEADLINE, CoreLink, DECODE_DEADLINE};
+use crate::queued::queue;
+use crate::{COMMAND_DEADLINE, CoreLink, DECODE_DEADLINE};
 
 /// The running sessions `turns.watch` names.
 const NAMED_RUNNING_TURNS: usize = 512;
@@ -20,6 +21,10 @@ fn named(mut sessions: Vec<String>) -> Vec<String> {
     sessions
 }
 
+/// The unsaved stops told to a process at once; its queue holds them with room to spare. The
+/// session host itself starts nothing for the rest.
+const NAMED_UNSAVED_STOPS: usize = 128;
+
 impl CoreLink {
     /// Asks the resident process of `generation` to send its turns, when it advertised that it
     /// can: once per process and without holding up the answer that advertised it.
@@ -29,23 +34,39 @@ impl CoreLink {
         }
         let core = self.clone();
         tokio::spawn(async move {
-            // Nothing is sent to a provider from here until the process has the lists.
+            // Nothing is sent to a provider from here until the lists are queued.
             let calls = core.link.calls();
             let lists = calls.sending.write().await;
             let now = calls.running();
             // Before anything else, so the process starts nothing for an agent the owner stopped.
-            for session in named(now.unsaved_stops) {
-                if core.ask_to_save_stop(&session, generation).await == StopHeard::Saved {
-                    calls.call(CoreCall::StopSaved(session));
-                }
+            let mut stops = Vec::new();
+            for session in named(now.unsaved_stops)
+                .into_iter()
+                .take(NAMED_UNSAVED_STOPS)
+            {
+                let (core, told) = (core.clone(), session.clone());
+                let asked = async move { core.ask_to_save_stop(&told, generation).await };
+                stops.push((session, queue(asked).await));
             }
             let (running, unknown) = (named(now.turns), named(now.unknown));
             let request = json!({"kind": TURNS_WATCH, "running": running, "unknown": unknown});
-            let asked = core
-                .ask_on(request, CLOSE_DEADLINE, Some(generation), false)
-                .await;
+            let asking = core.clone();
+            let asked = queue(async move {
+                asking
+                    .ask_on(request, COMMAND_DEADLINE, Some(generation), false)
+                    .await
+            })
+            .await;
             drop(lists);
-            let armed = matches!(asked, Ok((CoreLinkResponse::CoreResultResponse(_), _)));
+            for (session, heard) in stops {
+                if heard.answer().await == StopHeard::Saved {
+                    calls.call(CoreCall::StopSaved(session));
+                }
+            }
+            let armed = matches!(
+                asked.answer().await,
+                Ok((CoreLinkResponse::CoreResultResponse(_), _))
+            );
             calls.answered(generation, armed);
         });
     }
@@ -55,11 +76,7 @@ impl CoreLink {
     /// that was not before it starts any turn.
     pub(crate) async fn tell_stop(&self, session_id: &str) -> StopHeard {
         if !self.knows_current() {
-            return if self.link.calls().ever_armed() {
-                StopHeard::Nothing
-            } else {
-                StopHeard::Saved
-            };
+            return StopHeard::Nothing;
         }
         match self.advertiser_of(SESSION_STOPPED) {
             Some(generation) => self.ask_to_save_stop(session_id, generation).await,

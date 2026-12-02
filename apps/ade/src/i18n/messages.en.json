@@ -219,6 +219,10 @@
     "defaultMessage": "Lervo could not start",
     "description": "Sidebar footer notice, beside Try again: the shell could not start or reach the session host. When it doesn't fit beside +N and Try again, Try again moves to a second row; never an ellipsis."
   },
+  "connection.notice.startFailed.core": {
+    "defaultMessage": "Work that waits for Lervo does not start until this works.",
+    "description": "The opened detail under \"Lervo could not start\" when the app runs and Lervo's core could not be started."
+  },
   "connection.notice.startFailed.detail": {
     "defaultMessage": "The session host did not start ({code}).",
     "description": "The opened detail under \"Lervo could not start\"; code names why."
@@ -480,8 +484,8 @@
     "description": "The reply card's button while the agent works, and its accessible name: stops the agent's turn and keeps the conversation."
   },
   "conversation.stop.failed": {
-    "defaultMessage": "The agent did not stop ({code}). It keeps working.",
-    "description": "Stopping the agent's turn failed; {code} is the protocol code."
+    "defaultMessage": "The agent did not stop and may still be working. Press Stop again.",
+    "description": "Stopping the agent's turn failed."
   },
   "conversation.tool.added": {
     "defaultMessage": "+{count}",
@@ -1519,6 +1523,10 @@
     "defaultMessage": "This work started without a Product Owner, because Lervo could not hire one ({code}).",
     "description": "A Lervo notice at the top of new work when the Product Owner the start card proposed could not be hired; {code} is the protocol code."
   },
+  "notice.stop_failed": {
+    "defaultMessage": "The agent did not stop and may still be working. Press Stop again.",
+    "description": "The app ended the agent's program after Stop, and it still runs."
+  },
   "notice.stop_unkept": {
     "defaultMessage": "The agent is stopped, but that could not be saved. If you restart the app, check that it is still stopped.",
     "description": "The person pressed Stop, and neither the app nor Lervo could save it."
@@ -1526,6 +1534,14 @@
   "notice.stop_unsaved": {
     "defaultMessage": "The agent is stopped. Lervo does not answer now and saves that when it does. You don't need to do anything.",
     "description": "The person pressed Stop while the core gave no answer. The session host keeps the stop and tells the core when it answers."
+  },
+  "notice.stopped_with_work": {
+    "defaultMessage": "You stopped the agent. Its background work ended too. Send a message to continue.",
+    "description": "The agent did not stop in two seconds, so the app ended its program with the commands it had started."
+  },
+  "notice.stopped_work_left": {
+    "defaultMessage": "The agent stopped, but its background work may still be running.",
+    "description": "The app ended the agent's program, and some of what it started still runs or may."
   },
   "notice.turn_stopped": {
     "defaultMessage": "You stopped the agent's turn. Send a message to continue.",

@@ -162,9 +162,9 @@ impl SessionHandle {
         self
     }
 
-    /// The way a stop takes to the provider without the actor, once the core gave what it needs.
+    /// The way a stop takes to a native session's provider.
     pub(crate) fn brake(&self) -> Option<Brake> {
-        self.brake.clone().filter(Brake::armed)
+        self.brake.clone()
     }
 
     /// Sends a command. Returns `false` once the actor is gone.

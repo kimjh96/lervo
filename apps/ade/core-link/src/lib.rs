@@ -19,6 +19,7 @@ mod lists;
 mod names;
 mod process;
 mod program;
+mod queued;
 mod reviving;
 mod session_exit;
 mod sinks;

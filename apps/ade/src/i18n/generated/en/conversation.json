@@ -831,15 +831,7 @@
   "conversation.stop.failed": [
     {
       "type": 0,
-      "value": "The agent did not stop ("
-    },
-    {
-      "type": 1,
-      "value": "code"
-    },
-    {
-      "type": 0,
-      "value": "). It keeps working."
+      "value": "The agent did not stop and may still be working. Press Stop again."
     }
   ],
   "conversation.tool.added": [
@@ -3292,6 +3284,12 @@
       "value": ")."
     }
   ],
+  "notice.stop_failed": [
+    {
+      "type": 0,
+      "value": "The agent did not stop and may still be working. Press Stop again."
+    }
+  ],
   "notice.stop_unkept": [
     {
       "type": 0,
@@ -3302,6 +3300,18 @@
     {
       "type": 0,
       "value": "The agent is stopped. Lervo does not answer now and saves that when it does. You don't need to do anything."
+    }
+  ],
+  "notice.stopped_with_work": [
+    {
+      "type": 0,
+      "value": "You stopped the agent. Its background work ended too. Send a message to continue."
+    }
+  ],
+  "notice.stopped_work_left": [
+    {
+      "type": 0,
+      "value": "The agent stopped, but its background work may still be running."
     }
   ],
   "notice.turn_stopped": [

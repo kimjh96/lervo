@@ -38,6 +38,8 @@ pub(crate) use prepare::{IndexPlace, StartError, prepare};
 use ending::ask_to_end;
 use first_turn::FirstTurn;
 
+/// How long the end of a provider that was ended waits for the core, which may be why.
+const LONGEST_CLOSE: Duration = Duration::from_millis(200);
 /// How long a provider may run after closing its output before the session host stops it.
 const EXIT_GRACE: Duration = Duration::from_secs(5);
 /// How long a session no one shows and no work holds keeps its provider running (Lervo ADE
@@ -137,10 +139,18 @@ impl<D: StreamDecoder> Native<D> {
             if let Some(deadline) = held_until {
                 unheld.as_mut().reset(deadline);
             }
+            let brake = self.brake.clone();
             tokio::select! {
+                // Not its output, which what it started may hold open.
+                _ = brake.forced() => break,
                 output = process.output() => match output {
                     Ok(Some(bytes)) => {
-                        let decoded = self.decoder.output(&bytes).await;
+                        let brake = self.brake.clone();
+                        let decoded = tokio::select! {
+                            biased;
+                            decoded = self.decoder.output(&bytes) => decoded,
+                            _ = brake.forced() => break,
+                        };
                         // The core's own answers, such as allowing a tool, go before anything
                         // else, since the provider waits on them.
                         let replies = self.decoder.take_replies();
@@ -203,6 +213,8 @@ impl<D: StreamDecoder> Native<D> {
             }
         }
         self.apply(vec![Decoded::Conversation(Input::Finish)]);
+        let forced = self.show_forced();
+        stopped |= forced;
         let (unreported, failed_at_start) = self.first_turn.end();
         if let Some(outcome) = unreported {
             self.first_turn_ended(outcome);
@@ -224,7 +236,12 @@ impl<D: StreamDecoder> Native<D> {
             .and_then(|code| u8::try_from(code).ok());
         // The core forgets the decoder before it hears of the exit, so the exit's report finds
         // no turn that this run still follows.
-        let decoder = self.decoder.close().await;
+        let decoder = if forced {
+            let closing = tokio::time::timeout(LONGEST_CLOSE, self.decoder.close());
+            closing.await.ok().flatten()
+        } else {
+            self.decoder.close().await
+        };
         if let Some(report) = self.on_exit.take() {
             report(code, decoder, self.fanout.background_counts());
         }
@@ -302,11 +319,19 @@ impl<D: StreamDecoder> Native<D> {
     ) {
         match encoded {
             Ok((bytes, decoded)) => {
-                if bytes.is_empty() || process.input(&bytes).await.is_ok() {
+                let brake = self.brake.clone();
+                let written = tokio::select! {
+                    biased;
+                    written = process.input(&bytes), if !bytes.is_empty() => written.is_ok(),
+                    _ = brake.forced(), if !bytes.is_empty() => false,
+                    else => true,
+                };
+                if written {
                     self.stop_again().await;
                     self.apply(decoded);
                     reply.send(answered(request, self.fanout.session()));
                 } else {
+                    self.runs_after_all();
                     reply.send(messages::failed(
                         request,
                         RequestFailedMessageCode::SessionEnded,

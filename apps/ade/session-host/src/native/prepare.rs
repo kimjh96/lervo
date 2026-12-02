@@ -108,7 +108,7 @@ impl<D: StreamDecoder> Prepared<D> {
         initial_delivery: Option<String>,
     ) -> SessionHandle {
         let (handle, commands, ended) = SessionHandle::new(ConversationMode::Native, self.channel);
-        let brake = Brake::new(self.process.writer());
+        let brake = Brake::new(&self.process);
         let handle = handle.with_brake(brake.clone());
         let actor = Native {
             fanout: Fanout::new(self.session, ended, watchers),

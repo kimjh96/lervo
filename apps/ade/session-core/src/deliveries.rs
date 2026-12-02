@@ -47,6 +47,8 @@ pub enum CoreCall {
     Watching,
     /// The core saved the owner's stop of this session.
     StopSaved(String),
+    /// The core was tried and could not be reached.
+    Unreachable,
     /// The process that sends turns ended, so nothing starts one until the core is reached.
     Lost,
 }

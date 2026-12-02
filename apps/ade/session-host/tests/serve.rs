@@ -78,6 +78,55 @@ fn hang_marker() -> PathBuf {
     std::env::temp_dir().join(format!("lervo-hang-marker-{}", std::process::id()))
 }
 
+/// Where the provider of a `ses_call_force_` session notes its own process and its command's.
+fn force_marker(session: &str) -> PathBuf {
+    std::env::temp_dir().join(format!("lervo-{session}-{}", std::process::id()))
+}
+
+/// The provider of a `ses_call_force_` session: it runs a command that holds its output open and
+/// ignores a stop, unless its case says otherwise.
+fn force_script(session: &str) -> &'static str {
+    let marker = force_marker(session).display().to_string();
+    let note = format!("echo $$ > {marker}; ");
+    let command = format!("sleep 30 & echo $! >> {marker}; ");
+    let script = match session.trim_start_matches("ses_call_force_") {
+        // It reads nothing, so its input fills.
+        "full" => format!("{note}printf 'working\\n'; sleep 30"),
+        // It ends a turn as soon as it is asked to stop, and starts the next.
+        "obeys" | "idle" => {
+            format!("{note}while read line; do printf 'reply:%s\\n' \"$line\"; done")
+        }
+        // Its command outlives it under another parent, where nothing says whose it is.
+        "orphan" | "held" => {
+            let host = std::env::temp_dir().join(format!("lervo-fake-{}", std::process::id()));
+            std::fs::create_dir_all(&host).unwrap();
+            let host = host.join("lervo-session-host");
+            std::fs::write(&host, "sleep 30\n").unwrap();
+            let host = host.display();
+            format!(
+                "{note}( {command} ); /bin/sh {host} & echo $! >> {marker}; read line; printf 'working\\n'; while read line; do :; done"
+            )
+        }
+        _ => format!("{note}{command}read line; printf 'working\\n'; while read line; do :; done"),
+    };
+    Box::leak(script.into_boxed_str())
+}
+
+/// The processes a `ses_call_force_` provider noted: itself, then its command.
+fn forced_processes(session: &str) -> Vec<u32> {
+    let text = std::fs::read_to_string(force_marker(session)).unwrap_or_default();
+    text.lines().filter_map(|line| line.parse().ok()).collect()
+}
+
+fn lives(process: u32) -> bool {
+    let state = std::process::Command::new("/bin/ps")
+        .args(["-o", "state=", "-p", &process.to_string()])
+        .output()
+        .unwrap();
+    let state = String::from_utf8_lossy(&state.stdout).trim().to_owned();
+    !state.is_empty() && !state.starts_with('Z')
+}
+
 /// What each session's end told the fake core, in order: `close:<decoder>` when its decoder
 /// closed, then `exit:<session>:<decoder>` for its exit report.
 static ENDS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
@@ -165,7 +214,7 @@ impl StreamDecoder for LineDecoder {
         });
         let mut decoded = vec![shown];
         // The core says that the turn runs from here.
-        if ["stop_", "old_", "end_"]
+        if ["stop_", "old_", "end_", "force_"]
             .iter()
             .any(|id| delivery_id.starts_with(id))
         {
@@ -176,7 +225,12 @@ impl StreamDecoder for LineDecoder {
 
     async fn output(&mut self, bytes: &[u8]) -> Vec<Decoded> {
         // The core does not answer for this session's output.
-        if self.id == "dec_ses_call_hang" {
+        let hangs = [
+            "dec_ses_call_hang",
+            "dec_ses_call_force_full",
+            "dec_ses_call_force_kill",
+        ];
+        if hangs.contains(&self.id.as_str()) || self.id == "dec_ses_call_force_orphan" {
             std::future::pending::<()>().await;
         }
         self.partial.extend_from_slice(bytes);
@@ -683,7 +737,12 @@ impl Core for FakeCore {
             "wks_call_slow" => "ses_call_slow",
             _ => "ses_room_arin",
         };
-        let script = if matches!(session_id, "ses_call_stop" | "ses_old_stop") {
+        let force = text("workspaceId").starts_with("wks_call_force_");
+        let forced = text("workspaceId").replace("wks_", "ses_");
+        let session_id = if force { forced.as_str() } else { session_id };
+        let script = if force {
+            force_script(session_id)
+        } else if matches!(session_id, "ses_call_stop" | "ses_old_stop") {
             // Its first turn runs until the owner stops it.
             "read line; read stop; while :; do printf 'reply:%s\\n' \"$line\"; read line || exit; done"
         } else if session_id == "ses_call_hang" {
@@ -2973,6 +3032,216 @@ async fn says_when_nothing_could_save_a_stop() {
         told_with("unkept_3", 1).await,
         ["returned:unkept_3:owner_stopped"]
     );
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}
+
+/// A turn runs in a `ses_call_force_` session.
+async fn forced(
+    case: &str,
+) -> (
+    String,
+    Client,
+    Arc<OnceLock<CallSink>>,
+    tempfile::TempDir,
+    oneshot::Sender<()>,
+    Serving,
+) {
+    let session = format!("ses_call_force_{case}");
+    let _ = std::fs::remove_file(force_marker(&session));
+    let directory = tempfile::tempdir().unwrap();
+    let core = FakeCore::default();
+    let calls = Arc::clone(&core.calls);
+    let (layout, stop, serving) = started_with(directory.path().join("host"), core).await;
+    let client = Client::connect(&layout).await;
+    let id = format!("force_{case}_1");
+    says(
+        &calls,
+        call(&id, &format!("wks_call_force_{case}"), "agt_arin", None),
+    )
+    .await;
+    told_with(&id, 1).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    (session, client, calls, directory, stop, serving)
+}
+
+/// Presses Stop, and answers how long it took until `gone` was.
+async fn press_stop(client: &mut Client, session: &str, gone: impl Fn() -> bool) -> Duration {
+    let pressed = std::time::Instant::now();
+    client
+        .send(json!({"kind": "session.interrupt", "requestId": "req_stop", "sessionId": session}))
+        .await;
+    while !gone() && pressed.elapsed() < Duration::from_secs(6) {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    pressed.elapsed()
+}
+
+/// Waits until the session's conversation holds a notice of `code`.
+async fn noticed(client: &mut Client, session: &str, code: &str) -> Vec<String> {
+    let mut items = Vec::new();
+    for _ in 0..100 {
+        items = conversation_of(client, session).await;
+        if items.iter().any(|item| item.contains(code)) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    items
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn ends_a_provider_that_does_not_stop_with_its_command_and_nothing_else() {
+    let mut other = std::process::Command::new("/bin/sleep")
+        .arg("30")
+        .spawn()
+        .unwrap();
+    let (session, mut client, _calls, _directory, stop, serving) = forced("kill").await;
+    let processes = forced_processes(&session);
+    assert_eq!(processes.len(), 2);
+    assert!(processes.iter().all(|process| lives(*process)));
+    let took = press_stop(&mut client, &session, || {
+        !processes.iter().any(|process| lives(*process))
+    })
+    .await;
+    assert!(
+        took > Duration::from_millis(1900),
+        "{took:?}: it has two seconds to stop"
+    );
+    assert!(took < Duration::from_millis(3500), "{took:?}");
+    assert!(lives(other.id()), "another agent's or the owner's process");
+    assert!(lives(std::process::id()));
+    let items = noticed(&mut client, &session, "stopped_with_work").await;
+    assert!(
+        items.iter().any(|item| item.contains("stopped_with_work")),
+        "{items:?}"
+    );
+    other.kill().unwrap();
+    other.wait().unwrap();
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn ends_a_provider_that_reads_nothing() {
+    let (session, mut client, _calls, _directory, stop, serving) = forced("full").await;
+    let processes = forced_processes(&session);
+    // More than its input holds, so the session itself waits to write.
+    client
+        .send(json!({"kind": "session.send", "requestId": "req_1", "sessionId": session, "text": "x".repeat(200_000)}))
+        .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let took = press_stop(&mut client, &session, || !lives(processes[0])).await;
+    assert!(took < Duration::from_millis(3500), "{took:?}");
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn ends_no_provider_that_rests_and_shows_nothing_stopped() {
+    let (session, mut client, _calls, _directory, stop, serving) = forced("idle").await;
+    let processes = forced_processes(&session);
+    conversation_with(&mut client, &session, 2).await;
+    press_stop(&mut client, &session, || false).await;
+    assert!(lives(processes[0]));
+    let items = conversation_of(&mut client, &session).await;
+    assert!(!items.iter().any(|item| item.contains("stop")), "{items:?}");
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn ends_no_turn_that_started_after_the_stop() {
+    let (session, mut client, _calls, _directory, stop, serving) = forced("obeys").await;
+    let processes = forced_processes(&session);
+    conversation_with(&mut client, &session, 2).await;
+    // A turn that answers at once, then a stop, then a turn that runs on.
+    for (request, text) in [("req_1", "first"), ("req_2", "second")] {
+        client
+            .send(json!({"kind": "session.send", "requestId": request, "sessionId": session, "text": text}))
+            .await;
+        if request == "req_1" {
+            client
+                .send(json!({"kind": "session.interrupt", "requestId": "req_stop", "sessionId": session}))
+                .await;
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+    }
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert!(lives(processes[0]));
+    let items = noticed(&mut client, &session, "second").await;
+    assert!(
+        items.iter().any(|item| item.contains("second")),
+        "{items:?}"
+    );
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn ends_a_command_whose_own_parent_is_gone_and_leaves_lervos_own() {
+    let (session, mut client, _calls, _directory, stop, serving) = forced("orphan").await;
+    let processes = forced_processes(&session);
+    assert_eq!(processes.len(), 3);
+    press_stop(&mut client, &session, || {
+        !lives(processes[0]) && !lives(processes[1])
+    })
+    .await;
+    assert!(!lives(processes[0]) && !lives(processes[1]));
+    assert!(
+        lives(processes[2]),
+        "a session host serves other agents too"
+    );
+    let items = noticed(&mut client, &session, "stopped_work_left").await;
+    assert!(
+        items.iter().any(|item| item.contains("stopped_work_left")),
+        "{items:?}"
+    );
+    let _ = std::process::Command::new("/bin/kill")
+        .arg(processes[2].to_string())
+        .status();
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn sees_that_a_provider_ended_while_something_holds_its_output_open() {
+    let (session, mut client, _calls, _directory, stop, serving) = forced("held").await;
+    let processes = forced_processes(&session);
+    press_stop(&mut client, &session, || !lives(processes[0])).await;
+    assert!(lives(processes[2]), "it holds the output");
+    let items = noticed(&mut client, &session, "stopped_work_left").await;
+    assert!(
+        items.iter().any(|item| item.contains("stopped_work_left")),
+        "{items:?}"
+    );
+    let _ = std::process::Command::new("/bin/kill")
+        .arg(processes[2].to_string())
+        .status();
+    stop.send(()).unwrap();
+    serving.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn tells_watching_connections_whether_the_core_could_be_reached() {
+    let directory = tempfile::tempdir().unwrap();
+    let core = FakeCore::default();
+    let calls = Arc::clone(&core.calls);
+    let (layout, stop, serving) = started_with(directory.path().join("host"), core).await;
+    let mut client = Client::connect(&layout).await;
+    client.send(json!({"kind": "sessions.watch"})).await;
+    for (call, unreachable) in [(CoreCall::Unreachable, true), (CoreCall::Reached, false)] {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        says(&calls, call).await;
+        loop {
+            if let HostMessage::NoticeMessage(notice) = client.next_message().await {
+                assert_eq!(notice.code.as_str(), "core_unreachable");
+                let parameters = serde_json::to_value(&notice.parameters).unwrap();
+                assert_eq!(parameters["unreachable"], json!(unreachable));
+                break;
+            }
+        }
+    }
     stop.send(()).unwrap();
     serving.await.unwrap().unwrap();
 }
