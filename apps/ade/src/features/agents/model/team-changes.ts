@@ -4,15 +4,33 @@ import { listsChangedIn } from "@lervo/session-host-contract";
 
 import type { ApplicationCommands, SessionHost } from "../../../ports";
 import { coalescedReload, useWorkspaceStore, visibleStatus } from "../../workspaces/model";
-import { managesAgents } from "./decisions";
+import { managesAgents, workingAgents } from "./decisions";
 import { showProjectAgents } from "./listing";
 import { useAgentStore } from "./store";
 
-/** The project whose team shows, when the core answers agent commands. */
+/**
+ * The project whose team shows, or is asked for, when the core answers agent commands. A project
+ * switch asks for the next project's list while the shown list is still the last project's; a list
+ * asked again for the shown project then became the latest ask and kept the last project's team
+ * under the next project's conversations, unnamed and without marks, until the next switch
+ * (2026-12-02).
+ */
 function shownProject(): string | null {
-  return managesAgents(useWorkspaceStore.getState().advertisedCommands)
-    ? useAgentStore.getState().projectId
-    : null;
+  if (!managesAgents(useWorkspaceStore.getState().advertisedCommands)) return null;
+  const { asked, projectId } = useAgentStore.getState();
+  return asked ?? projectId;
+}
+
+/** The agents at work in `projectId`'s conversations that its shown list does not name. */
+function unnamedWorking(projectId: string): string[] {
+  const team = useAgentStore.getState();
+  if (team.projectId !== projectId || !team.loaded) return [];
+  const known = new Set(team.agents.map((agent) => agent.agentId));
+  const { workspaces, statuses } = useWorkspaceStore.getState();
+  return workspaces
+    .filter((workspace) => workspace.projectId === projectId)
+    .flatMap((workspace) => workingAgents(workspace, statuses))
+    .filter((agentId) => !known.has(agentId));
 }
 
 /**
@@ -26,6 +44,9 @@ function shownProject(): string | null {
  * - **A turn ends, or the conversations' list changes who is in it.** These hold for a session
  *   host or a core from before the watch. Every reload of the list is a new array, so the list
  *   counts as changed only when a conversation or a participant came or went.
+ * - **An agent works that the shown list does not name.** Its conversation's row would show no
+ *   mark for it and the working line no name. Each such agent is asked for once per project, so
+ *   one the list never names, such as a retired agent, never asks again.
  *
  * Returns the unsubscribe function.
  */
@@ -37,7 +58,18 @@ export function bindTeamChanges(
     const projectId = shownProject();
     if (projectId !== null) await showProjectAgents(commands, projectId);
   });
+  let sought = { projectId: null as string | null, agents: new Set<string>() };
+  const seekUnnamed = () => {
+    const projectId = shownProject();
+    if (projectId === null) return;
+    if (sought.projectId !== projectId) sought = { projectId, agents: new Set() };
+    const unnamed = unnamedWorking(projectId).filter((agentId) => !sought.agents.has(agentId));
+    if (unnamed.length === 0) return;
+    for (const agentId of unnamed) sought.agents.add(agentId);
+    told();
+  };
   const unbind = [
+    useAgentStore.subscribe(seekUnnamed),
     host.onMessage((message) => {
       const projectId = shownProject();
       if (projectId !== null && listsChangedIn(message, "agents", projectId)) told();
@@ -52,6 +84,7 @@ export function bindTeamChanges(
         membership(state.workspaces) !== membership(previous.workspaces);
       if (listed || turnEnded(state.statuses, previous.statuses))
         void showProjectAgents(commands, projectId);
+      else seekUnnamed();
     }),
   ];
   return () => {

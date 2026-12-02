@@ -33,7 +33,7 @@ export async function showProjectAgents(
   retry: ListRetry = LIST_RETRY,
 ): Promise<void> {
   const ask = useAgentStore.getState().asks + 1;
-  useAgentStore.setState({ asks: ask });
+  useAgentStore.setState({ asks: ask, asked: projectId });
   const current = () => useAgentStore.getState().asks === ask;
   for (let attempt = 0; ; attempt += 1) {
     try {
