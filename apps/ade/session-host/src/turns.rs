@@ -17,12 +17,23 @@ mod ledger;
 use ledger::Ledger;
 pub(crate) use ledger::{Entry, MessageOutcome, Phase};
 
+/// How far a running turn reached its provider.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Reach {
+    /// The core is asked for what starts it, so the provider has nothing.
+    Asked,
+    /// It is being written, and the provider may have part of it.
+    Writing,
+    /// The provider has it.
+    Given,
+}
+
 /// One per session host, shared by its native sessions and its delivery worker.
 pub(crate) struct Turns {
     path: PathBuf,
-    /// The sessions whose turn runs, which of all turns of this host it is, and whether the
-    /// provider has it yet: one that waits for the core counts as running for the core's sake.
-    running: watch::Sender<BTreeMap<String, (u64, bool)>>,
+    /// The sessions whose turn runs, which of all turns of this host it is, and how far it reached
+    /// the provider: one that waits for the core counts as running for the core's sake.
+    running: watch::Sender<BTreeMap<String, (u64, Reach)>>,
     started: AtomicU64,
     /// Counts each change of how far a turn or message came.
     changed: watch::Sender<u64>,
@@ -53,8 +64,8 @@ impl Turns {
             if runs {
                 running
                     .entry(session.to_owned())
-                    .or_insert_with(|| (self.next(), true))
-                    .1 = true;
+                    .or_insert_with(|| (self.next(), Reach::Given))
+                    .1 = Reach::Given;
             } else {
                 running.remove(session);
             }
@@ -67,7 +78,19 @@ impl Turns {
         self.running.send_modify(|running| {
             running
                 .entry(session.to_owned())
-                .or_insert_with(|| (self.next(), false));
+                .or_insert_with(|| (self.next(), Reach::Asked));
+        });
+    }
+
+    /// Records that what starts the session's turn is being written to the provider, which may
+    /// take long when the provider does not read it.
+    pub(crate) fn writes(&self, session: &str) {
+        self.running.send_modify(|running| {
+            if let Some((_, reach)) = running.get_mut(session)
+                && *reach == Reach::Asked
+            {
+                *reach = Reach::Writing;
+            }
         });
     }
 
@@ -82,13 +105,22 @@ impl Turns {
 
     /// Whether the provider has the session's turn `turn`.
     pub(crate) fn given(&self, session: &str, turn: u64) -> bool {
-        self.running.borrow().get(session) == Some(&(turn, true))
+        self.running.borrow().get(session) == Some(&(turn, Reach::Given))
+    }
+
+    /// Whether the provider has the session's turn `turn`, or any part of it: only ending the
+    /// provider takes back what it is being written.
+    pub(crate) fn in_provider(&self, session: &str, turn: u64) -> bool {
+        self.running
+            .borrow()
+            .get(session)
+            .is_some_and(|(running, reach)| *running == turn && *reach != Reach::Asked)
     }
 
     /// Resolves once the session's turn `turn` no longer runs.
     pub(crate) async fn ended(&self, session: &str, turn: u64) {
         let mut running = self.running.subscribe();
-        let over = |running: &BTreeMap<_, (u64, bool)>| {
+        let over = |running: &BTreeMap<_, (u64, Reach)>| {
             running.get(session).map(|(running, _)| *running) != Some(turn)
         };
         // The sender lives as long as this.
@@ -314,8 +346,17 @@ mod tests {
         turns.runs_ahead("ses_a");
         let first = turns.turn("ses_a").unwrap();
         assert!(!turns.given("ses_a", first), "the provider has nothing yet");
+        assert!(!turns.in_provider("ses_a", first));
+        turns.writes("ses_a");
+        assert!(!turns.given("ses_a", first), "it is still on its way");
+        assert!(
+            turns.in_provider("ses_a", first),
+            "the provider may have part of it"
+        );
         turns.runs("ses_a", true);
         assert!(turns.given("ses_a", first), "the same turn");
+        turns.writes("ses_a");
+        assert!(turns.given("ses_a", first), "nothing goes back");
         let waiting = Arc::clone(&turns);
         let ended = tokio::spawn(async move { waiting.ended("ses_a", first).await });
         tokio::task::yield_now().await;

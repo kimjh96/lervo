@@ -58,6 +58,9 @@ impl<D: StreamDecoder> Native<D> {
             encoded = self.decoder.send(text) => encoded,
             _ = brake.forced() => return,
         };
+        if !bytes.is_empty() {
+            self.writes();
+        }
         let written = !bytes.is_empty() && process.input(&bytes).await.is_ok();
         if !written {
             self.runs_after_all();

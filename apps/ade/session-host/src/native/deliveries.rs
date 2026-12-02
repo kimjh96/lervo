@@ -88,6 +88,11 @@ impl<D: StreamDecoder> Native<D> {
         self.room.turns.runs_ahead(self.fanout.session().as_str());
     }
 
+    /// What starts the turn is being written to the provider.
+    pub(super) fn writes(&self) {
+        self.room.turns.writes(self.fanout.session().as_str());
+    }
+
     /// The provider has the turn that was asked for.
     pub(super) fn given(&self) {
         self.room.turns.runs(self.fanout.session().as_str(), true);
@@ -190,6 +195,7 @@ impl<D: StreamDecoder> Native<D> {
                     self.unwritten(delivery_id, TURN_NOT_SAVED);
                     return Written::No;
                 }
+                self.writes();
                 let written = tokio::select! {
                     biased;
                     written = process.input(&bytes) => written.is_ok(),

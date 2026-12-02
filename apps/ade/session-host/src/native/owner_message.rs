@@ -176,6 +176,7 @@ impl<D: StreamDecoder> Native<D> {
             turns.reached(message, &session, Phase::Writing).await;
         }
         let brake = self.brake.clone();
+        self.writes();
         let written = tokio::select! {
             biased;
             written = process.input(bytes) => written.is_ok(),

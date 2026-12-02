@@ -49,10 +49,12 @@ impl<C: Core> Host<C> {
         let turn = self.room.turns.turn(session.as_str());
         let brake = handle.brake();
         // A turn the core is still asked for has nothing in the provider: the asking ends, and the
-        // provider is never ended for it.
+        // provider is never ended for it. One still being written may be in part, so it is stopped
+        // as one the provider has.
         let given = turn.is_some_and(|turn| self.room.turns.given(session.as_str(), turn));
+        let reached = turn.is_some_and(|turn| self.room.turns.in_provider(session.as_str(), turn));
         if turn.is_some()
-            && !given
+            && !reached
             && let Some(brake) = &brake
         {
             brake.abandon();
@@ -97,10 +99,11 @@ impl<C: Core> Host<C> {
             heard = &mut telling => Some(heard),
             () = std::future::ready(()) => None,
         };
-        let brake = brake.filter(Brake::armed).filter(|_| given);
-        // Without the bytes the session asks the core for them.
-        let ask = given && brake.is_none();
-        if let Some(brake) = brake {
+        let brake = brake.filter(Brake::armed);
+        // Without the bytes the session asks the core for them. A turn still being written is
+        // asked once it is, as the bytes wait behind it.
+        let ask = reached && brake.is_none();
+        if given && let Some(brake) = brake {
             brake.pull().await;
         }
         let (turns, handle, stopped) = (
@@ -152,8 +155,8 @@ impl Stopping {
             () = self.handle.ended() => return true,
             () = tokio::time::sleep_until(self.deadline) => {}
         }
-        // The provider never had it, so there is nothing to end.
-        if !self.turns.given(self.session.as_str(), self.turn) {
+        // The provider never had any of it, so there is nothing to end.
+        if !self.turns.in_provider(self.session.as_str(), self.turn) {
             return true;
         }
         let forced = match self.handle.brake() {
@@ -200,6 +203,9 @@ mod tests {
         turns.runs("ses_a", false);
         turns.runs_ahead("ses_a");
         assert!(stopping(100).stopped().await);
+        // A provider that does not read what it is being written runs on.
+        turns.writes("ses_a");
+        assert!(!stopping(100).stopped().await);
         turns.runs("ses_a", false);
         turns.runs("ses_a", true);
         let waiting = stopping(10_000);
