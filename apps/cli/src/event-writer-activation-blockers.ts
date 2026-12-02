@@ -27,6 +27,8 @@ const remedies = (target: number): Record<string, string> => ({
   event_writer_activation_blocked: `A configured reader cannot read event schema ${target}. Upgrade that Hub or Node to this CLI's release, then rerun \`lervo upgrade\`.`,
   event_writer_recovery_required:
     "An earlier activation was interrupted. Run `lervo event-contract recover`, then rerun `lervo upgrade`.",
+  event_writer_activation_running:
+    "Another process is activating this repository's event writer. Rerun `lervo upgrade` when it has finished.",
   event_writer_coordinate_invalid:
     "`.lervo/data/event-contract.json` fails its contract. Restore it from `.lervo/data/event-writer-backups/` or run `lervo event-contract recover`.",
   event_writer_evidence_invalid:
