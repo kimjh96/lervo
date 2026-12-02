@@ -24,6 +24,23 @@ export const roomMentionFailureCodes = [
 ] as const;
 
 /**
+ * Schema 21: the exchange budget as a backstop (ade-rooms.md). A delivery between agents that
+ * meets the budget or a detected loop is held, never dropped, and held deliveries later go out as
+ * one batch per recipient. Each record carries identifiers, counts, and times only, never message
+ * text. Schemas 1 through 20 reject both types.
+ */
+export const roomExchangeHoldEventTypes = ["room.exchange.held", "room.exchange.released"] as const;
+
+/**
+ * Why a delivery was held: the exchange budget's window was full, a loop was detected, or the
+ * chain passed its depth bound.
+ */
+export const roomExchangeHoldReasons = ["window", "loop", "depth"] as const;
+
+/** What released held deliveries: the window reopened, the owner spoke, or a stopped loop resumed. */
+export const roomExchangeReleaseTriggers = ["window", "owner", "resume"] as const;
+
+/**
  * The ID of the event that records mention `mentionId`: one per mention, derived from it, so a
  * reader such as a conversation note's attestation finds it by ID without a scan.
  */
@@ -114,6 +131,61 @@ export const roomExchangePausedEventPayloadSchema = {
   additionalProperties: false,
 } as const;
 
+export const roomExchangeHeldEventPayloadSchema = {
+  $schema: "https://json-schema.org/draft/2020-12/schema",
+  $id: "https://schemas.lervo.dev/v0/room-exchange-held-event-payload.schema.json",
+  type: "object",
+  properties: {
+    workspaceId,
+    fromAgentId: workforceAgentIdSchema,
+    toAgentId: workforceAgentIdSchema,
+    reason: { type: "string", enum: roomExchangeHoldReasons },
+    /** Messages waiting in the conversation after this hold. */
+    waitingCount: { type: "integer", minimum: 1, maximum: 10000 },
+    /** The recipient's oldest held messages were merged into one counted entry at the queue bound. */
+    coalesced: { type: "boolean" },
+    occurredAt: timestampSchema,
+  },
+  required: [
+    "workspaceId",
+    "fromAgentId",
+    "toAgentId",
+    "reason",
+    "waitingCount",
+    "coalesced",
+    "occurredAt",
+  ],
+  additionalProperties: false,
+} as const;
+
+export const roomExchangeReleasedEventPayloadSchema = {
+  $schema: "https://json-schema.org/draft/2020-12/schema",
+  $id: "https://schemas.lervo.dev/v0/room-exchange-released-event-payload.schema.json",
+  type: "object",
+  properties: {
+    workspaceId,
+    /** The recipient of the batch; null when a resume released nothing. */
+    toAgentId: { anyOf: [workforceAgentIdSchema, { type: "null" }] },
+    releasedCount: { type: "integer", minimum: 0, maximum: 1000 },
+    /** Older messages the batch only counts. */
+    countedCount: { type: "integer", minimum: 0, maximum: 10000 },
+    trigger: { type: "string", enum: roomExchangeReleaseTriggers },
+    /** How long the oldest released message waited, at most one day. */
+    oldestHeldMs: { type: "integer", minimum: 0, maximum: 86400000 },
+    occurredAt: timestampSchema,
+  },
+  required: [
+    "workspaceId",
+    "toAgentId",
+    "releasedCount",
+    "countedCount",
+    "trigger",
+    "oldestHeldMs",
+    "occurredAt",
+  ],
+  additionalProperties: false,
+} as const;
+
 export type RoomParticipantJoinedEventPayload = FromSchema<
   typeof roomParticipantJoinedEventPayloadSchema
 >;
@@ -126,4 +198,8 @@ export type RoomMentionDeliveredEventPayload = FromSchema<
 export type RoomMentionFailedEventPayload = FromSchema<typeof roomMentionFailedEventPayloadSchema>;
 export type RoomExchangePausedEventPayload = FromSchema<
   typeof roomExchangePausedEventPayloadSchema
+>;
+export type RoomExchangeHeldEventPayload = FromSchema<typeof roomExchangeHeldEventPayloadSchema>;
+export type RoomExchangeReleasedEventPayload = FromSchema<
+  typeof roomExchangeReleasedEventPayloadSchema
 >;
