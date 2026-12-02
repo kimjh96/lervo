@@ -191,6 +191,7 @@ describe('a failed reply\'s line (ADE convention, "Core failures stay visible")'
       id: "conversation.reply.failed",
       code: "core_failed",
       parameters: { stage: "decoder" },
+      serial: 1,
     };
     const line = renderToString(
       createElement(RawIntlProvider, { value: intl }, createElement(FailureLine, { failure })),
