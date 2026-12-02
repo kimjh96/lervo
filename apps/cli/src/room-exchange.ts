@@ -231,7 +231,7 @@ export class RoomExchange {
       }
       // Held, never dropped: its mention is recorded and its answer owed now, and it goes out
       // when the window slides or its loop resumes.
-      const held = this.gate.hold(context, admission, self, target, text, make);
+      const held = this.gate.hold(context, admission, self, target, text, make, ended.sessionId);
       events.push(...held.events);
       deliveries.push(...held.deliveries);
     }

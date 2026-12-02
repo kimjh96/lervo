@@ -80,7 +80,14 @@ export class TurnClosing {
     return this.closing(
       turn.mentionId,
       by,
-      () => this.exchange.route(context, { depth: turn.depth, receipt, text, ...progress }),
+      () =>
+        this.exchange.route(context, {
+          depth: turn.depth,
+          receipt,
+          text,
+          sessionId: turn.sessionId,
+          ...progress,
+        }),
       () => this.ledger.answered(receipt, text),
     );
   }

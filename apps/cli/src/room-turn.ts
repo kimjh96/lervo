@@ -49,6 +49,8 @@ export interface EndedTurn {
   readonly seen?: ReadonlySet<string>;
   /** An event the agent waited on woke the turn. */
   readonly wake?: true;
+  /** The session that spoke the turn, whose transcript holds its message. */
+  readonly sessionId?: string;
 }
 
 export const receiptOf = (turn: DeliveredTurn): RoomReceipt => ({

@@ -7,7 +7,7 @@ import { deliveryDigest } from "./room-envelope.js";
 import { sessionTranscript } from "./room-session-transcript.js";
 
 /** Reads a held message back from its sender's session, or null when it cannot. */
-export type ReadHeldText = (sessionId: string, digest: string) => Promise<string | null>;
+export type ReadHeldMessage = (fromSessionId: string, digest: string) => Promise<string | null>;
 
 /** The digest a held delivery keeps of its sender's message. */
 export const heldDigest = (message: string): string => deliveryDigest(message);
@@ -25,7 +25,7 @@ export async function heldTextIn(
 }
 
 /** The held message read back from the sender's transcript. */
-export const readHeldText: ReadHeldText = async (sessionId, digest) => {
-  const items = await sessionTranscript(sessionId);
+export const readHeldMessage: ReadHeldMessage = async (fromSessionId, digest) => {
+  const items = await sessionTranscript(fromSessionId);
   return items === null ? null : heldTextIn(items, digest);
 };

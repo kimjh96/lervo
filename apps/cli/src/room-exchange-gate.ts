@@ -23,12 +23,12 @@ import type { ProgressEvidence } from "./room-progress-evidence.js";
 import { reasonOf } from "./room-routing-state.js";
 import type { RoomRoutingStore } from "./room-routing-store.js";
 import type { HeldPolicy, WaitedPorts } from "./room-waited-turns.js";
-import type { ReadHeldText } from "./room-held-text.js";
+import type { ReadHeldMessage } from "./room-held-text.js";
 
 /** Where loop detection reads the evidence of progress, and how held text is read back. */
 export interface ExchangePorts {
   readonly evidence?: ProgressEvidence;
-  readonly readHeld?: ReadHeldText;
+  readonly readHeld?: ReadHeldMessage;
 }
 import type { TeamAgent } from "./workspace-participants.js";
 
@@ -45,7 +45,7 @@ export class ExchangeGate {
   /** Why a conversation's held deliveries go, until its window next slides: a resume. */
   private readonly triggers = new Map<string, "owner" | "resume">();
   private evidence: ProgressEvidence | undefined;
-  private readHeld: ReadHeldText | undefined;
+  private readHeld: ReadHeldMessage | undefined;
   /** Evidence sources a conversation's last check could not read, for its loop's summary. */
   private readonly unread = new Map<string, readonly string[]>();
 
@@ -236,6 +236,8 @@ export class ExchangeGate {
     target: { agentId: string; reason: HeldKind },
     text: string,
     make: MakeHeld,
+    /** The session that spoke, whose transcript holds the message: never guessed from the agent. */
+    fromSession: string | undefined,
   ): { events: HostedDecodedEvent[]; deliveries: RoomDelivery[] } {
     const { workspaceId } = context;
     const events: HostedDecodedEvent[] = [];
@@ -253,7 +255,6 @@ export class ExchangeGate {
     if (reason === "window") this.budget.held(workspaceId, entry, target.reason !== "progress");
     const stop = stopping ? this.stop(context, reason as "loop" | "depth", streak) : undefined;
     const toSession = this.sessionOf(context, target.agentId);
-    const fromSession = this.sessionOf(context, self.agentId);
     const delivery = make();
     const coalesced = this.store.hold(
       delivery,
@@ -267,7 +268,7 @@ export class ExchangeGate {
         digest: heldDigest(text),
         fromAgentId: self.agentId,
         fromRole: self.roleName,
-        ...(fromSession === null ? {} : { fromSessionId: fromSession }),
+        ...(fromSession === undefined ? {} : { fromSessionId: fromSession }),
         kind: target.reason,
       },
       this.now(),

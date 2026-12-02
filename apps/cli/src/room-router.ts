@@ -315,10 +315,11 @@ export class RoomRouter {
       routed.deliveries.push(...this.unchecked(context, owner, ended?.text ?? null));
       if (ended === null) continue;
       const unseen = this.waited.unseen(sessionId);
-      const finished = this.closings.settle(
-        context,
-        unseen.size === 0 ? ended : { ...ended, unseen },
-      );
+      const finished = this.closings.settle(context, {
+        ...ended,
+        sessionId,
+        ...(unseen.size === 0 ? {} : { unseen }),
+      });
       if (finished instanceof Promise) routed.later.push(finished);
       else {
         routed.events.push(...finished.events);
@@ -368,7 +369,7 @@ export class RoomRouter {
       deliveries: [...owner, ...routed.deliveries],
     });
     if (late.ended === null) return withOwner(NOTHING());
-    const settled = this.closings.settle(context, late.ended);
+    const settled = this.closings.settle(context, { ...late.ended, sessionId });
     return settled instanceof Promise ? settled.then(withOwner) : withOwner(settled);
   }
 

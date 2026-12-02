@@ -29,7 +29,7 @@ export function coreLinkRooms(
       : {
           file: handlers.roomRouting,
           readTurn: handlers.readDeliveredTurn,
-          ...(handlers.readHeldText === undefined ? {} : { readHeld: handlers.readHeldText }),
+          ...(handlers.readHeldMessage === undefined ? {} : { readHeld: handlers.readHeldMessage }),
           ...(handlers.progressEvidence === undefined
             ? {}
             : { evidence: handlers.progressEvidence }),

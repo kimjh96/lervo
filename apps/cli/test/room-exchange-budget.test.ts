@@ -105,8 +105,9 @@ function host() {
       routing,
       {
         evidence,
-        readHeld: (_session, digest) =>
-          Promise.resolve(readable ? (transcripts.get(digest) ?? null) : null),
+        // Each session's transcript holds only what that session said.
+        readHeld: (session, digest) =>
+          Promise.resolve(readable ? (transcripts.get(`${session}\u0000${digest}`) ?? null) : null),
       },
     );
     for (const name of NAMES) room.know(`s-${name}`, context(name));
@@ -118,10 +119,11 @@ function host() {
     name: Name,
     text: string,
     startedBy?: string,
+    session = `s-${name}`,
   ): Promise<{ events: HostedDecodedEvent[]; deliveries: RoomDelivery[] }> => {
-    transcripts.set(deliveryDigest(text), text);
-    room.sent(`s-${name}`, startedBy, []);
-    const routed = room.observe(`s-${name}`, said(text));
+    transcripts.set(`${session}\u0000${deliveryDigest(text)}`, text);
+    room.sent(session, startedBy, []);
+    const routed = room.observe(session, said(text));
     const later = await Promise.all(routed.later);
     return {
       events: [...routed.events, ...later.flatMap((item) => item.events)],
@@ -210,6 +212,32 @@ describe("the exchange budget holds instead of dropping", () => {
         (item) => item.agentId,
       ),
     ).toEqual([id("noel")]);
+  });
+
+  it("reads a held message back from the session that spoke it, when its sender has two", async () => {
+    const h = host();
+    const first = await h.start();
+    await fillWindow(h, first.room, first.routing);
+    // Noel has a second session here, and the older one is the last on record: the message is
+    // in the transcript of the one that spoke.
+    const twoSessions = (name: Name): RoomContext => ({
+      ...context(name),
+      agentSessions: new Map([[id("noel"), ["s-noel-b", "s-noel"]]]),
+    });
+    first.room.know("s-noel-b", twoSessions("noel"));
+    // Noel's other session runs a turn, so guessing the sender's session would pick it.
+    first.room.sent("s-noel", undefined, []);
+    first.routing.made({ deliveryId: "wake_b", depth: 0, from: "Lervo", wake: true });
+    await h.turn(first.room, "noel", "@Haru the second session's request", "wake_b", "s-noel-b");
+    expect(first.routing.heldPending()[0]?.heldFor?.fromSessionId).toBe("s-noel-b");
+    await first.routing.sync();
+
+    const second = await h.start();
+    await second.room.restoreHeld();
+    h.clock.now += EXCHANGE_WINDOW_MS;
+    const [batch] = await second.room.releaseDue();
+    expect(batch?.text).toContain("From Noel (Core Engineer):\n@Haru the second session's request");
+    expect(h.recorded.some((event) => event.type === "room.mention.failed")).toBe(false);
   });
 
   it("tells the recipient, naming the sender, when a held message cannot be read back", async () => {
@@ -364,6 +392,7 @@ describe("loop detection per conversation", () => {
     const released = await room.releaseDue();
     // Orin's answer to Noel, and Noel's mention of Orin, each go as one batch.
     expect(released.map((item) => item.agentId).toSorted()).toEqual([id("noel"), id("orin")]);
+    expect(released[0]?.text).toContain("held while their loop was stopped and comes now.");
     expect(h.recorded).toContainEqual(
       expect.objectContaining({
         type: "room.exchange.released",

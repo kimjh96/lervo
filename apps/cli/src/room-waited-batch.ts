@@ -49,8 +49,8 @@ export function buildWaited(
   early: boolean,
   options: {
     readonly checkFailed?: boolean;
-    /** The exchange held every message, so the count line says so. */
-    readonly held?: boolean;
+    /** The exchange held every message, so the count line names why. */
+    readonly held?: WaitedBatch["held"];
     /** The older held messages past the recipient's bound, which the batch only counts. */
     readonly counted?: WaitedBatch["counted"];
   } = {},
@@ -100,7 +100,7 @@ export function buildWaited(
     checkedAtMs,
     recent: recent.filter((turn) => !words.has(turn.text.trim())),
     ...(early ? { early: true as const } : {}),
-    ...(options.held === true ? { held: true as const } : {}),
+    ...(options.held === undefined ? {} : { held: options.held }),
     ...(options.counted === undefined ? {} : { counted: options.counted }),
   });
   return { text, members: newestFirst.map((entry) => entry.item.delivery.deliveryId) };

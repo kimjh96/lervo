@@ -11,7 +11,7 @@ import type { RoomDelivery } from "./room-delivery.js";
 import { deliveryDigest, envelopeText } from "./room-envelope.js";
 import type { RoomExchange, Routed } from "./room-exchange.js";
 import type { HeldDelivery, HeldStore } from "./room-held.js";
-import { heldDigest, type ReadHeldText } from "./room-held-text.js";
+import { heldDigest, type ReadHeldMessage } from "./room-held-text.js";
 import type { RoomReceipt } from "./room-ledger.js";
 import { LERVO_SENDER, lervoTurn } from "./room-lervo-turn.js";
 import { type HeldFor, type PendingDelivery, reasonOf } from "./room-routing-state.js";
@@ -44,7 +44,7 @@ export type HeldUnreadable = (pending: PendingDelivery, held: HeldFor) => void;
 export interface WaitedPorts {
   readonly store: HeldStore;
   readonly policy: HeldPolicy;
-  readonly readHeld?: ReadHeldText | undefined;
+  readonly readHeld?: ReadHeldMessage | undefined;
   readonly unreadable?: HeldUnreadable;
 }
 
@@ -302,7 +302,14 @@ export class WaitedTurns {
       early,
       {
         checkFailed: failedFirst || failedJoined,
-        held: exchange.length === held.length,
+        // The count line names why they waited; a turn's running keeps its own words.
+        ...(exchange.length < held.length
+          ? {}
+          : {
+              held: exchange.some((entry) => reasonOfEntry(entry) !== "window")
+                ? ("loop" as const)
+                : ("window" as const),
+            }),
         ...(counted === undefined ? {} : { counted }),
       },
     );
