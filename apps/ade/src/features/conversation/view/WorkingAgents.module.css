@@ -1,16 +1,44 @@
 /* The working line's agents: one row at one height at any count. Its parts never wrap; what does
    not fit folds into the chip, which opens every agent's state above the line. */
-/* The row's width decides the narrow form, so the line reads the same in every engine. */
+/* The line's own width shows one of its three forms (Mira's `b2`, Yuna, final, 2026-12-02): full
+   at 600 px and wider, mid from 440 px, compact below. Nothing measures text. */
 .place {
   position: relative;
   min-width: 0;
+  container-type: inline-size;
+}
+
+.form {
+  display: none;
+  flex: 0 1 auto;
+  align-items: center;
+  min-width: 0;
+}
+
+@container (width >= 600px) {
+  .form[data-width="full"] {
+    display: flex;
+  }
+}
+
+@container (440px <= width < 600px) {
+  .form[data-width="mid"] {
+    display: flex;
+  }
+}
+
+@container (width < 440px) {
+  .form[data-width="compact"] {
+    display: flex;
+  }
 }
 
 .row {
   position: relative;
 }
 
-/* As tall as the chip's marks with or without them, so the row keeps one height at any count. */
+/* As tall as the chip's marks with or without them, so the row keeps one height at any count. The
+   backstop (Yuna): one line that hides what still overflows. */
 .row {
   display: flex;
   align-items: center;
@@ -40,22 +68,33 @@
   background: var(--color-status-working);
 }
 
+/* Every label ends in an ellipsis before the row would overflow, so a long tool name at a narrow
+   width never breaks the line (Yuna's backstop). */
+.works,
+.waits,
+.groups {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* An agent at work reads with the working line's sweeping light. */
 .works {
   composes: label from "../../../ui/WorkingLine.module.css";
-  flex: none;
 }
 
 /* An agent waiting on the owner reads in amber, with the amber dot, as its ring in the sidebar. */
 .waits {
-  display: inline-flex;
-  flex: none;
-  gap: var(--space-6);
-  align-items: center;
   color: var(--color-status-needs-you);
 }
 
+.waits > .attention {
+  margin-inline-end: var(--space-6);
+  vertical-align: middle;
+}
+
 .attention {
+  display: inline-block;
   flex: none;
   width: var(--size-dot-default);
   height: var(--size-dot-default);
@@ -64,12 +103,14 @@
 }
 
 .entry {
-  display: inline-flex;
-  flex: none;
+  display: flex;
+  flex: 0 1 auto;
   align-items: center;
+  min-width: 0;
 }
 
 .comma {
+  flex: none;
   margin-inline-end: var(--space-4);
   color: var(--color-text-tertiary);
 }
@@ -118,22 +159,8 @@
   transform: rotate(180deg);
 }
 
-/* Every stage laid out once, out of sight, so the row can show the first that fits. */
-.measure {
-  position: absolute;
-  inset-inline-start: 0;
-  visibility: hidden;
-  pointer-events: none;
-}
-
-.candidate {
-  display: flex;
-  align-items: center;
-  width: max-content;
-}
-
 .groups {
-  flex: none;
+  flex: 0 1 auto;
   margin-inline-start: var(--space-6);
   color: var(--color-text-tertiary);
 }

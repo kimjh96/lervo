@@ -44,6 +44,33 @@
   color: var(--color-text-secondary);
 }
 
+/* The part's words in the working line's three forms; the line's width shows one, as it does the
+   agents' (Mira's `b2`). The words end in an ellipsis before the row would overflow. */
+.label {
+  display: none;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@container (width >= 600px) {
+  .label[data-width="full"] {
+    display: block;
+  }
+}
+
+@container (440px <= width < 600px) {
+  .label[data-width="mid"] {
+    display: block;
+  }
+}
+
+@container (width < 440px) {
+  .label[data-width="compact"] {
+    display: block;
+  }
+}
+
 .caret {
   display: inline-grid;
   transition: transform var(--motion-duration-change) var(--motion-easing-standard);

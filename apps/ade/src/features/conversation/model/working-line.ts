@@ -43,19 +43,28 @@ export interface LineForm {
   readonly other: number;
 }
 
-/** How the background part reads: kinds, names alone, or a count (Mira's stage 0). */
+/** How the background part reads: its kinds, its names alone, or a count. */
 export type BackgroundForm = "full" | "names" | "count";
 
-/** One stage of the line: its agents' form, and the background part's, when it has one. */
-export interface LineStage {
-  readonly form: LineForm;
-  readonly background: BackgroundForm | null;
-}
+/**
+ * The line's three forms, by its own width (Mira's `b2`, Yuna, final, 2026-12-02): `full` at 600 px
+ * and wider, `mid` from 440 px, and `compact` below it.
+ */
+export type LineWidth = "full" | "mid" | "compact";
 
-/** How the line shows its agents: stages, fullest first, of which it shows the first that fits. */
-export interface LineShape {
-  readonly stages: readonly LineStage[];
-}
+export const LINE_WIDTHS: readonly LineWidth[] = ["full", "mid", "compact"];
+
+/** How the line shows its agents at each of its widths. */
+export type LineShape = Readonly<Record<LineWidth, LineForm>>;
+
+/** What each width allows: everyone named up to `everyone`, else `pinned` names and `groups` states. */
+const WIDTHS: Readonly<
+  Record<LineWidth, { readonly everyone: number; readonly pinned: number; readonly groups: number }>
+> = {
+  full: { everyone: 3, pinned: 3, groups: 3 },
+  mid: { everyone: 3, pinned: 2, groups: 1 },
+  compact: { everyone: 2, pinned: 1, groups: 0 },
+};
 
 /** How far forward an agent stands: the lead, then those waiting on the owner, then retries. */
 const rank = (agent: LineAgent): number =>
@@ -73,14 +82,18 @@ export function orderedAgents(agents: readonly LineAgent[]): LineAgent[] {
 /** The agents standing forward: the lead, those waiting on the owner, and those retrying. */
 export const pinned = (agent: LineAgent): boolean => rank(agent) < 3;
 
-/** The states of `agents` that work, largest first, ties in the order they first appear. */
-function groupsOf(agents: readonly LineAgent[]): LineGroup[] {
+/**
+ * The states of `agents` that work, largest first; ties in the order each state first appears in
+ * `rows`, the whole line.
+ */
+function groupsOf(agents: readonly LineAgent[], rows: readonly LineAgent[]): LineGroup[] {
   const counts = new Map<string, number>();
   for (const agent of agents)
     if (!agent.needsYou) counts.set(agent.group, (counts.get(agent.group) ?? 0) + 1);
+  const first = (group: string) => rows.findIndex((agent) => agent.group === group);
   return [...counts]
     .map(([group, count]) => ({ group, count }))
-    .sort((left, right) => right.count - left.count);
+    .sort((left, right) => right.count - left.count || first(left.group) - first(right.group));
 }
 
 /** A form naming `named`, with the chip of every other agent and `groups` counted after it. */
@@ -101,79 +114,61 @@ function form(
 }
 
 /**
- * Every form of the line, fullest first (Mira's option B, owner, 2026-12-02):
+ * The line's form at one width, by counts alone (Mira's option B, `b2`, owner and Yuna,
+ * 2026-12-02):
  *
- * 1. Three or fewer agents, all named.
- * 2. The agents standing forward named, and the rest in a chip followed by how many are in each
- *    state, largest first; then the smallest states folded into "N other", while the states shown
- *    still count at least as many agents as "other" does, since a count that explains less than half
- *    of the chip says nothing.
- * 3. The chip reading "N more" without the states.
- * 4. Names folded into the chip one at a time, retries first, then those waiting on the owner, with
- *    steps 2 and 3 again after each. The lead never folds.
+ * - `full`: everyone named while three or fewer work; past that, the agents standing forward named,
+ *   at most three, and the rest in a chip followed by at most three states, largest first. With more
+ *   states, the two largest show and "N other" counts the rest.
+ * - `mid`: everyone named up to three; past that, two names, and the chip with its largest state
+ *   and "N other".
+ * - `compact`: everyone named up to two; past that, the lead alone, and the chip reading "N more".
+ *
+ * The lead never folds into the chip, and a chip holding an agent waiting on the owner keeps the
+ * amber dot.
  */
-export function lineForms(rows: readonly LineAgent[]): LineForm[] {
-  const forms: LineForm[] = rows.length <= 3 ? [form(rows, rows, [], 0)] : [];
-  const forward = rows.filter(pinned);
-  // The order names fold in: the last retry first, then the last of those waiting on the owner.
-  const folding = [
-    ...forward.filter((agent) => agent.retrying && !agent.lead).reverse(),
-    ...forward.filter((agent) => agent.needsYou && !agent.lead).reverse(),
-  ];
-  for (let folded = 0; folded <= folding.length; folded += 1) {
-    const named = forward.filter((agent) => !folding.slice(0, folded).includes(agent));
-    const rest = rows.filter((agent) => !named.includes(agent));
-    if (rest.length === 0) continue;
-    const groups = groupsOf(rest);
-    for (let shown = groups.length; shown >= 1; shown -= 1) {
-      const kept = groups.slice(0, shown);
-      const other = groups.slice(shown).reduce((total, entry) => total + entry.count, 0);
-      if (kept.reduce((total, entry) => total + entry.count, 0) < other) break;
-      forms.push(form(rows, named, kept, other));
-    }
-    forms.push(form(rows, named, [], 0));
-  }
-  return forms;
+export function lineFormAt(rows: readonly LineAgent[], width: LineWidth): LineForm {
+  const allows = WIDTHS[width];
+  if (rows.length <= allows.everyone) return form(rows, rows, [], 0);
+  const named = rows.filter(pinned).slice(0, allows.pinned);
+  const rest = rows.filter((agent) => !named.includes(agent));
+  if (rest.length === 0 || allows.groups === 0) return form(rows, named, [], 0);
+  const groups = groupsOf(rest, rows);
+  // A chip of agents waiting on the owner alone has no state to count.
+  if (groups.length === 0) return form(rows, named, [], 0);
+  const shown =
+    groups.length <= allows.groups ? groups : groups.slice(0, Math.max(allows.groups - 1, 1));
+  const other = rest.length - shown.reduce((total, entry) => total + entry.count, 0);
+  return form(rows, named, shown, other);
 }
 
 /**
- * How the line shows its agents and the background part. Its stages run fullest first: the
- * background part shrinks first, from its kinds to its names to a count, and never goes (Mira's
- * stage 0); then the agents' forms follow, with the background as a count. The view shows the
- * first stage that fits the line's width. An agent the shown team does not name stays off the
- * line; when none is named, the lead's state reads alone, and nothing shows without a lead.
+ * How the line shows its agents at each width. An agent the shown team does not name stays off the
+ * line; when none is named, the lead's state reads alone, as before, and nothing shows without a
+ * lead unless work runs in the background.
  */
 export function lineShapeOf(agents: readonly LineAgent[], background = false): LineShape | null {
   const rows = orderedAgents(agents);
   const lead = agents.find((agent) => agent.lead);
-  const alone = (agent: LineAgent): LineForm => ({
-    alone: true,
-    named: [agent],
-    chip: null,
-    groups: [],
-    other: 0,
-  });
-  const forms =
-    rows.length === 0
-      ? lead === undefined
-        ? []
-        : [alone(lead)]
-      : rows.length === 1 && rows[0]?.lead === true
-        ? [alone(rows[0])]
-        : lineForms(rows);
-  // Work in the background shows alone too, while no agent is on the line.
-  if (forms.length === 0 && background) forms.push({ named: [], chip: null, groups: [], other: 0 });
-  const [first, ...rest] = forms;
-  if (first === undefined) return null;
-  const stages: LineStage[] = background
-    ? [
-        { form: first, background: "full" },
-        { form: first, background: "names" },
-        { form: first, background: "count" },
-        ...rest.map((each) => ({ form: each, background: "count" as const })),
-      ]
-    : forms.map((each) => ({ form: each, background: null }));
-  return { stages };
+  const only =
+    rows.length === 0 ? lead : rows.length === 1 && rows[0]?.lead === true ? rows[0] : undefined;
+  const at = (width: LineWidth): LineForm =>
+    only !== undefined
+      ? { alone: true, named: [only], chip: null, groups: [], other: 0 }
+      : rows.length > 0
+        ? lineFormAt(rows, width)
+        : { named: [], chip: null, groups: [], other: 0 };
+  if (rows.length === 0 && only === undefined && !background) return null;
+  return { full: at("full"), mid: at("mid"), compact: at("compact") };
+}
+
+/**
+ * How the background part reads at a width: who and what kinds when the line is full, who alone
+ * while two or fewer agents leave work in the middle form, and how many otherwise.
+ */
+export function backgroundFormAt(width: LineWidth, agents: number): BackgroundForm {
+  if (width === "full") return "full";
+  return width === "mid" && agents <= 2 ? "names" : "count";
 }
 
 /** When the turn at the end of `items` started: its latest message from the owner or an agent. */

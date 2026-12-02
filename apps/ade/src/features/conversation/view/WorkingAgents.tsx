@@ -14,7 +14,7 @@ import {
   type LineForm,
   type LineGroup,
   type LineShape,
-  type LineStage,
+  LINE_WIDTHS,
   orderedAgents,
   pinned,
 } from "../model/working-line";
@@ -26,17 +26,13 @@ const TICK_MS = 30_000;
 /** The most marks the chip shows. */
 const CHIP_MARKS = 3;
 
-/** The room a fuller stage needs beyond its width before the line steps back to it. */
-const STEP_BACK_PX = 24;
-
 /**
- * The working line's agents on one row at any count (Lervo ADE rooms, "The working line"). Every
- * stage is laid out once, out of sight, and the row shows the first that fits its width (Mira's
- * measured fold, Yuna, 2026-12-02). It measures with a `ResizeObserver` and fits again only when its
- * width or the words change, and it steps back to a fuller stage only with 24 px to spare, so it
- * never flips back and forth. The row never wraps and hides what overflows, so a measurement a
- * frame late never grows it. The chip that holds the agents the row does not name opens every
- * agent's state, in place above the line, so the conversation never moves.
+ * The working line's agents on one row at any count (Lervo ADE rooms, "The working line"). The row
+ * holds its three forms, and a container query on its own width shows one (Mira's `b2`, Yuna,
+ * final, 2026-12-02), so it never measures text. The row never wraps, each label ends in an ellipsis
+ * when a long tool name meets a narrow width, and the row hides what still overflows. The chip that
+ * holds the agents the row does not name opens every agent's state, in place above the line, so the
+ * conversation never moves.
  */
 export function WorkingAgents(props: {
   shape: LineShape;
@@ -53,114 +49,34 @@ export function WorkingAgents(props: {
     open,
     useCallback(() => setOpen(false), []),
   );
-  const { stages } = props.shape;
-  const [row, measured, index] = useFittedStage(stages.map(stageKey).join("|"));
-  const stage = stages[Math.min(index, stages.length - 1)];
+  const { shape, background } = props;
   const toggle = () => setOpen((opened) => !opened);
-  const background = props.background;
+  const turns = shape.full.named.length > 0 || shape.full.chip !== null;
   return (
     <div className={styles.place}>
-      <div ref={row} className={styles.row} role="status">
+      <div className={styles.row} role="status">
         <span className={styles.dot} aria-hidden="true" />
         <span ref={own} className={styles.own}>
-          {/* motion: Working status */}
-          {stage === undefined ? null : <Form form={stage.form} open={open} onToggle={toggle} />}
-        </span>
-        {/* motion: Working status */}
-        {background === null || stage === undefined || stage.background === null ? null : (
-          <BackgroundWork
-            line={background}
-            afterTurns={stage.form.named.length > 0 || stage.form.chip !== null}
-            form={stage.background}
-          />
-        )}
-        <span ref={measured} className={styles.measure} aria-hidden="true">
-          {stages.map((candidate) => (
-            <span key={stageKey(candidate)} className={styles.candidate}>
-              <span className={styles.dot} />
-              <Form form={candidate.form} open={false} onToggle={toggle} measuring />
-              {/* motion: Fixed parts */}
-              {background === null || candidate.background === null ? null : (
-                <BackgroundWork
-                  line={background}
-                  afterTurns={candidate.form.named.length > 0 || candidate.form.chip !== null}
-                  form={candidate.background}
-                  measuring
-                />
-              )}
+          {LINE_WIDTHS.map((width) => (
+            <span key={width} className={styles.form} data-width={width}>
+              <Form form={shape[width]} open={open} onToggle={toggle} />
             </span>
           ))}
         </span>
+        {/* motion: Working status */}
+        {background === null ? null : <BackgroundWork line={background} afterTurns={turns} />}
       </div>
       <div ref={list}>
         <Presence className={styles.above}>
-          {open && stage !== undefined && stage.form.chip !== null ? (
-            <AgentList agents={props.agents} />
-          ) : null}
+          {open && shape.full.chip !== null ? <AgentList agents={props.agents} /> : null}
         </Presence>
       </div>
     </div>
   );
 }
 
-/** A stage's words, which change only when what it shows changes. */
-const stageKey = (stage: LineStage): string =>
-  [
-    stage.form.named.map((agent) => `${agent.agentId}=${agent.activity}`).join(","),
-    stage.form.chip?.agents.length ?? "",
-    stage.form.groups.map((group) => `${group.group}${group.count}`).join(","),
-    stage.form.other,
-    stage.background ?? "",
-  ].join(";");
-
-/**
- * The index of the first stage that fits the row, fit again when the row's width or the stages'
- * words change. Stepping back to a fuller stage than the one shown takes 24 px beyond its width.
- */
-function useFittedStage(key: string) {
-  const row = useRef<HTMLDivElement>(null);
-  const measured = useRef<HTMLSpanElement>(null);
-  const [fit, setFit] = useState({ key, index: 0 });
-  useEffect(() => {
-    const line = row.current;
-    const shapes = measured.current;
-    if (line === null || shapes === null) return;
-    // The observer answers once it starts and again with each change, before the frame paints.
-    const observer = new ResizeObserver(() => {
-      const room = line.clientWidth;
-      const widths = [...shapes.children].map((each) => each.getBoundingClientRect().width);
-      setFit((last) => ({
-        key,
-        index: fittedStage(widths, room, last.key === key ? last.index : null),
-      }));
-    });
-    observer.observe(line);
-    observer.observe(shapes);
-    return () => observer.disconnect();
-  }, [key]);
-  return [row, measured, fit.key === key ? fit.index : 0] as const;
-}
-
-/**
- * The stage to show for stage `widths` in `room`: the first that fits, or the last when none does.
- * A stage fuller than the one `shown` takes 24 px beyond its width, so the line never flips.
- */
-export function fittedStage(widths: readonly number[], room: number, shown: number | null): number {
-  const fits = widths.findIndex((width) => width <= room + 0.5);
-  const first = fits === -1 ? Math.max(0, widths.length - 1) : fits;
-  if (shown === null || first >= shown) return first;
-  const roomy = widths.findIndex((width) => width + STEP_BACK_PX <= room);
-  return roomy === -1 || roomy > shown ? shown : roomy;
-}
-
 /** One form of the line: its names, then the chip and the states it counts. */
-function Form(props: {
-  form: LineForm;
-  open: boolean;
-  onToggle: () => void;
-  /** Laid out only to measure, never read or pressed. */
-  measuring?: boolean;
-}) {
+function Form(props: { form: LineForm; open: boolean; onToggle: () => void }) {
   const { form } = props;
   const lead = form.named[0];
   if (form.alone === true && lead !== undefined)
@@ -182,7 +98,6 @@ function Form(props: {
             more={form.groups.length === 0}
             open={props.open}
             onToggle={props.onToggle}
-            measuring={props.measuring === true}
           />
           <Groups groups={form.groups} other={form.other} />
         </>
@@ -249,13 +164,7 @@ function Named(props: { agents: readonly LineAgent[] }) {
   ));
 }
 
-function Chip(props: {
-  chip: LineChip;
-  more: boolean;
-  open: boolean;
-  onToggle: () => void;
-  measuring: boolean;
-}) {
+function Chip(props: { chip: LineChip; more: boolean; open: boolean; onToggle: () => void }) {
   const intl = useIntl();
   const known = useAgentStore((store) => store.agents);
   const marks = props.chip.agents
@@ -265,7 +174,6 @@ function Chip(props: {
   return (
     <button
       type="button"
-      tabIndex={props.measuring ? -1 : undefined}
       className={styles.chip}
       aria-expanded={props.open}
       aria-label={intl.formatMessage({ id: "conversation.working.open" })}

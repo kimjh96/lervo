@@ -75,18 +75,21 @@ describe("work left in the background", () => {
         },
       },
     ]);
-    const render = (afterTurns: boolean, form: "full" | "names" | "count") =>
+    // Each of the line's three forms, marked "|width:", as the line's width shows one.
+    const render = (afterTurns: boolean) =>
       renderToStaticMarkup(
         createElement(
           IntlProvider,
           { locale: "en", messages: everyMessage },
-          createElement(BackgroundWork, { line: line!, afterTurns, form }),
+          createElement(BackgroundWork, { line: line!, afterTurns }),
         ),
-      ).replace(/<[^>]+>/gu, "");
-    expect(render(false, "full")).toBe("Haru · In background: 1 command, 2 subagents");
-    expect(render(true, "full")).toBe("·Haru · In background: 1 command, 2 subagents");
-    expect(render(false, "names")).toBe("Haru · In background");
-    expect(render(false, "count")).toBe("1 in background");
+      )
+        .replace(/<span[^>]*data-width="(\w+)"[^>]*>/gu, "|$1:")
+        .replace(/<[^>]+>/gu, "");
+    expect(render(false)).toBe(
+      "|full:Haru · In background: 1 command, 2 subagents|mid:Haru · In background|compact:1 in background",
+    );
+    expect(render(true)).toMatch(/^·\|full:Haru · In background: 1 command, 2 subagents\|/u);
   });
 });
 
