@@ -21,3 +21,8 @@ if (process.env.LERVO_USER_CAPABILITY_ROOT === undefined) {
     resolve(tmpdir(), "lervo-test-user-capabilities-"),
   );
 }
+// A hosted agent's session names its agent and conversation in the environment. A test run there
+// would act as that agent in its own fixture, which does not know it: hiring in a new repository
+// then failed only in an agent's session, never in CI. A test that needs an identity sets its own.
+delete process.env.LERVO_AGENT_ID;
+delete process.env.LERVO_CONVERSATION_ID;
