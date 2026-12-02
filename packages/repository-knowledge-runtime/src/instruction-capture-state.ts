@@ -35,12 +35,17 @@ const MAXIMUM_STATE_BYTES = 256 * 1024;
  * settled choice the owner stated, for Lervo to record in canonical documents.
  * `cross_check_disagreement`: a captured rule the independent cross-check rejected.
  * `owner_words_unmatched`: a rule an agent submitted that the owner's words did not confirm
- * (`instruction-capture-held-rule.ts`). `rule_needs_clarification`: written only before ADR-0561, read so older state still projects.
+ * (`instruction-capture-held-rule.ts`). `owner_turn_not_captured`: messages whose words could not be
+ * taken as the owner's (`instruction-capture-uncaptured.ts`). `rule_needs_clarification`: written only before ADR-0561, read so older state still projects.
  */
 export interface HeldCapture {
   captureId: string;
   kind:
-    "decision" | "cross_check_disagreement" | "owner_words_unmatched" | "rule_needs_clarification";
+    | "decision"
+    | "cross_check_disagreement"
+    | "owner_words_unmatched"
+    | "owner_turn_not_captured"
+    | "rule_needs_clarification";
   source: InstructionCaptureSurface;
   title: string;
   statement: string;

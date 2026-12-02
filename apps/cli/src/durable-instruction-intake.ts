@@ -4,10 +4,12 @@ import {
   createDurableInstructionPlan,
   durableInstructionCatalogDigest,
   durableInstructionIsOwnerWording,
+  replacedRuleTexts,
   sha256,
   storeDurableInstructionCandidate,
   type DurableInstructionCandidateInspection,
   type GroundedDurableInstruction,
+  type ReplacedRuleText,
 } from "@lervo/repository-knowledge";
 import {
   clearHeldOwnerRules,
@@ -135,27 +137,38 @@ async function queueForBackground(input: {
     : { ...EMPTY, status: "queued", reasonIds: input.reasonIds, captureId: queued.captureId };
 }
 
-/** Owner wording needs no model check; a restatement needs an independent agreeing check. */
+/**
+ * Owner wording that replaces nothing needs no model check; anything else needs an independent
+ * agreeing check. The check sees the quoted sentences and what can change their meaning. Only when
+ * it says the rest could matter too does it see the whole turn.
+ */
 async function checkFidelity(input: {
   provider: "codex" | "claude";
   owner: OwnerRuleWords;
   instruction: GroundedDurableInstruction;
+  replaces: readonly ReplacedRuleText[];
   services: IntakeServices;
 }): Promise<{ fidelity: "owner_wording" | "cross_checked" } | { reasonId: string }> {
+  const { owner } = input;
   if (
-    durableInstructionIsOwnerWording({
-      ownerText: input.owner.text,
-      instruction: input.instruction,
-    })
+    input.replaces.length === 0 &&
+    durableInstructionIsOwnerWording({ ownerText: owner.text, instruction: input.instruction })
   )
     return { fidelity: "owner_wording" };
-  try {
-    const verdict = await input.services.crossCheckDurableInstruction({
+  const ask = (ownerText: string, ownerTextOmitted: boolean) =>
+    input.services.crossCheckDurableInstruction({
       provider: input.provider,
-      ownerText: input.owner.text,
-      precedingAgentTurn: input.owner.precedingAgentTurn,
+      ownerText,
+      ownerTextOmitted,
+      precedingAgentTurn: owner.precedingAgentTurn,
+      ...(owner.quotes.length === 0 ? {} : { ownerQuotes: owner.quotes }),
       instruction: input.instruction,
+      replaces: input.replaces,
     });
+  try {
+    let verdict = await ask(owner.excerpt ?? owner.text, owner.excerpt !== null);
+    if (verdict.verdict === "unclear" && owner.excerpt !== null)
+      verdict = await ask(owner.text, false);
     return verdict.verdict === "agree"
       ? { fidelity: "cross_checked" }
       : { reasonId: "cross_check_disagreed" };
@@ -235,6 +248,10 @@ export async function intakeDurableInstruction(input: {
       provider: input.provider,
       owner: input.owner,
       instruction: grounding.durableInstruction,
+      replaces: replacedRuleTexts(
+        plan.replacedPaths,
+        catalog.semanticCatalog.canonicalInstructions.entries,
+      ),
       services: input.services,
     });
     if ("reasonId" in fidelity) {

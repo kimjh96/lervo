@@ -22,6 +22,10 @@ import {
   readInstructionCaptureState,
   type HeldCapture,
 } from "./instruction-capture-state.js";
+import {
+  readUncapturedOwnerTurns,
+  removeUncapturedOwnerTurn,
+} from "./instruction-capture-uncaptured.js";
 
 const HELD_ROOT = `${INSTRUCTION_CAPTURE_ROOT}/held-rules`;
 const NAME = /^kcap_[a-f0-9]{24}\.json$/u;
@@ -125,17 +129,19 @@ const uncheckedRequest = (capture: QueuedInstructionCapture): boolean =>
 
 /**
  * Everything capture holds and has not stored, oldest first: what cycles hold, unconfirmed rules,
- * and requests an earlier release queued without checking the owner's words.
+ * messages not taken as the owner's words, and requests an earlier release queued without checking the owner's words.
  */
 export async function readHeldCaptures(root: string): Promise<HeldCapture[]> {
-  const [state, rules, queued] = await Promise.all([
+  const [state, rules, uncaptured, queued] = await Promise.all([
     readInstructionCaptureState(root),
     heldRules(root),
+    readUncapturedOwnerTurns(root),
     listQueuedInstructionCaptures(root),
   ]);
   return [
     ...state.held,
     ...rules,
+    ...uncaptured,
     ...queued.filter(uncheckedRequest).map((capture): HeldCapture => ({
       captureId: capture.captureId,
       kind: "owner_words_unmatched",
@@ -160,6 +166,7 @@ export async function dismissHeldCapture(
     await rm(resolve(root, HELD_ROOT, `${captureId}.json`), { force: true });
     return true;
   }
+  if (await removeUncapturedOwnerTurn(root, captureId)) return true;
   if (
     (await listQueuedInstructionCaptures(root)).some(
       (capture) => capture.captureId === captureId && uncheckedRequest(capture),

@@ -1,11 +1,11 @@
 import {
   listDurableInstructionCandidates,
+  ownerPartOfPrompt,
   parseInstructionCaptureAssessment,
   scanConfiguredRepositoryKnowledge,
   inspectDurableInstructionCatalog,
   stableId,
   type DurableInstructionCatalogInspection,
-  roomDeliveredTurn,
 } from "@lervo/repository-knowledge";
 import { holdOwnerRule } from "./instruction-capture-held-rule.js";
 import { settleInstructionCapture } from "./instruction-capture-settlement.js";
@@ -23,6 +23,7 @@ import {
   INSTRUCTION_CAPTURE_EVENT_SCHEMA_VERSION,
 } from "./instruction-capture-events.js";
 import {
+  listAssessableInstructionCaptures,
   listQueuedInstructionCaptures,
   pruneInstructionCaptureQueue,
   renewQueuedInstructionCapture,
@@ -83,20 +84,14 @@ async function pendingOwnerRules(
 }
 
 /**
- * The queued turns a cycle may assess: only what the owner wrote. A message an agent sent, queued
- * by a release that took every prompt for the owner's, is removed. A retained request an agent
- * submitted before its words were checked against the owner's stays, unassessed.
+ * The queued turns to assess; a message an agent sent, which an earlier release queued, goes. A cycle
+ * skips a turn assessed before, but never a submitted rule: submitting it again is on purpose.
  */
 async function assessableCaptures(root: string): Promise<QueuedInstructionCapture[]> {
-  const queued = await listQueuedInstructionCaptures(root);
-  for (const capture of queued)
-    if (roomDeliveredTurn(capture.ownerTurn))
+  for (const capture of await listQueuedInstructionCaptures(root))
+    if (ownerPartOfPrompt(capture.ownerTurn).delivered)
       await removeQueuedInstructionCapture(root, capture.captureId);
-  return queued.filter(
-    (capture) =>
-      !roomDeliveredTurn(capture.ownerTurn) &&
-      (capture.retained !== true || capture.ownerVerified === true),
-  );
+  return listAssessableInstructionCaptures(root);
 }
 
 /**
@@ -158,7 +153,7 @@ export async function runInstructionCaptureCycle(
   let deferred: string | null = null;
   let attempted = 0;
   for (const capture of queue) {
-    if (assessed.has(capture.captureId)) {
+    if (assessed.has(capture.captureId) && capture.retained !== true) {
       await removeQueuedInstructionCapture(root, capture.captureId);
       continue;
     }

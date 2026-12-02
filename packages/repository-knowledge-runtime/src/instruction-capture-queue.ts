@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import {
   MAXIMUM_CAPTURED_AGENT_TURN_BYTES,
   MAXIMUM_CAPTURED_OWNER_TURN_BYTES,
+  ownerPartOfPrompt,
   sha256,
   stableId,
   type InstructionCaptureSurface,
@@ -162,6 +163,9 @@ export async function enqueueInstructionCapture(input: {
     promptDigest,
     precedingDigest: precedingAgentTurn === null ? null : sha256(precedingAgentTurn),
     conversationEventId: conversation?.conversationEventId ?? null,
+    // A submitted rule is its own record: the same words, captured and assessed as an ordinary turn,
+    // never stand for it.
+    ...(input.retained === true ? { submitted: input.proposedRule ?? null } : {}),
     // The same words typed in the owner's terminal and in an agent's session are two turns.
     ...(input.addressedAgentId == null ? {} : { addressedAgentId: input.addressedAgentId }),
   });
@@ -226,6 +230,25 @@ export async function listQueuedInstructionCaptures(
       left.enqueuedAt.localeCompare(right.enqueuedAt) ||
       left.captureId.localeCompare(right.captureId),
   );
+}
+
+/**
+ * Whether a cycle may assess a queued turn: only what the owner wrote. A message an agent sent was
+ * queued by a release that took every prompt for the owner's. A retained request without
+ * `ownerVerified` was submitted before its words were checked against the owner's.
+ */
+function assessable(capture: QueuedInstructionCapture): boolean {
+  return (
+    !ownerPartOfPrompt(capture.ownerTurn).delivered &&
+    (capture.retained !== true || capture.ownerVerified === true)
+  );
+}
+
+/** The queued turns a cycle may assess; what asks for a cycle counts only these. */
+export async function listAssessableInstructionCaptures(
+  root: string,
+): Promise<QueuedInstructionCapture[]> {
+  return (await listQueuedInstructionCaptures(root)).filter(assessable);
 }
 
 export async function removeQueuedInstructionCapture(

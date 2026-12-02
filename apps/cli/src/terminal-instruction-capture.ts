@@ -1,8 +1,13 @@
-import { roomDeliveredTurn, type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
+import {
+  MAXIMUM_CAPTURED_OWNER_TURN_BYTES,
+  ownerPartOfPrompt,
+  type TerminalIntegrationProvider,
+} from "@lervo/repository-knowledge";
 import {
   requestKnowledgeResidentCycle,
   enqueueInstructionCapture,
-  listQueuedInstructionCaptures,
+  listAssessableInstructionCaptures,
+  noteUncapturedOwnerTurn,
   readPrecedingAgentTurn,
   recordOwnerTurn,
   recordPrecedingAgentTurn,
@@ -16,7 +21,8 @@ import type { TerminalWorkspaceBinding } from "./terminal-workspace-lifecycle.js
  * agent reply that preceded it, for the knowledge resident; it never calls a provider, never
  * classifies text, and never writes an event. Sessions bound to an assignment workspace are
  * excluded because their prompts come from Lervo or another agent, not from the owner, and so is a
- * message another agent or Lervo delivered to the session's conversation.
+ * message another agent or Lervo delivered to the session's conversation. Of a prompt that quotes
+ * such a message, only the owner's part is queued.
  */
 export async function queueTerminalOwnerTurn(input: {
   root: string;
@@ -26,7 +32,14 @@ export async function queueTerminalOwnerTurn(input: {
   workspaceBinding: TerminalWorkspaceBinding | null;
   now: Date;
 }): Promise<boolean> {
-  if (input.workspaceBinding !== null || roomDeliveredTurn(input.prompt)) return false;
+  if (input.workspaceBinding !== null) return false;
+  const { words, unclear } = ownerPartOfPrompt(input.prompt);
+  if (unclear) await noteUncapturedOwnerTurn(input.root, "owner_words_unclear", input.now);
+  if (words === null) return false;
+  if (Buffer.byteLength(words) > MAXIMUM_CAPTURED_OWNER_TURN_BYTES) {
+    await noteUncapturedOwnerTurn(input.root, "owner_turn_too_large", input.now);
+    return false;
+  }
   const precedingAgentTurn = await readPrecedingAgentTurn({
     repositoryRoot: input.root,
     provider: input.provider,
@@ -34,7 +47,7 @@ export async function queueTerminalOwnerTurn(input: {
     now: input.now,
   });
   await recordOwnerTurn(input.root, {
-    turn: input.prompt,
+    turn: words,
     precedingAgentTurn,
     now: input.now,
   });
@@ -45,7 +58,7 @@ export async function queueTerminalOwnerTurn(input: {
     repositoryRoot: input.root,
     source: "terminal_prompt",
     provider: input.provider,
-    ownerTurn: input.prompt,
+    ownerTurn: words,
     precedingAgentTurn,
     addressedAgentId: agent?.status === "agent" ? agent.agent.agentId : null,
     now: input.now,
@@ -75,5 +88,5 @@ export async function settleTerminalAgentTurn(input: {
     agentTurn: input.lastAssistantMessage ?? null,
     now: input.now,
   });
-  return { capturePending: (await listQueuedInstructionCaptures(input.root)).length > 0 };
+  return { capturePending: (await listAssessableInstructionCaptures(input.root)).length > 0 };
 }

@@ -17,16 +17,18 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { ConvergenceOwnerVerdict } from "../src/convergence-owner-verdict.js";
 import {
   enqueueInstructionCapture,
+  listAssessableInstructionCaptures,
   listQueuedInstructionCaptures,
   INSTRUCTION_CAPTURE_QUEUE_ROOT,
 } from "../src/instruction-capture-queue.js";
-import { readHeldCaptures } from "../src/instruction-capture-held-rule.js";
+import { dismissHeldCapture, readHeldCaptures } from "../src/instruction-capture-held-rule.js";
 import { runInstructionCaptureCycle } from "../src/instruction-capture-stage.js";
 import {
   MAXIMUM_CAPTURE_TOKENS_PER_DAY,
   readInstructionCaptureState,
   writeInstructionCaptureState,
 } from "../src/instruction-capture-state.js";
+import { nonOwnerCapturePending } from "../src/non-owner-cycle.js";
 import { writeConvergenceOwnerFence } from "../src/convergence-owner-fence.js";
 import { CONVERGENCE_OWNER_HOST_PATH } from "../src/convergence-owner-host.js";
 import {
@@ -568,9 +570,32 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
     expect(ledger.items.get(claimed.itemId)?.state).toBe("open");
   });
 
+  it("checks a rule that is only a piece of what the owner said", async () => {
+    const f = await captureFixture();
+    const ownerTurn = "Do not publish knowledge as pull requests.";
+    await f.plan([
+      {
+        ownerTurn,
+        crossCheck: "disagree",
+        response: {
+          schemaVersion: 1,
+          captureClass: "durable_instruction",
+          durableInstruction: canonicalRule("Publish", "publish knowledge as pull requests."),
+          decision: null,
+          reasonIds: [],
+        },
+      },
+    ]);
+    await f.enqueue({ ownerTurn });
+    expect(await f.cycle()).toMatchObject({ instructionCandidateCount: 0 });
+    expect(
+      (await f.calls()).filter((call) => call.task === "durable_instruction_cross_check"),
+    ).toHaveLength(1);
+  });
+
   it("stores a rule in the owner's own words without a model cross-check", async () => {
     const f = await captureFixture();
-    const ownerTurn = "From now on: Keep both hosts writable. Thanks.";
+    const ownerTurn = "Keep both hosts writable.";
     await f.plan([
       {
         ownerTurn,
@@ -597,7 +622,7 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
   it("assesses no message an agent sent, queued before capture skipped them", async () => {
     const f = await captureFixture();
     const ownerTurn =
-      "[Lervo room] From Yuna (Product Owner):\nAlways publish knowledge as pull requests.";
+      "[Lervo room] From Yuna (Product Owner):\nAlways publish knowledge as pull requests.\n\n[Lervo room] Answer here; your answer returns to Yuna.";
     await f.plan([
       {
         ownerTurn,
@@ -619,6 +644,47 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
     expect(await f.calls()).toEqual([]);
     expect(await listQueuedInstructionCaptures(f.root)).toEqual([]);
     expect(await listDurableInstructionCandidates(f.root)).toEqual([]);
+  });
+
+  it("keeps a submitted rule apart from the same words captured and assessed before", async () => {
+    const f = await captureFixture();
+    const ownerTurn = "권장대로해";
+    const response = {
+      schemaVersion: 1,
+      captureClass: "none",
+      durableInstruction: none,
+      decision: null,
+      reasonIds: [],
+    };
+    await f.plan([{ ownerTurn, response }]);
+    const submit = (title: string) =>
+      enqueueInstructionCapture({
+        repositoryRoot: f.root,
+        source: "terminal_prompt",
+        provider: "claude",
+        ownerTurn,
+        precedingAgentTurn: null,
+        retained: true,
+        proposedRule: { title, statement: "The sidebar hides them." },
+        now: new Date("2026-11-02T00:00:00.000Z"),
+      });
+    const captured = await f.enqueue({ ownerTurn });
+    await f.cycle(new Date("2026-11-02T00:01:00.000Z"));
+    const submitted = await submit("Hide maintenance agents");
+    expect(submitted.status).toBe("queued");
+    expect(submitted).not.toMatchObject({
+      captureId: captured.status === "skipped" ? "" : captured.captureId,
+    });
+    await f.cycle(new Date("2026-11-02T00:20:00.000Z"));
+    expect((await readHeldCaptures(f.root)).map((entry) => entry.title)).toEqual([
+      "Hide maintenance agents",
+    ]);
+    // Submitted again after it was settled, and cleared meanwhile, it is held again.
+    for (const entry of await readHeldCaptures(f.root))
+      await dismissHeldCapture(f.root, entry.captureId, new Date());
+    expect((await submit("Hide maintenance agents")).status).toBe("queued");
+    await f.cycle(new Date("2026-11-02T00:40:00.000Z"));
+    expect(await readHeldCaptures(f.root)).toHaveLength(1);
   });
 
   it("leaves a retained request no one checked against the owner's words unassessed", async () => {
@@ -649,6 +715,9 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
     expect(await readHeldCaptures(f.root)).toMatchObject([
       { captureId: queued.captureId, reasonIds: ["submitted_before_owner_words_check"] },
     ]);
+    // Work no cycle can do starts none.
+    expect(await listAssessableInstructionCaptures(f.root)).toEqual([]);
+    expect(await nonOwnerCapturePending(f.root)).toBe(false);
   });
 
   it("holds a retained rule visibly when the owner's words alone state no rule", async () => {

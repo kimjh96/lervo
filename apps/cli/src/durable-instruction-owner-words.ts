@@ -1,14 +1,20 @@
 // Whose words an owner rule is checked against. An agent submits most rules, so its request is
 // never taken as the owner's words: it quotes the owner, and the quote must be in a turn the owner
 // wrote. Only a person at an interactive terminal states a rule without quoting one.
+import { ownerWordsExcerpt } from "@lervo/repository-knowledge";
 import { findOwnerTurns } from "@lervo/repository-knowledge-runtime";
 
 import type { TerminalConfirmation } from "./terminal-confirmation.js";
 
 /** The owner's words a rule is compared with, and the agent reply they answered. */
 export interface OwnerRuleWords {
+  /** The owner's turns in full. */
   text: string;
   precedingAgentTurn: string | null;
+  /** The sentences an agent quoted; none when a person stated the rule at a terminal. */
+  quotes: readonly string[];
+  /** What a check is given of the turns, when that is less than all of it. */
+  excerpt: string | null;
 }
 
 export type OwnerRuleSource =
@@ -41,19 +47,26 @@ export async function resolveOwnerRuleSource(input: {
 }): Promise<OwnerRuleSource> {
   if (input.ownerWords.length > 0) {
     const turns = await findOwnerTurns(input.repositoryRoot, input.ownerWords, input.now);
-    return turns === null
-      ? { status: "refused", reasonId: "owner_words_not_found" }
-      : {
-          status: "owner",
-          words: {
-            text: turns.map((turn) => turn.turn).join("\n\n"),
-            precedingAgentTurn: turns.at(-1)!.precedingAgentTurn,
-          },
-        };
+    if (turns === null) return { status: "refused", reasonId: "owner_words_not_found" };
+    const excerpts = turns.map((turn) => ownerWordsExcerpt(turn.turn, input.ownerWords));
+    return {
+      status: "owner",
+      words: {
+        text: turns.map((turn) => turn.turn).join("\n\n"),
+        precedingAgentTurn: turns.at(-1)!.precedingAgentTurn,
+        quotes: input.ownerWords,
+        excerpt: excerpts.some((excerpt) => excerpt.omitted)
+          ? excerpts.map((excerpt) => excerpt.text).join("\n\n")
+          : null,
+      },
+    };
   }
   const answer = await input.confirm("Record this request as your own rule? Type yes to confirm: ");
   if (answer === true)
-    return { status: "owner", words: { text: input.request, precedingAgentTurn: null } };
+    return {
+      status: "owner",
+      words: { text: input.request, precedingAgentTurn: null, quotes: [], excerpt: null },
+    };
   if (answer === false) throw new Error("The rule was not confirmed. Nothing was stored.");
   return { status: "refused", reasonId: "owner_words_missing" };
 }

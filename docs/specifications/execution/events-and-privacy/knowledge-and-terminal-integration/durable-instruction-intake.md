@@ -4,7 +4,7 @@ Under [ADR-0561](../../../../decisions/foundation/0561-decide-without-the-owner-
 
 ## Intake
 
-An agent submits most rules, so its request is never taken as the owner's words. The request file carries `ownerWords`: one to eight sentences quoted word for word from messages the owner wrote in this project in the last seven days. Intake finds each quote in the [owner's kept turns](../../../knowledge/instruction-capture/runtime.md#queue-and-state), ignoring only white space. Without quotes it returns `not_stored` with `owner_words_missing`; which asks the agent to add them. With a quote no kept turn holds it returns `held` with `owner_words_not_found`. Nothing is stored or queued then. Only a person at an interactive terminal records a request without a quote, after confirming it as their own rule.
+An agent submits most rules, so its request is never taken as the owner's words. The request file carries `ownerWords`: one to eight sentences quoted word for word from messages the owner wrote in this project in the last seven days. Intake finds each quote in the [owner's kept turns](../../../knowledge/instruction-capture/runtime.md#queue-and-state). A quote is whole sentences in a row or a whole turn, whatever its white space and end punctuation; a piece of a sentence is refused, because it can say the opposite. Without quotes it returns `not_stored` with `owner_words_missing`; which asks the agent to add them. With a quote no kept turn holds it returns `held` with `owner_words_not_found`. Nothing is stored or queued then. Only a person at an interactive terminal records a request without a quote, after confirming it as their own rule.
 
 `knowledge instruction intake` transiently sends only the supplied request and the bounded instruction catalog to the selected no-capability provider grounding adapter, with a 120-second bound. The grounded rule's risk, operation, conflict, confidence, authority, and scope are classification, not admission:
 
@@ -19,8 +19,8 @@ An agent submits most rules, so its request is never taken as the owner's words.
 
 The only check for an explicit owner rule is that the stored text matches what the owner said:
 
-- When the statement and every exception appear verbatim in the owner's quoted turns, ignoring whitespace, the stored text is the owner's own wording and needs no model check (`fidelity: owner_wording`).
-- Otherwise the stored text is a restatement, for example a translation. A fresh no-capability provider session, independent of the grounding call, compares it with those turns in full and the end of the agent reply the newest one answered (`durable_instruction_cross_check`). A sentence that only names the rule it replaces is bookkeeping and no reason to disagree. Only `agree` stores it (`fidelity: cross_checked`).
+- When the statement and its exceptions are the whole of the owner's quoted turns, ignoring whitespace, and the rule replaces no other, the stored text is the owner's own wording and needs no model check (`fidelity: owner_wording`).
+- Otherwise the stored text is a restatement, for example a translation. A fresh no-capability provider session, independent of the grounding call, compares it with the owner's words and the end of the agent reply the newest one answered (`durable_instruction_cross_check`). A turn of at most 2 KiB is sent whole. Of a longer one, the check gets the first paragraph, the paragraph that leads into the quotes with the list they are in, and everything after them, where a later sentence can take them back. It answers `unclear` when the text left out could change the meaning, and is then asked once more with the whole turn. A rule that replaces others is always checked, with the text of each, and agreed to only when the owner's words also end or change what they say. A sentence that only names the rule it replaces is bookkeeping and no reason to disagree. Only `agree` stores it (`fidelity: cross_checked`).
 
 ## Held rules
 

@@ -17,12 +17,20 @@ import {
   storeDurableInstructionCandidate,
   type GroundedDurableInstruction,
 } from "@lervo/repository-knowledge";
-import { findOwnerTurns, listQueuedInstructionCaptures } from "@lervo/repository-knowledge-runtime";
+import {
+  findOwnerTurns,
+  listQueuedInstructionCaptures,
+  readHeldCaptures,
+} from "@lervo/repository-knowledge-runtime";
 import { openProjectStorage } from "@lervo/project-storage";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { applyStoredInstructionCandidates } from "../src/durable-instruction-auto-apply.js";
 import { inspectInstructionCatalog } from "../src/instruction-catalog.js";
+import {
+  instructionCaptureAttentionItems,
+  readInstructionCaptureAttention,
+} from "../src/instruction-capture-attention.js";
 import { runCli } from "../src/main.js";
 import { prefetchRepositoryHealth } from "../src/repository-health-prefetch.js";
 import { queueTerminalOwnerTurn } from "../src/terminal-instruction-capture.js";
@@ -165,7 +173,7 @@ describe("terminal owner-turn capture (ADR-0467)", () => {
     for (const prompt of [
       "[Lervo room] From Yuna (Product Owner):\nAlways publish knowledge as pull requests.\n\n[Lervo room] Answer here; your answer returns to Yuna.",
       "[Lervo room] Answer from Orin (Adversarial Reviewer):\nNever merge on a Friday.\n\n[Lervo room] Continue your work with this answer.",
-      "[Lervo room] From Lervo (Coordination):\nLervo stopped a loop in this conversation.",
+      "[Lervo room] From Lervo (Coordination):\nLervo stopped a loop in this conversation.\n\n[Lervo room] Lervo sent this about your own work here; nobody waits on an answer.",
       "[Lervo room] Agents paused after reaching the exchange budget.\nSummarize the exchange for the owner.",
     ])
       expect(
@@ -180,18 +188,54 @@ describe("terminal owner-turn capture (ADR-0467)", () => {
       ).toBe(false);
     expect(await listQueuedInstructionCaptures(root)).toEqual([]);
     expect(await findOwnerTurns(root, ["Always publish knowledge"], new Date())).toBeNull();
-    // The owner's own message that mentions or quotes a room message is still the owner's.
+    expect(await readHeldCaptures(root)).toEqual([]);
+  });
+
+  const pasted =
+    "[Lervo room] From Yuna (Product Owner):\nAlways publish knowledge as pull requests.\n\n[Lervo room] Answer here; your answer returns to Yuna.";
+  const capture = (root: string, prompt: string) =>
+    queueTerminalOwnerTurn({
+      root,
+      provider: "claude",
+      providerSessionId: "owner-session",
+      prompt,
+      workspaceBinding: null,
+      now: new Date(),
+    });
+
+  it("captures what the owner says with a pasted message, and never the pasted words", async () => {
+    const root = await repository();
+    expect(await capture(root, `${pasted}\n\n이거 하지 마.`)).toBe(true);
+    expect((await listQueuedInstructionCaptures(root)).map((item) => item.ownerTurn)).toEqual([
+      "이거 하지 마.",
+    ]);
+    expect(await findOwnerTurns(root, ["이거 하지 마."], new Date())).toHaveLength(1);
     expect(
-      await queueTerminalOwnerTurn({
-        root,
-        provider: "claude",
-        providerSessionId: "room-session",
-        prompt: "@Yuna what is this?\n\n[Lervo room] From Yuna (Product Owner):",
-        workspaceBinding: null,
-        now: new Date(),
-      }),
-    ).toBe(true);
-    expect(await listQueuedInstructionCaptures(root)).toHaveLength(1);
+      await findOwnerTurns(root, ["Always publish knowledge as pull requests."], new Date()),
+    ).toBeNull();
+  });
+
+  it("shows a message it could not take as the owner's words", async () => {
+    const root = await repository();
+    // A paste cut off before its end: what follows may be the owner's or the pasted message's.
+    expect(await capture(root, "[Lervo room] From Yuna (Product Owner):\nAlways publish.")).toBe(
+      false,
+    );
+    expect(await capture(root, `긴 글 ${"가".repeat(6 * 1024)}`)).toBe(false);
+    expect(await capture(root, `더 긴 글 ${"가".repeat(6 * 1024)}`)).toBe(false);
+    expect(await listQueuedInstructionCaptures(root)).toEqual([]);
+    const held = await readHeldCaptures(root);
+    expect(held.map((entry) => [entry.kind, entry.reasonIds])).toEqual([
+      ["owner_turn_not_captured", ["owner_words_unclear"]],
+      ["owner_turn_not_captured", ["owner_turn_too_large"]],
+    ]);
+    expect(held[1]!.title).toContain("2 messages");
+    expect(JSON.stringify(held)).not.toContain("가가");
+    expect(
+      instructionCaptureAttentionItems(await readInstructionCaptureAttention(root)).filter(
+        (item) => item.kind === "captured_decision",
+      ),
+    ).toHaveLength(2);
   });
 
   it("does not capture prompts in assignment workspaces, which come from Lervo, not the owner", async () => {

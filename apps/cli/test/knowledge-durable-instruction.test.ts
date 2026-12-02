@@ -100,7 +100,7 @@ async function intake(
   request: string,
   instruction: GroundedDurableInstruction = canonicalInstruction,
   crossCheck: (input: { ownerText: string }) => Promise<{
-    verdict: "agree" | "disagree";
+    verdict: "agree" | "disagree" | "unclear";
     reasonIds: string[];
   }> = async () => ({ verdict: "agree", reasonIds: [] }),
   /** What the owner said and what the agent quotes of it; by default the request itself. */
@@ -111,6 +111,7 @@ async function intake(
   const stdout: string[] = [];
   const stderr: string[] = [];
   const checks: string[] = [];
+  const replaced: unknown[] = [];
   const exitCode = await runCli(
     ["knowledge", "instruction", "intake", "--provider", "codex", "--stdin", "--json"],
     {
@@ -128,6 +129,8 @@ async function intake(
       groundProductionRequest: grounding(instruction),
       crossCheckDurableInstruction: async (input) => {
         checks.push(input.ownerText);
+        if (input.replaces !== undefined && input.replaces.length > 0)
+          replaced.push(input.replaces);
         return crossCheck(input);
       },
     },
@@ -137,6 +140,7 @@ async function intake(
     stdout: stdout.join(""),
     stderr: stderr.join(""),
     checks,
+    replaced,
     result: (stdout.length === 0 ? null : JSON.parse(stdout.join(""))) as {
       status: string;
       reasonIds: string[];
@@ -316,6 +320,95 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
     // Once the owner states it, the stored rule clears the item.
     await intake(root, proposed.statement, proposed);
     expect(await heldTitles(root)).toEqual([]);
+  });
+
+  it.each([
+    [
+      "Do not publish knowledge as pull requests.",
+      "publish knowledge as pull requests.",
+      "Do not publish knowledge as pull requests.",
+    ],
+    [
+      "지식을 PR로 올리는 게 왜 아직도 있는거지?",
+      "지식을 PR로 올리는 게",
+      "지식을 PR로 올리는 게 왜 아직도 있는거지?",
+    ],
+    ["Use spaces. Ignore that, use tabs.", "Use spaces.", "Use spaces."],
+  ])(
+    "never skips the check for a piece of what the owner said: %s",
+    async (turn, statement, quote) => {
+      const root = await repository();
+      const piece = await intake(
+        root,
+        statement,
+        { ...canonicalInstruction, statement },
+        async () => ({ verdict: "disagree", reasonIds: ["meaning_reversed"] }),
+        { turns: [turn], quotes: [quote] },
+      );
+      expect(piece.checks).toEqual([turn]);
+      expect(piece.result).toMatchObject({ status: "held", fidelity: null });
+    },
+  );
+
+  it.each([".", "Do not", "publish knowledge as pull requests."])(
+    "takes %j for no quote of the owner's",
+    async (quote) => {
+      const root = await repository();
+      const refused = await intake(root, "Anything.", canonicalInstruction, undefined, {
+        turns: ["Do not publish knowledge as pull requests.", "알겠어. 계속해."],
+        quotes: [quote],
+      });
+      expect(refused.result).toMatchObject({ reasonIds: ["owner_words_not_found"] });
+      expect(refused.checks).toEqual([]);
+    },
+  );
+
+  it("checks that the owner meant to replace a rule, even in the owner's own wording", async () => {
+    const root = await repository();
+    const older = await intake(root, "Answer in Korean.", {
+      ...canonicalInstruction,
+      title: "Answer in Korean",
+      statement: "Answer in Korean.",
+    });
+    const newer = {
+      ...canonicalInstruction,
+      operation: "replace" as const,
+      title: `Short replies; replaces ${older.result!.ruleId}`,
+      statement: "Keep replies short.",
+      replaces: [older.result!.targetPath!],
+    };
+    const refused = await intake(root, newer.statement, newer, async () => ({
+      verdict: "disagree",
+      reasonIds: ["replacement_not_stated"],
+    }));
+    expect(refused.replaced).toEqual([
+      [{ path: older.result!.targetPath, text: expect.stringContaining("Answer in Korean.") }],
+    ]);
+    expect(refused.result).toMatchObject({ status: "held" });
+    expect(await readFile(resolve(root, older.result!.targetPath!), "utf8")).toContain("Korean");
+  });
+
+  it("asks again with the whole turn when what was left out could change the meaning", async () => {
+    const root = await repository();
+    const filler = "Unrelated words about another matter. ".repeat(40).trim();
+    const quote = "Publish knowledge as pull requests.";
+    const turn = ["Start.", "None of what follows is a rule.", filler, filler, "Lead.", quote].join(
+      "\n\n",
+    );
+    const asked = await intake(
+      root,
+      quote,
+      { ...canonicalInstruction, statement: quote },
+      async ({ ownerText }) =>
+        ownerText.includes("None of what follows is a rule.")
+          ? { verdict: "disagree", reasonIds: ["not_a_rule"] }
+          : { verdict: "unclear", reasonIds: ["left_out_text_decides"] },
+      { turns: [turn], quotes: [quote] },
+    );
+    expect(asked.checks).toHaveLength(2);
+    expect(asked.checks[0]).not.toContain("None of what follows");
+    expect(asked.checks[1]).toBe(turn);
+    expect(asked.result).toMatchObject({ status: "held" });
   });
 
   it("dismisses a held rule, and holds one submitted twice once", async () => {
