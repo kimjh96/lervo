@@ -21,36 +21,32 @@ export function createCiVerificationPlan({ repositoryRoot, event, expectedRevisi
     (event.pull_request?.base?.sha ?? event.before ?? event.inputs?.base_sha) || undefined;
   if (suppliedBase && (!revisionPattern.test(suppliedBase) || suppliedBase === revision))
     throw new Error("ci_base_revision_invalid");
-  let baseRevision = suppliedBase;
+  // A pull request's recorded base can predate main. Its merge commit's first parent is the main
+  // it merges into, which ci-current-merge.mjs fixes as the run's tested base, so the scope and
+  // release metadata judge only the pull request's own changes there, never what landed on main
+  // after the recorded base (pli_73fbf0b7, pli_df560e6c).
+  const currentBase =
+    eventName === "pull_request"
+      ? pullRequestMergeBase(git, revision, event.pull_request?.head?.sha)
+      : null;
+  let baseRevision = currentBase ?? suppliedBase;
   let paths;
   try {
     if (!revisionPattern.test(baseRevision ?? ""))
       baseRevision = git(["rev-parse", "HEAD^"]).trim();
     git(["cat-file", "-e", `${baseRevision}^{commit}`]);
-    if (suppliedBase && suppliedBase !== baseRevision) throw new Error("ci_base_unknown");
+    if (currentBase === null && suppliedBase && suppliedBase !== baseRevision)
+      throw new Error("ci_base_unknown");
     paths = git(["diff", "--no-renames", "--name-only", "-z", baseRevision, revision])
       .split("\0")
       .filter(Boolean);
   } catch {
     paths = null;
-    baseRevision = suppliedBase ?? "0".repeat(40);
+    baseRevision = currentBase ?? suppliedBase ?? "0".repeat(40);
   }
   // ADR-0690: a pull request that adds release intent runs its tests like any other, because
   // batched releases merge it unprepared.
   const classification = classifyCiChanges(paths, !["push", "pull_request"].includes(eventName));
-  // A pull request's recorded base can predate main. Its merge commit's first parent is the main
-  // it would merge into, so release metadata judges only the pull request's own changes there,
-  // never a release merge that landed on main after the recorded base (pli_73fbf0b7).
-  const currentBase =
-    eventName === "pull_request" && paths !== null
-      ? pullRequestMergeBase(git, revision, event.pull_request?.head?.sha)
-      : null;
-  const metadataPaths =
-    currentBase === null
-      ? paths
-      : git(["diff", "--no-renames", "--name-only", "-z", currentBase, revision])
-          .split("\0")
-          .filter(Boolean);
   return {
     schemaVersion: 1,
     verificationContract: CI_VERIFICATION_CONTRACT,
@@ -61,11 +57,11 @@ export function createCiVerificationPlan({ repositoryRoot, event, expectedRevisi
     releaseMetadata: planReleaseMetadataVerification({
       git,
       revision,
-      paths: metadataPaths,
+      paths,
       pullRequest:
-        eventName === "pull_request" && suppliedBase === baseRevision
+        eventName === "pull_request" && (currentBase ?? suppliedBase) === baseRevision
           ? {
-              baseRevision: currentBase ?? baseRevision,
+              baseRevision,
               headRevision: event.pull_request?.head?.sha,
               headRef: event.pull_request?.head?.ref,
             }

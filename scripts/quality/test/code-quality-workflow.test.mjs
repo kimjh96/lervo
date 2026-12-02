@@ -35,7 +35,8 @@ describe("code-quality workflow", () => {
     assert.equal(architecture.run, "pnpm architecture:check");
     assert.equal(pullRequest.if, "github.event_name == 'pull_request'");
     assert.match(pullRequest.run, /release:completion:check --base/u);
-    assert.match(pullRequest.run, /github\.event\.pull_request\.base\.sha/u);
+    assert.equal(pullRequest.env.BASE_SHA, "${{ needs.plan.outputs.base }}");
+    assert.match(pullRequest.run, /--base "\$BASE_SHA"/u);
     assert.equal(directMain.if, "github.event_name == 'push'");
     assert.match(directMain.run, /release:completion:check --base/u);
     assert.match(directMain.run, /github\.event\.before/u);
@@ -135,6 +136,12 @@ it("verifies a pull request merged into its base as it is when the run starts", 
   assert.equal(plan[merge].if, "github.event_name == 'pull_request'");
   assert.ok(merge < plan.findIndex(({ id }) => id === "plan"));
   assert.match(workflow.jobs.plan.outputs.testedBase, /steps\.merge\.outputs\.testedBase/u);
+  // A pull request's recorded base can predate the tested base, so no step reads it: each reads
+  // the plan's base, the merge's first parent (pli_df560e6c).
+  assert.doesNotMatch(
+    await readFile(workflowPath, "utf8"),
+    /github\.event\.pull_request\.base\.sha/u,
+  );
   // Every job that checks out after the plan rebuilds the same merge right after its checkout.
   for (const [name, job] of Object.entries(workflow.jobs)) {
     if (name === "plan" || name === "release-matrix") continue;
