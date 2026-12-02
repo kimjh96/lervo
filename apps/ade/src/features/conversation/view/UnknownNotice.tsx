@@ -8,8 +8,8 @@ import { useToolLine } from "./ToolLinesProvider";
 /**
  * A Lervo notice whose code the interface does not know, such as one a newer core sends: a plain
  * sentence, which opens to the code (ADE patterns, "Notifications and notices"). `sentence` is the
- * core's own, when it sent one. `base` says the notice came with the start of the work. `line` names it to `ToolLinesProvider`, which keeps
- * whether it is open.
+ * core's own, when it sent one. `base` says the notice came with the start of the work. `line`
+ * names it to `ToolLinesProvider`, which keeps whether it is open.
  */
 export function UnknownNotice(props: {
   line: string;

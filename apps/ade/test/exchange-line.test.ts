@@ -42,8 +42,8 @@ describe("the room lines of the agents' exchange", () => {
     );
   });
 
-  it("says when waiting messages could not be saved", () => {
-    expect(words("room_exchange_unsaved", { waiting: 3 })).toBe(
+  it.each([1, 3])("says that saving failed the same way with %d waiting", (waiting) => {
+    expect(words("room_exchange_unsaved", { waiting })).toBe(
       "Saving failed · Some waiting messages may be lost if Lervo stops before the next save",
     );
   });
