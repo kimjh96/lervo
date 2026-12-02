@@ -1,6 +1,6 @@
 // Where the resident reads a loop's evidence of progress (Lervo ADE rooms, "Bounds"): each streak
 // agent's worktree for a commit or a push, the knowledge store for a commitment recorded or kept, and
-// the plan for a change to an item the streak named. Nothing is read from GitHub (ADR-0699). A
+// the plan for a change to an item the streak named. Nothing is read from GitHub (ADR-0700). A
 // source that cannot be read shows nothing and is named, so the loop's summary says what was not
 // checked.
 import { execFile } from "node:child_process";

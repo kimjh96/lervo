@@ -17,7 +17,7 @@ export const AGENT_MEMORY_CROSS_CHECK_TASK = "agent_memory_cross_check";
 /** At most this many entries come from one turn. */
 export const AGENT_MEMORY_CAPTURE_LIMIT = 4;
 
-/** The agent whose answer a commitment waits on, or empty (ADR-0699). */
+/** The agent whose answer a commitment waits on, or empty (ADR-0700). */
 const WAIT_PATTERN = "^(?:|room_answered:agt_[a-f0-9]{24})$";
 /** What an entry is about may be a pull request; what proves or closes it never is (ADR-0700). */
 const ANCHOR_REF = "^(?:pr|plan|tag):\\S+$";

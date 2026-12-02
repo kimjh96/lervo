@@ -71,18 +71,6 @@ function commitment(subject: string, number: number): AgentMemoryEntry {
   };
 }
 
-function state(number: number, value: "open" | "merged" | "closed"): AnchorState {
-  return {
-    verdict: value === "open" ? "current" : "closed",
-    anchor: pr(number),
-    now: {
-      kind: "pull_request",
-      pullRequest: { state: value, head: "a".repeat(40), commitOnBranch: null },
-    },
-    checkedAtMs: now.getTime(),
-  };
-}
-
 describe("results Lervo observes (ADR-0693)", () => {
   it("turns a commitment into a result once its plan item is done, never for a pull request", async () => {
     const storage = await project();
@@ -97,7 +85,7 @@ describe("results Lervo observes (ADR-0693)", () => {
     for (const [subject, closesOn] of [
       ["a/done", item("1")],
       ["a/open", item("2")],
-      ["a/merged", pr(3)],
+      ["a/pull", pr(3)],
       ["a/unknown", pr(4)],
     ] as const)
       await recordAgentMemory(storage, {
@@ -109,7 +97,7 @@ describe("results Lervo observes (ADR-0693)", () => {
       checkAnchors: async () => [
         plan("1", "done"),
         plan("2", "open"),
-        state(3, "merged"),
+        { verdict: "unverified", anchor: pr(3), reason: "forge_not_asked", checkedAtMs: 0 },
         { verdict: "unverified", anchor: pr(4), reason: "timeout", checkedAtMs: 0 },
       ],
       checkEvidence: verified,
@@ -120,7 +108,7 @@ describe("results Lervo observes (ADR-0693)", () => {
     expect(Object.fromEntries(entries.map(({ subject, kind }) => [subject, kind]))).toEqual({
       "a/done": "result",
       "a/open": "commitment",
-      "a/merged": "commitment",
+      "a/pull": "commitment",
       "a/unknown": "commitment",
     });
     expect(entries.find(({ subject }) => subject === "a/done")).toMatchObject({

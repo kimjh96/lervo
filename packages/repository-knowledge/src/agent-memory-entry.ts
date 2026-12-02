@@ -34,7 +34,7 @@ export type AgentMemoryEvidence =
 
 /**
  * Every event a stored commitment's wait may name. Only `room_answered` is still taken: Lervo no
- * longer watches pull requests, checks, reviews, or tags to wake an agent (ADR-0699). The others
+ * longer watches pull requests, checks, reviews, or tags to wake an agent (ADR-0700). The others
  * stay readable, so a wait recorded before that is found and settled, never lost.
  */
 export const AGENT_MEMORY_WAIT_EVENTS = [
@@ -65,7 +65,7 @@ export interface AgentMemoryWait {
 }
 
 /**
- * Whether the wait is on an event Lervo no longer watches (ADR-0699). It stays stored, and nothing
+ * Whether the wait is on an event Lervo no longer watches (ADR-0700). It stays stored, and nothing
  * ends it, wakes its holder, or refuses a turn over it; ADR-0700 moves it to a work record.
  */
 export const agentMemoryWaitRetired = (wait: AgentMemoryWait): boolean =>

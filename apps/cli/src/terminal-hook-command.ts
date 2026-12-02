@@ -86,7 +86,7 @@ async function answerPreToolUse(
 }
 
 /**
- * A tool call's hook: its claim or rules before it. The observation handler is retired (ADR-0699);
+ * A tool call's hook: its claim or rules before it. The observation handler is retired (ADR-0700);
  * a session started with CLI 0.80.0 still runs it, and gets an empty answer.
  */
 function answerToolHook(
@@ -140,7 +140,7 @@ async function parseTerminalHookArguments(args: string[], io: CliIo) {
   const input = parseTerminalHookIngress(await io.stdin());
   // Only the claim and knowledge handlers answer a tool call, so the launcher can defer a claim
   // unread; each handler is its own provider hook entry. The retired observation handler
-  // (ADR-0699) is still accepted, at both ends of a call, and answers nothing.
+  // (ADR-0700) is still accepted, at both ends of a call, and answers nothing.
   const flags = (["claim", "knowledge", "observe"] as const).filter(
     (flag) => parsed.values[flag] === true,
   );

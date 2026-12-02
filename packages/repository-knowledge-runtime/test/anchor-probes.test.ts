@@ -4,12 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
-import { createAnchorChecker, type PlanItem } from "@lervo/repository-knowledge";
+import { type PlanItem } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { createAnchorProbes } from "../src/anchor-probes.js";
 
-const REPO = "kimjh96/lervo";
 let roots: string[] = [];
 
 afterEach(async () => {
@@ -26,21 +25,6 @@ async function repository(): Promise<string> {
 const noPlan = () => ({ items: new Map<string, PlanItem>() });
 
 describe("the probes the anchor check reads live state through", () => {
-  it("asks no forge for a pull request", async () => {
-    const probes = createAnchorProbes({
-      repositoryRoot: await repository(),
-      readPlanLedger: noPlan,
-      git: () => Promise.reject(new Error("git was run")),
-    });
-    await expect(probes.pullRequest(REPO, 865)).rejects.toMatchObject({
-      reason: "forge_not_asked",
-    });
-    const check = createAnchorChecker({ probes });
-    expect(await check([{ kind: "pull_request", repository: REPO, number: 865 }])).toMatchObject([
-      { verdict: "unverified", reason: "forge_not_asked" },
-    ]);
-  });
-
   it("reads a tag from the checkout, peeling an annotated one, and never from a remote", async () => {
     const asked: string[][] = [];
     const tags: Record<string, string> = {

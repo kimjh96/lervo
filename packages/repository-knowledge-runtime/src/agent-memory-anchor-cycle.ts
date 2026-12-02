@@ -14,7 +14,7 @@ import { readPrivate, writePrivate } from "./instruction-capture-private-file.js
  * The resident's anchor check for agent memory (ADR-0693): at most every 10 minutes, one check of
  * entries' pull request and tag anchors and commitments' closes serves both delivery's stale
  * marks, which read the cached answer, and commitment closure. It reads only this host: a pull
- * request is never checked (ADR-0699).
+ * request is never checked (ADR-0700).
  */
 /** How often entries' anchors are checked against the plan and the checkout's tags. */
 const ANCHOR_INTERVAL_MS = 10 * 60_000;

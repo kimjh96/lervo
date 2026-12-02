@@ -19,7 +19,7 @@ import { readPrivate, writePrivate } from "./instruction-capture-private-file.js
  * plan item are read fresh at delivery. The knowledge resident checks a tag in the checkout through
  * the shared anchor check and keeps the answer here, and delivery reads it for 30 minutes. An answer
  * older than that, or none, is `unknown`, never `current`. A pull request is never checked
- * (ADR-0699), so it is always `unknown`.
+ * (ADR-0700), so it is always `unknown`.
  */
 const ANCHOR_STATE_ROOT = ".lervo/state/knowledge/agent-memory";
 const ANCHOR_STATE_FILE = "anchors.json";
@@ -40,14 +40,6 @@ export function anchorView(state: AnchorState): AgentMemoryAnchorView {
   if (state.verdict === "current") return { state: "current", note: null };
   const now = state.now;
   switch (now.kind) {
-    case "pull_request":
-      return {
-        state: "stale",
-        note:
-          now.pullRequest.state === "open"
-            ? `head now ${short(now.pullRequest.head)}`
-            : now.pullRequest.state,
-      };
     case "plan_item":
       return { state: "stale", note: now.state };
     case "tag":
@@ -57,7 +49,7 @@ export function anchorView(state: AnchorState): AgentMemoryAnchorView {
   }
 }
 
-/** The anchors the resident checks: commitments' closes first, then pull requests and tags. */
+/** The anchors the resident checks: commitments' closes first, then tags. */
 export function residentAnchors(entries: readonly StoredAgentMemory[]): Anchor[] {
   const ordered = [...entries].sort((left, right) => right.version - left.version);
   const anchors = new Map<string, Anchor>();
@@ -65,10 +57,10 @@ export function residentAnchors(entries: readonly StoredAgentMemory[]): Anchor[]
     if (anchors.size < ANCHOR_LIMIT) anchors.set(anchorKey(anchor), anchor);
   };
   for (const stored of ordered)
-    if (stored.entry.kind === "commitment") stored.entry.closesOn.forEach(add);
+    if (stored.entry.kind === "commitment")
+      stored.entry.closesOn.filter(({ kind }) => kind !== "pull_request").forEach(add);
   for (const stored of ordered)
-    for (const anchor of stored.entry.anchors)
-      if (anchor.kind === "pull_request" || anchor.kind === "tag") add(anchor);
+    for (const anchor of stored.entry.anchors) if (anchor.kind === "tag") add(anchor);
   return [...anchors.values()];
 }
 

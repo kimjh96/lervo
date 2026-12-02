@@ -3,15 +3,14 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { isAbsolute, relative, resolve } from "node:path";
 
-import { AnchorProbeError, type AnchorProbes, type PlanLedger } from "@lervo/repository-knowledge";
+import { type AnchorProbes, type PlanLedger } from "@lervo/repository-knowledge";
 
 import type { Runner } from "./knowledge-publication-github-cli.js";
 
 /**
- * The live state the anchor check reads, all of it on this host (ADR-0699): plan items from the
+ * The live state the anchor check reads, all of it on this host (ADR-0700): plan items from the
  * plan ledger, and tags and files in the repository's checkout. No probe asks GitHub or any other
- * remote, so a pull request is never checked: it reads as `forge_not_asked`, and the check never
- * reports as current what it did not see.
+ * remote.
  */
 export interface AnchorProbeOptions {
   readonly repositoryRoot: string;
@@ -26,7 +25,6 @@ export function createAnchorProbes(options: AnchorProbeOptions): AnchorProbes {
   const root = options.repositoryRoot;
   const git = options.git ?? gitRunner(root);
   return {
-    pullRequest: () => Promise.reject(new AnchorProbeError("forge_not_asked")),
     planItems: async (prefix) =>
       [...options.readPlanLedger().items.values()].filter((item) => item.itemId.startsWith(prefix)),
     tag: async (name) => {

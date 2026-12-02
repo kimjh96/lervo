@@ -52,7 +52,7 @@ export const TERMINAL_CONTEXT_KINDS = {
   prompt: "UserPromptSubmit",
   stop: "Stop",
   tool: "PreToolUse",
-  // The retired observation handler (ADR-0699), which sessions started with CLI 0.80.0 still run.
+  // The retired observation handler (ADR-0700), which sessions started with CLI 0.80.0 still run.
   tool_end: "PostToolUse",
   tool_failure: "PostToolUseFailure",
 } as const;

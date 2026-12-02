@@ -2,12 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import {
   type Anchor,
-  AnchorProbeError,
   type AnchorProbes,
   createAnchorChecker,
   findAnchors,
   type PlanItem,
-  type PullRequestNow,
 } from "../src/index.js";
 
 const REPO = "kimjh96/lervo";
@@ -41,16 +39,6 @@ function planItem(itemId: string, state: PlanItem["state"], supersededBy?: strin
 
 function probes(overrides: Partial<AnchorProbes> = {}): AnchorProbes & { asked: string[] } {
   const asked: string[] = [];
-  const pulls: Record<number, PullRequestNow | null> = {
-    865: { state: "open", head: "ca2f5721c0000000", commitOnBranch: false },
-    866: {
-      state: "merged",
-      head: "2b077161b0000000",
-      mergeCommit: "bf06749bd",
-      commitOnBranch: null,
-    },
-    734: null,
-  };
   const plan = [
     planItem("pli_b0fbb2e05cd5649f956c1191", "in_progress"),
     planItem("pli_aaaa11110000000000000000", "superseded", "pli_bbbb22220000000000000000"),
@@ -60,11 +48,10 @@ function probes(overrides: Partial<AnchorProbes> = {}): AnchorProbes & { asked: 
   ];
   return {
     asked,
-    pullRequest: async (_repository, number) => {
-      asked.push(`pr:${number}`);
-      return pulls[number] ?? null;
+    planItems: async (prefix) => {
+      asked.push(prefix);
+      return plan.filter((item) => item.itemId.startsWith(prefix));
     },
-    planItems: async (prefix) => plan.filter((item) => item.itemId.startsWith(prefix)),
     tag: async (name) => (name === "v0.75.2" ? "abc1234000" : null),
     fileSha256: async (path) => (path === "a.md" ? "h1" : null),
     ...overrides,
@@ -79,13 +66,13 @@ const pr = (number: number, commit?: string, bare?: true): Anchor => ({
   ...(bare === undefined ? {} : { bare }),
 });
 
+const ITEM = "pli_b0fbb2e0";
+const item: Anchor = { kind: "plan_item", itemId: ITEM };
+
 describe("checking anchors against live state", () => {
   it("tells current, moved, and closed for each kind", async () => {
     const check = createAnchorChecker({ probes: probes(), now: () => 1_000 });
     const states = await check([
-      pr(865, "ca2f5721c"),
-      pr(865, "e8fb9354a"),
-      pr(866),
       { kind: "plan_item", itemId: "pli_b0fbb2e0" },
       { kind: "plan_item", itemId: "pli_aaaa1111" },
       { kind: "plan_item", itemId: "pli_cccc3333" },
@@ -106,18 +93,8 @@ describe("checking anchors against live state", () => {
       "current",
       "moved",
       "closed",
-      "current",
-      "moved",
-      "closed",
     ]);
-    // A force-pushed head: the named commit is not on the branch any more.
-    expect(states[1]).toMatchObject({
-      now: {
-        kind: "pull_request",
-        pullRequest: { head: "ca2f5721c0000000", commitOnBranch: false },
-      },
-    });
-    expect(states[4]).toMatchObject({ now: { supersededBy: "pli_bbbb22220000000000000000" } });
+    expect(states[1]).toMatchObject({ now: { supersededBy: "pli_bbbb22220000000000000000" } });
   });
 
   it("leaves out what names nothing, and never passes what it could not resolve", async () => {
@@ -132,31 +109,27 @@ describe("checking anchors against live state", () => {
     // A bare #734 is an issue and a version string with no tag is text: both are left out.
     expect(states.map((state) => [state.verdict, "reason" in state ? state.reason : null])).toEqual(
       [
-        ["unverified", "not_found"],
+        ["unverified", "forge_not_asked"],
         ["unverified", "ambiguous"],
         ["unverified", "not_found"],
       ],
     );
   });
 
-  it("reports a forge it cannot use, and an unnamed probe failure, as unverified", async () => {
-    const check = createAnchorChecker({
-      probes: probes({
-        pullRequest: () => Promise.reject(new AnchorProbeError("forge_not_asked")),
-        tag: () => Promise.reject(new Error("git failed")),
-      }),
-      now: () => 1_000,
-    });
-    const states = await check([pr(865), { kind: "tag", name: "v0.75.2" }]);
+  it("asks nothing about a pull request, and reports an unnamed probe failure as unverified", async () => {
+    const counted = probes({ tag: () => Promise.reject(new Error("git failed")) });
+    const check = createAnchorChecker({ probes: counted, now: () => 1_000 });
+    const states = await check([pr(865, "ca2f5721c"), { kind: "tag", name: "v0.75.2" }]);
     expect(states).toMatchObject([
       { verdict: "unverified", reason: "forge_not_asked" },
       { verdict: "unverified", reason: "unreadable" },
     ]);
+    expect(counted.asked).toEqual([]);
   });
 
   it("gives up on a probe at its limit, and reuses that verdict while it is fresh", async () => {
     let clock = 1_000;
-    const hanging = probes({ pullRequest: () => new Promise<never>(() => undefined) });
+    const hanging = probes({ planItems: () => new Promise<never>(() => undefined) });
     const check = createAnchorChecker({
       probes: hanging,
       now: () => clock,
@@ -164,17 +137,17 @@ describe("checking anchors against live state", () => {
       callLimitMs: 40,
       cacheMs: 60_000,
     });
-    expect(await check([pr(865)])).toMatchObject([{ verdict: "unverified", reason: "timeout" }]);
-    // Within the cache's time the outage costs nothing more; after it, the forge is asked again.
+    expect(await check([item])).toMatchObject([{ verdict: "unverified", reason: "timeout" }]);
+    // Within the cache's time the outage costs nothing more; after it, the plan is asked again.
     const answering = probes();
     const reuse = createAnchorChecker({ probes: answering, now: () => clock, cacheMs: 60_000 });
-    await reuse([pr(865)]);
+    await reuse([item]);
     clock += 30_000;
-    await reuse([pr(865)]);
-    expect(answering.asked).toEqual(["pr:865"]);
+    await reuse([item]);
+    expect(answering.asked).toEqual([ITEM]);
     clock += 30_000;
-    await reuse([pr(865)]);
-    expect(answering.asked).toEqual(["pr:865", "pr:865"]);
+    await reuse([item]);
+    expect(answering.asked).toEqual([ITEM, ITEM]);
   });
 
   it("finds a tag made after a check that found nothing, once the cache time passed", async () => {
@@ -196,32 +169,35 @@ describe("checking anchors against live state", () => {
   it("never keeps the early timeout of a call that had little time left", async () => {
     let clock = 1_000;
     const slow = probes({
-      pullRequest: () =>
+      planItems: () =>
         new Promise((resolve) =>
-          setTimeout(() => resolve({ state: "open", head: "ca2f5721c", commitOnBranch: null }), 40),
+          setTimeout(() => resolve([planItem("pli_b0fbb2e05cd5649f956c1191", "open")]), 40),
         ),
     });
     const hurried = createAnchorChecker({ probes: slow, now: () => clock, callLimitMs: 10 });
-    expect(await hurried([pr(865)])).toMatchObject([{ verdict: "unverified", reason: "timeout" }]);
+    expect(await hurried([item])).toMatchObject([{ verdict: "unverified", reason: "timeout" }]);
     // The probe kept running under its own limit, so a later call gets its verdict.
     await new Promise((resolve) => setTimeout(resolve, 60));
     clock += 1_000;
-    expect(await hurried([pr(865)])).toMatchObject([{ verdict: "current" }]);
+    expect(await hurried([item])).toMatchObject([{ verdict: "current" }]);
   });
 
   it("shares one probe between calls made at once", async () => {
     const counted = probes();
     const check = createAnchorChecker({ probes: counted, now: () => 1_000 });
-    await Promise.all([check([pr(865)]), check([pr(865)]), check([pr(865)])]);
-    expect(counted.asked).toEqual(["pr:865"]);
+    await Promise.all([check([item]), check([item]), check([item])]);
+    expect(counted.asked).toEqual([ITEM]);
   });
 
   it("checks each distinct anchor once, and at most 16 per call", async () => {
     const counted = probes();
     const check = createAnchorChecker({ probes: counted, now: () => 1_000 });
-    const many = Array.from({ length: 18 }, (_, index) => pr(1_000 + index));
-    const states = await check([pr(865), pr(865), ...many]);
-    expect(counted.asked.filter((ask) => ask === "pr:865")).toHaveLength(1);
+    const many = Array.from({ length: 18 }, (_, index): Anchor => ({
+      kind: "plan_item",
+      itemId: `pli_${index.toString().padStart(8, "0")}`,
+    }));
+    const states = await check([item, item, ...many]);
+    expect(counted.asked.filter((ask) => ask === ITEM)).toHaveLength(1);
     expect(
       states.filter((state) => "reason" in state && state.reason === "over_limit"),
     ).toHaveLength(3);
