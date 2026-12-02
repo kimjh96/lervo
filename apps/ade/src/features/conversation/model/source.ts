@@ -1,5 +1,7 @@
 import type { SentImage } from "@lervo/session-host-contract";
 
+import type { MessageNumbering } from "./reply-sending";
+
 /**
  * What the conversation view drives: a live session, or the work being started before its
  * session exists. Each kind is one strategy, so the view never branches on it.
@@ -12,11 +14,7 @@ export interface ConversationSource {
    * Sends a reply, with the images it carries; it resolves once the provider received it and
    * rejects with the failure.
    */
-  send(
-    text: string,
-    images?: readonly SentImage[],
-    numbered?: (messageId: string) => void,
-  ): Promise<void>;
+  send(text: string, images?: readonly SentImage[], numbering?: MessageNumbering): Promise<void>;
   /** What became of the message `messageId` numbers, as after a restart. */
   checkMessage(messageId: string): Promise<"written" | "returned" | "unknown" | "absent">;
   /**

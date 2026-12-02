@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { newMessageNumber, ReplySending } from "../src/features/conversation/model/reply-sending";
+import {
+  newMessageNumber,
+  numberReply,
+  ReplySending,
+} from "../src/features/conversation/model/reply-sending";
 
 /** A saved draft, as the app keeps it across restarts. */
 function drafts() {
@@ -120,5 +124,18 @@ describe("a reply the card held when the app ended", () => {
 describe("a message's number", () => {
   it("is msg_ and 24 hex digits", () => {
     expect(newMessageNumber((bytes) => bytes.fill(171))).toBe(`msg_${"ab".repeat(12)}`);
+  });
+});
+
+describe("the number of a reply", () => {
+  it("is kept beside the draft before anything is sent", () => {
+    const kept: string[] = [];
+    const numbering = numberReply(
+      (messageId) => kept.push(messageId),
+      () => "msg_first",
+    );
+    expect(kept).toEqual(["msg_first"]);
+    expect(numbering?.first).toBe("msg_first");
+    expect(numberReply(undefined)).toBeUndefined();
   });
 });

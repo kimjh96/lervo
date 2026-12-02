@@ -17,7 +17,12 @@ import { useDraft } from "./draft";
 import { useFileDrop } from "./file-drop";
 import type { Mentionable } from "../model/mentionables";
 import { useRoomStore } from "../model/room-store";
-import { type ReplyOutcome, ReplySending } from "../model/reply-sending";
+import {
+  type MessageNumbering,
+  numberReply,
+  type ReplyOutcome,
+  ReplySending,
+} from "../model/reply-sending";
 import { useMentions } from "./mentions";
 
 /** Lines the input grows to before it scrolls. */
@@ -37,7 +42,7 @@ interface ComposerProps {
   onSend: (
     text: string,
     images: readonly PreparedImage[],
-    numbered?: (messageId: string) => void,
+    numbering?: MessageNumbering,
   ) => Promise<void>;
   /** What became of a reply the card held when the app ended, by its number. */
   onCheck?: ((messageId: string) => Promise<ReplyOutcome>) | undefined;
@@ -103,8 +108,11 @@ export function Composer(props: ComposerProps) {
       value,
       sending.files.map((file) => file.path),
     );
+    // The number goes beside the draft before anything is sent, so an app that ends at once still
+    // asks after it when it starts again. Only a session host that answers `message.check` takes it.
+    const numbering = numberReply(props.onCheck === undefined ? undefined : keepNumber);
     replies.send(
-      () => props.onSend(message, sending.images, keepNumber),
+      () => props.onSend(message, sending.images, numbering),
       () => {
         setText("");
         keepNumber("");
