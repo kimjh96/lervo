@@ -4,8 +4,9 @@ import { FormattedMessage, useIntl } from "react-intl";
 import { useDismiss } from "../../../ui/dismiss";
 import { ChevronDownIcon } from "../../../ui/icons";
 import { Presence } from "../../../ui/Presence";
+import { AgentMark, useAgentStore } from "../../agents";
 import { type BackgroundLine, groupedNames } from "../model/background-line";
-import { elapsedOf } from "../model/elapsed";
+import { runningForOf } from "../model/elapsed";
 import styles from "./BackgroundWork.module.css";
 import { grouped } from "./messages";
 
@@ -84,11 +85,17 @@ export function BackgroundWork(props: { line: BackgroundLine; afterTurns: boolea
 
 function BackgroundList(props: { line: BackgroundLine }) {
   const now = useNow();
+  const known = useAgentStore((store) => store.agents);
+  const summaries = new Map(known.map((agent) => [agent.agentId, agent]));
   return (
     <div className={styles.list} role="region">
       {props.line.agents.map((agent) => (
         <section key={agent.agentId} className={styles.group}>
           <p className={styles.who}>
+            {/* motion: Fixed parts */}
+            {summaries.get(agent.agentId) === undefined ? null : (
+              <AgentMark agent={summaries.get(agent.agentId)!} size="sm" />
+            )}
             {agent.name}
             {/* The next report can confirm the work while the list shows. */}
             <Presence as="span">
@@ -111,7 +118,7 @@ function BackgroundList(props: { line: BackgroundLine }) {
               <span className={styles.time}>
                 <FormattedMessage
                   id="conversation.background.elapsed"
-                  values={elapsedOf(now - task.startedAtMs)}
+                  values={runningForOf(now - task.startedAtMs)}
                 />
               </span>
             </p>

@@ -748,15 +748,15 @@
     "description": "The heading of the opened list of agents on the working line: how many work, and how many wait on the owner."
   },
   "conversation.working.elapsed": {
-    "defaultMessage": "{shape, select, h {{hours}h} hm {{hours}h {minutes}m} m {{minutes}m} ms {{minutes}m {seconds}s} other {{seconds}s}}",
-    "description": "How long an agent's turn has run, in the opened list of agents on the working line."
+    "defaultMessage": "{shape, select, under {<1m} m {{minutes}m} h {{hours}h} other {{hours}h {minutes}m}}",
+    "description": "How long an agent's turn has run, in the opened list of agents on the working line, to the minute: <1m, 12m, or 1h 5m."
   },
   "conversation.background.line": {
-    "defaultMessage": "{names} In background: {kinds}",
+    "defaultMessage": "{names} · In background: {kinds}",
     "description": "The quiet part of the working line while work an agent left runs on after its turn, such as \"Haru In background: 1 command, 1 subagent\". It reads as a button that opens the list of that work."
   },
   "conversation.background.lineShort": {
-    "defaultMessage": "{names} In background",
+    "defaultMessage": "{names} · In background",
     "description": "The quiet background part of a working line too narrow for the kinds of work, such as \"Haru, Iris In background\"."
   },
   "conversation.background.count": {
@@ -776,8 +776,8 @@
     "description": "Under an agent in the opened background list when output was lost since its provider last reported its work, so some of it may already have ended."
   },
   "conversation.background.elapsed": {
-    "defaultMessage": "{shape, select, h {{hours}h} hm {{hours}h {minutes}m} m {{minutes}m} ms {{minutes}m {seconds}s} other {{seconds}s}}",
-    "description": "How long one background task has run, in the opened list, as in 45s, 12m, or 1h 4m."
+    "defaultMessage": "{shape, select, under {<1m} m {{minutes}m} h {{hours}h} other {{hours}h {minutes}m}}",
+    "description": "How long one background task has run, in the opened list, to the minute: <1m, 12m, or 1h 5m."
   },
   "conversation.background.separator": {
     "defaultMessage": "·",

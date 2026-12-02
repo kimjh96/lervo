@@ -4,6 +4,7 @@ import { IntlProvider } from "react-intl";
 import { describe, expect, it } from "vitest";
 
 import { backgroundLineOf, groupedNames } from "../src/features/conversation/model/background-line";
+import { runningForOf } from "../src/features/conversation/model/elapsed";
 import { BackgroundWork } from "../src/features/conversation/view/BackgroundWork";
 import { everyMessage } from "./every-message";
 
@@ -83,10 +84,20 @@ describe("work left in the background", () => {
         ),
       ).replace(/<[^>]+>/gu, "");
     expect(render(false)).toBe(
-      "Haru In background: 1 command, 2 subagentsHaru In background1 in background",
+      "Haru · In background: 1 command, 2 subagentsHaru · In background1 in background",
     );
     expect(render(true)).toBe(
-      "·Haru In background: 1 command, 2 subagentsHaru In background1 in background",
+      "·Haru · In background: 1 command, 2 subagentsHaru · In background1 in background",
     );
+  });
+});
+
+describe("how long work has run, in the opened lists", () => {
+  it("reads to the minute, so a list that moves on every 30 seconds never lags by seconds", () => {
+    expect(runningForOf(0)).toEqual({ shape: "under", hours: 0, minutes: 0 });
+    expect(runningForOf(59_999)).toEqual({ shape: "under", hours: 0, minutes: 0 });
+    expect(runningForOf(12 * 60_000 + 40_000)).toEqual({ shape: "m", hours: 0, minutes: 12 });
+    expect(runningForOf(60 * 60_000)).toEqual({ shape: "h", hours: 1, minutes: 0 });
+    expect(runningForOf(65 * 60_000)).toEqual({ shape: "hm", hours: 1, minutes: 5 });
   });
 });

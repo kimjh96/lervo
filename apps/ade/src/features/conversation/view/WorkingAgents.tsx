@@ -6,7 +6,7 @@ import { ChevronDownIcon } from "../../../ui/icons";
 import { Presence } from "../../../ui/Presence";
 import { StatusRing } from "../../../ui/StatusRing";
 import { AgentMark, useAgentStore } from "../../agents";
-import { elapsedOf } from "../model/elapsed";
+import { runningForOf } from "../model/elapsed";
 import {
   type LineAgent,
   type LineChip,
@@ -225,7 +225,7 @@ function AgentList(props: { agents: readonly LineAgent[] }) {
           {agent.startedAtMs === null ? null : (
             <FormattedMessage
               id="conversation.working.elapsed"
-              values={elapsedOf(now - agent.startedAtMs)}
+              values={runningForOf(now - agent.startedAtMs)}
             />
           )}
         </span>

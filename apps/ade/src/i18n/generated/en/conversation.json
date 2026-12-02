@@ -186,6 +186,26 @@
       "type": 5,
       "value": "shape",
       "options": {
+        "under": {
+          "value": [
+            {
+              "type": 0,
+              "value": "<1m"
+            }
+          ]
+        },
+        "m": {
+          "value": [
+            {
+              "type": 1,
+              "value": "minutes"
+            },
+            {
+              "type": 0,
+              "value": "m"
+            }
+          ]
+        },
         "h": {
           "value": [
             {
@@ -198,7 +218,7 @@
             }
           ]
         },
-        "hm": {
+        "other": {
           "value": [
             {
               "type": 1,
@@ -215,50 +235,6 @@
             {
               "type": 0,
               "value": "m"
-            }
-          ]
-        },
-        "m": {
-          "value": [
-            {
-              "type": 1,
-              "value": "minutes"
-            },
-            {
-              "type": 0,
-              "value": "m"
-            }
-          ]
-        },
-        "ms": {
-          "value": [
-            {
-              "type": 1,
-              "value": "minutes"
-            },
-            {
-              "type": 0,
-              "value": "m "
-            },
-            {
-              "type": 1,
-              "value": "seconds"
-            },
-            {
-              "type": 0,
-              "value": "s"
-            }
-          ]
-        },
-        "other": {
-          "value": [
-            {
-              "type": 1,
-              "value": "seconds"
-            },
-            {
-              "type": 0,
-              "value": "s"
             }
           ]
         }
@@ -456,7 +432,7 @@
     },
     {
       "type": 0,
-      "value": " In background: "
+      "value": " · In background: "
     },
     {
       "type": 1,
@@ -470,7 +446,7 @@
     },
     {
       "type": 0,
-      "value": " In background"
+      "value": " · In background"
     }
   ],
   "conversation.background.separator": [
@@ -1895,6 +1871,26 @@
       "type": 5,
       "value": "shape",
       "options": {
+        "under": {
+          "value": [
+            {
+              "type": 0,
+              "value": "<1m"
+            }
+          ]
+        },
+        "m": {
+          "value": [
+            {
+              "type": 1,
+              "value": "minutes"
+            },
+            {
+              "type": 0,
+              "value": "m"
+            }
+          ]
+        },
         "h": {
           "value": [
             {
@@ -1907,7 +1903,7 @@
             }
           ]
         },
-        "hm": {
+        "other": {
           "value": [
             {
               "type": 1,
@@ -1924,50 +1920,6 @@
             {
               "type": 0,
               "value": "m"
-            }
-          ]
-        },
-        "m": {
-          "value": [
-            {
-              "type": 1,
-              "value": "minutes"
-            },
-            {
-              "type": 0,
-              "value": "m"
-            }
-          ]
-        },
-        "ms": {
-          "value": [
-            {
-              "type": 1,
-              "value": "minutes"
-            },
-            {
-              "type": 0,
-              "value": "m "
-            },
-            {
-              "type": 1,
-              "value": "seconds"
-            },
-            {
-              "type": 0,
-              "value": "s"
-            }
-          ]
-        },
-        "other": {
-          "value": [
-            {
-              "type": 1,
-              "value": "seconds"
-            },
-            {
-              "type": 0,
-              "value": "s"
             }
           ]
         }

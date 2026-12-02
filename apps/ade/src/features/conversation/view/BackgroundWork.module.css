@@ -107,7 +107,7 @@
 .who {
   display: flex;
   gap: var(--space-8);
-  align-items: baseline;
+  align-items: center;
   margin: 0;
   padding: var(--space-4) var(--space-12);
   color: var(--color-text-secondary);
