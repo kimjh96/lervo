@@ -57,6 +57,8 @@ export interface QueuedInstructionCapture {
   addressedAgentId?: string;
   /** The number the app gave the owner's words; none for a turn typed in a terminal. */
   messageId?: string;
+  /** When the owner sent the numbered words, which may be well before `enqueuedAt`. */
+  saidAt?: string;
   enqueuedAt: string;
   expiresAt: string;
   attempts: number;
@@ -109,6 +111,7 @@ function validCapture(value: unknown): value is QueuedInstructionCapture {
     (item.attempts ?? -1) >= 0 &&
     (item.retained === undefined || item.retained === true) &&
     (item.ownerVerified === undefined || item.ownerVerified === true) &&
+    (item.saidAt === undefined || typeof item.saidAt === "string") &&
     (item.messageIds === undefined ||
       (Array.isArray(item.messageIds) &&
         item.messageIds.every((id) => typeof id === "string" && /^msg_[a-f0-9]{24}$/u.test(id)))) &&
@@ -158,6 +161,8 @@ export async function enqueueInstructionCapture(input: {
   /** The agent whose own session the owner typed the turn into, if any. */
   addressedAgentId?: string | null;
   messageId?: string;
+  /** With `messageId`: when the owner sent it; `now` is when it is queued. */
+  saidAt?: Date;
   /** Keep the record until it is settled (ADR-0561 explicit owner rules). */
   retained?: boolean;
   /**
@@ -184,6 +189,7 @@ export async function enqueueInstructionCapture(input: {
       turn: input.ownerTurn,
       precedingAgentTurn,
       messageId: input.messageId,
+      ...(input.saidAt === undefined ? {} : { saidAt: input.saidAt }),
       now: input.now,
     });
   const promptDigest = sha256(input.ownerTurn);
@@ -233,6 +239,9 @@ export async function enqueueInstructionCapture(input: {
     conversation,
     ...(input.addressedAgentId == null ? {} : { addressedAgentId: input.addressedAgentId }),
     ...(input.messageId === undefined ? {} : { messageId: input.messageId }),
+    ...(input.messageId === undefined || input.saidAt === undefined
+      ? {}
+      : { saidAt: input.saidAt.toISOString() }),
     enqueuedAt: input.now.toISOString(),
     expiresAt: new Date(input.now.getTime() + CAPTURE_RETENTION_MILLISECONDS).toISOString(),
     attempts: 0,

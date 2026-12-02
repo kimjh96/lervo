@@ -48,7 +48,15 @@ const expired = (name: string, now: Date): boolean =>
 /** Keeps one turn the owner wrote. The newest 256 stay, each at most seven days. */
 export async function recordOwnerTurn(
   root: string,
-  input: { turn: string; precedingAgentTurn: string | null; messageId?: string; now: Date },
+  input: {
+    turn: string;
+    precedingAgentTurn: string | null;
+    messageId?: string;
+    /** When the owner sent it, which a late report from the app does not change. */
+    saidAt?: Date;
+    /** When it is kept; the seven days run from here. */
+    now: Date;
+  },
 ): Promise<void> {
   if (input.turn.trim() === "" || Buffer.byteLength(input.turn) > MAXIMUM_CAPTURED_OWNER_TURN_BYTES)
     return;
@@ -66,7 +74,7 @@ export async function recordOwnerTurn(
       input.precedingAgentTurn === null
         ? null
         : boundedUtf8Tail(input.precedingAgentTurn, MAXIMUM_CAPTURED_AGENT_TURN_BYTES),
-    recordedAt: input.now.toISOString(),
+    recordedAt: (input.saidAt ?? input.now).toISOString(),
   });
 }
 

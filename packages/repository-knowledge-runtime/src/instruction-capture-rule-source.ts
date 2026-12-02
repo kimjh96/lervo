@@ -3,10 +3,14 @@
 // wording that the independent check agreed with. The owner's sentences behind a rule stay on this
 // Mac while the rule lives, in a private, Git-ignored file; events, rule files, and exports never
 // carry them. A rule with no such file has no confirmed source on this Mac.
-import { rm } from "node:fs/promises";
+import { readdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import { ownerSaid, ownerSentences } from "@lervo/repository-knowledge";
+import {
+  GENERATED_DURABLE_INSTRUCTION_DIRECTORY,
+  ownerSaid,
+  ownerSentences,
+} from "@lervo/repository-knowledge";
 
 import {
   INSTRUCTION_CAPTURE_ROOT,
@@ -18,6 +22,8 @@ import {
 // most eight quotes or the owner's messages, which capture bounds.
 const RULE_SOURCE_ROOT = `${INSTRUCTION_CAPTURE_ROOT}/rule-sources`;
 const RULE_ID = /^rule_[a-f0-9]{24}$/u;
+/** The check's reason when a rule contradicts one the owner stated after its words. */
+export const LATER_WORDS_CONFLICT = "later_owner_words_conflict";
 
 /**
  * `owner_words`: the sentence is in a message the owner sent in the app. `confirmed_at_terminal`:
@@ -31,10 +37,12 @@ export type RuleSentenceLabel =
 
 /** A message of the owner's that a rule came from. */
 export interface RuleSourceMessage {
-  /** The app's number for it; null when the owner confirmed the rule at a terminal. */
+  /** Sent in the app, or a request a person confirmed at a terminal. */
+  via: "app" | "terminal";
+  /** The app's number for it; null at a terminal, or when the message is no longer kept. */
   messageId: string | null;
-  /** When the owner said it, as the core kept it. */
-  saidAt: string;
+  /** When the owner said it, as the core kept it; null when that is no longer known. */
+  saidAt: string | null;
 }
 
 export interface RuleSource {
@@ -51,8 +59,6 @@ export interface RuleSource {
 export interface RuleSourceTurn extends RuleSourceMessage {
   turn: string;
   precedingAgentTurn: string | null;
-  /** Whether the owner saw the reply before it, as in the app. */
-  sawReply: boolean;
 }
 
 function label(
@@ -62,12 +68,13 @@ function label(
   const said = turns.findIndex((turn) => ownerSaid(turn.turn, sentence));
   if (said >= 0)
     return {
-      label: turns[said]!.messageId === null ? "confirmed_at_terminal" : "owner_words",
+      label: turns[said]!.via === "terminal" ? "confirmed_at_terminal" : "owner_words",
       message: said,
     };
   const proposed = turns.findIndex(
     (turn) =>
-      turn.sawReply &&
+      // In the app the owner sees the reply before answering it.
+      turn.via === "app" &&
       turn.precedingAgentTurn !== null &&
       ownerSaid(turn.precedingAgentTurn, sentence),
   );
@@ -97,7 +104,7 @@ export async function recordRuleSource(
     schemaVersion: 1,
     ruleId: input.ruleId,
     recordedAt: input.now.toISOString(),
-    messages: input.turns.map(({ messageId, saidAt }) => ({ messageId, saidAt })),
+    messages: input.turns.map(({ via, messageId, saidAt }) => ({ via, messageId, saidAt })),
     sentences,
     ownerWords: [...words],
   };
@@ -129,4 +136,51 @@ export async function readRuleSource(root: string, ruleId: string): Promise<Rule
 export async function forgetRuleSource(root: string, ruleId: string): Promise<void> {
   if (!RULE_ID.test(ruleId)) return;
   await rm(resolve(root, RULE_SOURCE_ROOT, `${ruleId}.json`), { force: true });
+}
+
+/**
+ * The rules among `replaces`, by path or ID, whose owner's words were said after `saidAt`. Later
+ * words win by when the owner said them, not by when a rule was stored: a rule from older words
+ * that waited in the queue never replaces one the owner stated since. A rule with no source on
+ * this Mac cannot be compared, so it is not named.
+ */
+export async function rulesSaidLater(
+  root: string,
+  replaces: readonly string[],
+  saidAt: string | null,
+): Promise<string[]> {
+  const later: string[] = [];
+  for (const path of replaces) {
+    const ruleId = /(rule_[a-f0-9]{24})(?:\.md)?$/u.exec(path)?.[1];
+    if (ruleId === undefined) continue;
+    const source = await readRuleSource(root, ruleId);
+    const said = source === null ? null : newestSaidAt(source.messages);
+    // Words of no known time never count as the latest, so every rule of a known time is later.
+    if (said !== null && (saidAt === null || said > saidAt)) later.push(ruleId);
+  }
+  return later;
+}
+
+/**
+ * The rules whose owner's words were said after `saidAt`, as paths in the rule folder: a rule from
+ * older words must not contradict them. Only rules with a source on this Mac can be compared.
+ */
+export async function rulePathsSaidAfter(root: string, saidAt: string | null): Promise<string[]> {
+  let names: string[];
+  try {
+    names = await readdir(resolve(root, RULE_SOURCE_ROOT));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
+  const ruleIds = names.flatMap((name) => /^(rule_[a-f0-9]{24})\.json$/u.exec(name)?.[1] ?? []);
+  const later = await rulesSaidLater(root, ruleIds, saidAt);
+  return later.map((ruleId) => `${GENERATED_DURABLE_INSTRUCTION_DIRECTORY}/${ruleId}.md`);
+}
+
+/** When the newest of these messages was said; null when any one's time is no longer known. */
+export function newestSaidAt(messages: readonly { saidAt: string | null }[]): string | null {
+  const times = messages.map((message) => message.saidAt);
+  if (times.length === 0 || times.some((time) => time === null)) return null;
+  return (times as string[]).sort().at(-1)!;
 }

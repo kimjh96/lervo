@@ -14,7 +14,15 @@ import { readStoreInstructionPlanning } from "./instruction-store-planning.js";
 import { crossCheckCapturedInstruction } from "./instruction-capture-cross-check.js";
 import { appendInstructionCaptureEvent } from "./instruction-capture-events.js";
 import { findOwnerTurnByMessageId } from "./instruction-capture-owner-turn.js";
-import { recordRuleSource, type RuleSourceTurn } from "./instruction-capture-rule-source.js";
+import { holdOwnerRule } from "./instruction-capture-held-rule.js";
+import {
+  LATER_WORDS_CONFLICT,
+  newestSaidAt,
+  recordRuleSource,
+  rulePathsSaidAfter,
+  rulesSaidLater,
+  type RuleSourceTurn,
+} from "./instruction-capture-rule-source.js";
 import {
   recordInstructionCaptureDisagreement,
   type QueuedInstructionCapture,
@@ -40,6 +48,8 @@ type CaptureOutcome =
   | "retry"
   /** ADR-0693: a correction about the addressed agent alone became that agent's memory. */
   | "agent_feedback"
+  /** The rule it would replace came from later owner words, so it is held, not stored. */
+  | "later_words"
   | { deferred: string };
 
 function held(input: {
@@ -125,11 +135,27 @@ async function materializeInstruction(input: {
     return "covered";
   if (plan.status === "ungrounded") return "retry";
   if (plan.status !== "ready") return "ignored";
+  // Later words win by when the owner said them: a turn that waited never replaces a newer rule.
+  const turns = await sourceTurns(root, capture, input.now);
+  const saidAt = newestSaidAt(turns);
+  const keepLater = async (): Promise<CaptureOutcome> => {
+    const { title, statement } = assessment.durableInstruction;
+    const kept = await holdOwnerRule(root, {
+      proposed: { title: title ?? "", statement: statement ?? "" },
+      reasonIds: ["later_owner_words_kept"],
+      now: input.now,
+    });
+    return kept === null ? "retry" : "later_words";
+  };
+  const replaces = [...plan.replacedPaths, ...plan.heldReplacementPaths];
+  if ((await rulesSaidLater(root, replaces, saidAt)).length > 0) return keepLater();
   const check = await crossCheckCapturedInstruction({
     context: input.context,
     capture,
     instruction: assessment.durableInstruction,
     replacedPaths: plan.replacedPaths,
+    // A rule it leaves in force beside it must not be contradicted either.
+    laterPaths: await rulePathsSaidAfter(root, saidAt),
     catalogEntries: catalog.semanticCatalog.canonicalInstructions.entries,
     sourceRevision: catalog.sourceSnapshotId,
   });
@@ -137,6 +163,9 @@ async function materializeInstruction(input: {
   if (check.status === "failed") return "retry";
   if (check.status === "agree" || check.status === "disagree")
     input.state.budget.tokensToday += check.tokens;
+  // The owner's later words win; asking again would not change them.
+  if (check.status === "disagree" && check.reasonIds.includes(LATER_WORDS_CONFLICT))
+    return keepLater();
   if (check.status === "disagree" && input.capture.crossCheckDisagreement === undefined) {
     await recordInstructionCaptureDisagreement(
       input.context.storage.paths.repositoryRoot,
@@ -177,7 +206,7 @@ async function materializeInstruction(input: {
     ruleId: candidate.ruleId,
     statement: assessment.durableInstruction.statement ?? "",
     exceptions: assessment.durableInstruction.exceptions,
-    turns: await sourceTurns(root, capture, input.now),
+    turns,
     quotes: [],
     now: input.now,
   });
@@ -210,9 +239,11 @@ async function materializeInstruction(input: {
 }
 
 /**
- * The owner's messages a rule came from. A cycle assesses only the owner's words: a numbered
- * message, or a submitted rule's messages, which name their numbers and are found again among the
- * owner's kept turns. A submitted rule without numbers was confirmed by a person at a terminal.
+ * The owner's messages a rule came from, each with when the owner said it. A cycle assesses only
+ * the owner's words: a numbered message, with when the owner sent it, or a submitted rule's
+ * messages, which name their numbers and are found again among the owner's kept turns, since a
+ * submitted rule may be queued days after them. A message no longer kept has no known time, and
+ * never counts as the latest. A submitted rule without numbers was confirmed at a terminal.
  */
 async function sourceTurns(
   root: string,
@@ -220,25 +251,27 @@ async function sourceTurns(
   now: Date,
 ): Promise<RuleSourceTurn[]> {
   const ids = capture.messageIds ?? (capture.messageId === undefined ? [] : [capture.messageId]);
+  const whole = { turn: capture.ownerTurn, precedingAgentTurn: capture.precedingAgentTurn };
+  if (ids.length === 0)
+    return [{ ...whole, via: "terminal", messageId: null, saidAt: capture.enqueuedAt }];
+  if (capture.retained !== true)
+    return [
+      { ...whole, via: "app", messageId: ids[0]!, saidAt: capture.saidAt ?? capture.enqueuedAt },
+    ];
   const kept = await Promise.all(ids.map((id) => findOwnerTurnByMessageId(root, id, now)));
-  if (ids.length > 1 && kept.every((turn) => turn !== null))
+  // One message is the queued text itself, so its number is right whether or not it is kept.
+  if (ids.length === 1)
+    return [{ ...whole, via: "app", messageId: ids[0]!, saidAt: kept[0]?.recordedAt ?? null }];
+  if (kept.every((turn) => turn !== null))
     return kept.map((turn) => ({
       turn: turn!.turn,
       precedingAgentTurn: turn!.precedingAgentTurn,
+      via: "app",
       messageId: turn!.messageId!,
       saidAt: turn!.recordedAt,
-      sawReply: true,
     }));
-  // One message, or messages no longer kept: the queued text with the newest number.
-  return [
-    {
-      turn: capture.ownerTurn,
-      precedingAgentTurn: capture.precedingAgentTurn,
-      messageId: ids.at(-1) ?? null,
-      saidAt: kept.at(-1)?.recordedAt ?? capture.enqueuedAt,
-      sawReply: ids.length > 0,
-    },
-  ];
+  // Messages past their seven days: from the app, and a wrong number is worse than none.
+  return [{ ...whole, via: "app", messageId: null, saidAt: null }];
 }
 
 /**

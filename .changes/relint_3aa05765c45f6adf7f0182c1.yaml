@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_3aa05765c45f6adf7f0182c1"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A rule from older owner words no longer replaces one the owner stated since; it is held instead, and a rule's source names no number for app messages no longer kept"

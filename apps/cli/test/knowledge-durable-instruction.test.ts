@@ -330,6 +330,100 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
     ).toBe(0);
   });
 
+  it("never lets older owner words replace a rule the owner stated since", async () => {
+    const root = await repository();
+    const hour = 3_600_000;
+    // The owner said "always" first and "never" an hour later; the newer rule is stored first.
+    await recordOwnerTurn(root, {
+      turn: "Always push on Fridays.",
+      precedingAgentTurn: null,
+      messageId: `msg_${"1".repeat(24)}`,
+      now: new Date(Date.now() - hour),
+    });
+    await recordOwnerTurn(root, {
+      turn: "Never push on Fridays.",
+      precedingAgentTurn: null,
+      messageId: `msg_${"2".repeat(24)}`,
+      now: new Date(),
+    });
+    const newer = await intake(
+      root,
+      "Never push on Fridays.",
+      { ...canonicalInstruction, title: "No Friday pushes", statement: "Never push on Fridays." },
+      undefined,
+      { turns: [], quotes: ["Never push on Fridays."] },
+    );
+    expect(newer.result).toMatchObject({ status: "applied" });
+    const older = await intake(
+      root,
+      "Always push on Fridays.",
+      {
+        ...canonicalInstruction,
+        operation: "replace",
+        title: "Friday pushes",
+        statement: "Always push on Fridays.",
+        conflict: "possible",
+        replaces: [newer.result!.targetPath!],
+      },
+      undefined,
+      { turns: [], quotes: ["Always push on Fridays."] },
+    );
+    expect(older.result).toMatchObject({
+      status: "held",
+      reasonIds: expect.arrayContaining(["later_owner_words_kept"]),
+    });
+    await expect(access(resolve(root, newer.result!.targetPath!))).resolves.toBeUndefined();
+    expect(await heldTitles(root)).toEqual(["Friday pushes"]);
+  });
+
+  it("holds older owner words that would sit in force beside a rule the owner stated since", async () => {
+    const root = await repository();
+    const hour = 3_600_000;
+    await recordOwnerTurn(root, {
+      turn: "Always push on Fridays.",
+      precedingAgentTurn: null,
+      messageId: `msg_${"3".repeat(24)}`,
+      now: new Date(Date.now() - hour),
+    });
+    await recordOwnerTurn(root, {
+      turn: "Never push on Fridays.",
+      precedingAgentTurn: null,
+      messageId: `msg_${"4".repeat(24)}`,
+      now: new Date(),
+    });
+    const newer = await intake(
+      root,
+      "Never push on Fridays.",
+      { ...canonicalInstruction, title: "No Friday pushes", statement: "Never push on Fridays." },
+      undefined,
+      { turns: [], quotes: ["Never push on Fridays."] },
+    );
+    expect(newer.result).toMatchObject({ status: "applied" });
+    // The plan does not see that they conflict, so the older rule replaces nothing; the check
+    // is shown the rule the owner stated since, and finds that the older words contradict it.
+    const shown: unknown[] = [];
+    const older = await intake(
+      root,
+      "Always push on Fridays.",
+      { ...canonicalInstruction, title: "Friday pushes", statement: "Always push on Fridays." },
+      async (input) => {
+        const later = (input as { laterRules?: { text: string | null }[] }).laterRules ?? [];
+        shown.push(...later);
+        return later.some((rule) => rule.text?.includes("Never push on Fridays") === true)
+          ? { verdict: "disagree", reasonIds: ["later_owner_words_conflict"] }
+          : { verdict: "agree", reasonIds: [] };
+      },
+      { turns: [], quotes: ["Always push on Fridays."] },
+    );
+    expect(shown).toHaveLength(1);
+    expect(older.result).toMatchObject({
+      status: "held",
+      reasonIds: expect.arrayContaining(["later_owner_words_kept"]),
+    });
+    await expect(access(resolve(root, newer.result!.targetPath!))).resolves.toBeUndefined();
+    expect(await heldTitles(root)).toEqual(["Friday pushes"]);
+  });
+
   it("never returns pending for any classification of an explicit owner rule", async () => {
     const root = await repository();
     const statuses: string[] = [];

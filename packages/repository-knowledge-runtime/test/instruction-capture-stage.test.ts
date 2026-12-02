@@ -26,8 +26,13 @@ import {
   holdOwnerRule,
   readHeldCaptures,
 } from "../src/instruction-capture-held-rule.js";
-import { findOwnerTurns } from "../src/instruction-capture-owner-turn.js";
+import {
+  findOwnerTurnByMessageId,
+  findOwnerTurns,
+  recordOwnerTurn,
+} from "../src/instruction-capture-owner-turn.js";
 import { readRuleSource } from "../src/instruction-capture-rule-source.js";
+import { applyDurableInstructionCandidate } from "../src/durable-instruction-apply.js";
 import { runInstructionCaptureCycle } from "../src/instruction-capture-stage.js";
 import {
   MAXIMUM_CAPTURE_TOKENS_PER_DAY,
@@ -111,7 +116,7 @@ async function captureFixture(authorized = true, writableEventSchemaVersion: 4 |
         ownerTurn: string;
         response?: unknown;
         fail?: boolean;
-        crossCheck?: "agree" | "disagree" | "fail";
+        crossCheck?: "agree" | "disagree" | "fail" | "later_conflict";
       }>,
     ) {
       await writeFile(
@@ -691,8 +696,200 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
     expect(await f.cycle()).toMatchObject({ instructionCandidateCount: 1 });
     const [candidate] = await listDurableInstructionCandidates(f.root);
     expect(await readRuleSource(f.root, candidate!.ruleId)).toMatchObject({
-      messages: [{ messageId }],
+      messages: [{ messageId, via: "app" }],
       sentences: [{ text: "Keep both hosts writable", label: "owner_words", message: 0 }],
+    });
+  });
+
+  // A submitted rule whose messages are past their seven days: a wrong number is worse than none.
+  it("names no message number when the owner's messages are no longer kept", async () => {
+    const f = await captureFixture();
+    const ownerTurn = "Keep both hosts writable.\n\nDo it for every repository.";
+    await f.plan([
+      {
+        ownerTurn,
+        crossCheck: "agree",
+        response: {
+          schemaVersion: 1,
+          captureClass: "durable_instruction",
+          durableInstruction: canonicalRule("Keep hosts writable", "Keep both hosts writable."),
+          decision: null,
+          reasonIds: [],
+        },
+      },
+    ]);
+    await enqueueInstructionCapture({
+      repositoryRoot: f.root,
+      source: "terminal_prompt",
+      provider: "claude",
+      ownerTurn,
+      precedingAgentTurn: null,
+      retained: true,
+      ownerVerified: true,
+      messageIds: [`msg_${"1".repeat(24)}`, `msg_${"2".repeat(24)}`],
+      now: new Date(),
+    });
+    expect(await f.cycle()).toMatchObject({ instructionCandidateCount: 1 });
+    const [candidate] = await listDurableInstructionCandidates(f.root);
+    const source = await readRuleSource(f.root, candidate!.ruleId);
+    expect(source).toMatchObject({
+      messages: [{ messageId: null, via: "app" }],
+      sentences: [{ text: "Keep both hosts writable", label: "owner_words", message: 0 }],
+    });
+  });
+
+  // Older words that waited in the queue, which the plan does not see conflict with a rule the
+  // owner stated since: the check is shown that rule, and the older words are held.
+  it("holds a waiting turn that contradicts a rule the owner stated after it", async () => {
+    const f = await captureFixture();
+    const newer = "Never push on Fridays.";
+    const older = "Always push on Fridays.";
+    await f.plan([
+      {
+        ownerTurn: newer,
+        crossCheck: "agree",
+        response: {
+          schemaVersion: 1,
+          captureClass: "durable_instruction",
+          durableInstruction: canonicalRule("No Friday pushes", newer),
+          decision: null,
+          reasonIds: [],
+        },
+      },
+      {
+        ownerTurn: older,
+        crossCheck: "later_conflict",
+        response: {
+          schemaVersion: 1,
+          captureClass: "durable_instruction",
+          durableInstruction: canonicalRule("Friday pushes", older),
+          decision: null,
+          reasonIds: [],
+        },
+      },
+    ]);
+    await f.enqueue({ ownerTurn: newer });
+    expect(await f.cycle()).toMatchObject({ instructionCandidateCount: 1 });
+    const [stored] = await listDurableInstructionCandidates(f.root);
+    await applyDurableInstructionCandidate({
+      repositoryRoot: f.root,
+      candidateId: stored!.candidateId,
+      now: new Date(),
+    });
+    await enqueueInstructionCapture({
+      repositoryRoot: f.root,
+      source: "terminal_prompt",
+      provider: "claude",
+      ownerTurn: older,
+      precedingAgentTurn: null,
+      messageId: `msg_${"7".repeat(24)}`,
+      now: new Date(Date.now() - 3_600_000),
+    });
+    expect(await f.cycle()).toMatchObject({ instructionCandidateCount: 0 });
+    const checks = (await f.calls()).filter(
+      (call) =>
+        call.task === "durable_instruction_cross_check" && call.ownerTurnDigest === digest(older),
+    );
+    expect(checks).toEqual([expect.objectContaining({ laterRuleCount: 1 })]);
+    expect(await listDurableInstructionCandidates(f.root)).toEqual([]);
+    expect(await readHeldCaptures(f.root)).toEqual([
+      expect.objectContaining({ title: "Friday pushes", reasonIds: ["later_owner_words_kept"] }),
+    ]);
+  });
+
+  // Monday's words, queued on Thursday by promote or a late intake, are not Thursday's words.
+  it.each([
+    ["when the owner sent it", true],
+    ["unknown, as the message is no longer kept", false],
+  ])(
+    "times a submitted rule by its message, %s, never by when it was queued",
+    async (_name, kept) => {
+      const f = await captureFixture();
+      const newer = "Never push on Fridays.";
+      const older = "Always push on Fridays.";
+      const rule = (title: string, statement: string) => ({
+        schemaVersion: 1,
+        captureClass: "durable_instruction",
+        durableInstruction: canonicalRule(title, statement),
+        decision: null,
+        reasonIds: [],
+      });
+      await f.plan([
+        { ownerTurn: newer, crossCheck: "agree", response: rule("No Friday pushes", newer) },
+        { ownerTurn: older, crossCheck: "later_conflict", response: rule("Friday pushes", older) },
+      ]);
+      const messageId = `msg_${"8".repeat(24)}`;
+      if (kept)
+        await recordOwnerTurn(f.root, {
+          turn: older,
+          precedingAgentTurn: null,
+          messageId,
+          now: new Date(Date.now() - 2 * 86_400_000),
+        });
+      await f.enqueue({ ownerTurn: newer });
+      expect(await f.cycle()).toMatchObject({ instructionCandidateCount: 1 });
+      const [stored] = await listDurableInstructionCandidates(f.root);
+      await applyDurableInstructionCandidate({
+        repositoryRoot: f.root,
+        candidateId: stored!.candidateId,
+        now: new Date(),
+      });
+      await enqueueInstructionCapture({
+        repositoryRoot: f.root,
+        source: "terminal_prompt",
+        provider: "claude",
+        ownerTurn: older,
+        precedingAgentTurn: null,
+        retained: true,
+        ownerVerified: true,
+        messageIds: [messageId],
+        now: new Date(Date.now() + 60_000),
+      });
+      expect(await f.cycle()).toMatchObject({ instructionCandidateCount: 0 });
+      expect(await listDurableInstructionCandidates(f.root)).toEqual([]);
+      expect(await readHeldCaptures(f.root)).toEqual([
+        expect.objectContaining({ title: "Friday pushes", reasonIds: ["later_owner_words_kept"] }),
+      ]);
+    },
+  );
+
+  // The app may report how a message went long after the owner sent it, as after a restart: the
+  // owner's words keep the time they were sent, while the queue's own time stays the report's.
+  it("keeps when the owner sent a message, not when the app reported it", async () => {
+    const f = await captureFixture();
+    const ownerTurn = "Keep both hosts writable.";
+    await f.plan([
+      {
+        ownerTurn,
+        crossCheck: "agree",
+        response: {
+          schemaVersion: 1,
+          captureClass: "durable_instruction",
+          durableInstruction: canonicalRule("Keep hosts writable", ownerTurn),
+          decision: null,
+          reasonIds: [],
+        },
+      },
+    ]);
+    const sent = new Date(Date.now() - 2 * 86_400_000);
+    const messageId = `msg_${"6".repeat(24)}`;
+    await enqueueInstructionCapture({
+      repositoryRoot: f.root,
+      source: "terminal_prompt",
+      provider: "claude",
+      ownerTurn,
+      precedingAgentTurn: null,
+      messageId,
+      saidAt: sent,
+      now: new Date(),
+    });
+    expect(await findOwnerTurnByMessageId(f.root, messageId, new Date())).toMatchObject({
+      recordedAt: sent.toISOString(),
+    });
+    expect(await f.cycle()).toMatchObject({ instructionCandidateCount: 1 });
+    const [candidate] = await listDurableInstructionCandidates(f.root);
+    expect(await readRuleSource(f.root, candidate!.ruleId)).toMatchObject({
+      messages: [{ messageId, saidAt: sent.toISOString() }],
     });
   });
 
