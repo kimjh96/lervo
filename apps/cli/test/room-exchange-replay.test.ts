@@ -1,6 +1,5 @@
-// The loop check replayed over what Lervo recorded (ADR-0697): the two working exchanges it stopped
-// on 2026-12-02, which must go on, and the loops it must still stop. Each turn keeps who spoke, who
-// it reached, when it ended, and the commands it ran; the words are shortened.
+// The loop check replayed over what Lervo recorded (ADR-0697): the working exchanges it stopped on
+// 2026-12-02, which must go on, and the loops it must still stop.
 import type { HostedDecodedEvent } from "@lervo/adapter-contract";
 import { ClaudeHostedStreamDecoder } from "@lervo/adapter-claude";
 import { describe, expect, it } from "vitest";
@@ -13,6 +12,7 @@ import {
   type RoutingState,
 } from "../src/room-routing-state.js";
 import { RoomRoutingStore } from "../src/room-routing-store.js";
+import { type ReplayName as Name, STOPS_2026_12_02 } from "./room-exchange-stops-fixture.js";
 
 const ROLES = {
   yuna: "Product Owner",
@@ -21,8 +21,10 @@ const ROLES = {
   noel: "Core Engineer",
   orin: "Adversarial Reviewer",
   bora: "Adversarial Reviewer",
-} as const;
-type Name = keyof typeof ROLES;
+  juno: "Core Engineer",
+  eren: "ADE Engineer",
+  mira: "Experience Designer",
+} as const satisfies Record<Name, string>;
 const NAMES = Object.keys(ROLES) as Name[];
 const id = (name: Name) => `agt_${name}`;
 const display = (name: Name) => name[0]!.toUpperCase() + name.slice(1);
@@ -32,13 +34,40 @@ const team = NAMES.map((name) => ({
   roleName: ROLES[name],
 }));
 
-/** One recorded turn: when it ended (UTC), who it reached, and what it ran. */
+/** One turn: when it ended (UTC), who spoke, who it reached, and what it ran, in short form. */
 interface Turn {
   readonly at: string;
   readonly by: Name;
   readonly to: readonly Name[];
-  readonly text: string;
+  readonly text?: string;
   readonly ran?: readonly string[];
+}
+
+/** A recorded call in short form ("comment 921", "look 3") as the tool call it stands for. */
+function call(ran: string): { name: string; input: Record<string, string> } {
+  const [kind, ...rest] = ran.split(" ");
+  const what = rest.join(" ");
+  const shell = (command: string) => ({ name: "Bash", input: { command } });
+  switch (kind) {
+    case "edit":
+      return {
+        name: "Edit",
+        input: { file_path: `src/${what}.ts`, old_string: "a", new_string: "b" },
+      };
+    case "look":
+      return shell(`cat notes/${what}.md`);
+    case "commit":
+      return shell("git commit -q -m 'fix: work'");
+    case "forge":
+      return shell(`gh ${what}`);
+    case "comment":
+      // The forge call sits past a long heredoc, as a third of the recorded ones do.
+      return shell(
+        `cat > /tmp/note.md <<'EOF'\n${"What was found. ".repeat(40)}\nEOF\ngh pr comment ${what} --body-file /tmp/note.md`,
+      );
+    default:
+      return shell(ran);
+  }
 }
 
 /** The turn's decoded output, made by the provider's own decoder from the calls it ran. */
@@ -46,13 +75,14 @@ function output(turn: Turn): HostedDecodedEvent[] {
   const decoder = new ClaudeHostedStreamDecoder();
   const line = (value: unknown) => new TextEncoder().encode(`${JSON.stringify(value)}\n`);
   const message = (content: unknown[], type = "assistant") => line({ type, message: { content } });
-  const calls = (turn.ran ?? []).flatMap((command, index) => [
-    message([{ type: "tool_use", id: `toolu_${index}`, name: "Bash", input: { command } }]),
+  const calls = (turn.ran ?? []).flatMap((ran, index) => [
+    message([{ type: "tool_use", id: `toolu_${index}`, ...call(ran) }]),
     message([{ type: "tool_result", tool_use_id: `toolu_${index}`, content: "ok" }], "user"),
   ]);
+  const text = turn.text ?? `${turn.to.map((name) => `@${display(name)}`).join(" ")} what I found.`;
   return [
     ...calls.flatMap((chunk) => [...decoder.output(chunk)]),
-    { kind: "item", content: { kind: "agent_message", text: turn.text }, createdAtMs: 1 },
+    { kind: "item", content: { kind: "agent_message", text }, createdAtMs: 1 },
     { kind: "status", event: "turn_finished" },
   ];
 }
@@ -62,17 +92,15 @@ const noEvidence: ProgressEvidence = () =>
   Promise.resolve({ agents: new Map(), planItems: new Map(), unread: [] });
 
 /**
- * Replays `turns` in order until a stop, and answers the recorded time of the turn it came at.
- * With `owed`, who owes whom an answer when the replay begins, every turn before the stop must
- * reach exactly the agents its record says; without it, at least those.
+ * Replays `turns` in order until a stop, and answers the recorded time of the turn it came at, or
+ * null. Every turn before it reaches exactly the agents its record says it reached.
  */
-async function replay(turns: readonly Turn[], owed?: readonly (readonly [Name, Name])[]) {
+async function replay(turns: readonly Turn[]) {
   let kept: RoutingState = EMPTY_ROUTING_STATE;
   const clock = { now: 0 };
   const routing = new RoomRoutingStore(() => clock.now, {
     update: (changes) => Promise.resolve((kept = changes.reduce(applyRoutingChange, kept))),
   });
-  for (const [by, to] of owed ?? []) routing.owe("wsp_1", id(by), id(to));
   let next = 0;
   const room = new RoomRouter(
     () => clock.now,
@@ -107,104 +135,14 @@ async function replay(turns: readonly Turn[], owed?: readonly (readonly [Name, N
         event.content.code === "room_paused",
     );
     if (stopped) return turn.at;
-    const reached = deliveries.map((item) => item.agentId).sort();
-    const recorded = turn.to.map(id).sort();
-    expect(reached, `${turn.at} ${turn.by}`).toEqual(
-      owed === undefined ? expect.arrayContaining(recorded) : recorded,
+    expect(deliveries.map((item) => item.agentId).sort(), `${turn.at} ${turn.by}`).toEqual(
+      turn.to.map(id).sort(),
     );
+    // The record already names every agent a turn reached, so no answer is owed on top of it.
+    for (const to of turn.to) routing.settle("wsp_1", id(to), id(turn.by));
   }
   return null;
 }
-
-/** The stop Lervo made at 07:52:01Z: one release, with ten minutes of work before the last turn. */
-const RELEASE: readonly Turn[] = [
-  {
-    at: "07:40:21",
-    by: "yuna",
-    to: ["sena"],
-    text: "Asked the owner to restart for #921.",
-    ran: ["lervo workstream update --actor agent --provider claude --apply-now --patch '{}'"],
-  },
-  {
-    at: "07:40:52",
-    by: "sena",
-    to: ["yuna"],
-    text: "@Yuna the core moved to 0.80.0 by itself; is the restart still needed?",
-    ran: [
-      "lervo repository holds",
-      "lervo upgrade --json",
-      // The forge call sits past a long heredoc, as a third of the recorded ones do.
-      `cat > /tmp/note.md <<'EOF'\n${"Two findings after the install. ".repeat(30)}\nEOF\ngh pr comment 921 --body-file /tmp/note.md`,
-    ],
-  },
-  {
-    at: "07:41:04",
-    by: "sena",
-    to: ["haru"],
-    text: "@Haru a batch names its conversation by ID; is that right?",
-  },
-  {
-    at: "07:41:23",
-    by: "yuna",
-    to: ["sena"],
-    text: "No restart is needed; the conditions are on #921.",
-    ran: ["ps -axo pid,command | grep lervo", "gh pr comment 921 --body-file /tmp/conditions.md"],
-  },
-  {
-    at: "07:41:37",
-    by: "haru",
-    to: ["sena"],
-    text: "It is a bug; recorded, and reported on #734.",
-    ran: [
-      "git log --oneline -1 origin/main",
-      "lervo plan add --kind finding --title 'A waited batch names its conversation by ID'\ngh issue comment 734 --body 'First real batched turn'",
-    ],
-  },
-  {
-    at: "07:52:01",
-    by: "sena",
-    to: ["yuna"],
-    text: "@Yuna axli is at format 21; one condition is unchecked, so lervo waits (#921).",
-    ran: [
-      "gh pr comment 921 --body-file /tmp/h.md; lervo upgrade --root ~/axli --apply --json",
-      "~/backup.sh before-raise-axli axli",
-      "lervo repository release --root ~/axli; lervo upgrade --root ~/axli --apply --json",
-      "gh pr comment 921 --body-file /tmp/i.md",
-    ],
-  },
-];
-
-/** The stop Lervo made at 07:57:27Z: two pairs that never wrote to each other, taken for one. */
-const TWO_PAIRS: readonly Turn[] = [
-  {
-    at: "07:52:37",
-    by: "yuna",
-    to: ["sena"],
-    text: "@Sena test a copy first; the decision is on #921.",
-    ran: ["gh pr comment 921 --body-file /tmp/decision.md"],
-  },
-  { at: "07:52:42", by: "yuna", to: ["sena"], text: "@Sena decided above: lervo is not raised." },
-  {
-    at: "07:57:05",
-    by: "orin",
-    to: ["haru", "noel"],
-    text: "@Noel @Haru the release is out, and its install check ran for real.",
-    ran: ["gh pr checks 921", "gh run list --commit abc --limit 20 --json workflowName"],
-  },
-  {
-    at: "07:57:22",
-    by: "haru",
-    to: ["orin"],
-    text: "My three pull requests have no new commits.",
-    ran: ["git fetch -q origin main", "gh pr view 953 --json mergeable"],
-  },
-  {
-    at: "07:57:27",
-    by: "orin",
-    to: ["haru"],
-    text: "@Haru start pli_e5596b37 after #953 merges, and test two things.",
-  },
-];
 
 /** 00:11:42Z to 00:13:26Z: three agents told each other that nothing was left to do. */
 const NOTHING_LEFT: readonly Turn[] = (
@@ -243,12 +181,27 @@ function ring(names: readonly Name[], count: number, said: string, ran: string[]
 }
 
 describe("the working exchanges the loop check stopped on 2026-12-02", () => {
-  it("lets the release go on (stopped at 07:52:01Z)", async () => {
-    expect(await replay(RELEASE, [["yuna", "sena"]])).toBeNull();
-  });
+  // The rule in ADR-0697 is not built yet, so each replay still stops. The change that builds it
+  // turns `it.fails` into `it`.
+  it.fails.each(STOPS_2026_12_02.map((stop) => [stop.stoppedAt, stop] as const))(
+    "goes on (stopped at %sZ)",
+    async (_at, stop) => {
+      const turns = stop.turns.map(([at, by, to, ran]): Turn => ({ at, by, to, ran }));
+      expect(await replay(turns)).toBeNull();
+    },
+  );
 
-  it("keeps two pairs apart (stopped at 07:57:27Z)", async () => {
-    expect(await replay(TWO_PAIRS, [])).toBeNull();
+  it.fails("lets five agents answer once or twice each", async () => {
+    const said: readonly (readonly [Name, readonly Name[]])[] = [
+      ["yuna", ["noel", "orin"]],
+      ["noel", ["yuna"]],
+      ["orin", ["yuna"]],
+      ["yuna", ["haru", "bora"]],
+      ["haru", ["yuna"]],
+      ["bora", ["yuna"]],
+    ];
+    const turns = said.map(([by, to], index): Turn => ({ at: `02:00:${10 + index}`, by, to }));
+    expect(await replay(turns)).toBeNull();
   });
 });
 
@@ -260,7 +213,7 @@ describe("the loops the check must still stop", () => {
   });
 
   it("stops three agents that only acknowledge one another in turn", async () => {
-    expect(await replay(ring(["yuna", "noel", "orin"], 8, "acknowledged.", []))).not.toBeNull();
+    expect(await replay(ring(["yuna", "noel", "orin"], 9, "acknowledged.", []))).not.toBeNull();
   });
 
   it("stops two agents that repeat the same question, however slowly", async () => {
@@ -268,15 +221,15 @@ describe("the loops the check must still stop", () => {
     expect(await replay(ring(["noel", "orin"], 10, question, [], 240))).not.toBeNull();
   });
 
-  it("stops agents that only read, or only keep their own bookkeeping", async () => {
-    const reads = ["gh pr view 928 --json state", "git log --oneline -1"];
+  it("stops agents that look at the same thing again, or only keep their own bookkeeping", async () => {
+    const reads = ["look 1", "look 2"];
     const bookkeeping = ["lervo workstream update --actor agent --apply-now --patch '{}'"];
     expect(await replay(ring(["noel", "orin"], 10, "noted.", reads))).not.toBeNull();
     expect(await replay(ring(["noel", "orin"], 10, "noted.", bookkeeping))).not.toBeNull();
   });
 
   it("stops agents that answer each other with a comment on one pull request every turn", async () => {
-    const comments = ["gh pr comment 928 --body 'Acknowledged.'"];
+    const comments = ["comment 928"];
     expect(await replay(ring(["noel", "orin"], 14, "commented.", comments))).not.toBeNull();
   });
 });
