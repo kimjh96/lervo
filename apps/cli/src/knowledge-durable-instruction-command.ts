@@ -102,6 +102,8 @@ function formatIntake(
   }
   if (result.status === "queued")
     return `The owner rule waits in the private capture queue; the knowledge resident retries it until it is stored.\ncapture: ${result.captureId}\n${reasons}\n`;
+  if (result.status === "held")
+    return `Held, not in force: the owner's words do not confirm this rule, so it was not stored.\ncapture: ${result.captureId}\n${reasons}\nTell the owner it is held. Quote the owner's sentences that state it, word for word, in ownerWords; or clear it with lervo knowledge instruction capture --dismiss ${result.captureId}.\n`;
   const quote = result.reasonIds.some((reason) => reason.startsWith("owner_words_"))
     ? "An agent records an owner rule only with the owner's own sentences: quote them word for word in ownerWords, from a message the owner wrote in this project in the last seven days.\n"
     : "";
@@ -149,7 +151,12 @@ export async function runKnowledgeDurableInstruction(
     });
     const result =
       source.status === "refused"
-        ? refusedDurableInstruction(source.reasonId)
+        ? await refusedDurableInstruction({
+            repositoryRoot,
+            request,
+            reasonId: source.reasonId,
+            now,
+          })
         : await intakeDurableInstruction({
             repositoryRoot,
             provider: parsed.values.provider,

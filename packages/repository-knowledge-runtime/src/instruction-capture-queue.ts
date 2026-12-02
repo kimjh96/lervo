@@ -67,6 +67,8 @@ export interface QueuedInstructionCapture {
    * holds whatever an agent submitted before that check, so it waits unassessed.
    */
   ownerVerified?: true;
+  /** What the agent asked to store, held visibly if the owner's words alone state no rule. */
+  proposedRule?: { title: string; statement: string };
   /** The earliest retry time of a retained record after a failed attempt. */
   nextAttemptAt?: string;
   /**
@@ -100,6 +102,11 @@ function validCapture(value: unknown): value is QueuedInstructionCapture {
     (item.attempts ?? -1) >= 0 &&
     (item.retained === undefined || item.retained === true) &&
     (item.ownerVerified === undefined || item.ownerVerified === true) &&
+    (item.proposedRule === undefined ||
+      (typeof item.proposedRule === "object" &&
+        item.proposedRule !== null &&
+        typeof item.proposedRule.title === "string" &&
+        typeof item.proposedRule.statement === "string")) &&
     (item.addressedAgentId === undefined ||
       (typeof item.addressedAgentId === "string" &&
         /^agt_[a-z0-9]{24}$/u.test(item.addressedAgentId))) &&
@@ -137,6 +144,8 @@ export async function enqueueInstructionCapture(input: {
   addressedAgentId?: string | null;
   /** Keep the record until it is settled (ADR-0561 explicit owner rules). */
   retained?: boolean;
+  /** With `retained`, the rule the agent asked to store. */
+  proposedRule?: { title: string; statement: string };
   now: Date;
 }): Promise<InstructionCaptureEnqueueResult> {
   if (input.ownerTurn.trim() === "") return { status: "skipped", reason: "empty_turn" };
@@ -187,6 +196,9 @@ export async function enqueueInstructionCapture(input: {
     expiresAt: new Date(input.now.getTime() + CAPTURE_RETENTION_MILLISECONDS).toISOString(),
     attempts: 0,
     ...(input.retained === true ? { retained: true as const, ownerVerified: true as const } : {}),
+    ...(input.retained === true && input.proposedRule !== undefined
+      ? { proposedRule: input.proposedRule }
+      : {}),
   };
   await writePrivate(input.repositoryRoot, INSTRUCTION_CAPTURE_QUEUE_ROOT, name, record);
   return { status: "queued", captureId };

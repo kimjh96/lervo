@@ -20,6 +20,7 @@ import {
   listQueuedInstructionCaptures,
   INSTRUCTION_CAPTURE_QUEUE_ROOT,
 } from "../src/instruction-capture-queue.js";
+import { readHeldCaptures } from "../src/instruction-capture-held-rule.js";
 import { runInstructionCaptureCycle } from "../src/instruction-capture-stage.js";
 import {
   MAXIMUM_CAPTURE_TOKENS_PER_DAY,
@@ -645,6 +646,46 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
     await f.cycle(new Date("2026-11-02T01:00:00.000Z"));
     expect(await f.calls()).toEqual([]);
     expect(await listQueuedInstructionCaptures(f.root)).toHaveLength(1);
+    expect(await readHeldCaptures(f.root)).toMatchObject([
+      { captureId: queued.captureId, reasonIds: ["submitted_before_owner_words_check"] },
+    ]);
+  });
+
+  it("holds a retained rule visibly when the owner's words alone state no rule", async () => {
+    const f = await captureFixture();
+    const ownerTurn = "권장대로해";
+    await f.plan([
+      {
+        ownerTurn,
+        response: {
+          schemaVersion: 1,
+          captureClass: "none",
+          durableInstruction: none,
+          decision: null,
+          reasonIds: [],
+        },
+      },
+    ]);
+    await enqueueInstructionCapture({
+      repositoryRoot: f.root,
+      source: "terminal_prompt",
+      provider: "claude",
+      ownerTurn,
+      precedingAgentTurn: null,
+      retained: true,
+      proposedRule: { title: "Hide maintenance agents", statement: "The sidebar hides them." },
+      now: new Date("2026-11-02T00:00:00.000Z"),
+    });
+    await f.cycle(new Date("2026-11-02T00:10:00.000Z"));
+    expect(await listQueuedInstructionCaptures(f.root)).toEqual([]);
+    expect(await readHeldCaptures(f.root)).toMatchObject([
+      {
+        kind: "owner_words_unmatched",
+        title: "Hide maintenance agents",
+        statement: "The sidebar hides them.",
+        reasonIds: ["owner_words_state_no_rule"],
+      },
+    ]);
   });
 
   it("retries a retained owner rule with backoff and never drops it", async () => {

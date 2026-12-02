@@ -28,7 +28,7 @@ Non-owner hosts assess local turns and exchange candidates, but never apply them
 
 ## Held items are Lervo debt
 
-`decision` entries (owner decisions Lervo has not documented yet) and `cross_check_disagreement` entries project as `captured_decision` attention with state `lervo_debt`, `heldKind`, and `requiresUserAction: false`. `rule_needs_clarification` is no longer written; older state that holds it projects as `cross_check_disagreement`. `lervo knowledge instruction capture --dismiss <capture-id>` clears an item.
+`decision` entries (owner decisions Lervo has not documented yet), `cross_check_disagreement` entries, and `owner_words_unmatched` entries ([rules an agent submitted](../execution/events-and-privacy/knowledge-and-terminal-integration/durable-instruction-intake.md#held-rules) that the owner's words did not confirm, shown with `heldKind: cross_check_disagreement`) project as `captured_decision` attention with state `lervo_debt`, `heldKind`, and `requiresUserAction: false`. `rule_needs_clarification` is no longer written; older state that holds it projects as `cross_check_disagreement`. `lervo knowledge instruction capture --dismiss <capture-id>` clears an item.
 
 ## Contract
 

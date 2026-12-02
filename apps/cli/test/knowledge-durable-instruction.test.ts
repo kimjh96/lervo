@@ -17,7 +17,16 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 import { afterEach, describe, expect, it } from "vitest";
 
+import {
+  emptyInstructionCaptureState,
+  writeInstructionCaptureState,
+} from "../../../packages/repository-knowledge-runtime/src/instruction-capture-state.js";
+
 import { DURABLE_INSTRUCTION_GROUNDING_TIMEOUT_MS } from "../src/durable-instruction-grounding.js";
+import {
+  instructionCaptureAttentionItems,
+  readInstructionCaptureAttention,
+} from "../src/instruction-capture-attention.js";
 import { runCli } from "../src/main.js";
 import { GroundProductionRequestError } from "../src/semantic-grounding.js";
 
@@ -141,6 +150,23 @@ async function intake(
   };
 }
 
+/** The titles attention shows as rules Lervo holds and has not stored. */
+async function heldTitles(root: string): Promise<string[]> {
+  return instructionCaptureAttentionItems(await readInstructionCaptureAttention(root)).flatMap(
+    (item) => (item.kind === "captured_decision" ? [item.title] : []),
+  );
+}
+
+async function captureReport(root: string): Promise<string> {
+  const stdout: string[] = [];
+  await runCli(["knowledge", "instruction", "capture"], {
+    cwd: root,
+    stdout: (message) => stdout.push(message),
+    stderr: () => undefined,
+  });
+  return stdout.join("");
+}
+
 /** The two explicit owner rules the former intake gate dropped on 2026-11-02. */
 const STRENGTHEN_THE_CORE =
   "Strengthen the core before widening it; remove unused or unnecessary parts.";
@@ -234,7 +260,7 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
     expect(statuses).toEqual(["applied", "applied", "applied"]);
   });
 
-  it("cross-checks a restated rule, and queues it for background retry on disagreement", async () => {
+  it("cross-checks a restated rule, and holds it, visible, on disagreement", async () => {
     const root = await repository();
     const request =
       "Keep this private preface out of storage. From now on, use Conventional Commits for every repository commit.";
@@ -251,21 +277,63 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
       verdict: "disagree",
       reasonIds: ["obligation_changed"],
     }));
-    expect(disagreed.exitCode).toBe(0);
+    expect(disagreed.exitCode).toBe(1);
     expect(disagreed.result).toMatchObject({
-      status: "queued",
+      status: "held",
       reasonIds: expect.arrayContaining(["cross_check_disagreed"]),
     });
-    expect(await listQueuedInstructionCaptures(other)).toEqual([
-      expect.objectContaining({ captureId: disagreed.result!.captureId, retained: true }),
-    ]);
-    // ADR-0606: the queue appends no event, so the command asks the resident to look.
-    await expect(
-      readFile(resolve(other, ".lervo/state/knowledge-resident-request.json"), "utf8"),
-    ).resolves.toContain('"schemaVersion":1');
+    expect(await heldTitles(other)).toEqual([restated.title]);
     await expect(access(resolve(other, "docs/instructions/generated"))).rejects.toMatchObject({
       code: "ENOENT",
     });
+  });
+
+  it("keeps a rule the owner only approved visible when the check does not confirm it", async () => {
+    const root = await repository();
+    const proposed = {
+      ...canonicalInstruction,
+      title: "Hide maintenance agents",
+      statement: "The sidebar hides Lervo's maintenance agents.",
+    };
+    const held = await intake(
+      root,
+      "The owner approved hiding Lervo's maintenance agents.",
+      proposed,
+      async () => ({ verdict: "disagree", reasonIds: ["owner_text_states_no_rule"] }),
+      { turns: ["권장대로해"], quotes: ["권장대로해"] },
+    );
+    expect(held.result).toMatchObject({ status: "held", ruleId: null });
+    // Never left to a background assessment that sees two words and drops them.
+    expect(await listQueuedInstructionCaptures(root)).toEqual([]);
+    expect(await heldTitles(root)).toEqual(["Hide maintenance agents"]);
+    const report = await captureReport(root);
+    expect(report).toContain("owner_words_unmatched");
+    expect(report).toContain("The sidebar hides Lervo's maintenance agents.");
+    expect(report).toContain("cross_check_disagreed");
+    // A cycle that runs meanwhile writes its own state and loses nothing held here.
+    await writeInstructionCaptureState(root, emptyInstructionCaptureState(), new Date());
+    expect(await heldTitles(root)).toEqual(["Hide maintenance agents"]);
+    // Once the owner states it, the stored rule clears the item.
+    await intake(root, proposed.statement, proposed);
+    expect(await heldTitles(root)).toEqual([]);
+  });
+
+  it("dismisses a held rule, and holds one submitted twice once", async () => {
+    const root = await repository();
+    const refuse = async () => ({ verdict: "disagree" as const, reasonIds: [] });
+    const owner = { turns: ["권장대로해"], quotes: ["권장대로해"] };
+    const first = await intake(root, "Approved.", canonicalInstruction, refuse, owner);
+    const second = await intake(root, "Approved.", canonicalInstruction, refuse, owner);
+    expect(second.result!.captureId).toBe(first.result!.captureId);
+    expect(await heldTitles(root)).toHaveLength(1);
+    expect(
+      await runCli(["knowledge", "instruction", "capture", "--dismiss", first.result!.captureId!], {
+        cwd: root,
+        stdout: () => undefined,
+        stderr: () => undefined,
+      }),
+    ).toBe(0);
+    expect(await heldTitles(root)).toEqual([]);
   });
 
   it("compares the rule with the owner's own turn, not with what the agent wrote", async () => {
@@ -281,26 +349,26 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
       { turns: [ownerTurn, "Unrelated."], quotes: ["지금은 로컬 맥에서만  작업하고 있어."] },
     );
     expect(added.checks).toEqual([ownerTurn]);
-    expect(added.result).toMatchObject({ status: "queued", ruleId: null });
-    // What waits for the background is the owner's turn, never the agent's request.
-    expect(await listQueuedInstructionCaptures(root)).toEqual([
-      expect.objectContaining({ retained: true, ownerVerified: true, ownerTurn }),
-    ]);
+    expect(added.result).toMatchObject({ status: "held", ruleId: null });
+    expect(await heldTitles(root)).toEqual(["The Hub is retired"]);
+    expect(await listQueuedInstructionCaptures(root)).toEqual([]);
   });
 
   it.each([
-    ["no owner words", null, "owner_words_missing"],
+    ["no owner words", null, "owner_words_missing", 0],
     [
       "words the owner never said",
       ["Publish knowledge as pull requests."],
       "owner_words_not_found",
+      1,
     ],
     [
       "one of two quotes the owner never said",
       ["Use Conventional Commits.", "Always."],
       "owner_words_not_found",
+      1,
     ],
-  ])("stores no owner rule from %s", async (_name, quotes, reason) => {
+  ])("stores no owner rule from %s", async (_name, quotes, reason, heldCount) => {
     const root = await repository();
     const refused = await intake(
       root,
@@ -314,11 +382,12 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
     );
     expect(refused.exitCode).toBe(1);
     expect(refused.result).toMatchObject({
-      status: "not_stored",
+      status: heldCount === 0 ? "not_stored" : "held",
       reasonIds: [reason],
       ruleId: null,
     });
     expect(refused.checks).toEqual([]);
+    expect(await heldTitles(root)).toHaveLength(heldCount);
     expect(await listQueuedInstructionCaptures(root)).toEqual([]);
   });
 

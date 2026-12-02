@@ -10,6 +10,10 @@ import {
   type GroundedDurableInstruction,
 } from "@lervo/repository-knowledge";
 import {
+  clearHeldOwnerRules,
+  holdOwnerRule,
+  proposedOwnerRule,
+  type ProposedOwnerRule,
   requestKnowledgeResidentCycle,
   enqueueInstructionCapture,
   instructionCandidateApplyAuthority,
@@ -34,13 +38,15 @@ export function catalogDigest(
  * ADR-0561 intake outcomes. `applied` and `current`: the rule is in place. `stored`: the rule is
  * stored and the resident (or the Hub convergence owner) applies it. `queued`: grounding or the
  * fidelity check could not finish, so the owner's words wait in the private capture queue and are
- * retried in the background until stored. `ignored` and `workstream`: the request states no
+ * retried in the background until stored. `held`: the owner's words do not confirm the rule, so it is
+ * not in force and stays visible. `ignored` and `workstream`: the request states no
  * repository-long rule. `not_stored`: the background queue refused the request, or it names no words
  * the owner said.
  */
 export interface DurableInstructionIntakeResult {
   schemaVersion: 1;
-  status: "applied" | "current" | "stored" | "queued" | "ignored" | "workstream" | "not_stored";
+  status:
+    "applied" | "current" | "stored" | "held" | "queued" | "ignored" | "workstream" | "not_stored";
   planId: string | null;
   reasonIds: string[];
   ruleId: string | null;
@@ -70,9 +76,37 @@ const EMPTY = {
   candidate: null,
 };
 
-/** The request states no words of the owner's, so it is no owner rule. */
-export function refusedDurableInstruction(reasonId: string): DurableInstructionIntakeResult {
-  return { ...EMPTY, status: "not_stored", reasonIds: [reasonId] };
+/** Keeps a rule the owner's words do not confirm visible; nothing is stored or in force. */
+async function holdUnconfirmed(input: {
+  repositoryRoot: string;
+  proposed: ProposedOwnerRule;
+  reasonIds: string[];
+  now: Date;
+}): Promise<DurableInstructionIntakeResult> {
+  const captureId = await holdOwnerRule(input.repositoryRoot, input);
+  const reasonIds = [...new Set(input.reasonIds)].sort();
+  return captureId === null
+    ? { ...EMPTY, status: "not_stored", reasonIds: [...reasonIds, "held_rules_full"] }
+    : { ...EMPTY, status: "held", reasonIds, captureId };
+}
+
+/**
+ * The request names no words of the owner's, so it is no owner rule. Without quotes the agent only
+ * has to add them; a quote no kept turn holds may be a rule the owner did state, so it stays held.
+ */
+export async function refusedDurableInstruction(input: {
+  repositoryRoot: string;
+  request: string;
+  reasonId: "owner_words_missing" | "owner_words_not_found";
+  now: Date;
+}): Promise<DurableInstructionIntakeResult> {
+  return input.reasonId === "owner_words_missing"
+    ? { ...EMPTY, status: "not_stored", reasonIds: [input.reasonId] }
+    : holdUnconfirmed({
+        ...input,
+        proposed: proposedOwnerRule(input.request),
+        reasonIds: [input.reasonId],
+      });
 }
 
 /** Keeps the owner's words for the background capture path, which retries until it stores them. */
@@ -80,6 +114,7 @@ async function queueForBackground(input: {
   repositoryRoot: string;
   provider: "codex" | "claude";
   owner: OwnerRuleWords;
+  proposed: ProposedOwnerRule;
   now: Date;
   reasonIds: string[];
 }): Promise<DurableInstructionIntakeResult> {
@@ -90,6 +125,7 @@ async function queueForBackground(input: {
     ownerTurn: input.owner.text,
     precedingAgentTurn: input.owner.precedingAgentTurn,
     retained: true,
+    proposedRule: input.proposed,
     now: input.now,
   });
   // ADR-0606: the queue appends no event, so the resident is asked to look at it.
@@ -166,8 +202,13 @@ export async function intakeDurableInstruction(input: {
       semanticCatalog: catalog.semanticCatalog,
       services: input.services,
     });
+    const { title, statement } = grounding.durableInstruction;
+    const proposed: ProposedOwnerRule =
+      title === null || statement === null
+        ? proposedOwnerRule(input.request)
+        : { title, statement };
     const background = (reasonIds: string[]) =>
-      queueForBackground({ ...input, reasonIds: [...new Set(reasonIds)].sort() });
+      queueForBackground({ ...input, proposed, reasonIds: [...new Set(reasonIds)].sort() });
     if (grounding.failed) return await background(grounding.durableInstruction.reasonIds);
     let plan: Awaited<ReturnType<typeof createDurableInstructionPlan>>;
     // ADR-0687: once the store holds the owner rules, the statement is planned against them.
@@ -196,7 +237,13 @@ export async function intakeDurableInstruction(input: {
       instruction: grounding.durableInstruction,
       services: input.services,
     });
-    if ("reasonId" in fidelity) return await background([...plan.reasonIds, fidelity.reasonId]);
+    if ("reasonId" in fidelity) {
+      const reasonIds = [...plan.reasonIds, fidelity.reasonId];
+      return fidelity.reasonId === "cross_check_disagreed"
+        ? await holdUnconfirmed({ ...input, proposed, reasonIds })
+        : await background(reasonIds);
+    }
+    await clearHeldOwnerRules(input.repositoryRoot, proposed.title);
     stored = {
       ...EMPTY,
       status: "stored",

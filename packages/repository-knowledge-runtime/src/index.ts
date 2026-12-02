@@ -159,6 +159,14 @@ export {
   type DocumentFreshnessStatusReport,
 } from "./freshness-review.js";
 export { assertFreshnessEventsWritable } from "./freshness-events.js";
+export {
+  clearHeldOwnerRules,
+  dismissHeldCapture,
+  holdOwnerRule,
+  proposedOwnerRule,
+  readHeldCaptures,
+  type ProposedOwnerRule,
+} from "./instruction-capture-held-rule.js";
 export { findOwnerTurns, recordOwnerTurn } from "./instruction-capture-owner-turn.js";
 export {
   enqueueInstructionCapture,
@@ -168,7 +176,6 @@ export {
   type InstructionCaptureEnqueueResult,
 } from "./instruction-capture-queue.js";
 export {
-  dismissHeldCapture,
   readInstructionCaptureState,
   type HeldCapture,
   type InstructionCaptureState,

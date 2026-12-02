@@ -17,6 +17,7 @@ import {
   instructionHeldSentence,
   KNOWLEDGE_WRITER_UPGRADE_PENDING,
   readInstructionApplyFailures,
+  readHeldCaptures,
   readInstructionCaptureState,
   type GeneratedInstructionCapacity,
   type HeldCapture,
@@ -133,7 +134,9 @@ function heldItem(entry: HeldCapture): CapturedDecisionAttentionItemV1 {
     instruction:
       heldKind === "decision"
         ? `Lervo debt: this owner decision could not be grounded as a canonical rule, so the knowledge resident has not documented it yet. Clear it with lervo knowledge instruction capture --dismiss ${entry.captureId}.`
-        : `Lervo debt: the independent cross-check rejected this captured rule, so it was not stored. A later owner turn that states it again is captured again; clear it with lervo knowledge instruction capture --dismiss ${entry.captureId}.`,
+        : entry.kind === "owner_words_unmatched"
+          ? `Lervo debt: an agent submitted this rule, and the owner's words did not confirm it (${(entry.reasonIds ?? []).join(", ")}), so it is not in force. Read it with lervo knowledge instruction capture. If the owner states it, record it with their sentences in ownerWords; otherwise clear it with lervo knowledge instruction capture --dismiss ${entry.captureId}.`
+          : `Lervo debt: the independent cross-check rejected this captured rule, so it was not stored. A later owner turn that states it again is captured again; clear it with lervo knowledge instruction capture --dismiss ${entry.captureId}.`,
   };
 }
 
@@ -207,7 +210,10 @@ export function instructionCaptureCompactLines(
       ...(input.held.length === 0
         ? []
         : [
-            `${input.held.length} held decision${input.held.length === 1 ? "" : "s"} or rejected rule${input.held.length === 1 ? "" : "s"} as Lervo debt`,
+            `${input.held.length} held decision${input.held.length === 1 ? "" : "s"} or rejected rule${input.held.length === 1 ? "" : "s"} as Lervo debt, not in force: ${input.held
+              .slice(-3)
+              .map((entry) => entry.title)
+              .join("; ")}`,
           ]),
     ];
     lines.push(
@@ -233,9 +239,10 @@ export function instructionCaptureCompactLines(
 export async function readInstructionCaptureAttention(
   root: string,
 ): Promise<InstructionCaptureAttentionInput> {
-  const [candidates, state, applied, authority, applyFailures] = await Promise.all([
+  const [candidates, state, held, applied, authority, applyFailures] = await Promise.all([
     listDurableInstructionCandidates(root).catch(() => []),
     readInstructionCaptureState(root).catch(() => null),
+    readHeldCaptures(root).catch(() => []),
     listGeneratedDurableInstructions(root).catch(() => ({ rules: [], totalCount: 0 })),
     instructionCandidateApplyAuthority(root).catch(() => ({ status: "single_host" as const })),
     readInstructionApplyFailures(root),
@@ -248,7 +255,7 @@ export async function readInstructionCaptureAttention(
     : undefined;
   return {
     candidates,
-    held: state?.held ?? [],
+    held,
     applied,
     ...(authority.status === "owner_elsewhere"
       ? { applyElsewhere: { holderLabel: authority.holderLabel } }

@@ -7,6 +7,7 @@ import {
   type DurableInstructionCatalogInspection,
   roomDeliveredTurn,
 } from "@lervo/repository-knowledge";
+import { holdOwnerRule } from "./instruction-capture-held-rule.js";
 import { settleInstructionCapture } from "./instruction-capture-settlement.js";
 import { capturePlanItemsFromAssessment, openPlanItemsForCapture } from "./plan-ledger-capture.js";
 import { closePlanItemsFromAssessment } from "./plan-ledger-closure.js";
@@ -96,6 +97,29 @@ async function assessableCaptures(root: string): Promise<QueuedInstructionCaptur
       !roomDeliveredTurn(capture.ownerTurn) &&
       (capture.retained !== true || capture.ownerVerified === true),
   );
+}
+
+/**
+ * Removes a settled turn. An agent's rule whose owner's words, read alone, state none, such as an
+ * approval of what the agent proposed, is held first: not stored, and never dropped without a word.
+ */
+async function removeSettledCapture(
+  root: string,
+  capture: QueuedInstructionCapture,
+  outcome: string | null,
+  now: Date,
+): Promise<void> {
+  if (
+    (outcome === "ignored" || outcome === "personal_preference") &&
+    capture.retained === true &&
+    capture.proposedRule !== undefined
+  )
+    await holdOwnerRule(root, {
+      proposed: capture.proposedRule,
+      reasonIds: ["owner_words_state_no_rule"],
+      now,
+    });
+  await removeQueuedInstructionCapture(root, capture.captureId);
 }
 
 /**
@@ -273,7 +297,7 @@ export async function runInstructionCaptureCycle(
       else if (outcome === "ignored") counts.ignoredCount += 1;
     }
     state.assessed.push({ captureId: capture.captureId, at: now.toISOString() });
-    await removeQueuedInstructionCapture(root, capture.captureId);
+    await removeSettledCapture(root, capture, outcome, now);
   }
   state.lastCycleAt = now.toISOString();
   // One attention record, not silent holding, when this host may not spend on assessment.

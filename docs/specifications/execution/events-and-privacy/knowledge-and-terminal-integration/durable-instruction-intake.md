@@ -4,7 +4,7 @@ Under [ADR-0561](../../../../decisions/foundation/0561-decide-without-the-owner-
 
 ## Intake
 
-An agent submits most rules, so its request is never taken as the owner's words. The request file carries `ownerWords`: one to eight sentences quoted word for word from messages the owner wrote in this project in the last seven days. Intake finds each quote in the [owner's kept turns](../../../knowledge/instruction-capture/runtime.md#queue-and-state), ignoring only white space. Without quotes it returns `not_stored` with `owner_words_missing`; with a quote no kept turn holds, `owner_words_not_found`. Nothing is stored or queued then. Only a person at an interactive terminal records a request without a quote, after confirming it as their own rule.
+An agent submits most rules, so its request is never taken as the owner's words. The request file carries `ownerWords`: one to eight sentences quoted word for word from messages the owner wrote in this project in the last seven days. Intake finds each quote in the [owner's kept turns](../../../knowledge/instruction-capture/runtime.md#queue-and-state), ignoring only white space. Without quotes it returns `not_stored` with `owner_words_missing`; which asks the agent to add them. With a quote no kept turn holds it returns `held` with `owner_words_not_found`. Nothing is stored or queued then. Only a person at an interactive terminal records a request without a quote, after confirming it as their own rule.
 
 `knowledge instruction intake` transiently sends only the supplied request and the bounded instruction catalog to the selected no-capability provider grounding adapter, with a 120-second bound. The grounded rule's risk, operation, conflict, confidence, authority, and scope are classification, not admission:
 
@@ -22,9 +22,13 @@ The only check for an explicit owner rule is that the stored text matches what t
 - When the statement and every exception appear verbatim in the owner's quoted turns, ignoring whitespace, the stored text is the owner's own wording and needs no model check (`fidelity: owner_wording`).
 - Otherwise the stored text is a restatement, for example a translation. A fresh no-capability provider session, independent of the grounding call, compares it with those turns in full and the end of the agent reply the newest one answered (`durable_instruction_cross_check`). A sentence that only names the rule it replaces is bookkeeping and no reason to disagree. Only `agree` stores it (`fidelity: cross_checked`).
 
+## Held rules
+
+A rule the owner's words do not confirm is never dropped without a word. When the fidelity check disagrees, or a quote is in no kept turn, intake returns `held` and exits non-zero. The rule is not in force. It stays as an `owner_words_unmatched` item, with its title, its text, and the reasons, in a private file of its own under `.lervo/state/knowledge/instruction-capture/held-rules/`. Attention shows it as Lervo debt (`captured_decision`), and `lervo knowledge instruction capture` prints it. Storing a rule with the same title clears it, and so does `capture --dismiss <capture-id>`. At 64 held rules, intake returns `not_stored` with `held_rules_full` and drops none. An owner's short approval of an agent's proposal, such as "go ahead", is held this way when the check cannot confirm the rule from it.
+
 ## Background retry
 
-When grounding fails, the rule text is missing, or the fidelity check disagrees or cannot run, the owner's quoted turns are written to the private owner-turn capture queue as a **retained** record, never the agent's request. A retained record never expires and is never evicted. The knowledge resident assesses it with the [owner-turn capture](../../../knowledge/instruction-capture.md) path, including that path's independent cross-check. After a failed attempt, it waits an exponentially growing delay of at most one day. Intake then returns `queued`. If 32 retained records already wait, intake returns `not_stored` with `retained_queue_full` and exit status 1.
+When grounding fails, the rule text is missing, or the fidelity check cannot run, the owner's quoted turns are written to the private owner-turn capture queue as a **retained** record, never the agent's request. A retained record never expires and is never evicted. The knowledge resident assesses it with the [owner-turn capture](../../../knowledge/instruction-capture.md) path, including that path's independent cross-check. After a failed attempt, it waits an exponentially growing delay of at most one day. Intake then returns `queued`. If 32 retained records already wait, intake returns `not_stored` with `retained_queue_full` and exit status 1.
 
 Grounding failure reasons remain `semantic_resolution_failed` plus one stage reason: `semantic_resolution_provider_timed_out`, `semantic_resolution_provider_unavailable`, `semantic_resolution_provider_process_failed`, `semantic_resolution_proposal_invalid`, or `semantic_resolution_resolver_failed`. No reason carries provider output.
 
@@ -36,7 +40,7 @@ On a single host or the convergence owner, intake applies the candidate immediat
 
 On a Hub-coordinated owner, the rule file and each replaced rule's deletion are committed together as `Lervo Knowledge` with the subject `docs: apply an owner rule`. The commit names each replaced rule in a `Lervo-Replaced-Rule: <rule-id>` trailer, beside `Lervo-Instruction-Candidate`. The candidate settles only after that commit exists. If the commit fails, the written rule and its apply event stay, and the next cycle retries the commit.
 
-Intake results are `applied`, `current`, `stored`, `queued`, `ignored`, `workstream`, or `not_stored`; no path returns `pending`, and no reason is `automatic_gate_not_satisfied`.
+Intake results are `applied`, `current`, `stored`, `held`, `queued`, `ignored`, `workstream`, or `not_stored`; no path returns `pending`, and no reason is `automatic_gate_not_satisfied`.
 
 ## Notice and undo
 
