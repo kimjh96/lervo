@@ -317,6 +317,7 @@ export * from "./knowledge-store-migration-links.js";
 export * from "./knowledge-store-migration-cleanup.js";
 export * from "./plan-ledger.js";
 export * from "./work-record.js";
+export * from "./work-record-adoption.js";
 export * from "./work-record-answers.js";
 export * from "./work-record-approval.js";
 export * from "./work-record-calls.js";

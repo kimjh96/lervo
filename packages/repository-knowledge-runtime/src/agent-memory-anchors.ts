@@ -49,16 +49,13 @@ export function anchorView(state: AnchorState): AgentMemoryAnchorView {
   }
 }
 
-/** The anchors the resident checks: commitments' closes first, then tags. */
+/** The anchors the resident checks: tags. */
 export function residentAnchors(entries: readonly StoredAgentMemory[]): Anchor[] {
   const ordered = [...entries].sort((left, right) => right.version - left.version);
   const anchors = new Map<string, Anchor>();
   const add = (anchor: Anchor) => {
     if (anchors.size < ANCHOR_LIMIT) anchors.set(anchorKey(anchor), anchor);
   };
-  for (const stored of ordered)
-    if (stored.entry.kind === "commitment")
-      stored.entry.closesOn.filter(({ kind }) => kind !== "pull_request").forEach(add);
   for (const stored of ordered)
     for (const anchor of stored.entry.anchors) if (anchor.kind === "tag") add(anchor);
   return [...anchors.values()];

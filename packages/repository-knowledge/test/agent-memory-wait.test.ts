@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   agentMemoryEntryProblem,
-  parseAgentMemoryCaptureResponse,
   selectAgentMemoryAtStart,
   type AgentMemoryEntry,
   type AgentMemoryWait,
@@ -89,30 +88,5 @@ describe("what a commitment waits on (ADR-0693, ADR-0696)", () => {
       "- commitment a/retired (waited on ci_completed PR #888, no longer watched)",
       `- commitment a/waiting (waiting on room_answered ${orin})`,
     ]);
-  });
-
-  it("captures a commitment's wait, and refuses a wait on anything else", () => {
-    const proposal = {
-      kind: "commitment",
-      subject: "review/888",
-      text: "Merge once Orin approves.",
-      evidence: [],
-      anchors: ["pr:888"],
-      closesOn: ["tag:v0.78.0"],
-      waitsOn: `room_answered:${orin}`,
-    };
-    expect(
-      parseAgentMemoryCaptureResponse({ schemaVersion: 1, entries: [proposal] })[0]?.waitsOn,
-    ).toBe(`room_answered:${orin}`);
-    for (const invalid of [
-      { ...proposal, waitsOn: "ci_completed:pr:888" },
-      { ...proposal, waitsOn: "pr_merged:pr:888" },
-      { ...proposal, waitsOn: "tag_published:tag:v1" },
-      { ...proposal, waitsOn: "lunch" },
-      { ...proposal, kind: "decision", waitsOn: `room_answered:${orin}` },
-    ])
-      expect(() =>
-        parseAgentMemoryCaptureResponse({ schemaVersion: 1, entries: [invalid] }),
-      ).toThrow(TypeError);
   });
 });

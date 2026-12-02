@@ -1,0 +1,218 @@
+// Moving the old records into work records (ADR-0700, "Moving old records"). The old sources are in
+// other stores, so one transaction cannot cover them: everything new is written in one transaction
+// of the event store, and the sources are then read again until what was moved is what is there. A
+// stop at any point is continued by running it again. Nothing old is changed or deleted.
+import { workRecordEventSchemaVersion, type EventDraftV22 } from "@lervo/event-contract";
+import type { KnowledgeStoreStorage, ProjectStorage } from "@lervo/project-storage";
+import {
+  adoptionCounts,
+  adoptOldRecords,
+  canonicalJson,
+  sha256,
+  type Adopted,
+  type AdoptionCounts,
+  type AdoptionDirectory,
+  type OldCommitment,
+  type OldOwedAnswer,
+  type OldRecords,
+  type OldUnreadable,
+} from "@lervo/repository-knowledge";
+
+import { readAgentMemory } from "./agent-memory-store.js";
+import { readPlanLedger } from "./plan-ledger-store.js";
+import {
+  readWorkLedger,
+  workEventDraft,
+  workPlanItemEvents,
+  WorkRecordsInactiveError,
+} from "./work-record-store.js";
+
+/** One old source as it was read, and the digest that says whether it changed since. */
+export interface OldSource {
+  readonly digest: string;
+  readonly records: OldRecords;
+}
+
+const NONE: OldRecords = { commitments: [], owedAnswers: [], unreadable: [] };
+
+/** The open commitments of a project's knowledge store. */
+export async function readOldCommitments(storage: KnowledgeStoreStorage): Promise<OldSource> {
+  const { entries, unreadable } = await readAgentMemory(storage, null);
+  const open = entries
+    .filter(
+      ({ entry }) =>
+        entry.kind === "commitment" && entry.level === "agent" && (entry.dormant ?? null) === null,
+    )
+    .sort((left, right) => left.itemId.localeCompare(right.itemId));
+  const lost = [...unreadable].sort();
+  return {
+    digest: sha256(
+      canonicalJson({
+        commitments: open.map(({ itemId, contentHash }) => [itemId, contentHash]),
+        unreadable: lost,
+      }),
+    ),
+    records: {
+      ...NONE,
+      commitments: open.map(({ itemId, entry }): OldCommitment => ({ itemId, entry })),
+      unreadable: lost.map((id): OldUnreadable => ({ id, workspaceId: null })),
+    },
+  };
+}
+
+/** The answers agents of this project owe, as the host's routing state gave them. */
+export function oldOwedAnswers(
+  owed: readonly OldOwedAnswer[],
+  unreadable: readonly OldUnreadable[] = [],
+): OldSource {
+  const key = (item: OldOwedAnswer) =>
+    canonicalJson([item.workspaceId, item.agentId, item.waiting]);
+  const ordered = [...owed].sort((left, right) => key(left).localeCompare(key(right)));
+  return {
+    digest: sha256(
+      canonicalJson({
+        owed: ordered.map(({ workspaceId, agentId, waiting, atMs }) => [
+          workspaceId,
+          agentId,
+          waiting,
+          atMs,
+        ]),
+        unreadable: unreadable.map(({ id }) => id).sort(),
+      }),
+    ),
+    records: { ...NONE, owedAnswers: ordered, unreadable },
+  };
+}
+
+export class WorkAdoptionError extends Error {
+  constructor(
+    readonly code: "work_adoption_mismatch" | "work_adoption_sources_moved",
+    message: string,
+  ) {
+    super(message);
+    this.name = "WorkAdoptionError";
+  }
+}
+
+export interface AdoptedRecords {
+  /** What this run wrote; all zero when everything had moved before. */
+  readonly written: AdoptionCounts;
+  readonly read: AdoptionCounts;
+}
+
+const sameCounts = (left: AdoptionCounts, right: AdoptionCounts): boolean =>
+  canonicalJson(left) === canonicalJson(right);
+
+/**
+ * Writes what is missing and that it was moved, in one transaction. Every item of `items` is then in
+ * the records or the plan exactly once; otherwise nothing is written.
+ */
+function writeAdopted(
+  storage: ProjectStorage,
+  items: readonly Adopted[],
+  read: AdoptionCounts,
+  sources: readonly string[],
+  now: string,
+): AdoptedRecords {
+  return storage.events.transact((transaction) => {
+    const records = readWorkLedger(storage).records;
+    const plan = readPlanLedger(storage).items;
+    const missing = items.filter(({ itemId, record }) =>
+      record === null ? !plan.has(itemId) : !records.has(itemId),
+    );
+    const covered = adoptionCounts(items);
+    const ids = new Set(items.flatMap(({ from }) => from));
+    if (
+      !sameCounts(covered, read) ||
+      ids.size !== items.reduce((count, { from }) => count + from.length, 0) ||
+      new Set(items.map(({ itemId }) => itemId)).size !== items.length
+    )
+      throw new WorkAdoptionError(
+        "work_adoption_mismatch",
+        "The records to write do not match the old records that were read; nothing was written.",
+      );
+    const drafts: EventDraftV22[] = missing.flatMap((item) => {
+      if (item.record === null)
+        return [
+          workEventDraft(storage, "plan.item.captured", {
+            itemId: item.itemId,
+            parentId: null,
+            kind: "finding",
+            title: item.title,
+            state: "open",
+            source: {
+              origin: "agent_command",
+              provider: null,
+              sessionDigest: null,
+              transcriptOffset: null,
+            },
+            occurredAt: now,
+          }),
+        ];
+      const changed = workEventDraft(storage, "plan.work.changed", {
+        record: item.record,
+        cause: "assigned",
+        by: item.record.requester,
+        occurredAt: now,
+      });
+      return [changed, ...workPlanItemEvents(storage, item.record, changed.eventId, now)];
+    });
+    const written = adoptionCounts(missing);
+    const moved = workEventDraft(storage, "plan.work.adopted", {
+      read,
+      written,
+      sources: [...new Set(sources)].sort(),
+      occurredAt: now,
+    });
+    const before = storage.events
+      .list({ types: ["plan.work.adopted"], limit: 500 })
+      .some(
+        ({ payload }) =>
+          canonicalJson((payload as { sources?: unknown }).sources) ===
+          canonicalJson(moved.payload.sources),
+      );
+    if (drafts.length > 0 || !before)
+      for (const draft of [...drafts, moved]) transaction.append(draft);
+    return { written, read };
+  });
+}
+
+const ATTEMPTS = 3;
+
+/**
+ * Moves every old record of one project. `read` reads all sources; it runs again after the write,
+ * and what changed meanwhile is added. Run twice, it changes nothing.
+ */
+export async function moveOldRecords(
+  storage: ProjectStorage,
+  input: {
+    readonly read: () => Promise<readonly OldSource[]>;
+    readonly directory: AdoptionDirectory;
+    readonly now: string;
+  },
+): Promise<AdoptedRecords> {
+  if ((storage.writableEventSchemaVersion ?? 1) < workRecordEventSchemaVersion)
+    throw new WorkRecordsInactiveError();
+  const total: AdoptionCounts = { commitments: 0, guesses: 0, owedAnswers: 0, unreadable: 0 };
+  let sources = await input.read();
+  for (let attempt = 1; ; attempt += 1) {
+    const old: OldRecords = {
+      commitments: sources.flatMap(({ records }) => records.commitments),
+      owedAnswers: sources.flatMap(({ records }) => records.owedAnswers),
+      unreadable: sources.flatMap(({ records }) => records.unreadable),
+    };
+    const { items, read } = adoptOldRecords(old, input.directory, input.now);
+    const digests = sources.map(({ digest }) => digest);
+    const result = writeAdopted(storage, items, read, digests, input.now);
+    for (const kind of Object.keys(total) as (keyof AdoptionCounts)[])
+      total[kind] += result.written[kind];
+    sources = await input.read();
+    if (canonicalJson(sources.map(({ digest }) => digest)) === canonicalJson(digests))
+      return { written: total, read };
+    if (attempt >= ATTEMPTS)
+      throw new WorkAdoptionError(
+        "work_adoption_sources_moved",
+        `The old records changed during each of ${ATTEMPTS} attempts; what was read has moved, and the next start reads them again.`,
+      );
+  }
+}

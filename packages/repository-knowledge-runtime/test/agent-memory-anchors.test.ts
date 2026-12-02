@@ -73,11 +73,11 @@ describe("agent memory anchors (ADR-0693)", () => {
     });
   });
 
-  it("checks commitments' closes first, and only tags in the resident", () => {
+  it("checks only tags in the resident, and nothing that would end a commitment", () => {
     const file: Anchor = { kind: "file", path: "a.ts", sha256: `sha256:${"0".repeat(64)}` };
     expect(
       residentAnchors([stored([tag, pr, file, plan]), stored([plan, pr], "commitment")]),
-    ).toEqual([plan, tag]);
+    ).toEqual([tag]);
   });
 
   it("reads files and plan items fresh, and the resident's answer for 30 minutes", async () => {
