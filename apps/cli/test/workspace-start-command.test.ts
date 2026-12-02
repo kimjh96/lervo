@@ -20,7 +20,6 @@ import { roomSendsDirectory } from "../src/room-sends.js";
 import { pendingStartsOf, pendingStartsPath } from "../src/room-starts.js";
 import { sendToConversation } from "../src/workspace-agent-send.js";
 import { startAgentConversation } from "../src/workspace-agent-start.js";
-import { markConversationDone } from "../src/workspace-agent-done.js";
 import { roomBlock } from "../src/room-context.js";
 import {
   hostedLaunchRecordsPath,
@@ -660,21 +659,6 @@ describe("conversations an agent starts", () => {
     expect(await roomBlock(parent.sessionId)).toContain(
       `"Retry budget" (${sub.workspaceId}), led by`,
     );
-
-    // Only its lead, from its own session, marks it done, and a top-level conversation cannot be.
-    await expect(markConversationDone(as)).rejects.toMatchObject({
-      code: "conversation_not_sub",
-    });
-    await expect(
-      markConversationDone({ ...as, LERVO_AGENT_ID: `agt_${"0".repeat(24)}` }),
-    ).rejects.toMatchObject({ code: "agent_not_lead" });
-    expect(
-      await markConversationDone({ ...as, LERVO_CONVERSATION_ID: sub.workspaceId }),
-    ).toMatchObject({ status: "done", workspaceId: sub.workspaceId });
-    const done = (await listWorkspaces()).workspaces.find(
-      (workspace) => workspace.workspaceId === sub.workspaceId,
-    );
-    expect(done?.doneAt).toEqual(expect.any(String));
   });
 
   it("prepares the agent's own conversation and opens its lead from the delivered first turn", async () => {

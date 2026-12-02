@@ -3142,12 +3142,6 @@
       "value": "Cleaned up workspaces"
     }
   ],
-  "lervo.command.workspace.done": [
-    {
-      "type": 0,
-      "value": "Finished this sub-conversation"
-    }
-  ],
   "lervo.command.workspace.hook": [
     {
       "type": 0,

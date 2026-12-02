@@ -2,7 +2,6 @@ import { parseArgs } from "node:util";
 
 import { CommandFailure, writeCommandError } from "./command-error-output.js";
 import type { CliIo } from "./types.js";
-import { markConversationDone } from "./workspace-agent-done.js";
 import { sendToConversation } from "./workspace-agent-send.js";
 import { startAgentConversation } from "./workspace-agent-start.js";
 import {
@@ -15,7 +14,6 @@ const MAX_INSTRUCTION_BYTES = 256 * 1024;
 
 export const workspaceStartUsage = `  lervo workspace start --repository <project-id> [--provider <provider>] [--mode native|cli] [--model <model>] [--title <title>] [--started-by <agent-id> [--lead <agent-id>]] --json < instruction
   lervo workspace send --workspace <workspace-id> --from <agent-id> --json < request
-  lervo workspace done [--json]
   lervo workspace open --workspace <workspace-id> [--mode native|cli] --json`;
 
 async function runStart(args: string[], io: CliIo): Promise<number> {
@@ -130,30 +128,11 @@ async function runSend(args: string[], io: CliIo): Promise<number> {
   }
 }
 
-/** Declares the calling session's sub-conversation done, so it closes (ADR-0666). */
-async function runDone(args: string[], io: CliIo): Promise<number> {
-  const { values } = parseArgs({ args, strict: true, options: { json: { type: "boolean" } } });
-  const json = values.json === true;
-  try {
-    const result = await markConversationDone();
-    io.stdout(
-      json
-        ? `${JSON.stringify(result, null, 2)}\n`
-        : `Marked ${result.workspaceId} done; it closes once no session in it works.\n`,
-    );
-    return 0;
-  } catch (error) {
-    writeCommandError(io, error, { json });
-    return 1;
-  }
-}
-
 export async function runWorkspaceLaunchCommand(
-  action: "start" | "open" | "send" | "done",
+  action: "start" | "open" | "send",
   args: string[],
   io: CliIo,
 ): Promise<number> {
   if (action === "send") return runSend(args, io);
-  if (action === "done") return runDone(args, io);
   return action === "start" ? runStart(args, io) : runOpen(args, io);
 }

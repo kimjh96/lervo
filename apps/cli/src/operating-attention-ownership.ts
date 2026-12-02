@@ -206,16 +206,7 @@ function attributed(
   };
 }
 
-const CLEANUP_RECOVERY: Readonly<Record<string, string>> = {
-  gh_missing: "Install gh and sign in with gh auth login to judge conversations by pull requests",
-  gh_failed: "Judge by the default branch alone and retry gh on the next sweep",
-  sweep_failed: "Retry the conversation sweep on the next sweep",
-  sweep_interrupted: "Continue on the next sweep; lervo workspace sweep acknowledge clears this",
-  older_rules: "Skip sweeps until the older resident restarts on the installed version",
-  report_unreadable: "Move conversation-cleanup.json aside, keeping its restore commands",
-};
-
-/** ADR-0695: who acts on the conversation sweep's items, and what they do. */
+/** ADR-0700: who acts on what the closing of finished conversations left, and what they do. */
 function conversationCleanupStep(
   item: Extract<
     OperatingAttentionItemV1,
@@ -225,31 +216,27 @@ function conversationCleanupStep(
     }
   >,
 ) {
-  const actor = "conversation sweep";
+  const actor = "conversation cleanup";
   if (item.kind === "conversations_cleaned")
     return {
       actor,
       consequence: null,
       waitingSince: item.since,
-      recommendation: `Mention the ${item.count} removed conversations in the turn report; lervo workspace sweep acknowledge marks them seen`,
+      recommendation: `Mention the ${item.count} closed conversations in the turn report; lervo workspace sweep acknowledge marks them seen`,
     };
   if (item.kind === "conversations_unrecoverable")
     return {
       actor,
       consequence: null,
       waitingSince: item.since,
-      recommendation: `Keep ${item.path} (${item.reason}); Lervo never removes it`,
+      recommendation: `Keep ${item.path} (${item.reason})`,
     };
   return {
-    actor,
-    consequence:
-      item.cause === "gh_missing"
-        ? "credentials"
-        : item.cause === "report_unreadable"
-          ? "owner_host_file"
-          : null,
+    // The file holds the commands that bring conversations back, so only the owner moves it.
+    actor: "owner",
+    consequence: "owner_host_file" as const,
     waitingSince: item.since,
-    recommendation: CLEANUP_RECOVERY[item.cause] ?? "Retry on the next sweep",
+    recommendation: "Move conversation-cleanup.json aside, keeping its restore commands",
   };
 }
 

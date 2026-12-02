@@ -161,7 +161,7 @@ export async function joinWorkspaceRoom(
   const agentId = stringArgument(arguments_, "agentId");
   if (!AGENT_ID.test(agentId))
     throw new CommandFailure("room_request_invalid", "agentId must be an agent ID.");
-  const located = await locateWorkspaceSession(workspaceId, "resume");
+  const located = await locateWorkspaceSession(workspaceId);
   if (located.previous.conversationMode !== "native")
     throw new CommandFailure(
       "room_mode_unsupported",

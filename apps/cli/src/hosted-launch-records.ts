@@ -7,7 +7,6 @@ import { defaultRepositoryRegistryPath } from "@lervo/repository-registry";
 
 import { noteHostedLaunchEvictions } from "./hosted-launch-evictions.js";
 import { retainRecords } from "./hosted-launch-retention.js";
-import { isSweptMark, type SweptMark } from "./swept-mark.js";
 import { withPrivateFileLock } from "./private-file-lock.js";
 import type { HostedWorkspaceBase } from "./workspace-base.js";
 
@@ -89,8 +88,6 @@ export interface HostedLaunchRecord {
    * leave first once the host keeps more than its bound; an open one's newest stay.
    */
   retiredAt?: string;
-  /** The conversation sweep's own mark (ADR-0695), apart from the owner's `retiredAt`. */
-  swept?: SweptMark;
 }
 
 /** The host's record file, next to the repository registry in the user state directory. */
@@ -118,8 +115,7 @@ export function isHostedLaunchRecord(value: unknown): value is HostedLaunchRecor
     (record.room === undefined || typeof record.room === "string") &&
     (record.parent === undefined || typeof record.parent === "string") &&
     (record.questions === undefined || record.questions === true) &&
-    (record.retiredAt === undefined || typeof record.retiredAt === "string") &&
-    (record.swept === undefined || isSweptMark(record.swept))
+    (record.retiredAt === undefined || typeof record.retiredAt === "string")
   );
 }
 
@@ -191,9 +187,6 @@ async function rewriteRecords(
   });
 }
 
-/** Rewrites every record under the file's lock and bound, for the sweep's marks (ADR-0695). */
-export const rewriteHostedLaunchRecords = rewriteRecords;
-
 /** Adds `record`, keeping at most `HOSTED_LAUNCH_RECORD_LIMIT` records. */
 export async function recordHostedLaunch(path: string, record: HostedLaunchRecord): Promise<void> {
   await rewriteRecords(path, (records) => [...records, record]);
@@ -256,10 +249,20 @@ export async function projectWorkspaceBranches(
   const branches = new Map<string, string>();
   for (const record of await readRecords(path))
     if (record.projectId === projectId && record.access !== "read")
-      if (record.retiredAt === undefined && record.swept?.state !== "retired")
-        branches.set(record.workspaceId, record.branch);
+      if (record.retiredAt === undefined) branches.set(record.workspaceId, record.branch);
       else branches.delete(record.workspaceId);
   return branches;
+}
+
+/** The open sub-conversations of a project: those an agent's conversation started (ADR-0666). */
+export async function projectSubConversations(path: string, projectId: string): Promise<string[]> {
+  const leads = new Map<string, HostedLaunchRecord>();
+  for (const record of await readRecords(path))
+    if (record.projectId === projectId && leadsItsWorkspace(record))
+      leads.set(record.workspaceId, record);
+  return [...leads.values()]
+    .filter((record) => record.parent !== undefined && record.retiredAt === undefined)
+    .map((record) => record.workspaceId);
 }
 
 /** The sessions of every kept record. */

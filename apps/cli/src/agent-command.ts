@@ -15,6 +15,7 @@ import {
   type WorkforceProvider,
 } from "@lervo/agent-workforce";
 
+import { handOnAgentWork } from "./agent-work-retirement.js";
 import { agentContextUsage, runAgentContextCommand } from "./agent-context-command.js";
 import { agentMandateUsage, runAgentMandateCommand } from "./agent-mandate-command.js";
 import { agentMemoryUsage, runAgentMemoryCommand } from "./agent-memory-command.js";
@@ -159,6 +160,7 @@ async function statusAction(values: AgentValues, root: string, io: CliIo): Promi
       recordEvent,
     }),
   );
+  if (agent.status === "retired") await handOnAgentWork(root, agent.agentId);
   output(
     io,
     agent,

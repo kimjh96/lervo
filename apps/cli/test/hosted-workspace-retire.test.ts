@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import type { ConversationKeptReasonV1 } from "@lervo/application-contract";
+
 import type { HostedLaunchRecord } from "../src/hosted-launch-records.js";
 import {
   retireHostedWorkspace,
@@ -41,10 +43,18 @@ function effects(state: {
   leavingChecks?: number;
   /** The member workspaces of each conversation (ADR-0661). */
   members?: Record<string, string[]>;
+  /** Whether the conversation's work has ended. */
+  finished?: boolean;
+  /** What each check of a worktree finds, one after the other; nothing once they run out. */
+  losses?: (ConversationKeptReasonV1 | null)[];
+  /** Whether handing the work on fails. */
+  leaveFails?: boolean;
 }) {
   let kept = false;
   let leaving = state.leavingChecks ?? 0;
   const changes: string[] = [];
+  const reports: string[] = [];
+  const checks: string[] = [];
   const port: WorkspaceRetireEffects = {
     latestLaunch: async (workspaceId) =>
       state.members?.[launch.workspaceId]?.includes(workspaceId) === true
@@ -81,8 +91,34 @@ function effects(state: {
       worktreeOf: async () => state.conversationWorktree ?? null,
       retire: async (_root, conversationId) => void changes.push(`conversation ${conversationId}`),
     },
+    closing: {
+      assertFinished: async () => {
+        if (state.finished !== true)
+          throw Object.assign(new Error("open work"), { code: "conversation_not_finished" });
+      },
+      loss: async (_root, worktree) => {
+        checks.push(worktree);
+        return state.losses?.shift() ?? null;
+      },
+      snapshot: async (root, path) => ({
+        repositoryRoot: root,
+        path,
+        branch: launch.branch,
+        head: "a".repeat(40),
+      }),
+      title: async () => "Fix the build",
+      kept: async (_launch, { reason }) => void reports.push(`kept ${reason}`),
+      closed: async (_launch, { worktrees }) =>
+        void reports.push(
+          `closed ${worktrees.map(({ path, branch }) => `${path} ${branch}`).join(",")}`,
+        ),
+      leave: async (_root, workspaceId) => {
+        if (state.leaveFails === true) throw new Error("the store does not write");
+        reports.push(`handed on ${workspaceId}`);
+      },
+    },
   };
-  return { port, changes };
+  return { port, changes, reports, checks };
 }
 
 describe("retiring a hosted workspace", () => {
@@ -222,5 +258,77 @@ describe("retiring a hosted workspace", () => {
         code: "workspace_not_found",
       });
     }
+  });
+});
+
+describe("closing a finished conversation (ADR-0700)", () => {
+  it("closes one whose work ended, checks each worktree again right before it goes, and reports it", async () => {
+    const { port, changes, reports, checks } = effects({
+      finished: true,
+      merged: false,
+      members: { wsp_a: ["wsp_member"] },
+    });
+    await retireHostedWorkspace("wsp_a", port, { finished: true });
+    expect(changes.filter((change) => change.startsWith("worktree"))).toHaveLength(2);
+    // Both worktrees before anything, then each right before it goes.
+    expect(checks).toHaveLength(4);
+    expect(reports).toEqual([
+      `closed ${[1, 2].map(() => `/repo-wt/fix ${launch.branch}`).join(",")}`,
+      "handed on wsp_a",
+    ]);
+  });
+
+  it("names the commit instead of a branch that was deleted with it", async () => {
+    const { port, reports } = effects({ finished: true });
+    await retireHostedWorkspace("wsp_a", port, { finished: true });
+    expect(reports[0]).toBe("closed /repo-wt/fix null");
+  });
+
+  it("changes nothing while work is open", async () => {
+    const { port, changes, reports, checks } = effects({ finished: false });
+    await expect(retireHostedWorkspace("wsp_a", port, { finished: true })).rejects.toMatchObject({
+      code: "conversation_not_finished",
+    });
+    expect([changes, reports, checks]).toEqual([[], [], []]);
+  });
+
+  it.each([
+    ["the first check", [null, "ignored_files" as const], "kept ignored_files"],
+    ["the check that could not finish", ["not_checked" as const], "kept not_checked"],
+  ])("removes nothing, not even a member's worktree, after %s", async (_what, losses, report) => {
+    const { port, changes, reports } = effects({
+      finished: true,
+      losses,
+      members: { wsp_a: ["wsp_member"] },
+    });
+    await expect(retireHostedWorkspace("wsp_a", port, { finished: true })).rejects.toMatchObject({
+      code: "conversation_kept",
+    });
+    expect(changes).toEqual([]);
+    expect(reports).toEqual([report]);
+  });
+
+  it("keeps a worktree that changed between the first check and its removal", async () => {
+    const { port, changes, reports } = effects({
+      finished: true,
+      losses: [null, "uncommitted_changes"],
+    });
+    await expect(retireHostedWorkspace("wsp_a", port, { finished: true })).rejects.toMatchObject({
+      code: "conversation_kept",
+    });
+    expect(changes).toEqual([]);
+    expect(reports).toEqual(["kept uncommitted_changes"]);
+  });
+
+  it("hands the work on when the owner removes a conversation, and says so when it cannot", async () => {
+    const { port, reports, checks } = effects({});
+    await retireHostedWorkspace("wsp_a", port);
+    expect(reports).toEqual(["handed on wsp_a"]);
+    expect(checks).toEqual([]);
+    const failing = effects({ leaveFails: true });
+    await expect(retireHostedWorkspace("wsp_a", failing.port)).rejects.toMatchObject({
+      code: "work_not_handed_on",
+    });
+    expect(failing.changes).toContain("retired wsp_a");
   });
 });

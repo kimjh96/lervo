@@ -12,8 +12,8 @@ import { useWorkspaceStore } from "./store";
 import type { Workspace } from "./types";
 
 /**
- * The sub-conversations ready to close (ADR-0666): their lead declared the work done, none of
- * their sessions works or waits on the person, and the person is not reading them.
+ * The sub-conversations ready to close (ADR-0700): all their work has ended, none of their sessions
+ * works or waits on the person, and the person is not reading them.
  */
 export function finishedSubConversations(
   workspaces: readonly Workspace[],
@@ -40,10 +40,10 @@ function leaving(failure: unknown): boolean {
 }
 
 /**
- * Closes each finished sub-conversation, as the person would from its header, so finished work
- * never piles up under its parent. A close refused while the stopped sessions' processes still
- * leave is tried again a little later; one refused for another reason, such as uncommitted
- * changes, is not tried again while the interface runs, and the conversation stays for the person.
+ * Closes each finished sub-conversation, so finished work never piles up under its parent. The core
+ * checks that its work has ended and that nothing is lost. A close refused while the stopped
+ * sessions' processes still leave is tried again a little later; one refused for another reason is
+ * not tried again while the interface runs, and the person's list says why it stays.
  */
 export function useClosesFinishedSubConversations(ports: {
   host: SessionHost;
@@ -60,7 +60,7 @@ export function useClosesFinishedSubConversations(ports: {
     const close = (workspaceId: string) => {
       const attempts = (tried.current.get(workspaceId) ?? 0) + 1;
       tried.current.set(workspaceId, attempts);
-      void retireWorkspace({ ...ports, workspaceId }).catch((failure: unknown) => {
+      void retireWorkspace({ ...ports, workspaceId, finished: true }).catch((failure: unknown) => {
         if (leaving(failure) && attempts < ATTEMPTS) setTimeout(() => close(workspaceId), RETRY_MS);
       });
     };

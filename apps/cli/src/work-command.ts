@@ -27,6 +27,7 @@ import {
   readWorkLedger,
 } from "@lervo/repository-knowledge-runtime";
 
+import { noteFinishedConversations } from "./conversation-finished.js";
 import { CommandFailure, writeCommandError } from "./command-error-output.js";
 import type { CliIo } from "./types.js";
 import { callerOfWork, type WorkCaller } from "./work-caller.js";
@@ -370,7 +371,12 @@ export async function runWorkCommand(
           itemId: move.itemId,
           involves: move.involves,
         });
-      const record = readWorkLedger(storage).records.get(move.itemId)!;
+      const ledger = readWorkLedger(storage);
+      const record = ledger.records.get(move.itemId)!;
+      // A note that fails is made up by the next change; the change itself is written.
+      await noteFinishedConversations(storage.manifest.projectId, ledger, environment).catch(
+        () => undefined,
+      );
       io.stdout(
         json
           ? `${JSON.stringify({ schemaVersion: 1, action, changed: move.events.length > 0, record }, null, 2)}\n`
