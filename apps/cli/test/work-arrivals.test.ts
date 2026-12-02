@@ -490,7 +490,7 @@ describe("what a line shows of a message", () => {
     ]) {
       const shown = beginning(text);
       expect([...shown].length).toBeLessThanOrEqual(160);
-      expect(shown.isWellFormed()).toBe(true);
+      expect(Buffer.from(shown).toString()).toBe(shown);
     }
     expect(beginning("a".repeat(160))).toHaveLength(160);
     expect(beginning("a".repeat(161))).toBe(`${"a".repeat(159)}…`);
