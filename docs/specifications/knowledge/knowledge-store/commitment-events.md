@@ -3,7 +3,7 @@
 Status: `active`
 As of: 2026-12-01
 
-These are the six events of [ADR-0696](https://github.com/kimjh96/lervo/pull/886), at event schema 21. They ride on 21, with ADR-0693's agent memory, because they ship in the same CLI release as its readers; if a release ships schema 21 without them, they move to 22. Schemas 1 through 20 reject the types ([event envelope compatibility](../../execution/events-and-privacy/event-envelope-compatibility.md)). Below 21 the store holds no memory, so the `Stop` gate is off and records nothing.
+These are the seven events of [ADR-0696](https://github.com/kimjh96/lervo/pull/886), at event schema 21. They ride on 21, with ADR-0693's agent memory, because they ship in the same CLI release as its readers; if a release ships schema 21 without them, they move to 22. Schemas 1 through 20 reject the types ([event envelope compatibility](../../execution/events-and-privacy/event-envelope-compatibility.md)). Below 21 the store holds no memory, so the `Stop` gate is off and records nothing.
 
 Each event is recorded in the repository's event store with `actor.kind: system` and carries `occurredAt`. None carries message text, comment text, commitment text, or a provider session UUID: agents appear by ID, a session only as `providerSessionDigest` (the sha256 of the provider and its session ID, as room events name it), and a commitment by its ADR-0693 item ID (`memory_…`). The payload screen drops any other field before validation.
 
@@ -28,7 +28,7 @@ These three are recorded by the gate ([agent commitments and the Stop gate](agen
 
 ## Event resume and routing
 
-Event resume, the wake of a captured commitment's holder, and one session per task (ADR-0696 parts 1 to 3) record these three. Their payloads are defined here so the gate and their writers read one shape.
+Event resume, the wake of a captured commitment's holder, and one session per task (ADR-0696 parts 1 to 3) record these four. Their payloads are defined here so the gate and their writers read one shape.
 
 ### `agent.commitment.resumed`
 
@@ -39,7 +39,14 @@ Event resume, the wake of a captured commitment's holder, and one session per ta
 
 - **Required fields:** `agentId` (the holder), `itemId`, `contentHash` (the `sha256:` hash of the item version the wake is for), `deliveryId` (the room delivery that carries it), and `occurredAt`.
 - **Meaning:** a commitment Lervo captured from a turn after that turn's `Stop`, waiting on nothing, became its holder's next turn ([commitment waits](commitment-waits.md#a-commitment-captured-after-its-turn)). It is recorded before the delivery, once per item version: a look that finds a record for the version wakes no one.
-- **Failure meaning:** a record the event store cannot take wakes no one. It never waits in the gate's pending marker, which could record a wake that was never delivered. The `commitment_wake_unrecorded` attention item names the commitments, and the wake is tried again until the record can be written. A recorded wake that no session takes is retried under the same `deliveryId`, up to 8 attempts, each failure logged.
+- **Failure meaning:** a record the event store cannot take wakes no one. It never waits in the gate's pending marker, which could record a wake that was never delivered. The `commitment_wake_missed` attention item names the commitments with reason `record_unwritable`, and the wake is tried again until the record can be written. A record with no `agent.commitment.wake_delivered` for its `deliveryId` is delivered again under that ID at each look, a restart included, while its commitment is open at that version. After 8 failed attempts in a row, `commitment_wake_missed` names it with reason `delivery_failed`, and the tries go on every 15 minutes.
+- **Privacy:** identifiers, a content hash, and a time; never the commitment's subject or text.
+
+### `agent.commitment.wake_delivered`
+
+- **Required fields:** `agentId`, `itemId`, `contentHash`, `deliveryId` (the `deliveryId` of the `agent.commitment.woken` record it confirms), and `occurredAt`.
+- **Meaning:** the holder's session took the recorded wake. A wake record this confirms is never delivered again.
+- **Failure meaning:** one the event store cannot take waits in the gate's pending marker, and the next look records it first and counts it meanwhile. If even the marker cannot take it, the resident keeps it in memory and logs that a restart may deliver the wake once more.
 - **Privacy:** identifiers, a content hash, and a time; never the commitment's subject or text.
 
 ### `room.mention.redirected`

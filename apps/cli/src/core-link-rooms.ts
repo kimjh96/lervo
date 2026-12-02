@@ -3,7 +3,8 @@
 // event resume (ADR-0696 part 2) and the captured-commitment wake are told when a turn ends and
 // deliver through the same link.
 import type { CoreLinkHandlers } from "./core-link-handlers.js";
-import { capturedWakeOver, type CapturedWake } from "./captured-wake.js";
+import type { CapturedWake } from "./captured-wake.js";
+import { capturedWakeOver } from "./captured-wake-room.js";
 import { eventResumeOver, type EventResume } from "./event-resume.js";
 import { RoomLink } from "./room-link.js";
 

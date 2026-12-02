@@ -308,6 +308,31 @@ describe("the Stop gate on an agent's commitments (ADR-0696 part 1)", () => {
     expect(delivered).toHaveLength(1);
   });
 
+  // Orin's must-fix on #934: the resident stops after recording a wake and before delivering it.
+  it("delivers a wake recorded before a restart once, under its recorded ID, and confirms it", async () => {
+    const { root, juno } = await repository();
+    await captureCommitment(root, juno, "parser/merge");
+    const before = new CapturedWake({ ...wakePorts(root, []), deliver: async () => false });
+    await before.start();
+    await before.look();
+    const [woken] = await recorded(root, "agent.commitment.woken");
+    expect(woken).toMatchObject({ itemId: agentMemoryItemId(juno, "parser/merge") });
+    expect(await recorded(root, "agent.commitment.wake_delivered")).toEqual([]);
+    const delivered: { itemId: string; deliveryId: string }[] = [];
+    for (const resident of [1, 2]) {
+      const after = new CapturedWake(wakePorts(root, delivered));
+      await after.start();
+      await after.look();
+      expect(delivered, `resident ${resident}`).toEqual([
+        { itemId: agentMemoryItemId(juno, "parser/merge"), deliveryId: woken!.deliveryId },
+      ]);
+    }
+    expect(await recorded(root, "agent.commitment.woken")).toHaveLength(1);
+    expect(await recorded(root, "agent.commitment.wake_delivered")).toEqual([
+      expect.objectContaining({ deliveryId: woken!.deliveryId }),
+    ]);
+  });
+
   it("names every unchecked wait at each allowed Stop and carries them to the next prompt", async () => {
     const { root, juno } = await repository();
     const session = caller(juno);

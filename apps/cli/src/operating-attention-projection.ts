@@ -247,7 +247,7 @@ export interface OperatingAttentionReportInput {
   /** ADR-0696: `Stop`s whose commitment gate could not read the hosted launch records. */
   unreadableLaunchRecordsGate?: UnreadableLaunchRecordsGate | null;
   /** ADR-0696: wakes of captured commitments' holders that wait for their record. */
-  capturedWakeMisses?: CapturedWakeMisses | null;
+  capturedWakeMisses?: readonly CapturedWakeMisses[] | null;
   /** Hosted workspaces whose worktree path holds what the repository does not list. */
   foreignWorktrees?: readonly ForeignWorktree[] | null;
   /** ADR-0693: hooks that could not tell the agent because the launch records did not read. */

@@ -37,6 +37,7 @@ import {
   agentCommitmentGateUncheckedEventPayloadSchema,
   agentCommitmentResumedEventPayloadSchema,
   agentCommitmentUnfinishedEventPayloadSchema,
+  agentCommitmentWakeDeliveredEventPayloadSchema,
   agentCommitmentWokenEventPayloadSchema,
   roomMentionRedirectedEventPayloadSchema,
 } from "./agent-commitment-event.js";
@@ -536,6 +537,7 @@ export const schemaCatalog = {
   agentCommitmentGateUncheckedEventPayload: agentCommitmentGateUncheckedEventPayloadSchema,
   agentCommitmentResumedEventPayload: agentCommitmentResumedEventPayloadSchema,
   agentCommitmentWokenEventPayload: agentCommitmentWokenEventPayloadSchema,
+  agentCommitmentWakeDeliveredEventPayload: agentCommitmentWakeDeliveredEventPayloadSchema,
   roomMentionRedirectedEventPayload: roomMentionRedirectedEventPayloadSchema,
   assignmentLeaseWidenedEventPayload: assignmentLeaseWidenedEventPayloadSchema,
   assignmentLeaseNarrowedEventPayload: assignmentLeaseNarrowedEventPayloadSchema,

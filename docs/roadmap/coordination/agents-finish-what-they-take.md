@@ -18,7 +18,7 @@ Juno, PR 908.
 - [ ] Below event schema 21 the gate records nothing and lets the turn end. A store it cannot read, or launch records that do not read, end the turn with `agent.commitment.gate_unchecked`, never a silent pass.
 - [ ] `lervo agent commitment done`, `wait`, and `hand` take effect within the turn: the gate refuses before them and lets the turn end after them. A commitment whose merge already landed closes as a result instead of being refused.
 - [ ] A hand-off keeps the giver's `closesOn` and `waitsOn` with the same `since`. Repeated hand-offs produce no risen entry, and a hand-off onto a different commitment of the receiver on the same subject is refused with `commitment_subject_taken`.
-- [ ] A commitment captured after its turn's `Stop`, with nothing to wait on, wakes its holder once per item version through event resume's delivery, unless a turn of the holder runs. The woken turn's gate refuses it; `withdraw` closes one capture got wrong. A wake whose record cannot be written wakes no one and raises `commitment_wake_unrecorded` until it can (`pli_4cf0548c`).
+- [ ] A commitment captured after its turn's `Stop`, with nothing to wait on, wakes its holder once per item version through event resume's delivery, unless a turn of the holder runs. The woken turn's gate refuses it; `withdraw` closes one capture got wrong. A wake whose record cannot be written wakes no one and raises `commitment_wake_missed` until it can. A recorded wake no delivery confirmed is delivered again, a restart included, and one that keeps failing raises `delivery_failed` (`pli_4cf0548c`).
 
 ## Part 2: event resume
 

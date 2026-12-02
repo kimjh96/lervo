@@ -85,5 +85,6 @@ export {
   type CapturedCommitment,
   type CapturedWakeClose,
   type CapturedWakes,
+  type RecordedWakes,
   type WokenCommitmentRecord,
 } from "./captured-commitment-wake.js";

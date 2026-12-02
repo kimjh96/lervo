@@ -24,6 +24,13 @@ export const agentCommitmentPayloadAllowlists = {
     "occurredAt",
   ],
   "agent.commitment.woken": ["agentId", "itemId", "contentHash", "deliveryId", "occurredAt"],
+  "agent.commitment.wake_delivered": [
+    "agentId",
+    "itemId",
+    "contentHash",
+    "deliveryId",
+    "occurredAt",
+  ],
   "room.mention.redirected": [
     "mentionId",
     "fromWorkspaceId",
@@ -39,5 +46,6 @@ export const agentCommitmentPayloadSchemas = {
   "agent.commitment.gate_unchecked": "agentCommitmentGateUncheckedEventPayload",
   "agent.commitment.resumed": "agentCommitmentResumedEventPayload",
   "agent.commitment.woken": "agentCommitmentWokenEventPayload",
+  "agent.commitment.wake_delivered": "agentCommitmentWakeDeliveredEventPayload",
   "room.mention.redirected": "roomMentionRedirectedEventPayload",
 } as const;

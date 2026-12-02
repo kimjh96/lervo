@@ -15,6 +15,7 @@ export const agentCommitmentEventTypes = [
   "agent.commitment.gate_unchecked",
   "agent.commitment.resumed",
   "agent.commitment.woken",
+  "agent.commitment.wake_delivered",
   "room.mention.redirected",
 ] as const;
 
@@ -203,6 +204,26 @@ export const agentCommitmentWokenEventPayloadSchema = {
   additionalProperties: false,
 } as const;
 
+/**
+ * The holder's session took a recorded wake: the delivery under the wake record's `deliveryId`
+ * succeeded. A wake record without one is delivered again, under the same ID.
+ */
+export const agentCommitmentWakeDeliveredEventPayloadSchema = {
+  $schema: "https://json-schema.org/draft/2020-12/schema",
+  $id: "https://schemas.lervo.dev/v0/agent-commitment-wake-delivered-event-payload.schema.json",
+  type: "object",
+  properties: {
+    agentId: workforceAgentIdSchema,
+    itemId,
+    contentHash: sha256Schema,
+    /** The `deliveryId` of the `agent.commitment.woken` record it confirms. */
+    deliveryId: { type: "string", pattern: "^[A-Za-z0-9_-]{1,64}$" },
+    occurredAt: timestampSchema,
+  },
+  required: ["agentId", "itemId", "contentHash", "deliveryId", "occurredAt"],
+  additionalProperties: false,
+} as const;
+
 export const roomMentionRedirectedEventPayloadSchema = {
   $schema: "https://json-schema.org/draft/2020-12/schema",
   $id: "https://schemas.lervo.dev/v0/room-mention-redirected-event-payload.schema.json",
@@ -241,6 +262,9 @@ export type AgentCommitmentResumedEventPayload = FromSchema<
 >;
 export type AgentCommitmentWokenEventPayload = FromSchema<
   typeof agentCommitmentWokenEventPayloadSchema
+>;
+export type AgentCommitmentWakeDeliveredEventPayload = FromSchema<
+  typeof agentCommitmentWakeDeliveredEventPayloadSchema
 >;
 export type RoomMentionRedirectedEventPayload = FromSchema<
   typeof roomMentionRedirectedEventPayloadSchema

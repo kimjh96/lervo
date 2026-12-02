@@ -13,6 +13,7 @@ import type {
   AgentCommitmentGateUncheckedEventPayload,
   AgentCommitmentResumedEventPayload,
   AgentCommitmentUnfinishedEventPayload,
+  AgentCommitmentWakeDeliveredEventPayload,
   AgentCommitmentWokenEventPayload,
 } from "@lervo/schemas";
 
@@ -35,7 +36,12 @@ export type CommitmentGateEvent =
       readonly payload: AgentCommitmentResumedEventPayload;
     }
   /** A captured commitment's holder was woken, once per item version (ADR-0696). */
-  | { readonly type: "agent.commitment.woken"; readonly payload: AgentCommitmentWokenEventPayload };
+  | { readonly type: "agent.commitment.woken"; readonly payload: AgentCommitmentWokenEventPayload }
+  /** The holder's session took that wake, under the wake record's `deliveryId`. */
+  | {
+      readonly type: "agent.commitment.wake_delivered";
+      readonly payload: AgentCommitmentWakeDeliveredEventPayload;
+    };
 
 const POLICY_VERSION = sha256("lervo.agent-commitment-gate.v1");
 
@@ -51,7 +57,9 @@ export function appendCommitmentGateEvent(
   if (storage.events.get(eventId)) return "recorded";
   // A resumed or woken record names no session: its run is the commitment's item.
   const anchor =
-    event.type === "agent.commitment.resumed" || event.type === "agent.commitment.woken"
+    event.type === "agent.commitment.resumed" ||
+    event.type === "agent.commitment.woken" ||
+    event.type === "agent.commitment.wake_delivered"
       ? `${event.payload.agentId}\0${event.payload.itemId}`
       : `${event.payload.agentId ?? "system"}\0${event.payload.providerSessionDigest}`;
   storage.events.append({
@@ -127,9 +135,13 @@ const TYPES: readonly string[] = [
   "agent.commitment.unfinished",
   "agent.commitment.gate_unchecked",
   "agent.commitment.resumed",
+  "agent.commitment.wake_delivered",
 ];
 
 const pendingPath = (root: string) => resolve(root, PENDING_ROOT, "pending-events.json");
+
+/** The events that wait in the pending marker, for a reader that must count them as recorded. */
+export const pendingCommitmentEvents = (root: string) => readPending(root);
 
 async function readPending(root: string): Promise<CommitmentGateEvent[]> {
   const file = await readPrivateJsonFile(pendingPath(root), 256 * 1024);

@@ -1,20 +1,25 @@
 // The wake of a captured commitment's holder (ADR-0696, "What the gate sees"). Capture runs in the
 // knowledge resident after a turn's `Stop`, so a commitment it finds with nothing to wait on reached
-// no gate. The core-link resident looks when a turn ends and whenever the capture queue changes;
-// each such commitment whose holder has no turn running becomes the holder's next turn, through
-// event resume's delivery, once per item version. The wake is recorded before it is delivered: a
-// record the store cannot take wakes no one, raises the owner's attention item, and is tried
-// again, so a wake is never skipped silently and never repeated.
-import {
-  readPrivateJsonFile,
-  wakeKey,
-  type CapturedCommitment,
-} from "@lervo/repository-knowledge-runtime";
-import type { AgentCommitmentWokenEventPayload } from "@lervo/schemas";
+// no gate. The core-link resident looks when it starts, when a turn ends, and whenever the capture
+// queue changes; each such commitment whose holder has no turn running becomes the holder's next
+// turn, through event resume's delivery, once per item version. The wake is recorded before it is
+// delivered, and the delivery is confirmed by a record of its own: a record the store cannot take
+// wakes no one and raises the owner's attention item, and a recorded wake no confirmation names,
+// as after a restart, is delivered again under its recorded ID. A wake is never skipped silently,
+// and a confirmed one is never repeated.
+import { wakeKey, type CapturedCommitment } from "@lervo/repository-knowledge-runtime";
+import type {
+  AgentCommitmentWakeDeliveredEventPayload,
+  AgentCommitmentWokenEventPayload,
+} from "@lervo/schemas";
 
-import { DELIVERY_ATTEMPTS, retryDelayMs, roomResumeDelivery } from "./event-resume.js";
-import { HOSTED_LAUNCH_FILE_BYTES, isHostedLaunchRecord } from "./hosted-launch-records.js";
-import type { RoomLink } from "./room-link.js";
+import { DELIVERY_ATTEMPTS, retryDelayMs } from "./event-resume.js";
+
+/** A recorded wake no delivery confirmed, with the `deliveryId` its record names. */
+export interface RecordedWake {
+  readonly commitment: CapturedCommitment;
+  readonly deliveryId: string;
+}
 
 /** One repository's look: the commitments whose holders wake, or why it could not tell. */
 export type CapturedWakeCheck =
@@ -22,10 +27,26 @@ export type CapturedWakeCheck =
   | { readonly status: "idle" }
   /** The store, or the wake records, could not be read; nothing wakes until they are. */
   | { readonly status: "unreadable"; readonly reason: CapturedWakeMiss }
-  | { readonly status: "checked"; readonly waking: readonly CapturedCommitment[] };
+  | {
+      readonly status: "checked";
+      /** Versions not yet woken. */
+      readonly waking: readonly CapturedCommitment[];
+      /** Recorded wakes whose commitment is still open at that version, with no confirmation. */
+      readonly undelivered: readonly RecordedWake[];
+    };
 
-/** Why a wake waits: its record could not be written, or the records could not be read. */
-export type CapturedWakeMiss = "record_unwritable" | "records_unreadable" | "store_unreadable";
+/**
+ * Why a wake waits: its record could not be written, the records or the store could not be read,
+ * or its delivery failed `DELIVERY_ATTEMPTS` times in a row and is still tried.
+ */
+export type CapturedWakeMiss =
+  "record_unwritable" | "records_unreadable" | "store_unreadable" | "delivery_failed";
+
+/** One reason wakes wait, and the commitments it holds back (none when nothing could be read). */
+export interface CapturedWakeMissNote {
+  readonly reason: CapturedWakeMiss;
+  readonly itemIds: readonly string[];
+}
 
 export interface CapturedWakePorts {
   /** The host's repositories, looked at when the resident starts. */
@@ -43,14 +64,18 @@ export interface CapturedWakePorts {
   /** Gives the holder's session Lervo's line; false when no session of the agent can take it. */
   deliver(commitment: CapturedCommitment, message: string, deliveryId: string): Promise<boolean>;
   /**
-   * Keeps the owner's attention record of wakes that wait, `null` once none does; false when the
-   * record could not be written.
+   * Confirms a delivery; one the store cannot take waits in the gate's pending marker, which the
+   * look counts (`pending`), and `unavailable` when even that failed.
    */
-  noteMiss(
+  confirm(
     root: string,
-    miss: { reason: CapturedWakeMiss; itemIds: readonly string[] } | null,
-    now: Date,
-  ): Promise<boolean>;
+    payload: AgentCommitmentWakeDeliveredEventPayload,
+  ): Promise<"recorded" | "inactive" | "pending" | "unavailable">;
+  /**
+   * Keeps the owner's attention record of the reasons wakes wait, removing it when none does;
+   * false when the record could not be written.
+   */
+  noteMiss(root: string, misses: readonly CapturedWakeMissNote[], now: Date): Promise<boolean>;
   /**
    * Watches the repository's capture queue, or answers null when it cannot; `failed` once a watch
    * that was armed stops.
@@ -81,18 +106,18 @@ export function capturedWakeMessage(commitment: CapturedCommitment): string {
 }
 
 /** A recorded wake waiting for its holder's session to take the line, under its recorded ID. */
-interface Undelivered {
+interface Undelivered extends RecordedWake {
   readonly root: string;
-  readonly commitment: CapturedCommitment;
-  readonly deliveryId: string;
   attempts: number;
   notBefore: number;
 }
 
 export class CapturedWake {
   private readonly roots = new Set<string>();
-  /** Wakes this process recorded, by item and version: never recorded or delivered again. */
+  /** Wakes this process recorded, by item and version: never recorded again. */
   private readonly woken = new Set<string>();
+  /** Wakes this process delivered, so one whose confirmation could not be kept is not repeated. */
+  private readonly delivered = new Set<string>();
   private readonly undelivered = new Map<string, Undelivered>();
   private readonly failures = new Map<string, number>();
   private readonly notBefore = new Map<string, number>();
@@ -105,7 +130,10 @@ export class CapturedWake {
 
   constructor(private readonly ports: CapturedWakePorts) {}
 
-  /** The resident started: every repository is looked at, and its queue watched while it holds turns. */
+  /**
+   * The resident started: every repository is looked at, so recorded wakes no delivery confirmed
+   * are delivered again, and each queue is watched while it holds turns.
+   */
   async start(): Promise<void> {
     const roots = await this.ports.repositories().catch(() => []);
     for (const root of roots) this.roots.add(root);
@@ -193,34 +221,66 @@ export class CapturedWake {
     const checked = await this.ports
       .check(root, now)
       .catch((): CapturedWakeCheck => ({ status: "unreadable", reason: "store_unreadable" }));
-    const misses: string[] = [];
-    let reason: CapturedWakeMiss | null = checked.status === "unreadable" ? checked.reason : null;
-    if (checked.status === "checked")
-      for (const commitment of checked.waking) {
-        if (await this.wakeOne(root, commitment)) continue;
-        misses.push(commitment.itemId);
-        reason = "record_unwritable";
-      }
-    const miss = reason === null ? null : { reason, itemIds: misses };
-    const noted = await this.ports.noteMiss(root, miss, now).catch(() => false);
-    if (miss === null) {
-      this.missed.delete(root);
+    const misses: CapturedWakeMissNote[] = [];
+    if (checked.status === "unreadable") misses.push({ reason: checked.reason, itemIds: [] });
+    if (checked.status !== "unreadable") await this.requeue(root, checked);
+    if (checked.status === "checked") {
+      const unrecorded: string[] = [];
+      for (const commitment of checked.waking)
+        if (!(await this.wakeOne(root, commitment))) unrecorded.push(commitment.itemId);
+      if (unrecorded.length > 0) misses.push({ reason: "record_unwritable", itemIds: unrecorded });
+    }
+    const blocked = misses.length > 0;
+    const failed = [...this.undelivered.values()]
+      .filter((waiting) => waiting.root === root && waiting.attempts >= DELIVERY_ATTEMPTS)
+      .map((waiting) => waiting.commitment.itemId);
+    if (failed.length > 0) misses.push({ reason: "delivery_failed", itemIds: failed });
+    const noted = await this.ports.noteMiss(root, misses, now).catch(() => false);
+    if (misses.length > 0 && (!this.missed.has(root) || !noted))
+      this.ports.report(
+        root,
+        `woke no one for ${misses
+          .map(
+            ({ reason, itemIds }) =>
+              `${reason}${itemIds.length > 0 ? `: ${itemIds.join(", ")}` : ""}`,
+          )
+          .join("; ")}; trying again` +
+          (noted ? "" : ", and the attention record could not be written either"),
+      );
+    if (misses.length > 0) this.missed.add(root);
+    else this.missed.delete(root);
+    if (!blocked) {
       this.failures.delete(root);
       this.notBefore.delete(root);
       return this.afterLook(root);
     }
-    if (!this.missed.has(root) || !noted)
-      this.ports.report(
-        root,
-        `woke no one (${miss.reason}${misses.length > 0 ? `: ${misses.join(", ")}` : ""}); ` +
-          `trying again${noted ? "" : ", and the attention record could not be written either"}`,
-      );
-    this.missed.add(root);
-    // Until the record can be written, nothing wakes, and the look is tried again, backing off.
+    // Until the record can be written, or the records read, nothing new wakes; looked at again,
+    // backing off. A failing delivery retries on its own schedule.
     const failures = (this.failures.get(root) ?? 0) + 1;
     this.failures.set(root, failures);
     this.notBefore.set(root, this.ports.now().getTime() + retryDelayMs(failures));
     return retryDelayMs(failures);
+  }
+
+  /**
+   * Queues each recorded wake of `root` no delivery confirmed, as after a restart between its
+   * record and its delivery, and drops a queued one whose commitment closed or changed.
+   */
+  private async requeue(
+    root: string,
+    checked: Exclude<CapturedWakeCheck, { status: "unreadable" }>,
+  ): Promise<void> {
+    const open = checked.status === "checked" ? checked.undelivered : [];
+    const keys = new Set(open.map(({ commitment }) => wakeKey(commitment)));
+    for (const [key, waiting] of [...this.undelivered])
+      if (waiting.root === root && !keys.has(key)) this.undelivered.delete(key);
+    for (const { commitment, deliveryId } of open) {
+      const key = wakeKey(commitment);
+      if (this.delivered.has(key) || this.undelivered.has(key)) continue;
+      const waiting = { root, commitment, deliveryId, attempts: 0, notBefore: 0 };
+      this.undelivered.set(key, waiting);
+      await this.deliver(key, waiting);
+    }
   }
 
   /** Whether the look is done with `root`: it stops once no turn there waits for capture. */
@@ -261,7 +321,11 @@ export class CapturedWake {
     return true;
   }
 
-  /** Delivers one recorded wake; a failure is reported and tried again, up to the bound. */
+  /**
+   * Delivers one recorded wake and confirms it. A failure is tried again, backing off to every 15
+   * minutes; after `DELIVERY_ATTEMPTS` the repository's next look raises `delivery_failed`, and a
+   * later delivery clears it.
+   */
   private async deliver(key: string, waiting: Undelivered): Promise<void> {
     const { root, commitment, deliveryId } = waiting;
     const delivered = await this.ports
@@ -269,53 +333,40 @@ export class CapturedWake {
       .catch(() => false);
     if (delivered) {
       this.undelivered.delete(key);
+      this.delivered.add(key);
+      if (waiting.attempts >= DELIVERY_ATTEMPTS) this.roots.add(root);
+      const confirmed = await this.ports
+        .confirm(root, {
+          agentId: commitment.agentId,
+          itemId: commitment.itemId,
+          contentHash: commitment.contentHash,
+          deliveryId,
+          occurredAt: this.ports.now().toISOString(),
+        })
+        .catch(() => "unavailable" as const);
+      if (confirmed === "unavailable")
+        this.ports.report(
+          root,
+          `the delivery of ${commitment.itemId} was not confirmed; a restart may deliver it again`,
+        );
       return;
     }
     waiting.attempts += 1;
-    if (waiting.attempts >= DELIVERY_ATTEMPTS) {
-      this.undelivered.delete(key);
+    waiting.notBefore = this.ports.now().getTime() + retryDelayMs(waiting.attempts);
+    if (waiting.attempts === DELIVERY_ATTEMPTS) {
+      // The owner sees it from the repository's next look, which this look runs.
+      this.roots.add(root);
       this.ports.report(
         root,
-        `gave up waking the holder of ${commitment.itemId} after ${waiting.attempts} attempts`,
+        `could not wake the holder of ${commitment.itemId} after ${waiting.attempts} attempts; ` +
+          `still trying every 15 minutes`,
       );
       return;
     }
-    waiting.notBefore = this.ports.now().getTime() + retryDelayMs(waiting.attempts);
-    this.ports.report(
-      root,
-      `could not wake the holder of ${commitment.itemId}; trying again later`,
-    );
+    if (waiting.attempts < DELIVERY_ATTEMPTS)
+      this.ports.report(
+        root,
+        `could not wake the holder of ${commitment.itemId}; trying again later`,
+      );
   }
-}
-
-/** Every session of `agentId` the hosted launch records keep, in any conversation. */
-async function sessionsOfAgent(launches: string, agentId: string): Promise<string[]> {
-  const file = await readPrivateJsonFile(launches, HOSTED_LAUNCH_FILE_BYTES);
-  if (file.status !== "read") return [];
-  const records = (file.value as { records?: unknown }).records;
-  const sessions = (Array.isArray(records) ? records : [])
-    .filter(isHostedLaunchRecord)
-    .filter((record) => record.agentId === agentId)
-    .map((record) => record.sessionId);
-  return [...new Set(sessions)];
-}
-
-/**
- * The wake over `rooms`, or none when the resident was given no ports for it. It delivers as event
- * resume does, and a holder runs a turn when any of its sessions does, as the room saw them.
- */
-export function capturedWakeOver(
-  rooms: Pick<RoomLink, "working" | "fromLervo" | "router">,
-  ports: Omit<CapturedWakePorts, "deliver" | "running"> | undefined,
-  launches: string,
-): CapturedWake | undefined {
-  if (ports === undefined) return undefined;
-  const wake = new CapturedWake({
-    ...ports,
-    deliver: roomResumeDelivery(rooms, launches),
-    running: async (agentId) =>
-      rooms.router.activity.running(await sessionsOfAgent(launches, agentId)) !== null,
-  });
-  void wake.start();
-  return wake;
 }
