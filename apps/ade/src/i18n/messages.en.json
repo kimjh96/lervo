@@ -243,9 +243,29 @@
     "defaultMessage": "Stopping",
     "description": "The working line after the person stopped the agent's turn, until the turn ends."
   },
+  "conversation.activity.compacting": {
+    "defaultMessage": "Compacting",
+    "description": "The working line while the provider compacts the agent's conversation, before the next step or outside a turn. The agent's name, when shown, already says whose."
+  },
+  "conversation.activity.retrying": {
+    "defaultMessage": "{max, select, none {Retrying ({attempt})} other {Retrying ({attempt}/{max})}}",
+    "description": "The working line while the provider retries a failed request to the model: the attempt, and the most attempts when the provider says, such as \"Retrying (2/10)\". {max} is \"none\" when the provider does not say."
+  },
+  "conversation.activity.retryingWait": {
+    "defaultMessage": "{max, select, none {Retrying ({attempt}, {seconds} s)} other {Retrying ({attempt}/{max}, {seconds} s)}}",
+    "description": "The working line while the provider waits 10 seconds or more before retrying a failed request, such as \"Retrying (4/10, 30 s)\". The wait is the provider's; it does not count down."
+  },
   "conversation.activity.thinking": {
     "defaultMessage": "Thinking",
-    "description": "The working line while the agent works between replies and tools."
+    "description": "The working line while the agent thinks, as the provider reports a thinking block."
+  },
+  "conversation.activity.waiting": {
+    "defaultMessage": "Waiting",
+    "description": "The working line while the provider waits for the model's reply to start. The agent's name, when shown, already says whose."
+  },
+  "conversation.activity.working": {
+    "defaultMessage": "Working",
+    "description": "The working line while the turn runs and nothing more specific is observed between replies and tools."
   },
   "conversation.activity.writing": {
     "defaultMessage": "Writing a reply",
@@ -1370,10 +1390,6 @@
   "lervo.command.workstream.update": {
     "defaultMessage": "Updated the workstream",
     "description": "What Lervo did when the agent ran `lervo workstream update`, as a quiet line in the conversation."
-  },
-  "notice.context_compacted": {
-    "defaultMessage": "{trigger, select, manual {You compacted the context} other {Context compacted}}",
-    "description": "A divider where the agent's conversation was compacted to fit its context: by the person with /compact (manual), or by the provider on its own."
   },
   "notice.conversation_item_invalid": {
     "defaultMessage": "A message from the agent could not be shown.",
