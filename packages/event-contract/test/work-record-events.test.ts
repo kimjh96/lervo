@@ -36,6 +36,7 @@ const record = {
 const changed = (fields: object = {}) => ({
   record: { ...record, ...fields },
   cause: "assigned",
+  by: { kind: "owner" },
   occurredAt: at,
 });
 const valid = (schema: string, payload: unknown) =>

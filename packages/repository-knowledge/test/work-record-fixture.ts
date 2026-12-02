@@ -116,6 +116,7 @@ export class Room {
               result: { commit: null, branch: null, verdict: null, messageDigest: null },
             },
             cause: "done",
+            by: record.worker,
           },
         },
       ],

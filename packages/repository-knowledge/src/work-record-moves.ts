@@ -84,7 +84,7 @@ export function assignWork(
     const circle = workCircle(ledger, parent.itemId, itemId);
     if (circle !== null) return refuseWork("work_circle", itemId, circle);
   }
-  const draft = new WorkDraft(ledger);
+  const draft = new WorkDraft(ledger, input.by);
   draft.create({
     itemId: input.itemId,
     title: input.title,
@@ -126,7 +126,7 @@ export function handWork(
     return refuseWork("work_not_yours", record.itemId);
   if (above(ledger, record).some((party) => sameAgent(party, input.to)))
     return refuseWork("work_upward", record.itemId);
-  const draft = new WorkDraft(ledger);
+  const draft = new WorkDraft(ledger, input.by);
   const before = input.changedFiles === true ? [] : record.handedBy;
   if (byWorker ? before.length > 0 : inParties(before, input.by)) {
     moveUp(draft, record, record.with);
@@ -194,7 +194,7 @@ export function finishWork(
     );
   const unapproved = notApproved(ledger, record, input.result.commit);
   if (unapproved.length > 0) return refuseWork("work_not_approved", record.itemId, unapproved);
-  const draft = new WorkDraft(ledger);
+  const draft = new WorkDraft(ledger, input.by);
   for (const child of childrenOf(ledger, record.itemId))
     if (child.state === "open" && sameParty(child.with, input.by))
       draft.change(child.itemId, "closed", { state: "done" });
@@ -241,7 +241,7 @@ export function askWork(
   // Asking again with nothing new goes to the first above who was not asked yet.
   const before = input.changedFiles === true ? [] : record.askedOf;
   const to = before.length === 0 ? asked : (notAskedFrom(parties, before, asked) ?? OWNER);
-  const draft = new WorkDraft(ledger);
+  const draft = new WorkDraft(ledger, input.by);
   draft.change(
     record.itemId,
     "asked",
@@ -269,7 +269,7 @@ function ownerAnswered(
   const to = record.result === null ? record.worker : record.requester;
   const mine = sameParty(to, input.by);
   if (!ownerTurn || !mine) return null;
-  const draft = new WorkDraft(ledger);
+  const draft = new WorkDraft(ledger, input.by);
   draft.change(
     record.itemId,
     "answered",
@@ -304,7 +304,7 @@ export function returnWork(
   if (sameParty(record.worker, input.by) || !(fromOwner || sameParty(record.with, input.by)))
     return refuseWork("work_not_yours", record.itemId);
   if (partyGone(ledger, record.worker)) return refuseWork("work_worker_gone", record.itemId);
-  const draft = new WorkDraft(ledger);
+  const draft = new WorkDraft(ledger, input.by);
   if (record.question) {
     draft.change(
       record.itemId,
@@ -348,7 +348,7 @@ export function dropWork(
   const mayDrop = partiesAbove(ledger, record).some((party) => sameParty(party, input.by));
   const own = sameParty(record.worker, input.by) && sameParty(record.requester, input.by);
   if (!mayDrop && !own) return refuseWork("work_not_yours", record.itemId);
-  const draft = new WorkDraft(ledger);
+  const draft = new WorkDraft(ledger, input.by);
   const end = (item: WorkRecord): void => {
     for (const child of childrenOf(draft.ledger, item.itemId))
       if (child.state === "open") end(child);

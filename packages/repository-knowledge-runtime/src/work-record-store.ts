@@ -20,6 +20,7 @@ import { readPlanLedger } from "./plan-ledger-store.js";
 export const WORK_LEDGER_EVENT_TYPES = [
   "plan.work.changed",
   "plan.work.called",
+  "plan.work.undelivered",
   "plan.work.held",
 ] as const;
 const PAGE = 500;

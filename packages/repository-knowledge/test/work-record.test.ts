@@ -12,6 +12,7 @@ describe("two owners never hold one record (ADR-0700)", () => {
     const change = (worker: typeof orin): WorkChange => ({
       record: { ...copy, revision: copy.revision + 1, worker, with: worker },
       cause: "assigned",
+      by: yuna,
     });
     const ledger = foldWorkLedger(
       [
@@ -31,6 +32,7 @@ describe("two owners never hold one record (ADR-0700)", () => {
     const late: WorkChange = {
       record: { ...ended, revision: ended.revision + 1, state: "open", with: juno, worker: juno },
       cause: "handed",
+      by: yuna,
     };
     const ledger = foldWorkLedger([{ type: "plan.work.changed", payload: late }], room.ledger);
     expect(ledger.records.get(root)).toEqual(ended);

@@ -7,6 +7,7 @@ import { sha256Schema, timestampSchema } from "./common.js";
 export const workRecordEventTypes = [
   "plan.work.changed",
   "plan.work.called",
+  "plan.work.undelivered",
   "plan.work.held",
   "plan.work.adopted",
 ] as const;
@@ -128,9 +129,10 @@ export const planWorkChangedEventPayloadSchema = {
         "closed",
       ],
     },
+    by: party,
     occurredAt: timestampSchema,
   },
-  required: ["record", "cause", "occurredAt"],
+  required: ["record", "cause", "by", "occurredAt"],
 } as const;
 
 export const planWorkCalledEventPayloadSchema = {
@@ -139,11 +141,23 @@ export const planWorkCalledEventPayloadSchema = {
   properties: {
     itemId,
     revision,
-    /** sha256 of the provider session id, or null for a call the owner's own message made. */
+    /** sha256 of the provider session id, or null when the session is not known. */
     providerSessionDigest: { anyOf: [sha256Schema, { type: "null" }] },
     occurredAt: timestampSchema,
   },
   required: ["itemId", "revision", "providerSessionDigest", "occurredAt"],
+} as const;
+
+export const planWorkUndeliveredEventPayloadSchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    itemId,
+    revision,
+    code: { type: "string", pattern: "^[a-z][a-z0-9_]{0,63}$" },
+    occurredAt: timestampSchema,
+  },
+  required: ["itemId", "revision", "code", "occurredAt"],
 } as const;
 
 export const planWorkHeldEventPayloadSchema = {

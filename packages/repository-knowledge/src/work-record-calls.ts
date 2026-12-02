@@ -35,6 +35,8 @@ function shownWithParent(ledger: WorkLedger, record: WorkRecord): boolean {
 
 function callable(ledger: WorkLedger, record: WorkRecord): boolean {
   if (record.state !== "open" || record.with.kind !== "agent") return false;
+  const missed = ledger.undelivered.get(record.itemId);
+  if (missed?.final === true && missed.revision === record.revision) return false;
   if (record.result !== null)
     return (
       !shownWithParent(ledger, record) && record.revision > (ledger.called.get(record.itemId) ?? 0)

@@ -141,6 +141,7 @@ const eventLabels = {
   "plan.item.missed": "Plan item the owner had to raise again",
   "plan.work.changed": "Work record changed",
   "plan.work.called": "Agent called for its work",
+  "plan.work.undelivered": "A call that no session took",
   "plan.work.held": "Agent held by the owner or a usage limit",
   "plan.work.adopted": "Older work moved into records",
   "application.workspace.started": "ADE workspace started",

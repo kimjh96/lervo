@@ -51,7 +51,10 @@ export function refuseWork(
 export class WorkDraft {
   readonly events: WorkLedgerEvent[] = [];
 
-  constructor(private current: WorkLedger) {}
+  constructor(
+    private current: WorkLedger,
+    private readonly by: WorkParty,
+  ) {}
 
   get ledger(): WorkLedger {
     return this.current;
@@ -65,7 +68,11 @@ export class WorkDraft {
   create(record: Omit<WorkRecord, "revision" | "callRevision">): void {
     this.add({
       type: "plan.work.changed",
-      payload: { record: { ...record, revision: 1, callRevision: 1 }, cause: "assigned" },
+      payload: {
+        record: { ...record, revision: 1, callRevision: 1 },
+        cause: "assigned",
+        by: this.by,
+      },
     });
   }
 
@@ -83,7 +90,7 @@ export class WorkDraft {
       revision,
       callRevision: call ? revision : before.callRevision,
     };
-    this.add({ type: "plan.work.changed", payload: { record, cause } });
+    this.add({ type: "plan.work.changed", payload: { record, cause, by: this.by } });
     return record;
   }
 
