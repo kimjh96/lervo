@@ -1,5 +1,5 @@
-// The statements of a Claude Code `Bash` command, as claims and knowledge delivery read them:
-// split at shell operators outside quotes, with here-document bodies skipped.
+// The statements of a shell command a provider session runs, as claims and knowledge delivery
+// read them: split at shell operators outside quotes, with here-document bodies skipped.
 
 /** The words of one shell statement, with quotes removed. */
 export type Words = { readonly words: readonly string[] };

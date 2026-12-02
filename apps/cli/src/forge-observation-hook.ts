@@ -2,7 +2,8 @@
 // session's own `gh pr merge|close|review|comment` and `git push` of a release tag, recorded in the
 // host's forge observation file as that session's agent's. The agent comes only from the
 // session's launch record. The hook never changes the call's outcome: it answers nothing, and a
-// step that fails leaves the call unrecorded rather than recorded wrong.
+// step that fails leaves the call unrecorded rather than recorded wrong, with a marker that reads
+// as an unknown session's window until a record replaces it.
 import { execFile } from "node:child_process";
 
 import { claudeShellCommands } from "@lervo/adapter-claude/shell-commands";
@@ -21,8 +22,10 @@ import {
 } from "@lervo/repository-knowledge";
 
 import {
+  clearForgeObservationMarker,
   closeForgeHookRecords,
   forgeObservationsPath,
+  leaveForgeObservationMarker,
   recordForgeObservations,
 } from "./forge-observations-file.js";
 import {
@@ -86,6 +89,11 @@ export interface ForgeObservationHookPorts {
   record(observations: readonly ForgeObservation[]): Promise<void>;
   /** Closes the open records of a tool call at its end; false when it has no records. */
   close(toolUseId: string, endedAt: string): Promise<boolean>;
+  /**
+   * Leaves a marker that the call is being recorded, and returns what clears it. Written without
+   * the log's lock, so a handler that fails after it, or is stopped, still leaves it behind.
+   */
+  mark(occurredAt: string, phase: "start" | "end"): Promise<() => Promise<void>>;
   now(): Date;
 }
 
@@ -96,6 +104,9 @@ export interface ForgeObservationHookPorts {
  * ran. A call whose start left no record, as with an older hook, is recorded at its end only.
  * A forge call it cannot record exactly, with its pull request and its agent, opens an execution
  * window instead, which keeps the shared account's comments of that time from ending any wait.
+ * Before any lookup it leaves a marker, cleared only once the call is recorded: a handler that
+ * fails, cannot take the log's lock, or runs out of time leaves the marker, which reads as an
+ * unknown session's window (`pli_c0efda37`).
  */
 export async function observeForgeCommand(
   input: ParsedPreToolUseInput | ParsedPostToolUseInput,
@@ -109,6 +120,28 @@ export async function observeForgeCommand(
   const forgeTool = reading?.forgeTool(input.toolName) ?? false;
   if (!forgeTool && (command === null || !MAY_ACT_ON_FORGE.test(command))) return [];
   const occurredAt = ports.now().toISOString();
+  // A marker that could not be written leaves the call as before: unrecorded if this fails too.
+  const clear = await ports
+    .mark(occurredAt, input.event === "PreToolUse" ? "start" : "end")
+    .catch(() => null);
+  const observations = await recordForgeCommand(input, provider, fallbackDirectory, ports, {
+    command,
+    forgeTool,
+    occurredAt,
+  });
+  await clear?.().catch(() => undefined);
+  return observations;
+}
+
+/** The records of one forge call, once its marker is left; a step that fails throws. */
+async function recordForgeCommand(
+  input: ParsedPreToolUseInput | ParsedPostToolUseInput,
+  provider: TerminalIntegrationProvider,
+  fallbackDirectory: string,
+  ports: ForgeObservationHookPorts,
+  call: { command: string | null; forgeTool: boolean; occurredAt: string },
+): Promise<ForgeObservation[]> {
+  const { command, forgeTool, occurredAt } = call;
   if (input.event === "PostToolUse" && input.toolUseId !== null)
     if (await ports.close(input.toolUseId, occurredAt)) return [];
   // A failed call only closes its records; one that left none recorded nothing to close.
@@ -218,6 +251,13 @@ export function defaultForgeObservationHookPorts(
       recordForgeObservations(forgeObservationsPath(environment), observations),
     close: (toolUseId, endedAt) =>
       closeForgeHookRecords(forgeObservationsPath(environment), toolUseId, endedAt),
+    mark: async (occurredAt, phase) => {
+      const file = await leaveForgeObservationMarker(forgeObservationsPath(environment), {
+        occurredAt,
+        phase,
+      });
+      return () => clearForgeObservationMarker(file);
+    },
     now: () => new Date(),
   };
 }

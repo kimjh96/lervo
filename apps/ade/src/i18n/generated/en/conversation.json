@@ -1436,6 +1436,12 @@
       "value": "Recorded what a commitment waits on"
     }
   ],
+  "lervo.command.agent.commitment.withdraw": [
+    {
+      "type": 0,
+      "value": "Withdrew a commitment captured by mistake"
+    }
+  ],
   "lervo.command.agent.context.handoff": [
     {
       "type": 0,
@@ -1824,6 +1830,12 @@
     {
       "type": 0,
       "value": "Checked document freshness"
+    }
+  ],
+  "lervo.command.knowledge.gate": [
+    {
+      "type": 0,
+      "value": "Checked the owner's rules before a commit or push"
     }
   ],
   "lervo.command.knowledge.instruction.bridge": [

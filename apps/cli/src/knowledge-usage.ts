@@ -29,6 +29,7 @@ export const knowledgeUsage = `  lervo knowledge refresh [--root <path>] [--rebu
   lervo knowledge rules [show <rule-id>] [--root <path>] [--json]
   lervo knowledge skills [show <name>] [--root <path>] [--json]
   lervo knowledge ack --version <n> [--applied <rule-id>...] [--session <provider-session-id>] [--agent <agent-id>] [--root <path>] [--json]
+  lervo knowledge gate --action <commit|push> [--root <path>]
   lervo knowledge store status [--root <path>] [--json]
   lervo knowledge store plan [--base <branch>] [--remote <name>] [--root <path>] [--json]
   lervo knowledge store apply [--plan <plan-id>] [--base <branch>] [--remote <name>] [--root <path>] [--json]

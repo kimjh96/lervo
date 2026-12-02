@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_8433e4ec25362bd704dc0145"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Wake the holder of a commitment captured after its turn with nothing to wait on, once per item version, and let an agent withdraw a commitment Lervo captured by mistake."

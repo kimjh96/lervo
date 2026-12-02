@@ -149,6 +149,35 @@ export function reportsBackground(
   return typeof (decoder as Partial<HostedBackgroundReporting>).takeBackground === "function";
 }
 
+/**
+ * What a turn does between its visible items (Lervo ADE sessions, "Working line"): thinking,
+ * waiting for the model, compacting its context, retrying a failed request (with the attempt), or
+ * simply working, which the interface names without claiming more.
+ */
+export type HostedTurnActivity =
+  | { readonly state: "working" | "thinking" | "waiting" | "compacting" }
+  | {
+      readonly state: "retrying";
+      readonly attempt: number;
+      /** The most attempts the provider makes, when it says. */
+      readonly maxAttempts?: number;
+      /** How long the provider waits before this attempt, in milliseconds, when it says. */
+      readonly delayMs?: number;
+    };
+
+/** A decoder that follows what its turn does between items. */
+export interface HostedActivityReporting {
+  /** What the turn does now, when output since the last call changed it; null otherwise. */
+  takeActivity(): HostedTurnActivity | null;
+}
+
+/** Whether `decoder` follows what its turn does between items. */
+export function reportsActivity(
+  decoder: HostedStreamDecoder,
+): decoder is HostedStreamDecoder & HostedActivityReporting {
+  return typeof (decoder as Partial<HostedActivityReporting>).takeActivity === "function";
+}
+
 /** A hosted-session adapter whose provider supports the native conversation. */
 export interface HostedStreamDecoding {
   createStreamDecoder(): HostedStreamDecoder;

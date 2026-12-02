@@ -22,6 +22,7 @@ import {
   assignmentHandoffAcknowledgementUsage,
   runAssignmentHandoffAcknowledgementCommand,
 } from "./assignment-handoff-acknowledgement-command.js";
+import { assertClaimAcknowledged } from "./knowledge-claim-gate.js";
 import { mutateWorkforceState } from "./workforce-mutation.js";
 import { hasRemovedOption, REMOVED_ASSIGNMENT_APPROVAL } from "./removed-approval-options.js";
 
@@ -105,9 +106,8 @@ export async function runWorkforceCommand(
   args: string[],
   io: CliIo,
 ): Promise<number> {
-  if (namespace === "assignment" && args[0] === "cancel") {
+  if (namespace === "assignment" && args[0] === "cancel")
     return runAssignmentCancellationCommand(args, io);
-  }
   if (namespace === "assignment" && args[0] === "acknowledge") {
     return runAssignmentHandoffAcknowledgementCommand(args, io);
   }
@@ -186,6 +186,7 @@ export async function runWorkforceCommand(
         parsed.values.session === undefined
       )
         throw new Error("Assignment claim requires assignment, agent, session, and --write.");
+      await assertClaimAcknowledged(root, io);
       const assignment = await mutateWorkforceState(root, (recordEvent) =>
         claimAssignment({
           repositoryRoot: root,

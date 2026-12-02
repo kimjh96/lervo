@@ -1,55 +1,9 @@
-// What reached a session from the knowledge store, and what the session says it applied
-// (ADR-0687 delivery, ADR-0693 memory): delivery, observed injection, and acknowledgement records.
+// What reached a session from the knowledge store (ADR-0687 delivery, ADR-0693 memory): delivery
+// and observed injection records. The acknowledgement is `knowledge-acknowledgement.ts`.
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
-import { knowledgeRuleSetDigest } from "@lervo/repository-knowledge";
 
-import { appendKnowledgeStoreEvent, readKnowledgeStore } from "./knowledge-store.js";
-import {
-  KnowledgeStoreError,
-  requireMemoryWritable,
-  requireWritable,
-} from "./knowledge-store-writability.js";
-
-/**
- * Records that a session saw a version. The acknowledgement keeps that version's rule-set digest;
- * the gate compares digests, so a later version with the same rule text holds nothing.
- */
-export function acknowledgeKnowledge(
-  storage: KnowledgeStoreStorage,
-  input: {
-    sessionDigest: string;
-    agentId: string;
-    version: number;
-    appliedRuleIds: readonly string[];
-    /** Memory entries the agent says it applied (ADR-0693); schema 21 only. */
-    appliedMemoryIds?: readonly string[];
-    now?: Date;
-  },
-): { version: number; ruleSetDigest: string } {
-  requireWritable(storage);
-  const appliedMemoryIds = [...new Set(input.appliedMemoryIds ?? [])].sort();
-  if (appliedMemoryIds.length > 0) requireMemoryWritable(storage);
-  const ledger = readKnowledgeStore(storage);
-  if (!Number.isInteger(input.version) || input.version < 0 || input.version > ledger.version)
-    throw new KnowledgeStoreError(
-      "knowledge_acknowledgement_invalid",
-      `Version ${input.version} does not exist; the store is at version ${ledger.version}.`,
-    );
-  // Version 0 is the empty store: no owner rules.
-  const version = ledger.versions[input.version - 1] ?? {
-    ruleSetDigest: knowledgeRuleSetDigest([]),
-  };
-  appendKnowledgeStoreEvent(storage, "knowledge.delivery.acknowledged", {
-    sessionDigest: input.sessionDigest,
-    agentId: input.agentId,
-    version: input.version,
-    ruleSetDigest: version.ruleSetDigest,
-    appliedRuleIds: [...new Set(input.appliedRuleIds)].sort(),
-    ...(appliedMemoryIds.length === 0 ? {} : { appliedMemoryIds }),
-    occurredAt: (input.now ?? new Date()).toISOString(),
-  });
-  return { version: input.version, ruleSetDigest: version.ruleSetDigest };
-}
+import { appendKnowledgeStoreEvent } from "./knowledge-store.js";
+import { requireMemoryWritable, requireWritable } from "./knowledge-store-writability.js";
 
 /** One delivery to an agent session, as `knowledge.delivery.recorded` keeps it (delivery). */
 export interface KnowledgeDeliveryRecord {

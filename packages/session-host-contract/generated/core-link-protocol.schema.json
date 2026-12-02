@@ -2150,6 +2150,9 @@
         },
         "background": {
           "type": "boolean"
+        },
+        "activity": {
+          "type": "boolean"
         }
       }
     },
@@ -2496,6 +2499,60 @@
               }
             }
           }
+        },
+        "activity": {
+          "title": "TurnActivity",
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "state"
+              ],
+              "properties": {
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "working",
+                    "thinking",
+                    "waiting",
+                    "compacting"
+                  ]
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "state",
+                "attempt"
+              ],
+              "properties": {
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "retrying"
+                  ]
+                },
+                "attempt": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000
+                },
+                "maxAttempts": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000
+                },
+                "delayMs": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 3600000
+                }
+              }
+            }
+          ]
         }
       }
     },
