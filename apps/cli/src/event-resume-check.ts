@@ -15,6 +15,7 @@ import {
   polledAnchors,
   readPlanLedger,
   settledCiWaits,
+  waitKey,
 } from "@lervo/repository-knowledge-runtime";
 
 import type { ResumeCheck } from "./event-resume.js";
@@ -99,4 +100,17 @@ export function defaultResumeCheck(environment: NodeJS.ProcessEnv = process.env)
       await storage.close();
     }
   };
+}
+
+/** The keys of the forge waits the store holds now, or null when it cannot be read. */
+export async function currentWaitKeys(root: string): Promise<ReadonlySet<string> | null> {
+  const storage = await openKnowledgeStoreStorage(root);
+  try {
+    const waits = await forgeWaits(storage);
+    if (waits.status === "off") return new Set();
+    if (waits.status === "unreadable") return null;
+    return new Set(waits.waiting.map(waitKey));
+  } finally {
+    await storage.close();
+  }
 }
