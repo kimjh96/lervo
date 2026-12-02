@@ -6,6 +6,7 @@ import type { HostedDecodedEvent } from "@lervo/adapter-contract";
 
 import { envelopeText } from "./room-envelope.js";
 import type { RoomDelivery } from "./room-delivery.js";
+import type { PendingDelivery } from "./room-routing-state.js";
 import type { PendingSend, SendRelation } from "./room-sends.js";
 import { type PendingStart, starterOf } from "./room-starts.js";
 import type { TeamAgent } from "./workspace-participants.js";
@@ -113,6 +114,17 @@ export function sendHandOffs(
         ...(send.from === undefined ? {} : { relation: send.from.relation }),
       },
     }));
+}
+
+/** What the routing state keeps of a handed-out turn until it is delivered. */
+export function handedOut(handOff: HandOff, from: string): Omit<PendingDelivery, "atMs"> {
+  return {
+    deliveryId: handOff.delivery.deliveryId,
+    depth: 0,
+    from,
+    origin: handOff.origin,
+    ...(Number.isFinite(handOff.sentAtMs) ? { sentAtMs: handOff.sentAtMs } : {}),
+  };
 }
 
 /** The events and deliveries of `handOffs`, as a finished turn returns them. */

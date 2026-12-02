@@ -151,6 +151,7 @@ describe("a stopped loop's summary is never the owner's turn", () => {
     }
     expect(await deliveredTurnEnd(transcript(), 10_000)).toEqual({
       text: "Noel takes it.",
+      endedAtMs: 10_001,
       ended: true,
     });
   });

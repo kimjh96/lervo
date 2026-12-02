@@ -8,7 +8,13 @@ import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { isDeliveredTurn } from "./room-envelope.js";
 import type { RoomEvent } from "./room-events.js";
 import { type ExchangePorts, RoomExchange, type Routed } from "./room-exchange.js";
-import { type HandOff, handOffOutput, sendHandOffs, startHandOffs } from "./room-handoffs.js";
+import {
+  handedOut,
+  type HandOff,
+  handOffOutput,
+  sendHandOffs,
+  startHandOffs,
+} from "./room-handoffs.js";
 import { LateTurns } from "./room-late-turns.js";
 import { RoomLedger } from "./room-ledger.js";
 import { OwnerTurns } from "./room-owner-turns.js";
@@ -141,14 +147,7 @@ export class RoomRouter {
     const self = context?.team.find((agent) => agent.agentId === context.agentId);
     if (context === undefined || self === undefined) return NOTHING();
     const made = handOffs(self, context.workspaceId);
-    for (const handOff of made)
-      this.routing.made({
-        deliveryId: handOff.delivery.deliveryId,
-        depth: 0,
-        from: self.displayName,
-        origin: handOff.origin,
-        ...(Number.isFinite(handOff.sentAtMs) ? { sentAtMs: handOff.sentAtMs } : {}),
-      });
+    for (const handOff of made) this.routing.made(handedOut(handOff, self.displayName));
     return handOffOutput(made, (code, parameters) => this.notice(code, parameters));
   }
 

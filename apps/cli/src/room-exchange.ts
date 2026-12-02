@@ -19,6 +19,7 @@ import { ExchangeGate, type ExchangePorts } from "./room-exchange-gate.js";
 import { HeldStore } from "./room-held.js";
 import type { RoomLedger, RoomMention, RoomReceipt } from "./room-ledger.js";
 import { mentionedAgents, turnTargets } from "./room-mentions.js";
+import { RecentTurns } from "./room-recent.js";
 import { type PendingDelivery, reasonOf } from "./room-routing-state.js";
 import type { WaitedPorts } from "./room-waited-turns.js";
 import type { RoomRoutingStore } from "./room-routing-store.js";
@@ -32,7 +33,6 @@ export {
   EXCHANGE_WINDOW_MS,
   LOOP_STREAK,
 } from "./room-exchange-budget.js";
-const RECENT_KEPT = 16;
 const OWNER = "Owner";
 
 /** What a turn's end sets off: lines for its conversation, and turns for other agents. */
@@ -41,13 +41,8 @@ export interface Routed {
   deliveries: RoomDelivery[];
 }
 
-/** What the process remembers of a conversation's turns. */
-interface Room {
-  recent: RoomTurn[];
-}
-
 export class RoomExchange {
-  private readonly rooms = new Map<string, Room>();
+  private readonly recent = new RecentTurns();
   private readonly crossings = new Crossings();
   /** The exchange budget, held deliveries, and stopped loops. */
   private readonly gate: ExchangeGate;
@@ -110,33 +105,15 @@ export class RoomExchange {
     return working ?? last;
   }
 
-  private room(workspaceId: string): Room {
-    let room = this.rooms.get(workspaceId);
-    if (room === undefined) {
-      room = { recent: [] };
-      this.rooms.set(workspaceId, room);
-    }
-    return room;
-  }
-
-  private remember(room: Room, turn: RoomTurn): void {
-    const last = room.recent.at(-1);
-    // The owner's turn sent to several agents is one turn.
-    if (last?.speaker === turn.speaker && last.text === turn.text) return;
-    room.recent.push(turn);
-    if (room.recent.length > RECENT_KEPT) room.recent.splice(0, room.recent.length - RECENT_KEPT);
-  }
-
   /** The conversation's recent turns as this process remembers them, oldest first. */
   recentOf(workspaceId: string): readonly RoomTurn[] {
-    return [...(this.rooms.get(workspaceId)?.recent ?? [])];
+    return this.recent.of(workspaceId);
   }
 
   /** The owner's turn starts a new exchange, and resumes stopped loops; a delivered one never. */
   ownerSpoke(context: RoomContext, text: string): void {
     if (isDeliveredTurn(text)) return;
-    const room = this.room(context.workspaceId);
-    this.remember(room, { speaker: OWNER, text });
+    this.recent.remember(context.workspaceId, { speaker: OWNER, text });
     this.gate.ownerSpoke(context);
   }
 
@@ -151,9 +128,8 @@ export class RoomExchange {
     const sent = endedAtMs === undefined ? {} : { sentAtMs: endedAtMs };
     const self = context.team.find((agent) => agent.agentId === context.agentId);
     if (self === undefined) return { events, deliveries };
-    const room = this.room(context.workspaceId);
-    const recalled = [...room.recent];
-    this.remember(room, { speaker: self.displayName, text });
+    const recalled = this.recent.of(context.workspaceId);
+    this.recent.remember(context.workspaceId, { speaker: self.displayName, text });
     const mentioned = mentionedAgents(text, context.team).filter((id) => id !== self.agentId);
     // An agent whose mention waits for this agent's next turn is answered by that turn, unless
     // this turn received a message of its own too; what it owes stays for the next turn either way.
