@@ -269,6 +269,28 @@ describe("attention authority at consequential effects", () => {
       path: "/home/owner/lervo/app/.git/hooks/pre-commit",
       reason: "user_owned_hook",
     },
+    work_for_owner: {
+      ...base,
+      kind: "work_for_owner",
+      state: "action_required",
+      itemId: "work_for_owner_pli_0123456789abcdef01234567",
+      workItemId: "pli_0123456789abcdef01234567",
+      title: "Fix the stop",
+      reason: "question",
+      code: null,
+      agentId: "agt_juno",
+      workspaceId: "wsp_room",
+      since: healthNow.toISOString(),
+    },
+    work_records_unavailable: {
+      ...base,
+      kind: "work_records_unavailable",
+      state: "action_required",
+      itemId: "work_records_unavailable_0123456789abcdef",
+      path: "/home/owner/lervo/app",
+      reason: "inactive",
+      code: "work_inactive",
+    },
     cli_resident_stale: {
       ...base,
       kind: "cli_resident_stale",
@@ -417,6 +439,8 @@ describe("attention authority at consequential effects", () => {
     ["conversations_cleaned", "conversation sweep", false],
     ["conversations_unrecoverable", "conversation sweep", false],
     ["conversation_cleanup_degraded", "conversation sweep", false],
+    ["work_for_owner", "owner", true],
+    ["work_records_unavailable", "owner", true],
   ] as const)("classifies %s through structured effects", (kind, actor, requiresUserAction) => {
     expect(attributeOperatingAttention(items[kind], healthNow)).toMatchObject({
       requiresUserAction,

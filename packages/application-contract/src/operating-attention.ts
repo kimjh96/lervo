@@ -10,6 +10,10 @@ import type {
   RoomSendUndeliverableAttentionItemV1,
 } from "./room-sends-attention.js";
 import type { RoomExchangeHeldAttentionItemV1 } from "./room-exchange-attention.js";
+import type {
+  WorkForOwnerAttentionItemV1,
+  WorkRecordsUnavailableAttentionItemV1,
+} from "./work-attention.js";
 
 export type OperatingAttentionActionOwnerV1 =
   "agent" | "reviewer" | "user" | "unassigned" | "host resident";
@@ -433,7 +437,9 @@ export type OperatingAttentionItemV1 =
   | KnowledgeConvergenceContinuityAttentionItemV1
   | ConversationsCleanedAttentionItemV1
   | ConversationsUnrecoverableAttentionItemV1
-  | ConversationCleanupDegradedAttentionItemV1;
+  | ConversationCleanupDegradedAttentionItemV1
+  | WorkForOwnerAttentionItemV1
+  | WorkRecordsUnavailableAttentionItemV1;
 
 export interface OperatingAttentionReportV1 {
   schemaVersion: 1;

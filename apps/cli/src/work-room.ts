@@ -277,21 +277,6 @@ export class WorkRoom {
     }));
   }
 
-  /** The turns that did not start, or of which that is not known, for the owner's list. */
-  undelivered(): Promise<{ itemId: string; code: string }[]> {
-    return this.inOrder(async () => {
-      const found: { itemId: string; code: string }[] = [];
-      for await (const [, { records, undelivered }] of readable(this.ports)) {
-        for (const [itemId, { revision, code, final }] of undelivered) {
-          const record = records.get(itemId);
-          if (final && record?.state === "open" && record.revision === revision)
-            found.push({ itemId, code });
-        }
-      }
-      return found;
-    });
-  }
-
   /** How the session host says a call went; false when the core has no such call. */
   reported(report: TurnReport): Promise<boolean> {
     return this.inOrder(() => this.reportedNow(report));
