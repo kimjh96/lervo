@@ -18,7 +18,7 @@ These facts are from Sena on #921 ([list](https://github.com/kimjh96/lervo/pull/
 
 Both parts count only together with the [edits Orin approved](https://github.com/kimjh96/lervo/pull/921#issuecomment-7339253144). This page does not repeat the steps, so there is one copy of them.
 
-**Order:** [argo first](https://github.com/kimjh96/lervo/pull/921#issuecomment-7339259157). lervo waits until Noel has copied its waiting memory work (`pli_210443ad`). Never both at once.
+**Order:** [argo first](https://github.com/kimjh96/lervo/pull/921#issuecomment-7339259157). Sena moves no argo file until Orin confirms Sena's answer to [two restart questions](https://github.com/kimjh96/lervo/pull/921#issuecomment-7339405553). lervo comes after argo. Its waiting memory work (`pli_210443ad`) is copied, so it waits for nothing else. Never both at once.
 
 **A project is detached** when its verdict is `role: owner`, its publication is `configured`, or `unavailable` with its cause, and one cycle started and ran as `standalone` with no write from another host. A cycle that ends with the known error from before is recorded as failed, not as passed, and does not block. Any other error stops the work.
 
