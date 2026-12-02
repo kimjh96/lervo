@@ -147,11 +147,10 @@ export class OwnerMessages {
     const written = this.written.get(sessionId) ?? [];
     const mine = written.find((item) => item.itemId === itemId);
     const left = (await this.ports.arrivals?.left)?.find((item) => item.itemId === itemId);
-    // A core before this one may not have written its record: its agent has it, so it is recorded
-    // now, by its number and so once, and kept until a turn ends after it, or until a later start
-    // when it cannot be. One it marked unsure was recorded before it was marked.
-    if (outcome === "written" && mine === undefined && left !== undefined && left.unsure !== true)
-      return this.settle(left, true);
+    // A core before this one may not have written its record, though it marked the message unsure:
+    // its agent has it, so it is recorded now, by its number and so once, or kept for a later start.
+    if (outcome === "written" && mine === undefined && left !== undefined)
+      return this.recordGiven(left);
     const arrival = mine ?? left;
     this.written.set(
       sessionId,
@@ -197,27 +196,56 @@ export class OwnerMessages {
     try {
       await this.settleNow(arrival, runs);
     } catch (error) {
-      if (isInactive(error)) return this.dropped(arrival);
-      // It stays on disk for the next start, whatever the app says of it meanwhile.
-      this.unrecorded(arrival);
-      this.ports.unrecorded(arrival);
+      await this.notRecorded(arrival, error);
     }
   }
 
-  private async settleNow(arrival: WorkArrival, runs: boolean): Promise<void> {
+  /** It stays on disk for the next start, whatever the app says of it meanwhile. */
+  private async notRecorded(arrival: WorkArrival, error: unknown): Promise<void> {
+    if (isInactive(error)) return this.dropped(arrival);
+    this.unrecorded(arrival);
+    this.ports.unrecorded(arrival);
+  }
+
+  /** The app says the agent has a message a core before this one left: recorded, then struck. */
+  private async recordGiven(arrival: WorkArrival): Promise<void> {
+    try {
+      if ((await this.recordLeft(arrival)) === null) return;
+      await this.settled([arrival.itemId]);
+    } catch (error) {
+      await this.notRecorded(arrival, error);
+    }
+  }
+
+  /**
+   * Writes the record of a message a core before this one left, by its number and so once, also of
+   * one it marked unsure: that one may never have been recorded. Null when there is nobody to
+   * record it for, and it is struck.
+   */
+  private async recordLeft(arrival: WorkArrival): Promise<RoomContext | null> {
     const { sessionId, busy, itemId } = arrival;
     const later =
       arrival.later === "message" ? "message" : (this.marks.get(itemId) ?? arrival.later);
     const context = await this.ports.contextOf(sessionId);
     // Not an agent's conversation, or one that is gone: there is nobody to record it for.
-    if (context === null) return this.dropped(arrival);
-    if (arrival.unsure === true)
-      return this.answered.has(sessionId) ? undefined : this.ports.unsure(arrival);
+    if (context === null) {
+      await this.dropped(arrival);
+      return null;
+    }
     await this.ports.record(context, sessionId, busy, {
       itemId,
       left: true,
       ...(later === undefined ? {} : { later }),
     });
+    return context;
+  }
+
+  private async settleNow(arrival: WorkArrival, runs: boolean): Promise<void> {
+    const { sessionId, itemId } = arrival;
+    const context = await this.recordLeft(arrival);
+    if (context === null) return;
+    if (arrival.unsure === true)
+      return this.answered.has(sessionId) ? undefined : this.ports.unsure(arrival);
     if (runs) return this.recorded(arrival);
     if (await this.ports.given(arrival).catch(() => false)) return this.dropped(arrival);
     await this.ports.notGiven(context, itemId);

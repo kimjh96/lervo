@@ -65,12 +65,14 @@ export function ownerWrote(
   const recorded = ledger.messages.get(input.itemId);
   if (recorded !== undefined) {
     const record = ledger.records.get(recorded.itemId)!;
-    // Told of again, as to a core that started meanwhile: its agent gets it now.
+    // Told of again, as to a core that started meanwhile: its agent gets it now. What a core before
+    // left is only recorded, never called again: whether its agent got it is judged apart.
     const again =
       record.state === "open" &&
       sameParty(record.with, input.agent) &&
       record.revision === recorded.revision &&
-      input.later === undefined;
+      input.later === undefined &&
+      input.left !== true;
     const called = ledger.called.get(record.itemId) ?? 0;
     if (again && input.startsTurn && called < recorded.revision)
       draft.add({ type: "plan.work.called", payload: recorded });

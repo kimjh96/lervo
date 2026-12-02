@@ -872,6 +872,55 @@ describe("a message that could not be recorded and was then given (ADR-0700)", (
     expect(host.ledger.messages.size).toBe(1);
   });
 
+  /** A message whose record could not be written, and that the app said it may not have given. */
+  async function unsureUnrecorded(host: Host): Promise<void> {
+    const first = await unrecorded(host);
+    const unknown: TurnReport = { ...written, outcome: "unknown" };
+    expect(await first.reported(unknown)).toBe(true);
+    await first.settled();
+    expect(await host.kept()).toEqual(["please do this (unsure)"]);
+    expect(host.records).toEqual([]);
+    host.write = "works";
+  }
+
+  it("is recorded once when the next core hears that an unsure one was given after all", async () => {
+    const host = await Host.make();
+    await unsureUnrecorded(host);
+    const shown = host.shown.length;
+    const link = host.start();
+    expect(await link.reported(written)).toBe(true);
+    await link.settled();
+    expect([...host.ledger.messages.keys()]).toEqual([itemId]);
+    expect(host.shown).toHaveLength(shown);
+    expect(await host.kept()).toEqual([]);
+  });
+
+  it("is recorded once, and still shown as unsure, when the next core hears nothing of it", async () => {
+    const host = await Host.make();
+    await unsureUnrecorded(host);
+    await host.restart();
+    expect([...host.ledger.messages.keys()]).toEqual([itemId]);
+    expect(host.shown.at(-1)).toBe("work_message_unsure: please do this");
+    expect(await host.kept()).toEqual(["please do this (unsure)"]);
+    const calls = [...host.ledger.called.values()].reduce((a, b) => a + b, 0);
+    await host.restart();
+    expect(host.ledger.messages.size).toBe(1);
+    expect([...host.ledger.called.values()].reduce((a, b) => a + b, 0)).toBe(calls);
+  });
+
+  it("stays unsure on disk while its record still cannot be written", async () => {
+    const host = await Host.make();
+    await unsureUnrecorded(host);
+    host.write = "fails";
+    const link = host.start();
+    await link.reported(written);
+    await link.settled();
+    expect(await host.kept()).toEqual(["please do this (unsure)"]);
+    host.write = "works";
+    await host.restart();
+    expect([...host.ledger.messages.keys()]).toEqual([itemId]);
+  });
+
   it("calls nobody twice when the next core recorded it before it heard that it was given", async () => {
     const host = await Host.make();
     await unrecorded(host);
